@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using KhaozEngine.Gpu;
+using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Probes.VulkanWindow;
 

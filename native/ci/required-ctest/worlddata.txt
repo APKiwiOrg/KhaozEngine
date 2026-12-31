@@ -113,6 +113,8 @@ worlddata.TilesSaveRecovery
 worlddata.TilesSavePlan
 worlddata.TilesSaveCommit
 worlddata.TilesSaveModel
+worlddata.TilesSaveModelBarriers
+worlddata.TilesSaveModelRetries
 worlddata.TilesSaveKills
 worlddata.TilesMetadata
 worlddata.TilesRegions
@@ -157,6 +159,8 @@ worlddata.TilesDrawn
 worlddata.TilesGroundRay
 worlddata.TilesMap
 worlddata.TilesMapAbi
+worlddata.TilesLiveMap
+worlddata.TilesReach
 worlddata.TilesMovement
 worlddata.TilesBake
 worlddata.TilesRebake
@@ -238,7 +242,11 @@ worlddata.MapScenePlantChunkSeeds
 worlddata.MapScenePlantWindowSeeds
 worlddata.MapScenePlantWindow
 worlddata.MapPlantChunkSummary
+worlddata.MapPlantRowBounds
+worlddata.MapFlatArrayDigest
 worlddata.MapScenePlantWindowAllocations
+worlddata.MapPreparedWindow
+worlddata.MapPreparedWindowAllocations
 worlddata.MapScenePlantChunkAllocations
 worlddata.MapSceneAcquisition
 worlddata.MapSceneSharedAdmission

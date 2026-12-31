@@ -12,6 +12,7 @@
 namespace khaoz::worlddata {
 
 enum class token_kind : uint64_t {
+    tile_live_map = 0x5700005000000000ULL,
     tile_save_plan = 0x5700006000000000ULL,
     tile_save_lock = 0x5700007000000000ULL,
     document = 0x5700008000000000ULL,
@@ -24,7 +25,9 @@ enum class token_kind : uint64_t {
     map_document = 0x4d00008000000000ULL,
     map_lease = 0x4d00009000000000ULL,
     map_refusal = 0x4d0000a000000000ULL,
+    prepared_window = 0x4d0000b000000000ULL,
     tile_file = 0x570000f000000000ULL,
+    tile_bake_edit = 0x5730008000000000ULL,
     nav_map = 0x5710008000000000ULL,
     nav_search = 0x5710009000000000ULL,
 };
@@ -99,9 +102,10 @@ template <class T, token_kind Kind, class Emplace = token_emplace> class token_t
         return (token & ~max_identity) == tag ? KHAOZ_OK : KHAOZ_ERROR_WRONG_KIND;
     }
 
-    // Bits 36 to 39 distinguish worldstore kinds from physics token kinds.
+    // Bits 36 to 39 distinguish worldstore kinds from physics token kinds, which end at 4.
     static constexpr uint64_t max_identity = (uint64_t{1} << 36u) - 1u;
     static constexpr uint64_t tag = static_cast<uint64_t>(Kind);
+    static_assert(((tag >> 36u) & 0xfu) > 4u);
     std::mutex mutex_;
     std::unordered_map<uint64_t, std::shared_ptr<T>> live_;
     Emplace emplace_{};

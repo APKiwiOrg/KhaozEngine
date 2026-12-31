@@ -55,6 +55,11 @@ class Projects:
         return sorted(project for project in self.graph
                       if project in self.registered or project in self._solution and self.is_test(project))
 
+    @functools.cached_property
+    def outside(self):
+        """The test projects that neither the solution nor the registered native ones hold, tools for the most part."""
+        return sorted(project for project in self.graph.keys() - set(self.tests) if self.is_test(project))
+
     @functools.lru_cache(maxsize=None)
     def closure(self, project):
         return frozenset(self._closure(self.graph, [project]))

@@ -1,20 +1,69 @@
-map	window	policy	face-limit	peak	scopes	faces	resources	status	capacity	cells	placements	roofs	domains	roof-indexes	refusal-ids
-cave	full	cluster	262144	1088023	6	308	8	CompleteForScope	-	props/0/0/0/1:roof	roof	roof	0,13,0,0,0,1149239296,1149239296	0	-
-cave	full	ordinary	262144	1051999	2	272	8	CompleteForScope	-	-	roof	roof	-	0	-
-cave	full	cluster-faces	307	843659	6	292	8	CapacityExceeded	MaxPreparedFaces,308,307	-	-	-	-	-	-
-cave	border	cluster	262144	98414	2	0	5	CompleteForScope	-	-	-	-	-	-	-
-cave	border	ordinary	262144	98414	2	0	5	CompleteForScope	-	-	-	-	-	-	-
-rooms	full	cluster	262144	145160	4	0	34	CapacityExceeded	MaxCandidatePatches,420,256	-	-	-	-	-	-
-rooms	full	ordinary	262144	546048	2	144	34	CompleteForScope	-	-	east/roof,west/roof	east/roof,west/roof	-	0,1	-
-rooms	border	cluster	262144	138628	4	0	31	CapacityExceeded	MaxCandidatePatches,420,256	-	-	-	-	-	-
-rooms	border	ordinary	262144	515650	2	144	20	CompleteForScope	-	-	west/roof	west/roof	-	0	-
-shore	full	cluster	262144	502345	12	152	17	CompleteForScope	-	props/0/0/0/0:door;props/0/0/0/1:roof	door,roof	roof	0,0,0,0,0,1149239296,1149239296;0,3,0,0,0,1149239296,1149239296	-,0	-
-shore	full	ordinary	262144	472161	3	128	17	CompleteForScope	-	-	door,roof	roof	-	-,0	-
-shore	full	cluster-budget	262144	67108864	0	0	0	CapacityExceeded	MaxPreparedBytes,67109120,67108864	-	-	-	-	-	-
-shore	full	cluster-animated-budget	262144	67108864	0	0	0	Invalid	-	-	-	-	-	-	props,tree
-shore	border	cluster	262144	502345	12	152	17	CompleteForScope	-	props/0/0/0/0:door;props/0/0/0/1:roof	door,roof	roof	0,0,0,0,0,1149239296,1149239296;0,3,0,0,0,1149239296,1149239296	-,0	-
-shore	border	ordinary	262144	472161	3	128	17	CompleteForScope	-	-	door,roof	roof	-	-,0	-
-shore-union	border	cluster	262144	61100	6	0	16	CompleteForScope	-	props/0/0/0/0:outlying/leaf,roof	door,outlying/leaf,roof	door	0,0,0,0,0,1149239296,1149239296	-,-,-	-
-shore-union	border	ordinary	262144	35124	3	0	15	CompleteForScope	-	-	door,roof	-	-	-,-	-
-shore-two-layers	full	cluster-two	262144	25388	3	0	2	CompleteForScope	-	landscape/0/0/0/0:oak;props/0/0/0/0:fir	oak,fir	-	0,5,0,0,0,1149239296,1149239296;0,4,0,0,0,1149239296,1149239296	-,-	-
-shore-moved-member	full	cluster-two	262144	25388	3	0	2	CompleteForScope	-	landscape/0/0/0/0:oak;props/0/0/0/0:fir	oak,fir	-	0,5,0,0,0,1149239296,1149239296;0,4,0,0,0,1149239296,1149239296	-,-	-
+map	window	policy	limits	peak	scopes	faces	resources	step	status	capacity	cells	placements	roofs	domains	roof-indexes	refusal-ids	plants
+cave	full	cluster	262144,256,-,-	1088023	6	308	8	-	CompleteForScope	-	props/0/0/0/1:roof	roof	roof	0,13,0,0,0,1149239296,1149239296	0	-	-
+cave	full	ordinary	262144,256,-,-	1051999	2	272	8	-	CompleteForScope	-	-	roof	roof	-	0	-	-
+cave	full	cluster-faces	307,256,-,-	843659	6	292	8	placement_cells	CapacityExceeded	MaxPreparedFaces,308,307	-	-	-	-	-	-	-
+cave	border	cluster	262144,256,-,-	98414	2	0	5	-	CompleteForScope	-	-	-	-	-	-	-	-
+cave	border	ordinary	262144,256,-,-	98414	2	0	5	-	CompleteForScope	-	-	-	-	-	-	-	-
+rooms	full	cluster	262144,256,-,-	145160	4	0	34	placement_cells	CapacityExceeded	MaxCandidatePatches,420,256	-	-	-	-	-	-	-
+rooms	full	ordinary	262144,256,-,-	546048	2	144	34	-	CompleteForScope	-	-	east/roof,west/roof	east/roof,west/roof	-	0,1	-	-
+rooms	border	cluster	262144,256,-,-	138628	4	0	31	placement_cells	CapacityExceeded	MaxCandidatePatches,420,256	-	-	-	-	-	-	-
+rooms	border	ordinary	262144,256,-,-	515650	2	144	20	-	CompleteForScope	-	-	west/roof	west/roof	-	0	-	-
+shore	full	cluster	262144,256,-,-	502345	12	152	17	-	CompleteForScope	-	props/0/0/0/0:door;props/0/0/0/1:roof	door,roof	roof	0,0,0,0,0,1149239296,1149239296;0,3,0,0,0,1149239296,1149239296	-,0	-	-
+shore	full	ordinary	262144,256,-,-	472161	3	128	17	-	CompleteForScope	-	-	door,roof	roof	-	-,0	-	-
+shore	full	cluster-budget	262144,256,-,-	67108864	3	0	17	placement_cells	CapacityExceeded	MaxPreparedBytes,67109120,67108864	-	-	-	-	-	-	-
+shore	full	cluster-animated-budget	262144,256,-,-	67108864	3	0	17	placement_cells	Invalid	-	-	-	-	-	-	props,tree	-
+shore	border	cluster	262144,256,-,-	502345	12	152	17	-	CompleteForScope	-	props/0/0/0/0:door;props/0/0/0/1:roof	door,roof	roof	0,0,0,0,0,1149239296,1149239296;0,3,0,0,0,1149239296,1149239296	-,0	-	-
+shore	border	ordinary	262144,256,-,-	472161	3	128	17	-	CompleteForScope	-	-	door,roof	roof	-	-,0	-	-
+shore	border	ordinary+plants	262144,256,-,-	505809	15	656	19	-	CompleteForScope	-	-	door,roof	roof	-	-,0	-	bank/0/0:82:25703b28c049bdb3,bank/1/0:11:a56ea54dcb546fde,deck/0/0:16:7227e836942b4846,deck/1/0:25:dbca6ddb51504da7
+shore	border	cluster+plants	262144,256,-,-	706894	24	680	19	-	CompleteForScope	-	props/0/0/0/0:door;props/0/0/0/1:roof	door,roof	roof	0,0,0,0,0,1149239296,1149239296;0,3,0,0,0,1149239296,1149239296	-,0	-	bank/0/0:82:25703b28c049bdb3,bank/1/0:11:a56ea54dcb546fde,deck/0/0:16:7227e836942b4846,deck/1/0:25:dbca6ddb51504da7
+shore	full	cluster+plants	262144,256,-,-	708174	24	680	19	-	CompleteForScope	-	props/0/0/0/0:door;props/0/0/0/1:roof	door,roof	roof	0,0,0,0,0,1149239296,1149239296;0,3,0,0,0,1149239296,1149239296	-,0	-	bank/0/0:82:25703b28c049bdb3,bank/1/0:11:a56ea54dcb546fde,deck/0/0:16:7227e836942b4846,deck/1/0:25:dbca6ddb51504da7
+shore	full	cluster+plants	262144,2,4,-	43956	2	0	17	scene	CapacityExceeded	MaxPatchScopes,3,2	-	-	-	-	-	-	-
+shore	full	cluster+plants	262144,8,4,-	43956	3	0	17	plant_inputs	CapacityExceeded	MaxChunkDescriptors,5,4	-	-	-	-	-	-	-
+shore	full	cluster-animated+plants	262144,256,4,-	43956	3	0	17	plant_inputs	CapacityExceeded	MaxChunkDescriptors,5,4	-	-	-	-	-	-	-
+shore	full	cluster-animated+plants	262144,256,-,-	67988	8	0	19	placement_cells	Invalid	-	-	-	-	-	-	props,tree	-
+shore	full	cluster+plants	262144,8,-,0	67988	8	0	19	placement_cells	CapacityExceeded	MaxPatchScopes,9,8	-	-	-	-	-	-	-
+shore	full	cluster+plants	262144,256,-,133	708174	24	680	19	plant_rows	CapacityExceeded	-	-	-	-	-	-	-	-
+shore	full	cluster+plants	262144,18,-,-	604892	18	304	19	plant_rows	CapacityExceeded	-	-	-	-	-	-	-	-
+shore	full	cluster+plants	153,256,-,-	519393	18	152	19	plant_rows	CapacityExceeded	-	-	-	-	-	-	-	-
+shore	full	cluster+plants	262144,23,-,-	708174	23	592	19	plant_rows	CapacityExceeded	-	-	-	-	-	-	-	-
+shore	full	cluster+plants	679,256,-,-	708174	24	616	19	plant_rows	CapacityExceeded	-	-	-	-	-	-	-	-
+shore	full	ordinary+plants	262144,256,-,134	507089	15	656	19	-	CompleteForScope	-	-	door,roof	roof	-	-,0	-	bank/0/0:82:25703b28c049bdb3,bank/1/0:11:a56ea54dcb546fde,deck/0/0:16:7227e836942b4846,deck/1/0:25:dbca6ddb51504da7
+shore	full	ordinary+plants	655,256,-,-	403004	15	624	19	window_roofs	CapacityExceeded	MaxPreparedFaces,656,655	-	-	-	-	-	-	-
+shore	full	ordinary+plants	655,256,-,0	382444	11	184	19	plant_rows	CapacityExceeded	-	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	262144,256,-,-	525428	17	1424	23	-	CompleteForScope	-	-	door,roof	roof	-	-,0	-	bank/0/0:55:1ba511481bf7c744,bank/1/0:7:5e2c8d30a9418e4b,deck/0/0:16:28055fa3e9998b15,deck/1/0:25:c094115b4bef02ef
+shore-painted	full	ordinary+plants	80,256,-,-	156270	11	64	23	plant_rows	CapacityExceeded	MaxPreparedFaces,96,80	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	161,256,-,-	196950	11	160	23	plant_rows	CapacityExceeded	MaxPreparedFaces,192,161	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	242,256,-,-	258122	11	224	23	plant_rows	CapacityExceeded	MaxPreparedFaces,256,242	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	323,256,-,-	278078	11	320	23	plant_rows	CapacityExceeded	MaxPreparedFaces,352,323	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	404,256,-,-	332342	11	384	23	plant_rows	CapacityExceeded	MaxPreparedFaces,416,404	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	485,256,-,-	352298	11	480	23	plant_rows	CapacityExceeded	MaxPreparedFaces,512,485	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	566,256,-,-	406562	11	544	23	plant_rows	CapacityExceeded	MaxPreparedFaces,576,566	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	647,256,-,-	426518	11	640	23	plant_rows	CapacityExceeded	MaxPreparedFaces,652,647	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	728,256,-,-	525428	14	728	23	plant_rows	CapacityExceeded	MaxPreparedFaces,760,728	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	809,256,-,-	525428	14	792	23	plant_rows	CapacityExceeded	MaxPreparedFaces,824,809	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	890,256,-,-	525428	14	888	23	plant_rows	CapacityExceeded	MaxPreparedFaces,920,890	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	971,256,-,-	525428	14	952	23	plant_rows	CapacityExceeded	MaxPreparedFaces,984,971	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	1052,256,-,-	525428	15	1048	23	plant_rows	CapacityExceeded	MaxPreparedFaces,1056,1052	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	1133,256,-,-	525428	16	1080	23	plant_rows	CapacityExceeded	-	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	1214,256,-,-	525428	17	1208	23	plant_rows	CapacityExceeded	-	-	-	-	-	-	-	-
+shore-painted	full	ordinary+plants	1295,256,-,-	525428	17	1232	23	plant_rows	CapacityExceeded	-	-	-	-	-	-	-	-
+river	full	ordinary+plants	262144,256,-,-	28680	3	0	7	-	CompleteForScope	-	-	-	-	-	-	-	-
+river	full	cluster-tree+plants	262144,256,-,-	28680	3	0	7	-	CompleteForScope	-	-	-	-	-	-	-	-
+river	border	ordinary+plants	262144,256,-,-	28680	3	0	7	-	CompleteForScope	-	-	-	-	-	-	-	-
+river	border	cluster-tree+plants	262144,256,-,-	28680	3	0	7	-	CompleteForScope	-	-	-	-	-	-	-	-
+stacked	full	ordinary+plants	262144,256,-,-	32500	3	0	8	-	CompleteForScope	-	-	-	-	-	-	-	-
+stacked	full	cluster-tree+plants	262144,256,-,-	32500	3	0	8	-	CompleteForScope	-	-	-	-	-	-	-	-
+stacked	border	ordinary+plants	262144,256,-,-	31508	3	0	8	-	CompleteForScope	-	-	-	-	-	-	-	-
+stacked	border	cluster-tree+plants	262144,256,-,-	31508	3	0	8	-	CompleteForScope	-	-	-	-	-	-	-	-
+yard	full	ordinary+plants	262144,256,-,-	1267532	18	1244	95	-	CompleteForScope	-	-	a/deck,a/doorway,a/extra-furniture,a/item,a/roof,b/deck,b/doorway,b/item,b/roof,bath/roof,crate,post,tower/doorway,tower/item,tower/roof	a/roof,b/roof,bath/roof,tower/roof	-	-,-,-,-,0,-,-,-,1,2,-,-,-,-,3	-	moss/0/0:27:2ac1bc572f3321cd
+yard	full	ordinary+plants	848,256,-,-	952178	18	112	95	plant_rows	CapacityExceeded	MaxPreparedFaces,910,848	-	-	-	-	-	-	-
+yard	full	ordinary+plants	961,256,-,-	1267532	18	930	95	plant_rows	CapacityExceeded	MaxPreparedFaces,962,961	-	-	-	-	-	-	-
+yard	full	cluster-item+plants	262144,256,-,-	1439212	37	1320	95	-	CompleteForScope	-	props/-1/-1/0/0:post;props/0/-1/0/0:a/extra-furniture,a/item,b/item,crate	a/deck,a/doorway,a/roof,b/deck,b/doorway,b/roof,bath/roof,tower/doorway,tower/item,tower/roof,post,a/extra-furniture,a/item,b/item,crate	a/roof,b/roof,bath/roof,tower/roof	-1024,0,-1024,0,0,1149239296,1149239296;0,0,-1024,0,0,1149239296,1149239296	-,-,0,-,-,1,2,-,-,3,-,-,-,-,-	-	moss/0/0:27:2ac1bc572f3321cd
+yard	full	cluster-roof+plants	262144,256,-,-	1055038	28	124	95	placement_cells	CapacityExceeded	MaxCandidatePatches,729,256	-	-	-	-	-	-	-
+yard	border	ordinary+plants	262144,256,-,-	1220240	14	1190	52	-	CompleteForScope	-	-	a/deck,a/doorway,a/extra-furniture,a/item,a/roof,b/roof,crate,post	a/roof,b/roof	-	-,-,-,-,0,1,-,-	-	moss/0/0:27:2ac1bc572f3321cd
+yard	border	cluster-item+plants	262144,256,-,-	1341840	29	1248	80	-	CompleteForScope	-	props/-1/-1/0/0:post;props/0/-1/0/0:a/extra-furniture,a/item,b/item,crate	a/deck,a/doorway,a/roof,b/roof,post,a/extra-furniture,a/item,b/item,crate	a/roof,b/roof	-1024,0,-1024,0,0,1149239296,1149239296;0,0,-1024,0,0,1149239296,1149239296	-,-,0,1,-,-,-,-,-	-	moss/0/0:27:2ac1bc572f3321cd
+yard	border	cluster-roof+plants	262144,256,-,-	1007234	24	102	85	placement_cells	CapacityExceeded	MaxCandidatePatches,729,256	-	-	-	-	-	-	-
+shore-union	border	cluster	262144,256,-,-	61100	6	0	16	-	CompleteForScope	-	props/0/0/0/0:outlying/leaf,roof	door,outlying/leaf,roof	door	0,0,0,0,0,1149239296,1149239296	-,-,-	-	-
+shore-union	border	ordinary	262144,256,-,-	35124	3	0	15	-	CompleteForScope	-	-	door,roof	-	-	-,-	-	-
+shore-two-layers	full	cluster-two	262144,256,-,-	25388	3	0	2	-	CompleteForScope	-	landscape/0/0/0/0:oak;props/0/0/0/0:fir	oak,fir	-	0,5,0,0,0,1149239296,1149239296;0,4,0,0,0,1149239296,1149239296	-,-	-	-
+shore-moved-member	full	cluster-two	262144,256,-,-	25388	3	0	2	-	CompleteForScope	-	landscape/0/0/0/0:oak;props/0/0/0/0:fir	oak,fir	-	0,5,0,0,0,1149239296,1149239296;0,4,0,0,0,1149239296,1149239296	-,-	-	-

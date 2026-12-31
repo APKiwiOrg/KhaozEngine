@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <array>
 #include <doctest/doctest.h>
+#include <optional>
 #include <ostream>
+#include <stdexcept>
 #include <utility>
 
 #ifdef _WIN32
@@ -116,6 +118,36 @@ template <typename Probe> int in_child(Probe probe) {
     return WEXITSTATUS(status);
 }
 
+/// A child process that keeps a copy of every file open at its start until this ends.
+class open_file_holder {
+  public:
+    open_file_holder() {
+        std::array<int, 2> ends{};
+        REQUIRE(pipe(ends.data()) == 0);
+        child_ = fork();
+        if (child_ == 0) {
+            close(ends[1]);
+            char byte = 0;
+            _exit(retry_interrupted([&] { return ::read(ends[0], &byte, 1); }) == 0 ? 0 : 1);
+        }
+        close(ends[0]);
+        until_closed_ = ends[1];
+        REQUIRE(child_ != -1);
+    }
+    open_file_holder(const open_file_holder&) = delete;
+    open_file_holder& operator=(const open_file_holder&) = delete;
+    ~open_file_holder() {
+        close(until_closed_);
+        int status = 0;
+        CHECK(retry_interrupted([&] { return waitpid(child_, &status, 0); }) == child_);
+        CHECK(status == 0);
+    }
+
+  private:
+    pid_t child_ = -1;
+    int until_closed_ = -1;
+};
+
 int lock_probe(const std::array<std::filesystem::path, 2>& spellings) {
     return in_child([&] {
         const auto busy = [](const std::filesystem::path& path) {
@@ -175,6 +207,29 @@ TEST_CASE("the persistent lock excludes a second process through either spelling
 }
 
 #ifndef _WIN32
+TEST_CASE("a lock ends with its owner while a child process still holds the open file" *
+          doctest::test_suite("folder_write")) {
+    const temporary_folder fixture;
+    const auto path = fixture.path / "world";
+    bool fails = false;
+    SUBCASE("released") {}
+    SUBCASE("unwound by an exception") { fails = true; }
+    std::optional<open_file_holder> child;
+    const auto save = [&] {
+        const auto lock = take(locked_folder::acquire(path, true));
+        REQUIRE(lock.exclusive());
+        child.emplace();
+        if (fails)
+            throw std::runtime_error("the save failed");
+    };
+    if (fails)
+        CHECK_THROWS_AS(save(), std::runtime_error);
+    else
+        save();
+    const auto next = take(locked_folder::acquire(path, false));
+    CHECK(next.exclusive());
+}
+
 TEST_CASE("an unsupported POSIX lock is admitted without exclusivity" * doctest::test_suite("folder_write")) {
     const temporary_folder fixture;
     const auto path = fixture.path / "lease";

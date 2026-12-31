@@ -17,7 +17,9 @@ public enum PhysicsCheckpointFailure
 public sealed class PhysicsCheckpointException : PhysicsWorldException
 {
     internal PhysicsCheckpointException(PhysicsCheckpointFailure reason, PhysicsWorldFailureReason? status = null)
-        : base(status ?? ToWorldReason(reason), null, 0, $"The physics checkpoint was refused ({reason}).")
+        : base(status ?? ToWorldReason(reason), null, 0, reason == PhysicsCheckpointFailure.WrongBuild
+            ? "The physics checkpoint has a different build identity. Development and shipping builds have separate identities."
+            : $"The physics checkpoint was refused ({reason}).")
         => Reason = reason;
 
     public new PhysicsCheckpointFailure Reason { get; }

@@ -2,15 +2,16 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_session_folder.hpp"
 #include "worlddata/map/root_surfaces.hpp"
-#include "worlddata/map/scene_plant_window.hpp"
+#include "worlddata/map/window_plants.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
-#include <limits>
+#include <iterator>
 #include <memory>
 #include <ostream>
 #include <string>
@@ -61,18 +62,23 @@ scene_source open_scene(const scene_choice& choice) {
 // The order of a limit column: the five context ceilings, then resources, bytes, faces, scopes and owner candidates.
 constexpr std::size_t byte_column = 6;
 
-scene_plant_window_limits limits_of(std::string_view text) {
+struct window_limits {
+    scene_acquisition_limits scene;
+    window_plant_limits plants;
+};
+
+window_limits limits_of(std::string_view text) {
     const auto cells = split(text, ',');
     REQUIRE(cells.size() == 10);
     const auto narrow = [&](std::size_t at) { return integer<std::int32_t>(cells[at]); };
-    scene_plant_window_limits limits;
+    window_limits limits;
     limits.scene.demand.foliage =
         scene_foliage_limits{integer<std::int64_t>(cells[0]), narrow(1), narrow(2), narrow(3), narrow(4)};
     limits.scene.demand.selected_resources = narrow(5);
     limits.scene.demand.prepared_bytes = integer<std::int64_t>(cells[byte_column]);
     limits.scene.prepared_faces = narrow(7);
     limits.scene.patch_scopes = narrow(8);
-    limits.owner_candidates = narrow(9);
+    limits.plants.owner_candidates = narrow(9);
     return limits;
 }
 
@@ -96,26 +102,61 @@ std::string keys(const std::vector<scene_resource_identity>& rows) {
     return result.empty() ? "-" : result;
 }
 
-std::string chunk_keys(const scene_plant_window& window) {
+std::string chunk_name(const std::vector<std::string>& layers, const window_plant_key& key) {
+    return layers[key.layer] + "/" + std::to_string(key.chunk.x) + "/" + std::to_string(key.chunk.z);
+}
+
+std::string chunk_keys(const window_plant_capture& capture) {
     std::string result;
-    for (const auto& chunk : window.chunks()) {
+    for (const auto& key : capture.chunks) {
         if (!result.empty())
             result.push_back(',');
-        result.append(window.layers()[chunk.layer])
-            .append("/")
-            .append(std::to_string(chunk.key.x))
-            .append("/")
-            .append(std::to_string(chunk.key.z));
+        result.append(chunk_name(capture.layers, key));
     }
     return result.empty() ? "-" : result;
 }
 
-std::uint64_t held(const scene_plant_window& window) {
-    const auto counts = window.admitted();
-    return counts.retained_bytes + counts.transient_bytes;
+/// MapFoliageStatus, which has one answer for everything that the map does not hold.
+std::string managed_status(window_status status) {
+    switch (status) {
+    case window_status::missing_support:
+        return "1";
+    case window_status::partial_residency:
+        return "3";
+    case window_status::ambiguous:
+        return "4";
+    case window_status::capacity_exceeded:
+    case window_status::out_of_memory:
+        return "5";
+    case window_status::not_representable:
+        return "6";
+    case window_status::invalid:
+        return "7";
+    default:
+        return "2";
+    }
 }
 
-void compare_work(const scene_plant_window_work& work, std::string_view expected) {
+struct plant_run {
+    plant_run(const scene_source& source, const scene_scope& scope, const window_limits& limits = {})
+        : plants(limits.plants), window(*source.map, source.generation, scope, limits.scene, products) {}
+
+    [[nodiscard]] std::uint64_t held() const {
+        const auto counts = window.admitted();
+        return counts.retained_bytes + counts.transient_bytes;
+    }
+    window_state finish() {
+        while (window.advance() == window_state::working) {
+        }
+        return window.state();
+    }
+
+    window_plants plants;
+    std::array<window_product*, 1> products{&plants};
+    window_preparation window;
+};
+
+void compare_work(const scene_foliage_discovery_work& work, std::string_view expected) {
     const std::array counts{work.source_bytes, work.chunks, work.placements, work.patches, work.paint_targets};
     std::string actual;
     for (const auto count : counts) {
@@ -140,24 +181,26 @@ void compare_capacity(const std::optional<refusal>& capacity, std::string_view e
     CHECK(std::to_string(capacity->limit()) == values[2]);
 }
 
-std::unique_ptr<scene_plant_window> compare_window(const scene_source& source, std::span<const std::string> row) {
-    REQUIRE(row.size() >= 9);
-    const auto limits = limits_of(row[5]);
+void compare_refusal(const plant_run& run, std::span<const std::string> row) {
+    CHECK(row.size() == 9);
+    REQUIRE(run.window.state() == window_state::refused);
+    const auto& failed = filled(run.window.failure());
+    CHECK(failed.step == window_step::plant_inputs);
+    CHECK(managed_status(failed.status) == row[6]);
+    compare_capacity(failed.capacity, row[7], split(row[5], ',')[byte_column] == "0");
+    compare_work(run.plants.work(), row[8]);
+}
+
+void compare_capture(const scene_source& source, const window_limits& limits, std::span<const std::string> row) {
     const window_scope scope(row);
-    auto result = scene_plant_window::capture(*source.map, source.generation, scope.value, limits);
-    if (auto* failed = std::get_if<scene_plant_window_failure>(&result)) {
-        CHECK(std::to_string(static_cast<unsigned>(failed->status)) == row[6]);
-        compare_capacity(failed->capacity, row[7], split(row[5], ',')[byte_column] == "0");
-        compare_work(failed->work, row[8]);
-        CHECK(row.size() == 9);
-        return nullptr;
-    }
-    auto window = std::get<std::unique_ptr<scene_plant_window>>(std::move(result));
+    window_inputs inputs(*source.map, source.generation, scope.value, limits.scene);
+    scene_foliage_discovery_work work;
+    const auto capture = capture_window_plants(inputs, limits.plants.owner_candidates, work);
     CHECK(row[6] == "0");
     CHECK(row[7] == "-");
-    compare_work(window->work(), row[8]);
+    compare_work(work, row[8]);
     REQUIRE(row.size() == 22);
-    const auto& witness = window->witness();
+    const auto& witness = capture.witness;
     CHECK(witness.scope_digest == row[9]);
     CHECK(witness.generation == row[10]);
     CHECK(witness.closure_hash == row[11]);
@@ -167,146 +210,190 @@ std::unique_ptr<scene_plant_window> compare_window(const scene_source& source, s
     CHECK(keys(witness.present) == row[15]);
     CHECK(keys(witness.known_empty) == row[16]);
     CHECK(keys(witness.unavailable) == row[17]);
-    CHECK(chunk_keys(*window) == row[18]);
-    CHECK(window->snapshot_id() == row[19]);
-    CHECK(held(*window) <= integer<std::uint64_t>(row[20]));
+    CHECK(chunk_keys(capture) == row[18]);
+    CHECK(capture.snapshot == row[19]);
+    CHECK(inputs.held() <= integer<std::uint64_t>(row[20]));
     if (row[21] != "0")
-        CHECK(window->admitted().peak_bytes <= integer<std::uint64_t>(row[21]));
-    return window;
+        CHECK(inputs.admitted().peak_bytes <= integer<std::uint64_t>(row[21]));
 }
 
-void compare_chunk(scene_plant_window& window, std::span<const std::string> row) {
-    REQUIRE(row.size() == 9);
-    const auto at = window.made();
-    REQUIRE(at < window.chunks().size());
-    const auto chunk = window.chunks()[at];
-    CHECK(window.layers()[chunk.layer] == row[1]);
-    CHECK(std::to_string(chunk.key.x) == row[2]);
-    CHECK(std::to_string(chunk.key.z) == row[3]);
-    const auto before = held(window);
-    const auto* failed = window.generate_next();
-    if (row[4] != "0") {
-        REQUIRE(failed != nullptr);
-        CHECK(std::to_string(static_cast<unsigned>(failed->status)) == row[4]);
-        CHECK(window.made() == 0);
-        return;
+using trace_rows = std::vector<std::vector<std::string>>;
+
+void compare_chunks(plant_run& run, std::span<const std::string> window, const trace_rows& chunks) {
+    REQUIRE(run.window.state() == window_state::working);
+    std::vector<std::uint64_t> added;
+    for (const auto& row : chunks) {
+        CAPTURE(row[1]);
+        REQUIRE(row.size() == 9);
+        const auto before = run.held();
+        const auto state = run.window.advance();
+        if (row[4] != "0") {
+            REQUIRE(state == window_state::refused);
+            const auto& failed = filled(run.window.failure());
+            CHECK(failed.step == window_step::plant_rows);
+            CHECK(managed_status(failed.status) == row[4]);
+            CHECK(run.plants.rows() == nullptr);
+            CHECK(run.held() == 0);
+            return;
+        }
+        added.push_back(run.held() - before);
     }
-    REQUIRE(failed == nullptr);
-    REQUIRE(window.made() == at + 1);
-    const auto& rows = window.rows(at);
-    CHECK(rows.columns.xs.size() == integer<std::size_t>(row[5]));
-    CHECK(map_plant_columns::column_digest(plant_status::complete, rows.columns) == row[6]);
-    CHECK(rows.digest == row[7]);
-    CHECK(map_plant_columns::work_text(rows.work) == row[8]);
-    // The last chunk gives the inputs back, so only the others can show what one chunk adds.
-    if (window.made() < window.chunks().size())
-        CHECK(held(window) - before <= static_cast<std::uint64_t>(rows.work.retained_bytes));
+    REQUIRE(run.window.state() == window_state::whole);
+    REQUIRE(run.plants.rows() != nullptr);
+    const auto& rows = *run.plants.rows();
+    CHECK(rows.snapshot == window[19]);
+    CHECK(keys(rows.witness.required) == window[14]);
+    REQUIRE(rows.chunks.size() == chunks.size());
+    for (std::size_t at = 0; at < chunks.size(); ++at) {
+        const auto& row = chunks[at];
+        const auto& chunk = *rows.chunks[at];
+        CHECK(chunk_name(rows.layers, chunk.key) == row[1] + "/" + row[2] + "/" + row[3]);
+        CHECK(chunk.columns.xs.size() == integer<std::size_t>(row[5]));
+        CHECK(map_plant_columns::column_digest(plant_status::complete, chunk.columns) == row[6]);
+        CHECK(chunk.digest == row[7]);
+        CHECK(map_plant_columns::work_text(chunk.work) == row[8]);
+        // The last chunk gives the inputs back, so only the others can show what one chunk adds.
+        if (at + 1 < chunks.size())
+            CHECK(added[at] <= static_cast<std::uint64_t>(chunk.work.retained_bytes));
+    }
+}
+
+void compare_window(const scene_source& source, std::span<const std::string> row, const trace_rows& chunks) {
+    REQUIRE(row.size() >= 9);
+    const auto limits = limits_of(row[5]);
+    const window_scope scope(row);
+    if (row[6] == "0")
+        compare_capture(source, limits, row);
+    if (row[6] == "0" && chunks.empty())
+        return;
+    plant_run run(source, scope.value, limits);
+    run.window.advance();
+    if (row[6] == "0")
+        compare_chunks(run, row, chunks);
+    else
+        compare_refusal(run, row);
 }
 
 } // namespace
 
 TEST_CASE("a plant window answers as the managed capture and its chunks" *
           doctest::test_suite("map_scene_plant_window_seeds")) {
-    std::ifstream input("fixtures/map/scene-plant-window.tsv");
-    REQUIRE(input.good());
+    trace_rows rows;
+    for (const auto& line : map_session::lines_of("fixtures/map/scene-plant-window.tsv"))
+        rows.push_back(split(line, '\t'));
+    REQUIRE_FALSE(rows.empty());
     const auto files = map_session::files_of_map("shore");
     map_trace::scratch_folder folder;
     scene_source source;
-    std::unique_ptr<scene_plant_window> window;
     std::string damage;
-    std::size_t windows = 0, chunks = 0;
-    for (std::string line; std::getline(input, line);) {
-        if (!line.empty() && line.back() == '\r')
-            line.pop_back();
-        CAPTURE(line);
-        const auto row = split(line, '\t');
+    std::size_t windows = 0, compared = 0;
+    for (auto at = rows.begin(); at != rows.end();) {
+        const auto& row = *at++;
+        CAPTURE(std::distance(rows.begin(), at));
         if (row[0] == "M") {
             source = open_scene({row[1], row[2], row.size() > 3 ? std::string_view(row[3]) : std::string_view{}});
-        } else if (row[0] == "D") {
-            damage = row[1];
-        } else if (row[0] == "W") {
-            if (!damage.empty()) {
-                source = {};
-                map_session::restore(folder.path, files);
-                source = generation_of(map_trace::opened(open_map::from_folder(folder.path.string())), "shore");
-                map_session::damage(folder.path, damage);
-            }
-            window = compare_window(source, row);
-            ++windows;
-        } else {
-            REQUIRE(row[0] == "C");
-            REQUIRE(window != nullptr);
-            compare_chunk(*window, row);
-            ++chunks;
+            continue;
         }
+        if (row[0] == "D") {
+            damage = row[1];
+            continue;
+        }
+        REQUIRE(row[0] == "W");
+        if (!damage.empty()) {
+            source = {};
+            map_session::restore(folder.path, files);
+            source = generation_of(map_trace::opened(open_map::from_folder(folder.path.string())), "shore");
+            map_session::damage(folder.path, damage);
+        }
+        const auto next = std::find_if(at, rows.end(), [](const auto& other) { return other[0] != "C"; });
+        const trace_rows chunks(at, next);
+        at = next;
+        compare_window(source, row, chunks);
+        ++windows;
+        compared += chunks.size();
     }
     CHECK(windows > 0);
-    CHECK(chunks > 0);
+    CHECK(compared > 0);
 }
 
 namespace {
 
-scene_plant_window_result shore_capture(const scene_source& source) {
+scene_scope shore_scope() {
     constexpr static std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
-    const scene_scope scope{
-        {{}, {-2, -2}, {4, 4}, {}, {}, roles, {}, {}}, {-2, -64, -2, 4, 32, 4}, scene_channels::all};
-    return scene_plant_window::capture(*source.map, source.generation, scope, {});
-}
-
-std::unique_ptr<scene_plant_window> shore_window(const scene_source& source) {
-    auto result = shore_capture(source);
-    REQUIRE(std::holds_alternative<std::unique_ptr<scene_plant_window>>(result));
-    return std::get<std::unique_ptr<scene_plant_window>>(std::move(result));
+    return {{{}, {-2, -2}, {4, 4}, {}, {}, roles, {}, {}}, {-2, -64, -2, 4, 32, 4}, scene_channels::all};
 }
 
 } // namespace
 
-TEST_CASE("a plant window gives its inputs back with the last chunk and keeps the rows" *
+TEST_CASE("a whole plant window holds its rows, each chunk on its own charge, and nothing of its inputs" *
           doctest::test_suite("map_scene_plant_window")) {
     const auto source = open_scene({"shore", "whole"});
-    const auto window = shore_window(source);
-    REQUIRE(window->chunks().size() > 1);
-    CHECK(window->admitted().retained_bytes > 0);
+    plant_run run(source, shore_scope());
+    REQUIRE(run.window.advance() == window_state::working);
+    CHECK(run.window.admitted().retained_bytes > 0);
+    CHECK(run.plants.rows() == nullptr);
+    REQUIRE(run.finish() == window_state::whole);
+    REQUIRE(run.plants.rows() != nullptr);
+    const auto& rows = *run.plants.rows();
+    REQUIRE(rows.chunks.size() > 1);
+    auto charged = rows.charge.bytes();
     std::uint64_t plants = 0;
-    while (window->made() < window->chunks().size()) {
-        REQUIRE(window->generate_next() == nullptr);
-        plants += window->rows(window->made() - 1).columns.xs.size();
+    for (const auto& chunk : rows.chunks) {
+        CHECK(chunk->charge.bytes() >= 96 * chunk->columns.xs.size());
+        charged += chunk->charge.bytes();
+        plants += chunk->columns.xs.size();
     }
     REQUIRE(plants > 0);
-    CHECK(window->admitted().retained_bytes == 0);
-    const auto kept = held(*window);
-    CHECK(kept >= 96 * plants);
-    CHECK(window->generate_next() == nullptr);
-    CHECK(window->made() == window->chunks().size());
-    CHECK(held(*window) == kept);
+    CHECK(run.held() == charged);
+    CHECK(run.window.advance() == window_state::whole);
+    CHECK(run.held() == charged);
 }
 
-TEST_CASE("a refused chunk ends its plant window and every later call repeats the refusal" *
+TEST_CASE("a chunk short of samples, scopes or faces ends its plant window and later calls repeat the refusal" *
           doctest::test_suite("map_scene_plant_window")) {
     const auto source = open_scene({"shore", "whole"});
-    const auto reference = shore_window(source);
-    // A chunk without plants takes no sample, so the starved one must have plants and follow a made one.
-    std::size_t planted = 0;
-    while (reference->made() < reference->chunks().size()) {
-        REQUIRE(reference->generate_next() == nullptr);
-        if (planted == 0 && reference->made() > 1 && !reference->rows(reference->made() - 1).columns.xs.empty())
-            planted = reference->made() - 1;
+    plant_run reference(source, shore_scope());
+    REQUIRE(reference.finish() == window_state::whole);
+    // All three count over the whole window, so one less refuses the last chunk with plants.
+    std::size_t samples = 0, before = 0;
+    const auto& chunks = reference.plants.rows()->chunks;
+    for (std::size_t at = 0; at < chunks.size(); ++at)
+        if (const auto count = chunks[at]->columns.xs.size(); count != 0) {
+            samples += count;
+            before = at;
+        }
+    REQUIRE(before > 0);
+    const auto used = reference.window.admitted();
+    const auto limited = [&](std::string_view counter, std::int32_t missing) {
+        window_limits limits;
+        if (counter == "samples")
+            limits.plants.declared.emplace().chunk.query_samples = static_cast<std::int64_t>(samples) - missing;
+        else if (counter == "scopes")
+            limits.scene.patch_scopes = used.patch_scopes - missing;
+        else
+            limits.scene.prepared_faces = static_cast<std::int32_t>(used.prepared_faces) - missing;
+        return limits;
+    };
+    for (const std::string_view counter : {"samples", "scopes", "faces"}) {
+        CAPTURE(counter);
+        plant_run exact(source, shore_scope(), limited(counter, 0));
+        CHECK(exact.finish() == window_state::whole);
+        plant_run run(source, shore_scope(), limited(counter, 1));
+        for (std::size_t piece = 0; piece <= before; ++piece)
+            REQUIRE(run.window.advance() == window_state::working);
+        CHECK(run.held() > 0);
+        REQUIRE(run.window.advance() == window_state::refused);
+        const auto& failed = filled(run.window.failure());
+        CHECK(failed.step == window_step::plant_rows);
+        CHECK(failed.status == window_status::capacity_exceeded);
+        CHECK(run.plants.rows() == nullptr);
+        CHECK(run.held() == 0);
+        CHECK(run.window.advance() == window_state::refused);
+        CHECK(filled(run.window.failure()).status == window_status::capacity_exceeded);
     }
-    REQUIRE(planted > 0);
-    const auto window = shore_window(source);
-    while (window->made() < planted)
-        REQUIRE(window->generate_next() == nullptr);
-    scene_plant_limits starved;
-    starved.chunk.samples = 0;
-    const auto* failed = window->generate_next(starved);
-    REQUIRE(failed != nullptr);
-    CHECK(failed->status == plant_status::capacity_exceeded);
-    CHECK(window->made() == 0);
-    CHECK(held(*window) == 0);
-    CHECK(window->generate_next() == failed);
 }
 
-TEST_CASE("a plant window reads map.json at its start and at its end, and a change before the end refuses it" *
+TEST_CASE("a window reads map.json at its start and at its end, and a change before the end refuses it" *
           doctest::test_suite("map_scene_plant_window")) {
     map_trace::scratch_folder folder;
     map_session::restore(folder.path, map_session::files_of_map("shore"));
@@ -321,27 +408,29 @@ TEST_CASE("a plant window reads map.json at its start and at its end, and a chan
                                   if (++file.reads == file.change_at)
                                       std::ofstream(file.path, std::ios::app | std::ios::binary) << '\n';
                               }});
-    CHECK_FALSE(shore_window(source)->chunks().empty());
+    plant_run undisturbed(source, shore_scope());
+    REQUIRE(undisturbed.finish() == window_state::whole);
+    CHECK_FALSE(undisturbed.plants.rows()->chunks.empty());
     CHECK(manifest.reads == 2);
 
     manifest.reads = 0;
     manifest.change_at = 2;
-    const auto result = shore_capture(source);
-    const auto* failed = std::get_if<scene_plant_window_failure>(&result);
-    REQUIRE(failed != nullptr);
-    CHECK(failed->status == plant_status::unavailable);
-    REQUIRE(failed->detail.has_value());
-    CHECK(filled(failed->detail).reason == refusal_reason::document_stale_window);
+    plant_run changed(source, shore_scope());
+    REQUIRE(changed.finish() == window_state::refused);
+    const auto& failed = filled(changed.window.failure());
+    CHECK(failed.step == window_step::plant_inputs);
+    CHECK(failed.status == window_status::stale);
+    CHECK(filled(failed.detail).reason == refusal_reason::document_stale_window);
+    CHECK(changed.held() == 0);
 }
 
-TEST_CASE("negative ceilings refuse a plant window before it reads" * doctest::test_suite("map_scene_plant_window")) {
+TEST_CASE("a negative ceiling refuses a window before it reads" * doctest::test_suite("map_scene_plant_window")) {
     const auto source = open_scene({"shore", "whole"});
     for (const auto ceiling : {&scene_acquisition_limits::patch_scopes, &scene_acquisition_limits::prepared_faces}) {
-        scene_plant_window_limits limits;
+        window_limits limits;
         limits.scene.*ceiling = -1;
-        const auto result = scene_plant_window::capture(*source.map, source.generation, {}, limits);
-        const auto* failed = std::get_if<scene_plant_window_failure>(&result);
-        REQUIRE(failed != nullptr);
-        CHECK(failed->status == plant_status::invalid);
+        const plant_run run(source, shore_scope(), limits);
+        REQUIRE(run.window.state() == window_state::refused);
+        CHECK(filled(run.window.failure()).status == window_status::invalid);
     }
 }

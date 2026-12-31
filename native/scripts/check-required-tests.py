@@ -146,27 +146,18 @@ TILE_COMPANIONS = {
         "mapCopy": "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
         "farWall": "TileMovementParityTests.DestinationWallStopsAnOtherwiseOpenStep",
         "everyFlag": "TileMovementParityTests.EachFlagNearABodyAnswersAsTheLiveMap",
-        "mapRepair": "TileMapBridgeTests.FailedMapCaptureRepairsBeforeReusingAnOldMatch",
-        "mapRefused": "TileMapBridgeTests.RefusedPatchKeepsEveryChangeForTheNextRead",
-        "mapSteps": "TileMapBridgeTests.MirroredEditsAnswerEveryCollisionStepAsTheOracle",
-        "mapUnchanged": "TileMapBridgeTests.EditsThatChangeNothingStayOffTheWriterAndWarmReadsAllocateNothing",
-        "mapRestored": "TileMapBridgeTests.RestoredRegionsKeepTheGenerationThatAlreadyHoldsThem",
-        "mapBorrow": "TileMapBridgeTests.EndedMapReadsCannotReleaseAnotherBorrow",
-        "mapRefresh": "TileMapBridgeTests.ReadersThatWaitForARefreshShareItsPublication",
-        "mapRetry": "TileMapBridgeTests.ReaderCaughtByAnEditRetriesOnTheNewPublication",
         "hiddenGround": "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
         "liveBake": "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
         "failedBake": "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
         "onePlane": "TileRebakeParityTests.RebakeTouchesOnlyTheRequestedPlaneOfExistingKeys",
         "liveRebake": "TileRebakeParityTests.EveryRebakeAlongTheSeamsMatchesTheLiveOne",
         "freeSlot": "TileRebakeParityTests.ReplayedOperationsGiveTheLiveOrderThroughAnEarlierFreeSlot",
-        "failedRebake": "TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheLiveOneHasHalfChanged",
+        "failedRebake": "TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheFrozenOneHasHalfChanged",
         "keptView": "TileBakeBridgeTests.RebakePreservesPreviouslyReturnedRegions",
         "installedSteps": "TileBakeBridgeTests.BothBakesInstallEveryStepAsTheOracle",
-        "keptMarks": "TileBakeBridgeTests.FailedRebakesKeepTheMapItsViewAndItsMarks",
         "refusedRebake": "TileBakeBridgeTests.RebakesThatNeverRanStayApartAndChangeNothing",
-        "resultRelease": "TileBakeBridgeTests.EveryExitReleasesItsResultAndItsMapLease",
-        "installMemory": "TileBakeBridgeTests.InstallAllocatesNothingOnceTheMapHasRoom",
+        "resultRelease": "TileBakeBridgeTests.EveryExitReleasesItsBlocksAndItsEdit",
+        "unchangedEdits": "TileBakeBridgeTests.EditsThatChangeNothingKeepAPreparedRebakeAndAllocateNothing",
         "reusedPath": "TilePathWireParityTests.ReusedWorkspaceRejectsTheOldPath",
         "pathStorage": "TilePathWireParityTests.ShortSharedOrDamagedStorageLeavesTheEarlierPathReadable",
         "pathScratch": "TilePathBridgeTests.ScratchKeepsPriorPathsAndCumulativeCounters",
@@ -2068,6 +2059,9 @@ REQUIRED = {
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
 }
 
+# Registered for x64 alone, outside every domain.
+LINUX_X64_TESTS = {"abi.GuardClearsTheUpperRegisterHalves"}
+
 COCOA_TESTS = {
     "gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread",
     "gpu.Abi.CocoaCustodyPreservesHostMetalLayers",
@@ -2216,8 +2210,7 @@ RENDERER_CONTRACT_CASES = (
         "Render3D.NativeRendererRefusalTests.ASkinThatLeavesItsPaletteNamesTheVertexAndTheMesh",
         "Render3D.NativeRendererRefusalTests.EveryNativeAssetKindAndFieldHasAPublicName",
         "Render3D.NativeRendererRefusalTests.GradeAtlasSizeRefusalKeepsItsPublicAssetKindAndIdentifiers",
-        "Render3D.NativeRendererRefusalTests.StatusOnlyRegistrationFailureHasNoProgramIdentity",
-        "Render3D.SceneRendererSelectionTests.NativeSelectionRefusesAGoldenWrite")}
+        "Render3D.NativeRendererRefusalTests.StatusOnlyRegistrationFailureHasNoProgramIdentity")}
 )
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
@@ -2599,6 +2592,8 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
             required.update(METAL_RENDER_TESTS)
         if suite == "ctest" and rid.startswith("osx-") and "gpu" in selected:
             required.update(domain_ctest_names("gpu-metal", native))
+        if suite == "ctest" and rid == "linux-x64":
+            required.update(LINUX_X64_TESTS)
         if suite == "ctest" and "worlddata" in selected:
             required.add(TILE_CTEST)
             trace_side = "native"

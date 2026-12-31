@@ -47,17 +47,16 @@ internal class WindowSceneGame : GameApp3D, IFrameCaptureTap
     /// <summary>The captured frames by name.</summary>
     internal Dictionary<string, WindowPixels> Captured { get; } = [];
 
-    /// <summary>Frames that the scene drew with the renderer the options chose.</summary>
+    /// <summary>Frames that the scene and its preview drew with the expected renderer.</summary>
     internal int DrawnFrames { get; private set; }
 
     internal IGpuDevice Device => Window.GpuDevice;
 
     protected WindowSceneFrame? RecordedFrame { get; private set; }
 
-    internal static GameAppOptions Options(RendererKind renderer)
+    internal static GameAppOptions Options()
     {
         var options = GameAppOptions.For("Native scene", Width, Height);
-        options.Renderer = renderer;
         options.RendererInitializesSwapchain = true;
         options.ClearColor = WindowSceneContent.Survivor;
         // Another app can keep the focus, and a throttled window would take ten times as long.

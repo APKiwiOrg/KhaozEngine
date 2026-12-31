@@ -228,15 +228,17 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
         with self.assertRaises(ValueError):
             AUDIT["audit_release_fp"]("linux-x64", entries)
 
-    def test_refuses_jolt_fp_options_on_shared_linux_test_sources(self):
-        entries = linux_entries("-ffp-contract=off")
-        entries.append({
-            "file": "doctest_main.cpp",
-            "output": "CMakeFiles/khaoz_native_tests.dir/doctest_main.cpp.o",
-            "arguments": ["clang++", "-mfpmath=sse", "-c", "doctest_main.cpp"],
-        })
-        with self.assertRaises(ValueError):
-            AUDIT["audit_release_fp"]("linux-x64", entries)
+    def test_refuses_jolt_fp_options_on_shared_linux_sources(self):
+        for target in ("khaoz_native_tests", "khaoz_native_core_objects"):
+            with self.subTest(target):
+                entries = linux_entries("-ffp-contract=off")
+                entries.append({
+                    "file": "shared.cpp",
+                    "output": f"CMakeFiles/{target}.dir/shared.cpp.o",
+                    "arguments": ["clang++", "-mfpmath=sse", "-c", "shared.cpp"],
+                })
+                with self.assertRaises(ValueError):
+                    AUDIT["audit_release_fp"]("linux-x64", entries)
 
     def test_jpeg_thumbnail_allows_only_its_source_local_fp_option(self):
         native = Path(__file__).resolve().parents[1]

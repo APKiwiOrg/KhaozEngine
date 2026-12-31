@@ -17,7 +17,7 @@ struct scene_foliage_window {
     std::uint64_t owner_candidates{};
     std::uint64_t owner_key_visits{};
 
-    [[nodiscard]] scene_foliage_demand demand() const noexcept { return {owners, seats, prepared_bytes, true}; }
+    [[nodiscard]] scene_foliage_demand demand() const noexcept { return {owners, seats, prepared_bytes}; }
 };
 
 struct scene_foliage_window_failure {
@@ -28,9 +28,10 @@ struct scene_foliage_window_failure {
 
 using scene_foliage_window_result = std::variant<scene_foliage_window, scene_foliage_window_failure>;
 
-[[nodiscard]] scene_foliage_window_result plan_scene_foliage(const open_map& map,
-                                                             std::shared_ptr<const scene_generation> generation,
-                                                             const scene_scope& scope, scene_demand_limits limits = {},
-                                                             std::int32_t owner_limit = 1'048'576) noexcept;
+/// A workspace takes the bytes of the plan while it is made and keeps the prepared ones.
+[[nodiscard]] scene_foliage_window_result
+plan_scene_foliage(scene_manifest manifest, std::shared_ptr<const scene_generation> generation,
+                   const scene_scope& scope, scene_demand_limits limits = {}, std::int32_t owner_limit = 1'048'576,
+                   scene_acquisition_admission::workspace* workspace = nullptr) noexcept;
 
 } // namespace khaoz::worlddata::map

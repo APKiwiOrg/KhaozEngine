@@ -26,8 +26,8 @@ struct axis_range {
 };
 
 axis_range inside_world(std::int64_t first, std::int64_t last) noexcept {
-    return {static_cast<std::int32_t>(std::max(first, square_low)),
-            static_cast<std::int32_t>(std::min(last, square_high))};
+    return {static_cast<std::int32_t>(std::clamp(first, square_low, square_high + 1)),
+            static_cast<std::int32_t>(std::clamp(last, square_low - 1, square_high))};
 }
 
 /// The exact product of a double and a hundred, rounded down.

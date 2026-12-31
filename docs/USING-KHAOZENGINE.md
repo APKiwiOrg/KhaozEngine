@@ -745,34 +745,29 @@ size draws no 3D. Override
 
 **3D renderer selection.** The native renderer draws 3D by default. It needs a native token from the GPU device,
 which the C++ Vulkan and Metal backends carry. A device without one, such as a test double, draws with
-the managed renderer and logs that once per process. `GameAppOptions.Renderer`, or a `RendererKind` passed to
-`Render3DSurface`, takes precedence over `KE_RENDERER=managed|native`. The environment values are case-insensitive and
-unrecognized values are logged once and ignored. A device without a native token refuses an explicit `Native`
-request. `GameApp3D.CreatePreview` uses the app's renderer. Standalone previews without an explicit renderer and
-snapshots use the environment and the default. See the
+the managed renderer and logs that once per process. The variable `KE_RENDERER=managed|native` overrides that. Its
+values are case-insensitive and unrecognized values are logged once and ignored. A device without a native token
+refuses `KE_RENDERER=native`. See the
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
 
 #### Moving to the native renderer
 
-A game that names no renderer draws with the native one after it repins. To go back, set
-`GameAppOptions.Renderer = RendererKind.Managed` or `KE_RENDERER=managed`. The option covers `GameApp3D`, its surface
-and `CreatePreview`. A `Render3DSurface` or `Render3DPreview` the game builds itself takes the renderer as a
-constructor argument. `Render3DSnapshot` captures have no argument, so only the variable reaches them. Check these
-differences before repinning:
+A game draws with the native renderer after it repins. To go back, set `KE_RENDERER=managed`. It covers every scene
+that is created while it is set: `GameApp3D`, surfaces, previews and `Render3DSnapshot` captures. A game that needs it
+in code sets the variable before it creates its app or device. No API selects or reports the renderer, because the
+managed one and this variable are temporary and go together. Check these differences before repinning:
 
 - A `Render3DSnapshot` capture of one frame draws two on the native renderer, so the draw callback runs twice.
-- A golden bake is refused on the native renderer with `GoldenBakeRequiresManaged`. Set `KE_RENDERER=managed` for it.
+- A golden bake draws with the native renderer, like every other capture. It needs no variable of its own.
 - A refused frame throws `NativeRendererException` with its `Reason`. A game that does not catch it ends.
 - A lost device refuses no frame. The native scene skips its 3D draw, its frame results read empty and unloads stay
   quiet, while creating or loading an asset refuses with `DeviceUnavailable`.
-- Begin, prepare and record frames, upload assets (including `LoadSurfaceMaps`), release resources, unload assets
-  and dispose the native scene on the thread that created it. A call refused with `WrongThread` can be repeated
-  on that thread.
+- Begin, prepare and record frames, upload assets (including `LoadSurfaceMaps`), read assets back, release resources,
+  unload assets and dispose the native scene on the thread that created it. A call refused with `WrongThread` can be
+  repeated on that thread.
 - If a GPU device supplies a native token but starting the native renderer fails, the scene constructor throws.
-  To use the managed renderer, select it before recreating the scene. The constructor has no automatic fallback
+  To use the managed renderer, set the variable before recreating the scene. The constructor has no automatic fallback
   for a failed native startup.
-- `DebugReadSplatAlbedoMip` requires the managed renderer. On a native scene it throws
-  `NativeRendererException` with reason `SplatAlbedoReadbackRequiresManaged`.
 - A custom host calls `PrepareFrame(width, height)` before it opens the frame command list. The call without a size
   prepares nothing natively, and the draw is then refused with `FrameNotPrepared`. After native 3D recording, bind the
   window framebuffer again before recording later passes on the list. `GameApp3D` does both.
@@ -12182,7 +12177,11 @@ The engine's [PhysicsTrace tool](../tools/PhysicsTrace/) can save a checkpoint b
 into a fresh Jolt world at `run --restore-tick <tick>`. The checkpoint carries the installed topology,
 origin, completed tick and solver state. Native schema 10 also carries the installation frame and bounded rebase
 state. Restore requires the same native build identity and schema because it includes solver-specific state.
-Rebuilding with the same checkpoint source inputs, compiler, target, flags and configuration preserves the identity.
+The identity covers the physics, Jolt and core ABI sources, their headers, their effective compiler commands, the
+compiler and SDK settings, and the configuration. Restore reports `PhysicsCheckpointFailure.WrongBuild` if the
+checkpoint has another build identity. Development and shipping builds have separate identities because the
+dev preset uses additional precompiled headers. Saved checkpoints survive changes elsewhere in the engine as
+long as the identity inputs stay the same.
 For a replay on another RID or build, retain the portable ordered input recipe and compare canonical trace
 fields with `compare`. The checkpoint entry points
 are internal to the adapter and its tooling. [Native checkpoint and trace details](../native/README.md#checkpoint-area)
@@ -15184,9 +15183,11 @@ Editor region deletion and create-undo use that explicit deletion path. `TileWor
 is that plus load-everything. A region the manifest knows about but that is not in memory cannot be created
 blind: `GetOrCreateRegion` and `RequireRegion` both throw for it, so a save can never blank authored terrain.
 
-You can create a world in memory without the native library. Opening or saving a world folder requires its
-worlddata domain, including for worlds without tile layers. Each open captures the
-manifest once and runs any registered migrations on that capture. `TileWorldFiles.Open(dir)` exposes the
+You can create a layer-free world in memory without the native library. Opening or saving a world folder
+requires its worlddata domain, including for worlds without tile layers. Allocating a collision region
+also requires that domain, including when baking collision or opening a world with loaded regions in
+`TileEditingDocument`. Each open captures the manifest once and runs any registered migrations on
+that capture. `TileWorldFiles.Open(dir)` exposes the
 original decoded `ManifestText` and an immutable snapshot of the ordered region keys and hashes. Its
 `ReadRegionFile(coord)` returns owned bytes matching the captured hash or null for an unlisted region.
 A null hash stays null as written in the manifest, and reading a file with that hash refuses with
@@ -15316,6 +15317,10 @@ edit, and a wall is one edge shared by two tiles (the baker sets the bit on both
 objects. Pass `Rebake` a rect covering the FULL footprint of anything you removed, measured with
 `TileFootprint.Of` before the removal, because a rebake can only re-derive the tiles it clears. Branch on
 `TilePath.Reached`, never on `Tiles.Count`: a partial walk to the nearest reachable tile carries steps too.
+The bake runs in C++. Every region has to have the document's plane count, and a map that you rebake has to have it too.
+Otherwise the call throws `TileWorldException` with `RegionPlaneCountMismatch` or `CollisionPlaneCountMismatch`. A rebake
+that throws leaves the map as it was. Several threads may bake one document while nobody writes or saves it, and a native
+renderer may take its version of the world beside them.
 
 The `Bake` overload taking `Func<int, int, int, bool> groundBlocked` replaces only the ground rule. Its arguments
 are absolute world tile X and Z plus a zero-based plane, and it runs once for every tile and plane in every loaded
@@ -15342,14 +15347,13 @@ on it, so an interaction click against a walled-in target costs one window rathe
 Both pathfinder entry points require the window's near and exclusive far edges to fit signed 32-bit tile
 coordinates. A start and radius that cross the boundary throw instead of wrapping to the opposite extreme.
 
-**A caller that paths on a tick hands `FindPath` a `TilePathfinderScratch`.** The default call allocates the two
-`(2r + 1)^2` window arrays every search, about 83 KB at radius 64, which is nothing for an editor click and is
-the steady-state Gen0 rate of a server walking every actor. A scratch owns those arrays plus the BFS queue and
-is reused across calls, so the search allocates only its result. `new TilePathfinderScratch(64)` pre-sizes it, a
+**A caller that paths on a tick hands `FindPath` a `TilePathfinderScratch`.** The search runs in C++. The default
+call allocates its `(2r + 1)^2` distances and parents every time, about 83 KB at radius 64, which is nothing for an
+editor click and is the steady-state Gen0 rate of a server walking every actor. A scratch owns those arrays, the queue
+and a step buffer and is reused across calls, so the search allocates only its result. `new TilePathfinderScratch(64)` pre-sizes it, a
 bigger radius later grows it once, and `Capacity` reports the window it currently holds. It is one mutable
-buffer set and NOT thread safe, so give each worker its own. The walk does not change: `FindPath` resets the
-window to exactly what fresh arrays hold before every search, so a scratch-fed path is byte identical to the
-allocating one.
+buffer set and NOT thread safe, so give each worker its own. The walk does not change: a scratch-fed path is byte
+identical to the allocating one.
 
 **Picking and prefabs.** `TileRaycast.Pick(doc, plane, origin, direction)` is the GPU-free ray against the
 lattice. It consumes `TileGroundTriangles` for the canonical cut, authored diagonal split and `TileLatticePoint`
@@ -15561,7 +15565,7 @@ library requirements below.
 | Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
 | Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live document queries such as `TileWorldMapSource` and `TileGroundSampler` still require the document to stay unchanged while they run |
 | Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
-| The native library | Opening a world file and creating a layer in memory both require the worlddata library. When the library is unavailable, both operations throw the native load refusal, an `InvalidOperationException` |
+| The native library | Opening a world file, creating a layer, and allocating collision storage for a region require the worlddata library. A collision bake or an editor opening a world with regions needs that storage. When the library is unavailable, these operations throw `NativeLibraryUnavailableException` |
 
 ```csharp
 // Before: plane.Heights = heights;                 The world and the caller shared one array.
@@ -15730,9 +15734,10 @@ so a server or a tool never drags in `Render3D`.
 var scene = new Scene3DTileWorldScene(scene3d);              // the shipped ITileWorldScene, tests use a fake
 var resolver = new GreyboxMeshResolver(doc.TileSize, doc.PlaneHeight);  // a game supplies its own ITileMeshResolver
 using var view = new TileWorldView(scene, doc, catalogs, resolver);
-var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);  // TileWorldSource
+var residency = new TileRegionResidency(source, view,         // TileWorldSource
+    new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 2, UnloadRadius: 3));
 
-residency.PrimeAround(playerTile);                           // teleport: fill the ring and settle NOW
+residency.PrimeAround(playerTile);                           // teleport: load the ring, settle its gameplay ground now
 
 // per frame
 view.Observer = playerTile;                                  // drives the roof rule
@@ -15968,9 +15973,8 @@ material base colour, so a palette-painted kit needs no textures. The full contr
 
 ### Large TileWorld LOD, HLOD and region residency (18.38.0)
 
-The default stays the existing synchronous region ring and ordinary props at `PropDrawRadius` 96 m. Opt selected
-archetypes into the shared cluster owner through `TileWorldViewOptions.PropLayers`, then give the residency the
-three-state profile:
+By default props draw out to `PropDrawRadius`, 96 m. Opt selected archetypes into the shared cluster owner through
+`TileWorldViewOptions.PropLayers`, then give the region ring radii that reach as far:
 
 ```csharp
 var treeLayer = new TilePropLayerDefinition
@@ -15990,7 +15994,6 @@ using var view = new TileWorldView(scene, doc, catalogs, resolver, options);
 var regions = new TileRegionResidency(
     source,
     view,
-    TileResidencyConfig.Default,
     new TileRegionResidencyProfile(GameplayRadius: 4, DecorRadius: 10, UnloadRadius: 12));
 ```
 
@@ -16274,8 +16277,8 @@ document to its native side, so call it on the thread that owns the document.
 into region marks, because corner heights, central-difference normals and the four-tile corner blend all read ACROSS
 region borders, so an edit one tile inside a border changes the neighbour's mesh. `Flush` then rebuilds oldest first
 up to `TileWorldViewOptions.MaxRebuildsPerFlush` (16), leaving the rest counted by `PendingRebuilds`, and
-`Flush(int.MaxValue)` is the settle-now form for a view without a residency profile. A region kept by a three-state
-profile is never meshed in `Flush`: its marks submit background ground builds, plus cover once per region for a
+`Flush(int.MaxValue)` is the settle-now form for directly loaded regions. A region kept by `TileRegionResidency`
+is never meshed in `Flush`: its marks submit background ground builds, plus cover once per region for a
 gameplay region, while the previous mesh keeps drawing, so `Flush(int.MaxValue)` no longer settles profile ground.
 Only `PrimeAround` and explicit offline `SettleForCapture` calls do. With an authored water bed the next mark on
 such a region stays in `PendingRebuilds` until that ground has landed in `Draw`, so a loop that calls
@@ -16364,6 +16367,9 @@ if (editing.IsDirty) { TileWorldFile.Save(doc, dir); editing.MarkSaved(); }
 history position from `MarkSaved` and the authored content. A command supplies dirty areas for its effects.
 Engine records also supply areas for actual writes beyond those it named. Read `PendingRebuilds` and give
 each rect to `TileWorldView.MarkDirty`, which adds its own seam margin. Call `AcknowledgeRebuilds` once done.
+An entry with a `FoliageLayerId` reports that layer alone, over the tiles that its raster covers. Collision skips it.
+Give the editor and the view of one world the same `TileWorldCatalogs` object, because two objects, even with equal
+entries, are compared again at every step.
 
 Successive moves of one object share a gesture. `SealGesture()` starts a new gesture on release, focus loss
 or save. Undo and redo also seal it. The MCP tool seals after every command.
@@ -21786,12 +21792,10 @@ The scene's output blit belongs to post. The window's presentation happens later
 
 To measure scene GPU execution in a headless capture, call `Render3DSnapshot.CaptureWithGpuTime`,
 `Render3DSnapshot.CaptureSequenceWithGpuTime` or `TileWorldSnapshot.CapturePerspectiveSequenceWithGpuTime`.
-The capture result's
-`Renderer` comes from `Scene3D.LastFrameRenderer`. Its nullable `GpuTimeMs` comes from a two-entry timestamp
-batch on devices that can mark the end of the list. The snapshot reads the batch after the existing pixel
-readback completes. Warm-up frames run without timing. An unsupported device or an unavailable batch yields
-`null`. For nonblocking measurements in a live loop, use the GPU timestamp-pool API and retained completion
-fences.
+The capture result's nullable `GpuTimeMs` comes from a two-entry timestamp batch on devices that can mark the end
+of the list. The snapshot reads the batch after the existing pixel readback completes. Warm-up frames run without
+timing. An unsupported device or an unavailable batch yields `null`. For nonblocking measurements in a live loop, use
+the GPU timestamp-pool API and retained completion fences.
 
 `ModelMs` includes underwater caustic planning and recording, opaque light-cluster construction, model and terrain
 instanced draws, and blob shadows with their depth resolve. Later depth and color resolves and ground decals belong to
@@ -22899,7 +22903,7 @@ not a switch, and there is nowhere to flip it today.
 
 The exception is what you now get for calling one of these mid-frame, on every backend: `Scene3D.LoadTexture`
 with mips, `Scene3D.LoadSplatMaterial`, `Scene3D.LoadTileGroundMaterial` with mips, `Scene3D.DebugReadShadowMap`,
-`Scene3D.DebugReadSplatAlbedoMip` on the managed renderer, any
+`Scene3D.DebugReadSplatAlbedoMip`, any
 `GpuReadback` entry point, `Render2DSurface.CaptureToTexture` / `CaptureToRgba`, `Render3DPreview.Capture`,
 `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a device with GPU completion fences (its retire barrier
 submits). Move the call into the pre-record phase. A one-level `LoadTexture` or `LoadTileGroundMaterial`
@@ -27390,9 +27394,8 @@ GoldenResult result = GoldenImage.Check(
     captureBackend: capture.Backend);
 ```
 
-Set `KE_UPDATE_GOLDENS=1` to write the canonical golden instead of comparing. Set `KE_RENDERER=managed` as well
-when baking a 3D capture. Only the exact value `1` enables a write. Every other value follows the normal compare or
-missing-golden path. A read, parse or write failure returns
+Set `KE_UPDATE_GOLDENS=1` to write the canonical golden instead of comparing. Only the exact value `1` enables a
+write. Every other value follows the normal compare or missing-golden path. A read, parse or write failure returns
 `Pass = false`, leaves `SkipReason` null, and includes the path plus the concrete failure in `Detail`.
 
 ### Localization coverage (`KhaozEngine.Localization.TestKit`)

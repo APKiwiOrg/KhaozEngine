@@ -223,11 +223,11 @@ bool world_complete(const scene_generation& source, const scene_scope& scope, co
 
 class acquisition {
   public:
-    acquisition(const open_map& map, std::shared_ptr<const scene_generation> source, const scene_scope& scope,
+    acquisition(scene_manifest manifest, std::shared_ptr<const scene_generation> source, const scene_scope& scope,
                 const scene_acquisition_limits& limits, scene_acquisition_result& returned,
                 scene_acquisition_admission* shared, scene_dependency_store* dependencies)
-        : map_(map), generation_(std::move(source)), scope_(scope), limits_(limits), result_(returned), shared_(shared),
-          dependencies_(dependencies) {
+        : manifest_(manifest), generation_(std::move(source)), scope_(scope), limits_(limits), result_(returned),
+          shared_(shared), dependencies_(dependencies) {
         if (shared_)
             workspace_.emplace(shared_->begin());
     }
@@ -240,7 +240,7 @@ class acquisition {
         auto& value = result_.witness;
         value.closure_hash = generation_->assets().graph().hash();
         value.generation = generation_->digest();
-        const auto demand = discover_scene(map_, generation_, scope_, limits_.demand,
+        const auto demand = discover_scene(manifest_, generation_, scope_, limits_.demand,
                                            request ? std::optional(request->demand) : std::nullopt,
                                            scene_merge_mode::defer, shared_, work_of(workspace_));
         value.scope_digest = demand.scope_digest;
@@ -275,7 +275,7 @@ class acquisition {
         auto native = acquire_native(demand.native_patches, work_of(input_work));
         const auto input_payload_bytes = native.retained_payload_bytes;
         scene_surface_admission admission(result_.work.patch_scopes, limits_.patch_scopes, limits_.paint_targets,
-                                          shared_, &result_.work.paint_targets);
+                                          shared_);
         check_paint_targets(native, admission);
         auto input = make_scene_effective_input(generation_, std::move(merged), std::move(native),
                                                 demand.native_surfaces, !request);
@@ -341,10 +341,7 @@ class acquisition {
         witness_.finish(value.scope_digest);
         demand_limit("MaxSelectedResources", witness_.required_count(), limits_.demand.selected_resources);
         const auto whole = world_complete(*generation_, scope_, demand, native_patch_count);
-        if (!request || !request->caller_checks_manifest) {
-            scene_scan manifest({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
-            attest_scene_manifest(map_, generation_->lease(), manifest);
-        }
+        manifest_.after_reads(generation_->lease());
 
         std::shared_ptr<const scene_foliage_result> retained_foliage;
         if (generation_->foliage_source())
@@ -408,7 +405,7 @@ class acquisition {
     }
 
     void check_paint_targets(const scene_native_input& native, scene_surface_admission& admission) const {
-        if (!limits_.paint_targets)
+        if (!limits_.paint_targets && shared_ == nullptr)
             return;
         for (const auto* surface : native.surfaces)
             if (surface->ground.role == static_cast<std::uint8_t>(surface_role::paint_override)) {
@@ -419,7 +416,7 @@ class acquisition {
             }
     }
 
-    const open_map& map_;
+    scene_manifest manifest_;
     std::shared_ptr<const scene_generation> generation_;
     const scene_scope& scope_;
     const scene_acquisition_limits& limits_;
@@ -432,14 +429,14 @@ class acquisition {
 
 } // namespace
 
-static scene_acquisition_result acquire(const open_map& map, std::shared_ptr<const scene_generation> source,
+static scene_acquisition_result acquire(scene_manifest manifest, std::shared_ptr<const scene_generation> source,
                                         const scene_scope& scope, const scene_acquisition_limits& limits,
                                         std::optional<scene_acquisition_foliage> foliage,
                                         scene_acquisition_admission* shared,
                                         scene_dependency_store* dependencies) noexcept {
     try {
         scene_acquisition_result result;
-        acquisition run(map, std::move(source), scope, limits, result, shared, dependencies);
+        acquisition run(manifest, std::move(source), scope, limits, result, shared, dependencies);
         try {
             run.run(foliage);
         } catch (failed_scene& failure) {
@@ -478,7 +475,7 @@ static scene_acquisition_result acquire(const open_map& map, std::shared_ptr<con
     }
 }
 
-static scene_acquisition_result dependencies_of(const open_map& map, const scoped_scene& scene,
+static scene_acquisition_result dependencies_of(scene_manifest manifest, const scoped_scene& scene,
                                                 const scene_scope& scope, scene_acquisition_admission* shared,
                                                 scene_dependency_store* dependencies) noexcept {
     const auto limits = [](const space_query_limits& query) {
@@ -498,7 +495,7 @@ static scene_acquisition_result dependencies_of(const open_map& map, const scope
     };
     if (std::ranges::equal(limits(scope.surfaces.limits), limits(scene.acquisition().view().scope.limits),
                            std::less_equal{}))
-        return acquire(map, scene.generation_owner(), scope, scene.limits(), {}, shared, dependencies);
+        return acquire(manifest, scene.generation_owner(), scope, scene.limits(), {}, shared, dependencies);
 
     scene_acquisition_result result;
     try {
@@ -520,24 +517,24 @@ static scene_acquisition_result dependencies_of(const open_map& map, const scope
     return result;
 }
 
-scene_acquisition_result acquire_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
+scene_acquisition_result acquire_scene(scene_manifest manifest, std::shared_ptr<const scene_generation> source,
                                        const scene_scope& scope, const scene_acquisition_limits& limits,
                                        std::optional<scene_acquisition_foliage> foliage,
                                        scene_acquisition_admission* shared) noexcept {
-    return acquire(map, std::move(source), scope, limits, foliage, shared, nullptr);
+    return acquire(manifest, std::move(source), scope, limits, foliage, shared, nullptr);
 }
 
-scene_acquisition_result acquire_scene_dependencies(const open_map& map, const scoped_scene& scene,
+scene_acquisition_result acquire_scene_dependencies(scene_manifest manifest, const scoped_scene& scene,
                                                     const scene_scope& scope,
                                                     scene_acquisition_admission* shared) noexcept {
-    return dependencies_of(map, scene, scope, shared, nullptr);
+    return dependencies_of(manifest, scene, scope, shared, nullptr);
 }
 
-scene_acquisition_result acquire_scene_dependencies(const open_map& map, const scoped_scene& scene,
+scene_acquisition_result acquire_scene_dependencies(scene_manifest manifest, const scoped_scene& scene,
                                                     const scene_scope& scope,
                                                     scene_dependency_store& dependencies) noexcept {
     auto* store = &dependencies.generation() == &scene.generation() ? &dependencies : nullptr;
-    return dependencies_of(map, scene, scope, &dependencies.admission(), store);
+    return dependencies_of(manifest, scene, scope, &dependencies.admission(), store);
 }
 
 } // namespace khaoz::worlddata::map

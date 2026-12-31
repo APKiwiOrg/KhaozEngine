@@ -427,14 +427,17 @@ public sealed class TileLayerTests
                 Assert.Equal((x & 1) != 0 ? TileCollisionFlags.Blocked : TileCollisionFlags.None, map.Get(x, z, 0));
         Assert.Equal(new byte[Count], before);
         // Without a rule the bake reads the layers itself, and they hold what the rule wrote.
-        Assert.Equal(map.Planes(default)![0], TileCollisionBaker.Bake(document, TileWorldCatalogs.Greybox()).Planes(default)![0]);
+        var normal = TileCollisionBaker.Bake(document, TileWorldCatalogs.Greybox());
+        using var customFlags = new TileCollisionFlagsView(map.Block(default));
+        using var normalFlags = new TileCollisionFlagsView(normal.Block(default));
+        Assert.Equal(customFlags.Values.ToArray(), normalFlags.Values.ToArray());
     }
 
-    /// <summary>Counts what the runtime is told about native memory, for blocks of one size.</summary>
-    private sealed class ChargeListener(long bytes) : EventListener
+    /// <summary>Adds up the native memory that the runtime is told about.</summary>
+    private sealed class ChargeListener : EventListener
     {
         private readonly ManualResetEventSlim _ended = new();
-        private int _added, _removed;
+        private long _added, _removed;
 
         protected override void OnEventSourceCreated(EventSource source)
         {
@@ -447,15 +450,15 @@ public sealed class TileLayerTests
             bool added = e.EventName == "IncreaseMemoryPressure";
             if (!added && e.EventName != "DecreaseMemoryPressure") return;
             long charge = Convert.ToInt64(e.Payload![0], CultureInfo.InvariantCulture);
-            if (charge == bytes) Interlocked.Increment(ref (added ? ref _added : ref _removed));
-            else if (charge == bytes + 1 && !added) _ended.Set();
+            if (charge != 1) Interlocked.Add(ref (added ? ref _added : ref _removed), charge);
+            else if (!added) _ended.Set();
         }
 
-        /// <summary>The counts once every event before this call has come in.</summary>
-        internal (int Added, int Removed) Finish()
+        /// <summary>The sums once every event before this call has come in.</summary>
+        internal (long Added, long Removed) Finish()
         {
-            GC.AddMemoryPressure(bytes + 1);
-            GC.RemoveMemoryPressure(bytes + 1);
+            GC.AddMemoryPressure(1);
+            GC.RemoveMemoryPressure(1);
             Assert.True(_ended.Wait(TimeSpan.FromMinutes(1)), "The runtime reported no memory pressure.");
             return (Volatile.Read(ref _added), Volatile.Read(ref _removed));
         }
@@ -468,10 +471,10 @@ public sealed class TileLayerTests
     public void EachBufferIsChargedOnceAndGivenBackOnce()
     {
         Settle();
-        using var charges = new ChargeListener(2 * Odd);
-        ChargeFiveBuffers();
+        long before = TileNativePressure.Process.Held;
+        Assert.Equal(before + 5 * 2 * Odd, HeldWithFiveBuffers());
         Settle();
-        Assert.Equal((5, 5), charges.Finish());
+        Assert.Equal(before, TileNativePressure.Process.Held);
     }
 
     [NativeFact]
@@ -479,26 +482,52 @@ public sealed class TileLayerTests
     {
         Settle();
         const int textUnits = 2873;
-        using var charges = new ChargeListener(40 + 2 * textUnits);
-        ChargeRowBlock(textUnits);
+        long before = TileNativePressure.Process.Held;
+        Assert.Equal(before + 40 + 2 * textUnits, HeldWithARowBlock(textUnits));
         Settle();
-        Assert.Equal((1, 1), charges.Finish());
+        Assert.Equal(before, TileNativePressure.Process.Held);
+    }
+
+    [NativeTheory]
+    [InlineData(1)]
+    [InlineData(3000)]
+    public void TheRuntimeHearsOfBuffersAndOfTheirEnd(int count)
+    {
+        const long slack = TileNativePressure.Slack;
+        Settle();
+        using var charges = new ChargeListener();
+        ChargeBuffers(count, 3 * (int)slack / count);
+        Settle();
+        var (added, removed) = charges.Finish();
+        // It may already have been told one slack more than there was, and may still be told one more than there is.
+        Assert.InRange(added, 2 * slack - count, 3 * slack);
+        Assert.InRange(removed, 2 * slack - count, 4 * slack);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ChargeRowBlock(int textUnits)
+    private static void ChargeBuffers(int count, int bytes) =>
+        GC.KeepAlive(Enumerable.Range(0, count).Select(_ => new TileLayer<byte>(bytes)).ToArray());
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long HeldWithARowBlock(int textUnits)
     {
         TileObject[] items = [new() { ArchetypeId = new string('a', textUnits) }];
-        GC.KeepAlive(new TileRowWriter().Write(items));
+        var block = new TileRowWriter().Write(items);
+        long held = TileNativePressure.Process.Held;
+        GC.KeepAlive(block);
+        return held;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ChargeFiveBuffers()
+    private static long HeldWithFiveBuffers()
     {
         var layers = Enumerable.Range(0, 4).Select(_ => new TileLayer<short>(Odd)).ToArray();
-        _ = layers[0].Copy();
+        var copy = layers[0].Copy();
         layers[0][1] = 5;
+        long held = TileNativePressure.Process.Held;
         GC.KeepAlive(layers);
+        GC.KeepAlive(copy);
+        return held;
     }
 
     [NativeFact]
@@ -600,25 +629,26 @@ public sealed class TileLayerTests
         Assert.Equal(new[] { "entry" }, Assert.Single(doc.AllMarkers()).Tags);
     }
 
-    // An edit whose first layer is refused after its first object comes back whole, and an undo needs no layer.
     private static void CheckEditsWithoutLibrary()
     {
         var document = new TileWorldDocument { Id = "edits", PlaneCount = 2 };
-        document.GetOrCreateRegion(default);
-        var editing = new TileEditingDocument(document, TileWorldCatalogs.Greybox());
-        SnapshotRectCommand Edit(Action<TileWorldDocument> change) => new("edit", new TileRect(1, 1, 2, 2), [0, 1], change);
+        var region = document.GetOrCreateRegion(default);
+        var tree = document.AddObject("tree", 1, 1, 0, 0);
+        var before = (tree.Id, tree.ArchetypeId, tree.X, tree.Z, tree.Plane, tree.Rotation);
+        region.Dirty = false;
+        ulong at = document.Now;
+        var catalogs = TileWorldCatalogs.Greybox();
 
-        Assert.Throws<NativeLibraryUnavailableException>(() => editing.Execute(Edit(doc =>
-        {
-            doc.AddObject("tree", 1, 1, 0, 0);
-            doc.SetUnderlay(1, 1, 0, 3);
-        })));
-        Assert.Empty(document.AllObjects());
+        Assert.Equal(NativeProbeStatus.LoadFailed, Assert.Throws<NativeLibraryUnavailableException>(
+            () => new TileEditingDocument(document, catalogs)).Reason);
+        var remaining = Assert.Single(document.AllObjects());
+        Assert.Equal(before, (remaining.Id, remaining.ArchetypeId, remaining.X, remaining.Z, remaining.Plane, remaining.Rotation));
+        Assert.False(region.Dirty);
+        Assert.Equal(at, document.Now);
 
-        editing.Execute(Edit(doc => doc.AddObject("tree", 1, 1, 0, 0)));
-        Assert.Single(document.AllObjects());
-        Assert.True(editing.Undo());
-        Assert.Empty(document.AllObjects());
-        Assert.Equal((0, 1), (editing.History.UndoDepth, editing.History.RedoDepth));
+        var collision = new TileCollisionMap(document.PlaneCount);
+        Assert.Equal(NativeProbeStatus.LoadFailed, Assert.Throws<NativeLibraryUnavailableException>(
+            () => collision.EnsureRegion(region.Coord)).Reason);
+        Assert.Empty(collision.Regions);
     }
 }

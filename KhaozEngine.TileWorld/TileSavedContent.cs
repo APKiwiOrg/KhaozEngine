@@ -13,6 +13,12 @@ internal sealed class TileSavedContent
     private readonly TileFoliageLayer[] _foliage;
     private readonly TileClearanceSettings? _clearance;
     private readonly Dictionary<RegionCoord, TileSavedRegion?> _regions;
+    // Several threads may ask while nobody writes, and an answer brings these sets up to date.
+    private readonly object _sync = new();
+    // Regions written since the last answer, and those that differed then.
+    private readonly HashSet<RegionCoord> _pending = [];
+    private readonly HashSet<RegionCoord> _different = [];
+    private RegionCoord? _lastNoted;
     private ulong _checkedAt;
     private bool _matches = true;
 
@@ -22,9 +28,17 @@ internal sealed class TileSavedContent
         _planeCount = doc.PlaneCount; _catalogs = [.. doc.CatalogPaths]; _foliage = [.. doc.FoliageLayers];
         _clearance = doc.Clearance;
         _regions = new(doc.Regions.Count + doc.UnloadedRegionHashes.Count);
-        foreach (var region in doc.LoadedRegions)
-            _regions.Add(region.Coord, new(region, writer ??= new()));
-        foreach (var key in doc.UnloadedRegionHashes.Keys) _regions.Add(key, null);
+        try
+        {
+            foreach (var region in doc.LoadedRegions)
+                _regions.Add(region.Coord, new(region, writer ??= new()));
+            foreach (var key in doc.UnloadedRegionHashes.Keys) _regions.Add(key, null);
+        }
+        catch
+        {
+            foreach (var entry in _regions) entry.Value?.ReturnRows();
+            throw;
+        }
         At = doc.Now;
         _checkedAt = At;
     }
@@ -33,26 +47,56 @@ internal sealed class TileSavedContent
 
     internal bool Matches(TileWorldDocument doc)
     {
-        if (_checkedAt != doc.Now)
-        {
-            _matches = Compare(doc);
-            _checkedAt = doc.Now;
-        }
-        return _matches;
+        lock (_sync) return Compare(doc);
     }
 
     private bool Compare(TileWorldDocument doc)
     {
-        if (!SameMetadata(doc) || _regions.Count != doc.Regions.Count + doc.UnloadedRegionHashes.Count) return false;
-        foreach (var key in doc.UnloadedRegionHashes.Keys)
-            if (!_regions.ContainsKey(key)) return false;
+        if (_checkedAt == doc.Now) return _matches;
+        if (!SameMetadata(doc) || _regions.Count != doc.Regions.Count + doc.UnloadedRegionHashes.Count)
+            return Answer(doc, false);
+
         TileRowWriter? writer = null;
-        foreach (var region in doc.LoadedRegions)
+        // A step can still be taken back, which writes nothing, so nothing is settled while one runs.
+        if (doc.Step is not null)
         {
-            if (!_regions.TryGetValue(region.Coord, out var old)) return false;
-            if (region.EditedAt > At && (old is null || !old.Matches(region, writer ??= new()))) return false;
+            foreach (var key in _different)
+                if (!_pending.Contains(key)) return false;
+            foreach (var key in _pending)
+                if (!SameRegion(doc, key, ref writer)) return false;
+            return true;
         }
-        return true;
+
+        foreach (var key in _pending)
+            if (SameRegion(doc, key, ref writer)) _different.Remove(key);
+            else _different.Add(key);
+        _pending.Clear();
+        _lastNoted = null;
+        return Answer(doc, _different.Count == 0);
+    }
+
+    private bool Answer(TileWorldDocument doc, bool matches)
+    {
+        if (doc.Step is not null) return matches;
+        _checkedAt = doc.Now;
+        return _matches = matches;
+    }
+
+    private bool SameRegion(TileWorldDocument doc, RegionCoord key, ref TileRowWriter? writer)
+    {
+        bool saved = _regions.TryGetValue(key, out var old);
+        if (doc.GetRegion(key) is not { } region) return saved == doc.UnloadedRegionHashes.ContainsKey(key);
+        return saved && (region.EditedAt <= At || (old is not null && old.Matches(region, writer ??= new())));
+    }
+
+    internal void Note(RegionCoord key)
+    {
+        if (_lastNoted == key) return;
+        lock (_sync)
+        {
+            _pending.Add(key);
+            _lastNoted = key;
+        }
     }
 
     internal void RememberLoaded(TileRegion region)

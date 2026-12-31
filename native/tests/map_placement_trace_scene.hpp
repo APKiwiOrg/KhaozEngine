@@ -1,8 +1,8 @@
 #pragma once
 
 #include "map_prefab_inventory_trace.hpp"
-#include "worlddata/map/placement_routing.hpp"
-#include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/window_placements.hpp"
+#include "worlddata/map/window_plants.hpp"
 
 #include <doctest/doctest.h>
 
@@ -10,10 +10,13 @@
 #include <charconv>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace map_placement_trace {
 
@@ -53,12 +56,19 @@ inline captured_scene capture(std::string_view path, const map::scene_scope& sco
     return {std::move(document), std::move(result)};
 }
 
-inline captured_scene capture_window(std::string_view name, bool border, map::scene_acquisition_admission* shared) {
+struct opened_window {
+    std::unique_ptr<map::open_map> document;
+    std::shared_ptr<const map::scene_generation> generation;
+    map::scene_scope scope;
+};
+
+inline opened_window open_window(std::string_view name, bool border) {
     const bool roof_union = name == "shore-union";
     const bool two_layers = name == "shore-two-layers" || name == "shore-moved-member";
+    const bool painted = name == "shore-painted";
     auto opened =
         roof_union ? map::open_map::from_file("fixtures/map/placement-cell-roof-union.json")
-        : two_layers
+        : two_layers || painted
             ? map::open_map::from_file(std::string("fixtures/map/placement-cell-").append(name).append(".json"))
             : map::open_map::from_folder(std::string("fixtures/map/maps/").append(name).append("/tiled"));
     REQUIRE(std::holds_alternative<std::unique_ptr<map::open_map>>(opened));
@@ -66,7 +76,7 @@ inline captured_scene capture_window(std::string_view name, bool border, map::sc
     const auto lease = document->lease();
     const auto& root = *lease.picture().root;
     auto graph = roof_union || two_layers ? map_prefab_inventory_trace::placement_union_graph(root)
-                                          : map_prefab_inventory_trace::source(root, name);
+                                          : map_prefab_inventory_trace::source(root, painted ? "shore" : name);
     auto assets = map::verify_assets(std::move(graph));
     REQUIRE(std::holds_alternative<std::shared_ptr<const map::verified_assets>>(assets));
     auto captured = map::scene_generation::capture(
@@ -74,18 +84,24 @@ inline captured_scene capture_window(std::string_view name, bool border, map::sc
     REQUIRE(std::holds_alternative<std::shared_ptr<const map::scene_generation>>(captured));
     auto scope = full_window();
     if (border) {
-        scope.draw = name == "cave" ? map::scene_box{2, -64, 2.5, 6, 32, 3.5} : map::scene_box{-1, -64, -1, 2, 32, 2};
-        scope.surfaces.minimum = {static_cast<float>(scope.draw.min_x), static_cast<float>(scope.draw.min_z)};
-        scope.surfaces.maximum = {static_cast<float>(scope.draw.max_x), static_cast<float>(scope.draw.max_z)};
+        scope.draw = name == "cave"      ? map::scene_box{2, -64, 2.5, 6, 32, 3.5}
+                     : name == "yard"    ? map::scene_box{-2, -64, -6, 4, 32, -1}
+                     : name == "stacked" ? map::scene_box{6, -64, -3, 8, 32, -1}
+                                         : map::scene_box{-1, -64, -1, 2, 32, 2};
+    } else if (name == "yard") {
+        scope.draw = {-8, -64, -32, 72, 32, 0};
     }
-    auto selected = map::acquire_scene(
-        *document, std::get<std::shared_ptr<const map::scene_generation>>(std::move(captured)), scope, {}, {}, shared);
-    REQUIRE(selected.scene);
-    return {std::move(document), std::move(selected)};
+    scope.surfaces.minimum = {static_cast<float>(scope.draw.min_x), static_cast<float>(scope.draw.min_z)};
+    scope.surfaces.maximum = {static_cast<float>(scope.draw.max_x), static_cast<float>(scope.draw.max_z)};
+    return {std::move(document), std::get<std::shared_ptr<const map::scene_generation>>(std::move(captured)), scope};
 }
 
 inline constexpr std::array<std::string_view, 1> tree{"tree"};
 inline constexpr std::array<std::string_view, 1> ordinary_tree{"ordinary-tree"};
+inline constexpr std::array<std::string_view, 1> item{"item"};
+inline constexpr std::array<std::string_view, 1> roof{"roof"};
+inline constexpr std::array items{map::placement_layer_routing{"props", item, 0, true}};
+inline constexpr std::array roofs{map::placement_layer_routing{"props", roof, 0, true}};
 inline constexpr std::array layers{
     map::placement_layer_routing{"props", tree, 0, true},
     map::placement_layer_routing{"landscape", ordinary_tree, 0, true},
@@ -95,9 +111,13 @@ inline map::placement_routing_policy routing(std::string_view policy) {
     const auto choices = std::span<const map::placement_layer_routing>(layers);
     if (policy == "cluster-two")
         return {choices, {}};
+    if (policy.starts_with("cluster-item"))
+        return {items, {}};
+    if (policy.starts_with("cluster-roof"))
+        return {roofs, {}};
     if (policy.starts_with("cluster"))
-        return {choices.first(1), policy == "cluster-animated-budget" ? std::span<const std::string_view>(tree)
-                                                                      : std::span<const std::string_view>{}};
+        return {choices.first(1), policy.starts_with("cluster-animated") ? std::span<const std::string_view>(tree)
+                                                                         : std::span<const std::string_view>{}};
     return {};
 }
 
@@ -107,6 +127,78 @@ inline std::uint64_t trace_number(std::string_view field) {
     REQUIRE(result.ec == std::errc{});
     REQUIRE(result.ptr == field.data() + field.size());
     return value;
+}
+
+/// Takes the rest of the ledger once the scene of the window is there.
+class ballast final : public map::window_product {
+  private:
+    [[nodiscard]] bool joins(map::window_step step) const noexcept override { return step == map::window_step::scene; }
+    [[nodiscard]] bool advance(map::window_step, map::window_inputs& window) override {
+        charge_.emplace(window.ledger().begin());
+        charge_->reserve(static_cast<std::uint64_t>(window.ledger().limits().demand.prepared_bytes) - window.held());
+        return true;
+    }
+    void discard() noexcept override { charge_.reset(); }
+
+    std::optional<map::scene_acquisition_admission::workspace> charge_;
+};
+
+/// The products and the ceilings that one row of placement-cell-windows.tsv names.
+class window_choice {
+  public:
+    explicit window_choice(std::span<const std::string_view> row)
+        : limits(scene_limits(row)), placements(std::make_unique<map::window_placements>(routing(row[2]))),
+          plants(std::make_unique<map::window_plants>(plant_limits(row))) {
+        products.push_back(placements.get());
+        if (row[2].ends_with("+plants"))
+            products.push_back(plants.get());
+        if (row[2].ends_with("-budget"))
+            products.push_back(&full);
+    }
+
+    map::scene_acquisition_limits limits;
+    std::unique_ptr<map::window_placements> placements;
+    std::unique_ptr<map::window_plants> plants;
+    ballast full;
+    std::vector<map::window_product*> products;
+
+  private:
+    /// The faces, the patch scopes, the chunk descriptors and the samples of a row. The last two may be open.
+    static std::optional<std::int64_t> ceiling(std::span<const std::string_view> row, std::size_t at) {
+        auto text = row[3];
+        for (; at != 0; --at)
+            text.remove_prefix(text.find(',') + 1);
+        text = text.substr(0, text.find(','));
+        return text == "-" ? std::nullopt : std::optional(static_cast<std::int64_t>(trace_number(text)));
+    }
+    static map::scene_acquisition_limits scene_limits(std::span<const std::string_view> row) {
+        map::scene_acquisition_limits result;
+        result.prepared_faces = static_cast<std::int32_t>(ceiling(row, 0).value_or(0));
+        result.patch_scopes = static_cast<std::int32_t>(ceiling(row, 1).value_or(0));
+        if (const auto chunks = ceiling(row, 2))
+            result.demand.foliage.emplace().chunks = static_cast<std::int32_t>(*chunks);
+        // The faces of a chunk follow from the bytes that are left, so only a window without plants takes the peak.
+        if (!row[2].ends_with("+plants"))
+            result.demand.prepared_bytes = static_cast<std::int64_t>(trace_number(row[4]));
+        return result;
+    }
+    static map::window_plant_limits plant_limits(std::span<const std::string_view> row) {
+        map::window_plant_limits result;
+        if (const auto samples = ceiling(row, 3))
+            result.declared.emplace().chunk.query_samples = *samples;
+        return result;
+    }
+};
+
+inline map::window_state finish(map::window_preparation& window) {
+    while (window.advance() == map::window_state::working) {
+    }
+    return window.state();
+}
+
+inline std::uint64_t held(const map::window_preparation& window) {
+    const auto counts = window.admitted();
+    return counts.retained_bytes + counts.transient_bytes;
 }
 
 } // namespace map_placement_trace

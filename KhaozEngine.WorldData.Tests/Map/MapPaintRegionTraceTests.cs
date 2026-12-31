@@ -88,16 +88,16 @@ public sealed class MapPaintRegionTraceTests
             using (admission.Enter())
             {
                 var result = MapPartialPaintCompiler.Compile(view, row.Target);
-                text.AppendLine(FormattableString.Invariant(
-                    $"P\t{row.Name}\t{admission.PeakBytes}\t{admission.RetainedBytes}"));
+                text.Append(FormattableString.Invariant(
+                    $"P\t{row.Name}\t{admission.PeakBytes}\t{admission.RetainedBytes}\n"));
                 result.PreparationOwnership?.Dispose();
             }
             foreach (long limit in new[] { 0L, admission.PeakBytes - 1 })
             {
                 using var capped = new MapSceneAdmission(new(MaxPreparedBytes: limit)).Enter();
                 var error = Assert.Throws<MapSceneCapacityException>(() => MapPartialPaintCompiler.Compile(view, row.Target));
-                text.AppendLine(FormattableString.Invariant(
-                    $"E\t{row.Name}\t{error.Capacity.LimitName}\t{error.Capacity.Requested}\t{error.Capacity.Allowance}"));
+                text.Append(FormattableString.Invariant(
+                    $"E\t{row.Name}\t{error.Capacity.LimitName}\t{error.Capacity.Requested}\t{error.Capacity.Allowance}\n"));
             }
         }
         const string file = "paint-prepared-bytes.tsv";

@@ -311,6 +311,24 @@ class CheckpointIdentity(unittest.TestCase):
         write_tree(linked.source, {"include/preamble.hpp": "#pragma once\n#define VALUE 2\n"})
         self.assertNotEqual(with_pch, linked.identity())
 
+    def test_a_precompiled_header_counts_by_each_name_that_cmake_gives_its_source(self):
+        known, first = self.known()
+        database = known.build / "compile_commands.json"
+        entries = json.loads(database.read_text())
+        folder = known.build / "CMakeFiles/Jolt.dir"
+        header = folder / "cmake_pch.hxx"
+        for name, compiled in (("cmake_pch.hxx.cxx", "cmake_pch.hxx.gch"), ("cmake_pch.cxx", "cmake_pch.cxx.obj")):
+            with self.subTest(name):
+                write_tree(folder, {name: "", header.name: "#pragma once\n"})
+                database.write_text(json.dumps([*entries, {
+                    "directory": known.build.as_posix(), "file": (folder / name).as_posix(),
+                    "command": f'cl /Yc"{header.as_posix()}" /FI"{header.as_posix()}" /c "{(folder / name).as_posix()}"',
+                    "output": f"CMakeFiles/Jolt.dir/{compiled}"}]))
+                with_header = known.identities()
+                self.assertNotEqual(first, with_header)
+                header.write_text("#pragma once\n#define VALUE 2\n")
+                self.assertNotEqual(with_header, known.identities())
+
     @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
     def test_changes_to_the_effective_compile_command_change_the_identity(self):
         linked = LinkedBuild(self.root)
@@ -441,6 +459,27 @@ if output.suffix == ".hpp":
                 subprocess.run([ninja], cwd=build, check=True, capture_output=True)
                 with self.assertRaisesRegex(ValueError, re.escape(refused)):
                     CHECK(build, source)
+
+        maker = "CMakeFiles/Jolt.dir/cmake_pch.cxx"
+        header = (build / maker).with_name("cmake_pch.hxx").as_posix()
+        entries[2]["command"] += f' /Yu"{header}" /FI"{header}"'
+        entries.append({"directory": build.as_posix(), "file": (build / maker).as_posix(),
+                        "command": f'cl /Yc"{header}" /FI"{header}" /Fo{maker}.obj /c {maker}', "output": f"{maker}.obj"})
+        with (build / "build.ninja").open("a") as manifest:
+            manifest.write(f"build {maker}.obj: CXX_COMPILER__fixture {maker}\n")
+        write_tree(build, {"compile_commands.json": json.dumps(entries), maker: "", header: "#pragma once\n"})
+        note = f'if output.name == "cmake_pch.cxx.obj":\n    print("Note: including file: {header}")\n'
+        for said, refused in ((note, None), ("", "cmake_pch.cxx")):
+            with self.subTest("precompiled", refused=refused):
+                (build / "emit.py").write_text(emit + said)
+                for entry in entries[2:]:
+                    (build / entry["output"]).unlink(missing_ok=True)
+                subprocess.run([ninja], cwd=build, check=True, capture_output=True)
+                if refused:
+                    with self.assertRaisesRegex(ValueError, re.escape(refused)):
+                        CHECK(build, source)
+                else:
+                    self.assertEqual(CHECK(build, source), len(paths))
 
     @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
     def test_when_the_step_runs_it_reads_a_same_time_and_size_replacement(self):

@@ -42,6 +42,7 @@ def check_checkpoint_reads(build, native=NATIVE, *, tracked=None):
     records = compiler_dependency_records(build, {header, *objects})
     covered = {path.resolve() for path in records.pop(header)}
     generated = {header, *pch_inputs(commands)}
+    precompiled = {command.pch_header for command in commands if command.pch_header}
     read, local = set(), set()
     checkpoint = native / CHECKPOINT / "checkpoint.cpp"
     if not any(command.source == checkpoint for command in commands):
@@ -55,7 +56,8 @@ def check_checkpoint_reads(build, native=NATIVE, *, tracked=None):
         paths = {path.resolve() for path in paths}
         if source == checkpoint and header not in paths:
             raise ValueError(f"{source}: no read of {header} is recorded. {RECORDS}")
-        if not paths - {source} and (command.paths[1] or any(literal_includes(source, source.read_bytes()))):
+        if (not paths - {source} and command.reports_precompiled(precompiled)
+                and (command.paths[1] or any(literal_includes(source, source.read_bytes())))):
             raise ValueError(f"{source}: no header is recorded, although it includes some. {RECORDS}")
         read.update(paths)
         read.add(source)

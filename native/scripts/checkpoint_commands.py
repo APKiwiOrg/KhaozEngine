@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
-from compile_commands import compile_source, compile_target, read_compile_commands
+from compile_commands import compile_source, compile_target, is_msvc_driver, read_compile_commands
 
 TARGETS = ("khaoz_native_core_objects.dir", "khaoz_native_physics_objects.dir", "Jolt.dir")
-PCH_SOURCE = "cmake_pch.hxx.cxx"
+# CMake uses the second name for MSVC, which links the object of a precompiled header.
+PCH_SOURCES = ("cmake_pch.hxx.cxx", "cmake_pch.cxx")
 PCH_HEADER = "cmake_pch.hxx"
 INCLUDE_FOLDERS = ("-isystem", "-iquote", "-idirafter", "-imsvc", "-external:I", "/external:I", "-I", "/I")
 FORCED_HEADERS = ("-include", "-imacros", "-FI", "/FI")
@@ -69,7 +70,7 @@ class CheckpointCommand:
     def pch_header(self):
         folder = self.target_folder
         config_folder = self.output.parent
-        if (self.source.name == PCH_SOURCE and self.source.parent in (folder, config_folder)
+        if (self.source.name in PCH_SOURCES and self.source.parent in (folder, config_folder)
                 and self.output.name.startswith("cmake_pch.") and self.output.suffix in (".obj", ".pch", ".gch")):
             return config_folder / PCH_HEADER
         return None
@@ -94,6 +95,11 @@ class CheckpointCommand:
                     forced.append(value)
                 break
         return tuple(folders), tuple(forced)
+
+    def reports_precompiled(self, headers):
+        """Whether the compiler reports what it takes from one of these precompiled headers. MSVC keeps silent about it."""
+        forced = {Path(os.path.abspath(self.directory / name)) for name in self.paths[1]}
+        return bool(self.pch_header) or not is_msvc_driver(self.arguments[0]) or forced.isdisjoint(headers)
 
     def outside(self, *roots):
         """The files and folders that the command names outside these folders, the compiler and its SDK aside."""

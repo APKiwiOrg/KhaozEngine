@@ -50,7 +50,15 @@ water_product collect_water(const fp::FpScope& scope, const version& snapshot, r
 
 water_product region_water(const fp::FpScope& scope, const product_view& view, region_coord region, std::int32_t plane,
                            product_outcome& outcome) {
+    if (!check_plane(view, plane, outcome))
+        return {};
     const tile_coord origin{wrap_multiply(region.rx, region_edge), wrap_multiply(region.rz, region_edge), plane};
+    const auto* body = view.resident(region_of(origin.x, origin.z));
+    if (!body)
+        return {};
+    const auto* rows = plane_at(*body, plane, outcome);
+    if (!rows || !rows->underlay)
+        return {};
     std::array<std::uint8_t, std::size_t{region_edge} * region_edge> cells{};
     std::size_t next = 0;
     bool any = false;
@@ -66,13 +74,13 @@ water_product region_water(const fp::FpScope& scope, const product_view& view, r
         return {};
 
     auto product = cover_water_mask({cells, region_edge, region_edge}, mask_mode::components);
-    for (auto& body : product.bodies) {
-        const auto rectangles = std::span(product.rectangles).subspan(body.rectangle_offset, body.rectangle_count);
+    for (auto& found : product.bodies) {
+        const auto rectangles = std::span(product.rectangles).subspan(found.rectangle_offset, found.rectangle_count);
         const auto rim = rim_cm(scope, view, origin, rectangles, outcome);
         if (outcome.failed())
             return {};
         const float rim_metres = static_cast<float>(rim) * 0.01F;
-        body.surface_y_metres = rim_metres - surface_drop_metres;
+        found.surface_y_metres = rim_metres - surface_drop_metres;
     }
     for (auto& rectangle : product.rectangles) {
         rectangle.x += origin.x;

@@ -1314,8 +1314,9 @@ None of its members takes catalogs.
   drawable tile has both arrays empty. Tiles marked `FeatherOverlay` draw smaller triangles in the mesher, on this
   same surface.
 
-`TileWaterBodies` is the water body rule. `IsWater(doc, catalogs, worldX, worldZ, plane)` is true for a drawable
-tile whose UNDERLAY material has `GroundMaterialKind.Water`. An overlay in a water material is never water.
+`TileWaterBodies` reads water and cuts masks through the native worlddata library.
+`IsWater(doc, catalogs, worldX, worldZ, plane)` is true for a drawable tile whose UNDERLAY material
+has `GroundMaterialKind.Water`. An overlay in a water material is never water.
 `Collect(doc, catalogs, region, plane)` returns the region-plane's `TileWaterBody(Rects, SurfaceY)` list: the water
 tiles grouped into 4-connected bodies clipped to the region, each cut into disjoint world tile rects, with its still
 surface `SurfaceDropMetres` (2 cm) under the highest corner the body touches. `Components(mask)` and

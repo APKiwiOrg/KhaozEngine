@@ -1,10 +1,13 @@
-#include "map_random_pages.hpp"
 #include "map_prefab_inventory_trace.hpp"
+#include "map_random_pages.hpp"
 #include "map_random_window.hpp"
 
 #include "common/fp_scope.hpp"
-#include "worlddata/map/folder_digests.hpp"
+#include "worlddata/map/answer_errors.hpp"
 #include "worlddata/map/folder_convert.hpp"
+#include "worlddata/map/folder_digests.hpp"
+#include "worlddata/map/membership_coordinates.hpp"
+#include "worlddata/map/plant_raster.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_foliage_window.hpp"
 
@@ -12,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <ostream>
 #include <set>
 
 namespace map_random {
@@ -67,8 +71,7 @@ std::string old_map::plant_window(square place) const {
         throw window_refusal{"plant window", static_cast<std::uint8_t>(failure.status), failure.detail, place};
     }
 
-    const auto& metadata = generation_->foliage_metadata();
-    const auto placements = metadata.placement_bounds();
+    const std::set<scene_dependency_key, scene_key_less> owners(window->owners.begin(), window->owners.end());
     const khaoz::fp::FpScope fp;
     std::string bytes;
     auto hash = digest_stream("");
@@ -83,15 +86,7 @@ std::string old_map::plant_window(square place) const {
                 if (chunk != layer.chunks.end())
                     chunks.push_back(&*chunk);
             }
-            std::set<scene_dependency_key, scene_key_less> owners;
-            for (const auto& candidate : metadata.owner_bounds(layer.id))
-                if (meets(candidate.bounds, scope.draw))
-                    owners.insert(candidate.owner);
-            if (!chunks.empty())
-                for (const auto& candidate : placements)
-                    if (meets(candidate.bounds, scope.draw))
-                        owners.insert(candidate.owner);
-            if (chunks.empty() && owners.empty())
+            if (chunks.empty())
                 continue;
             auto projected = layer;
             std::erase_if(projected.owners, [&](const foliage::owner_support& support) {
@@ -106,14 +101,14 @@ std::string old_map::plant_window(square place) const {
                 constexpr effective_transform identity{0, 0, 0, 0, 1};
                 const auto bounds =
                     foliage_proxy(fp, pose == poses.end() ? identity : pose->second, mask.footprint, std::nullopt);
-                return !meets(bounds, scope.draw);
+                return !meets(bounds, window->dependency_scope.draw);
             });
             foliage::write_layer_projection(out, projected, chunks);
-            for (const auto owner : owners) {
-                out.text(owner.kind);
-                out.text(owner.id);
-                pose_of(out, *generation_, owner);
-            }
+        }
+        for (const auto owner : owners) {
+            out.text(owner.kind);
+            out.text(owner.id);
+            pose_of(out, *generation_, owner);
         }
     });
     out.flush();
@@ -123,7 +118,20 @@ std::string old_map::plant_window(square place) const {
 plant_window_digests pages::plant_window(place square) const {
     const khaoz::fp::FpScope fp;
     const auto scope = plant_scope({square.x, square.z});
-    std::set<place, square_order> density;
+    std::set<place, square_order> readable{square};
+    std::set<place, square_order> owner_homes;
+    const auto add_owner_home = [&](scene_dependency_key key) {
+        if (key.kind != "Placement")
+            return;
+        auto row = objects_.find(edit_subject_key(key.kind, key.id));
+        if (row == objects_.end()) {
+            const auto resource = scene_->contents().rows.find(key);
+            if (resource != scene_->contents().rows.end() && resource->second.owner)
+                row = objects_.find(*resource->second.owner);
+        }
+        if (row != objects_.end())
+            owner_homes.insert(row->second.home);
+    };
     if (const auto* foliage_block = scene_->lease().picture().root->foliage()) {
         for (const auto& chunk : chunks_) {
             const auto layer = std::ranges::find(foliage_block->layers, chunk.layer, &foliage::layer::id);
@@ -137,13 +145,33 @@ plant_window_digests pages::plant_window(place square) const {
             draw.max_x += *padding;
             draw.min_z -= *padding;
             draw.max_z += *padding;
-            if (meets(foliage_chunk_bounds(fp, *layer, chunk.chunk), draw))
-                density.insert(chunk.home);
+            plant_chunk_view view({0, 0});
+            view.layer = &*layer;
+            view.chunk = chunk.chunk;
+            const auto rectangle = plant_chunk_rectangle(fp, view);
+            if (!rectangle)
+                throw not_exact(exact_status::overflow);
+            const foliage_bounds bounds{rectangle->min_x, rectangle->min_z, rectangle->max_x, rectangle->max_z};
+            if (!meets(bounds, draw))
+                continue;
+            readable.insert(chunk.home);
+            if (plant_known_off_raster(fp, *layer, *rectangle))
+                continue;
+            const auto& metadata = scene_->foliage_metadata();
+            const auto floors = metadata.floors_for(fp, *layer, chunk.chunk);
+            const auto halo = 3.0 * floors.cell + 0.01 + floors.clearance;
+            const auto read_scope = foliage_scope(bounds.padded(halo), scope.surfaces.limits);
+            membership_rect area{};
+            REQUIRE(scope_rectangle(read_scope, area) == exact_status::ok);
+            const auto touched = plant_squares(foliage_envelope(fp, area));
+            for (auto z = touched.first.z; z <= touched.last.z; ++z)
+                for (auto x = touched.first.x; x <= touched.last.x; ++x)
+                    readable.insert({x, z});
+            for (const auto owner : metadata.owners_for(fp, *layer, area))
+                add_owner_home(owner);
         }
     }
 
-    auto readable = density;
-    readable.insert(square);
     std::set<place, square_order> homes;
     std::string rows;
     form_writer out(fp, rows, member_order::written);
@@ -172,7 +200,7 @@ plant_window_digests pages::plant_window(place square) const {
                     });
                 }
     });
-    const auto digests = [&](const auto& squares) {
+    const auto digests = [&](const auto& squares, square_kind kind) {
         std::string bytes;
         form_writer stream(fp, bytes, member_order::written);
         stream.array([&] {
@@ -180,7 +208,7 @@ plant_window_digests pages::plant_window(place square) const {
                 stream.integer(home.x);
                 stream.integer(home.z);
                 if (const auto* owner_entry = entry(home)) {
-                    if (const auto& digest = owner_entry->digests[static_cast<std::size_t>(square_kind::plants)])
+                    if (const auto& digest = owner_entry->digests[static_cast<std::size_t>(kind)])
                         stream.text(hex_text(*digest));
                     else
                         stream.null();
@@ -190,43 +218,127 @@ plant_window_digests pages::plant_window(place square) const {
         });
         return bytes;
     };
-    return {std::string(settings_->digest()), digests(readable), digests(homes), std::move(rows)};
+    return {std::string(settings_->digest()), digests(readable, square_kind::plants),
+            digests(homes, square_kind::plants), std::move(rows), digests(owner_homes, square_kind::solid)};
+}
+
+namespace {
+
+row& fixture_masks(row& document) {
+    return document.get("foliage").get("layers").elements().front().get("exceptionMasks");
+}
+
+void place_fixture_owner(row& document, double x) {
+    auto& placements = document.get("placements").elements();
+    const auto owner = std::ranges::find_if(
+        placements, [](const row& placement) { return placement.get("id").text() == "plant-mask-owner"; });
+    REQUIRE(owner != placements.end());
+    owner->set("x", row::number(x));
+}
+
+void add_fixture_mask(row& document, double minimum_x, double maximum_x) {
+    auto mask = row::read(R"({"id":"fixture-mask","owner":{"scope":"World","kind":"Placement","id":"plant-mask-owner"},
+        "support":{"kind":"Surface","surfaceId":"ledge"},"kind":"RoofAbove",
+        "footprint":{"minX":0,"minZ":-1,"maxX":1,"maxZ":0.5}})");
+    mask.get("footprint").set("minX", row::number(minimum_x));
+    mask.get("footprint").set("maxX", row::number(maximum_x));
+    fixture_masks(document).elements().push_back(std::move(mask));
+}
+
+converted_folder write_plant_fixture(const old_map& source) {
+    folder_budget budget;
+    auto converted = convert_folder(source.map(), source.models(), budget, convert_work::write_only);
+    REQUIRE(std::holds_alternative<converted_folder>(converted));
+    return std::get<converted_folder>(std::move(converted));
+}
+
+struct plant_fixture {
+    old_map old;
+    converted_folder files;
+    pages folder;
+
+    plant_fixture(const row& document, const prefab_variant& variant,
+                  std::shared_ptr<const verified_assets> models = {})
+        : old(document.json(), variant.files, std::move(models)), files(write_plant_fixture(old)),
+          folder(files.files, old.models()) {}
+};
+
+row plant_document(std::uint64_t seed, const prefab_variant& variant) {
+    const auto sample = row::read(map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json"));
+    return world(sample, seed, &variant).rows();
 }
 
 TEST_CASE("a distant mask support changes only the far home plants digest" *
           doctest::test_suite("map_random_contracts")) {
-    const auto sample = row::read(map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json"));
     const linked_prefabs prefabs;
     const auto* variant = prefabs.for_seed(19);
     REQUIRE(variant != nullptr);
-    world map(sample, 19, variant);
-    auto before_document = map.document();
-    bool changed_support = false;
-    for (std::size_t edit = 0; edit < map.edit_count(); ++edit) {
-        if (map.edit().name == describe(edit_kind::mask_support).name) {
-            changed_support = true;
-            break;
-        }
-        before_document = map.document();
-    }
-    REQUIRE(changed_support);
-    const old_map before(before_document, variant->files);
-    const old_map after(map.document(), variant->files, before.models());
-    folder_budget budget;
-    const auto before_files = convert_folder(before.map(), before.models(), budget, convert_work::write_only);
-    const auto after_files = convert_folder(after.map(), after.models(), budget, convert_work::write_only);
-    REQUIRE(std::holds_alternative<converted_folder>(before_files));
-    REQUIRE(std::holds_alternative<converted_folder>(after_files));
-    const pages before_pages(std::get<converted_folder>(before_files).files, before.models());
-    const pages after_pages(std::get<converted_folder>(after_files).files, after.models());
+    auto document = plant_document(19, *variant);
+    place_fixture_owner(document, -72);
+    add_fixture_mask(document, 66, 70);
+    const plant_fixture before(document, *variant);
+    fixture_masks(document).elements().back().get("support").set("surfaceId", row::text("exterior"));
+    const plant_fixture after(document, *variant, before.old.models());
 
-    CHECK(before.plant_window({-1, -1}) != after.plant_window({-1, -1}));
-    const auto previous = before_pages.plant_window({-1, -1});
-    const auto current = after_pages.plant_window({-1, -1});
+    CHECK(before.old.plant_window({-1, -1}) != after.old.plant_window({-1, -1}));
+    const auto previous = before.folder.plant_window({-1, -1});
+    const auto current = after.folder.plant_window({-1, -1});
     CHECK(previous.settings == current.settings);
     CHECK(previous.density == current.density);
     CHECK(previous.rows == current.rows);
+    CHECK(previous.owner_solid == current.owner_solid);
     CHECK(previous.far_homes != current.far_homes);
 }
+
+TEST_CASE("a mask inside one square changes three neighbouring plant windows" *
+          doctest::test_suite("map_random_contracts")) {
+    const linked_prefabs prefabs;
+    const auto* variant = prefabs.for_seed(11);
+    REQUIRE(variant != nullptr);
+    auto document = plant_document(11, *variant);
+    const plant_fixture before(document, *variant);
+    add_fixture_mask(document, 0, 1);
+    const plant_fixture added(document, *variant, before.old.models());
+    fixture_masks(document).elements().back().get("footprint").set("maxX", row::number(1.5));
+    const plant_fixture changed(document, *variant, before.old.models());
+
+    for (const auto place : {square{-1, -1}, square{-1, 0}, square{0, 0}}) {
+        CAPTURE(place.x);
+        CAPTURE(place.z);
+        CHECK(before.old.plant_window(place) != added.old.plant_window(place));
+        CHECK(added.old.plant_window(place) != changed.old.plant_window(place));
+        const auto read = [&](const plant_fixture& fixture) { return fixture.folder.plant_window({place.x, place.z}); };
+        const auto previous = read(before);
+        const auto with_mask = read(added);
+        const auto edited_mask = read(changed);
+        CHECK(previous.rows == with_mask.rows);
+        CHECK(with_mask.rows == edited_mask.rows);
+        CHECK(previous.density != with_mask.density);
+        CHECK(with_mask.density != edited_mask.density);
+    }
+}
+
+TEST_CASE("an owner pose inside its square changes only the solid plant dependency" *
+          doctest::test_suite("map_random_contracts")) {
+    const linked_prefabs prefabs;
+    const auto* variant = prefabs.for_seed(11);
+    REQUIRE(variant != nullptr);
+    auto document = plant_document(11, *variant);
+    add_fixture_mask(document, 0, 1);
+    const plant_fixture before(document, *variant);
+    place_fixture_owner(document, 1.5);
+    const plant_fixture after(document, *variant, before.old.models());
+
+    CHECK(before.old.plant_window({-1, -1}) != after.old.plant_window({-1, -1}));
+    const auto previous = before.folder.plant_window({-1, -1});
+    const auto current = after.folder.plant_window({-1, -1});
+    CHECK(previous.settings == current.settings);
+    CHECK(previous.density == current.density);
+    CHECK(previous.far_homes == current.far_homes);
+    CHECK(previous.rows == current.rows);
+    CHECK(previous.owner_solid != current.owner_solid);
+}
+
+} // namespace
 
 } // namespace map_random

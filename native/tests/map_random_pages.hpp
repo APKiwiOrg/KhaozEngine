@@ -27,6 +27,7 @@ struct plant_window_digests {
     std::string density;
     std::string far_homes;
     std::string rows;
+    std::string owner_solid;
 };
 
 class pages {

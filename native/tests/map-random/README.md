@@ -5,8 +5,9 @@ worlds from the public yard assets. Each seed fixes the authored rows, model var
 edit sequence and input permutations. Each regular edit is followed by a
 conversion, a check of links and boxes, a comparison of the old and new window
 dependencies, and a byte comparison after shuffling the lists that C# sorts on
-save. The last regular state also uses the converter's full check of the
-authored rows and lookup pages.
+save. The last state and the last change before scheduled removals also
+use the converter's full check of the authored rows and lookup pages.
+Seeds without a scheduled removal use the penultimate and last states.
 
 The format 9 witness uses native scene acquisition to include resources brought
 in by name. The format 10 witness follows the square, the things reaching it,
@@ -29,10 +30,11 @@ expected result in both formats.
 Parts 0 to 2 require complete regular windows. Part 3 expects 42
 `AcquisitionIncomplete` refusals with a typed `MaxPageReads` limit. The edit
 table identifies the old and new subjects of each operation. A required edit
-must change a complete window unless every touched window has a typed refusal
-on at least one side. Each required kind must change a complete window in
-the part that exercises it. A resting-row damage case without a complete
-legacy window compares its refusals with the undamaged map.
+must change a complete window. Six edits in seed 47 carry exact allowances
+for the touched windows and typed refusal. Each allowance must be used.
+Each required kind must change a complete window in the part that exercises
+it. A resting-row damage case without a complete legacy window compares its
+refusals with the undamaged map.
 
 A failure prints `KE_RANDOM_MAP_REPLAY=seed,edit,x,z`. Run the same CTest case
 with that variable set. The replay applies the preceding edits and checks the
@@ -47,9 +49,9 @@ Set `KE_RANDOM_MAP_DUMP` to an existing scratch directory to save the format 9
 documents for a managed open probe. Use an empty directory for each probe so
 its counts cover that run. The test prints the first ten failing seeds and
 the counts by edit, authored kind, link kind and refusal reason.
-Each part prints the SHA-256 of its generated documents in seed and edit
+Each part checks the SHA-256 of its generated documents in seed and edit
 order, including the deliberate final states, with a newline after each
-document. Compare it across platforms before using results from the same seeds.
+document.
 
 The directed ground strip covers [#2570](https://github.com/APKiwiOrg/KhaozEngine/issues/2570).
 Twelve touching footprints in separate patches currently refuse at
@@ -61,19 +63,21 @@ adjacency filter must preserve digests from the neighbouring squares that this
 search reaches.
 
 The witness keeps roof groups of native rooms in the windows their patches
-reach. Groups with owner edges enter through their named owners.
+reach. Groups with owner edges enter through their named owners. A directed
+case removes an ownerless group and checks the room's window.
 
 The scheduled edits move and lift an authored floor, reshape ground beside
 a square edge and corner, and move, raise and reshape water. They also move
 plant owners, alter masks and clearance, edit roof links and cross-square
 lights, and add, change or remove placements, buildings and child overrides.
-Plant edits compare the native foliage window with the format 10 settings,
-the plant digests of readable density squares and the home squares of
-incoming plant rows, and the plant rows themselves. The test checks every
-square in the generated map, including the squares touched by either the
-old or the new mask. A pure plant edit leaves incoming and reach digests
-equal. A fixed case checks a far mask support change visible only in the
-home square's plant digest. A separate fixed case feathers one cell.
+The foliage witness uses the owners and the read area of the format 9 foliage
+planner. It compares them with format 10 settings, the plant digests in squares
+the chunks read with their halo, the home digests and rows of incoming plants,
+and the solid digests of the placement owners' homes. Any edit in the plant
+seeds can change this witness. A pure plant edit leaves the incoming thing
+and reach digests equal. Directed cases check a distant mask support, a mask
+read by three neighbouring windows, and an owner moving within its own square.
+A separate fixed case feathers one cell.
 It requires a change in the format 9 window and the home square's paint
 digest, and equality of ground and solid. The 80-seed corpus has no
 paint-only edit.

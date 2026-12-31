@@ -16,6 +16,7 @@
 #include <array>
 #include <filesystem>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <variant>
 
@@ -143,6 +144,17 @@ TEST_CASE("renaming a model support changes its solid digest" * doctest::test_su
     folder_budget budget;
     model_digests before(scope, *old.models(), budget), after(scope, *renamed, budget);
     CHECK(before.asset_solid("deck") != after.asset_solid("deck"));
+}
+
+TEST_CASE("a window reads a roof group from its rooms without an owner" * doctest::test_suite("map_random_contracts")) {
+    const auto sample = row::read(map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json"));
+    auto document = world(sample, 79).rows();
+    const old_map before(document.json());
+    auto& groups = document.get("buildingIntent").get("roofGroups").elements();
+    REQUIRE(std::erase_if(groups, [](const row& group) { return group.get("id").text() == "ground-rooms"; }) == 1);
+    const old_map after(document.json(), {}, before.models());
+    std::string expanded_before, expanded_after;
+    CHECK(before.window({0, -1}, nullptr, &expanded_before) != after.window({0, -1}, nullptr, &expanded_after));
 }
 
 } // namespace

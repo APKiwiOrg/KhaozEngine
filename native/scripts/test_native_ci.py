@@ -1972,17 +1972,18 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                                      env=env, capture_output=True, text=True)
                 self.assertEqual(status, run.returncode, run.stderr)
 
-    def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):
+    def test_metal_renderer_programs_run_in_the_managed_mac_job_on_native_runs(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         build = self.workflow_job(workflow, "native-build-linux-x64")
-        metal = self.workflow_job(workflow, "native-gpu-osx-arm64")
+        # The managed jobs of all platforms share these steps, and the first of them holds the text.
+        metal = self.workflow_job(workflow, "native-managed-linux-x64")
         check = "--suite managed-gpu-render-programs"
         self.assertNotIn(check, build)
         self.assertIn(check, metal)
         step = metal.split("- name: 'Test: native Metal renderer programs'", 1)[1].split("\n      - ", 1)[0]
-        self.assertIn("if: needs.scope.outputs.native == 'true'", step)
+        self.assertIn("if: runner.os == 'macOS' && env.METAL_PACKET == 'true' && needs.scope.outputs.native == 'true'", step)
         self.assertIn(check, step)
-        self.assertIn("khaoz-native-stage-osx-arm64", metal)
+        self.assertIn("steps: *native_managed_steps", self.workflow_job(workflow, "native-managed-osx-arm64"))
         self.assertIn("KE_METAL_TEST_PROVIDER: candidate", metal)
 
 

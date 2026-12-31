@@ -692,15 +692,17 @@ class RepositoryTests(unittest.TestCase):
     def test_native_result_archives_are_discoverable_by_the_landing_census(self):
         workflow = WORKFLOWS["product-ci.yml"]
         rids = ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")
-        for job, kind, expected in (
-                *((f"native-build-{rid}", "native", ["ctest*.xml", "shipping-objects.txt"]) for rid in rids),
-                *((f"native-managed-{rid}", "native-managed", ["native-results"]) for rid in rids),
-                ("native-worlddata", "native-worlddata", ["ctest*.xml"]),
-                ("native-physics", "native-physics", ["native-results"])):
+        # The managed jobs share their steps, and only the one on a Mac keeps the Metal archive.
+        managed = {"native-metal-results": ["*.trx"], "native-managed-results-${{ matrix.rid }}": ["native-results"]}
+        for job, expected in (
+                *((f"native-build-{rid}", {"native-results-${{ matrix.rid }}": ["ctest*.xml", "shipping-objects.txt"]}) for rid in rids),
+                *((f"native-managed-{rid}", managed) for rid in rids),
+                ("native-worlddata", {"native-worlddata-results-${{ matrix.rid }}": ["ctest*.xml"]}),
+                ("native-physics", {"native-physics-results-${{ matrix.rid }}": ["native-results"]})):
             with self.subTest(job=job):
-                keep, = (step for step in workflow["jobs"][job]["steps"] if step.get("name", "").startswith(RULE.KEEP))
-                self.assertEqual(f"{kind}-results-${{{{ matrix.rid }}}}", keep["with"]["name"])
-                self.assertEqual(expected, [path.rsplit("/", 1)[1] for path in keep["with"]["path"].splitlines()])
+                kept = {step["with"]["name"]: [path.rsplit("/", 1)[1] for path in step["with"]["path"].splitlines()]
+                        for step in workflow["jobs"][job]["steps"] if step.get("name", "").startswith(RULE.KEEP)}
+                self.assertEqual(expected, kept)
 
     def test_pr_and_landing_censuses_run_before_the_full_marker(self):
         workflow = WORKFLOWS["product-ci.yml"]

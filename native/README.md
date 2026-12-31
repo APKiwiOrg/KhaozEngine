@@ -8283,8 +8283,8 @@ The include guard and clang-tidy share source selection. A CMake-generated Clang
 translation unit is excluded only for a vendor-only target, with the expected source and output
 paths and validated forwarding options.
 `Test: native Metal renderer programs` runs the real-bundle warm-up on the Metal candidate inside
-`Test: native-gpu-osx-arm64`, on the Linux-built Render.Tests staged against the current osx-arm64 stage.
-It runs only when the native build ran, so the Metal job adds no macOS build of its own.
+`Test: native-managed-osx-arm64`, on the Linux-built Render.Tests staged against the current osx-arm64 stage.
+It runs only when the native build ran, and it adds no macOS build of its own.
 These jobs contribute to `CI passed`.
 
 The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest

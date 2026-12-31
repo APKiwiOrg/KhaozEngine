@@ -58,7 +58,7 @@ TEST_JOBS = ("Scope", "Linux x64 product", "Test: tooling", "Linux x64 water", "
              "Build: product test output", *(f"Test: product ({part})" for part in PRODUCT_TEST_PARTS),
              "Build: Windows product test output", *(f"Test: product Windows ({part})" for part in WINDOWS_TEST_PARTS),
              *(f"Test: native-tidy ({part})" for part in (1, 2, 3)),
-             "Test: native-gpu-linux-x64", "Test: native-gpu-sanitized-linux-x64", "Test: native-gpu-osx-arm64",
+             "Test: native-gpu-linux-x64", "Test: native-gpu-sanitized-linux-x64",
              *(f"Test: native-gpu-faults-linux-x64 ({part})" for part in (1, 2, 3)),
              "Test: native-smoke-unsupported", "CI passed",
              *(f"Test: native-managed-{rid}" for rid in LIBRARIES),

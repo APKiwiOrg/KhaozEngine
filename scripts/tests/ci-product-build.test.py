@@ -980,7 +980,7 @@ def check_linux_check_jobs():
     } | {
         name for name, job in jobs.items() if job.get('uses') or job.get('runs-on', '').startswith(('macos', 'windows'))
     }
-    assert {'native-gpu-osx-arm64', 'gpu-pr', 'terrain-pr', 'tooling-pr'} <= platform_jobs
+    assert {'native-managed-osx-arm64', 'gpu-pr', 'terrain-pr', 'tooling-pr'} <= platform_jobs
 
     outputs = dict.fromkeys(('full', 'build', 'water', 'arm64-tests', 'physics', 'native', 'candidate',
                              'pr-gpu', 'pr-terrain', 'pr-nav', 'pr-tooling'), 'true')
@@ -1039,7 +1039,8 @@ def check_native_gpu_verdict():
     sanitized = 'native-gpu-sanitized-linux-x64'
     faults = 'native-gpu-faults-linux-x64'
     output = 'gpu-test-output'
-    every = {output, 'native-gpu-linux-x64', faults, sanitized, 'native-gpu-osx-arm64'}
+    mac = 'native-managed-osx-arm64'
+    every = {output, 'native-gpu-linux-x64', faults, sanitized, mac}
     verify, = [step for step in jobs['ci-passed']['steps'] if step.get('name') == 'Verify renderer fault parts']
     for case, scope, build, required in (
         ('native built', {'candidate', 'native'}, 'success', every),
@@ -1047,7 +1048,7 @@ def check_native_gpu_verdict():
         ('managed only', {'candidate'}, 'skipped', every - {faults, sanitized}),
         ('tested tree', {'reuse', 'candidate', 'native'}, 'skipped', set()),
         ('no candidate', set(), 'skipped', set()),
-        ('no candidate with a rebuilt stage', {'native'}, 'success', set()),
+        ('no candidate with a rebuilt stage', {'native'}, 'success', {mac}),
     ):
         run = ScopedRun({
             'github.event_name': 'push', 'needs.scope.result': 'success', 'needs.native-build-linux-x64.result': build,
@@ -1063,6 +1064,40 @@ def check_native_gpu_verdict():
     for result in ('success', 'failure', 'cancelled', 'skipped'):
         run = ScopedRun({f'needs.{faults}.result': result})
         assert run.holds(run.condition(verify['if'])) == (result != 'skipped'), result
+
+
+def check_joined_mac_job():
+    """The render packet on Metal shares a Mac with the managed tests, and neither hides the other."""
+    jobs = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()['jobs']
+    job = jobs['native-managed-osx-arm64']
+    steps = {step['name']: step for step in job['steps'] if 'name' in step}
+    packet, programs, managed, physics = order = [
+        'Test: managed native render packet on Metal', 'Test: native Metal renderer programs',
+        'Test: managed native', 'Test: native physics']
+    assert [name for name in steps if name in order] == order
+    for native, candidate, output, expected in (
+        ('true', 'true', 'success', set(order)),
+        ('true', 'false', 'skipped', {managed, physics}),
+        ('true', 'true', 'failure', {managed, physics}),
+        ('false', 'true', 'success', {packet}),
+    ):
+        fixtures = 'success' if native == 'true' else 'skipped'
+        run = ScopedRun({'needs.scope.outputs.native': native, 'needs.scope.outputs.candidate': candidate,
+                         'needs.gpu-test-output.result': output, 'runner.os': 'macOS', 'steps.stage.outcome': 'success',
+                         'steps.fixtures.outcome': fixtures, 'steps.windows-vulkan.outcome': 'skipped'})
+        run.values['env.METAL_PACKET'] = run.text(job['env']['METAL_PACKET'])
+        assert {name for name in order if run.holds(run.condition(steps[name]['if']))} == expected, (native, candidate, output)
+        stage, = (step for step in job['steps'] if step.get('id') == 'stage')
+        run.values['matrix.rid'] = 'osx-arm64'
+        assert run.text(stage['with']['name']) == (
+            'khaoz-native-stage-osx-arm64' if native == 'true' else 'physics-retained-stage-osx-arm64')
+    for name in (managed, physics):
+        assert status_checked(run.condition(steps[name]['if'])), f'A red packet must not stop {name}'
+    for name in (packet, programs):
+        assert not status_checked(run.condition(steps[name]['if'])), name
+        assert steps[name]['env']['KE_METAL_TEST_PROVIDER'] == 'candidate' and 'continue-on-error' not in steps[name]
+    provider = ScopedRun({'steps.fixtures.outcome': 'success', 'steps.windows-vulkan.outcome': 'failure'})
+    assert not provider.holds(provider.condition(steps[managed]['if'])), 'Windows needs its Vulkan provider first'
 
 
 def check_split_job_verdict():
@@ -1081,7 +1116,7 @@ def check_split_job_verdict():
         assert shown.text(build['name']) == f'Build: native-{rid}'
         assert managed['runs-on'] == build['runs-on']
         assert managed['strategy'] == build['strategy']
-        assert set(managed['needs']) == {'scope', f'native-build-{rid}'}
+        assert set(managed['needs']) == {'scope', f'native-build-{rid}', *(['gpu-test-output'] if rid == 'osx-arm64' else [])}
         assert managed['steps'] == jobs['native-managed-osx-arm64']['steps']
         assert build['steps'] == jobs['native-build-osx-arm64']['steps']
     results, = (step['with'] for step in build['steps'] if step.get('with', {}).get('name') == 'native-results-${{ matrix.rid }}')
@@ -1127,7 +1162,7 @@ def check_split_job_verdict():
         ('macOS', 'success', True), ('macOS', 'failure', False),
         ('Linux', 'success', False), ('Windows', 'success', False),
     ):
-        run = ScopedRun({'runner.os': os, 'steps.stage.outcome': stage})
+        run = ScopedRun({'runner.os': os, 'steps.stage.outcome': stage, 'needs.scope.outputs.native': 'true'})
         condition = run.condition(physics['if'])
         assert status_checked(condition)
         assert run.holds(condition) == runs, (os, stage)
@@ -1158,9 +1193,9 @@ def check_unbuilt_native_consumers(matcher, jobs):
     dependents = {
         'linux-x64': {'linux', 'product-tests', 'gpu-test-output', 'water-x64', 'native-managed-linux-x64',
                       'native-physics', 'native-gpu-linux-x64', 'native-gpu-faults-linux-x64',
-                      'native-gpu-sanitized-linux-x64', 'native-gpu-osx-arm64', 'gpu-pr', 'terrain-pr', 'tooling-pr'},
+                      'native-gpu-sanitized-linux-x64', 'gpu-pr', 'terrain-pr', 'tooling-pr'},
         'linux-arm64': {'water-arm64', 'native-managed-linux-arm64', 'native-physics'},
-        'osx-arm64': {'native-managed-osx-arm64', 'native-gpu-osx-arm64', 'gpu-pr-metal', 'terrain-pr-macos', 'tooling-pr-macos'},
+        'osx-arm64': {'native-managed-osx-arm64', 'gpu-pr-metal', 'terrain-pr-macos', 'tooling-pr-macos'},
         'win-x64': {'windows-tests', 'native-managed-win-x64', 'native-physics', 'gpu-pr', 'terrain-pr', 'tooling-pr'},
     }
     downstream = {'native-pack', 'native-smoke', 'native-smoke-unsupported'}
@@ -1420,8 +1455,7 @@ def check_merge_group_jobs(scratch):
                       ('native-smoke-unsupported', 'needs: [scope, native-pack]'),
                       ('native-gpu-linux-x64', "needs.gpu-test-output.result == 'success'"),
                       ('native-gpu-faults-linux-x64', "needs.gpu-test-output.result == 'success'"),
-                      ('native-gpu-sanitized-linux-x64', "needs.gpu-test-output.result == 'success'"),
-                      ('native-gpu-osx-arm64', "needs.gpu-test-output.result == 'success'")):
+                      ('native-gpu-sanitized-linux-x64', "needs.gpu-test-output.result == 'success'")):
         assert gate in workflow_job(workflow, job), job
     gpu = workflow_job(workflow, 'gpu-pr-metal')
     assert 'legs: metal-native' in gpu
@@ -2246,6 +2280,7 @@ def main():
     check_native_reference_growth(matcher, rules, manifest)
     check_secret_scan()
     check_native_gpu_verdict()
+    check_joined_mac_job()
     check_split_job_verdict()
     jobs = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()['jobs']
     check_unbuilt_native_consumers(matcher, jobs)

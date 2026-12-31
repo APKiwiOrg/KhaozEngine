@@ -338,7 +338,10 @@ without them and to run for every change under `native/`. `Test: native-managed-
 stage and managed fixtures. `Package: native` needs all four builds. Linux and Windows run the long
 physics suites in one matrix, `Test: native-physics-<rid>`, after the builds for its rows pass.
 macOS runs those suites in its managed job after the stage is available, including when managed tests
-fail, to keep one hosted Mac for both. The build archives CTest reports in `native-results-<rid>`
+fail, to keep one hosted Mac for both. The same Mac job first draws the render packet on the Metal candidate with the
+output of `Build: GPU test output`. A red `Test: managed native render packet on Metal` or
+`Test: native Metal renderer programs` leaves the job red under that step name, and the managed and physics tests still
+run after it. Without a native build the job runs the packet alone on the retained stage. The build archives CTest reports in `native-results-<rid>`
 and the world data job in `native-worlddata-results-<rid>`. The archive of the build also holds
 `shipping-objects.txt`, the SHA-256 and path of each object that it compiled for the library, so that
 two builds can be compared without the identifiers and time stamps that a linker adds.
@@ -376,8 +379,8 @@ renderer legs require passing TRX rows. Full runs and explicit native selections
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
 driver rosters and sanitizer tests. The sanitized GPU scenes have their own Linux job, which a run
-without a native build skips. The native GPU jobs take the managed test output from
-`Build: GPU test output`, which builds only their two test projects, because they are the last jobs
+without a native build skips. The native GPU jobs and the Metal steps of `Test: native-managed-osx-arm64`
+take the managed test output from `Build: GPU test output`, which builds only their two test projects, because they are the last jobs
 of a run and must not wait for the product tests. The additional candidate build roots are included when Product CI
 requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 

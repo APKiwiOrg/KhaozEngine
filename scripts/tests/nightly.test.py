@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""When the nightly Mac run works, what it runs and what it does to its issue."""
+"""What both nightly workflows run and how they report results on main."""
 
+from datetime import datetime
 from itertools import product
 import json
 import os
@@ -11,12 +12,15 @@ import tempfile
 import unittest
 from unittest import mock
 
-from metal_runs_fixture import (CALLER, GPU, HEAD, NIGHTLY, OLDER, REPO, REST, ROOT, SUITE, GitHub, launch,
+# Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2536
+from metal_runs_fixture import (CALLER, GPU, HEAD, NIGHTLY, OLDER, REPO, REST, ROOT, SUITE, WINDOWS, GitHub, launch,
                                 launch_process, run_url)
 import packed_gpu_gate_workflows as workflows
 from packed_gpu_gate_workflows import Document, execute
 
-SCRIPT = "nightly-mac.py"
+import nightly
+
+SCRIPT = "nightly.py"
 LABELS = ("nightly-mac-red", "kind/backlog", "confidence/lead")
 ScopedRun = runpy.run_path(str(Path(__file__).with_name("ci-product-build.test.py")))["ScopedRun"]
 EVENTS = ("schedule", "workflow_dispatch")
@@ -28,7 +32,7 @@ def read_workflow(name):
 
 class DueTests(unittest.TestCase):
     def due(self, github):
-        code, _, output = launch(SCRIPT, github, "due")
+        code, _, output = launch(SCRIPT, github, "mac", "due")
         self.assertEqual(0, code)
         return output
 
@@ -65,7 +69,7 @@ class DueTests(unittest.TestCase):
 
     def test_the_command_reads_github_cli(self):
         with tempfile.TemporaryDirectory() as folder:
-            done = launch_process(folder, str(ROOT / "scripts" / SCRIPT), '{"total_count":0,"workflow_runs":[]}', "due")
+            done = launch_process(folder, str(ROOT / "scripts" / SCRIPT), '{"total_count":0,"workflow_runs":[]}', "mac", "due")
             self.assertEqual(0, done.returncode, done.stderr)
             self.assertEqual("run=true\n", Path(folder, "GITHUB_OUTPUT").read_text(encoding="utf-8"))
 
@@ -85,6 +89,7 @@ class ReportTests(unittest.TestCase):
                          for number, text in enumerate(subjects, 1))
         subprocess.run(["git", "init", "-q", "--initial-branch=main", folder.name], check=True, env=env)
         subprocess.run(["git", "fast-import", "--quiet"], cwd=folder.name, input=stream, text=True, check=True, env=env)
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "main"], cwd=folder.name, check=True, env=env)
         cls.commits = subprocess.check_output(["git", "rev-list", "--reverse", "main"], cwd=folder.name, text=True,
                                               env=env).split()
 
@@ -95,8 +100,8 @@ class ReportTests(unittest.TestCase):
         values = {"suite": "failure", "conclusion": "failure", **values}
         self.github.run(50, sha=self.commits[-1], status="in_progress", **values)
 
-    def report(self, green=False, red_job=False, **settings):
-        code, summary, _ = launch(SCRIPT, self.github, "report", folder=self.checkout, GITHUB_SHA=self.commits[-1],
+    def report(self, green=False, red_job=False, platform="mac", **settings):
+        code, summary, _ = launch(SCRIPT, self.github, platform, "report", folder=self.checkout, GITHUB_SHA=self.commits[-1],
                                   GREEN=str(green).lower(), **settings)
         self.assertEqual(int(red_job), code)
         return summary
@@ -143,6 +148,21 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([("issue", "comment", "7")], [args[:3] for args in self.github.written])
         self.assertIn(self.commits[-1][:10], self.body("comment"))
 
+    def test_windows_issue_names_failed_and_missing_provider_cases(self):
+        self.tonight(workflow=WINDOWS, rest="failure", attempt=2)
+        job = next(job for job in self.github.jobs[50, 2] if job["name"].endswith(" / rest"))
+        job["steps"] = [{"name": "Test: Windows Vulkan provider contracts", "conclusion": "failure"}]
+        self.github.downloads[50, "windows-vulkan-contracts-2"] = {
+            "receipt.json": json.dumps({"failure_attribution": [{"test": "CandidateTests.OpenDevice"}],
+                                        "census": {"missing": [["Candidate", "Test", "CandidateTests.CloseDevice", "id"]]},
+                                        "problems": ["TEST_CENSUS_MISMATCH"]}),
+        }
+        self.report(platform="windows", GITHUB_RUN_ATTEMPT="2")
+        body = self.body("create")
+        self.assertIn("`CandidateTests.OpenDevice` failed.", body)
+        self.assertIn("`CandidateTests.CloseDevice` gave no result.", body)
+        self.assertIn("`TEST_CENSUS_MISMATCH`", body)
+
     def test_a_green_run_closes_the_issue_with_a_comment(self):
         self.tonight(suite="success")
         self.report(green=True)
@@ -187,18 +207,38 @@ class ReportTests(unittest.TestCase):
         self.body("comment")
 
     def test_a_run_without_the_complete_suite_is_red(self):
-        for case, jobs in (("no suite", dict(suite=None)), ("the set of a landing", dict(suite="success", rest=None))):
+        for case, jobs in (("no suite", dict(suite=None)), ("the set of a landing", dict(suite="success", rest=None)),
+                           ("a green summary over a skipped rest", dict(suite="success", rest="skipped"))):
             with self.subTest(case):
                 self.github = GitHub()
                 self.tonight(**jobs)
                 self.report(green=True, red_job=True)
                 self.body("create")
 
+    def test_cancellation_reports_completed_red_jobs_and_stopped_jobs_by_platform(self):
+        for platform in nightly.PLATFORMS.values():
+            with self.subTest(platform=platform.name):
+                self.github = GitHub()
+                self.tonight(workflow=platform.workflow, suite=None, rest="cancelled",
+                             others=[("stage", "failure"), ("renderer", "in_progress"), ("probe", "queued")])
+                self.report(green=True, platform=platform.name.lower(), DUE="true", CANCELLED="true")
+                body = self.body("create")
+                self.assertIn("cancelled", body)
+                self.assertTrue(all(f"[{name}]" in body for name in ("stage", "renderer", "probe")))
+                self.assertEqual(platform.name == "Windows", ".github/ci-projects.json" in body)
+
+    def test_an_unchanged_or_off_main_cancelled_night_changes_no_issue(self):
+        self.github.run(40, sha=self.commits[-1])
+        self.tonight(suite=None, rest=None)
+        self.report(CANCELLED="true")
+        self.report(CANCELLED="true", DUE="true", GITHUB_REF="refs/heads/feature/x")
+        self.assertEqual([], self.github.written)
+
     def test_the_rerun_of_an_older_run_leaves_the_issue_to_the_later_result(self):
         for case, later, reports in (
             ("later red", dict(conclusion="failure", suite="failure"), False),
             ("later green", {}, False),
-            ("later cancelled", dict(conclusion="cancelled", suite="failure"), True),
+            ("later cancelled", dict(conclusion="cancelled", suite="failure"), False),
             ("later nothing to do", dict(suite=None, rest=None), True),
         ):
             for green in (True, False):
@@ -217,19 +257,82 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([], self.github.written)
 
 
+class AuditTests(unittest.TestCase):
+    NOW = datetime.fromisoformat("2026-12-31T22:00:00Z")
+    LATE = "2026-12-31T10:30:00Z"
+
+    def setUp(self):
+        self.github = GitHub()
+        self.github.remember = True
+        for patch in (mock.patch.dict(os.environ, GITHUB_REPOSITORY=REPO),
+                      mock.patch.object(nightly.suites, "gh", self.github),
+                      mock.patch.object(nightly, "scheduled_head", return_value=HEAD),
+                      mock.patch.object(nightly, "history", return_value=[]),
+                      mock.patch.object(nightly, "current_history", return_value=[]),
+                      mock.patch.object(nightly, "summarize")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_both_missing_nights_are_reported_once_even_if_one_issue_has_closed(self):
+        self.github.issues.append({"number": 6, "labels": ["nightly-mac-red"], "comments": 0})
+        self.assertEqual(0, nightly.audit_nights(self.NOW))
+        notes = [issue["body"] for issue in self.github.issues if "body" in issue] + [
+            comment["body"] for comment in self.github.comments.get(6, [])]
+        self.assertEqual(2, len(notes))
+        self.assertTrue(all("missing" in body and "2026-12-30" in body for body in notes))
+        self.github.issues[-1]["state"] = "closed"
+        self.github.written.clear()
+        self.assertEqual(0, nightly.audit_nights(self.NOW))
+        self.assertEqual([], self.github.written)
+
+    def test_a_late_green_schedule_and_an_unchanged_head_are_exempt(self):
+        self.github.run(2, workflow=WINDOWS, created=self.LATE, updated=self.LATE)
+        self.github.run(1, created="2026-12-29T21:15:00Z", updated="2026-12-29T22:20:00Z")
+        self.assertEqual(0, nightly.audit_nights(self.NOW))
+        self.assertEqual([], self.github.written)
+
+    def test_a_late_dispatch_does_not_fill_the_schedule(self):
+        self.github.run(2, workflow=WINDOWS, event="workflow_dispatch", created=self.LATE, updated=self.LATE)
+        self.assertEqual(0, nightly.audit_nights(self.NOW))
+        self.assertEqual({"nightly-mac-red", "nightly-windows-red"}, {
+            issue["labels"][0] for issue in self.github.issues})
+
+    def test_a_force_cancelled_night_is_recovered_and_deduplicated_against_its_report(self):
+        self.github.run(3, workflow=WINDOWS, created=self.LATE, conclusion="cancelled",
+                        suite=None, rest=None, scope=None)
+        self.github.run(2, created=self.LATE, conclusion="cancelled",
+                        others=[("Report", "success")])
+        with mock.patch.dict(os.environ, GITHUB_RUN_ID="2", GITHUB_RUN_ATTEMPT="1", GITHUB_SHA=HEAD,
+                             CANCELLED="true", DUE="true", GREEN="false"):
+            self.assertEqual(0, nightly.report_result(nightly.PLATFORMS["mac"]))
+        self.assertEqual(0, nightly.audit_nights(self.NOW))
+        self.assertEqual(2, len(self.github.issues))
+        self.assertEqual({}, self.github.comments)
+        windows = next(issue for issue in self.github.issues if "nightly-windows-red" in issue["labels"])
+        self.assertIn(f"{run_url(3)}/attempts/1", windows["body"])
+        self.assertIn("cancelled", windows["body"])
+
+    def test_an_unreadable_schedule_is_reported_as_an_error_without_a_missing_issue(self):
+        self.github.broken = r"nightly-mac\.yml/runs.*event=schedule"
+        self.assertEqual(1, nightly.audit_nights(self.NOW))
+        windows, = self.github.issues
+        self.assertIn("nightly-windows-red", windows["labels"])
+
+
 class WorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.nightly, cls.gpu = read_workflow(NIGHTLY), read_workflow(GPU)
         cls.jobs = cls.nightly["jobs"]
 
-    def called(self, job, event):
+    def called(self, job, event, nightly=None):
         """The workflow that a job calls, and what its expressions see. The event is the one of the caller."""
-        call = self.jobs[job]
+        nightly = nightly or self.nightly
+        call = nightly["jobs"][job]
         name = call["uses"].rsplit("/", 1)[1]
         document = read_workflow(name)
         values = {"github.event_name": event, "github.sha": HEAD, "github.ref": "refs/heads/main",
-                  "github.workflow": self.nightly["name"]}
+                  "github.workflow": nightly["name"]}
         given = ScopedRun(values).value(call["with"])
         inputs = {key: spec.get("default") for key, spec in document["on"]["workflow_call"]["inputs"].items()}
         self.assertLessEqual(given.keys(), inputs.keys())
@@ -240,8 +343,10 @@ class WorkflowTests(unittest.TestCase):
         return execute(ROOT, step["shell"], step["run"], tuple((key, run.text(value)) for key, value in step["env"].items()))
 
     def test_it_starts_at_the_quiet_hour_and_by_hand(self):
-        self.assertEqual([{"cron": "10 21 * * *"}], self.nightly["on"]["schedule"])
-        self.assertEqual({"schedule", "workflow_dispatch"}, self.nightly["on"].keys())
+        for platform in nightly.PLATFORMS.values():
+            triggers = read_workflow(platform.workflow)["on"]
+            self.assertEqual({"schedule", "workflow_dispatch"}, triggers.keys())
+            self.assertEqual([{"cron": f"{platform.start.minute} {platform.start.hour} * * *"}], triggers["schedule"])
 
     def test_the_metal_call_runs_the_complete_suite_under_the_names_that_the_scripts_read(self):
         for event in EVENTS:
@@ -268,6 +373,40 @@ class WorkflowTests(unittest.TestCase):
             self.assertTrue(stage["runs-on"].startswith("ubuntu"))
             self.assertIn("osx-arm64", json.loads(plan["gpu-rids"]))
 
+    def test_windows_night_and_its_proof_dispatch_plan_the_same_jobs_without_a_mac(self):
+        windows = read_workflow(WINDOWS)
+        document, scheduled = self.called("vulkan", "schedule", windows)
+        _, manual = self.called("vulkan", "workflow_dispatch", windows)
+        dispatch = ScopedRun({"github.event_name": "workflow_dispatch", "github.workflow": document["name"],
+                              "inputs.legs": "windows-vulkan-native", "inputs.renderer": "both", "inputs.pr-stage-source": ""})
+        plan = self.planned(document, scheduled, "legs", "pick")
+        self.assertEqual(plan, self.planned(document, manual, "legs", "pick"))
+        self.assertEqual(plan, self.planned(document, dispatch, "legs", "pick"))
+        rows = json.loads(plan["matrix"])["include"]
+        self.assertEqual({("windows-vulkan-native", "windows-latest")}, {(row["leg"], row["runner"]) for row in rows})
+        self.assertEqual({"rest", *(f"render-{part}" for part in range(1, 10))},
+                         {row["shard"] for row in rows if not row.get("nativeRenderer") and row["full"]})
+        self.assertEqual([("rest", "stock", False)], [(row["shard"], row["provider"], row.get("nativeRenderer", False))
+                                                       for row in rows if row.get("windowsVulkanContracts")])
+        self.assertEqual({"windows-vulkan-native"}, {row["leg"] for row in json.loads(plan["native-sharded"])})
+        self.assertEqual(["win-x64"], json.loads(plan["physics-rids"]))
+        self.assertEqual(("false", "false", "[]"), (plan["metal_candidate"], plan["metal_test_output"], plan["sync"]))
+        self.assertTrue(all(job["runs-on"].startswith("ubuntu") for job in windows["jobs"].values() if "runs-on" in job))
+
+    def test_a_focused_windows_dispatch_leaves_provider_contracts_to_rest(self):
+        run = ScopedRun({"github.event_name": "workflow_dispatch", "github.workflow": self.gpu["name"],
+                         "inputs.legs": "windows-vulkan-native", "inputs.renderTestFilter": "FullyQualifiedName~Golden",
+                         "inputs.vulkanImplementation": "candidate"})
+        row, = json.loads(self.planned(self.gpu, run, "legs", "pick")["matrix"])["include"]
+        self.assertFalse(row.get("windowsVulkanContracts"))
+
+    def test_sunday_keeps_both_linux_suites_native_renderer_parts_and_sync(self):
+        run = ScopedRun({"github.event_name": "schedule", "github.workflow": self.gpu["name"]})
+        plan = self.planned(self.gpu, run, "legs", "pick")
+        self.assertEqual({"vulkan-native", "managed-vulkan-native"}, {row["leg"] for row in json.loads(plan["sharded"])})
+        self.assertEqual({"vulkan-native"}, {row["leg"] for row in json.loads(plan["sync"])})
+        self.assertEqual({"vulkan-native"}, {row["leg"] for row in json.loads(plan["native-sharded"])})
+
     def test_the_tooling_call_runs_the_headless_suite_on_the_mac_alone(self):
         for event in EVENTS:
             with self.subTest(event):
@@ -283,21 +422,25 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual({"Test: renderer-headless", "Test: renderer-fft", "Test: renderer-controls"}, tests)
 
     def test_which_jobs_run(self):
-        calls = {"metal", "tooling"}
-        for case, scope, answer, ref, results, cancelled, expected in (
-            ("main changed", "success", "true", "main", {}, False, calls | {"report"}),
-            ("nothing changed", "success", "false", "main", {}, False, set()),
-            ("no answer", "failure", None, "main", {}, False, calls | {"report"}),
-            ("a red suite", "success", "true", "main", {"metal": "failure"}, False, calls | {"report"}),
-            ("a branch", "success", "true", "feature/x", {}, False, calls),
-            ("cancelled", "success", "true", "main", dict.fromkeys(calls, "cancelled"), True, {"cancelled"}),
-        ):
-            with self.subTest(case), mock.patch.dict(workflows.STATUS, cancelled=cancelled):
-                run = ScopedRun({"github.ref": f"refs/heads/{ref}", "needs.changes.outputs.run": answer})
-                outcomes = run.with_results(self.jobs, {"changes": scope, **results})
-                ran = {name for name, result in outcomes.items() if result != "skipped"} - {"changes"} - (
-                    calls if cancelled else set())
-                self.assertEqual(expected, ran)
+        for document, calls in ((self.nightly, {"metal", "tooling"}), (read_workflow(WINDOWS), {"vulkan"})):
+            for case, scope, answer, ref, results, cancelled, expected in (
+                ("main changed", "success", "true", "main", {}, False, calls | {"report"}),
+                ("nothing changed", "success", "false", "main", {}, False, {"report"}),
+                ("no answer", "failure", None, "main", {}, False, calls | {"report"}),
+                ("a red suite", "success", "true", "main", dict.fromkeys(calls, "failure"), False, calls | {"report"}),
+                ("a branch", "success", "true", "feature/x", {}, False, calls),
+                ("cancelled main", "success", "true", "main", dict.fromkeys(calls, "cancelled"), True, {"report"}),
+                ("cancelled branch", "success", "true", "feature/x", dict.fromkeys(calls, "cancelled"), True, set()),
+            ):
+                with self.subTest(platform=document["name"], case=case), mock.patch.dict(workflows.STATUS, cancelled=cancelled):
+                    run = ScopedRun({"github.ref": f"refs/heads/{ref}", "needs.changes.outputs.run": answer})
+                    outcomes = run.with_results(document["jobs"], {"changes": scope, **results})
+                    ran = {name for name, result in outcomes.items() if result != "skipped"} - {"changes"}
+                    self.assertEqual(expected, ran - (calls if cancelled else set()))
+                    *_, marker, report = document["jobs"]["report"]["steps"]
+                    if run.holds(run.condition(marker["if"])):
+                        run.values[f"steps.{marker['id']}.outputs.cancelled"] = "true"
+                    self.assertEqual(cancelled, run.text(report["env"]["CANCELLED"]) == "true")
 
     def test_a_result_is_green_only_when_scope_and_both_calls_passed(self):
         step = self.jobs["report"]["steps"][-1]
@@ -306,34 +449,39 @@ class WorkflowTests(unittest.TestCase):
                 run = ScopedRun({"needs.changes.result": scope, "needs.metal.result": metal, "needs.tooling.result": tooling})
                 self.assertEqual(str(metal == tooling == scope == "success").lower(), run.text(step["env"]["GREEN"]))
 
-    def test_a_cancelled_run_says_that_it_has_no_result(self):
-        step, = self.jobs["cancelled"]["steps"]
-        with tempfile.TemporaryDirectory() as folder:
-            summary = Path(folder, "summary")
-            subprocess.run(["bash", "-e", "-c", step["run"]], check=True,
-                           env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)})
-            self.assertIn("cancelled", summary.read_text(encoding="utf-8"))
-
     def test_only_the_report_of_main_can_write_and_only_to_issues(self):
-        writes = {name: {scope for scope, level in job["permissions"].items() if level != "read"}
-                  for name, job in self.jobs.items()}
-        self.assertEqual({"issues"}, writes.pop("report"))
-        self.assertEqual({frozenset()}, set(map(frozenset, writes.values())))
-        self.assertEqual({"contents": "read"}, self.nightly["permissions"])
-        checkout, = (step for step in self.jobs["report"]["steps"] if "actions/checkout@" in step.get("uses", ""))
-        self.assertFalse({"ref", "repository"} & checkout["with"].keys())
+        for document in (self.nightly, read_workflow(WINDOWS)):
+            with self.subTest(platform=document["name"]):
+                writes = {name: {scope for scope, level in job["permissions"].items() if level != "read"}
+                          for name, job in document["jobs"].items()}
+                self.assertEqual({"issues"}, writes.pop("report"))
+                self.assertEqual({frozenset()}, set(map(frozenset, writes.values())))
+                self.assertEqual({"contents": "read"}, document["permissions"])
+                checkout, = (step for step in document["jobs"]["report"]["steps"]
+                             if "actions/checkout@" in step.get("uses", ""))
+                self.assertFalse({"ref", "repository"} & checkout["with"].keys())
 
     def test_it_never_shares_a_concurrency_group_with_another_gpu_run(self):
-        groups = set()
+        windows = read_workflow(WINDOWS)
+        group = self.gpu["concurrency"]["group"]
+        keys = []
         for event in EVENTS:
-            _, nightly = self.called("metal", event)
+            _, mac = self.called("metal", event)
+            _, win = self.called("vulkan", event, windows)
             alone = ScopedRun({"github.event_name": event, "github.ref": "refs/heads/main",
                                "github.workflow": self.gpu["name"], "inputs.legs": "all"})
-            groups |= {run.text(self.gpu["concurrency"]["group"]).lower() for run in (nightly, alone)}
-        own = {ScopedRun({"github.ref": "refs/heads/main", "github.event_name": event}).text(
-            self.nightly["concurrency"]["group"]).lower() for event in EVENTS}
-        self.assertEqual((4, 1, 5), (len(groups), len(own), len(groups | own)))
-        self.assertIs(False, self.nightly["concurrency"]["cancel-in-progress"])
+            keys.extend(run.text(group).lower() for run in (mac, win, alone))
+        landing = ScopedRun({"github.event_name": "merge_group", "github.workflow": "Product CI",
+                             "github.ref": "refs/heads/gh-readonly-queue/main", "github.run_id": "3",
+                             "github.run_attempt": "1", "inputs.legs": "all"})
+        keys.append(landing.text(group).lower())
+        main = ScopedRun({"github.ref": "refs/heads/main"})
+        for workflow in (self.nightly, windows):
+            self.assertEqual("max", workflow["concurrency"]["queue"])
+            keys.append(main.text(workflow["concurrency"]["group"]).lower())
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertEqual(self.nightly["jobs"]["report"]["concurrency"], windows["jobs"]["report"]["concurrency"])
+        self.assertEqual("max", self.nightly["jobs"]["report"]["concurrency"]["queue"])
 
 
 if __name__ == "__main__":

@@ -3164,7 +3164,9 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 Ground navigation maps copy row-major layer and capture data into native storage. Layers use
 64 by 64 cell pages and leave fully blocked pages unallocated. Each cell retains its directed
-exits and the order of its outgoing links. Release the opaque map token with
+exits. A map with columns sorts the links of a cell by kind (stair, hop, drop) and then by the Z, X and
+height of the target. The order breaks price ties, so it must not depend on the numbers of the layers,
+which an edit far away can change. The other maps keep the caller's order. Release the opaque map token with
 `khaoz_nav_map_release` when the caller is finished. A view returned by `khaoz_nav_map_exclude`
 shares the map and holds its own token. The first view to request an area builds its refusal bits
 once, retaining only pages with refusals. Every nonzero exclusion also refuses cells and edges
@@ -3220,10 +3222,17 @@ in the goal's bounded window on each layer. Each map builds
 weak components from every admitted exit and link once. Excluding areas leaves those labels valid
 because it only removes edges. Components above 32,768 cells omit the member list.
 
-Each search takes a reusable workspace of 16 by 16 cell blocks. Discovery and reconstruction touch
-the blocks reached by the request. The open queue orders by estimated price and then by insertion.
+Each search takes a reusable workspace of patches of 16 by 16 cells. Discovery and reconstruction touch
+the patches reached by the request. The open queue orders by estimated price and then by insertion.
 Each search returns an answer backed by workspace storage, valid until the next request on that
 workspace.
+
+The search is a template over its ground, and [`search.cpp`](src/worlddata/nav/search.cpp) instantiates it. The ground
+class answers what lies at a place: the open cells of a column, the exits, links and areas of a cell, and the bound of a
+price. Everything that decides a route exists once in the search: the goals, the push order, the prices, the limits, the
+slices, partial ends and the way back. `map_ground` answers for whole maps of all three kinds, `world_ground` for the
+loaded blocks of a [path world](#path-worlds). The footprint, the check of a line and the straightening ask the same
+classes. An operation that needs a block which is not loaded ends the search.
 
 `khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
 with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the
@@ -3246,6 +3255,147 @@ the rest of the batch alone. A warmed search allocates nothing for an equal batc
 `khaoz_nav_find_starts` gives for each point the cell in which a search from there would start and
 whether the body may stand there. A plain map reads the radius and the snap radius of the question for it. A caller uses it to decide whether a finished route still serves a
 body that has moved.
+
+### Squares and blocks of a path map
+
+`khaoz_nav_square_write` cuts a square of 256 by 256 columns out of baked maps and gives it as bytes. The maps are
+those of the whole path world or of a window of it.
+`khaoz_nav_square_read` checks such a file and makes the chosen ones of its 16 blocks of 64 by 64 columns, the
+unit in memory. `khaoz_nav_blocks_facts` reads a block back, and a [path world](#path-worlds) answers questions
+over loaded blocks.
+
+**The version of the file is open.** It stays 1 while the format changes, until the sections for the inputs of
+a bake and for descents are filled. Do not keep files of today.
+
+A block never names a layer, because layer numbers belong to a whole map:
+
+- A surface has a **rank**, counted from below among those of its column that the body may stand on.
+- For each of the 8 neighbour columns a stand knows the rank there that lies in the same layer, or that none
+  does. A **note** is written only where the answer is not "the same rank". Inside a block a missing note also
+  covers a neighbour without a stand of that rank. Across the edge of a block "none" is always written, so a
+  block says it without the other one.
+- The raw steps are stored beside the notes. A diagonal step needs both cells beside it in the same layer, and
+  the check of a straight line reads the raw step without that rule.
+
+| Section | Content |
+| --- | --- |
+| Head | `KENP`, version, columns for each side, square, cell size, origin and exact edge of the path world, rules version, number of bodies, length, SHA-256 over all other bytes, then the length of each section |
+| Blocks | A digest for each block, and the blocks of other squares that this one relied on with the digest that it saw |
+| Inputs | Empty, for what the bake read |
+| Ground | The captured columns with height, headroom and areas of each surface, and the water |
+| Body | Its numbers and the caller's digest of what shaped it, then where it stands, raw steps, notes, heights at rest, links and refusals |
+| Own columns | Only the columns in which the body does not have the captured ones |
+| Descents | Empty |
+
+The last three repeat for each body. A height is the difference of its bits to a height before it, with the
+sign in the lowest bit, and the four byte positions of a number lie apart, so that Brotli finds what repeats.
+The caller packs the file.
+
+**Digest of a block.** It covers the columns, where the bodies stand and rest, and the notes, steps and links
+that lead into another square. A block without anything has a zero digest, whether its square exists or not. The
+relied blocks are those around the square and every one on the way of a link that leaves it, because the
+refusals of a step or a link are read from the columns beside it. They are in no digest, so a change does not
+run on through the world. The reader works out both, the digests and which blocks the list has to name. Whether a
+rank in another square is there, and whether a relied digest still holds, only the other file can tell.
+
+**Windows and the edge.** A footprint may not pass the edge of the path world, and the stored refusals say so. The
+edge is a bound of its own, because the last column can be cut. A window ends where the bake cannot look further, so
+its last columns are refused without a reason in the world. The writer takes a window only when it holds the
+square, its relied blocks and the reach of the widest body around each of them, up to the edge, where both have to
+end on the same bits. It cannot see a link that the bake left out because its landing was outside. So a window
+also has to hold what the longest drop from those blocks can reach.
+
+**Refusals of areas.** There is a plane for each area that refuses something in the square, and one for every
+view with exclusions, which also refuses where the footprint finds an empty column. An area's plane leaves out
+what that one holds already. A step or link into a refused stand is refused itself, because its footprint covers the
+one at its end. A search relies on that and asks only for the cells beside a diagonal.
+
+**Own columns.** A body that swims stands on a float surface which its footprint reads too. A body can also
+stand on heights that no captured surface has. Then its own columns only carry the ranks, and the footprint
+keeps to the captured ones.
+
+**Connected areas** of a block are worked out when it is made, from its own steps and links alone. They have
+one label for each surface, the number of stands with each label, and a list of the stands in other blocks that each
+area leads to. From the 255th area on they share a label, which then says nothing about what is connected.
+
+**What is refused.** A call that refuses its file or its maps returns `KHAOZ_OK` with a reason, the section, the
+body and the column. The reader checks size and hash first and takes memory only for what the file is long
+enough to hold. It holds at most 8 MiB, 8 bodies and 524,288 surfaces for the ground and for the own columns
+of each body. A stair leads to a neighbour column, and a hop or drop at most 1,024 columns far. No link costs
+less than its distance, so the search over blocks can keep a price bound of one.
+
+The writer refuses what would pass these limits. It also refuses maps of different frames, a window that is too
+small, an open cell that is not accepted, two stands of one height in a column, and an origin from which a cell
+centre rounds to another place than in the path world.
+
+### Path worlds
+
+A [`path_world`](src/worlddata/nav/path_world.hpp) is a list of loaded blocks that never changes, with the frame, the
+exact edge, the bodies and the squares that exist. Putting blocks in makes a new list that shares the others with the
+old one. A search holds the list that it began on, so a newer one changes nothing for it.
+
+| Call | What it gives |
+| --- | --- |
+| `khaoz_nav_world_create` | A list of the blocks of some `khaoz_nav_square_read` tokens, seen by the first body |
+| `khaoz_nav_world_put` | A new list with more blocks, or with others in place of those that were there |
+| `khaoz_nav_world_view` | The same list for another body, or without some areas |
+| `khaoz_nav_world_release` | Closes one list or view. The others and a running search go on |
+
+Each token is a view like that of a map. The path, start, segment, cell and column calls take both, and one batch or one
+search can serve questions on both. A search handle keeps storage for each kind that it was used on. In a path world X
+and Z count its columns, which can be negative, and `layer` is a rank. `khaoz_nav_find_paths_on_stands` gives the column
+and the rank of each waypoint too, and whether the way there leaves the level of the waypoint before. Ranks do not say
+that: at the foot of a ramp with nothing below it both have rank 0.
+
+A cell is a column of the path world with the rank of a stand in it. A step leads to the rank that the note of its
+direction names, and without a note to the same rank. Over the same bake a question gives the raw route of the whole
+map: the same cells, kinds, price bits, status and partial end. Three things can differ:
+
+- Of two stands at the same distance from a point the lower one is taken. A whole map takes the layer with the
+  smaller number.
+- A goal that cannot be reached is refused without a search only when the area of the start is small, has a label of
+  its own in every block, and costs more to search than a look at every column of its blocks. Otherwise the search
+  finds out, with the same status.
+- So `certified` and the number of opened cells can differ, and nothing else.
+
+A column beyond the edge or in a square that does not exist is empty. A block that exists and is not loaded is only
+missed when a question has to know what lies in it: a column under a footprint, a cell of the goal, a cell that it
+opens, or, when areas are left out, the cell beside a diagonal. The search then ends with
+`KHAOZ_NAV_REASON_BLOCK`, and nothing of it can be resumed. Once the block is loaded the question starts anew on a list
+that has it. A start, a line or a place that needs such a block has the verdict `KHAOZ_NAV_VERDICT_BLOCK`, which is
+neither yes nor no.
+
+**Lines.** A footprint counts its columns from the edge, as in a whole map, so every rounding is the same. A line follows
+its level from column to column by the notes and arrives on the stand of its end or not at all. It crosses a diagonal
+by the raw step, where a route also asks the two cells beside it.
+
+**Heights between the centres.** `khaoz_nav_rest_heights` tells at which height a body rests at a point, for a mover
+that walks on the path map alone. It takes the stand where the body is or was last. The point can lie in the next column,
+and the answer names the stand there. Headroom checks keep stands far enough apart vertically for the heights to
+match at a shared border. Without those checks, a step and a stair to different stands of one column can give
+different border heights. The same applies when a series of stairs turns around a corner and reaches another stand
+above the first. Each cell is cut into four quarters, and the height is bilinear in each:
+
+| Corner of a quarter | Height |
+| --- | --- |
+| The centre of the cell | The stored one, bit for bit |
+| The middle of a border | The middle of both cells when a step or a stair joins them, in either direction. Otherwise the own one |
+| The corner of the cell | The mean of all cells around it that steps or stairs join with this one, also over a third cell |
+
+Where all four cells are joined that is the usual bilinear height. Both sides of a border that a body can cross see the
+same values, so the height does not jump there. A wall, a drop or the edge of a footbridge has no part in it. When
+stairs or steps climb around one corner until they come back over their beginning, one side of it can still differ.
+`khaoz_nav_find_rests` finds the level nearest to a height that the caller gives, and whether the footprint fits there.
+Both tell how deep the water in the column of the point stands over the feet. They allocate nothing.
+
+**What a list checks.** A file cannot know which stands another square has. So a new list follows each step, note and
+link that leaves one of its blocks, and refuses it with the column where the stand is missing. It looks again only at the
+blocks beside the new ones. It also refuses a block of another frame, other rules or bodies, or of a square that does
+not exist, one with a surface beyond the edge, and a cell centre that rounds into another column. The edge must begin
+between two columns, because a point finds its column from there, as in a whole map.
+
+The connected areas of the blocks are joined over the list, from both sides of every border, since each block only
+knows its own ways out. An area that leads into a block which is not loaded counts as large.
 
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain`, `tiles` and `map` ABIs.
 
@@ -8411,9 +8561,9 @@ point, so the fault then lies in the crash report and not in the product. A new 
 records, which the reader takes from the public symbols of `ntdll`, and a new debugger can change its output.
 
 When that happens, every landing is red until the report is repaired. One small pull request gets landings moving again. It
-takes the call with `-Check` out of the steps `Build and test Windows` and `Test: native world data on Windows` in
-[`product-ci.yml`](../.github/workflows/product-ci.yml) and names an issue for the repair. Its own run is green, because
-a pull request runs its own version of the workflow. Page heap stays on without the call and a crash is still red, but its
+takes the call with `-Check` out of [`native-windows-ci.ps1`](../scripts/native-windows-ci.ps1), which both Windows native
+jobs run, and names an issue for the repair. Its own run is green, because a pull request runs its own version of the
+script. Page heap stays on without the call and a crash is still red, but its
 report can be wrong or missing until the repair puts the call back.
 
 The script also sets `KHAOZ_TEST_CRASH_DUMPS` to the name of the program, and [`doctest_main.cpp`](tests/doctest_main.cpp)

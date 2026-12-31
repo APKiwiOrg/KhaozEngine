@@ -1,6 +1,6 @@
 #include "nav_corpus_reader.hpp"
 #include "nav_test_fixture.hpp"
-#include "worlddata/nav/segment.hpp"
+#include "worlddata/nav/map_ground.hpp"
 
 #include <chrono>
 #include <cstdlib>
@@ -34,11 +34,11 @@ double elapsed_ns(clock_type::time_point from) {
     return std::chrono::duration<double, std::nano>(clock_type::now() - from).count();
 }
 
-using query_views = std::map<uint32_t, std::shared_ptr<const view>>;
+using query_grounds = std::map<uint32_t, map_ground>;
 
-void measure_segments(const nav_corpus::corpus& corpus, const query_views& views) {
+void measure_segments(const nav_corpus::corpus& corpus, const query_grounds& grounds) {
     struct timed_segment {
-        const view* source;
+        const map_ground* source;
         khaoz_nav_segment ends;
     };
     for (bool walk : {false, true}) {
@@ -46,7 +46,7 @@ void measure_segments(const nav_corpus::corpus& corpus, const query_views& views
         std::size_t expected = 0;
         for (const auto& probe : corpus.segments)
             if ((probe.kind == nav_corpus::question_kind::walk) == walk) {
-                probes.push_back({views.at(probe.exclusions).get(), probe.segment});
+                probes.push_back({&grounds.at(probe.exclusions), probe.segment});
                 expected += static_cast<std::size_t>(probe.allowed);
             }
         REQUIRE(!probes.empty());
@@ -72,26 +72,26 @@ double measure_view(const nav_test::token& map_token, uint32_t areas) {
 }
 
 std::size_t check_segments(const nav_corpus::corpus& corpus, khaoz_worldstore_token map_token, bool measure) {
-    query_views views;
+    query_grounds grounds;
     for (const auto& probe : corpus.segments) {
-        if (views.contains(probe.exclusions))
+        if (grounds.contains(probe.exclusions))
             continue;
         nav_test::token view_token;
         REQUIRE(khaoz_nav_map_exclude(map_token, probe.exclusions, &view_token.value) == KHAOZ_OK);
-        views.emplace(probe.exclusions, view_token.hold());
+        grounds.emplace(probe.exclusions, *view_token.hold());
     }
 
     std::size_t tested = 0;
     for (const auto& probe : corpus.segments) {
-        const auto& view = *views.at(probe.exclusions);
+        const auto& ground = grounds.at(probe.exclusions);
         const bool walk = probe.kind == nav_corpus::question_kind::walk;
         CAPTURE(tested);
         CAPTURE(probe.exclusions);
-        segment_request direct(view, probe.segment, walk);
+        segment_request direct(ground, probe.segment, walk);
         const auto total = direct.advance();
         CHECK(direct.accepted() == probe.allowed);
         if (!measure) {
-            segment_request sliced(view, probe.segment, walk);
+            segment_request sliced(ground, probe.segment, walk);
             uint64_t work = 0;
             while (sliced.next() != operation::done) {
                 const auto before = work_weight(sliced.next());
@@ -105,7 +105,7 @@ std::size_t check_segments(const nav_corpus::corpus& corpus, khaoz_worldstore_to
         ++tested;
     }
     if (measure)
-        measure_segments(corpus, views);
+        measure_segments(corpus, grounds);
     return tested;
 }
 

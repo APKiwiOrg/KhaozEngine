@@ -352,7 +352,18 @@ def gap_remedies():
     ]
 
 
-def check(folders, entries):
+def missing_windows_projects(evidence, projects):
+    passed = {project.casefold() for (project, _), jobs in evidence.ran_in.items()
+              if any(re.fullmatch(r"Test: product Windows \([1-9][0-9]*\)", job) for job in jobs)}
+    return sorted(project for project in projects if project.casefold() not in passed)
+
+
+def windows_test_projects():
+    planner = runpy.run_path(str(Path(__file__).with_name("ci-product-build.py")))
+    return [Path(project).stem for project in planner["full_windows_test_projects"]()]
+
+
+def check(folders, entries, *, windows_projects=()):
     evidence, missing = read(folders)
     if missing:
         report(MISSING, [*missing, "  This says nothing about a test."], evidence.judged)
@@ -373,7 +384,10 @@ def check(folders, entries):
             *gap_remedies()], True)
     if stale:
         report(f"scripts/{ROSTER.name} is out of date", stale, True)
-    return int(bool(unlisted or stale))
+    windows_gaps = missing_windows_projects(evidence, windows_projects)
+    if windows_gaps:
+        report("Projects with no passing Windows product tests", windows_gaps, True)
+    return int(bool(unlisted or stale or windows_gaps))
 
 
 def landing_capabilities(landing):
@@ -610,7 +624,8 @@ def main():
     except Unavailable as error:
         report(MISSING, [str(error), "  This says nothing about a test."], judged)
         return int(judged)
-    return check([args.folder / str(run) for run, _ in runs], roster["tests"])
+    windows = windows_test_projects() if judged else []
+    return check([args.folder / str(run) for run, _ in runs], roster["tests"], windows_projects=windows)
 
 
 if __name__ == "__main__":

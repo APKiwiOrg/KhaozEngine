@@ -42,6 +42,12 @@ struct direction {
 inline constexpr std::array<direction, 8> directions{
     {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}};
 
+/// The number of the direction that leads by one cell or none along each axis, not by none along both.
+[[nodiscard]] constexpr std::size_t direction_to(direction step) noexcept {
+    constexpr std::array<uint8_t, 9> numbers{7, 3, 5, 1, 8, 0, 6, 2, 4};
+    return numbers[static_cast<std::size_t>(step.z + 1) * 3 + static_cast<std::size_t>(step.x + 1)];
+}
+
 struct cell_state {
     uint16_t clearance{};
     bool accepted{};
@@ -74,8 +80,22 @@ struct page {
     [[nodiscard]] std::span<const khaoz_nav_link> links_at(std::size_t offset) const noexcept;
 };
 
-struct layer {
+/// Where the cells of a grid lie.
+struct cell_grid {
     khaoz_nav_layer grid{};
+
+    [[nodiscard]] bool contains(int x, int z) const noexcept {
+        return x >= 0 && x < grid.width && z >= 0 && z < grid.height;
+    }
+    [[nodiscard]] std::optional<direction> cell_of(float x, float z) const noexcept;
+    [[nodiscard]] std::optional<direction> unbounded_cell_of(float x, float z) const noexcept;
+    /// The cell as the managed grid names it, also for a point far outside or one that is not a number.
+    [[nodiscard]] direction managed_cell_of(float x, float z) const noexcept;
+    [[nodiscard]] ground_point to_local(ground_point world) const noexcept;
+    [[nodiscard]] ground_point center(int x, int z) const noexcept;
+};
+
+struct layer : cell_grid {
     cell_key first_key{};
     bool has_surfaces{};
     bool plain{};
@@ -84,9 +104,6 @@ struct layer {
     std::size_t page_width{};
     std::vector<std::unique_ptr<page>> pages;
 
-    [[nodiscard]] bool contains(int x, int z) const noexcept {
-        return x >= 0 && x < grid.width && z >= 0 && z < grid.height;
-    }
     [[nodiscard]] cell_key key(int x, int z) const noexcept;
     [[nodiscard]] std::size_t page_index(int x, int z) const noexcept {
         return static_cast<std::size_t>(z / page_side) * page_width + static_cast<std::size_t>(x / page_side);
@@ -95,19 +112,17 @@ struct layer {
         return contains(x, z) ? pages[page_index(x, z)].get() : nullptr;
     }
     [[nodiscard]] cell_state cell(int x, int z) const noexcept;
-    [[nodiscard]] std::optional<direction> cell_of(float x, float z) const noexcept;
-    [[nodiscard]] std::optional<direction> unbounded_cell_of(float x, float z) const noexcept;
-    /// The cell as the managed grid names it, also for a point far outside or one that is not a number.
-    [[nodiscard]] direction managed_cell_of(float x, float z) const noexcept;
-    [[nodiscard]] ground_point to_local(ground_point world) const noexcept;
-    [[nodiscard]] ground_point center(int x, int z) const noexcept;
     [[nodiscard]] khaoz_nav_vector feet(int x, int z) const noexcept;
     [[nodiscard]] khaoz_nav_vector feet(int x, int z, const cell_state& state) const noexcept;
 };
 
-struct capture {
-    int32_t width{}, height{};
+/// Where captured columns begin and end.
+struct capture_extent {
     float min_x{}, min_z{}, max_x{}, max_z{}, cell_size{};
+};
+
+struct capture : capture_extent {
+    int32_t width{}, height{};
     std::vector<uint32_t> starts;
     std::vector<khaoz_nav_surface> surfaces;
 

@@ -47,7 +47,9 @@ def full_non_test_skips(event):
     skips = ['Terrain format / Scope', 'terrain-pr-macos', 'Terrain format macOS',
              *(f'Tooling validation macOS / {suite}' for suite in ('items', 'nav', 'coverage', 'physics-trace'))]
     if event != 'merge_group':
-        skips += ['metal-test-output', 'Build: Metal test output']
+        skips += ['metal-test-output', 'Build: Metal landing test output']
+    if event != 'pull_request':
+        skips += ['metal-pr-test-output', 'Build: Metal test output']
     if event == 'push':
         skips += ['base-checks', 'Test: against the base']
     for rid in ('linux-x64', 'linux-arm64'):

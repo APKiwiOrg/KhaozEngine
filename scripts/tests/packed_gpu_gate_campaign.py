@@ -96,6 +96,10 @@ class Campaign:
         for part in KIT["PRODUCT_TEST_PARTS"]:
             self.job("product", f"Test: product ({part})", ["Build", "Test: product"],
                      [f"product-ci-linux-x64-{part}"])
+        self.job("product", "Build: Windows product test output", ["Build"], ["windows-test-output"], "windows-2025")
+        for part in KIT["WINDOWS_TEST_PARTS"]:
+            self.job("product", f"Test: product Windows ({part})", ["Test: product Windows"],
+                     [f"product-ci-win-x64-{part}"], "windows-2025")
         self.job("product", "Test: tooling", ["Test: tooling"])
         self.job("product", "Linux x64 water", ["Build", "Test: water-kernel", "Test: water-census"])
         self.job("product", "Test: native-lint", ["Check native sources offline", "Check generated bindings",

@@ -6,6 +6,8 @@
 #include "scene_preparation_inventory.hpp"
 #include "window_bytes.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
 #include <limits>
 #include <utility>

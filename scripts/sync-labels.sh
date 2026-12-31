@@ -59,6 +59,7 @@ ci/product-only|bfdadc|Skip GPU and tooling workflows on held pull requests. Pro
 ci/gpu-by-dispatch|bfdadc|Skip the pull request GPU run when a landing gate dispatches it separately.
 native-object-cache-off|b60205|Open issues turn off the reuse of native objects. The title names the platforms.
 nightly-mac-red|b60205|The nightly Mac run is red. The next green one closes the issue.
+nightly-windows-red|b60205|The nightly Windows run is red. The next green one closes the issue.
 '
 
 printf 'sync-labels: %s\n' "$repo"

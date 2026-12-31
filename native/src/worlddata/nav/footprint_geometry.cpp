@@ -65,16 +65,17 @@ bool touches(khaoz_nav_segment sweep, column_square column, double radius) noexc
     return distance <= radius * radius;
 }
 
-void footprint_rows::set(khaoz_nav_segment sweep, const capture& capture, double radius, cell_box bounds) noexcept {
+void footprint_rows::set(khaoz_nav_segment sweep, const capture_extent& extent, double radius,
+                         cell_box bounds) noexcept {
     auto [from, to] = sweep;
     if (bounds.z1 <= bounds.z0 || static_cast<int64_t>(bounds.x1) - bounds.x0 < 4 || from.z == to.z || bounds.x0 < 0 ||
         bounds.z0 < 0 || bounds.x1 == std::numeric_limits<int>::max() || bounds.z1 == std::numeric_limits<int>::max())
         return;
-    const double size = capture.cell_size;
+    const double size = extent.cell_size;
     const double world_x =
-        maximum(std::abs(static_cast<double>(capture.min_x)), std::abs(static_cast<double>(capture.max_x)));
+        maximum(std::abs(static_cast<double>(extent.min_x)), std::abs(static_cast<double>(extent.max_x)));
     const double world_z =
-        maximum(std::abs(static_cast<double>(capture.min_z)), std::abs(static_cast<double>(capture.max_z)));
+        maximum(std::abs(static_cast<double>(extent.min_z)), std::abs(static_cast<double>(extent.max_z)));
     const double grid_extent = (std::max(bounds.x1, bounds.z1) + 1.0) * size;
     const double scale = maximum(1.0, maximum(maximum(world_x, world_z), maximum(grid_extent, radius)));
     const double pad = scale * (1.0 / (uint64_t{1} << 40u));
@@ -88,7 +89,7 @@ void footprint_rows::set(khaoz_nav_segment sweep, const capture& capture, double
     dz_ = static_cast<double>(to.z) - from.z;
     if (!(dz_ > 0.0))
         return;
-    origin_x_ = capture.min_x;
+    origin_x_ = extent.min_x;
     size_ = size;
     strip_ = radius + pad;
 }

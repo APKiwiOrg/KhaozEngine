@@ -2911,9 +2911,10 @@ closed ends normally.
 
 [`stb_truetype.h`](third_party/README.md) reads the file. **It reads only font files that we ship ourselves, never one
 from a player or a server**, because it checks no offset that it finds there. Two guards stand in front of it.
-[`font_tables.cpp`](src/render/text/font_tables.cpp) refuses a file that was cut off: every table has to lie inside the
-file and be as long as the counts in it say. An assertion of stb ends the call with the reason `FONT_DATA` and never
-the process. Fonts with PostScript outlines (`.otf`) and collections of several fonts (`.ttc`) are refused as another
+[`font_tables.cpp`](src/render/text/font_tables.cpp) checks table extents, character map counts, glyph records,
+the `GPOS` lookup directory and the legacy kerning table. A compound glyph must stay within the font's declared
+depth and at most eight levels. Values and the contents of positioning subtables still rely on trusted shipped
+fonts. An assertion of stb ends the call with `FONT_DATA`. Fonts with PostScript outlines (`.otf`) and collections of several fonts (`.ttc`) are refused as another
 format. We ship only `.ttf`, and stb reads the outlines of the first kind without knowing where their table ends. A file
 without known bounds does not get into the engine.
 

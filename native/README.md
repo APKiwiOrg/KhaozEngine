@@ -3333,7 +3333,8 @@ areas and world. It continues where it stopped on the current list. If a block i
 unavailable, the result is `CHANGED`. This also applies when resuming a finished answer with a larger waypoint
 buffer. Its next resume starts the same question over. The caller can turn on
 `close_missing` before or during the question. The answer reports when it treated an unavailable block as closed.
-The distinct-block limit defaults to 256. The `BLOCK_LIMIT` state ends the question when it would need another one.
+The distinct-block limit defaults to 256. A footprint counts a block only when the body touches it.
+The `BLOCK_LIMIT` state ends the question when it would need another block.
 Areas that lead into an unavailable block cannot certify that the goal is unreachable.
 
 The path world forms of the start, segment and rest calls name the unavailable block of each item that needs one.

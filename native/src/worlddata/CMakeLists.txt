@@ -929,7 +929,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavWorld 28 --test-suite=nav_world)
     khaoz_add_doctest(worlddata.NavWorldHandles 12 --test-suite=nav_world_handles)
     khaoz_add_doctest(worlddata.NavWorldRest 7 --test-suite=nav_world_rest)
-    khaoz_add_doctest(worlddata.NavWorldRoute 10 --test-suite=nav_world_route)
+    khaoz_add_doctest(worlddata.NavWorldRoute 11 --test-suite=nav_world_route)
     set_tests_properties(worlddata.NavCorpus worlddata.NavPiecesCorpus worlddata.NavSearchCorpus worlddata.NavRouteCorpus PROPERTIES
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/../KhaozEngine.Movement.Tests/GroundCorpus/Sets")
     khaoz_add_doctest(worlddata.MapJsonSpans 5 --test-suite=map_json_spans)

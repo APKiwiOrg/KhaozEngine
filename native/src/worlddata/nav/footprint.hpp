@@ -89,6 +89,7 @@ class map_columns {
             z_ = z;
         }
         [[nodiscard]] column at(int x) const noexcept { return {captured_->column(x, z_)}; }
+        [[nodiscard]] static constexpr bool needs_read() noexcept { return false; }
         static constexpr void require(int /*x*/) noexcept {}
 
       private:

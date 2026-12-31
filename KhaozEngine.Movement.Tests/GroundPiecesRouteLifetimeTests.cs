@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Threading;
 using KhaozEngine.Movement;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Navigation;
@@ -54,6 +55,27 @@ public sealed class GroundPiecesRouteLifetimeTests
         {
             path.LetGo();
         }
+    }
+
+    [Fact]
+    public void OneChangeOfAMapWaitsForTheOther()
+    {
+        var revision = new NavMapRevision();
+        bool secondRan = false;
+        var second = new Thread(() =>
+        {
+            using (revision.BeginChange()) Volatile.Write(ref secondRan, true);
+        });
+        using (revision.BeginChange())
+        {
+            second.Start();
+            SpinWait.SpinUntil(() => Volatile.Read(ref secondRan) || second.ThreadState.HasFlag(ThreadState.WaitSleepJoin));
+
+            Assert.False(Volatile.Read(ref secondRan));
+            Assert.False(NavMapRevision.IsSettled(revision.Now));
+        }
+        second.Join();
+        Assert.True(NavMapRevision.IsSettled(revision.Now));
     }
 
     [Fact]

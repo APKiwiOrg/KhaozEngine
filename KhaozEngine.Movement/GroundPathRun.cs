@@ -31,7 +31,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     {
         map.World.RequireLive();
         if (!Waits) return true;
-        if (map.World.Revision == _revision)
+        if (map.World.Revision.Now == _revision)
         {
             map.World.Want(_lacking.Value);
             return false;
@@ -49,7 +49,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
         for (int start = 0; start < MostStarts; start++)
         {
             // Read first, so a change during the call makes the question look again.
-            _revision = map.World.Revision;
+            _revision = map.World.Revision.Now;
             NavWorldAnswer answer;
             if (_started)
                 answer = search.ResumeWorld(map.World, workLimit);

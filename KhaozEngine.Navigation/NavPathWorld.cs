@@ -67,7 +67,6 @@ internal sealed class NavPathWorld : IDisposable
     private readonly HashSet<NavBlockPlace> _wanted = [];
     private readonly HashSet<ulong> _routes = [];
     private int _sweepAt = SmallestSweep;
-    private int _revision;
 
     /// <param name="world">The native world, which this owner releases.</param>
     /// <param name="frame">Where its columns lie.</param>
@@ -83,8 +82,8 @@ internal sealed class NavPathWorld : IDisposable
 
     internal uint BlockLimit { get; }
 
-    /// <summary>Counts the changes, so a question that waits for a block asks again only after one.</summary>
-    internal int Revision => Volatile.Read(ref _revision);
+    /// <summary>Counts the changes, so a question asks again after one and an answer is known to belong to one map.</summary>
+    internal NavMapRevision Revision { get; } = new();
 
     /// <summary>The searches that whole questions take turns with.</summary>
     internal ConcurrentBag<NavNativeSearch> Searches { get; } = [];
@@ -114,20 +113,13 @@ internal sealed class NavPathWorld : IDisposable
     /// <summary>Adds, replaces and removes blocks at once. A refusal leaves everything as it was.</summary>
     internal khaoz_nav_refusal Change(ReadOnlySpan<ulong> blocks, ReadOnlySpan<khaoz_nav_block_place> remove)
     {
-        Interlocked.Increment(ref _revision);
-        try
-        {
-            khaoz_nav_refusal refusal = _world.Change(blocks, remove);
-            // A route lets its blocks go when its mover asks again. An idle or discarded mover may never ask.
-            if (refusal.reason == (uint)khaoz_nav_piece_reason.KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS && SweepRoutes())
-                refusal = _world.Change(blocks, remove);
-            if (refusal.present == 0 && RouteCount >= Volatile.Read(ref _sweepAt)) SweepRoutes();
-            return refusal;
-        }
-        finally
-        {
-            Interlocked.Increment(ref _revision);
-        }
+        using NavMapRevision.Running change = Revision.BeginChange();
+        khaoz_nav_refusal refusal = _world.Change(blocks, remove);
+        // A route lets its blocks go when its mover asks again. An idle or discarded mover may never ask.
+        if (refusal.reason == (uint)khaoz_nav_piece_reason.KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS && SweepRoutes())
+            refusal = _world.Change(blocks, remove);
+        if (refusal.present == 0 && RouteCount >= _sweepAt) SweepRoutes();
+        return refusal;
     }
 
     /// <summary>Notes that a mover waits for a block.</summary>
@@ -178,17 +170,17 @@ internal sealed class NavPathWorld : IDisposable
             }
             freed |= !current;
         }
-        Volatile.Write(ref _sweepAt, Math.Max(SmallestSweep, 2 * RouteCount));
+        _sweepAt = Math.Max(SmallestSweep, 2 * RouteCount);
         return freed;
     }
 
     public void Dispose()
     {
+        using NavMapRevision.Running change = Revision.BeginChange();
         lock (Searches)
         {
             if (IsDisposed) return;
             _world.Dispose();
-            Interlocked.Add(ref _revision, 2);
             while (Searches.TryTake(out NavNativeSearch? search)) search.Dispose();
         }
     }

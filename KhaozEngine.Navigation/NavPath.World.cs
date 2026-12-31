@@ -40,9 +40,9 @@ internal sealed class NavPathStands
         get
         {
             if (_hold is not { } hold) return false;
-            int revision = _world.Revision;
-            // An odd revision may still publish new blocks or sweep routes.
-            if (revision == _askedAt && (revision & 1) == 0) return true;
+            int revision = _world.Revision.Now;
+            // A change that runs may still publish new blocks or sweep routes.
+            if (revision == _askedAt && NavMapRevision.IsSettled(revision)) return true;
             if (_world.IsDisposed || !hold.RouteIsCurrent()) return false;
             _askedAt = revision;
             return true;

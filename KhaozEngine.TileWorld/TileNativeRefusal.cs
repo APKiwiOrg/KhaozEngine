@@ -65,6 +65,7 @@ internal static class TileNativeRefusal
             if (sourceName is not null && status == (int)KHAOZ_ERROR_OUT_OF_MEMORY)
                 throw new OutOfMemoryException($"{sourceName}: native tile file operation ran out of memory.");
             if (fileOperation) throw new TileNativeOperationException(status, value);
+            if (status == (int)KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
             throw new InvalidOperationException($"Native tiles operation returned {(khaoz_status_code)status}.");
         }
         if (value.present == 0) return;

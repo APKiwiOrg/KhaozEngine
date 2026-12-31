@@ -58,7 +58,7 @@ public static partial class TileEditOps
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentOutOfRangeException.ThrowIfLessThan(iterations, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(iterations, 64);
-        short[] current = ReadCorners(doc, cornerRect, plane, includeHalo: true);
+        short[] current = MakeCornerBuffer(doc, cornerRect, plane, includeHalo: true);
         if (current.Length > 0) TileCornerBlur.Apply(doc, cornerRect, plane, iterations, current);
         return new SetCornerHeightsCommand(cornerRect, plane, current);
     }
@@ -72,7 +72,14 @@ public static partial class TileEditOps
         return new SetCornerHeightsCommand(cornerRect, plane, cm);
     }
 
-    static short[] ReadCorners(TileWorldDocument doc, TileRect cornerRect, int plane, bool includeHalo = false)
+    static short[] ReadCorners(TileWorldDocument doc, TileRect cornerRect, int plane)
+    {
+        var cm = MakeCornerBuffer(doc, cornerRect, plane, includeHalo: false);
+        if (cm.Length != 0) TileWorldRowReader.ReadCorners(doc, cornerRect, plane, cm);
+        return cm;
+    }
+
+    static short[] MakeCornerBuffer(TileWorldDocument doc, TileRect cornerRect, int plane, bool includeHalo)
     {
         int count = TileHeightArea.SampleCount(cornerRect);
         if (count == 0) return Array.Empty<short>();
@@ -81,9 +88,7 @@ public static partial class TileEditOps
         doc.RequirePlane(plane);
         _ = TileHeightArea.DirtyRect(cornerRect);
         if (includeHalo) _ = TileHeightArea.SampleCount(cornerRect, margin: 1);
-        var cm = new short[count];
-        TileWorldRowReader.ReadCorners(doc, cornerRect, plane, cm);
-        return cm;
+        return new short[count];
     }
 
     // Heights are centimetres in a short, so a raise that would overflow the lattice saturates at its bounds

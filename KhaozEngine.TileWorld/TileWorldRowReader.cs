@@ -7,45 +7,14 @@ internal static class TileWorldRowReader
     internal static void ReadCorners(TileWorldDocument doc, TileRect rect, int plane, Span<short> heights)
     {
         doc.RequirePlane(plane);
-        int lift = plane * doc.PlaneHeightCm;
-        for (int row = 0; row < rect.Height; row++)
-            ReadCornerRow(doc, rect.X, rect.Z + row, plane, lift, heights.Slice(row * rect.Width, rect.Width));
+        if (rect.Height <= 0 || rect.Width == 0) return;
+        TileLiveHeightQueries.ReadCorners(doc, rect, plane, heights[..(rect.Width * rect.Height)]);
     }
 
-    internal static void ReadCornerRow(TileWorldDocument doc, int x, int z, int plane, Span<short> heights) =>
-        ReadCornerRow(doc, x, z, plane, plane * doc.PlaneHeightCm, heights);
-
-    private static void ReadCornerRow(TileWorldDocument doc, int x, int z, int plane, int lift, Span<short> heights)
+    internal static void ReadCornerRow(TileWorldDocument doc, int x, int z, int plane, Span<short> heights)
     {
-        var runs = new RowRuns(x, z, heights.Length);
-        while (runs.MoveNext())
-        {
-            var target = heights.Slice(runs.Offset, runs.Length);
-            if (doc.GetRegion(runs.Region) is { } region)
-                ReadOwnedCorners(region, plane, lift, runs.Index, target);
-            else
-                for (int i = 0; i < target.Length; i++)
-                    target[i] = doc.CornerHeightCm(runs.X + i, z, plane);
-        }
-    }
-
-    private static void ReadOwnedCorners(TileRegion region, int plane, int lift, int index, Span<short> target)
-    {
-        if (region.Plane(plane).Heights is { } heights)
-        {
-            CopyLayer(heights, index, target);
-        }
-        else if (region.Plane(0).Heights is { } ground)
-        {
-            using var read = ground.Read();
-            var source = LayerRow(read.Values, index, target.Length);
-            for (int i = 0; i < target.Length; i++)
-                target[i] = TileWorldDocument.LiftByCm(source[i], lift);
-        }
-        else
-        {
-            target.Fill(TileWorldDocument.LiftByCm(0, lift));
-        }
+        if (!heights.IsEmpty)
+            ReadCorners(doc, new TileRect(x, z, heights.Length, 1), plane, heights);
     }
 
     internal static bool HasAuthoredHeights(TileWorldDocument doc, TileRect rect, int plane)

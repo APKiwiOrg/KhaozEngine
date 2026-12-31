@@ -97,7 +97,8 @@ statics without rebuilding the tile document, authored colliders or `TileWorldHa
 `Handles`, `GroundHandles` or `ColliderIndices`. Sanctioned removal releases the runtime shape. Baked installation
 removal still owns only baked handles, and the complete physics world owns remaining runtime entries.
 
-The contact delegates capture terrain layers at build. Resident islands may share a declared bounding extent.
+The contact delegates capture terrain layers at build and keep one native version of that ground as long as they live,
+so tiles that draw nothing are answered without another hand-over. Resident islands may share a declared bounding extent.
 An analytic query inside a non-resident hole answers unresolved, while physics and water remain available.
 Outside the loaded bounding rectangle, captured analytic terrain extends the nearest edge like the legacy sampler.
 `MovementExtent` contains the loaded terrain range, every transformed collider and finite water columns,

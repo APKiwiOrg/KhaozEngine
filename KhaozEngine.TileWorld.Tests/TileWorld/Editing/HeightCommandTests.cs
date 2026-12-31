@@ -179,13 +179,16 @@ public class HeightCommandTests
     [Fact]
     public void Smooth_samples_the_positive_coordinate_limit_once()
     {
-        var doc = new TileWorldDocument { PlaneCount = 1 };
+        var doc = new TileWorldDocument { PlaneCount = 2 };
         doc.GetOrCreateRegion(RegionCoord.Of(int.MinValue, 0));
-        doc.PlaneCount = 2;
+        doc.SetCornerHeightCm(int.MinValue, 2, 1, short.MaxValue);
 
         var command = TileEditOps.Smooth(doc, new TileRect(int.MaxValue - 1, 2, 1, 1), 1, 1);
+        doc.GetOrCreateRegion(RegionCoord.Of(int.MaxValue - 1, 2));
+        command.Apply(doc);
 
         Assert.Equal(1, command.CornerCount);
+        Assert.Equal(300, doc.CornerHeightCm(int.MaxValue - 1, 2, 1));
     }
 
     [Fact]

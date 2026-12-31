@@ -2423,7 +2423,8 @@ Detail segments may extend outside a concave fill,
 are clipped to the footprint box and are excluded from building shadows. Transparent fills leave
 terrain visible. Null geometry preserves existing bytes, feature anchors and hover targets.
 
-Keep the `TileWorldDocument` and `TileWorldCatalogs` unchanged while a `TileWorldMapSource` is in use. Its
+Construct the `TileWorldMapSource` on the document's owning thread. It holds terrain and water from
+that version. Keep the `TileWorldDocument` and `TileWorldCatalogs` unchanged while the source is in use. Its
 `Revision` stays zero and it never raises `Changed`. After edits or loaded-region changes, stop and dispose
 the old map pipeline and create a new source, cache, worker and view. `surfacePlane` selects terrain, objects
 and markers, while roofs on all planes are included.
@@ -15140,9 +15141,8 @@ prop renderer draws it and returns `clearance.overlap`, `clearance.mesh` and `cl
 meshes through `ITileMeshGeometry` (the glb implementation is `GltfTileMeshGeometry` in
 `KhaozEngine.TileWorld.Render3D`). Overlap issues expose `TileWorldIssue.Overlap`, an immutable
 `TileClearanceOverlap` containing the rule name, both object ids and the full sampled depth in metres.
-`TileWorldValidator.Validate` never runs it, the block is outside
-`TileWorldHash.OfWorld`, and the geometry core is `ClearanceMesh`, `ClearanceSolid`, `ClearanceSamples` and
-`ClearanceProbe` in `KhaozEngine.Primitives`. An obstacle is solid from its lowest point to its top surface, so a
+`TileWorldValidator.Validate` never runs it. The block is outside `TileWorldHash.OfWorld`. The check takes a native
+version before acquiring its `ClearanceMesh` inputs. An obstacle is solid from its lowest point to its top surface, so a
 hollow piece such as a bridge deck must not carry an obstacle tag. Field contracts, rule matching and the issue
 order are in the `KhaozEngine.TileWorld` package README under Clearance.
 
@@ -15299,9 +15299,9 @@ TileMarker? spawn = source.FindMarker("spawn");                  // no region re
 if (spawn is TileMarker at) source.EnsureLoaded(RegionCoord.Of(at.X, at.Z));
 ```
 
-The index rides OUTSIDE the world hash: `TileWorldHash.OfWorld` composes the region hashes and the three header
-fields, never the manifest's own rows, so adding it changed no digest. A marker MOVE still moves the world hash,
-through the region that carries it.
+`TileWorldHash.OfWorld` composes the region hashes, the three geometry header fields and foliage in C++.
+The manifest's marker index stays outside that identity. Moving a marker changes the hash through the region
+that carries it.
 
 **A marker name is unique across the WHOLE world, not just the loaded part.** `SetMarker` consults the same
 index through `document.Source` (the `TileWorldSource` it was opened through, null for a document built in
@@ -15357,8 +15357,7 @@ buffer set and NOT thread safe, so give each worker its own. The walk does not c
 identical to the allocating one.
 
 **Picking and prefabs.** `TileRaycast.Pick(doc, plane, origin, direction)` is the GPU-free ray against the
-lattice. It consumes `TileGroundTriangles` for the canonical cut, authored diagonal split and `TileLatticePoint`
-placement shared with the ground mesher. Document picking includes authored `NoDraw` ground when it has a
+lattice. It uses the canonical cut, authored diagonal split and lattice placement that the ground mesher shares. Document picking includes authored `NoDraw` ground when it has a
 nonzero underlay, so an editor can inspect hidden terrain. Drawable descriptions and `TileWorldView` visible-ground
 picking continue to exclude that ground. Every triangle comes back wound the same way, so a pass that culls a face
 direction keeps or drops all of them together. `TilePrefabs.Extract`/`Rotate`/`Place` lift a rect of tiles (layers,
@@ -15495,11 +15494,18 @@ roof counts as the well. Hand it a `TileObjectBoundsCache` over the view's own `
 bounds source (the per-archetype vertex box, measured once), and apply your own clickability gates on the hits
 (the archetype id rides on each one): a roof the view is currently hiding (`TileWorldView.IsRoofHidden`), a
 non-interactive archetype, or a cut at the ground hit's distance are all the caller's rules, deliberately.
-The candidate walk allocates nothing. Reuse a hit list with enough capacity and a warmed bounds cache for
-allocation-free repeated picks, including the per-frame picks made by `TileWorldCameraProbe`.
+Reuse the hit list and bounds cache between picks, including the per-frame picks made by
+`TileWorldCameraProbe`. Each pick asks the bounds source once for each archetype near the ray and uses that box for all
+of its objects, so the answer has to depend on the archetype alone. A pick, and one call of the camera probe,
+reads the document once, before it asks your bounds source or `blocks`. What these edit counts from the next call on.
+
+Corner heights, `HeightAt`, `TileRaycast`, `TileWalkSurfaces` and the picks of the view are answered by the native
+worlddata domain, so ship that library with every head that reads a tile world. They throw `TileWorldException` with
+`RegionPlaneCountMismatch` when any loaded region has another plane count than the document, so set the plane count
+before you add regions.
 
 The overload with trailing `TileObjectCut(field, archetypeIds, frame)` intersects an opted-in object's OBB
-entry/exit interval with `field.FirstUncut`. The optional frame defaults to origin zero. CPU queries and GPU
+entry/exit interval with the field's represented cell and height boundaries. The optional frame defaults to origin zero. CPU queries and GPU
 uniforms use the same `InteriorCutFrame`, including reciprocal cell addressing and rounded render-relative
 heights. A wholly cut interval disappears, while a partial interval reports the first
 visible point. The original overload remains inactive. `view.PickObjects` supplies `AppliedInteriorCut` and
@@ -15564,7 +15570,7 @@ library requirements below.
 | The source array | A layer copies the array it is made from. Writing to the array afterwards no longer changes the world |
 | Saving | Direct writes leave `Dirty` alone. Use the document's setters, or set `Dirty` yourself before a normal save |
 | Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
-| Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live document queries such as `TileWorldMapSource` and `TileGroundSampler` still require the document to stay unchanged while they run |
+| Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live queries such as `TileGroundSampler` and the map source's footprint and marker collection require the document to stay unchanged while they run |
 | Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
 | The native library | Opening a world file, creating a layer, and allocating collision storage for a region require the worlddata library. A collision bake or an editor opening a world with regions needs that storage. When the library is unavailable, these operations throw `NativeLibraryUnavailableException` |
 
@@ -16245,7 +16251,7 @@ For a player-facing ground click, use the view's visible-surface picker instead:
 TileHit? hit = view.PickSurface(plane, rayOrigin, rayDirection, maxDistance: 2000f);
 ```
 
-`PickSurface` compares drawable authored terrain in the view's loaded regions with the exact cached `WaterPlane`
+`PickSurface` compares drawable authored terrain in the view's Gameplay regions with the exact prepared `WaterPlane`
 rectangles drawn there. Unloaded and `NoDraw` terrain are not targets. It returns whichever is nearer as a
 `TileHit`, so an oblique river click names the tile under the visible water crossing instead of a farther tile on
 the lowered bed. Direction does not need normalising and distances are world metres. The maximum is inclusive.
@@ -16258,9 +16264,8 @@ edit keeps picking the plane still on screen until that region-plane mesh is reb
 invalidates the cache too, exactly as it does for the draw path.
 
 `TileWalkSurfaces.Raycast` also accepts optional `include` and
-`Func<TileObject, Vector3, bool>? acceptPoint` filters. The latter tests each intersection before nearest-hit
-selection, so a rejected point still allows a farther surface to win. `PickSurface` supplies that point filter
-for opted-in archetypes using `AppliedInteriorCut`. `TryHeightAt` and physics surface queries are unchanged.
+`Func<TileObject, Vector3, bool>? acceptPoint` filters. It tests native hits from nearest to farthest until one is
+accepted. `PickSurface` passes `AppliedInteriorCut` and the opted-in archetypes to the native picker.
 
 **Two conventions carry over from the document.** World z is MINUS tile z (`TileWorldSpace`), so a region-local
 ground mesh runs from 0 to minus 64 tiles on z and `TileGroundMesher.WorldMatrix` translates it into place, and
@@ -16729,8 +16734,8 @@ actor, a clickbox. `center` is the world anchor and `min`/`max` are the extents 
 (relative to the anchor, not world coordinates). It untranslates by the anchor, unrotates by `yaw` and defers
 to `IntersectAabb`, so `tNear` still comes back in units of the direction's length and every edge case the
 slab test pins holds unchanged. A `yaw` of 0 is the same answer as `IntersectAabb` with the anchor subtracted
-out. `TileObjectRaycast` (`KhaozEngine.TileWorld.Render3D`) picks tile objects through it, so a game picking
-its own placed bodies gets the same math rather than a copy of it.
+out. `TileObjectRaycast` (`KhaozEngine.TileWorld.Render3D`) uses the native slab test and the drawn model's
+portable yaw for tile objects.
 
 A sibling overload takes a bare `Func<float, float, float> heightAt(x, z)` instead of a `TerrainField`, for a
 consumer that needs to raycast a height source that is not backed by a concrete `TerrainField` (a closed-form

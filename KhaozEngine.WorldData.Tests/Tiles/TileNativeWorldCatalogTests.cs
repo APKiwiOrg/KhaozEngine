@@ -1,4 +1,6 @@
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -9,6 +11,82 @@ namespace KhaozEngine.Tests.WorldData;
 [Collection("AllocSensitive")]
 public sealed class TileNativeWorldCatalogTests
 {
+    [NativeFact]
+    public async Task AQuestionKeepsItsCatalogWhenAnotherReaderSelectsADifferentOne()
+    {
+        var document = new TileWorldDocument();
+        document.GetOrCreateRegion(default);
+        document.AddObject("deck", 5, 5, 0, 0);
+        var world = TileNativeWorld.Of(document);
+        var first = WalkCatalog(1);
+        var second = WalkCatalog(2);
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var changed = new ManualResetEventSlim();
+        var reader = Task.Factory.StartNew(() =>
+        {
+            try
+            {
+                var view = world.AcquireQueries(first);
+                try
+                {
+                    held.SetResult();
+                    changed.Wait();
+                    return WalkHeight(view);
+                }
+                finally { view.Return(); }
+            }
+            catch (System.Exception error)
+            {
+                held.TrySetException(error);
+                throw;
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        try
+        {
+            await held.Task;
+            var view = world.AcquireQueries(second);
+            try { Assert.Equal(2f, WalkHeight(view)); }
+            finally { view.Return(); }
+        }
+        finally
+        {
+            changed.Set();
+            try { await reader; }
+            finally { world.End(); }
+        }
+        Assert.Equal(1f, await reader);
+    }
+
+    [NativeFact]
+    public void ALaterCatalogRefreshKeepsTheSampleWithItsOriginalIdentity()
+    {
+        var document = new TileWorldDocument();
+        document.GetOrCreateRegion(default);
+        document.AddObject("deck", 5, 5, 0, 0);
+        var world = TileNativeWorld.Of(document);
+        var original = WalkCatalog(1);
+        var equivalent = WalkCatalog(1);
+        try
+        {
+            var version = world.Ask(original);
+            var observed = version.CatalogSelection;
+            Assert.Same(original, observed.Catalogs);
+
+            original.Archetype("deck")!.WalkSurfaces![0]!.Height = 2;
+            long refreshedStamp = TileCatalogWrites.Count;
+            Assert.Same(version, world.Ask(equivalent));
+            Assert.Same(equivalent, version.CatalogSelection.Catalogs);
+            Assert.Equal(refreshedStamp, version.CatalogSelection.Stamp);
+            Assert.True(observed.Stamp < refreshedStamp);
+
+            var view = world.AcquireQueries(original);
+            try { Assert.Equal(2f, WalkHeight(view)); }
+            finally { view.Return(); }
+        }
+        finally { world.End(); }
+    }
+
     [NativeFact]
     public void MergingCatalogsWithoutASetterStillChangesTheSelection()
     {
@@ -50,13 +128,13 @@ public sealed class TileNativeWorldCatalogTests
             var original = world.Publish(selected);
             using var held = original.Hold();
             Assert.Same(original, world.Ask(selected));
-            long oldSample = original.CatalogsAt;
+            long oldSample = original.CatalogSelection.Stamp;
             other.Material(3)!.Name = "Unrelated edit";
             long sampled = TileCatalogWrites.Count;
             Assert.True(sampled > oldSample);
 
             Assert.Same(original, world.Ask(selected));
-            Assert.Equal(sampled, original.CatalogsAt);
+            Assert.Equal(sampled, original.CatalogSelection.Stamp);
 
             if (entry == "box")
                 selected.Archetype("crate")!.CollisionBoxes![0].MaxY = 1.5f;
@@ -92,4 +170,15 @@ public sealed class TileNativeWorldCatalogTests
     private static TileWorldCatalogs LoadOther() => TileWorldCatalogs.LoadJson("""
         {"materials":[{"id":3,"name":"Other","color":"#552255"}]}
         """, "other");
+
+    private static TileWorldCatalogs WalkCatalog(int height) => TileWorldCatalogs.LoadJson($$"""
+        {"archetypes":[{"id":"deck","name":"Deck","meshRef":"deck.glb","walkSurfaces":[{"height":{{height}}}]}]}
+        """, "decks");
+
+    private static float WalkHeight(TileQueryView view)
+    {
+        var answer = TileLiveHeightQueries.SampleWalk(view, 5.5f, -5.5f, 0);
+        Assert.Equal(1, answer.found);
+        return answer.height_metres;
+    }
 }

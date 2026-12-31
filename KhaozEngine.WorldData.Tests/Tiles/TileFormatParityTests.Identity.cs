@@ -158,4 +158,28 @@ public sealed partial class TileFormatParityTests
         using var hold = version.Hold();
         return hold.ReadIdentity(kind);
     }
+
+    [NativeFact]
+    public void WorldIdentityKeepsRoundTripHeaderAndFoliageNumbers()
+    {
+        const float odd = 1.2345679f;
+        const string signedZero = "1e11ddf36e36bdabacb709ce2577cb377eb1bee80e7f76e1c2063947d509d544";
+        const string terrain = "da0d54fa8cb7aea180d0de51ecd2988e7927cd279519297a4574d6793fe857fa";
+        const string foliage = "51d4d7a8c0a9db31b6422b0e85d3e457944ea4ae448bbb02b4afbd652a436c81";
+        var doc = new TileWorldDocument { PlaneCount = 1, TileSize = -0f, PlaneHeight = float.Epsilon };
+        using var lifetime = TileVersionReads.Open(doc);
+        doc.UnloadedRegionHashes[new(-2, 3)] = "ABC";
+        var store = TileNativeWorld.Of(doc);
+        Assert.Equal(signedZero, TileWorldHash.OfWorld(doc));
+        Assert.Equal(signedZero, Identity(store.Ask(), KHAOZ_TILES_IDENTITY_WORLD));
+
+        doc.TileSize = odd;
+        Assert.Equal(terrain, TileWorldHash.OfWorld(doc));
+        Assert.Equal(terrain, Identity(store.Ask(), KHAOZ_TILES_IDENTITY_WORLD));
+
+        doc.SetFoliageLayer(new("leaf", 0, -0f, float.Epsilon, odd, 1, 1, [5], -7, odd, float.Epsilon, 1, -0f,
+            [new("oak", float.Epsilon)], [1], doorClearance: -0f, edgeFade: float.Epsilon));
+        Assert.Equal(foliage, TileWorldHash.OfWorld(doc));
+        Assert.Equal(foliage, Identity(store.Ask(), KHAOZ_TILES_IDENTITY_WORLD));
+    }
 }

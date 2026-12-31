@@ -34,7 +34,12 @@ public class TileLayerAllocationTests
             TileObject bridge = doc.GetRegion(default)!.Objects[0];
             return TileObjectPlacement.LocalToWorld(doc, catalogs.Archetype(bridge.ArchetypeId)!, bridge).M42;
         }, BedCm * 0.01f),
-        ["corner height"] = ((doc, _) => { doc.SetCornerHeightCm(X, Z, 0, 25); return doc.CornerHeight(X, Z, 0); }, 0.25f),
+        ["corner height"] = ((doc, _) =>
+        {
+            doc.SetCornerHeightCm(X, Z, 0, 25);
+            return doc.GetRegion(default)!.Plane(0).Heights![TilePlaneData.Index(X, Z)] * 0.01f;
+        }, 0.25f),
+        ["live corner height"] = ((doc, _) => doc.CornerHeight(X, Z, 0), BedCm * 0.01f),
         ["underlay"] = ((doc, _) => { doc.SetUnderlay(X, Z, 0, 2); return doc.GetUnderlay(X, Z, 0); }, 2f),
         ["overlay"] = ((doc, _) => { doc.SetOverlay(X, Z, 0, 3); return doc.GetOverlay(X, Z, 0); }, 3f),
         ["overlay shape"] = ((doc, _) =>
@@ -78,5 +83,32 @@ public class TileLayerAllocationTests
             for (int i = 0; i < 64; i++) answer = ask(doc, catalogs);
         });
         Assert.Equal(expected, answer, 1e-4f);
+    }
+
+    // The read hands the written region over and the next write takes a layer of its own again.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(64)]
+    public void A_corner_written_and_read_again_allocates_a_fixed_amount_in_any_world(int regions)
+    {
+        const int pairs = 64;
+        const long bytesPerPair = 1536;
+        var doc = new TileWorldDocument { PlaneCount = 2 };
+        for (int i = 0; i < regions; i++) doc.GetOrCreateRegion(new RegionCoord(i % 8, i / 8));
+        float answer = 0f;
+        void WriteAndRead()
+        {
+            for (int i = 1; i <= pairs; i++)
+            {
+                doc.SetCornerHeightCm(X, Z, 0, (short)i);
+                answer = doc.CornerHeight(X, Z, 0);
+            }
+        }
+        WriteAndRead();
+
+        long allocated = AllocationMeasurement.Measure("a corner written and read", WriteAndRead);
+
+        Assert.Equal(pairs * 0.01f, answer);
+        Assert.InRange(allocated, 0, pairs * bytesPerPair);
     }
 }

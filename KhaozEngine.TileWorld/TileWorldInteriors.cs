@@ -242,10 +242,16 @@ public sealed class TileWorldInteriors : IInteriorSource
 
     float MinimumCorner(TileRect rect, int plane)
     {
-        float minimum = float.PositiveInfinity;
-        for (int z = rect.Z; z <= rect.Z1; z++)
-            for (int x = rect.X; x <= rect.X1; x++) minimum = Math.Min(minimum, _document.CornerHeight(x, z, plane));
-        return minimum;
+        _ = rect.Z1;
+        _ = rect.X1;
+        var corners = new TileRect(rect.X, rect.Z, rect.Width + 1, rect.Height + 1);
+        int count = checked(corners.Width * corners.Height);
+        const int side = TileRegion.Size + 1;
+        Span<short> heights = count <= side * side ? stackalloc short[count] : new short[count];
+        TileWorldRowReader.ReadCorners(_document, corners, plane, heights);
+        short minimum = short.MaxValue;
+        foreach (short height in heights) minimum = Math.Min(minimum, height);
+        return minimum * 0.01f;
     }
 
     Vector2[] Outline(TileRect rect) =>

@@ -89,8 +89,9 @@ public sealed unsafe class TileLowestParityTests
         Assert.Equal(LowestOracle.LowestOperation, command.Word(0));
         int queries = 1;
         var worlds = CellsOracle.Worlds(command, ref queries);
-        var bounds = new Dictionary<ulong, TileLoadedCorners>();
-        return TileWorldReplay.Run(command, worlds, Apply, Answer);
+        var published = new Dictionary<ulong, LatticeOracle.World>();
+        LatticeOracle.World shown = default;
+        return TileWorldReplay.Run(command, worlds, (document, world) => { Apply(document, world); shown = world.Heights; }, Answer);
 
         // The first failure depends on the arrival order of the rebuilt table.
         static void Apply(TileWorldDocument document, CellsOracle.Cells world)
@@ -100,18 +101,16 @@ public sealed unsafe class TileLowestParityTests
             Assert.Equal(world.Heights.Regions.Select(region => new RegionCoord(region.Coord.Rx, region.Coord.Rz)), document.Regions.Keys);
         }
 
-        // The loaded corners have no C export, so a held read repeats those of the document that it was published from.
+        // The corners under a rect have no C export, so this side repeats the frozen rule and only the kernel is compared with it.
         List<TileRow[]> Answer(in TileVersionHold read, TileWorldDocument? live)
         {
-            if (live is not null) bounds.Add(read.Version.Generation, TileLoadedCorners.Of(live));
+            if (live is not null) published.Add(read.Version.Generation, shown);
             var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
                 var query = LowestOracle.ReadQuery(command, ref at);
                 var (x0, x1, z0, z1) = query.Range;
-                if (query.Under)
-                    bounds[read.Version.Generation].Under(query.Metres.MinX, query.Metres.MaxX, query.Metres.MinZ, query.Metres.MaxZ,
-                        out x0, out x1, out z0, out z1);
+                if (query.Under) (x0, x1, z0, z1) = LowestOracle.CornersUnder(published[read.Version.Generation], query.Metres);
                 var (lowest, corners) = Lowest(read, live, new(query.Plane, x0, x1, z0, z1), out var outcome);
                 rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) :
                 [

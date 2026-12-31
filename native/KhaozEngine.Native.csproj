@@ -28,6 +28,7 @@
     <InternalsVisibleTo Include="KhaozEngine.Movement.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.WorldData.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.TileWorld" />
+    <InternalsVisibleTo Include="KhaozEngine.TileWorld.WorldMap" />
     <InternalsVisibleTo Include="KhaozEngine.TileWorld.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />

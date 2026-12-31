@@ -7,7 +7,8 @@ namespace KhaozEngine.Tests.Render3D;
 
 /// <summary>
 /// Expected pixels of text: each outline, 16 by 16 samples a pixel, on the nearest quarter pixel across and with the
-/// baseline on a whole one. The lines on which small letters end stand on whole pixels.
+/// baseline on a whole one. The lines on which small letters end stand on whole pixels. Thicker letters hold every
+/// sample that is near enough to the outline.
 /// </summary>
 internal sealed class CanvasTextReference(FontOutlines font, int width, int height)
 {
@@ -19,17 +20,17 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
     internal Vector4[] Pixels { get; } = new Vector4[width * height];
 
     internal void Text(string text, Vector2 place, float size, Vector4 color, Vector2 scale, Vector2 move,
-        float opacity = 1, bool additive = false, Func<Vector2, bool>? clip = null)
+        float opacity = 1, bool additive = false, Func<Vector2, bool>? clip = null, float thicken = 0)
     {
         var group = new Vector4[width * height];
-        double unit = size / (double)(font.Ascent - font.Descent);
+        double unit = size / (double)font.Em;
         double pen = 0;
         int baseline = (int)Math.Floor((place.Y + font.Ascent * unit) * scale.Y + move.Y + Tie + 0.5);
         foreach (char character in text)
         {
             int letter = font.Letter(character);
             double left = Math.Floor(((place.X + pen) * scale.X + move.X + Tie) * 4 + 0.5) / 4;
-            Letter(group, letter, new Vector2((float)left, baseline), scale * (float)unit, color);
+            Letter(group, letter, new Vector2((float)left, baseline), scale * (float)unit, color, scale * thicken / 2);
             pen += font.Advance(letter) * unit;
         }
         for (int index = 0; index < group.Length; index++)
@@ -41,11 +42,11 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
         }
     }
 
-    void Letter(Vector4[] group, int letter, Vector2 pen, Vector2 unit, Vector4 color)
+    void Letter(Vector4[] group, int letter, Vector2 pen, Vector2 unit, Vector4 color, Vector2 growth)
     {
         var lines = font.Lines(letter);
         if (lines.Count == 0) return;
-        Func<float, float> rows = Rows(lines, unit.Y);
+        Func<float, float> rows = Rows(lines, unit.Y, growth.Y);
         Vector2 low = new(float.MaxValue), high = new(float.MinValue);
         for (int index = 0; index < lines.Count; index++)
         {
@@ -54,12 +55,27 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
             low = Vector2.Min(low, line.From);
             high = Vector2.Max(high, line.From);
         }
+        low -= growth;
+        high += growth;
         int left = Math.Clamp((int)MathF.Floor(low.X), 0, width);
         int right = Math.Clamp((int)MathF.Ceiling(high.X), 0, width);
         int bottom = Math.Clamp((int)MathF.Ceiling(high.Y), 0, height);
         if (left >= right) return;
 
         Vector2 Pixel(Vector2 point) => pen + new Vector2(point.X * unit.X, -rows(point.Y));
+
+        // The distance counts before the group stretches the letter.
+        bool Near(Vector2 sample, List<(Vector2 From, Vector2 To)> close)
+        {
+            foreach (var (from, to) in close)
+            {
+                if (MathF.Min(from.X, to.X) - growth.X > sample.X || MathF.Max(from.X, to.X) + growth.X < sample.X) continue;
+                Vector2 along = (to - from) / growth, offset = (sample - from) / growth;
+                float part = Math.Clamp(Vector2.Dot(offset, along) / MathF.Max(along.LengthSquared(), 1e-12f), 0, 1);
+                if ((offset - along * part).LengthSquared() <= 1) return true;
+            }
+            return false;
+        }
 
         var turns = new int[(right - left) * Samples + 1];
         var inside = new int[right - left];
@@ -69,6 +85,8 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
             for (int row = 0; row < Samples; row++)
             {
                 float sampleY = y + (row + 0.5f) / Samples;
+                var close = lines.FindAll(line => growth != Vector2.Zero &&
+                    MathF.Min(line.From.Y, line.To.Y) - growth.Y <= sampleY && MathF.Max(line.From.Y, line.To.Y) + growth.Y >= sampleY);
                 Array.Clear(turns);
                 foreach (var (from, to) in lines)
                 {
@@ -81,7 +99,7 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
                 for (int sample = 0; sample < turns.Length - 1; sample++)
                 {
                     winding += turns[sample];
-                    if (winding != 0) inside[sample / Samples]++;
+                    if (winding != 0 || Near(new Vector2(left + (sample + 0.5f) / Samples, sampleY), close)) inside[sample / Samples]++;
                 }
             }
             for (int x = left; x < right; x++)
@@ -93,16 +111,18 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
         }
     }
 
-    // From font units to pixels. A letter follows the lines on which it ends, and is stretched evenly between them.
-    Func<float, float> Rows(List<(Vector2 From, Vector2 To)> letter, float unit)
+    // From font units to pixels. A letter follows the lines on which it ends, and is stretched evenly between them. One
+    // that grows later stops short of them by as much.
+    Func<float, float> Rows(List<(Vector2 From, Vector2 To)> letter, float unit, float growth)
     {
-        if (Top('d') * unit > MostFittedRows) return height => height * unit;
+        bool fitted = Top('d') * unit <= MostFittedRows;
+        if (!fitted && growth == 0) return height => height * unit;
         float reach = 1.5f * (Top('o') - Top('x'));
         var held = new List<float>();
         foreach (float line in (float[])[-Top('p', down: true), 0, Top('x'), Top('H'), Top('d')])
-            if (line == 0 || Ends(letter).Any(end => MathF.Abs(end - line) <= reach))
+            if (line == 0 || EndsAt(line))
                 held.Add(line);
-        float[] rows = [.. held.Select(Row)];
+        float[] rows = [.. held.Select(line => Row(line) + (!EndsAt(line) ? 0 : line > 0 ? -growth : growth))];
         return height =>
         {
             int above = held.FindIndex(line => line >= height);
@@ -112,9 +132,12 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
             return float.Lerp(rows[above - 1], rows[above], part);
         };
 
+        bool EndsAt(float line) => Ends(letter).Any(end => MathF.Abs(end - line) <= reach);
+
         // Two rows over the small letters are left for dots and accents.
         float Row(float line)
         {
+            if (!fitted) return line * unit;
             float row = MathF.Floor(line * unit + (line > 0 ? 0.625f : 0.5f));
             return (line - Top('x')) * unit < 1.5f ? row : MathF.Max(row, Row(Top('x')) + 2);
         }

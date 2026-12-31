@@ -96,7 +96,6 @@ typedef struct khaoz_canvas_text {
     khaoz_text_style style;
     uint32_t start;
     uint32_t unit_count;
-    uint32_t reserved;
 } khaoz_canvas_text;
 
 /* The Canvas area in native/README.md defines the row fields, flags and tables. */

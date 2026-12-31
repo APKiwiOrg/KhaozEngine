@@ -6,6 +6,7 @@ render.Cpu.TextFont
 render.Cpu.TextHeights
 render.Cpu.TextLines
 render.Cpu.TextMemory
+render.Cpu.TextStrokes
 render.Cpu.Packers
 render.Cpu.SkinnedPacker
 render.Cpu.SkinDeform

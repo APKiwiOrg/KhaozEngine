@@ -49,6 +49,9 @@ void check_number(float value, float least) {
 void check_style(const khaoz_text_style& style, uint32_t known_flags) {
     check_number(style.size, 0);
     check_number(style.spacing, -KHAOZ_TEXT_MAX_NUMBER);
+    check_number(style.thicken, 0);
+    if (style.thicken > KHAOZ_TEXT_MAX_THICKEN)
+        throw refused{KHAOZ_TEXT_REASON_RANGE};
     if ((style.flags & ~known_flags) != 0)
         throw refused{KHAOZ_TEXT_REASON_FLAGS};
 }

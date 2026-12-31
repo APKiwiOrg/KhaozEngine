@@ -53,7 +53,7 @@ TEST_SUITE("TextMemory") {
     TEST_CASE("Measuring and breaking allocate nothing") {
         const open_font font{shipped_file()};
         constexpr std::array<uint16_t, 12> text{'A', 'V', ' ', ' ', 'T', 'o', '1', '7', '\n', 'W', 'o', 0x6f22};
-        constexpr khaoz_text_style style{14, 0.5F, KHAOZ_TEXT_EQUAL_FIGURES};
+        constexpr khaoz_text_style style{14, 0.5F, 0, KHAOZ_TEXT_EQUAL_FIGURES};
         khaoz_text_break_desc desc{sizeof(desc),
                                    KHAOZ_TEXT_DESCRIPTOR_VERSION,
                                    style,
@@ -62,6 +62,7 @@ TEST_SUITE("TextMemory") {
                                    KHAOZ_TEXT_BREAK_ELLIPSIS,
                                    0,
                                    text.size(),
+                                   0,
                                    text.data()};
         std::array<khaoz_text_line, 4> lines{};
         khaoz_text_break_result result{};

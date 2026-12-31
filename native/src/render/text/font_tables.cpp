@@ -99,8 +99,9 @@ void check_outlines(const directory& tables, uint32_t glyphs) {
     const table outlines = tables.required(table_tag("glyf"));
     const table head = tables.required(table_tag("head"));
     head.need(54);
+    const uint32_t em = head.u16(18);
     const uint32_t format = head.u16(50);
-    if (format > 1)
+    if (em == 0 || format > 1)
         head.refuse();
     uint64_t start = 0;
     for (size_t glyph = 0; glyph <= glyphs; ++glyph) {

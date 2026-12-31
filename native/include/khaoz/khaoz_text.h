@@ -11,6 +11,7 @@ extern "C" {
 #define KHAOZ_TEXT_MAX_FONT_BYTES 67108864u
 #define KHAOZ_TEXT_MAX_UNITS 1048576u
 #define KHAOZ_TEXT_MAX_NUMBER 10000000.0f
+#define KHAOZ_TEXT_MAX_THICKEN 16.0f
 #define KHAOZ_TEXT_END 0xffffffffu
 
 /* A font belongs to no device and no thread. */
@@ -59,11 +60,13 @@ typedef struct khaoz_text_font_desc {
     uint64_t byte_count;
 } khaoz_text_font_desc;
 
-/* The font size is the distance from its ascent to its descent. */
 typedef struct khaoz_text_style {
+    /* The size of the em square in pixels, as in a style sheet. */
     float size;
     /* Extra room between two letters, not before the first or after the last one. */
     float spacing;
+    /* How many pixels wider each stroke gets in all. No place and no width changes. */
+    float thicken;
     uint32_t flags;
 } khaoz_text_style;
 
@@ -84,6 +87,7 @@ typedef struct khaoz_text_break_desc {
     /* Zero, or the unit that an earlier call for the same text returned in next. */
     uint32_t start;
     uint32_t unit_count;
+    uint32_t reserved;
     const uint16_t* text;
 } khaoz_text_break_desc;
 

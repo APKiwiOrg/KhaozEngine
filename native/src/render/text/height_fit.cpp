@@ -42,16 +42,21 @@ float height_map::pixels(int height) const noexcept {
     return below.row + part * (next->row - below.row);
 }
 
-height_fit::height_fit(const letter_lines& lines, float scale) noexcept : scale_(scale) {
+height_fit::height_fit(const letter_lines& lines, float scale, float growth) noexcept
+    : scale_(scale), growth_(growth * scale) {
     if (lines.count == 0)
         return;
     const float rows = static_cast<float>(lines.height[lines.count - 1]) * scale;
-    if (rows < 1 || rows > most_rows)
+    const bool small_text = rows >= 1 && rows <= most_rows;
+    if (!small_text && growth == 0)
         return;
     lines_ = lines;
     size_t small = lines.count;
     for (size_t line = 0; line < lines.count; ++line) {
-        rows_[line] = whole_rows(static_cast<float>(lines.height[line]) * scale);
+        rows_[line] = static_cast<float>(lines.height[line]) * scale;
+        if (!small_text)
+            continue;
+        rows_[line] = whole_rows(rows_[line]);
         if (lines.height[line] > 0)
             small = std::min(small, line);
         // The dots of an umlaut need a row, and another one that parts them from the letter.
@@ -65,8 +70,9 @@ height_map height_fit::map(std::span<const int> ends) const noexcept {
     for (size_t line = 0; line < lines_.count; ++line) {
         const int height = lines_.height[line];
         const auto on_line = [&](int end) { return std::abs(end - height) <= lines_.reach; };
-        if (height == 0 || std::ranges::any_of(ends, on_line))
-            result.hold(height, rows_[line]);
+        const bool ends_here = std::ranges::any_of(ends, on_line);
+        if (height == 0 || ends_here)
+            result.hold(height, rows_[line] + (ends_here ? (height > 0 ? -growth_ : growth_) : 0));
     }
     return result;
 }

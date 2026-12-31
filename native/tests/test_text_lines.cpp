@@ -12,7 +12,7 @@ namespace {
 
 using namespace khaoz::test::text;
 
-constexpr khaoz_text_style normal{16, 0, 0};
+constexpr khaoz_text_style normal{16, 0, 0, 0};
 constexpr uint32_t words = 0;
 constexpr uint32_t cut = KHAOZ_TEXT_BREAK_LONG_WORDS;
 constexpr uint32_t keep = KHAOZ_TEXT_BREAK_KEEP_SPACES;
@@ -131,7 +131,7 @@ TEST_SUITE("TextLines") {
                                          u"Ty 11:47 LTA  Donaudampfschifffahrtsgesellschaft \u6f22";
         for (const uint32_t options : {words, cut, keep, cut | keep | dots}) {
             for (const uint32_t flags : {0U, uint32_t{KHAOZ_TEXT_NO_KERNING}, uint32_t{KHAOZ_TEXT_EQUAL_FIGURES}}) {
-                const khaoz_text_style style{15.5F, 0.75F, flags};
+                const khaoz_text_style style{15.5F, 0.75F, 0, flags};
                 const auto made = split(font, {text, 90, options, style});
                 CHECK(made.lines.size() > 4);
                 float widest = 0;
@@ -232,7 +232,7 @@ TEST_SUITE("TextLines") {
             CHECK(readable(joined(of.text, made)) == readable(of.expected));
         }
 
-        const khaoz_text_style ended{16, 0, KHAOZ_TEXT_ELLIPSIS};
+        const khaoz_text_style ended{16, 0, 0, KHAOZ_TEXT_ELLIPSIS};
         CHECK(font.measure(u"word", ended) == font.measure(u"word\u2026", normal));
         font_file file = font_file::read(shipped);
         bytes& characters = file["cmap"];

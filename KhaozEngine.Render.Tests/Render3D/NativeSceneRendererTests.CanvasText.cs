@@ -63,6 +63,8 @@ public sealed partial class NativeSceneRendererTests
         rows.BeginTransform(Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(move));
         Line("Qüjx%&@ 4826 {fil}", new Vector2(4.4f, 19), 14, tint);
         Line("Sö", new Vector2(120, 18), 64, white);
+        Line("eaB8 Töne", new Vector2(4.4f, 118), 14, white, thicken: 0.45f);
+        Line("8o", new Vector2(80, 116), 48, tint, thicken: 0.8f);
 
         var pane = new Vector4(6.2f, 42.3f, 60, 24);
         rows.BeginClip(pane, new Vector4(9));
@@ -81,26 +83,34 @@ public sealed partial class NativeSceneRendererTests
         rows.EndTransform();
 
         byte[] actual = RenderCanvasText(device, width, height, first, second);
-        float worst = 0;
-        string found = "";
-        for (int index = 0; index < reference.Pixels.Length; index++)
-        for (int channel = 0; channel < 4; channel++)
+        // One row of the 16 by 16 samples is 16 levels, and a flat edge falls between two rows. The reference rounds the
+        // corners of thicker letters, which takes up to 11 more.
+        int thicker = (int)(116 * scale);
+        AssertClose(0, thicker, 16);
+        AssertClose(thicker, height, 27);
+
+        void AssertClose(int top, int bottom, float allowed)
         {
-            float expected = Math.Min(1, reference.Pixels[index][channel]) * 255;
-            float difference = MathF.Abs(expected - actual[index * 4 + channel]);
-            if (difference <= worst) continue;
-            worst = difference;
-            found = $"({index % width}, {index / width}) channel {channel}, expected {expected}, got {actual[index * 4 + channel]}";
+            float worst = 0;
+            string found = "";
+            for (int index = top * width; index < bottom * width; index++)
+            for (int channel = 0; channel < 4; channel++)
+            {
+                float expected = Math.Min(1, reference.Pixels[index][channel]) * 255;
+                float difference = MathF.Abs(expected - actual[index * 4 + channel]);
+                if (difference <= worst) continue;
+                worst = difference;
+                found = $"({index % width}, {index / width}) channel {channel}, expected {expected}, got {actual[index * 4 + channel]}";
+            }
+            Assert.True(worst <= allowed, $"Difference {worst} at {found}.");
         }
-        // One row of the 16 by 16 samples is 16 levels, and a flat edge falls between two rows.
-        Assert.True(worst <= 16, $"Difference {worst} at {found}.");
 
         void Line(string text, Vector2 place, float size, Vector4 color, float opacity = 1, bool additive = false,
-            Func<Vector2, bool>? clip = null)
+            Func<Vector2, bool>? clip = null, float thicken = 0)
         {
-            rows.Text(font, text, place, new khaoz_text_style { size = size, flags = (uint)KHAOZ_TEXT_NO_KERNING }, color,
-                additive ? (uint)KHAOZ_CANVAS_ADDITIVE : 0);
-            reference.Text(text, place, size, color, zoom, move, opacity, additive, clip);
+            var style = new khaoz_text_style { size = size, thicken = thicken, flags = (uint)KHAOZ_TEXT_NO_KERNING };
+            rows.Text(font, text, place, style, color, additive ? (uint)KHAOZ_CANVAS_ADDITIVE : 0);
+            reference.Text(text, place, size, color, zoom, move, opacity, additive, clip, thicken);
         }
 
         bool InPane(Vector2 device, float radius)

@@ -14,6 +14,7 @@ struct vertical_extent {
 };
 
 struct vertical_metrics {
+    int em;
     int ascent;
     int descent;
     int line_gap;
@@ -25,6 +26,8 @@ struct letter_shape {
     float scale_x;
     height_fit heights;
     float shift;
+    // How far every edge moves outwards, in font units.
+    float growth{};
 };
 
 // Whole pixels from the pen on the baseline, downwards.

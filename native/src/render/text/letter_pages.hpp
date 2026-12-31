@@ -17,11 +17,12 @@
 
 namespace khaoz::render::text {
 
-// A font at one size. The scales are device pixels in one font unit.
+// A font at one size. The scales are device pixels in one font unit, the growth is what font::growth returns.
 struct letter_size {
     khaoz_text_font_token font;
     float scale_x;
     float scale_y;
+    float growth;
 
     auto operator<=>(const letter_size&) const = default;
 };
@@ -52,7 +53,8 @@ class letter_pages {
     class letters {
       public:
         letters(std::shared_ptr<const font> face, const letter_size& size) noexcept
-            : face_(std::move(face)), scale_x_(size.scale_x), heights_(face_->lines(), size.scale_y) {}
+            : face_(std::move(face)), scale_x_(size.scale_x), growth_(size.growth),
+              heights_(face_->lines(), size.scale_y, size.growth) {}
 
         // Covers the letter, and is cheap enough for one that does not show.
         [[nodiscard]] letter_box rough_box(glyph shape, uint32_t quarter) const {
@@ -63,11 +65,12 @@ class letter_pages {
         friend class letter_pages;
 
         [[nodiscard]] letter_shape drawn(glyph shape, uint32_t quarter) const noexcept {
-            return {shape.index, scale_x_, heights_, static_cast<float>(quarter) / shifts};
+            return {shape.index, scale_x_, heights_, static_cast<float>(quarter) / shifts, growth_};
         }
 
         std::shared_ptr<const font> face_;
         float scale_x_;
+        float growth_;
         height_fit heights_;
         std::unordered_map<uint32_t, placed_letter> places_;
         uint64_t last_use_{};

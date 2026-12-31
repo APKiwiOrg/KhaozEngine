@@ -42,8 +42,9 @@ class height_map {
 // Puts the lines of a font at one small size on whole pixels. The baseline stays.
 class height_fit {
   public:
-    // The scale is pixels in one font unit. Without a line nothing is fitted.
-    height_fit(const letter_lines& lines, float scale) noexcept;
+    // The scale is pixels in one font unit. Without a line nothing is fitted. A letter that grows by a number of font
+    // units on every side afterwards ends on the same rows as one that does not.
+    height_fit(const letter_lines& lines, float scale, float growth = 0) noexcept;
 
     [[nodiscard]] bool active() const noexcept { return lines_.count != 0; }
     [[nodiscard]] float scale() const noexcept { return scale_; }
@@ -55,6 +56,7 @@ class height_fit {
     letter_lines lines_;
     std::array<float, letter_lines::most> rows_{};
     float scale_;
+    float growth_;
 };
 
 } // namespace khaoz::render::text

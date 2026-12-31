@@ -2786,8 +2786,8 @@ center and x and y radii for a radial fill. `tile` is x, y, width and height for
 order from zero to one. Solid fills use one stop. Validation checks call tables even when their entries are unused.
 
 A 32-byte entry of the text table has the font token, the style of `khaoz_text_measure`, the first unit and the count of
-units of its piece in the UTF-16 text of the call, and a reserved word. Several rows may name one entry. The row draws
-exactly what `khaoz_text_measure` measures with that style and breaks no line.
+units of its piece in the UTF-16 text of the call. Several rows may name one entry. The row draws exactly what
+`khaoz_text_measure` measures with that style and breaks no line.
 
 Text at rest is drawn from the outline at its size in device pixels, after every group that moves or scales it. The
 baseline stands on a whole device pixel and each letter on the nearest quarter of a pixel across, so a texel is a pixel
@@ -2803,7 +2803,16 @@ baseline, the places across and all measures stay the same. A letter keeps its e
 than 32 rows, because one soft row is then too little of it to look soft. A font without an `x`, such as one of icons,
 is never fitted.
 
-A letter is drawn once for each size and quarter and kept in pages of one byte a pixel, 1024 pixels wide and high. No
+`thicken` of the style makes text heavier without another font file. It says how many pixels wider each stroke gets in
+all, half of it on each side. The outline moves outwards before it is drawn, so openings get smaller, and no place, no
+width and no height of a letter changes. A letter that ends on a pixel row still does, and its bars grow to the inside.
+They gain up to a tenth less than upright strokes, because the letter keeps its height. The pixels are those of the
+size, so the groups around the text and the scale of the display stretch them as they stretch the letters, and text
+keeps its weight at every scale. A stroke gains at most a 24th of the size, because the openings of an `a` or an `e`
+fill up beyond that in small text. Browsers on macOS thicken text too, light text on dark by about 0.45 pixels at 13 to
+18 pixels and dark text on light by about 0.15.
+
+A letter is drawn once for each size, quarter and `thicken` and kept in pages of one byte a pixel, 1024 pixels wide and high. No
 place of a page is written twice. A page that was not used for 240 recordings goes back as a whole, and the frames that
 still show it hold its texture. The pool holds 16 pages. A recording that needs more gets them, and
 `letter_pages_over_limit` says how many. Letters outside the clip or the target take no room.
@@ -2846,12 +2855,13 @@ without known bounds does not get into the engine.
 
 | Rule | Meaning |
 | --- | --- |
-| Size | The distance in pixels from the ascent to the descent, as for `SpriteFont`. Zero is allowed and has no width |
+| Size | The size of the em square in pixels, as in a style sheet. Zero is allowed and has no width. `SpriteFont` counts from the ascent to the descent instead, and `NativeFont.EmSize` turns such a size into this one |
 | Character | A surrogate pair is one character. A character that the font lacks and half of a pair are drawn as `?`. A control character takes no room, and the letters beside it are neighbours |
 | Kerning | On unless `NO_KERNING` is set. It comes from the pair lookups of `GPOS`, and from the old `kern` table where `GPOS` moves nothing |
 | Spacing | Stands between two letters, not before the first or after the last one. It may be negative |
 | Equal figures | Each figure takes the advance of the widest one and stands in its middle. A pair that holds a figure does not kern |
-| Numbers | A size, a spacing or a width above 10 million is refused as `RANGE`, one that is not finite as `NONFINITE` |
+| Thicken | How many pixels wider each stroke gets in all, from 0 to 16. It changes no width. The Canvas area says how it is drawn |
+| Numbers | A size, a spacing or a width above 10 million, a `thicken` outside its range and a negative size are refused as `RANGE`, a number that is not finite as `NONFINITE` |
 
 `khaoz_text_break` follows `TextLayout.Wrap`. A line breaks at a run of spaces, at `\n` and at `\r\n`. The spaces at a
 break belong to no line. A longer run of spaces inside a line counts as one space unless `BREAK_KEEP_SPACES` is set. A

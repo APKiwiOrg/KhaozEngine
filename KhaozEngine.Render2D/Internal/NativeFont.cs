@@ -36,6 +36,13 @@ internal sealed unsafe class NativeFont : IDisposable
         }
     }
 
+    /// <summary>The em size at which this font is as high from ascent to descent as a <c>SpriteFont</c> of the given size.</summary>
+    internal float EmSize(float spriteFontSize)
+    {
+        khaoz_text_metrics em = Metrics(1);
+        return spriteFontSize / (em.ascent + em.descent);
+    }
+
     internal khaoz_text_metrics Metrics(float size)
     {
         khaoz_text_metrics metrics;

@@ -1,16 +1,18 @@
-target_sources(khaoz_render_objects PRIVATE text/call_memory.cpp text/font.cpp text/font_refusal.cpp
+target_sources(khaoz_render_objects PRIVATE text/call_memory.cpp text/contour.cpp text/font.cpp text/font_refusal.cpp
     text/font_registry.cpp text/font_tables.cpp text/height_fit.cpp text/letter_pages.cpp text/line_breaker.cpp text/pen.cpp text/text_abi.cpp text/truetype.cpp)
 target_include_directories(khaoz_render_objects SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/stb")
 set_source_files_properties(text/text_abi.cpp PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
-set_source_files_properties(text/font.cpp text/height_fit.cpp text/letter_pages.cpp text/line_breaker.cpp text/pen.cpp text/truetype.cpp
+set_source_files_properties(text/contour.cpp text/font.cpp text/height_fit.cpp text/letter_pages.cpp text/line_breaker.cpp text/pen.cpp text/truetype.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_text_font.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_text_heights.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_lines.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_text_heights.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_lines.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_text_strokes.cpp")
     khaoz_add_doctest(render.Cpu.TextFont 10 --test-suite=TextFont)
     khaoz_add_doctest(render.Cpu.TextHeights 6 --test-suite=TextHeights)
     khaoz_add_doctest(render.Cpu.TextLines 8 --test-suite=TextLines)
+    khaoz_add_doctest(render.Cpu.TextStrokes 6 --test-suite=TextStrokes)
 
     # Its own program, because it replaces operator new to make allocations fail.
     add_executable(khaoz_text_memory_tests
@@ -22,7 +24,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.TextMemory 3 TARGET khaoz_text_memory_tests --test-suite=TextMemory)
 
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_text_font.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_heights.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_text_lines.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_text_lines.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_strokes.cpp"
         TARGET_DIRECTORY khaoz_native_tests APPEND PROPERTY COMPILE_DEFINITIONS
         "KHAOZ_REPOSITORY_ROOT=\"${PROJECT_SOURCE_DIR}/..\"")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_text_memory.cpp" TARGET_DIRECTORY khaoz_text_memory_tests

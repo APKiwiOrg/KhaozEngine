@@ -122,10 +122,7 @@ struct font_file {
     [[nodiscard]] int advance(char32_t code) { return i16((*this)["hmtx"], advance_offset(code)); }
 
     // Pixels in one font unit.
-    [[nodiscard]] double scale(float size) {
-        const bytes& lines = (*this)["hhea"];
-        return double{size} / (i16(lines, 4) - i16(lines, 6));
-    }
+    [[nodiscard]] double scale(float size) { return double{size} / u16((*this)["head"], 18); }
 };
 
 inline bytes shipped_file() {

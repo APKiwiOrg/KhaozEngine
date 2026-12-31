@@ -46,8 +46,8 @@ namespace KhaozEngine.Tests.Render2D
             foreach (float size in (float[])[12f, 14f, 16.5f, 31f])
             {
                 var managed = new ManagedFont(SpriteFont.BakeCpu(DefaultFont.Bytes, size, 1));
-                var style = new khaoz_text_style { size = size, flags = (uint)KHAOZ_TEXT_NO_KERNING };
-                Assert.Equal(managed.LineHeight, native.Metrics(size).line_height);
+                var style = new khaoz_text_style { size = native.EmSize(size), flags = (uint)KHAOZ_TEXT_NO_KERNING };
+                Assert.Equal(managed.LineHeight, native.Metrics(style.size).line_height);
                 for (int round = 0; round < 250; round++)
                 {
                     string text = RandomText(random);

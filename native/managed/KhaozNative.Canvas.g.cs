@@ -147,9 +147,6 @@ internal partial struct khaoz_canvas_text
 
     [NativeTypeName("uint32_t")]
     public uint unit_count;
-
-    [NativeTypeName("uint32_t")]
-    public uint reserved;
 }
 
 internal partial struct khaoz_canvas_row

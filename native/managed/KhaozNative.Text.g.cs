@@ -72,6 +72,8 @@ internal partial struct khaoz_text_style
 
     public float spacing;
 
+    public float thicken;
+
     [NativeTypeName("uint32_t")]
     public uint flags;
 }
@@ -108,6 +110,9 @@ internal unsafe partial struct khaoz_text_break_desc
 
     [NativeTypeName("uint32_t")]
     public uint unit_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 
     [NativeTypeName("const uint16_t *")]
     public ushort* text;
@@ -173,6 +178,9 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_TEXT_MAX_NUMBER 10000000.0f")]
     public const float KHAOZ_TEXT_MAX_NUMBER = 10000000.0f;
+
+    [NativeTypeName("#define KHAOZ_TEXT_MAX_THICKEN 16.0f")]
+    public const float KHAOZ_TEXT_MAX_THICKEN = 16.0f;
 
     [NativeTypeName("#define KHAOZ_TEXT_END 0xffffffffu")]
     public const uint KHAOZ_TEXT_END = 0xffffffffU;

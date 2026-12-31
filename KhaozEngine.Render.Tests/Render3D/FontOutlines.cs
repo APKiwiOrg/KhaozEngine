@@ -20,11 +20,11 @@ internal sealed class FontOutlines
         for (int entry = 12; entry < 12 + U16(4) * 16; entry += 16)
             _tables[Encoding.ASCII.GetString(file, entry, 4)] = (int)U32(entry + 8);
         Ascent = I16(_tables["hhea"] + 4);
-        Descent = I16(_tables["hhea"] + 6);
+        Em = U16(_tables["head"] + 18);
     }
 
     internal int Ascent { get; }
-    internal int Descent { get; }
+    internal int Em { get; }
 
     internal int Letter(char character)
     {

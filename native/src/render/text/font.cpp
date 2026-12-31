@@ -67,7 +67,13 @@ int font::kerning(glyph left, glyph right) const {
     return file_.kerning(left.index, right.index);
 }
 
-float font::scale(float size) const noexcept { return size / static_cast<float>(vertical_.ascent - vertical_.descent); }
+float font::scale(float size) const noexcept { return size / static_cast<float>(vertical_.em); }
+
+float font::growth(float size, float thicken) const noexcept {
+    // With more than this part of the size, the openings of an "a" or an "e" fill up in small text.
+    constexpr float most = 1.0F / 24;
+    return std::min(thicken / size, most) * static_cast<float>(vertical_.em) / 2;
+}
 
 khaoz_text_metrics font::metrics(float size) const noexcept {
     const float pixels = scale(size);

@@ -36,6 +36,8 @@ class font {
     [[nodiscard]] int figure_advance() const noexcept { return figure_advance_; }
     // Pixels in one font unit.
     [[nodiscard]] float scale(float size) const noexcept;
+    // How far the edges of a thicker letter move outwards, in font units. The size is not zero.
+    [[nodiscard]] float growth(float size, float thicken) const noexcept;
     [[nodiscard]] khaoz_text_metrics metrics(float size) const noexcept;
     [[nodiscard]] const truetype& outlines() const noexcept { return file_; }
     // Empty for a font without small letters, such as one of icons.

@@ -43,7 +43,7 @@ struct page {
                             const khaoz_text_style& style) {
         const auto start = static_cast<uint32_t>(units.size());
         units.insert(units.end(), line.begin(), line.end());
-        texts.push_back({font, style, start, static_cast<uint32_t>(line.size()), 0});
+        texts.push_back({font, style, start, static_cast<uint32_t>(line.size())});
         auto& row = add(KHAOZ_CANVAS_TEXT);
         row.data = static_cast<uint32_t>(texts.size());
         row.bounds[0] = place[0];
@@ -88,7 +88,7 @@ TEST_SUITE("CanvasText") {
                 page input;
                 input.open_scale(scale, {0.3F, 0.4F});
                 // Letters with a flat foot end on the baseline itself.
-                input.write(font.token(), u"HATIXEFL", {5, top}, {14, 0, 0});
+                input.write(font.token(), u"HATIXEFL", {5, top}, {14, 0, 0, 0});
                 input.add(KHAOZ_CANVAS_TRANSFORM_END);
                 plan display;
                 display.read(input.list());
@@ -107,7 +107,7 @@ TEST_SUITE("CanvasText") {
         constexpr std::array<int, 8> quarters{0, 0, 1, 1, 2, 3, 0, 1};
         constexpr std::array<float, 8> pixels{10, 10, 10, 10, 10, 10, 11, 50};
         for (const float x : places)
-            input.write(font.token(), u"l", {x, 5}, {16, 0, 0});
+            input.write(font.token(), u"l", {x, 5}, {16, 0, 0, 0});
         plan display;
         display.read(input.list());
         REQUIRE(display.instances().size() == places.size());
@@ -144,7 +144,7 @@ TEST_SUITE("CanvasText") {
                     group.bounds[0] = group.bounds[1] = 1.7F;
                     group.bounds[2] = group.bounds[3] = 90;
                     group.parameters[0] = 0.5F;
-                    input.write(font.token(), u"Ebene grau", {place, place}, {12, 0, 0});
+                    input.write(font.token(), u"Ebene grau", {place, place}, {12, 0, 0, 0});
                     input.add(kind == KHAOZ_CANVAS_LAYER_BEGIN ? KHAOZ_CANVAS_LAYER_END : KHAOZ_CANVAS_TRANSFORM_END);
                     display.read(input.list());
                 };
@@ -194,7 +194,7 @@ TEST_SUITE("CanvasText") {
                     CAPTURE(flags);
                     CAPTURE(spacing);
                     CAPTURE(scale);
-                    const khaoz_text_style style{15, spacing, flags};
+                    const khaoz_text_style style{15, spacing, 0, flags};
                     page input;
                     input.open_scale(scale);
                     input.write(font.token(), line, {20, 8}, style);
@@ -209,6 +209,33 @@ TEST_SUITE("CanvasText") {
         }
     }
 
+    TEST_CASE("Thicker text has letters of its own and moves none of them") {
+        const open_font font{shipped_file()};
+        const std::u16string_view line = u"lHlHlHl";
+        for (const float scale : {1.0F, 2.0F}) {
+            page input;
+            input.open_scale(scale);
+            input.write(font.token(), line, {20, 8}, {16, 0, 0, 0});
+            input.write(font.token(), line, {20, 8}, {16, 0, 0.5F, 0});
+            input.write(font.token(), line, {20, 8}, {16, 0, 0.5F, 0});
+            input.add(KHAOZ_CANVAS_TRANSFORM_END);
+            plan display;
+            display.read(input.list());
+            const auto letters = display.instances();
+            REQUIRE(letters.size() == 3 * line.size());
+            for (size_t index = 0; index < line.size(); ++index) {
+                const auto& exact = letters[index];
+                const auto& thick = letters[line.size() + index];
+                CHECK(thick.parameters != exact.parameters);
+                CHECK(thick.parameters == letters[2 * line.size() + index].parameters);
+                CHECK(thick.bounds[1] == exact.bounds[1]);
+                CHECK(thick.bounds[3] == exact.bounds[3]);
+                CHECK(std::abs(thick.bounds[0] + thick.bounds[2] - exact.bounds[0] - exact.bounds[2]) <= 1);
+            }
+            CHECK(font.measure(line, {16, 0, 0.5F, 0}) == font.measure(line, {16, 0, 0, 0}));
+        }
+    }
+
     TEST_CASE("Only letters that show are drawn and take room on a page") {
         const open_font font{shipped_file()};
         page input;
@@ -216,14 +243,14 @@ TEST_SUITE("CanvasText") {
         clip.bounds[0] = 10.5F;
         clip.bounds[2] = 20;
         clip.bounds[3] = 100;
-        input.write(font.token(), u"HHHHHHHHHH HHHHHHHHHH", {-60, 0}, {20, 0, 0});
+        input.write(font.token(), u"HHHHHHHHHH HHHHHHHHHH", {-66, 0}, {20, 0, 0, 0});
         input.add(KHAOZ_CANVAS_CLIP_END);
-        input.write(font.token(), u"A", {-100, 0}, {20, 0, 0});
-        input.write(font.token(), u"A", {0, 500}, {20, 0, 0});
-        input.write(font.token(), u" \t", {5, 5}, {20, 0, 0});
-        input.write(font.token(), u"A", {5, 5}, {0, 0, 0});
+        input.write(font.token(), u"A", {-100, 0}, {20, 0, 0, 0});
+        input.write(font.token(), u"A", {0, 500}, {20, 0, 0, 0});
+        input.write(font.token(), u" \t", {5, 5}, {20, 0, 0, 0});
+        input.write(font.token(), u"A", {5, 5}, {0, 0, 0, 0});
         input.open_scale(0);
-        input.write(font.token(), u"A", {5, 5}, {20, 0, 0});
+        input.write(font.token(), u"A", {5, 5}, {20, 0, 0, 0});
         input.add(KHAOZ_CANVAS_TRANSFORM_END);
         plan display;
         display.read(input.list());
@@ -248,7 +275,7 @@ TEST_SUITE("CanvasText") {
         auto& clip = input.add(KHAOZ_CANVAS_CLIP_BEGIN);
         clip.bounds[2] = clip.bounds[3] = 40;
         std::ranges::fill(clip.radii, 9.0F);
-        input.write(font.token(), u"H", {2, 2}, {20, 0, 0});
+        input.write(font.token(), u"H", {2, 2}, {20, 0, 0, 0});
         input.add(KHAOZ_CANVAS_CLIP_END);
         plan display;
         display.read(input.list());
@@ -267,9 +294,9 @@ TEST_SUITE("CanvasText") {
             row.data = picture;
         };
         shape(KHAOZ_CANVAS_BOX, 0);
-        input.write(font.token(), u"A", {5, 5}, {20, 0, 0});
+        input.write(font.token(), u"A", {5, 5}, {20, 0, 0, 0});
         shape(KHAOZ_CANVAS_PICTURE, 1);
-        input.write(font.token(), u"B", {5, 5}, {20, 0, 0});
+        input.write(font.token(), u"B", {5, 5}, {20, 0, 0, 0});
         plan display;
         display.read(input.list());
         REQUIRE(display.runs().size() == 1);
@@ -283,7 +310,7 @@ TEST_SUITE("CanvasText") {
               std::vector<uint32_t>{KHAOZ_CANVAS_BOX, KHAOZ_CANVAS_TEXT, KHAOZ_CANVAS_PICTURE, KHAOZ_CANVAS_TEXT});
 
         shape(KHAOZ_CANVAS_PICTURE, 2);
-        input.write(font.token(), u"C", {5, 5}, {20, 0, 0});
+        input.write(font.token(), u"C", {5, 5}, {20, 0, 0, 0});
         display.read(input.list());
         REQUIRE(display.runs().size() == 2);
         CHECK(display.runs()[1].image.letters == 1);
@@ -295,8 +322,8 @@ TEST_SUITE("CanvasText") {
         plan display;
         const auto with = [&](const auto& change) {
             page input;
-            input.write(font.token(), u"A", {5, 5}, {20, 0, 0});
-            input.write(font.token(), u"AB", {5, 5}, {20, 0, 0});
+            input.write(font.token(), u"A", {5, 5}, {20, 0, 0, 0});
+            input.write(font.token(), u"AB", {5, 5}, {20, 0, 0, 0});
             change(input);
             return refused(display, input, 1);
         };
@@ -308,6 +335,9 @@ TEST_SUITE("CanvasText") {
         CHECK(with([](page& input) { input.rows[1].color[2] = endless; }) == KHAOZ_CANVAS_REASON_NONFINITE);
         CHECK(with([](page& input) { input.texts[1].style.size = -1; }) == KHAOZ_CANVAS_REASON_NEGATIVE_SIZE);
         CHECK(with([](page& input) { input.texts[1].style.spacing = 1e9F; }) == KHAOZ_CANVAS_REASON_RANGE);
+        CHECK(with([](page& input) { input.texts[1].style.thicken = endless; }) == KHAOZ_CANVAS_REASON_NONFINITE);
+        CHECK(with([](page& input) { input.texts[1].style.thicken = -0.1F; }) == KHAOZ_CANVAS_REASON_RANGE);
+        CHECK(with([](page& input) { input.texts[1].style.thicken = 16.1F; }) == KHAOZ_CANVAS_REASON_RANGE);
         CHECK(with([](page& input) { input.texts[1].style.flags = 16; }) == KHAOZ_CANVAS_REASON_FLAGS);
         CHECK(with([](page& input) { input.texts[1].start = 2; }) == KHAOZ_CANVAS_REASON_TEXT);
         CHECK(with([](page& input) { input.texts[1].start = 4; }) == KHAOZ_CANVAS_REASON_TEXT);
@@ -316,12 +346,12 @@ TEST_SUITE("CanvasText") {
 
         page collapsed;
         collapsed.open_scale(0);
-        collapsed.write(font.token(), u"A", {5, 5}, {-1, 0, 0});
+        collapsed.write(font.token(), u"A", {5, 5}, {-1, 0, 0, 0});
         collapsed.add(KHAOZ_CANVAS_TRANSFORM_END);
         CHECK(refused(display, collapsed, 1) == KHAOZ_CANVAS_REASON_NEGATIVE_SIZE);
         page unused;
-        unused.write(font.token(), u"A", {5, 5}, {20, 0, 0});
-        unused.texts.push_back({0, {20, 0, 0}, 0, 1, 0});
+        unused.write(font.token(), u"A", {5, 5}, {20, 0, 0, 0});
+        unused.texts.push_back({0, {20, 0, 0, 0}, 0, 1});
         CHECK(refused(display, unused, KHAOZ_CANVAS_NO_ROW) == KHAOZ_CANVAS_REASON_FONT);
     }
 }

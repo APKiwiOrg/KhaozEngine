@@ -1,5 +1,6 @@
 #include "render/text/font.hpp"
 #include "text_test_font.hpp"
+#include "text_test_letter.hpp"
 
 #include <doctest/doctest.h>
 
@@ -13,29 +14,6 @@ namespace {
 using namespace khaoz::test::text;
 namespace text = khaoz::render::text;
 
-struct drawn_letter {
-    text::letter_box box;
-    std::vector<uint8_t> pixels;
-
-    [[nodiscard]] int rows() const { return -box.top; }
-    [[nodiscard]] int at(int row, float across) const {
-        const auto width = static_cast<size_t>(box.width());
-        return pixels[static_cast<size_t>(row) * width + static_cast<size_t>(across * static_cast<float>(width))];
-    }
-    [[nodiscard]] int darkest(int row) const {
-        const auto first = pixels.begin() + static_cast<std::ptrdiff_t>(row) * box.width();
-        return *std::max_element(first, first + box.width());
-    }
-};
-
-drawn_letter draw(const text::font& face, char32_t code, const text::height_fit& heights) {
-    const text::letter_shape shape{face.find(code).index, heights.scale(), heights, 0.25F};
-    drawn_letter result{face.outlines().box(shape), {}};
-    result.pixels.resize(static_cast<size_t>(result.box.width()) * static_cast<size_t>(result.box.height()));
-    face.outlines().draw(shape, result.box, result.pixels);
-    return result;
-}
-
 constexpr int small_letters = 1082;
 constexpr int capitals = 1456;
 constexpr int ascenders = 1536;
@@ -46,7 +24,7 @@ constexpr int descenders = -416;
 TEST_SUITE("TextHeights") {
     TEST_CASE("Small text ends on whole pixels and keeps its baseline and its width") {
         const text::font face{shipped_file()};
-        for (int halves = 12; halves <= 100; ++halves) {
+        for (int halves = 11; halves <= 85; ++halves) {
             const float size = static_cast<float>(halves) / 2;
             CAPTURE(size);
             const float scale = face.scale(size);
@@ -69,15 +47,17 @@ TEST_SUITE("TextHeights") {
             CHECK(draw(face, U'd', fitted).rows() == rows_over_small(ascenders));
 
             // Both bars are equally thick, so an edge between two rows would make one of them paler.
-            if (size >= 9) {
-                CHECK(std::abs(capital.at(0, 0.5F) - capital.at(capital.rows() - 1, 0.5F)) <= 4);
-                CHECK(std::abs(small.at(0, 0.35F) - small.at(small.rows() - 1, 0.65F)) <= 4);
+            if (size >= 8) {
+                CHECK(std::abs(capital.ink(0, capital.column(0.5F)) -
+                               capital.ink(capital.rows() - 1, capital.column(0.5F))) < 0.02F);
+                CHECK(std::abs(small.ink(0, small.column(0.35F)) - small.ink(small.rows() - 1, small.column(0.65F))) <
+                      0.02F);
             }
 
             const auto round = draw(face, U'o', fitted);
             CHECK(round.rows() == small.rows() + 1);
             CHECK(round.darkest(0) > 0);
-            CHECK(round.darkest(0) < 128);
+            CHECK(round.darkest(0) < 0.5F);
 
             for (const char32_t code : {U'E', U'z', U'o', U'p', U'\u00d6'}) {
                 const auto free = draw(face, code, exact);
@@ -93,21 +73,21 @@ TEST_SUITE("TextHeights") {
 
     TEST_CASE("Dots stay apart from the letter below them") {
         const text::font face{shipped_file()};
-        for (int size = 10; size <= 40; ++size) {
-            CAPTURE(size);
-            const float scale = face.scale(static_cast<float>(size));
+        for (int halves = 17; halves <= 70; ++halves) {
+            CAPTURE(halves);
+            const float scale = face.scale(static_cast<float>(halves) / 2);
             const int letter_top = draw(face, U'z', {face.lines(), scale}).rows();
             for (const char32_t code : {U'\u00e4', U'\u00f6', U'\u00fc', U'i', U'j'}) {
                 CAPTURE(static_cast<uint32_t>(code));
                 const auto letter = draw(face, code, {face.lines(), scale});
-                int dots = 0;
-                int gap = 255;
+                float dots = 0;
+                float gap = 1;
                 for (int row = 0; row < letter.rows() - letter_top; ++row) {
                     dots = std::max(dots, letter.darkest(row));
-                    if (dots > 128)
+                    if (dots > 0.4F)
                         gap = std::min(gap, letter.darkest(row));
                 }
-                CHECK(dots - gap > 90);
+                CHECK(dots - gap > 0.35F);
             }
         }
     }
@@ -115,7 +95,7 @@ TEST_SUITE("TextHeights") {
     TEST_CASE("A height never passes another one and moves by little more than a pixel") {
         const text::font face{shipped_file()};
         constexpr std::array all{descenders, 0, small_letters, capitals, ascenders};
-        for (const float size : {9.0F, 12.0F, 14.0F, 16.5F, 20.0F, 33.0F, 50.0F}) {
+        for (const float size : {8.0F, 10.0F, 12.0F, 14.0F, 16.5F, 20.0F, 33.0F, 42.0F}) {
             CAPTURE(size);
             const float scale = face.scale(size);
             const auto heights = text::height_fit{face.lines(), scale}.map(all);
@@ -130,7 +110,7 @@ TEST_SUITE("TextHeights") {
 
     TEST_CASE("A letter follows only the lines on which it ends") {
         const text::font face{shipped_file()};
-        const float scale = face.scale(15);
+        const float scale = face.scale(12.8F);
         const text::height_fit fitted{face.lines(), scale};
         const auto near = [](float value) { return doctest::Approx(value).epsilon(0.0001); };
         constexpr float half = static_cast<float>(capitals) / 2;
@@ -155,9 +135,9 @@ TEST_SUITE("TextHeights") {
         const size_t start = wide ? u32(places, size_t{4} * seven) : size_t{2} * u16(places, size_t{2} * seven);
         put16(file["glyf"], start + 8, figures);
         const text::font face{file.write()};
-        const float scale = face.scale(14);
+        const float scale = face.scale(12);
         const auto heights = text::height_fit{face.lines(), scale}.map(std::array{0, figures});
-        CHECK(static_cast<float>(figures) * scale == doctest::Approx(7.58F).epsilon(0.001));
+        CHECK(static_cast<float>(figures) * scale == doctest::Approx(7.617F).epsilon(0.001));
         CHECK(heights.pixels(figures) == 8);
     }
 
@@ -168,8 +148,8 @@ TEST_SUITE("TextHeights") {
             for (const int height : {descenders, 0, small_letters, capitals, ascenders})
                 CHECK(heights.pixels(height) == static_cast<float>(height) * face.scale(size));
         };
-        holds_exactly(text::font{shipped_file()}, 50.5F);
-        holds_exactly(text::font{shipped_file()}, 1.5F);
+        holds_exactly(text::font{shipped_file()}, 43);
+        holds_exactly(text::font{shipped_file()}, 1.25F);
 
         auto file = font_file::read(shipped_file());
         bytes& characters = file["cmap"];
@@ -183,6 +163,6 @@ TEST_SUITE("TextHeights") {
         const text::font icons{file.write()};
         REQUIRE(!icons.has(U'x'));
         REQUIRE(icons.has(U'H'));
-        holds_exactly(icons, 14);
+        holds_exactly(icons, 12);
     }
 }

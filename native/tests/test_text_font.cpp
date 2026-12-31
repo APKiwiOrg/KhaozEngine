@@ -14,8 +14,8 @@ namespace {
 using namespace khaoz::test::text;
 using namespace std::string_view_literals;
 
-constexpr khaoz_text_style plain{16, 0, KHAOZ_TEXT_NO_KERNING};
-constexpr khaoz_text_style kerned{16, 0, 0};
+constexpr khaoz_text_style plain{16, 0, 0, KHAOZ_TEXT_NO_KERNING};
+constexpr khaoz_text_style kerned{16, 0, 0, 0};
 
 khaoz_text_refusal refusal_of(const bytes& file) {
     khaoz_text_font_token token = 1;
@@ -112,7 +112,7 @@ bytes uneven_figures() {
 } // namespace
 
 TEST_SUITE("TextFont") {
-    TEST_CASE("Metrics are the line numbers of the font at the size from ascent to descent") {
+    TEST_CASE("Metrics are the line numbers of the font at the size of its em") {
         font_file file = font_file::read(shipped_file());
         bytes& lines = file["hhea"];
         put16(lines, 8, 120);
@@ -123,8 +123,7 @@ TEST_SUITE("TextFont") {
             REQUIRE(khaoz_text_font_metrics(font.token(), size, &metrics, &refusal) == KHAOZ_OK);
             CHECK(metrics.ascent == doctest::Approx(i16(lines, 4) * file.scale(size)));
             CHECK(metrics.descent == doctest::Approx(-i16(lines, 6) * file.scale(size)));
-            CHECK(metrics.ascent + metrics.descent == doctest::Approx(size));
-            CHECK(metrics.line_height == doctest::Approx(size + 120 * file.scale(size)));
+            CHECK(metrics.line_height == doctest::Approx(metrics.ascent + metrics.descent + 120 * file.scale(size)));
         }
     }
 
@@ -273,6 +272,9 @@ TEST_SUITE("TextFont") {
         font_file flat = font_file::read(shipped);
         put16(flat["hhea"], 4, u16(flat["hhea"], 6));
         CHECK(refusal_of(flat.write()).table == tag("hhea"));
+        font_file no_size = font_file::read(shipped);
+        put16(no_size["head"], 18, 0);
+        CHECK(refusal_of(no_size.write()).table == tag("head"));
     }
 
     TEST_CASE("Data that the reader does not know ends the call and not the process") {
@@ -333,6 +335,9 @@ TEST_SUITE("TextFont") {
         CHECK(split([](auto& desc) { desc.max_width = infinite - infinite; }) == KHAOZ_TEXT_REASON_NONFINITE);
         CHECK(split([](auto& desc) { desc.style.size = -1; }) == KHAOZ_TEXT_REASON_RANGE);
         CHECK(split([](auto& desc) { desc.style.spacing = -above; }) == KHAOZ_TEXT_REASON_RANGE);
+        CHECK(split([](auto& desc) { desc.style.thicken = infinite; }) == KHAOZ_TEXT_REASON_NONFINITE);
+        CHECK(split([](auto& desc) { desc.style.thicken = -0.1F; }) == KHAOZ_TEXT_REASON_RANGE);
+        CHECK(split([](auto& desc) { desc.style.thicken = 16.1F; }) == KHAOZ_TEXT_REASON_RANGE);
         CHECK(split([](auto& desc) { desc.max_width = -1; }) == KHAOZ_TEXT_REASON_RANGE);
         CHECK(split([](auto& desc) { desc.max_width = above; }) == KHAOZ_TEXT_REASON_RANGE);
         CHECK(split([](auto& desc) { desc.start = 4; }) == KHAOZ_TEXT_REASON_RANGE);

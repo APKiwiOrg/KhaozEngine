@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise what Product CI reuses, takes over and reports of the native builds against a fake GitHub."""
 
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -44,9 +45,12 @@ class SwitchTests(Fixture):
                        head_repository=dict(full_name="APKiwiOrg/KhaozEngine"))
             run.update(*changes)
             attempt = run["run_attempt"]
+            completed = (datetime.now(timezone.utc) - timedelta(days=run.get("age", 1))).isoformat()
+            marker = {"no-partner": policy.NO_PARTNER_STEP, "different": "Record a Mac object difference"}
             jobs = [dict(id=run["id"] * 10 + index, run_id=run["id"], run_attempt=attempt, head_sha=self.commit,
-                         name=f"Test: native-object-bytes-{rid}", conclusion="success" if check == "no-partner" else check,
-                         steps=[dict(name=policy.NO_PARTNER_STEP, conclusion="success")] if check == "no-partner" else [])
+                         name=f"Test: native-object-bytes-{rid}", completed_at=completed,
+                         conclusion={"no-partner": "success", "different": "failure"}.get(check, check),
+                         steps=[dict(name=marker[check], conclusion="success")] if check in marker else [])
                     for index, (rid, check) in enumerate(zip(policy.COMPARED_RIDS, checks))]
             (self.host / f"actions_runs_{run['id']}_attempts_{attempt}_jobs?per_page=100").write_text(
                 json.dumps(dict(total_count=len(jobs), jobs=jobs)))
@@ -123,16 +127,23 @@ class SwitchTests(Fixture):
                 outputs = self.run_script("switch", GITHUB_EVENT_NAME="pull_request", GITHUB_REF=OWN, IMAGE_HASH="version")
                 self.assertEqual("false", outputs["mac-reuse"])
 
-    def test_a_night_skips_only_native_inputs_that_the_mac_compiled(self):
-        self.publish_library_runs(("success", ("success", "success", "no-partner")))
-        listing = self.host / "actions_runs_900_attempts_1_jobs?per_page=100"
-        data = json.loads(listing.read_text())
-        for conclusion, expected in (("skipped", "true"), ("success", "false")):
-            with self.subTest(conclusion=conclusion):
-                build = dict(data["jobs"][0], id=50, name=f"Build: native-{policy.MAC_RID}", conclusion="success",
-                             steps=[dict(name="Build and test macOS", conclusion=conclusion)])
-                listing.write_text(json.dumps(dict(total_count=4, jobs=[*data["jobs"], build])))
-                self.assertEqual(expected, self.run_script("mac-night")["build"])
+    def test_mac_reuse_requires_a_recent_equal_comparison_without_a_later_red_one(self):
+        (self.host / "issues").write_text("[]")
+        for runs, allowed in (([], False), ([("success", ("success", "success", "success"), {"age": 7.1})], False),
+                              ([("success", ("success", "success", "success"), {"age": 6.9})], True),
+                              ([("success", ("success", "success", "success")), ("failure", ("success", "success", "different"))], False)):
+            with self.subTest(runs=runs):
+                self.publish_library_runs(*runs)
+                outputs = self.run_script("switch", GITHUB_EVENT_NAME="pull_request", GITHUB_REF=OWN, IMAGE_HASH="version")
+                self.assertIs(allowed, json.loads(outputs["mac-reuse"]))
+
+    def test_a_night_needs_a_finished_comparison_of_current_inputs_and_refreshes_an_old_equal_one(self):
+        for check, changes, expected in (("no-partner", {}, True), ("failure", {}, True), ("cancelled", {}, True),
+                                         ("success", {"display_title": policy.CARRY_TITLE}, True),
+                                         ("success", {"age": 6.5}, True), ("different", {}, False), ("success", {}, False)):
+            with self.subTest(check=check, changes=changes):
+                self.publish_library_runs(("failure" if check == "different" else check, ("success", "success", check), changes))
+                self.assertIs(expected, json.loads(self.run_script("mac-night")["build"]))
         self.another_tree()
         self.assertEqual("false", self.run_script("mac-night")["build"])
         (self.repo / "native/input.txt").write_text("New source")
@@ -144,7 +155,20 @@ class SwitchTests(Fixture):
         self.publish_library_runs(("success", ("success", "success"), {"display_title": policy.RUN_TITLE}),
                                   ("success", ("success", "success", "no-partner")))
         (self.host / "actions_runs_900_attempts_1_jobs?per_page=100").unlink()
+        self.assertEqual("true", self.run_script("mac-night")["build"])
+
+    def test_the_night_names_a_red_comparison_and_the_last_equal_run(self):
+        self.publish_library_runs(("success", ("success", "success", "success")), ("failure", ("success", "success", "different")))
+        (self.host / "issues").write_text("[]")
+        endpoint = f"actions/workflows/native-library.yml/runs?head_sha={self.commit}&event=push&branch=main"
+        (self.host / endpoint.replace("/", "_")).write_text('{"workflow_runs": [{"id": 42}]}')
+        mac_cache = f"actions/caches?key={policy.cache_prefix('build', policy.MAC_RID)}&ref=refs/heads/main"
+        (self.host / mac_cache.replace("/", "_")).write_text('{"actions_caches": []}')
         self.run_script("mac-night", "--report")
+        summary = self.summary.read_text()
+        self.assertIn("/actions/runs/900)", summary)
+        self.assertIn("/actions/runs/901)", summary)
+        self.assertIn(self.commit[:12], summary)
 
     def test_an_entry_that_the_run_would_restore_before_that_of_main_turns_reuse_off(self):
         group = {"event": "merge_group", "GITHUB_REF": QUEUE, "GITHUB_BASE_REF": ""}
@@ -251,7 +275,7 @@ class TakeOverTests(Fixture):
         cache = self.temp / "mac-native-objects"
         object_path = "a/b/" + "c" * 38
         archive_name = f"native-objects-build-{policy.MAC_RID}"
-        for fault in ("none", "fork", "other tree", "wrong receipt", "changed archive", "advanced main", "upload failed"):
+        for fault in ("none", "fork", "other tree", "wrong receipt", "changed archive", "advanced main", "upload failed", "replaced attempt"):
             with self.subTest(fault=fault):
                 self.withdraw_runs()
                 shutil.rmtree(cache, ignore_errors=True)
@@ -269,6 +293,15 @@ class TakeOverTests(Fixture):
                                               conclusion="failure" if fault == "upload failed" else "success")
                 if fault == "changed archive":
                     archive.write_bytes(archive.read_bytes() + b"x")
+                if fault == "replaced attempt":
+                    metadata_key = "actions_runs_42"
+                    metadata = dict(json.loads((self.host / metadata_key).read_text()), run_attempt=2)
+                    (self.host / "actions_runs_42_attempts_2").write_text(json.dumps(metadata))
+                    replacement = dict(run_id=42, run_attempt=2, head_sha=metadata["head_sha"], id=4242,
+                                       name=f"Build: native-{policy.MAC_RID}", status="completed", conclusion="success")
+                    (self.host / "actions_runs_42_attempts_2_jobs?per_page=100").write_text(
+                        json.dumps(dict(total_count=1, jobs=[replacement])))
+                    archive.with_name(f"{archive.name}.advance").write_text(json.dumps({metadata_key: metadata}))
                 if fault == "other tree":
                     self.another_tree()
                 main = self.git("rev-parse", "HEAD") if fault != "advanced main" else source["commit"]

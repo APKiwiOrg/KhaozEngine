@@ -1079,7 +1079,7 @@ jobs:
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ../mac-native-objects
+          path: native/out/mac-native-objects
           key: native-objects-v1-build-osx-arm64-${{ steps.mac-toolchain.outputs.digest }}-${{ github.run_id }}
           restore-keys: native-objects-v1-build-osx-arm64-${{ steps.mac-toolchain.outputs.digest }}-
       - name: Build and test macOS
@@ -1092,20 +1092,17 @@ jobs:
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
           CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
-          COMPILE_ALL: ${{ inputs.native-library }}
           MAC_RESTORED: ${{ steps.mac-restore.outcome == 'success' && steps.mac-restore.outputs.cache-matched-key != '' }}
         run: |
           objects=()
-          if [[ "$COMPILE_ALL" == true ]]; then
-            objects=(--objects "$RUNNER_TEMP/native-objects" --ccache "$CCACHE_EXE" --compile-all)
-          elif [[ "$MAC_SEED" == true ]]; then
+          if [[ "$MAC_SEED" == true ]]; then
             marker="$RUNNER_TEMP/mac-build-start"
             touch "$marker"
-            objects=(--objects "$PWD/../mac-native-objects" --ccache "$CCACHE_EXE")
-            if [[ "$MAC_RESTORED" == true ]] && python3 -B native/scripts/native_object_cache.py ../mac-native-objects; then
-              find ../mac-native-objects -type f -exec touch -r "$marker" {} +
+            objects=(--objects "$PWD/native/out/mac-native-objects" --ccache "$CCACHE_EXE")
+            if [[ "$MAC_RESTORED" == true ]] && python3 -B native/scripts/native_object_cache.py native/out/mac-native-objects; then
+              find native/out/mac-native-objects -type f -exec touch -r "$marker" {} +
             else
-              rm -rf -- ../mac-native-objects
+              rm -rf -- native/out/mac-native-objects
               objects+=(--compile-all)
             fi
           fi
@@ -1138,19 +1135,33 @@ jobs:
         shell: bash
         run: |
           if [[ $(jq -r '.cache_misses' "$BUILD_DIR/qualified-build.json") == 0 ]]; then exit 0; fi
-          python3 -B native/scripts/native_object_cache.py ../mac-native-objects "$RUNNER_TEMP/mac-build-start"
-          cp "$BUILD_DIR/qualified-build.json" ../mac-native-objects/
-          du -sh ../mac-native-objects >> "$GITHUB_STEP_SUMMARY"
-          echo 'ready=true' >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: steps.mac-seed.outputs.ready == 'true'
+          python3 -B native/scripts/native_object_cache.py native/out/mac-native-objects "$RUNNER_TEMP/mac-build-start"
+          cp "$BUILD_DIR/qualified-build.json" native/out/mac-native-objects/
+          du -sh native/out/mac-native-objects >> "$GITHUB_STEP_SUMMARY"
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - id: mac-upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.mac-seed.outputs.started
         continue-on-error: true
         with:
           name: native-objects-build-osx-arm64
-          path: ../mac-native-objects/
+          path: native/out/mac-native-objects
+          if-no-files-found: error
           retention-days: 3
           compression-level: 0
           overwrite: ${{ github.run_attempt > 1 }}
+      - if: ${{ !cancelled() && (steps.mac-seed.outcome == 'failure' || steps.mac-seed.outputs.started) }}
+        env:
+          STARTED: ${{ steps.mac-seed.outputs.started }}
+          UPLOADED: ${{ steps.mac-upload.outcome }}
+        run: |
+          if [[ "$UPLOADED" == success ]]; then
+            message="Mac object upload took $(( $(date +%s) - STARTED )) seconds."
+          else
+            message='Mac object upload failed.'
+            echo "::warning::$message"
+          fi
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
       - name: Build and test Windows
         if: ${{ !matrix.takeover && runner.os == 'Windows' }}
         uses: ./.github/actions/native-windows-test
@@ -2610,6 +2621,9 @@ jobs:
       - name: Record no Mac comparison partner
         if: env.RID == 'osx-arm64' && steps.compare.outputs.status == 'no-partner'
         run: echo 'The previous Mac comparison still stands.'
+      - name: Record a Mac object difference
+        if: ${{ !cancelled() && env.RID == 'osx-arm64' && steps.compare.outputs.status == 'different' }}
+        run: echo 'The Mac comparison found different object bytes.'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.RID != 'osx-arm64' && github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
         with:

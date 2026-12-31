@@ -405,10 +405,9 @@ Only the Windows Vulkan `rest` shard downloads these fixtures. It uses the Produ
 verified stage and keeps discovery and execution evidence for the managed cases. See the
 [Windows Vulkan leg](CROSS-PLATFORM.md#windows-vulkan-leg).
 
-Linux native builds of pull requests and merge groups reuse compiled objects that only the library run on
-`main` saves. That run compares its library from nothing with the one the landing tested. A platform reuses
-nothing while the newest library run on `main` has not confirmed it, or while an issue labelled
-`native-object-cache-off` names it. See
+Native builds of pull requests and merge groups can reuse compiled objects. The library run saves the Linux
+archives on `main`. The Native library workflow promotes the Mac archive from the tested landing.
+The Linux and Mac comparisons control reuse, and an open issue labelled `native-object-cache-off` can disable it. See
 [Object cache of Product CI](../native/README.md#object-cache-of-product-ci) before you close one.
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
@@ -943,11 +942,9 @@ of only the failed jobs keeps them, a full rerun that skipped them offers no sta
 fine-grained token, give it Actions read access to the repository. Explicit stages and cache hits need no GitHub
 access. A pull request run must come from this repository, and its head must be reachable from the
 packing commit or a fetched ref from the canonical origin.
-`--dry-run` resolves and reports the stage and feed. The feed and a release take only a library with zero
-reused objects, and never fall back to another. Pull requests and merge groups can reuse objects, so a push to
-`main` that changes `native/` starts a
-[library run](../native/README.md#object-cache-of-product-ci) that builds one from nothing. If the stage is
-unavailable, because that run was replaced or its artifacts expired, dispatch it and wait for it to pass:
+`--dry-run` resolves and reports the stage and feed. The feed and a release require all four stages to compile
+from scratch. A push to `main` that changes `native/` starts a [library run](../native/README.md#object-cache-of-product-ci)
+that can carry a tested stage for CI. When the clean stage is unavailable, dispatch a clean library run and wait for it to pass.
 
 ```sh
 gh workflow run product-ci.yml --ref main -f native-library=true

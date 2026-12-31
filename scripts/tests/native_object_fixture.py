@@ -40,6 +40,9 @@ elif args[:1] == ['api']:
     if '--include' in args:
         sys.stdout.buffer.write(b'HTTP/2 200 OK\\r\\n\\r\\n')
     sys.stdout.buffer.write((host / name).read_bytes())
+    if (advance := host / (name + '.advance')).exists():
+        for endpoint, response in json.loads(advance.read_text()).items():
+            (host / endpoint).write_text(json.dumps(response))
 else:
     sys.exit(2)
 """

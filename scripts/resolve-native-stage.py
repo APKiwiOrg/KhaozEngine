@@ -110,8 +110,9 @@ class GitHubRequests:
     def __init__(self):
         self.retry_seconds = GITHUB_RETRY_SECONDS
 
-    def run(self, command, endpoint, *, stdout=subprocess.PIPE, text=False, reset=None, response=None):
-        timeout = GITHUB_REQUEST_SECONDS
+    def run(self, command, endpoint, *, stdout=subprocess.PIPE, text=False, reset=None, response=None,
+            request_seconds=GITHUB_REQUEST_SECONDS):
+        timeout = request_seconds
         for attempt, delay in enumerate((*GITHUB_RETRY_DELAYS, None)):
             started = monotonic()
             rate_wait = None
@@ -149,7 +150,7 @@ class GitHubRequests:
             self.retry_seconds -= max(delay, monotonic() - started)
             if self.retry_seconds <= 0:
                 raise failure
-            timeout = min(GITHUB_REQUEST_SECONDS, self.retry_seconds)
+            timeout = min(request_seconds, self.retry_seconds)
 
 
 GITHUB = GitHubRequests()
@@ -203,7 +204,7 @@ def trusted_head(event, head, native):
     return refs.returncode == 0 and bool(refs.stdout.strip())
 
 
-def github_api(path, *options, destination=None):
+def github_api(path, *options, destination=None, request_seconds=GITHUB_REQUEST_SECONDS):
     endpoint = f"repos/{REPO}/{path}"
     with tempfile.TemporaryFile() as output:
         def reset():
@@ -211,7 +212,7 @@ def github_api(path, *options, destination=None):
             output.truncate()
 
         response = GITHUB.run(["gh", "api", "--include", *options, endpoint], endpoint,
-                              stdout=output, response=output, reset=reset)
+                              stdout=output, response=output, reset=reset, request_seconds=request_seconds)
         if response.returncode and re.fullmatch(r"actions/artifacts/[0-9]+/zip", path):
             status, _ = response_headers(output)
             detail = response.stderr.decode(errors="replace")
@@ -476,16 +477,16 @@ def logged_upload(job, rows, name):
     return matches[0]
 
 
-def github_archive(artifact_id, path):
+def github_archive(artifact_id, path, **options):
     with path.open("wb") as stream:
-        github_api(f"actions/artifacts/{artifact_id}/zip", "--allow-escape-sequences", destination=stream)
+        github_api(f"actions/artifacts/{artifact_id}/zip", "--allow-escape-sequences", destination=stream, **options)
 
 
-def download_verified(artifact, destination):
+def download_verified(artifact, destination, **options):
     artifact_id, digest = artifact
     with tempfile.TemporaryDirectory(prefix=".artifact-", dir=destination.parent) as temp:
         path = Path(temp) / "artifact.zip"
-        github_archive(artifact_id, path)
+        github_archive(artifact_id, path, **options)
         actual = sha256(path)
         if actual != digest:
             raise StageRefusal("ARTIFACT_DIGEST", f"Artifact {artifact_id} differs from its producer's logged digest",

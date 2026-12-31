@@ -8542,16 +8542,18 @@ or merge group saves.
 
 An explicit qualified Mac build can use the recipe ccache with `--objects`. It runs the launcher for
 C, C++, Objective-C and Objective-C++, with direct mode disabled. The compiler check hashes the
-actual Apple Clang drivers and macOS SDK identity. The preprocessor wrapper hashes flags and the raw
-bytes of dependency files, including SDK headers. Qualified Mac builds record the toolchain in their
-build receipt. A library run that builds on a Mac uses `--compile-all`. Apple Clang builds of Jolt
+actual Apple Clang drivers and macOS SDK identity. A cached build verifies that CMake selected those drivers
+or their Xcode stubs. Mac builds remove `CCC_OVERRIDE_OPTIONS`. The preprocessor wrapper hashes flags and the
+raw bytes of dependency files, including SDK headers. Qualified Mac builds record the toolchain in their
+build receipt. A clean library run builds the Mac without ccache. Apple Clang builds of Jolt
 omit timestamps in its precompiled header, including builds without ccache. The engine's own
 precompiled headers remain disabled in qualified builds. Before each Mac cache lookup, ccache runs the preprocessor
 for the translation unit, so `Build: native-osx-arm64` still catches missing includes with warm objects.
 A same-repository PR or merge group restores the newest main archive matching the Xcode and SDK digest
 when the Mac verdict permits it. A miss, failed restore or changed archive compiles from nothing. The cache folder
-is next to the checkout. When the build produces new cache entries, the job uploads the objects used by the build
-for three days and reports their size. The summary also records reuse, total objects and build time.
+is the ignored `native/out/mac-native-objects`. When the build produces new cache entries, the job uploads the
+objects used by the build for three days. The summary records size, upload time, reuse, total objects and build time.
+The producing jobs warn and summarize when an upload, promotion or save fails.
 
 A library run is Product CI dispatched with `native-library`. It builds the native library alone: the four
 `Build: native-<rid>` jobs, the world data jobs, `Package: native`, the Linux package smokes, `Test: secrets`
@@ -8602,14 +8604,16 @@ group that tested the exact landing tree. It checks the producing job's upload d
 the qualified stage. A refusal leaves the previous archive available and the dispatch continues. The Mac archive
 key includes the Xcode and SDK digest. The next cache maintenance run keeps the newest generation. Promotion
 takes no Mac runner time.
-At 18:10 UTC the same workflow dispatches a clean run if the Mac has yet to compile the current native tree.
-The three-hour lead leaves room for builds, comparisons and typical queueing before Nightly Mac at 21:10 UTC.
+At 18:10 UTC the same workflow dispatches a clean run if the current native tree has no `equal` or `different`
+comparison from a finished clean run, or the last equal comparison is more than six days old. A replaced,
+cancelled, carried, unreadable or partnerless run does not satisfy this check. The three-hour lead leaves room
+for builds, comparisons and typical queueing before Nightly Mac at 21:10 UTC.
 `Test: native-object-bytes-osx-arm64` compares the shipping object digests with those in the authenticated
 landing build's `shipping-objects.txt`. The linker output and precompiled headers are outside the comparison.
-Another Xcode or SDK is `no-partner`, so the older Mac verdict stands. Mac eligibility uses the latest
-comparison that had a partner, with a failed or cancelled check blocking reuse. Only dispatches titled
-`Product CI native library clean` can give a Mac verdict. Linux-only comparison history is ignored.
-Nightly Mac links an unsuccessful check in its summary, including before cache maintenance posts the switch issue.
+Another Xcode or SDK is `no-partner`. Mac reuse requires an equal comparison at most seven days old with no
+later red comparison. Only dispatches titled `Product CI native library clean` can give a Mac verdict.
+Nightly Mac reports the last passing comparison and its age, reuse status and the reason it is off. It also warns
+when the newest native landing has no Mac cache entry.
 
 The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
 such a run. The second job, `Deploy: native object caches`, wakes when Product CI or Shader stage cache completes.

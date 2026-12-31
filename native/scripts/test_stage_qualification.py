@@ -493,7 +493,8 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
                 return str(replies[tuple(options)]) if command[0] == "xcrun" else "Apple clang fixture"
 
             with mock.patch("native_macos_toolchain.subprocess.check_output", side_effect=probe):
-                original = MacToolchain().record["digest"]
+                toolchain = MacToolchain()
+                original = toolchain.record["digest"]
                 self.assertEqual(MacToolchain().record["digest"], original)
                 for file in (clang, cxx, settings):
                     with self.subTest(file=file.name):
@@ -504,6 +505,15 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
                     self.assertEqual(MacToolchain(require_sdk=True).record["digest"], original)
                 with mock.patch.dict(os.environ, SDKROOT=str(root / "Other.sdk")), self.assertRaises(ValueError):
                     MacToolchain(require_sdk=True)
+                with mock.patch("native_object_cache.verify_version"), mock.patch.dict(os.environ, CCC_OVERRIDE_OPTIONS="fixture"):
+                    cache_type = runpy.run_path(str(NATIVE / "scripts/build-qualified.py"))["QualifiedObjectCache"]
+                    cache = cache_type(root / "build", NATIVE, "osx-arm64", root / "objects", ccache=root / "ccache",
+                                       compile_all=False, mac_toolchain=toolchain)
+                    self.assertEqual("string:" + original, cache.environment["CCACHE_COMPILERCHECK"])
+                    self.assertNotIn("CCC_OVERRIDE_OPTIONS", cache.environment)
+                toolchain.verify_compilers(f"CMAKE_C_COMPILER:FILEPATH={clang}\nCMAKE_OBJCXX_COMPILER:FILEPATH=/usr/bin/c++")
+                with self.assertRaises(ValueError):
+                    toolchain.verify_compilers(f"CMAKE_CXX_COMPILER:FILEPATH={root / 'OtherXcode/clang++'}")
 
     def test_qualified_receipt_requires_a_nonnegative_integer_reuse_count(self):
         with tempfile.TemporaryDirectory() as temp:

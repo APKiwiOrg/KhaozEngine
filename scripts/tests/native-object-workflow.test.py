@@ -81,14 +81,6 @@ class ReuseTests(unittest.TestCase):
 
     def test_mac_builds_only_reuse_objects_from_a_confirmed_intact_restore(self):
         build = step("native-build-osx-arm64", "name", "Build and test macOS")
-        for library, options in (
-            (True, ["--objects", "/runner/native-objects", "--ccache", "/tools/ccache", "--compile-all"]),
-            (False, []),
-        ):
-            with self.subTest(library=library):
-                run = ScopedRun({"inputs.native-library": library})
-                setting = run.text(build["env"]["COMPILE_ALL"])
-                self.assertEqual(options, object_options(build["run"], "", compile_all=setting))
         job = JOBS["native-build-osx-arm64"]
         for event, repository, expected in (("pull_request", "own/engine", True), ("pull_request", "fork/engine", False),
                                             ("merge_group", None, True), ("workflow_dispatch", None, False)):
@@ -136,7 +128,7 @@ class ReuseTests(unittest.TestCase):
                 scripts.symlink_to(ROOT / "native/scripts", target_is_directory=True)
                 receipt = checkout / "qualified-build.json"
                 receipt.write_text(json.dumps({"cache_misses": misses}))
-                cache = root / "mac-native-objects"
+                cache = checkout / "native/out/mac-native-objects"
                 used, old = (cache / "a/b" / (letter * 38) for letter in ("c", "d"))
                 used.parent.mkdir(parents=True)
                 for file in (used, old):
@@ -151,7 +143,7 @@ class ReuseTests(unittest.TestCase):
                                env={**os.environ, "BUILD_DIR": ".", "RUNNER_TEMP": directory,
                                     "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary)})
                 values = dict(line.split("=", 1) for line in output.read_text().splitlines())
-                run = ScopedRun({"steps.mac-seed.outputs.ready": values.get("ready")})
+                run = ScopedRun({"steps.mac-seed.outputs.started": values.get("started")})
                 self.assertEqual(bool(misses), run.holds(run.condition(upload["if"])))
                 self.assertEqual(not misses, old.exists())
                 self.assertTrue(used.exists())
@@ -188,7 +180,7 @@ class ReuseTests(unittest.TestCase):
             self.assertEqual((prefix + "${{ github.run_id }}", prefix), (restore["key"], restore["restore-keys"]))
 
 
-def object_options(script, mode, *, compile_all="", mac_seed="false", restored="false", intact=True):
+def object_options(script, mode, *, mac_seed="false", restored="false", intact=True):
     """Run the option lines of a build script and return what it passes to the builder."""
     start = script.index("objects=()")
     end = script.index("\n", script.index('"${objects[@]}"', start))
@@ -200,7 +192,7 @@ def object_options(script, mode, *, compile_all="", mac_seed="false", restored="
         builder.chmod(0o755)
         checker = ROOT / "native/scripts/native_object_cache.py"
         if restored == "true":
-            cache = Path(directory) / "mac-native-objects"
+            cache = checkout / "native/out/mac-native-objects"
             cached = cache / ("a/b/" + "c" * 38)
             cached.parent.mkdir(parents=True)
             cached.write_bytes(b"compiled")
@@ -214,7 +206,7 @@ def object_options(script, mode, *, compile_all="", mac_seed="false", restored="
         env = {**os.environ, "OBJECTS": mode, "CCACHE_EXE": "/tools/ccache", "BUILD_PYTHON": str(builder),
                "RID": "linux-x64", "PRESET": "linux-x64", "build": "/b", "DOMAINS": "core", "CMAKE_EXE": "cmake",
                "BUILD_DIR": "/b", "NINJA_EXE": "ninja", "RUNNER_TEMP": directory if mac_seed == "true" else "/runner",
-               "COMPILE_ALL": compile_all, "MAC_SEED": mac_seed, "MAC_RESTORED": restored,
+               "MAC_SEED": mac_seed, "MAC_RESTORED": restored,
                "CACHE_CHECK": str(checker), "PYTHON": sys.executable}
         command = ('python3() { if [[ "$2" == native/scripts/native_object_cache.py ]]; then\n'
                    '  "$PYTHON" -B "$CACHE_CHECK" "$3"\nelse\n  "$BUILD_PYTHON" "$@"\nfi; }\n' + script[start:end])

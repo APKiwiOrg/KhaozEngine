@@ -58,7 +58,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
                           f"-DKHAOZ_NATIVE_CORE_MATH_BUILTINS:FILEPATH={builtins.as_posix()}"])
     mac_toolchain = MacToolchain(require_sdk=objects is not None) if rid == "osx-arm64" else None
     cache = None
-    environment = None
+    environment = {key: value for key, value in os.environ.items() if key != "CCC_OVERRIDE_OPTIONS"} if mac_toolchain else None
     if objects is not None:
         cache = QualifiedObjectCache(build, snapshot, rid, objects, ccache=ccache, compile_all=compile_all,
                                      mac_toolchain=mac_toolchain)
@@ -66,7 +66,10 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
         environment = cache.environment
     audit = {"launcher": cache.launcher, "require_launcher": mac_toolchain is not None} if cache else {}
     subprocess.run(configure, cwd=snapshot, env=environment, check=True)
-    if PRECOMPILED_HEADERS.search((build / "CMakeCache.txt").read_text(encoding="utf-8")):
+    settings = (build / "CMakeCache.txt").read_text(encoding="utf-8")
+    if mac_toolchain and cache:
+        mac_toolchain.verify_compilers(settings)
+    if PRECOMPILED_HEADERS.search(settings):
         raise ValueError(f"Preset {preset} builds with precompiled headers, which can hide a missing include")
     commands = shipping_compile_commands(build, sub_builds=sub_builds, **audit)
     for command in commands:

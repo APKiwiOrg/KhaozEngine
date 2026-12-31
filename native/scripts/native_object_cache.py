@@ -45,7 +45,8 @@ class QualifiedObjectCache:
         objects.mkdir(parents=True, exist_ok=True)
         verify_version(self.launcher, f"ccache version {specification['version']}")
         prefix = snapshot / "scripts/preprocess-gcc-for-cache.py"
-        self.environment = {key: value for key, value in os.environ.items() if not key.startswith("CCACHE_")}
+        self.environment = {key: value for key, value in os.environ.items()
+                            if not key.startswith("CCACHE_") and key != "CCC_OVERRIDE_OPTIONS"}
         self.environment.update(
             PATH=os.pathsep.join((str(prefix.parent), str(Path(sys.executable).parent),
                                   os.environ.get("PATH", os.defpath))),

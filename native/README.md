@@ -2788,8 +2788,8 @@ only paint and texel coordinates between stages.
 The plan cuts rectangular clips at device pixel edges. Rounded or fractional clips keep exact
 coverage along their edges. Fully covered box interiors, eligible two-stop gradients, straight
 borders and linear sampled pictures can use short quads. Corners and other partial coverage use the
-exact shader. A knockout shadow skips its guaranteed empty interior. Long horizontal shadow sides
-can evaluate the Gaussian in one direction when the blur cannot reach a corner.
+exact shader. A knockout shadow skips its guaranteed empty interior. Small boxes and frames keep one exact quad.
+Clip interiors are cached when scopes are opened. Set `khaoz_canvas_record_desc.exact` to 1 to force whole exact rows for diagnostics.
 
 Each row is 128 bytes. The four 32-bit words are `kind`, `flags`, `fill` and `data`, followed by vec4s at
 byte offsets 16, 32, 48 and 64 for `bounds`, `radii`, `color` and `parameters`. The twelve `extra` floats

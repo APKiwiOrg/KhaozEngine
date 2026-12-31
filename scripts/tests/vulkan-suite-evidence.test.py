@@ -478,6 +478,7 @@ class ReceiptTests(unittest.TestCase):
             "MetalThemedButtonUsesThePointerAndFrameClock",
             "MetalCanvasBatchKeepsItsWarmStorage",
             "MetalCanvasMatchesTheTransformedSpritePass",
+            "MetalCanvasPiecesMatchExact",
             "MetalCanvasKeepsClipBoundariesAndRecoversFromRefusal",
             "MetalCanvasDisposalCanBeRetriedOnTheRecordingThread",
             "MetalCanvasDrawsZoomedThemeTextBesideSprites",

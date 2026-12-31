@@ -69,11 +69,10 @@ static const uint FrameQuad = 2;
 static const uint PictureQuad = 3;
 static const uint ColorQuad = 4;
 static const uint GradientQuad = 5;
-static const uint ShadowYQuad = 6;
-static const uint FrameSampleQuad = 7;
-static const uint PictureSampleQuad = 8;
-static const uint CopyQuad = 9;
-static const uint CopyTintQuad = 10;
+static const uint FrameSampleQuad = 6;
+static const uint PictureSampleQuad = 7;
+static const uint CopyQuad = 8;
+static const uint CopyTintQuad = 9;
 static const uint CopyPeriodMask = 32767u;
 static const uint CopyAdditive = 1u << 30;
 static const uint CopyStraight = 1u << 31;
@@ -228,16 +227,6 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
             if ((meta.y & 1u) != 0)
                 result.color.a = 0;
         }
-        if (result.way == ShadowYQuad)
-        {
-            float4 inverseY = asfloat(Instances.Load4(offset + 192u));
-            float local = dot(inverseY.xyz, float3(point, 1));
-            float4 source = asfloat(Instances.Load4(offset + 80u));
-            float sigma = asfloat(Instances.Load(offset + 76u));
-            result.uv = (source.yw - local) / sigma;
-            result.paint = color;
-            result.plain = meta.y & 1u;
-        }
         if (result.way == PlainQuad)
         {
             result.edges = edges;
@@ -261,8 +250,8 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
             }
         }
     }
-    float2 device = point * View.inverseExtent;
-    result.position = float4(device.x - 1, 1 - device.y, 0, 1);
+    float2 normalizedPosition = point * View.inverseExtent;
+    result.position = float4(normalizedPosition.x - 1, 1 - normalizedPosition.y, 0, 1);
     result.row = row;
     return result;
 }
@@ -550,8 +539,6 @@ float4 shortFragment(CanvasFragment input)
         return copyFragment(input);
     if (input.way == ColorQuad || input.way == GradientQuad)
         return input.color;
-    if (input.way == ShadowYQuad)
-        return premultiply(input.paint, gaussianStraightEdge(input.uv), input.plain != 0);
     if (input.way == PlainQuad)
         return plainFragment(input);
     return shortPicture(input);
@@ -577,9 +564,9 @@ CompactCanvasFragment vertexMain(uint vertex : SV_VertexID)
     uint quad = (vertex / 6u) * 48u;
     float4 bounds = asfloat(Quads.Load4(quad));
     uint4 piece = Quads.Load4(quad + 16u);
-    float2 device = lerp(bounds.xy, bounds.zw, corners[vertex % 6u]) * View.inverseExtent;
+    float2 normalizedPosition = lerp(bounds.xy, bounds.zw, corners[vertex % 6u]) * View.inverseExtent;
     CompactCanvasFragment result;
-    result.position = float4(device.x - 1, 1 - device.y, 0, 1);
+    result.position = float4(normalizedPosition.x - 1, 1 - normalizedPosition.y, 0, 1);
     result.code = piece.yz;
     result.coordinates = 0;
     result.tint = 0;

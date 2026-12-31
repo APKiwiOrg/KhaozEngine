@@ -109,7 +109,8 @@ void plan::read(const display_list& display, quad_mode mode) {
     const khaoz::fp::FpScope fp;
     passes_.begin(display.output);
     clips_.clear();
-    scope transforms(clips_);
+    clip_interiors_.clear();
+    scope transforms(clips_, clip_interiors_);
     picture_rows_.assign(display.pictures.size(), KHAOZ_CANVAS_NO_ROW);
     fill_rows_.assign(display.fills.size(), KHAOZ_CANVAS_NO_ROW);
     layers windows(passes_, transforms, display.pictures, picture_rows_, display.pixel_limit);
@@ -136,7 +137,7 @@ void plan::read(const display_list& display, quad_mode mode) {
     }
     transforms.finish();
     texts_.finish();
-    passes_.finish(mode, {.clips = clips_, .fills = display.fills, .extents = display.extents});
+    passes_.finish(mode, {.clip_interiors = clip_interiors_, .fills = display.fills, .extents = display.extents});
 
     for (size_t index = 0; index < display.fills.size(); ++index)
         if (fill_rows_[index] == KHAOZ_CANVAS_NO_ROW) {

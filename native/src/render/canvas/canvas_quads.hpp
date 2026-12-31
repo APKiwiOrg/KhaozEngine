@@ -15,13 +15,12 @@ enum class quad_kind : uint8_t {
     picture,
     color,
     gradient,
-    shadow_y,
     frame_sample,
     picture_sample,
     copy,
     copy_tint
 };
-enum class quad_mode : uint8_t { normal, whole, reference };
+enum class quad_mode : uint8_t { normal, whole };
 
 struct alignas(16) quad {
     vector bounds;
@@ -44,7 +43,7 @@ class canvas_quads {
     void clear() noexcept { pieces_.clear(); }
     void reserve(size_t rows) { pieces_.reserve(rows); }
     struct tables {
-        std::span<const clip> clips;
+        std::span<const vector> clip_interiors;
         std::span<const khaoz_canvas_fill> fills;
         std::span<const gpu::texture_sampling_extent> extents;
     };
@@ -63,7 +62,7 @@ class canvas_quads {
                              gpu::texture_sampling_extent extent);
     [[nodiscard]] bool box(const instance& item, const quad& whole, const vector& inside_clip,
                            std::span<const khaoz_canvas_fill> fills);
-    [[nodiscard]] bool shadow(const instance& item, const quad& whole, const vector& inside_clip);
+    [[nodiscard]] bool shadow(const instance& item, const quad& whole);
     std::vector<quad> pieces_;
 };
 

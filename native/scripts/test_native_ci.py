@@ -95,6 +95,7 @@ def canvas_cases(backend):
         f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}ThemedButtonUsesThePointerAndFrameClock",
         f"{scene}BatchKeepsItsWarmStorage",
         f"{scene}MatchesTheTransformedSpritePass",
+        f"{scene}PiecesMatchExact",
         f"{scene}KeepsClipBoundariesAndRecoversFromRefusal",
         f"{scene}DisposalCanBeRetriedOnTheRecordingThread",
         f"{scene}DrawsZoomedThemeTextBesideSprites",

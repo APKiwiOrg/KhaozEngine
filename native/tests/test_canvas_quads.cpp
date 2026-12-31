@@ -100,6 +100,11 @@ TEST_CASE("The short fill stays inside the inner edge of a rounded translucent b
     CHECK(fill->bounds[2] <= 25);
     CHECK(fill->bounds[3] <= 16);
     CHECK(covers(*fill, 12.5F, 9.5F));
+    const auto edge =
+        std::ranges::find_if(display.quads(), [](const quad& piece) { return covers(piece, 12.5F, 2.5F); });
+    REQUIRE(edge != display.quads().end());
+    CHECK(edge->kind == quad_kind::color);
+    CHECK(edge->data == vector{0, 0, 0.75F, 0.75F});
 }
 
 TEST_CASE("The knockout shadow omits its guaranteed empty center and keeps its edges") {
@@ -116,7 +121,7 @@ TEST_CASE("The knockout shadow omits its guaranteed empty center and keeps its e
     CHECK_FALSE(paints(19.5F, 22.5F));
     CHECK(paints(11.5F, 8.5F));
     CHECK(paints(27.5F, 35.5F));
-    CHECK(std::ranges::any_of(display.quads(), [](const quad& piece) { return piece.kind == quad_kind::shadow_y; }));
+    CHECK(paints(8.5F, 22.5F));
 }
 
 constexpr std::array copy_pictures{khaoz_canvas_picture{7, KHAOZ_CANVAS_POINT, 0}};

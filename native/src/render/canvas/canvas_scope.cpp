@@ -1,5 +1,7 @@
 #include "canvas_scope.hpp"
 
+#include "canvas_quad_area.hpp"
+
 #include <algorithm>
 
 namespace khaoz::render::canvas {
@@ -63,6 +65,10 @@ void scope::store_clip(const rounded_area& area) {
     current_.clip_is_rect =
         (previous == 0 || current_.clip_is_rect) && radii == vector{} && axis_aligned(current_.mapping);
     clips_.push_back({bounds, radii, current_.inverse, {previous, 0, 0, 0}});
+    auto interior = clip_inner_bounds(current_.inverse, {bounds, radii});
+    if (previous != 0)
+        interior = intersect({interiors_[previous - 1], interior});
+    interiors_.push_back(interior);
     current_.clip_index = static_cast<uint32_t>(clips_.size());
     current_.bounds = extent;
 }

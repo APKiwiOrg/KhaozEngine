@@ -6,8 +6,6 @@
 namespace khaoz::render::canvas {
 namespace {
 
-constexpr float rounding_guard = 0.03125F;
-
 vector inset(vector bounds, float amount) noexcept {
     bounds[0] += amount;
     bounds[1] += amount;
@@ -53,22 +51,18 @@ vector flat_interior(const transform& mapping, const rounded_bounds& shape) noex
     return area(across) >= area(down) ? across : down;
 }
 
-vector clip_interior(const instance& item, std::span<const clip> clips) noexcept {
+vector clip_inner_bounds(const transform& inverse, const rounded_bounds& shape) noexcept {
+    const auto mapping = inverse.inverse();
+    if (!mapping || !reliable_device_mapping(*mapping, shape.bounds))
+        return {};
+    const auto interior = flat_interior(*mapping, shape);
+    return inset(interior, quad_rounding_guard);
+}
+
+vector clip_interior(const instance& item, std::span<const vector> interiors) noexcept {
     if (item.scope_meta[0] == 0 || item.scope_meta[2] != 0)
         return whole_pixels(item.geometry);
-    auto safe = item.geometry;
-    for (auto head = item.scope_meta[0]; head != 0;) {
-        const auto& edge = clips[head - 1];
-        const auto mapping = edge.inverse.inverse();
-        if (!mapping || !reliable_device_mapping(*mapping, edge.bounds))
-            return {};
-        const auto interior = flat_interior(*mapping, {edge.bounds, edge.radii});
-        safe = intersect({safe, inset(interior, rounding_guard)});
-        if (!has_area(safe))
-            return {};
-        head = edge.meta[0];
-    }
-    return whole_pixels(safe);
+    return whole_pixels(intersect({item.geometry, interiors[item.scope_meta[0] - 1]}));
 }
 
 } // namespace khaoz::render::canvas

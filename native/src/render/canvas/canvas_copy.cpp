@@ -1,5 +1,7 @@
 #include "canvas_copy.hpp"
 
+#include "canvas_frame_parts.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -55,8 +57,10 @@ std::optional<axis_part> copy_axis(const axis_mapping& map, float begin, float e
     const float local_last = last * map.inverse_scale + map.inverse_offset - map.start;
     const float scale = (last_source - first_source) * map.inverse_scale / span_local;
     const float device_span = repeat > 0 ? period : last - first;
-    const bool one_to_one = device_span == span && close_to(scale * device_span, span, map.guard) &&
-                            (repeat == 0 || close_to(repeat * map.forward_scale, period, map.guard));
+    const float repeat_error =
+        period == 0 ? 0 : std::abs(repeat * map.forward_scale - period) * std::ceil((last - first) / period);
+    const bool one_to_one =
+        device_span == span && close_to(scale * device_span, span, map.guard) && repeat_error <= map.guard;
     if (!close_to(local_first, begin, map.guard * map.inverse_scale) ||
         !close_to(local_last, end, map.guard * map.inverse_scale) || !one_to_one)
         return std::nullopt;
@@ -169,25 +173,19 @@ bool copy_frame(const copy_candidate& source, quad middle, std::vector<quad>& pi
     std::array<copy_part, 9> parts;
     size_t count = 0;
     size_t total_tiles = 0;
-    for (uint32_t column = 0; column < 3; ++column) {
-        if (across.device[column + 1] == across.device[column])
-            continue;
-        for (uint32_t line = 0; line < 3; ++line) {
-            if (down.device[line + 1] == down.device[line])
-                continue;
-            const auto flags = source.item.meta[1];
-            const auto repeat_x =
-                column == 1 && (flags & (line == 1 ? KHAOZ_CANVAS_REPEAT_CENTER : KHAOZ_CANVAS_REPEAT_EDGES));
-            const auto repeat_y =
-                line == 1 && (flags & (column == 1 ? KHAOZ_CANVAS_REPEAT_CENTER : KHAOZ_CANVAS_REPEAT_EDGES));
+    if (!visit_frame_cells(source.item.meta[1], [&](const frame_cell& cell) {
+            const auto [column, line, repeat_x, repeat_y] = cell;
+            if (across.device[column + 1] == across.device[column] || down.device[line + 1] == down.device[line])
+                return true;
             const auto a = frame_axis(x, across, column, repeat_x);
             const auto b = frame_axis(y, down, line, repeat_y);
             if (!a || !b)
                 return false;
             parts[count++] = {*a, *b};
             total_tiles += tiles(*a) * tiles(*b);
-        }
-    }
+            return true;
+        }))
+        return false;
     for (const auto& part : std::span{parts}.first(count)) {
         if (total_tiles > separate_tile_limit) {
             emit_copy(source.item, middle, part, pieces);

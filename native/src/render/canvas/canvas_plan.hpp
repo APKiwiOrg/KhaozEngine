@@ -45,6 +45,7 @@ class plan {
     passes passes_;
     text_rows texts_;
     std::vector<clip> clips_;
+    std::vector<vector> clip_interiors_;
     std::vector<uint32_t> picture_rows_;
     std::vector<uint32_t> fill_rows_;
 };

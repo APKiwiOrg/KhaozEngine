@@ -3737,7 +3737,7 @@ the name says otherwise. Heights that end at corner 1 1 are a layer whose last e
 
 Steps 20001 to 20008 replay the [lowest corner](src/worlddata/tiles/lowest_corner.hpp) of a range. The native side calls
 the kernel. The managed side calls the C export and compares it with `TileCollisionBoxes.LowestCornerCm`. The corners under
-world extents have no C export, so that side takes them from `TileLoadedCorners`. Their payload is operation 1
+world extents have no C export, so that side repeats the frozen rule. Their payload is operation 1
 `lowest-corner`, the counted worlds of steps 15001 to 15015 and the queries. Every world is published before the first
 query.
 
@@ -5939,7 +5939,7 @@ regions in it.
   even when it reaches no region.
 
 `loaded_corners` has no C export. It holds the bounding corners of all resident regions and turns world extents in double
-into a range inside them, as `TileLoadedCorners` does. An extent past the bounds stops at them, and NaN takes the lower one.
+into a range inside them. An extent past the bounds stops at them, and NaN takes the lower one.
 
 Three exports repeat [TileGroundTriangles](../KhaozEngine.TileWorld/TileGroundTriangles.cs) through one
 [native kernel](src/worlddata/tiles/ground_triangles.hpp). `khaoz_tiles_is_drawable` answers `IsDrawable`.

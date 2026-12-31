@@ -106,7 +106,7 @@ internal sealed class NavPathWorld : IDisposable
     {
         lock (Searches)
         {
-            if (IsDisposed) search.Dispose();
+            if (IsDisposed || !search.TrySettle()) search.Dispose();
             else Searches.Add(search);
         }
     }

@@ -158,6 +158,26 @@ public sealed class GroundPiecesStreamingTests
     }
 
     [Fact]
+    public void AnArrivedMoverKeepsItsRouteWithoutHoldingUpAnEdit()
+    {
+        using PathWorldLoader pieces = Field(oldBlockBytes: 0).LoadAll();
+        using GroundMoveContext context = PiecesField.Ground();
+        PiecesWalk walk = Walk(pieces.Navigation, context);
+        Assert.Equal(RangeMoveStatus.Following, walk.Tick().Status);
+        NavPath held = Assert.IsType<NavPath>(walk.Mover.ActivePathForTests);
+        walk.Body = PiecesField.At(160.5f, 20.5f);
+        walk.Target = PiecesField.Target(160.5f, 20.5f);
+        Assert.Equal(RangeMoveStatus.InRange, walk.Tick().Status);
+        Assert.Same(held, walk.Mover.ActivePathForTests);
+        Assert.True(held.IsCurrent);
+
+        Assert.Equal(0u, pieces.Edit(pieces.BlockAt(walk.Feet)).reason);
+
+        Assert.Equal(0ul, pieces.OldBlocks.bytes);
+        walk.Mover.Reset();
+    }
+
+    [Fact]
     public void AWaitingRequestLeavesItsSearchToTheOthersAndComesBack()
     {
         using PathWorldLoader pieces = Field();

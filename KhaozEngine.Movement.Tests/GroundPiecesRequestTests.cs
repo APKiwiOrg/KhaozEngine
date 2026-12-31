@@ -114,6 +114,35 @@ public sealed class GroundPiecesRequestTests
         route.LetGo();
     }
 
+    [Fact]
+    public void AStoppedPursuitKeepsNoOldSearchBlocks()
+    {
+        using var pieces = Edge();
+        using var context = Ground();
+        var pursuit = new GroundPursuit(pieces.Navigation);
+        var found = pursuit.Admit(At(75.5f, 50.5f), Tuning, Target(40.5f, 50.5f), new(200f, 400f, 0.5f), context);
+        Assert.Equal(GroundPursuitDetail.MapNotLoaded, found.Detail);
+
+        pieces.Unload(new NavBlockPlace(1, 0));
+
+        Assert.Equal(0ul, pieces.OldBlocks.searches);
+    }
+
+    [Fact]
+    public void AnAreaDiagnosticKeepsNoOldRouteBlocks()
+    {
+        using var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(64, 64, Tuning.CapsuleRadius,
+            (x, _) => x == 20 ? 1u : 0u), InOneSquare).LoadAll();
+        using var context = Ground();
+        var pursuit = new GroundPursuit(pieces.Navigation.ExcludingAreas(1));
+        var found = pursuit.Admit(At(15.5f, 20.5f), Tuning, Target(27.5f, 20.5f), new(200f, 400f, 0.5f), context);
+        Assert.Equal(GroundPursuitDetail.ExcludedArea, found.Detail);
+
+        pieces.Unload(new NavBlockPlace(0, 0));
+
+        Assert.Equal(0ul, pieces.OldBlocks.routes);
+    }
+
     private static PathWorldLoader Edge()
     {
         var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(128, 64, Tuning.CapsuleRadius), InOneSquare);

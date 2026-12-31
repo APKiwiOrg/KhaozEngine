@@ -65,9 +65,14 @@ internal sealed class GroundPathMap : GroundMap
         World.RequireLive();
         NavNativeSearch search = World.TakeSearch();
         int spent = 0;
-        NavNativeRoute route = run.Advance(search, 0, ref spent) ?? new(NavPath.NotLoaded, 0d, 0, false, false);
-        World.ReturnSearch(search);
-        return route;
+        try
+        {
+            return run.Advance(search, 0, ref spent) ?? new(NavPath.NotLoaded, 0d, 0, false, false);
+        }
+        finally
+        {
+            World.ReturnSearch(search);
+        }
     }
 
     internal override LeasedPathRequest Request(GroundPlanningWorkspaces pool, GroundPlanner planner,

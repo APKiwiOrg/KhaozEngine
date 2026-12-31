@@ -140,6 +140,7 @@ public sealed class GroundPursuit
         GroundPursuitDetail detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out var route);
         if (!path.IsCurrent)
         {
+            path.LetGo();
             path = _planner.FindPath(feet, goal, radius, _budget);
             detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out route);
             if (!path.IsCurrent) detail = GroundPursuitDetail.MapNotLoaded;

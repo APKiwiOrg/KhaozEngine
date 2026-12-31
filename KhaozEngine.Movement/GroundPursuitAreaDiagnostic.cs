@@ -14,7 +14,14 @@ internal static class GroundPursuitAreaDiagnostic
         // Keep the same bounded query policy, and never steer or admit this diagnostic route.
         var planner = new GroundPlanner(source, straighten: true);
         NavPath path = planner.FindPath(feet, goal, radius, budget);
-        return GroundPursuitRoute.Validate(path, source.Map.Routes, goal, feet, source.AllowsSegment, out _) == GroundPursuitDetail.None
-            ? GroundPursuitDetail.ExcludedArea : detail;
+        try
+        {
+            return GroundPursuitRoute.Validate(path, source.Map.Routes, goal, feet, source.AllowsSegment, out _) ==
+                GroundPursuitDetail.None && path.IsCurrent ? GroundPursuitDetail.ExcludedArea : detail;
+        }
+        finally
+        {
+            path.LetGo();
+        }
     }
 }

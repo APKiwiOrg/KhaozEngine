@@ -73,11 +73,6 @@ internal sealed class GroundOwnRequest(GroundPlanner planner, GroundPathRun run)
     {
         if (_search is not { } search) return;
         _search = null;
-        if (run.Started && !search.TrySettle())
-        {
-            search.Dispose();
-            return;
-        }
         run.Map.World.ReturnSearch(search);
     }
 }

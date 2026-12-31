@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <ostream>
 
 namespace {
@@ -137,6 +138,37 @@ TEST_CASE("IdentityOutputsNeverOverwriteBorrowedInputs" * doctest::test_suite("t
     store.refusal.present = 91;
     CHECK(read(shared_storage<khaoz_tiles_digest256>(&store.refusal)) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(store.refusal.present == 91);
+}
+
+TEST_CASE("ManifestHashesUseSchemeTwoAndRefuseTheFirstInvalidSortedRow" * doctest::test_suite("tiles_identity")) {
+    constexpr std::array<std::uint16_t, 3> raw{'A', 'B', 'C'}, lower{'a', 'b', 'c'};
+    const khaoz_tiles_hash_case row{{-2, 3}, raw.data(), lower.data(), 3, 1};
+    khaoz_tiles_digest256 digest{};
+    khaoz_tiles_refusal refusal{};
+    const auto hash = [&](std::span<const khaoz_tiles_hash_case> rows) {
+        REQUIRE(khaoz_tiles_hash_manifest_regions(0, nullptr, 1.2345679F, 1, std::numeric_limits<float>::denorm_min(),
+                                                  rows.data(), static_cast<std::uint32_t>(rows.size()), &digest,
+                                                  &refusal) == KHAOZ_OK);
+    };
+    hash(std::span(&row, 1));
+    CHECK_FALSE(refusal.present);
+    CHECK(trace::field_bits(std::as_bytes(std::span(digest.bytes))) ==
+          "da0d54fa8cb7aea180d0de51ecd2988e7927cd279519297a4574d6793fe857fa");
+
+    SUBCASE("A duplicate sorts before an unrelated missing hash") {
+        const std::array list{khaoz_tiles_hash_case{{0, 4}, nullptr, nullptr, 0, 0}, row, row};
+        hash(list);
+        CHECK(refusal.reason == KHAOZ_TILES_REASON_MANIFEST_REGION_DUPLICATE);
+    }
+    SUBCASE("A missing hash takes precedence over a duplicate on the same row") {
+        const std::array list{row, khaoz_tiles_hash_case{row.key, nullptr, nullptr, 0, 0}};
+        hash(list);
+        CHECK(refusal.reason == KHAOZ_TILES_REASON_MANIFEST_REGION_HASH_MISSING);
+    }
+    REQUIRE(refusal.present == 1);
+    CHECK(refusal.rx == row.key.rx);
+    CHECK(refusal.rz == row.key.rz);
+    CHECK(std::ranges::all_of(digest.bytes, [](auto byte) { return byte == 0; }));
 }
 
 TEST_CASE("OriginalRegionDigestsMatchTheirOwnCanonicalFiles" * doctest::test_suite("tiles_identity")) {

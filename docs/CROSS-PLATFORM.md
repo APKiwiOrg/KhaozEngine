@@ -2585,27 +2585,17 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   Every table is an ordered first-match
   partition over `FullyQualifiedName`: a test belongs to the first slice whose rules match it, and the last slice
   takes everything the earlier slices do not name. A new class or method therefore always lands in exactly one
-  slice. The heaviest methods are named one by one and set each backend's floor. `TemporalFollowPhaseGpuTests`'
-  orthographic sweep took 17 to 22 minutes on serialised lavapipe as one method, so it is split by preset like the
-  perspective sweep beside it. Native and Quality now have separate methods and Vulkan slices (#1458), with
-  Performance and UltraPerformance together in a third method. Quality, that third method and its perspective
-  sibling have one method for Fine and one for Display history. Every matrix leg keeps such a pair on one slice.
-  Before the renderer probe reductions, the
-  twelve Vulkan slices were balanced at 10.2 to 10.5 normalized test minutes in the source runs above.
-  The default history mode's asserted rows took the summed render job minutes from 229 to 349 on Vulkan and from
-  45 to 66 on Metal, between runs `46161349141` and `46163068231`. The Vulkan slices are re-balanced from the second
-  run's per-test durations, which put every slice at an estimated 25 to 31 test minutes.
-  Metal's shards are balanced together, because a merge group that reuses a PR run ends with the longest of
-  them. `TemporalFollowPhaseGpuTests` was a serial chain of 25 to 29 minutes in the measured runs, so its methods are
-  split across the three slices of either plan. xUnit starts a class only as one of the runner's 3
-  workers frees, and the named collections run one at a time after every parallel class, so a long chain that starts
-  late sets the time of a slice. The four shards are estimated at 25 to 29 minutes for the longest job at the median
-  class order, and the three of a merge group at 17 to 20 with the shared build and 20 to 23 when each Mac compiles. The basis is in the header of `scripts/gpu-test-shards.py`.
-  `ShadowCascadeCullPerfGpuTests.A_small_caster_fixture_draws_fewer_instances_with_culling` now uses a
-  small near/far fixture and fixed draw-count observations. It runs in Windows' catch-all `render-9` and
-  Vulkan's S-prefix `render-9`. Its dedicated Windows `render-1` and Vulkan `render-2` slices are removed,
-  with every remaining shard name preserved. Each shard uploads its TRX files as
-  `shard-trx-<backend>-<shard>`, which carry the per-test durations to re-balance from.
+  slice. Temporal follow sweeps have separate methods for some presets and history details, so
+  a backend can place expensive groups on different shards while keeping their theory rows together.
+  The timing basis is in the header of [the shard planner](../scripts/gpu-test-shards.py).
+  Metal timings replay the measured class work across three xUnit workers, then run each serial
+  collection alone. Including setup and the window contracts on `render-2`, the three landing shards
+  have a projected longest job of about 13 minutes with the shared build. The four full Metal shards
+  have a projected longest job of about 24 minutes. Linux Vulkan runs its render tests serially.
+  Its render shards replay at 13 to 15 minutes including setup and build. The separate `rest` job
+  took about 23 minutes in run `52967605093`. The Windows Vulkan render shards replay at up to
+  about 56 minutes. Its `rest` job took 59 to 71 minutes across the source runs. Each shard uploads its TRX files as
+  `shard-trx-<backend>-<shard>`, which carry the per-test durations for future rebalancing.
 
 Each shard restores a solution containing only its assigned test projects and their project references. Stock
 Metal shards in a merge group or standalone full GPU run share one Linux Release build. It compiles the
@@ -2661,6 +2651,29 @@ Each shard's report is read from the TRX files its suite wrote, one per test ass
 parallel detailed console output cannot attribute totals to an assembly. That job is the per-backend result in
 the checks list, and its job summary carries the per-assembly totals summed across the shards. The software
 legs' push path, a bake dispatch and a `renderTestFilter` dispatch stay one job per leg under their old names.
+
+**Refreshing shard timings**
+
+1. Pick a recent full run or landing and the comparable runs listed in the shard planner's header.
+   Download each part that runs a render slice, including Metal's `projects-1`, with
+   `gh run download RUN_ID -n shard-trx-BACKEND-SHARD -D RUN_ID/SHARD`. For Metal, use `metal-native`
+   as the artifact backend for either plan and record the ordinary-project and window test steps separately.
+   Read the job and step times with `gh run view RUN_ID --json jobs`.
+2. Join each TRX result to its test definition by `testId`. Sum the durations of executed
+   `KhaozEngine.Render.Tests` rows by fully qualified method name, including all the rows of each theory.
+   For Vulkan, sum the proposed slice's methods and add the job time outside the render test host. For
+   Metal, sum methods in each class, assign parallel classes in their start order to the first available of
+   three workers, then add the serial collections. Replay the current slices the same way first. The measured
+   job time less that replay holds setup, any build, the ordinary tests on `projects-1`, the window contracts
+   on `render-2` and the error of the replay, so it can be negative. Add it to the replay of the new slices.
+   Hosted machines differ by up to a third, so read the result as a range.
+3. Move a costly method or class rule from the longest slice to a lighter one. Add an explicit rule for a
+   method currently in the catch-all. Recalculate with the first matching rule taking precedence and compare
+   the longest job across runs. Keep the catch-all last.
+4. Run `python3 -B scripts/gpu-test-shards.py check-render BACKEND LISTING` on a fresh Render.Tests
+   `dotnet test --list-tests` listing. Use `metal-landing` for the landing plan. The tooling fixture
+   `scripts/tests/gpu-test-shards.test.sh` checks that every listed method is assigned exactly once and
+   that the guard rejects overlaps and gaps.
 
 The suite each leg runs is split by trigger, from measured hosted-runner cost
 (`KE_GPU_TESTS=1`, `fail-fast: false`).

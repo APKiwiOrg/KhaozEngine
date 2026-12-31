@@ -49,42 +49,39 @@ static partial class TileColliderBuilder
         List<TileCollider> into, List<TileColliderProvenance>? provenance)
     {
         float tileSize = document.TileSize;
+        const int side = TileRegion.Size + 1;
+        Span<short> heights = stackalloc short[side * side];
         foreach (RegionCoord region in regions)
+        {
+            bool read = false;
             for (int z = region.OriginZ; z < region.OriginZ + TileRegion.Size; z++)
                 for (int x = region.OriginX; x < region.OriginX + TileRegion.Size; x++)
                 {
                     // The collision baker's ground rule.
                     if (document.GetUnderlay(x, z, Plane) != 0
                         && (document.GetSettings(x, z, Plane) & TileSettings.Blocked) == 0) continue;
+                    if (!read)
+                    {
+                        TileWorldRowReader.ReadCorners(document, new TileRect(region.OriginX, region.OriginZ, side, side),
+                            Plane, heights);
+                        read = true;
+                    }
                     // The tile map refuses the whole tile, so the box stands above every point of its ground.
-                    float bottom = LowestCorner(document, x, z, x + 1, z + 1);
-                    float top = HighestCorner(document, x, z, x + 1, z + 1) + height;
+                    int index = (z - region.OriginZ) * side + (x - region.OriginX);
+                    short sw = heights[index], se = heights[index + 1], nw = heights[index + side],
+                        ne = heights[index + side + 1];
+                    float bottom = Math.Min(Math.Min(sw, se), Math.Min(nw, ne)) * 0.01f;
+                    float top = Math.Max(Math.Max(sw, se), Math.Max(nw, ne)) * 0.01f + height;
                     into.Add(Box(TileColliderKind.Blocked,
                         TileWorldSpace.WorldX(x + 0.5f, tileSize), TileWorldSpace.WorldZ(z + 0.5f, tileSize),
                         tileSize * 0.5f, tileSize * 0.5f, bottom, top));
                     provenance?.Add(TileColliderProvenance.Capture(FormattableString.Invariant($"blocked/{Plane}/{x}/{z}"), into[^1]));
                 }
+        }
     }
 
-    // The lowest lattice corner from (x0, z0) to (x1, z1) inclusive, in metres.
-    static float LowestCorner(TileWorldDocument document, int x0, int z0, int x1, int z1)
-    {
-        short lowest = short.MaxValue;
-        for (int z = z0; z <= z1; z++)
-            for (int x = x0; x <= x1; x++)
-                lowest = Math.Min(lowest, document.CornerHeightCm(x, z, Plane));
-        return lowest * 0.01f;
-    }
-
-    // The highest lattice corner from (x0, z0) to (x1, z1) inclusive, in metres.
-    static float HighestCorner(TileWorldDocument document, int x0, int z0, int x1, int z1)
-    {
-        short highest = short.MinValue;
-        for (int z = z0; z <= z1; z++)
-            for (int x = x0; x <= x1; x++)
-                highest = Math.Max(highest, document.CornerHeightCm(x, z, Plane));
-        return highest * 0.01f;
-    }
+    static float LowestCorner(TileWorldDocument document, int x0, int z0, int x1, int z1) =>
+        TileLiveHeightQueries.LowestCorner(document, Plane, x0, z0, x1, z1) * 0.01f;
 
     // An axis-aligned box centred on (centreX, centreZ) in world metres, from bottom to top.
     static TileCollider Box(TileColliderKind kind, float centreX, float centreZ, float halfX, float halfZ,

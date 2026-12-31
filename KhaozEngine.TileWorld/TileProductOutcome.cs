@@ -44,6 +44,7 @@ internal readonly record struct TileProductOutcome(khaoz_tiles_outcome_kind Kind
         KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE => new IndexOutOfRangeException(),
         KHAOZ_TILES_OUTCOME_NULL_REFERENCE => new NullReferenceException(),
         KHAOZ_TILES_OUTCOME_INVALID_OPERATION => new InvalidOperationException(),
+        KHAOZ_TILES_OUTCOME_ARGUMENT => new ArgumentException(),
         _ => throw new InvalidDataException("Unknown tiles product outcome."),
     };
 

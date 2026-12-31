@@ -8,10 +8,11 @@ internal static class TilePrefabPlacement
     {
         var tiles = new TileRect(x, z, prefab.Width, prefab.Height);
         RequireTileRegions(doc, tiles);
-        int baseCm = doc.CornerHeightCm(x, z, plane);
+        doc.RequirePlane(plane);
         TileRect touched = TouchedRect(prefab, x, z);
         int planes = Math.Min(prefab.PlaneCount, doc.PlaneCount - plane);
         CheckLayers(doc, prefab, tiles, plane, planes);
+        int baseCm = doc.CornerHeightCm(x, z, plane);
         int objectCount = CheckObjects(doc, prefab, x, z, planes);
         CheckMarkers(doc, prefab, x, z, plane, planes);
         if (objectCount != 0) doc.ReserveStampedObjectIds(objectCount);

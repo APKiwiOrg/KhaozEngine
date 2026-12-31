@@ -285,18 +285,23 @@ Collision, pathing, the raycast and the top-down painter are all unchanged:
 `TileRaycast.Pick` still lands on the bed, which is what an editor click wants.
 
 `TileWorldView.PickSurface(plane, origin, direction, maxDistance?)` is the picture-side tile pick for a game.
-It compares drawable authored terrain in regions the view has loaded with the exact cached `WaterPlane` rectangles
-the view draws there, then returns the nearer one as the existing `TileHit`. Unloaded and `NoDraw` terrain are not
-targets. This makes an oblique click on a river name the tile under the visible water crossing rather than the
+The native picker compares drawable authored terrain in Gameplay regions with the exact prepared `WaterPlane`
+rectangles the view draws and the walk surfaces, then returns the nearest `TileHit`. Unloaded and `NoDraw` terrain are
+not targets. This makes an oblique click on a river name the tile under the visible water crossing rather than the
 farther tile where the ray reaches the carved bed. A third candidate is the walk surfaces
 (`TileObjectArchetype.WalkSurfaces`) of objects anchored in Gameplay regions, the same residency rule `PickObjects`
-applies, through `TileWalkSurfaces.Raycast`, so a ray aimed at a bridge deck names the tile under the point on the
-planks rather than the bed below them. Those read the document live and use the authored archetype, not an override.
+applies. A ray aimed at a bridge deck names the tile under the point on the planks. Those read the document live and
+use the authored archetype, not an override.
 Direction does not need normalising, distance is in world metres, the maximum is inclusive, and the nearest candidate
 wins. Authored terrain wins an exact depth tie with water where it hides the plane, and a walk surface wins an exact
 tie with either, because the prop carrying it draws on top. The call does not flush pending edits. A cached water
 surface moves only after its region-plane mesh is rebuilt or its water look changes, the same invalidation rules
 used by the draw path.
+
+**What a pick costs.** `PickSurface` looks at every water rectangle of the regions in play, so its price grows slowly with
+them: 3.6 us with 9 regions and 4.7 us with 225 on an Apple M2 Max. The size of the world behind them does not count.
+`PickObjects` looks at every object of the regions under its ray, however many regions are in play: 8 us for a ray of 64 m
+over about 1,200 objects. A few picks in a frame are cheap. Do not ask one for each row of a list.
 
 `TileWaterPlanes.Collect(doc, catalogs, region, plane, look?)` returns every `WaterPlane` one region-plane
 contributes, one per rectangle of each body `TileWaterBodies.Collect` returns, in the same deterministic order.
@@ -503,18 +508,21 @@ world with a non-default plane height still has its walls meet its roofs.
 object whose drawn MODEL a ray passes through, nearest first (exact ties to the lower object id), so what a
 player can click is what they can see, a well's roof included. It is the picture-side counterpart of
 `TileRaycast` (the ground) and the footprint join (the tiles): the placement is derived through
-`TileObjectProps.AnchorPosition`/`YawRadians`, the same transform a prop draw uses, and the box is slab-tested
-in the object's local frame through `RayMath.IntersectObbY` (`KhaozEngine.Primitives`), so the oriented-box
-math is shared rather than copied here. It decides nothing about clickability: hits carry the archetype id so the caller
-applies its own gates (a hidden roof, a non-interactive archetype). `TileObjectBoundsCache` is the
+`TileObjectProps.AnchorPosition`/`YawRadians`, the same transform a prop draw uses, and the native picker slab-tests
+the box in the object's local frame using the drawn model's portable yaw. It decides nothing about clickability: hits
+carry the archetype id so the caller applies its own gates (a hidden roof, a non-interactive archetype). `TileObjectBoundsCache` is the
 `BoundsSource` to hand it: the per-archetype vertex AABB measured once from the SAME `ITileMeshResolver` the
 view draws through, greybox fallback included.
-The candidate walk allocates nothing. Reuse the hit list with enough capacity and a warmed bounds cache for
-allocation-free repeated picks.
+Reuse the hit list and bounds cache between picks. Each pick asks the bounds source once for each archetype near the
+ray, in the order in which its search meets them, and uses that box for all objects of the archetype. A pick answers for
+the document as it was when the pick began, so what a bounds source edits counts from the next pick on. A bounds source
+may itself pick.
+`view.PickObjects` checks the Gameplay residency of each hit after that, so a region that the bounds source loads or
+unloads counts at once.
 
 The overload with trailing `TileObjectCut(field, archetypeIds)` clips each opted-in object's OBB interval
-against `InteriorHeightField.FirstUncut`. A wholly cut interval is omitted, and a partial interval reports its
-first visible point. The original overload is inactive. `view.PickObjects` supplies the applied field and
+against the field's represented cell and height boundaries. A wholly cut interval is omitted, and a partial
+interval reports its first visible point. The original overload is inactive. `view.PickObjects` supplies the applied field and
 opted-in union itself. `PickSurface` rejects an opted-in walk-surface point inside the same field, allowing
 farther terrain, water or walk surfaces to win.
 
@@ -540,15 +548,19 @@ Cut branches cannot shorten the boom, including when its origin starts inside th
   second pick.
 - **Objects.** `PickObjects` on the observer's plane and the plane above it, where roofs stand, against every
   model box grown by the radius on each axis, which gives the boom a sphere's clearance rather than a ray's. Hits
-  are walked nearest first and the first that passes stops the boom. A box that already contains the origin is
-  skipped, so a subject pressed against a wall does not collapse its own boom.
+  are presented to `blocks` in distance order across both planes. The first eligible hit stops the boom. A box that
+  already contains the origin is skipped, so a subject pressed against a wall does not collapse its own boom. One call
+  reads the document once, the ground, both planes and the roofs together, before it asks the bounds source or
+  `blocks`. What these edit counts from the next call on, and both may call the probe themselves. Only the residency of
+  a region is asked after the bounds source, as in `PickObjects`.
 - **Roofs.** A roof `IsRoofHidden` reports hidden never stops the boom, whatever `blocks` says, because an
   invisible ceiling must never stop a camera. The authored archetype decides, as in object picking, not a look
   override.
 - **Result.** The nearer of the terrain and object distances, capped at the requested length.
 - **Cost.** One surface pick, two when the pivot touches the ground, and up to two object picks per call, and the
-  camera calls once per computed eye. The probe reuses one hit list and one bounds delegate, so it allocates
-  nothing after the hit list and model bounds cache have warmed. Object candidates walk resident region lists
+  camera calls once per computed eye. The probe keeps its arrays, so a call allocates no
+  managed memory once they and the model bounds cache have warmed. Only a call from inside the bounds source or
+  `blocks` makes arrays of its own. Object candidates walk resident region lists
   without iterator allocations. Not thread-safe, like the view it reads.
 
 ### Camera inside fade (`TileWorldView.CameraFade`)

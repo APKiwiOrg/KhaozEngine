@@ -561,7 +561,7 @@ field as the colour pass (OC10). Three were found, and all three reach opted-in 
 ### What reaches opted-in props
 
 - **Object picking.** `TileObjectRaycast.Pick` (`KhaozEngine.TileWorld.Render3D/TileObjectRaycast.cs`) tests a ray
-  against every object's model box, carried into the object's frame and slab-tested with `RayMath.IntersectObbY`,
+  against every object's model box, carried into the object's frame and slab-tested in C++,
   and returns the entry distance. `TileWorldView.PickObjects` (`TileWorldView.Picking.cs`) wraps it for Gameplay
   regions, and it reads every object on the plane whatever its layer, so a tree in an opted-in layer is picked
   like any prop. Grimhollow's woodcutting click reaches trees this way.
@@ -598,7 +598,7 @@ The core answers rays exactly, in the same cells and spans the shader reads:
 
 `TileObjectRaycast.Pick` gains an optional `TileObjectCut` argument, the applied field and the set of opted-in
 archetype ids. For an object whose archetype is in the set, the box segment `[tNear, min(tFar, maxDistance))` goes
-through `FirstUncut`. A segment that is wholly cut drops the hit. Otherwise the hit's distance becomes the first
+through the native form of `FirstUncut`. A segment that is wholly cut drops the hit. Otherwise the hit's distance becomes the first
 uncut t, so nearest-first ordering stays honest: a ray through a doorway that crosses cut branches and then meets
 the floor reports the floor first, and a ray that continues through the back wall to the crown outside reports the
 wall first. Picking stays box-based, exactly as coarse as before outside the cut.

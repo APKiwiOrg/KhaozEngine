@@ -7,10 +7,6 @@ using KhaozEngine.WorldMap;
 namespace KhaozEngine.TileWorld.WorldMap;
 
 /// <summary>Adapts a static TileWorld document and its catalogs to east/north map metres.</summary>
-/// <remarks>
-/// Concurrent reads are supported. Keep the document and catalogs unchanged for this source's lifetime,
-/// and create a new source after edits or changes to loaded regions.
-/// </remarks>
 public sealed class TileWorldMapSource : IWorldMapSource
 {
     readonly TileWorldDocument _document;

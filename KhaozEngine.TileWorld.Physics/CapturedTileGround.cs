@@ -44,7 +44,7 @@ internal sealed class CapturedTileGround
         if (sources is not null)
             foreach (var (x, z, plane) in sources)
                 CaptureRegion(document, x, z, plane);
-        _sampler = new(document, regions, this);
+        _sampler = new(document, regions, this, TileNativeWorld.Of(document).AcquireQueries());
         Fingerprint = ComputeFingerprint(regions);
     }
 

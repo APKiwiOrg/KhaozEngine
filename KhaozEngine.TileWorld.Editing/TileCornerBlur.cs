@@ -8,20 +8,13 @@ internal static class TileCornerBlur
     {
         int stride = rect.Width + 2, rows = rect.Height + 2;
         var padded = new short[stride * rows];
-        TileWorldRowReader.ReadCornerRow(doc, rect.X - 1, rect.Z - 1, plane, padded.AsSpan(0, stride));
-        for (int row = 0; row < rect.Height; row++)
-        {
-            int start = (row + 1) * stride;
-            int z = rect.Z + row;
-            TileWorldRowReader.ReadCornerRow(doc, rect.X - 1, z, plane, padded.AsSpan(start, 1));
-            TileWorldRowReader.ReadCornerRow(doc, rect.X1, z, plane, padded.AsSpan(start + stride - 1, 1));
-        }
-        TileWorldRowReader.ReadCornerRow(doc, rect.X - 1, rect.Z1, plane, padded.AsSpan((rows - 1) * stride, stride));
+        TileWorldRowReader.ReadCorners(doc, new TileRect(rect.X - 1, rect.Z - 1, stride, rows), plane, padded);
 
         for (int pass = 0; pass < iterations; pass++)
         {
-            for (int row = 0; row < rect.Height; row++)
-                result.AsSpan(row * rect.Width, rect.Width).CopyTo(padded.AsSpan((row + 1) * stride + 1));
+            if (pass > 0)
+                for (int row = 0; row < rect.Height; row++)
+                    result.AsSpan(row * rect.Width, rect.Width).CopyTo(padded.AsSpan((row + 1) * stride + 1));
 
             for (int row = 0; row < rect.Height; row++)
             {

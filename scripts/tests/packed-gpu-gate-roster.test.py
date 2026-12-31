@@ -128,6 +128,7 @@ class RosterTests(unittest.TestCase):
         reference, unsupported = "Test: freeze the managed Vulkan reference", "Test: native-smoke-unsupported"
         receipt, linux = "Verify native package receipt", "Test: native-gpu-linux-x64"
         headless_jit = "Test: native package JIT on headless Linux SDK"
+        mac, packet = "Test: native-managed-osx-arm64", "Test: managed native render packet on Metal"
         for label, change, expected in (
             ("reference job renamed", (headless, "reference", reference, "Test: bake the managed Vulkan reference"),
              {("vulkan-headless-linux-arm64/reference", "job", f"vulkan-headless-linux-arm64 / {reference}"),
@@ -135,8 +136,12 @@ class RosterTests(unittest.TestCase):
               ("desktop-packed/reference", "job", f"desktop-packed / windows-goldens / {reference}")}),
             *(("managed native job excluded", (product, f"native-managed-{rid}",
                f"needs.native-build-{rid}.result == 'success'", f"needs.native-build-{rid}.result == 'skipped'"),
-               {(f"product/managed/{rid}", "job", f"Test: native-managed-{rid}")})
+               {(f"product/managed/{rid}", "job", f"Test: native-managed-{rid}"),
+                *([("product/metal", "job", mac)] if rid == "osx-arm64" else [])})
               for rid in ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")),
+            ("render packet left out of the joined Mac job",
+             (product, "native-managed-osx-arm64", "needs.gpu-test-output.result == 'success' }}", "false }}"),
+             {("product/metal", "step", packet), ("product/metal", "step", "Test: native Metal renderer programs")}),
             ("world data job excluded", (product, "native-worlddata", "needs.scope.outputs.native == 'true'", "false"),
              {(f"product/worlddata/{rid}", "job", f"Test: native-worlddata-{rid}")
               for rid in ("linux-x64", "linux-arm64", "win-x64")}),
@@ -153,9 +158,9 @@ class RosterTests(unittest.TestCase):
               f"  unsupported-pr:\n    name: '{unsupported}'\n    if: github.event_name == 'pull_request'\n"
               "    runs-on: ubuntu-24.04\n    steps:\n      - run: make\n\n  native-smoke-unsupported:\n"),
              {("product/unsupported", "job", unsupported)}),
-            ("two jobs with one name", (product, "native-gpu-osx-arm64", "Test: native-gpu-osx-arm64", linux),
-             {("product/metal", "job", "Test: native-gpu-osx-arm64"), ("product/startup-refusals", "job", linux),
-              ("product/vulkan", "job", linux)}),
+            ("two jobs with one name", (product, "native-managed-osx-arm64", mac + "${{ matrix.none }}", linux),
+             {("product/managed/osx-arm64", "job", mac), ("product/metal", "job", mac),
+              ("product/startup-refusals", "job", linux), ("product/vulkan", "job", linux)}),
             ("job removed from a called workflow",
              ("metal-packed-qualification.yml", "verdict", re.search(r"^  verdict:\n.*", WORKFLOWS[
                  "metal-packed-qualification.yml"], re.M | re.S)[0], ""),

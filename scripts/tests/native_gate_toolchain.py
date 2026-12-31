@@ -131,16 +131,24 @@ def ninja(native, folder):
         for output, (_, files) in known.items() if files))
 
 
+NATIVE_CASES = {"render.Cpu": "", "worlddata.Tiles": "", "abi.AbiHeaderIsC11": "", "khaoz_native_abi": "", "render.Device": "gpu-driver"}
+
+
+def is_chosen(name, label):
+    texts = {"-L": label, "-LE": label, "-R": name, "-E": name}
+    return all(bool(re.search(after(flag), text)) != flag.endswith("E") for flag, text in texts.items() if flag in ARGUMENTS)
+
+
 def ctest():
     build = re.fullmatch(r'subdirs\("(.+)"\)\n', (Path(after("--test-dir")) / "CTestTestfile.cmake").read_text())[1]
     built = (Path(build) / "khaoz_native_tests").read_text()
-    name = "render.Device" if "-L" in ARGUMENTS else "worlddata.Tiles" if "-R" in ARGUMENTS else "render.Cpu"
+    names = [name for name, label in NATIVE_CASES.items() if is_chosen(name, label)]
+    if "NO_DEVICE_TEST" in built and "render.Device" in names:
+        names.remove("render.Device")
     outcome = "" if "TEST_FAULT" not in built else "<failure/>"
-    case = f'<testcase name="{name}" status="run">{outcome}</testcase>'
-    if "-L" in ARGUMENTS and "NO_DEVICE_TEST" in built:
-        case = ""
-    Path(after("--output-junit")).write_text(f"<testsuite>{case}</testsuite>")
-    return fail(f"{name} failed") if outcome else None
+    cases = "".join(f'<testcase name="{name}" status="run">{outcome}</testcase>' for name in names)
+    Path(after("--output-junit")).write_text(f"<testsuite>{cases}</testsuite>")
+    return fail(f"{names[0]} failed") if outcome else None
 
 
 def dotnet_build(solution):

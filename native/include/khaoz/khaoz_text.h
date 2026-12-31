@@ -114,8 +114,8 @@ typedef struct khaoz_text_break_result {
     float width;
 } khaoz_text_break_result;
 
-/* A part of the text of a paragraph with a look of its own, or a gap for a picture. Each piece starts where the one
-   before it ends, and together they are the whole text. */
+/* A part of the text of a paragraph with a look of its own, or a gap for a picture. */
+/* Each piece starts where the one before it ends, and together they are the whole text. */
 typedef struct khaoz_text_piece {
     /* Zero for a gap, which stands for the one unit KHAOZ_TEXT_GAP and has no style. */
     khaoz_text_font_token font;

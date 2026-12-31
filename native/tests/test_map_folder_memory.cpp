@@ -179,6 +179,13 @@ TEST_CASE("settings that are mostly rows charge their rows") {
     check_limit([&](folder_budget& budget) { return map_folder::open(place, budget); });
     copy.save("map.json", many_floors(copy, 60'000, false));
     check_charges([&](folder_budget& budget) { return map_folder::open(place, budget); }, folder_fault::malformed);
+
+    // Models of a single digit give the most of them for the bytes of the file.
+    const map_copy models("yard");
+    const auto line = canonical_line(models.read("map.json"));
+    models.save("map.json", indented_form(changed(line, {value_of(line, "nativeAssets"), digits(400'000)})));
+    const auto other = models.place();
+    check_charges([&](folder_budget& budget) { return map_folder::open(other, budget); }, folder_fault::malformed);
 }
 
 TEST_CASE("a row of another form takes no more than it charges") {

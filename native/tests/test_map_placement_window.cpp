@@ -49,9 +49,6 @@ std::string planted(const map::window_plant_rows* plants) {
     std::string text;
     if (plants != nullptr)
         for (const auto& chunk : plants->chunks) {
-            // Only a chunk off the raster prepares nothing. The managed window leaves it out.
-            if (chunk->work.prepare_scopes == 0)
-                continue;
             if (!text.empty())
                 text.push_back(',');
             text.append(plants->layers[chunk->key.layer]).append("/").append(std::to_string(chunk->key.chunk.x));

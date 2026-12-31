@@ -250,6 +250,51 @@ TEST_CASE("a row that both formats do not give alike is named with its kind and 
     }
 }
 
+TEST_CASE("a row of a list arrives with all its values, and each of them is compared") {
+    using enum check_kind;
+    constexpr text_change post{
+        R"("y":0,"yaw":0,"scale":1,"tags":[],"numericId":"117")",
+        R"("yaw":0.5,"scale":1.5,"tags":["old"],"displayName":"Post","supportBinding":{"kind":"Surface",)"
+        R"("surfaceId":"ledge","referenceY":1,"searchBelow":2,"searchAbove":3},"numericId":"117")"};
+    constexpr text_change rat{R"("z":-12,"enabled":true,"tags":[])", R"("z":-12,"enabled":false,"tags":["night"])"};
+    constexpr text_change gate{R"("yaw":0,"enabled":true,"tags":[])", R"("yaw":1.5,"enabled":false,"tags":["north"])"};
+    const std::vector<text_change> full{post, rat, gate};
+    struct value {
+        check_kind kind;
+        std::string_view name;
+        text_change change;
+    };
+    const std::array values{
+        value{placement, "post", {R"("yaw":0.5,"scale":1.5)", R"("yaw":0.25,"scale":1.5)"}},
+        value{placement, "post", {R"("scale":1.5,"tags":["old"])", R"("scale":1.25,"tags":["old"])"}},
+        value{placement, "post", {R"("tags":["old"])", R"("tags":["old","new"])"}},
+        value{placement, "post", {R"("displayName":"Post")", R"("displayName":"Pole")"}},
+        value{placement, "post", {R"("referenceY":1,"searchBelow":2)", R"("referenceY":1.5,"searchBelow":2)"}},
+        value{placement, "post", {R"("searchBelow":2)", R"("searchBelow":2.5)"}},
+        value{placement, "post", {R"("searchAbove":3)", R"("searchAbove":3.5)"}},
+        value{spawn, "rat", {R"("archetypeId":"rat")", R"("archetypeId":"owl")"}},
+        value{spawn, "rat", {R"("enabled":false,"tags":["night"])", R"("enabled":true,"tags":["night"])"}},
+        value{spawn, "rat", {R"("tags":["night"])", R"("tags":["day"])"}},
+        value{player_spawn, "gate", {R"("yaw":1.5,)", R"("yaw":1.25,)"}},
+        value{player_spawn, "gate", {R"("enabled":false,"tags":["north"])", R"("enabled":true,"tags":["north"])"}},
+        value{player_spawn, "gate", {R"("tags":["north"])", R"("tags":[])"}},
+    };
+    // The converter holds its own files against the map, so a value that it loses is refused here.
+    const auto files = files_of(with(full));
+    const auto models = models_of("yard");
+    for (const auto& row : values) {
+        CAPTURE(row.change.to);
+        auto changes = full;
+        changes.push_back(row.change);
+        folder_budget budget;
+        const auto failure = refused(checked(with(changes), files, models, budget));
+        CHECK_FALSE(failure.source);
+        CHECK(failure.report.of(row.kind).different == 1);
+        CHECK(failure.kind.view() == check_kind_names.at(static_cast<std::size_t>(row.kind)));
+        CHECK(failure.name.view() == row.name);
+    }
+}
+
 TEST_CASE("an agreed difference covers nothing else about the same thing") {
     // The outline moved, so its anchor and its pin may differ, and a floor has no digest over the whole map any more.
     constexpr text_change pin{

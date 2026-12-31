@@ -306,7 +306,7 @@ std::string with_owners(std::string map) {
           world("Surface", "prefab/b/Surface/deck%2Fdeck-support%2Ffloor"), world("Surface", "tower/floor"),
           world("Surface", "ledge"), world("Surface", "exterior"), world("Record", "a/room"), world("Record", "b/room"),
           world("Record", "tower/room"), world("Marker", "a/entry"), world("Marker", "tower/entry"),
-          world("Marker", "well"), world("Marker", "b/entry")})
+          world("Marker", "well"), world("Marker", "b/entry"), world("Surface", "exterior")})
         masks.push_back(mask(static_cast<int>(masks.size()), owner));
     const auto fern = layer({"fern", "2.5"},
                             {rule(0, {"item"}), rule(1, {"item", "first"}), rule(2, {"deck"}), rule(4, {"doorway"}),
@@ -373,7 +373,7 @@ TEST_CASE("plant rectangles are those of format 9 to the last bit for owners of 
     for (const std::string_view owner :
          {" layer 0 placement post ", " layer 2 placement post ", " surface tower/floor ",
           " surface prefab/b/Surface/deck%2Fdeck-support%2Ffloor ", " record a/room ", " record b/room ",
-          " marker well ", " marker tower/entry ", " mask m8 "}) {
+          " marker well ", " marker tower/entry ", " mask m8 ", " mask m16 "}) {
         CAPTURE(owner);
         CHECK(std::ranges::any_of(made.plants,
                                   [&](const std::string& row) { return row.find(owner) != std::string::npos; }));

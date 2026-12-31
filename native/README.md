@@ -7521,7 +7521,11 @@ area comes from the capture and from the points of the records, for a building a
 What no transform moves has its exact corners, and everything else has the widened box of format 9. Rounded outward to
 whole centimetres it has to be the box of the row, and each square that it touches needs one row. The page and the
 capture add the same numbers, so there is no margin. The `plant` rows are held against the rectangles of the capture, bit
-by bit. The digests on the pages and the boxes of the `models` page are not compared.
+by bit.
+
+**The check does not cover the digests on the pages, nor the boxes of the `models` page.** The same functions would make
+them a second time and could not find a fault. `worlddata.MapFolderDigests` holds the digests against written answers of
+C#.
 
 Rows that no walk visits are transfers, attachments, transforms, roofs, storeys, floors and plants. `link_reader` lists
 their names by hand, and `visit_text_names` finds them a second time in the text of the rows by the shape of a member.

@@ -65,19 +65,28 @@ public sealed class GroundPiecesRequestTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AWaitingMoverFailsLikeAWholeMapMoverWhenItsNativeMapIsGone(bool leased)
+    [InlineData(false, 75.5f, false)]
+    [InlineData(true, 75.5f, false)]
+    [InlineData(false, 75.6f, false)]
+    [InlineData(true, 75.6f, false)]
+    [InlineData(true, 75.6f, true)]
+    public void AMoverFailsLikeOneOnAWholeMapWhenItsNativeMapIsGone(bool leased, float bodyX, bool finished)
     {
         using var pieces = Edge();
         using var context = Ground();
         using var pool = pieces.Navigation.CreatePlanningWorkspaces(1);
         var mover = new MoveToRange(pieces.Navigation, leased ? new() { Planning = new(All, pool) } : null);
         Assert.Equal(RangeMoveStatus.WaitingForPath, Tick(mover, 40.5f, context));
+        if (finished)
+        {
+            Assert.Equal(1, pieces.LoadWanted());
+            Assert.Equal(RangeMoveStatus.WaitingForPath, Tick(mover, 40.5f, context));
+            Assert.Equal(0, pieces.LoadWanted());
+        }
 
         pieces.World.Dispose();
 
-        Assert.Throws<InvalidOperationException>(() => Tick(mover, 40.5f, context));
+        Assert.Throws<InvalidOperationException>(() => Tick(mover, 40.5f, context, bodyX));
         Assert.False(mover.PlanningPending);
         Assert.Empty(pieces.World.Searches);
     }
@@ -167,6 +176,6 @@ public sealed class GroundPiecesRequestTests
         return pieces;
     }
 
-    private static RangeMoveStatus Tick(MoveToRange mover, float targetX, GroundMoveContext context)
-        => mover.Tick(At(75.5f, 50.5f), Tuning, Target(targetX, 50.5f), 0.5f, true, 0.6f, context).Status;
+    private static RangeMoveStatus Tick(MoveToRange mover, float targetX, GroundMoveContext context, float bodyX = 75.5f)
+        => mover.Tick(At(bodyX, 50.5f), Tuning, Target(targetX, 50.5f), 0.5f, true, 0.6f, context).Status;
 }

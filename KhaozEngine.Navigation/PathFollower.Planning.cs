@@ -131,7 +131,7 @@ public sealed partial class PathFollower
             // Even its final slice holds. The next owner call decides whether to adopt.
             if (_config.Planning is not null || request.Result is null) return false;
         }
-        if (request.Result is { } path && request.StartsFrom(position) && path.IsCurrent)
+        if (request.Result is { } path && StartsFrom(request, position) && path.IsCurrent)
         {
             Adopt(path);
             return true;
@@ -143,7 +143,21 @@ public sealed partial class PathFollower
 
     // A block can take any time to come, so a question that waits for one follows its goal and its body.
     bool IsOutdated(PathPlanRequest request, Vector3 position, NavGoalRegion region)
-        => !ReferenceEquals(region, _requestGoal) || !request.StartsFrom(position);
+        => !ReferenceEquals(region, _requestGoal) || !StartsFrom(request, position);
+
+    // A map that is gone ends the request here, because the owner gets the exception and cannot ask again.
+    bool StartsFrom(PathPlanRequest request, Vector3 position)
+    {
+        try
+        {
+            return request.StartsFrom(position);
+        }
+        catch
+        {
+            CancelPlanning();
+            throw;
+        }
+    }
 
     void Adopt(NavPath path)
     {

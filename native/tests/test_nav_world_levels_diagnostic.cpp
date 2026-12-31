@@ -11,6 +11,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <optional>
 #include <random>
@@ -40,7 +41,8 @@ struct walker_state {
 };
 
 struct level_counts {
-    std::size_t rows{}, used{}, differ{}, used_differ{}, by_band{}, today_wrong{}, new_wrong{}, lacking{};
+    std::size_t rows{}, used{}, upper{}, upper_used{}, differ{}, used_differ{}, by_band{}, today_wrong{}, new_wrong{},
+        lacking{};
     std::map<std::string, std::size_t> kinds;
 };
 
@@ -50,18 +52,28 @@ class level_walker {
     static constexpr float accept = 0.6F;
     static constexpr float tick_length = 0.1F;
 
-    level_walker(khaoz_worldstore_token map, const nav_test::whole_map& whole, unsigned seed)
-        : pieces_(nav_test::cut_and_read(whole)), world_(pieces_), judge_(map, whole, pieces_),
+    level_walker(khaoz_worldstore_token token, const nav_test::whole_map& whole, unsigned seed)
+        : pieces_(nav_test::cut_and_read(whole)), world_(pieces_), judge_(token, whole, pieces_),
           cells_(whole, nav_test::load(pieces_)), first_(whole.first), random_(*whole.bodies[0]->owner, seed),
-          sway_(seed) {}
+          sway_(seed), radius_(static_cast<float>(whole.bodies[0]->owner->body.radius)) {
+        const auto& layers = map().layers;
+        for (std::size_t layer = 1; layer < layers.size(); ++layer)
+            for (int z = 0; z < layers[layer].grid.height; ++z)
+                for (int x = 0; x < layers[layer].grid.width; ++x)
+                    if (layers[layer].cell(x, z).accepted)
+                        upper_.push_back({static_cast<int32_t>(layer), x, z});
+    }
 
     void walk_recorded(const nav_corpus::path_question& path) {
+        name_ = "recorded " + std::to_string(++recorded_);
         walked_route route{path.request.start, {}};
         for (const auto& [x, z, layer, kind] : path.answer.final_route) {
             const float at_x = std::bit_cast<float>(x);
             const float at_z = std::bit_cast<float>(z);
             const auto cell = map().layers[static_cast<std::size_t>(layer)].cell_of(at_x, at_z);
             REQUIRE(cell.has_value());
+            if (!cell)
+                return;
             const auto [rank, column_x, column_z] = cells_.in_world({layer, cell->x, cell->z});
             const bool leaves =
                 kind != KHAOZ_NAV_WAYPOINT_WALK || (!route.steps.empty() && route.steps.back().layer != layer);
@@ -71,7 +83,37 @@ class level_walker {
         walk(route);
     }
     void walk_random() {
-        auto request = random_.next();
+        name_ = "random " + std::to_string(++tried_);
+        walk_asked(random_.next());
+    }
+    /// Walks between a stand above the lowest layer and one of any layer close to it, one time up and one time down.
+    void walk_upper() {
+        name_ = "upper " + std::to_string(++upper_tried_);
+        const auto any = [&](int low, int high) { return std::uniform_int_distribution<int>(low, high)(sway_); };
+        for (int tries = 0; tries < 1000 && !upper_.empty(); ++tries) {
+            const auto high = upper_[static_cast<std::size_t>(any(0, static_cast<int>(upper_.size()) - 1))];
+            const nav::node other{any(0, static_cast<int>(map().layers.size()) - 1), high.x + any(-40, 40),
+                                  high.z + any(-40, 40)};
+            if (!map().layers.front().contains(other.x, other.z) || !map().cell(other).accepted)
+                continue;
+            nav::search_request request{};
+            request.start = feet_of(upper_tried_ % 2 == 0 ? other : high);
+            request.goal.anchor = feet_of(upper_tried_ % 2 == 0 ? high : other);
+            walk_asked(request);
+            return;
+        }
+    }
+    [[nodiscard]] const std::array<level_counts, 2>& counts() const noexcept { return counts_; }
+    [[nodiscard]] std::vector<khaoz_nav_leg_body>& near_bodies() noexcept { return near_; }
+    [[nodiscard]] khaoz_worldstore_token world() const noexcept { return world_.value(); }
+
+  private:
+    [[nodiscard]] const nav::map& map() const noexcept { return judge_.map(); }
+    [[nodiscard]] khaoz_nav_vector feet_of(nav::node stand) const {
+        return map().layers[static_cast<std::size_t>(stand.layer)].feet(stand.x, stand.z);
+    }
+
+    void walk_asked(nav::search_request request) {
         request.cell_limit = 100'000;
         CHECK_FALSE(judge_.compare({request, 0, true, 0}).answer);
         const auto& [answer, waypoints, stands] = judge_.blocks();
@@ -84,12 +126,6 @@ class level_walker {
         }
         walk(route);
     }
-    [[nodiscard]] const level_counts& counts() const noexcept { return counts_; }
-    [[nodiscard]] std::vector<khaoz_nav_leg_body>& near_bodies() noexcept { return near_; }
-    [[nodiscard]] khaoz_worldstore_token world() const noexcept { return world_.value(); }
-
-  private:
-    [[nodiscard]] const nav::map& map() const noexcept { return judge_.map(); }
 
     void walk(const walked_route& route) {
         if (route.steps.empty())
@@ -112,7 +148,7 @@ class level_walker {
             side = std::clamp(side + pull(sway_), -aside, aside);
             const auto& target = route.steps[index];
             const auto feet = beside(body.feet, target, side);
-            while (index < route.steps.size() && consumed(route, index, feet, body.layer))
+            while (index < route.steps.size() && consumed(route, index, feet, body.layer, std::abs(side) > radius_))
                 ++index;
             if (index < route.steps.size() && !step(route, index, body))
                 return;
@@ -127,9 +163,10 @@ class level_walker {
                               : khaoz_nav_vector{feet.x - dz / length * side, feet.y, feet.z + dx / length * side};
     }
 
-    /// Asks for the active waypoint as a follower does, and says whether today's answer consumes it.
+    /// Asks for the active waypoint as a follower does, and says whether the body is there.
     [[nodiscard]] bool consumed(const walked_route& route, std::size_t index, khaoz_nav_vector feet,
-                                std::optional<int32_t> truth) {
+                                std::optional<int32_t> truth, bool far_aside) {
+        auto& counts = counts_.at(far_aside ? 1 : 0);
         const auto& target = route.steps[index];
         // A mover asks about a drop only once the body is in the column where it lands.
         if (target.kind == KHAOZ_NAV_WAYPOINT_DROP && !same_column(target, feet))
@@ -143,31 +180,50 @@ class level_walker {
         khaoz_nav_world_verdict verdict{};
         REQUIRE(khaoz_nav_world_check_levels(world(), &asked, 1, &verdict) == KHAOZ_OK);
         const bool now = verdict.verdict == KHAOZ_NAV_VERDICT_YES;
+        if (truth)
+            truth = carrier_of(feet).value_or(*truth);
         const bool real = truth ? *truth == target.layer : on;
-        ++counts_.rows;
-        counts_.used += static_cast<std::size_t>(used);
-        counts_.by_band += static_cast<std::size_t>(today.by_band);
-        counts_.lacking += static_cast<std::size_t>(verdict.verdict == KHAOZ_NAV_VERDICT_BLOCK);
-        counts_.today_wrong += static_cast<std::size_t>(on != real);
-        counts_.new_wrong += static_cast<std::size_t>(now != real);
+        ++counts.rows;
+        counts.used += static_cast<std::size_t>(used);
+        counts.upper += static_cast<std::size_t>(target.layer > 0);
+        counts.upper_used += static_cast<std::size_t>(used && target.layer > 0);
+        counts.by_band += static_cast<std::size_t>(today.by_band);
+        counts.lacking += static_cast<std::size_t>(verdict.verdict == KHAOZ_NAV_VERDICT_BLOCK);
+        counts.today_wrong += static_cast<std::size_t>(on != real);
+        counts.new_wrong += static_cast<std::size_t>(now != real);
         if (used && near_.size() < 200'000)
             near_.push_back(asked);
         if (on != now) {
-            ++counts_.differ;
-            counts_.used_differ += static_cast<std::size_t>(used);
-            ++counts_.kinds[std::string(on ? "today yes" : "today no") +
-                            (!truth ? ", in the air"
-                             : real ? ", is on it"
-                                    : ", is not") +
-                            (today.by_band ? ", by band" : ", by surface") + (used ? ", near" : ", far")];
+            ++counts.differ;
+            counts.used_differ += static_cast<std::size_t>(used);
+            ++counts.kinds[std::string(on ? "today yes" : "today no") +
+                           (!truth ? ", in the air"
+                            : real ? ", is on it"
+                                   : ", is not") +
+                           (today.by_band ? ", by band" : ", by surface") + (used ? ", near" : ", far")];
         }
-        if (now != real && ++shown_ <= 6)
-            std::cout << "LEVELS new wrong at " << feet.x << ' ' << feet.y << ' ' << feet.z << " to " << target.x << ' '
-                      << target.z << " layer " << target.layer << " body on " << truth.value_or(-1) << " today " << on
-                      << " kind " << target.kind << " new level " << target.way.new_level << " index " << index << '\n';
+        if (now != real || on != now) {
+            const auto begin = index == 0 ? nav::ground_point{route.start.x, route.start.z}
+                                          : nav::ground_point{route.steps[index - 1].x, route.steps[index - 1].z};
+            std::cout << "LEVELS   " << (now != real ? "new wrong, " : "") << name_ << (far_aside ? " farther" : "")
+                      << " waypoint " << index << (used ? " near" : " far") << " feet " << feet.x << ' ' << feet.y
+                      << ' ' << feet.z << " from " << begin.x << ' ' << begin.z << " to " << target.x << ' ' << target.z
+                      << " layer " << target.layer << " body on " << truth.value_or(-1) << " today " << on << " new "
+                      << now << '\n';
+        }
         return used && real;
     }
 
+    /// The layer whose stand lies at the height of the feet. Sway can take them across a border of layers.
+    [[nodiscard]] std::optional<int32_t> carrier_of(khaoz_nav_vector feet) const {
+        const auto& layers = map().layers;
+        for (std::size_t i = 0; i < layers.size(); ++i)
+            if (const auto at = layers[i].cell_of(feet.x, feet.z);
+                at && layers[i].cell(at->x, at->z).accepted &&
+                std::abs(layers[i].feet(at->x, at->z).y - feet.y) < 0.05F)
+                return static_cast<int32_t>(i);
+        return std::nullopt;
+    }
     [[nodiscard]] bool same_column(const route_step& target, khaoz_nav_vector feet) const {
         const auto& level = map().layers[static_cast<std::size_t>(target.layer)];
         const auto at = level.cell_of(feet.x, feet.z);
@@ -178,7 +234,7 @@ class level_walker {
         const auto& level = map().layers[static_cast<std::size_t>(target.layer)];
         const auto cell = level.cell_of(target.x, target.z);
         REQUIRE(cell.has_value());
-        return level.feet(cell->x, cell->z).y;
+        return cell ? level.feet(cell->x, cell->z).y : std::numeric_limits<float>::quiet_NaN();
     }
 
     /// Moves the body one tick on, over the ground or through the air to a landing.
@@ -232,9 +288,12 @@ class level_walker {
     nav::direction first_;
     nav_test::random_questions random_;
     std::mt19937 sway_;
-    level_counts counts_;
+    std::array<level_counts, 2> counts_; ///< Feet within the body's radius of their way, and feet farther off.
     std::vector<khaoz_nav_leg_body> near_;
-    int shown_{};
+    float radius_;
+    std::string name_;
+    std::vector<nav::node> upper_;
+    int recorded_{}, tried_{}, upper_tried_{};
 };
 
 template <class Work> double smallest(int rounds, Work work) {
@@ -255,9 +314,11 @@ void time_calls(const nav::map& map, khaoz_worldstore_token world, const std::ve
     if (bodies.size() < crowd)
         return;
     std::vector<khaoz_nav_leg_body> some;
+    some.reserve(crowd);
     for (std::size_t i = 0; i < crowd; ++i)
         some.push_back(bodies[i * (bodies.size() / crowd)]);
     std::vector<khaoz_nav_vector> feet;
+    feet.reserve(crowd);
     for (const auto& body : some)
         feet.push_back(body.feet);
     std::vector<khaoz_nav_world_verdict> verdicts(crowd);
@@ -308,16 +369,23 @@ TEST_SUITE("nav_world_levels_diagnostic") {
             level_walker walker(token.value, whole, 17);
             for (const auto& path : corpus.paths)
                 walker.walk_recorded(path);
-            for (int i = 0; i < std::stoi(count); ++i)
+            for (int i = 0; i < std::stoi(count); ++i) {
                 walker.walk_random();
-            const auto& found = walker.counts();
-            CHECK(found.lacking == 0);
-            std::cout << "LEVELS " << file.stem().string() << " rows " << found.rows << " near " << found.used
-                      << " differ " << found.differ << " near and differ " << found.used_differ << " by band "
-                      << found.by_band << " today wrong " << found.today_wrong << " new wrong " << found.new_wrong
-                      << '\n';
-            for (const auto& [kind, times] : found.kinds)
-                std::cout << "LEVELS   " << kind << ": " << times << '\n';
+                walker.walk_upper();
+            }
+            const auto& [within, farther] = walker.counts();
+            for (const auto* counts : {&within, &farther}) {
+                const auto& found = *counts;
+                CHECK(found.lacking == 0);
+                std::cout << "LEVELS " << file.stem().string()
+                          << (counts == &within ? " within the radius" : " farther") << " rows " << found.rows
+                          << " near " << found.used << " to an upper layer " << found.upper << " near "
+                          << found.upper_used << " differ " << found.differ << " near and differ " << found.used_differ
+                          << " by band " << found.by_band << " today wrong " << found.today_wrong << " new wrong "
+                          << found.new_wrong << '\n';
+                for (const auto& [kind, times] : found.kinds)
+                    std::cout << "LEVELS   " << kind << ": " << times << '\n';
+            }
             if (!rounds.empty())
                 time_calls(*whole.bodies[0]->owner, walker.world(), walker.near_bodies(), std::stoi(rounds));
         }

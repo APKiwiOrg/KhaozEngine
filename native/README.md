@@ -7120,7 +7120,9 @@ they may change, the digest of every thing in the six public maps, and all diges
 parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
 loads their squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files.
 Each expects the fault, the file and the line. `worlddata.MapFolderConvert` converts the six public maps, compares
-every file byte for byte and checks the digest of each patch untouched by footprint relocation.
+every file byte for byte and checks the digest of each patch untouched by footprint relocation. It also accounts for
+every format 9 document member. `worlddata.MapFolderConvertSeeds` compares all files of 12 seeded
+maps with the independent format writer, including a number above 2^43 on its legacy number page.
 `worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes. `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
 its marker must keep its place. `worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects

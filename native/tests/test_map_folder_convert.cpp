@@ -3,11 +3,13 @@
 #include "worlddata/map/folder_convert.hpp"
 #include "worlddata/map/folder_lines.hpp"
 #include "worlddata/map/open_map.hpp"
+#include "worlddata/map/root_table.hpp"
 #include "worlddata/map/surface_patch.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -152,6 +154,40 @@ TEST_CASE("the other format 9 public maps give every format 10 file") {
         const auto result = check_public_map(name);
         CHECK(result.moved_footprints.empty());
     }
+}
+
+TEST_CASE("the converter accounts for every member of a format 9 document") {
+    constexpr std::array<std::string_view, 20> converted{"formatVersion",
+                                                         "id",
+                                                         "displayName",
+                                                         "bounds",
+                                                         "placements",
+                                                         "spawns",
+                                                         "playerSpawns",
+                                                         "regions",
+                                                         "prefabs",
+                                                         "buildingIntent",
+                                                         "nativeResourceTransforms",
+                                                         "supportRecipe",
+                                                         "surfaces",
+                                                         "surfacePatches",
+                                                         "water",
+                                                         "playableBounds",
+                                                         "nativeAssets",
+                                                         "numericIdHighWaterMark",
+                                                         "resolverIdentity",
+                                                         "foliage"};
+    constexpr std::array<std::string_view, 6> refused_when_present{
+        "terrain", "scatterLayers", "companionLayers", "exclusions", "scatterOverrides", "terrainOverrides"};
+    constexpr std::array<std::string_view, 2> omitted{"$schema", "tileSize"};
+    const auto members = members_of(type_named("MapDocument"));
+    for (const auto& member : members) {
+        CAPTURE(member.name);
+        CHECK(std::ranges::count(converted, member.name) + std::ranges::count(refused_when_present, member.name) +
+                  std::ranges::count(omitted, member.name) ==
+              1);
+    }
+    CHECK(members.size() == converted.size() + refused_when_present.size() + omitted.size());
 }
 
 TEST_SUITE_END();

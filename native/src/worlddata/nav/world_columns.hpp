@@ -81,6 +81,11 @@ class world_columns {
         return enter(block_of(x, z)) ? block_ : nullptr;
     }
 
+    /// The loaded block at a place, without counting it as read. The one that was read last needs no look at the list.
+    [[nodiscard]] const loaded_block* known(block_place place) const noexcept {
+        return block_ && block_->place == place ? block_ : world_->find(place);
+    }
+
     /// Whether a block was lacking or one too many, which a search asks after every operation.
     [[nodiscard]] bool waits() const noexcept { return stopped_; }
     [[nodiscard]] bool limited() const noexcept { return reads_ && reads_->limited(); }

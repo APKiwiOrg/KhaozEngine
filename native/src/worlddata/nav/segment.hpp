@@ -5,10 +5,12 @@
 
 namespace khaoz::worlddata::nav {
 
-/// A cell on one level of a column, and the height at rest there, which is not a number without one.
+/// A cell on one level of a column, the height at rest there, which is not a number without one, and the number of
+/// levels in the column.
 struct level_cell {
     node cell;
     float resting;
+    int32_t levels;
 };
 
 /// Where the cells of a ground begin along both axes, and the number of the first one.
@@ -23,6 +25,18 @@ template <class Ground> class endpoint_request {
     endpoint_request(const Ground& ground, khaoz_nav_vector feet) noexcept;
     [[nodiscard]] operation next() const noexcept { return next_; }
     [[nodiscard]] std::optional<node> result() const noexcept { return result_; }
+    /// Asks about another point.
+    void restart(khaoz_nav_vector feet) noexcept {
+        feet_ = feet;
+        footprint_.restart({feet, feet});
+        next_ = operation::endpoint_start;
+        best_ = std::numeric_limits<double>::infinity();
+        level_ = 0;
+        result_.reset();
+    }
+    [[nodiscard]] const footprint_request<typename Ground::column_source>& footprint() const noexcept {
+        return footprint_;
+    }
     void take_list() noexcept { footprint_.take_list(); }
     // Takes one operation, or up to that many columns of the current row. Returns how many it took. One that waits for
     // a block changes nothing and is not counted.

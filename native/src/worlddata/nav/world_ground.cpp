@@ -190,17 +190,20 @@ bool world_ground::observe(std::span<const area_part> parts) const noexcept {
     return true;
 }
 
-int32_t world_ground::level_count(khaoz_nav_vector point) const noexcept {
-    const auto column = world().column_of(point.x, point.z);
-    return column ? stand_count(column->x, column->z) : 0;
-}
-
 level_cell world_ground::on_level(khaoz_nav_vector point, int32_t rank) const noexcept {
+    constexpr float none = std::numeric_limits<float>::quiet_NaN();
     const auto column = world().column_of(point.x, point.z);
-    if (!column || rank >= stand_count(column->x, column->z))
-        return {{}, std::numeric_limits<float>::quiet_NaN()};
+    if (!column)
+        return {{}, none, 0};
+    const auto* body = columns_.body_at(column->x, column->z);
+    if (!body)
+        return {{}, none, 0};
     const node cell{rank, column->x, column->z};
-    return {cell, feet(cell).y};
+    const auto at = place_in_block(cell);
+    const auto stands = static_cast<int32_t>(body->stand_count(at.x, at.z));
+    if (rank >= stands)
+        return {{}, none, stands};
+    return {cell, body->resting(body->surface_of(at)), stands};
 }
 
 bool world_ground::apart(node a, node b) const noexcept {

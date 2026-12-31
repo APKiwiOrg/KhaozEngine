@@ -120,8 +120,6 @@ class world_ground {
     [[nodiscard]] const world_columns& columns() const noexcept { return columns_; }
     [[nodiscard]] const khaoz_nav_body& body() const noexcept { return columns_.body(); }
     [[nodiscard]] uint32_t areas() const noexcept { return view_.areas; }
-    /// How many stands lie in the column of a point.
-    [[nodiscard]] int32_t level_count(khaoz_nav_vector point) const noexcept;
     [[nodiscard]] level_cell on_level(khaoz_nav_vector point, int32_t rank) const noexcept;
     /// Whether a stand counts, which it does not when the body on it touches a block that is closed for not being
     /// loaded.
@@ -162,7 +160,7 @@ class world_ground {
 
     /// A patch lies in one block. A block that is not loaded is only missed when one of its cells is opened.
     [[nodiscard]] footing footing_at(node cell) const noexcept {
-        const auto* there = world().find(block_of(cell.x, cell.z));
+        const auto* there = columns_.known(block_of(cell.x, cell.z));
         if (!there)
             return {};
         const auto& body = there->bodies[view_.body];

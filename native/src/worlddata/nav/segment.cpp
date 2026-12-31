@@ -21,8 +21,7 @@ template <class Ground> uint32_t endpoint_request<Ground>::step(uint32_t columns
 }
 
 template <class Ground> uint32_t endpoint_request<Ground>::step_level() noexcept {
-    const auto [cell, resting] = ground_->on_level(feet_, level_);
-    const auto levels = ground_->level_count(feet_);
+    const auto [cell, resting, levels] = ground_->on_level(feet_, level_);
     if (ground_->waits())
         return 0;
     const double distance = std::abs(static_cast<double>(feet_.y) - resting);
@@ -88,10 +87,11 @@ template <class Ground> uint32_t segment_request<Ground>::step_endpoint(uint32_t
         finish(false);
     } else if (stage_ == stage::from) {
         cell_ = *result;
-        endpoint_ = endpoint_request<Ground>(*ground_, segment_.to);
+        endpoint_.restart(segment_.to);
         stage_ = stage::to;
     } else {
         to_ = *result;
+        sweep_.begin_where(endpoint_.footprint());
         stage_ = stage::sweep;
     }
     return taken;

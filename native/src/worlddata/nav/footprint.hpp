@@ -113,6 +113,13 @@ template <class Columns> class footprint_request {
                       footprint_rule rule = footprint_rule::full) noexcept;
     [[nodiscard]] operation next() const noexcept { return next_; }
     [[nodiscard]] bool accepted() const noexcept { return accepted_; }
+    /// Asks about another way under the same rule. The block that the last one ended in is still at hand.
+    void restart(khaoz_nav_segment sweep) noexcept {
+        sweep_ = sweep;
+        next_ = operation::segment_start;
+    }
+    /// Begins in the block that another request on the same columns ended in.
+    void begin_where(const footprint_request& other) noexcept { row_ = other.row_; }
     // Takes one operation, or up to that many columns of the current row. Returns how many it took. One that waits for
     // a column changes nothing and is not counted.
     uint32_t step(uint32_t columns = 1) noexcept;

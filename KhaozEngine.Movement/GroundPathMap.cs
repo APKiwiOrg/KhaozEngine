@@ -42,7 +42,7 @@ internal sealed class GroundPathMap : GroundMap
     {
     }
 
-    internal override bool AllowsSegment(Vector3 from, Vector3 to) => View.AllowsWalk(from, to, out _);
+    internal override bool AllowsSegment(Vector3 from, Vector3 to) => View.AllowsWalk(from, to);
 
     internal override bool CanWait => true;
 

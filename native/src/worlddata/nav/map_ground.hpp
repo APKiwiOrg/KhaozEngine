@@ -145,13 +145,12 @@ class map_ground {
     [[nodiscard]] const khaoz_nav_body& body() const noexcept { return owner().body; }
     /// The areas that a footprint keeps off.
     [[nodiscard]] uint32_t areas() const noexcept { return view_.areas; }
-    [[nodiscard]] int32_t level_count(khaoz_nav_vector /*point*/) const noexcept { return sheet_count(); }
     [[nodiscard]] level_cell on_level(khaoz_nav_vector point, int32_t level) const noexcept {
         const auto& layer = grid({level, 0, 0});
         const auto at = layer.cell_of(point.x, point.z);
         if (!at)
-            return {{}, std::numeric_limits<float>::quiet_NaN()};
-        return {{level, at->x, at->z}, layer.cell(at->x, at->z).resting};
+            return {{}, std::numeric_limits<float>::quiet_NaN(), sheet_count()};
+        return {{level, at->x, at->z}, layer.cell(at->x, at->z).resting, sheet_count()};
     }
     [[nodiscard]] bool accepted(node cell) const noexcept { return owner().cell(cell).accepted; }
     [[nodiscard]] cell_axes axes(node cell) const noexcept {

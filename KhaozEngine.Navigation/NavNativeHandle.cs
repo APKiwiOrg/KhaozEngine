@@ -176,8 +176,14 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
         return Answer(admitted, out missing);
     }
 
-    /// <summary>Whether a body on a path world may walk along a line, with the block that the answer lacks.</summary>
-    internal bool AllowsWalk(Vector3 from, Vector3 to, out NavBlockPlace? missing)
+    /// <summary>Whether a body on a path world may walk along a line. A missing block refuses it.</summary>
+    internal bool AllowsWalk(Vector3 from, Vector3 to)
+        => Walk(from, to).verdict == (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES;
+
+    /// <summary>The same with the block that the answer lacks.</summary>
+    internal bool AllowsWalk(Vector3 from, Vector3 to, out NavBlockPlace? missing) => Answer(Walk(from, to), out missing);
+
+    private khaoz_nav_world_verdict Walk(Vector3 from, Vector3 to)
     {
         var segment = new khaoz_nav_segment { from = NavNativeQuery.Vector(from), to = NavNativeQuery.Vector(to) };
         khaoz_nav_world_verdict allowed;
@@ -185,7 +191,7 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
             &segment, 1, &allowed);
         GC.KeepAlive(this);
         NavNativeStatus.ThrowIfFailed(status, "world segment");
-        return Answer(allowed, out missing);
+        return allowed;
     }
 
     private static bool Answer(in khaoz_nav_world_verdict verdict, out NavBlockPlace? missing)

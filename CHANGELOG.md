@@ -484,6 +484,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     for a map picture. `khaoz_tiles_hash_manifest_regions` joins the hashes of regions into the hash of their world.
   - Path world creation, square writing and square reading refuse a body whose height is less than its step, with
     `KHAOZ_NAV_PIECE_REASON_LOW_BODY`.
+- Native ABI 69 gives the static colliders of a tile world and the ground that movement reads.
+  - `khaoz_tiles_read_colliders` lists the ground meshes, walls, blocked tiles, objects and walk surfaces of plane 0 with
+    their bounds and the hash of the list.
+  - `khaoz_tiles_read_ground_snapshot` copies the drawn tiles with their triangles, the ground fingerprint and, on
+    request, the content identity of the world.
+  - Both count first. A call without room gives the counts that are enough and leaves the arrays as they are.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -1009,7 +1015,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 66 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 69 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

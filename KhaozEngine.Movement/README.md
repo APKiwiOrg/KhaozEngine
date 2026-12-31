@@ -126,8 +126,8 @@ The commitment timeout bounds total pursuit duration.
 Ready always supplies a finite nonzero unit `Direction` and positive finite remaining length for
 `MovementCommitmentRequest.ForGroundTravel`. AlreadyInRange and OutOfRange are separate admission outcomes.
 NoPath, TooLong and UnsupportedState refuse or terminate. `GroundPursuitDetail` distinguishes partial,
-unreachable, excluded-area, non-walk, empty, invalid endpoint, invalid entry and unusable direction routes, plus unsupported
-state and profile diagnostics. Malformed parameters remain BCL exceptions.
+unreachable, excluded-area, non-walk, empty, invalid endpoint, invalid entry and unusable direction routes, a map that is
+not loaded where the route needs it, plus unsupported state and profile diagnostics. Malformed parameters remain BCL exceptions.
 
 Call `Tick(in MoveState, in MoveTuning, ReachTarget? target, float dt, GroundMoveContext)` from the authoritative
 game tick. It checks the current target's exact reach before route following. It replans on target drift, corridor
@@ -500,11 +500,36 @@ waypoints. `MoveToRange` straightens them under `RouteApproachOptions.Straighten
 half extent of zero asks for the levels of that cell alone. The places are feet positions, sorted by row, column and
 height, and a view from `ExcludingAreas` leaves out the ones its areas close. The list is cleared first, and a list
 that is kept allocates nothing once it is large enough. `GroundMapCoverage` says whether the whole map in that
-square is loaded. Every profile answers `Whole` today, and a game treats `Partial` as "ask again later".
+square is loaded. Every profile that a game can make answers `Whole` today, and a game treats `Partial` as "ask again later".
 
 `WholeSpace` is the baked topology for tools and tests. Every profile returns it today. The type allows null for a
 profile that does not hold a whole map, so a game asks `FindStands` instead. `NavWaypoint.Layer` names a level of the
 route's own map. Compare it with other waypoints of that route and do not index `WholeSpace` with it.
+
+#### A profile over loaded blocks
+
+Inside the engine a `GroundNavigation` can also stand on a [path world](../native/README.md#path-worlds), whose blocks
+a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet. While every
+block that a mover asks about is loaded, `MoveToRange` and `GroundPursuit` walk as on the whole map, bit for bit. A
+sliced plan can be ready on another call, because its work units differ.
+
+- `Space` and `WholeSpace` are null, and no copy of the map is kept in C#. `NavWaypoint.Layer` counts the changes of
+  level along the route.
+- A mover holds the blocks under its route and asks before each step whether they are still the ones it planned on. If
+  not, it plans again in the same tick, without its cooldown and without counting a stall. A square is one file, so an
+  edit in a square that the route never touches leaves the route alone. The hold ends with the route or with `Reset`. A change that finds too many old blocks held asks every
+  held route the same question first, so a mover that stands idle or was dropped without `Reset` holds no change up.
+- A mover that needs a block which is not loaded waits for it with `WaitingForPath`, which is no stall, and the loader
+  gets a list of the blocks that movers wait for, each once. While it waits it still follows its target and its own
+  body. A mover made to go on without missing blocks takes them for closed ground and walks as far as the loaded map
+  allows. `GroundPursuit` plans within its call and ends with `NoPath` and `GroundPursuitDetail.MapNotLoaded`.
+- A waiting request of a planning pool keeps its workspace only while nobody else needs one. Then it gives it up and
+  joins the queue again when a block has come. A wait for a block has no upper limit, so keeping the workspace could
+  stop every other mover of the pool.
+- A question that needs more blocks than its limit ends without a route, and the mover tries again after its cooldown.
+- A route with a drop is refused with `UnsupportedTransition`.
+- `AllowsSegment` answers false where a block is missing. `FindStands` lists the places on the loaded blocks and
+  answers `Partial` when the square reaches a missing one.
 
 `AllowsSegment` is a pure endpoint and segment guard. It rejects unknown, padded, off-grid and incompatible
 height endpoints, checks every footprint cell and directed crossed edge, and only admits an accepted cross-layer

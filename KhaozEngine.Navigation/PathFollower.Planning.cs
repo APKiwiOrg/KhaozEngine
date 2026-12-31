@@ -17,8 +17,12 @@ public sealed partial class PathFollower
     Vector3 _requestOrigin;
     Vector3 _requestAnchor;
 
+    static readonly PathWorkBudget WholeQuestion = new(int.MaxValue);
+
     /// <summary>Whether this follower uses requests for region planning.</summary>
-    internal bool UsesPlanning => _config.Planning is not null;
+    internal bool UsesPlanning { get; }
+
+    PathWorkBudget Quota => _config.Planning?.Quota ?? WholeQuestion;
 
     /// <summary>
     /// True while the owner is waiting for a workspace, still planning, or holding a completed route that a
@@ -35,6 +39,7 @@ public sealed partial class PathFollower
     {
         if (_request is null) return;
         _request.Cancel();
+        _request.Result?.LetGo();
         _request = null;
     }
 
@@ -74,7 +79,8 @@ public sealed partial class PathFollower
 
     NavRouteMap? ResolvePlanningMap(NavRouteMap? map)
     {
-        if (_config.Planning is not { } planning) return map;
+        if (_config.Planning is not { } planning)
+            return _planner is IIncrementalRegionPathPlanner { AlwaysRequests: true } world ? world.RouteMap : map;
         if (_planner is not IIncrementalRegionPathPlanner { SupportsRequests: true } incremental)
             throw new ArgumentException("Planning needs a region planner that supports requests.", "config");
         NavRouteMap plannerMap = incremental.RouteMap;
@@ -86,17 +92,15 @@ public sealed partial class PathFollower
 
     bool BeginPlanning(Vector3 position, NavGoalRegion region, float radius)
     {
-        PathPlanningConfig planning = _config.Planning!;
         PathPlanRequest request = ((IIncrementalRegionPathPlanner)_planner)
-            .BeginPath(position, region, radius, _config.Budget, planning.Workspaces);
+            .BeginPath(position, region, radius, _config.Budget, _config.Planning?.Workspaces);
         _request = request;
         _requestOrigin = position;
         _requestAnchor = region.Anchor;
-        _path = null;
-        _index = 0;
+        LeaveRoute();
         _drop = null;
         _freshRegionTerminal = false;
-        request.Advance(planning.Quota);
+        request.Advance(Quota);
         if (request.Result is not { } path) return false;
 
         Adopt(path);
@@ -108,19 +112,32 @@ public sealed partial class PathFollower
         PathPlanRequest request = _request!;
         if (request.State == PathPlanState.Pending)
         {
-            request.Advance(_config.Planning!.Quota);
+            if (request.WaitsForMap && _cooldown == 0f && IsOutdated(request, position, region.Anchor))
+            {
+                CancelPlanning();
+                bool ready = BeginPlanning(position, region, radius);
+                if (!ready) _cooldown = _config.ReplanCooldownSeconds;
+                return ready;
+            }
+            request.Advance(Quota);
             // Even its final slice holds. The next owner call decides whether to adopt.
-            return false;
+            if (_config.Planning is not null || request.Result is null) return false;
         }
-        if (request.Result is { } path && request.StartsFrom(position))
+        if (request.Result is { IsCurrent: true } path && request.StartsFrom(position))
         {
             Adopt(path);
             return true;
         }
 
-        _request = null;
+        CancelPlanning();
         return BeginPlanning(position, region, radius);
     }
+
+    // A block can take any time to come, so a question that waits for one follows its goal and its body.
+    bool IsOutdated(PathPlanRequest request, Vector3 position, Vector3 anchor)
+        => Vector2.Distance(new(anchor.X, anchor.Z), new(_requestAnchor.X, _requestAnchor.Z)) > _config.GoalRetargetTolerance
+            || MathF.Abs(anchor.Y - _requestAnchor.Y) > _config.GoalRetargetVerticalTolerance
+            || !request.StartsFrom(position);
 
     void Adopt(NavPath path)
     {

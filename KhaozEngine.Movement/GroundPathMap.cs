@@ -1,0 +1,139 @@
+using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.Numerics;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Navigation;
+
+namespace KhaozEngine.Movement;
+
+/// <summary>A path world for one body. Its blocks come and go, and it holds none of the map itself.</summary>
+internal sealed class GroundPathMap : GroundMap
+{
+    private readonly uint _body;
+    private readonly float _radius;
+    private readonly NavNativeHandle _view;
+
+    internal GroundPathMap(NavPathWorld world, uint body, uint excludedAreas, float radius)
+    {
+        World = world;
+        _body = body;
+        _radius = radius;
+        _view = world.View(body, excludedAreas);
+        Routes = new NavWorldRouteMap(_view);
+    }
+
+    internal NavPathWorld World { get; }
+
+    internal NavNativeHandle View => _view;
+
+    internal override NavRouteMap Routes { get; }
+
+    internal override bool SupportsRequests => true;
+
+    internal override void Prepare()
+    {
+    }
+
+    internal override bool AllowsSegment(Vector3 from, Vector3 to) => _view.AllowsWalk(from, to, out _);
+
+    internal override bool CanWait => true;
+
+    internal override bool WaitsFor(Vector3 from, Vector3 to)
+    {
+        _view.AllowsWalk(from, to, out NavBlockPlace? missing);
+        if (missing is { } place) World.Want(place);
+        return missing is not null;
+    }
+
+    internal override PathPlanRequest Request(GroundPlanner planner, in GroundQuestion question)
+        => new GroundOwnRequest(planner, new(this, question, planner.Missing));
+
+    internal override bool SharesStart(Vector3 first, Vector3 second) => _view.SharesStart(first, second, 0f, 0f);
+
+    internal override NavNativeRoute FindPath(in GroundQuestion question, MissingBlocks missing)
+    {
+        // Nobody waits within one call.
+        var run = new GroundPathRun(this, question, missing == MissingBlocks.Close ? missing : MissingBlocks.Stop);
+        NavNativeSearch search = World.Searches.TryTake(out NavNativeSearch? free) ? free : new NavNativeSearch();
+        int spent = 0;
+        NavNativeRoute route = run.Advance(search, 0, ref spent) ?? new(NavPath.NotLoaded, 0d, 0, false, false);
+        World.Searches.Add(search);
+        return route;
+    }
+
+    internal override LeasedPathRequest Request(GroundPlanningWorkspaces pool, GroundPlanner planner,
+        in GroundQuestion question) => new GroundWorldRequest(pool, planner, new(this, question, planner.Missing));
+
+    internal override GroundMap For(GroundNavigation view) => new GroundPathMap(World, _body, view.ExcludedAreas, _radius);
+
+    /// <summary>The native form of a question. A goal that is the caller's own function first needs the blocks of its
+    /// square, and <paramref name="missing"/> names one that is not there.</summary>
+    internal NavNativeQuery Query(in GroundQuestion question, out NavBlockPlace? missing)
+    {
+        missing = null;
+        if (question.Region is not { } region)
+            return NavNativeQuery.ToPoint(question.Start, question.Point, _radius, question.Budget, question.Straighten);
+        if (NavNativeQuery.TryToReach(question.Start, region, _radius, question.Budget, question.Straighten,
+            out NavNativeQuery reach)) return reach;
+        // Without a place to stand at the start there is no route, and the caller's function is not asked.
+        if (!_view.Stands(question.Start, out missing)) return NavNativeQuery.ToCells(reach, [], 0);
+        khaoz_nav_cell[] cells = RentCells(region.Anchor, region.HorizontalExtent, null, out int count, out missing);
+        int chosen = 0;
+        foreach (khaoz_nav_cell cell in cells.AsSpan(0, count))
+            if (region.Contains(new(cell.feet.x, cell.feet.y, cell.feet.z))) cells[chosen++] = cell;
+        return NavNativeQuery.ToCells(reach, cells, chosen);
+    }
+
+    internal override GroundMapCoverage FindStands(Vector3 centre, float halfExtent, List<Vector3> feet)
+    {
+        (int X, int Z) own = World.Frame.ColumnOf(centre.X, centre.Z);
+        khaoz_nav_cell[] cells = RentCells(centre, halfExtent, own, out int count, out NavBlockPlace? missing);
+        GroundStands.Add(cells.AsSpan(0, count), own, centre, halfExtent, feet);
+        ArrayPool<khaoz_nav_cell>.Shared.Return(cells);
+        return missing is null ? GroundMapCoverage.Whole : GroundMapCoverage.Partial;
+    }
+
+    // The cells of a square and of one more column by row, column and rank, from the blocks that are there.
+    private khaoz_nav_cell[] RentCells(Vector3 centre, float halfExtent, (int X, int Z)? own, out int count,
+        out NavBlockPlace? missing)
+    {
+        NavWorldFrame frame = World.Frame;
+        float reach = own is null ? halfExtent : MathF.Max(halfExtent, frame.CellSize);
+        khaoz_nav_cell[] all = _view.RentWorldCells(centre, reach, out count, out missing);
+        if (missing is null) return all;
+        ArrayPool<khaoz_nav_cell>.Shared.Return(all);
+
+        // The call ends at the first block that is not there, and may have looked beyond the square for it.
+        missing = null;
+        (int firstX, int lastX) = frame.ColumnsWithin(centre.X, halfExtent, own?.X, alongX: true);
+        (int firstZ, int lastZ) = frame.ColumnsWithin(centre.Z, halfExtent, own?.Z, alongX: false);
+        all = [];
+        count = 0;
+        for (int z = firstZ >> NavWorldFrame.BlockShift; z <= lastZ >> NavWorldFrame.BlockShift; z++)
+            for (int x = firstX >> NavWorldFrame.BlockShift; x <= lastX >> NavWorldFrame.BlockShift; x++)
+            {
+                var place = new NavBlockPlace(x, z);
+                khaoz_nav_cell[] block = _view.RentWorldCells(frame.MiddleOf(place, centre.Y), frame.InnerExtent, out int listed,
+                    out NavBlockPlace? absent);
+                missing ??= absent;
+                Append(ref all, ref count, block.AsSpan(0, listed));
+                ArrayPool<khaoz_nav_cell>.Shared.Return(block);
+            }
+        all.AsSpan(0, count).Sort(static (a, b) => GroundStands.ByPlace(a, b));
+        return all;
+    }
+
+    private static void Append(ref khaoz_nav_cell[] all, ref int count, ReadOnlySpan<khaoz_nav_cell> more)
+    {
+        if (count + more.Length > all.Length)
+        {
+            khaoz_nav_cell[] larger = ArrayPool<khaoz_nav_cell>.Shared.Rent(Math.Max(2 * all.Length, count + more.Length));
+            all.AsSpan(0, count).CopyTo(larger);
+            if (all.Length > 0) ArrayPool<khaoz_nav_cell>.Shared.Return(all);
+            all = larger;
+        }
+        more.CopyTo(all.AsSpan(count));
+        count += more.Length;
+    }
+}

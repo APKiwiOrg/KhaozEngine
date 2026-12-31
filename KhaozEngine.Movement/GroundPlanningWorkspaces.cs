@@ -13,7 +13,7 @@ internal sealed class GroundPlanningWorkspaces : NavNativeWorkspaces
         : base(count, largestBudget)
         => _navigation = navigation;
 
-    internal static GroundPlanningWorkspaces Require(PathPlanWorkspaces workspaces)
+    internal static GroundPlanningWorkspaces Require(PathPlanWorkspaces? workspaces)
     {
         ArgumentNullException.ThrowIfNull(workspaces);
         return workspaces as GroundPlanningWorkspaces

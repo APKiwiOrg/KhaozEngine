@@ -23,6 +23,11 @@ internal sealed class GroundPursuitRoute
         _feet = feet;
     }
 
+    /// <summary>Whether the map still has the blocks that the route was found on.</summary>
+    internal bool IsCurrent => _path.IsCurrent;
+
+    internal void LetGo() => _path.LetGo();
+
     internal Vector3 Endpoint => _feet[^1];
     internal Vector3 Active => _feet[_index];
 
@@ -30,6 +35,7 @@ internal sealed class GroundPursuitRoute
         Vector3 start, Func<Vector3, Vector3, bool> allowsSegment, out GroundPursuitRoute? route)
     {
         route = null;
+        if (ReferenceEquals(path, NavPath.NotLoaded)) return GroundPursuitDetail.MapNotLoaded;
         if (path.Status == NavPathStatus.Partial) return GroundPursuitDetail.PartialRoute;
         if (path.Status != NavPathStatus.Complete) return GroundPursuitDetail.UnreachableRoute;
         if (path.Waypoints.Count == 0) return GroundPursuitDetail.EmptyRoute;

@@ -16,6 +16,25 @@ internal abstract class LeasedPathRequest : PathPlanRequest
 
     private protected bool HasLease => Slot >= 0;
 
+    private bool _gaveSlotUp;
+
+    /// <summary>Whether a request that waits for a part of the map can go on now.</summary>
+    private protected virtual bool CanGoOn() => true;
+
+    /// <summary>Leaves the slot to another request while this one waits for the map. Its search starts over.</summary>
+    internal void GiveSlotUp()
+    {
+        try
+        {
+            ClearLease();
+        }
+        finally
+        {
+            Slot = -1;
+            _gaveSlotUp = true;
+        }
+    }
+
     private protected sealed override void RunGuardedCall(PathWorkBudget? budget) => Workspaces.RunCall(this, budget);
 
     internal void RunOwnedCall(PathWorkBudget? budget) => base.RunGuardedCall(budget);
@@ -24,6 +43,13 @@ internal abstract class LeasedPathRequest : PathPlanRequest
 
     private protected sealed override void AdvanceCore(PathWorkBudget budget)
     {
+        if (_gaveSlotUp)
+        {
+            if (!CanGoOn()) return;
+            _gaveSlotUp = false;
+            Workspaces.JoinAgain(this);
+            if (State != PathPlanState.Pending) return;
+        }
         if (!HasLease) return;
         try
         {

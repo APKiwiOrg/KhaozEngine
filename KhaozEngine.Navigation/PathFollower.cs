@@ -228,6 +228,7 @@ public sealed partial class PathFollower
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));
         _config = config ?? PathFollowConfig.Default;
         _map = ResolvePlanningMap(map);
+        UsesPlanning = _config.Planning is not null || _planner is IIncrementalRegionPathPlanner { AlwaysRequests: true };
     }
 
     /// <summary>
@@ -331,10 +332,17 @@ public sealed partial class PathFollower
         ResetState();
     }
 
-    void ResetState()
+    // The hold of a route on a path world ends with the route.
+    void LeaveRoute()
     {
+        _path?.LetGo();
         _path = null;
         _index = 0;
+    }
+
+    void ResetState()
+    {
+        LeaveRoute();
         _cooldown = 0f;
         _plannedGoalXz = Vector2.Zero;
         _plannedGoalY = 0f;

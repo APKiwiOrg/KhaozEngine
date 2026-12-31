@@ -21,6 +21,11 @@ public sealed partial class MoveToRange
         return AllowsStep(body, accepted, tuning, context);
     }
 
+    // A body that was pushed off its route can stand beside a block that the route never needed.
+    private bool WaitsForGround(in MoveState body, in MoveState predicted, in MoveTuning tuning)
+        => _navigation is { Map.CanWait: true } && !_options.GoesWithoutMissingBlocks &&
+            _navigation.Map.WaitsFor(Feet(body, tuning), Feet(predicted, tuning));
+
     private bool AllowsStep(in MoveState body, in MoveState predicted, in MoveTuning tuning, GroundMoveContext context)
     {
         bool canSteer = predicted.Swimming ? _options.SteerWhileSwimming : predicted.Grounded;

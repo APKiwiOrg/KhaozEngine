@@ -31,6 +31,7 @@ internal sealed class NavSpaceRouteMap(NavSpace space) : NavRouteMap
 
     internal override NavDropTraversal? Drop(NavPath path, int index)
     {
+        if (index == 0) throw new InvalidOperationException("A Drop requires a mandatory source waypoint.");
         NavWaypoint source = path.Waypoints[index - 1], landing = path.Waypoints[index];
         NavGrid from = _space.Layers[source.Layer], to = _space.Layers[landing.Layer];
         var (sx, sz) = from.CellOf(source.Position.X, source.Position.Y);

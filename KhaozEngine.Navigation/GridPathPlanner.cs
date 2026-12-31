@@ -98,6 +98,8 @@ public sealed class GridPathPlanner : IIncrementalRegionPathPlanner
 
     bool IIncrementalRegionPathPlanner.SupportsRequests => _hasRegionSurfaces;
 
+    bool IIncrementalRegionPathPlanner.AlwaysRequests => false;
+
     NavRouteMap IIncrementalRegionPathPlanner.RouteMap => new NavSpaceRouteMap(_space);
 
     PathPlanWorkspaces IIncrementalRegionPathPlanner.CreateWorkspaces(int count, PathQueryBudget largestBudget)
@@ -114,7 +116,7 @@ public sealed class GridPathPlanner : IIncrementalRegionPathPlanner
     }
 
     PathPlanRequest IIncrementalRegionPathPlanner.BeginPath(Vector3 start, NavGoalRegion goal, float agentRadius,
-        PathQueryBudget budget, PathPlanWorkspaces workspaces)
+        PathQueryBudget budget, PathPlanWorkspaces? workspaces)
     {
         RequireRequests();
         return Workspaces.Require(workspaces).Begin(this, start, goal, agentRadius, budget);
@@ -134,7 +136,7 @@ public sealed class GridPathPlanner : IIncrementalRegionPathPlanner
 
         internal GridPathPlanner Planner => planner;
 
-        internal static Workspaces Require(PathPlanWorkspaces workspaces)
+        internal static Workspaces Require(PathPlanWorkspaces? workspaces)
         {
             ArgumentNullException.ThrowIfNull(workspaces);
             return workspaces as Workspaces ?? throw new ArgumentException(Foreign, nameof(workspaces));

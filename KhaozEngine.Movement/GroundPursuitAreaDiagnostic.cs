@@ -9,7 +9,7 @@ internal static class GroundPursuitAreaDiagnostic
     internal static GroundPursuitDetail Classify(GroundNavigation? navigation, Vector3 feet, NavGoalRegion goal,
         float radius, PathQueryBudget budget, GroundPursuitDetail detail)
     {
-        if (navigation?.AreaExclusionSource is not { } source) return detail;
+        if (detail == GroundPursuitDetail.MapNotLoaded || navigation?.AreaExclusionSource is not { } source) return detail;
         // Only a validated walking route under the original policy witnesses an area-specific refusal.
         // Keep the same bounded query policy, and never steer or admit this diagnostic route.
         var planner = new GroundPlanner(source, straighten: true);

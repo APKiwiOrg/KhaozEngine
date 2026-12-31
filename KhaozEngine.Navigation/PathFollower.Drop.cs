@@ -69,10 +69,10 @@ public sealed partial class PathFollower
         output = default;
         if (_path is null || _index >= _path.Waypoints.Count ||
             _path.Waypoints[_index].Kind != NavWaypointKind.Drop) return false;
-        if (_map is null || _index == 0)
-            throw new InvalidOperationException("A Drop requires a physical NavSpace and a mandatory source waypoint.");
+        if (_map is null) throw new InvalidOperationException("A Drop requires a physical NavSpace.");
         _drop = _map.Drop(_path, _index);
-        output = DropOutput();
+        output = _drop is not null ? DropOutput()
+            : new() { State = PathFollowState.Dropping, ActiveWaypoint = _path.Waypoints[_index].Position };
         return true;
     }
 

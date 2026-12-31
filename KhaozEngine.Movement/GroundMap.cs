@@ -30,6 +30,9 @@ internal abstract class GroundMap
     /// <summary>Whether routes can be planned over several calls.</summary>
     internal abstract bool SupportsRequests { get; }
 
+    /// <summary>Whether a route can wait for a part of the map.</summary>
+    internal virtual bool CanWait => false;
+
     /// <summary>Makes what the first question needs.</summary>
     internal abstract void Prepare();
 
@@ -40,6 +43,13 @@ internal abstract class GroundMap
 
     /// <summary>Runs one question to its end.</summary>
     internal abstract NavNativeRoute FindPath(in GroundQuestion question, MissingBlocks missing);
+
+    /// <summary>Whether a segment needs a part of the map that is not loaded, which this then asks for.</summary>
+    internal virtual bool WaitsFor(Vector3 from, Vector3 to) => false;
+
+    /// <summary>A question that can wait for a part of the map, for a mover without a pool.</summary>
+    internal virtual PathPlanRequest Request(GroundPlanner planner, in GroundQuestion question)
+        => throw new System.NotSupportedException("A whole map answers at once.");
 
     /// <summary>The same question, spread over the calls of its owner.</summary>
     internal abstract LeasedPathRequest Request(GroundPlanningWorkspaces pool, GroundPlanner planner,

@@ -88,6 +88,13 @@ public sealed partial class PathFollower
             return Arrive();
         }
 
+        // The body only walks a route while the map has the blocks that it was found on.
+        if (typeof(TPlanning) == typeof(IncrementalPlanning) && _path is { IsCurrent: false })
+        {
+            LeaveRoute();
+            _cooldown = 0f;
+        }
+
         bool pointIntentMatches;
         bool replanned;
         if (typeof(TPlanning) == typeof(IncrementalPlanning) && region is not null && _request is not null)
@@ -128,6 +135,7 @@ public sealed partial class PathFollower
                 pointIntentMatches = true;
                 goto FollowRoute;
             }
+            _path?.LetGo();
             _path = region is not null
                 ? ((IRegionPathPlanner)_planner).FindPath(position, region, agentRadius, _config.Budget)
                 : _planner.FindPath(position, goal, agentRadius, _config.Budget);
@@ -171,8 +179,7 @@ public sealed partial class PathFollower
             }
 
             NavPathStatus status = _path.Status;
-            _path = null;
-            _index = 0;
+            LeaveRoute();
             if (status == NavPathStatus.Complete)
             {
                 return pointIntentMatches ? Arrive()
@@ -200,8 +207,7 @@ public sealed partial class PathFollower
     PathFollowOutput Arrive()
     {
         _drop = null;
-        _path = null;
-        _index = 0;
+        LeaveRoute();
         _freshRegionTerminal = false;
         return new PathFollowOutput { WorldDir = Vector2.Zero, State = PathFollowState.Arrived, ActiveWaypoint = Vector2.Zero, HopStart = Vector2.Zero };
     }

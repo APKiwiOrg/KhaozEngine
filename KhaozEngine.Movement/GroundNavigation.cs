@@ -20,24 +20,37 @@ public sealed partial class GroundNavigation
 
     internal GroundNavigation(NavTraversalGraph graph, in MoveTuning tuning, NavAreaFootprint footprint, bool aquatic, float maxDropMetres = 0,
         bool allowTerrainDescents = false)
+        : this(tuning, footprint.Areas, aquatic, maxDropMetres, allowTerrainDescents)
     {
         _graph = graph;
+        _footprint = footprint;
+        _whole = new WholeGroundMap(this);
+        Map = MapForTests?.Invoke(this) ?? _whole;
+    }
+
+    /// <summary>One body of a path world. Its numbers there are the ones of this tuning.</summary>
+    internal GroundNavigation(NavPathWorld world, uint body, in MoveTuning tuning, NavAreaFilter areas,
+        GroundProfileOptions options)
+        : this(tuning, areas, options.Aquatic, options.MaxDropMetres, options.AllowTerrainDescents)
+        => Map = new GroundPathMap(world, body, 0, tuning.CapsuleRadius);
+
+    private GroundNavigation(in MoveTuning tuning, NavAreaFilter areas, bool aquatic, float maxDropMetres,
+        bool allowTerrainDescents)
+    {
         _tuning = new ProfileTuning(tuning.CapsuleRadius, tuning.CapsuleHalfHeight, tuning.MaxSlopeRadians, tuning.StepHeight);
         _swim = new SwimFractions(tuning.SwimEnterDepthFraction, tuning.SwimExitDepthFraction,
             tuning.SwimSurfaceSubmersionFraction);
-        _footprint = footprint;
         Aquatic = aquatic;
         MaxDropMetres = maxDropMetres == 0 ? 0 : maxDropMetres;
         AllowTerrainDescents = allowTerrainDescents;
-        Identity = new(new NavBakeProfile("", tuning, footprint.Areas)
+        Identity = new(new NavBakeProfile("", tuning, areas)
         {
             Aquatic = aquatic,
             MaxDropMetres = MaxDropMetres,
             AllowTerrainDescents = allowTerrainDescents
         }.ResolveKind(), tuning, MaxDropMetres, allowTerrainDescents);
-        _whole = new WholeGroundMap(this);
-        Map = MapForTests?.Invoke(this) ?? _whole;
         Planner = new GroundPlanner(this, straighten: false);
+        Map = null!;
     }
 
     /// <summary>True when the profile was baked aquatic, with float nodes where its body rests while swimming.</summary>

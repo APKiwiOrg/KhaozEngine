@@ -22,7 +22,8 @@ public enum GroundPursuitStatus
 /// including actual-to-route entry or a shortcut, failed supported-walk admission. NoDirection means the route
 /// cannot supply a usable horizontal commitment direction. ProfileMismatch includes unsupported context bindings.
 /// ExcludedArea means the additional area exclusion refused the route while the original baked profile admits
-/// a complete supported-walk route under the same query budget.</summary>
+/// a complete supported-walk route under the same query budget. MapNotLoaded means that the route needs a part of the
+/// map that is not loaded, which no whole map has.</summary>
 public enum GroundPursuitDetail
 {
     None,
@@ -40,6 +41,7 @@ public enum GroundPursuitDetail
     ActiveCommitment,
     NotAdmitted,
     ExcludedArea,
+    MapNotLoaded,
 }
 
 /// <summary>A pursuit decision, with no actor identity, physics mutation or player-facing text.</summary>

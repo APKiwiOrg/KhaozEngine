@@ -61,7 +61,7 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
     /// <summary>Gives a new request a free slot, or queues it behind the earlier waiters.</summary>
     private protected PathPlanRequest Attach(LeasedPathRequest request)
     {
-        if (_firstWaiter is null && _free.TryPop(out int slot))
+        if (_firstWaiter is null && (_free.TryPop(out int slot) || TakeFromWaitingForMap(out slot)))
         {
             Grant(request, slot);
         }
@@ -74,6 +74,26 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
             _waits++;
         }
         return request;
+    }
+
+    /// <summary>Puts a request that gave its slot up behind the others again.</summary>
+    internal void JoinAgain(LeasedPathRequest request)
+    {
+        if (_disposed) request.CancelOwned();
+        else Attach(request);
+    }
+
+    // A request that waits for a part of the map keeps its slot only while nobody else needs one.
+    bool TakeFromWaitingForMap(out int slot)
+    {
+        for (slot = 0; slot < _owners.Length; slot++)
+            if (_owners[slot] is { WaitsForMap: true } owner)
+            {
+                owner.GiveSlotUp();
+                _owners[slot] = null;
+                return true;
+            }
+        return false;
     }
 
     /// <summary>Returns a lease only after the request has completed or been cancelled.</summary>
@@ -95,19 +115,25 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
 
         _owners[slot] = null;
         if (_disposed) return;
-        if (_firstWaiter is { } next)
-        {
-            RemoveWaiter(next);
-            Grant(next, slot);
-        }
-        else
-            _free.Push(slot);
+        if (!GrantNext(slot)) _free.Push(slot);
+    }
+
+    bool GrantNext(int slot)
+    {
+        if (_firstWaiter is not { } next) return false;
+        RemoveWaiter(next);
+        Grant(next, slot);
+        return true;
     }
 
     internal void RunCall(LeasedPathRequest request, PathWorkBudget? budget)
     {
         using var call = new PoolCall(this);
         request.RunOwnedCall(budget);
+        if (_firstWaiter is null || request is not { WaitsForMap: true, Slot: >= 0 and var slot }) return;
+        request.GiveSlotUp();
+        _owners[slot] = null;
+        GrantNext(slot);
     }
 
     public override void Dispose()

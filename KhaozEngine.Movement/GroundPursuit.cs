@@ -28,7 +28,7 @@ public sealed class GroundPursuit
     /// and resolved context binding must match the profile. Follower defaults supply query and replan policy.</summary>
     /// <exception cref="ArgumentException"><paramref name="follow"/> enables fixed-quota planning.</exception>
     public GroundPursuit(GroundNavigation navigation, PathFollowConfig? follow = null)
-        : this(new GroundPlanner(navigation ?? throw new ArgumentNullException(nameof(navigation)), straighten: true),
+        : this(new GroundPlanner(navigation ?? throw new ArgumentNullException(nameof(navigation)), straighten: true, MissingBlocks.Stop),
             navigation.Map.Routes, navigation.AllowsSegment, follow)
     {
         _navigation = navigation;
@@ -101,6 +101,7 @@ public sealed class GroundPursuit
         NavGoalRegion goal = GroundPursuitGoal.Create(tuning, current, _settings.StopDistance);
         Vector3 feet = Feet(body, tuning);
         _cooldown = MathF.Max(0, _cooldown - dt);
+        if (!_route.IsCurrent) return Plan(feet, goal, tuning.CapsuleRadius, GroundPursuitStatus.Travelling);
         bool entryAllowed = _route.Advance(feet, _follow.AcceptRadius, _allowsSegment);
         bool terminal = _route.AtTerminal(feet, _follow.AcceptRadius);
         if (!terminal) _freshTerminal = false;
@@ -124,6 +125,7 @@ public sealed class GroundPursuit
     /// teleporting or manually cancelling. Tick after reset returns UnsupportedState with NotAdmitted.</summary>
     public void Reset()
     {
+        _route?.LetGo();
         _route = null;
         _settings = default;
         _plannedAnchor = default;
@@ -136,9 +138,20 @@ public sealed class GroundPursuit
     {
         NavPath path = _planner.FindPath(feet, goal, radius, _budget);
         GroundPursuitDetail detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out var route);
+        if (detail != GroundPursuitDetail.None && !path.IsCurrent)
+        {
+            // The loader replaced a block between the search and the check.
+            path = _planner.FindPath(feet, goal, radius, _budget);
+            detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out route);
+            if (detail != GroundPursuitDetail.None && !path.IsCurrent) detail = GroundPursuitDetail.MapNotLoaded;
+        }
         if (detail != GroundPursuitDetail.None)
+        {
+            path.LetGo();
             return Finish(GroundPursuitStatus.NoPath,
                 GroundPursuitAreaDiagnostic.Classify(_navigation, feet, goal, radius, _budget, detail));
+        }
+        _route?.LetGo();
         _route = route!;
         _route.Advance(feet, _follow.AcceptRadius, _allowsSegment);
         _plannedAnchor = goal.Anchor;

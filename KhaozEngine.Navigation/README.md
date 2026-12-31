@@ -408,7 +408,10 @@ long as the space or graph. A grid of 1000 by 1000 cells with every tenth cell c
 the copy. (Measured on 30 December 2026 on an Apple M2 Max, the middle of ten rounds.)
 
 The same internal handle can own a [path world](../native/README.md#path-worlds) in place of a map: the loaded blocks of
-a map that is too large for one copy. A search over it gives the routes of the whole map. No public type offers it yet.
+a map that is too large for one copy. A search over it gives the routes of the whole map. `PathFollower` follows such a
+route when its planner asks a path world. It then plans through a request even without a pool, so a question can wait for
+a block over several ticks. No public type offers it yet. How movers use it is in the
+[Movement README](../KhaozEngine.Movement/README.md#a-profile-over-loaded-blocks).
 
 The constructor refuses what the copy cannot hold. A grid whose cell size or origin is not finite, a link of an unknown
 kind and a Stair or Drop without a price in `float` each throw `ArgumentException`. So does a graph of another space.

@@ -45,6 +45,9 @@ internal abstract class PathPlanRequest : IDisposable
     /// which may be <see cref="NavPath.Unreachable"/>. Null after a cancel.</summary>
     public NavPath? Result => State == PathPlanState.Ready ? _result : null;
 
+    /// <summary>Whether the request is pending because a part of the map that it needs is not loaded.</summary>
+    internal virtual bool WaitsForMap => false;
+
     /// <summary>The work units this request has spent so far. The frozen inputs and the operation weights determine
     /// what a completed request spent. Cancellation preserves the work already spent.</summary>
     public long WorkSpent { get; private set; }

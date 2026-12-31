@@ -59,8 +59,11 @@ public sealed partial class MoveToRange
     private static IRegionPathPlanner CreatePlanner(GroundNavigation? navigation, RouteApproachOptions? options)
     {
         ArgumentNullException.ThrowIfNull(navigation);
+        bool waits = navigation.Map.CanWait && options is { GoesWithoutMissingBlocks: false };
         // A straightening mover owns its planner, which holds the one-time fallback of this body.
-        return options is { StraightenRoutes: true } ? new GroundPlanner(navigation, straighten: true) : navigation.Planner;
+        return waits || options is { StraightenRoutes: true }
+            ? new GroundPlanner(navigation, options!.StraightenRoutes, waits ? MissingBlocks.Wait : MissingBlocks.Close)
+            : navigation.Planner;
     }
 
     private MoveToRange(IRegionPathPlanner planner, NavRouteMap map,
@@ -180,6 +183,7 @@ public sealed partial class MoveToRange
         MoveState predicted = context.Step(body, command, run, dt, tuning);
         if (!AllowsStep(body, predicted, tuning, context))
         {
+            if (WaitsForGround(body, predicted, tuning)) return Hold(RangeMoveStatus.WaitingForPath);
             FallBackToRawRoute<TPlanning>();
             return Counted(body, Hold(RangeMoveStatus.Following));
         }

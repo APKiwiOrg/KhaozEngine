@@ -624,15 +624,22 @@ TEST_CASE("rows that do nothing are carried over and counted") {
     text =
         with_rows(std::move(text), {"nativeResourceTransforms",
                                     transform("Light", "stage/glow-light/glow") + "," + transform("Marker", "nobody") +
-                                        "," + transform("Marker", "nowhere", "63.99999999999999", "-1e-300")});
+                                        "," + transform("Marker", "nowhere", "63.99999999999999", "-1e-300") + "," +
+                                        transform("Marker", "sign", "-70")});
     text = with_rows(std::move(text),
                      {"attachments", R"({"placementId":"gone","resourceId":"glow-light","resourceSha256":")" +
                                          std::string(64, 'b') + R"(","kind":"Light","children":[],"retired":true})"});
-    text = with_rows(std::move(text),
-                     {"transfers", R"({"instanceId":"gone","binding":{"child":{"kind":"Light","key":"spare"},)"
-                                   R"("worldId":"spare","numericId":null,"removed":false},"retired":true})"});
+    const auto transfer = [](std::string_view kind, std::string_view id) {
+        return R"({"instanceId":"gone","binding":{"child":{"kind":")" + std::string(kind) + R"(","key":")" +
+               std::string(id) + R"("},"worldId":")" + std::string(id) +
+               R"(","numericId":null,"removed":false},"retired":true})";
+    };
+    // The name of the marker is only kept, so its transform has no owner. The roof is one of an object that is gone.
+    text = with_rows(std::move(text), {"transfers", transfer("Light", "spare") + "," + transfer("Marker", "sign") +
+                                                        "," + transfer("Placement", "old-top")});
+    text = with_rows(std::move(text), {"roofs", R"({"scope":"World","kind":"Placement","id":"old-top"})"});
     folder_budget budget;
-    const auto answer = convert_folder(*map_in(text), models_of("yard"), budget, convert_work::write_only);
+    const auto answer = convert_folder(*map_in(text), models_of("yard"), budget);
     if (const auto* failure = std::get_if<convert_failure>(&answer)) {
         CAPTURE(static_cast<int>(failure->fault));
         CAPTURE(failure->kind.view());
@@ -641,8 +648,9 @@ TEST_CASE("rows that do nothing are carried over and counted") {
     }
     const auto& folder = std::get<converted_folder>(answer);
     CHECK(folder.resting.transforms_inside == 1);
-    CHECK(folder.resting.transforms_without_owner == 2);
-    CHECK(folder.resting.transfers_without_building == 1);
+    CHECK(folder.resting.transforms_without_owner == 3);
+    CHECK(folder.resting.transfers_without_building == 3);
+    CHECK(folder.resting.roofs_without_object == 1);
     const auto square_of = [&](std::string_view row) {
         const auto file = std::ranges::find_if(folder.files, [&](const written_file& each) {
             return each.name.kind == folder_kind::things && each.text.find(row) != std::string::npos;
@@ -653,8 +661,33 @@ TEST_CASE("rows that do nothing are carried over and counted") {
     CHECK(square_of(R"("ownerId":"stage/glow-light/glow")") == square_place{-2, -1});
     CHECK(square_of(R"("ownerId":"nobody")") == square_place{2, 1});
     CHECK(square_of(R"("ownerId":"nowhere")") == square_place{0, -1});
+    CHECK(square_of(R"("ownerId":"sign")") == square_place{-2, 1});
+    CHECK(square_of(R"({"roof":{"scope":"World","kind":"Placement","id":"old-top"})") == square_place{0, 0});
     CHECK(square_of(R"({"attachment":{"placementId":"gone")") == square_place{0, 0});
     CHECK(square_of(R"({"transfer":{"instanceId":"gone")") == square_place{0, 0});
+}
+
+TEST_CASE("the marker of a building is compared in a map that has no list for markers") {
+    auto text = canonical_line(read_bytes("fixtures/map/maps/rooms/whole.json"));
+    REQUIRE(text.find("buildingIntent") == std::string::npos);
+    constexpr std::string_view key = R"({"kind":"Marker","key":"sign"})", still = R"({"x":0,"y":0,"z":0})";
+    text = with_rows(std::move(text), {"entries", R"({"child":)" + std::string(key) +
+                                                      R"(,"worldId":"east/sign","numericId":null,"removed":false})"});
+    text = with_rows(
+        std::move(text),
+        {"overrides", R"({"type":"Add","child":)" + std::string(key) + R"(,"value":{"type":"Marker","key":)" +
+                          std::string(key) + R"(,"value":{"payloadVersion":1,"id":"sign","name":"Sign",)" +
+                          R"("position":)" + std::string(still) +
+                          R"(,"yawRadians":0,"role":"entrance","enabled":true,"tags":[]},"localTransform":)" +
+                          R"({"position":)" + std::string(still) + R"(,"yawRadians":0,"scale":1},"references":[]}})"});
+    folder_budget budget;
+    const auto answer = convert_folder(*map_in(text), models_of("rooms"), budget);
+    const auto* failure = std::get_if<convert_failure>(&answer);
+    CAPTURE(failure == nullptr ? "" : std::string(failure->kind.view()) + " " + std::string(failure->name()));
+    REQUIRE(failure == nullptr);
+    CHECK(std::ranges::any_of(std::get<converted_folder>(answer).files, [](const written_file& file) {
+        return file.name.kind == folder_kind::places && file.text.find(R"("east/sign")") != std::string::npos;
+    }));
 }
 
 TEST_CASE("a transform that rests stands with the building that keeps its name, or at its own position") {

@@ -131,6 +131,8 @@ struct resting_rows {
     std::uint64_t transforms_inside = 0;
     std::uint64_t transforms_without_owner = 0;
     std::uint64_t transfers_without_building = 0;
+    /// Roofs of objects that are gone and whose names a building or a transfer keeps.
+    std::uint64_t roofs_without_object = 0;
 };
 
 /// What a reader of the pages does to follow each name. Every name is in one of these numbers.

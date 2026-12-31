@@ -103,7 +103,7 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 | `light` | `MapLocalLightDoc` | id | its owner, else position, moved by its transform |
 | `marker` | `MapLocalMarkerDoc` | id | position, moved by its transform |
 | `spawn`, `playerSpawn` | `MapSpawn`, `MapPlayerSpawn` | id | x, z |
-| `roof` | `MapPrefabReference` from `roofs` | scope, kind, id | its target |
+| `roof` | `MapPrefabReference` from `roofs` | scope, kind, id | its target, else the building or the retired transfer that keeps the name |
 | `roofLink` | `MapRoofLinkDoc` | id | its roof |
 | `roofGroup` | `MapRoofGroupDoc` | id | its first room in ordinal id order, else (0,0) |
 | `storey` | `MapStoreyDoc` | id | first prism that names it (patch order, then record id), else its instance, else (0,0) |
@@ -120,7 +120,8 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 - A water row over 64 KiB is refused.
 - **A transform is in force when its owner has a row of its own in the same square.** When that row stands in another square, or in the `surfaces` of `map.json`, the answer is `missing_target`: a floor with a transform stands in `things`.
 - **Any other transform rests.** Nobody has its owner, the owner is removed, or it comes out of a building or a model, which place it themselves. Format 9 keeps such a row and moves nothing with it in a scene, though a full resolution moves the floor, the record or the light of a model with it and refuses it for the child of a standing building. Here it stays in its file, moves nothing and leads nowhere. The building of a removed child still keeps the name, so the row stays in the square of that building, and whoever puts the child back finds it there. It counts only in the digests of its square (section 7), like every other transform. A medium of `map.json` may have a transform too, which also moves nothing.
-- **A transfer whose building nobody has rests too.** Format 9 takes it everywhere. It leads nowhere, and its name and its number stay kept.
+- **A transfer whose building nobody has rests too.** Format 9 takes it everywhere. It leads nowhere, and its name and its number stay kept. A name that only a transfer keeps is no home for a transform.
+- **A roof rests when its object is gone** and a removed building, a removed child or a retired transfer keeps the name. Format 9 leaves it in the list and passes over it.
 - **The conversion carries rows that rest over as they are** and counts them. A map in which any other row names something that nobody has is refused, with all these names at once.
 - **An attachment needs its object beside it,** alive and in the same square, else it is `missing_target`. With `retired` it names nothing, and its object and its children may be gone.
 - **A water row takes a medium of `map.json`.** The medium of a building belongs to that building alone.
@@ -325,7 +326,9 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | `kemap/world/1` | settings digest, `[x,z,region digest]` by z, x | the authored identity, tools | file form, display names |
 | `kemap/native-authored/3` | as `/2`, but `worldDigest` in place of `rootDigest`, `contentDigest` and `patches` | `MapResolverV2`, the edit tool | file form |
 | `kemap/foliage-batch/3` | as `/2`, but the raster part ends with the samples that this chunk can read | plant batches, in memory | growth of the world elsewhere |
-| `kemap/foliage-authored/2` | settings digest, `[x,z,plants digest]` of the squares whose density the window can read, by z, x | `foliage-context/1` | plants elsewhere |
+| `kemap/foliage-authored/2` | settings digest, `[x,z,plants digest]` by z, x of the squares whose density the window can read and of the home squares of the plant rows in them, each square once | `foliage-context/1` | plants elsewhere |
+
+**Why the plants of a window ask for squares outside of it.** A mask or an owner support stands in the square of its owner. A change that keeps its rectangle is seen only in the digest of that square, not in the plant rows that reach into the window.
 
 **A transform** goes in as `[kind,ownerId,transform]`, **an attachment** as `[placementId,resourceId,resourceSha256,retired,[[kind,key,worldId,anchor,ownerLocalPose]]]`. Their `sourceDigest` stays out, because it also covers looks.
 

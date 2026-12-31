@@ -7655,9 +7655,9 @@ or too much, or another box.
 A map in which rows name things that nobody has is refused with all these names at once: `convert_failure::missing` has
 every one with its square, and how many there are of each kind. A name that nobody has inside of a building or a model
 is only counted, in `converted_folder::missing`, because format 9 opens the map, but a light without its object is
-refused there too. Three kinds of rows may outlive what they name and do nothing in format 9: a transform without a row
-of its owner, a retired attachment and a transfer without its building. They are carried over, and
-`converted_folder::resting` counts the transforms and the transfers.
+refused there too. Four kinds of rows may outlive what they name and do nothing in format 9: a transform without a row
+of its owner, a retired attachment, a transfer without its building and a roof whose object is gone while something
+keeps its name. They are carried over, and `converted_folder::resting` counts all but the attachments.
 
 A model or the file of a building that is not there is a name without a target too. Format 9 stops at it and at some
 others, and then the names come from the rows of the map alone. A name that the model of an object could bring is

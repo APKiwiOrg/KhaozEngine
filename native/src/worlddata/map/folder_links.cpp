@@ -2,6 +2,7 @@
 
 #include "answer_errors.hpp"
 #include "building_intent.hpp"
+#include "effective_roofs.hpp"
 #include "folder_link_texts.hpp"
 #include "foliage.hpp"
 #include "ground_lattice.hpp"
@@ -669,11 +670,10 @@ class link_reader::work {
         add_links(own, own);
     }
     void add_prefabs(const prefab_set_records& set) {
-        for (const auto& instance : set.instances) {
+        for (const auto& instance : set.instances)
             has(check_kind::instance, instance.id);
-            for (const auto& binding : instance.bindings.entries)
-                kept_.insert(name({kind_of(binding.child.kind), binding.world_id}));
-        }
+        visit_gone_placements(std::span(set.instances), set.transfers,
+                              [this](std::string_view id) { gone_.insert(name({check_kind::placement, id})); });
         for (const auto& transfer : set.transfers) {
             const auto& child = transfer.binding.child;
             add_link(name(check_kind::transfer, {transfer.instance_id, child.kind, child.key}),
@@ -756,8 +756,10 @@ class link_reader::work {
                 continue;
             }
             // Format 9 leaves an object in the list of the roofs when it goes.
-            if (link.row.kind == check_kind::roof && kept_.contains(link.target))
+            if (link.row.kind == check_kind::roof && gone_.contains(link.target)) {
+                ++result_->resting.roofs_without_object;
                 continue;
+            }
             const bool of_assets = link.target.kind == check_kind::asset || link.target.kind == check_kind::prefab;
             // Format 9 builds no scene around a light without its object, even in a building.
             const bool inside = (link.row.kind == check_kind::instance || link.row != link.holder) &&
@@ -969,7 +971,7 @@ class link_reader::work {
     std::pmr::set<link_name, link_name_less> follows_{&memory_};
     std::pmr::set<link_name, link_name_less> walked_{&memory_};
     std::pmr::set<std::string_view, ordinal_less> texts_{&memory_};
-    std::pmr::set<link_name, link_name_less> kept_{&memory_};
+    std::pmr::set<link_name, link_name_less> gone_{&memory_};
     std::pmr::map<std::string_view, patch_key_view, ordinal_less> patches_{&memory_};
     std::pmr::map<link_name, effective_transform, link_name_less> poses_{&memory_};
     std::pmr::map<link_name, floor, link_name_less> floors_{&memory_};

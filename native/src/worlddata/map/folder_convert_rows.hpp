@@ -174,6 +174,8 @@ class rows {
     std::pmr::deque<std::string> texts_{&memory};
     std::pmr::map<name_key, square_place> homes_{&memory};
     std::pmr::map<name_key, square_place> bound_homes_{&memory};
+    /// The objects whose names a retired transfer keeps, by their quoted ids.
+    std::pmr::map<std::string_view, square_place> gone_{&memory};
     std::pmr::map<name_key, const standalone_transform*> transforms_{&memory};
     moved_outlines outlines_{budget, memory};
     std::pmr::map<std::string_view, const root_frame*, std::less<>> frames_{&memory};

@@ -279,6 +279,7 @@ check_answer check_folder(std::shared_ptr<const map_lease> source, const map_lin
     const auto& resting = links.resting;
     rest(check_kind::transform, resting.transforms_inside + resting.transforms_without_owner);
     rest(check_kind::transfer, resting.transfers_without_building);
+    rest(check_kind::roof, resting.roofs_without_object);
     return report;
 }
 

@@ -97,8 +97,8 @@ class old_squares {
     old_squares(fact_list& facts, const map_expansion_input& input, const map_links& links, const outline_moves& moves,
                 const fp::FpScope& scope, conversion::conversion_memory& memory)
         : facts_(facts), input_(input), root_(*input.lease.picture().root), links_(links), moves_(moves), scope_(scope),
-          stands_(&memory), kept_(&memory), poses_(&memory), floors_(&memory), first_patches_(&memory),
-          storeys_(&memory) {
+          stands_(&memory), kept_(&memory), left_(&memory), gone_(&memory), poses_(&memory), floors_(&memory),
+          first_patches_(&memory), storeys_(&memory) {
         if (const auto* transforms = root_.resource_transforms())
             for (const auto& row : transforms->rows())
                 poses_.emplace(link_name{kind_of(row.kind), row.owner_id}, row.pose);
@@ -114,10 +114,16 @@ class old_squares {
             buildings(prefabs->data());
         ground();
         water();
-        if (const auto* intent = root_.building_intent())
+        const auto* intent = root_.building_intent();
+        if (intent != nullptr)
             annotations(intent->data());
+        for (const auto& marker : links_.markers)
+            if (marker.row.kind == check_kind::instance)
+                add_marker(marker);
         if (prefabs != nullptr)
             handed_over(prefabs->data());
+        if (intent != nullptr)
+            roofs(intent->data().roofs);
         transforms();
         areas();
         plants();
@@ -154,15 +160,15 @@ class old_squares {
     }
 
     /// Where a thing stands: by a row of its own, with the building or the object that brings it, or where a building
-    /// keeps its name.
+    /// keeps its name. A transfer only keeps a name free.
     [[nodiscard]] std::optional<square_place> home(link_name name) const {
         if (const auto own = stands_.find(name); own != stands_.end())
             return own->second;
         if (const auto brought = links_.homes.find(name); brought != links_.homes.end())
             if (const auto by = stands_.find(brought->second); by != stands_.end())
                 return by->second;
-        const auto kept = kept_.find(name);
-        return kept == kept_.end() ? std::nullopt : std::optional(kept->second);
+        const auto left = left_.find(name);
+        return left == left_.end() ? std::nullopt : std::optional(left->second);
     }
     [[nodiscard]] square_place home_or_origin(link_name name) const { return home(name).value_or(square_place{}); }
 
@@ -214,8 +220,12 @@ class old_squares {
         for (const auto& instance : set.instances) {
             const auto square = square_at(instance.transform.position.x, instance.transform.position.z);
             own_row({check_kind::instance, instance.id}, square);
-            for (const auto& binding : instance.bindings.entries)
-                bound(binding, square, instance.removed || binding.removed);
+            for (const auto& binding : instance.bindings.entries) {
+                const bool left = instance.removed || binding.removed;
+                bound(binding, square, left);
+                if (left)
+                    left_.emplace(link_name{kind_of(binding.child.kind), binding.world_id}, square);
+            }
         }
     }
     void bound(const prefab_binding& binding, square_place square, bool kept) {
@@ -233,6 +243,8 @@ class old_squares {
             const auto& child = transfer.binding.child;
             row({transfer.instance_id, name_of(check_kind::transfer), child.kind, child.key}, square);
             bound(transfer.binding, square, true);
+            if (transfer.retired && child.kind == "Placement")
+                gone_.emplace(transfer.binding.world_id, square);
         }
         for (const auto& attachment : set.attachments)
             row({attachment.placement_id, name_of(check_kind::attachment), attachment.kind, attachment.resource_id},
@@ -363,11 +375,14 @@ class old_squares {
             const auto at = placed(name, {light.position.x, light.position.y, light.position.z});
             own_row(name, light.owner ? target_square(*light.owner) : square_at(at.x, at.z));
         }
-        for (const auto& roof : intent.roofs)
-            row({roof.id, name_of(check_kind::roof), roof.kind}, target_square(roof));
-        for (const auto& marker : links_.markers)
-            if (marker.row.kind == check_kind::instance)
-                add_marker(marker);
+    }
+    /// An object can leave the list of the roofs behind, and then the transfer that keeps its name says the square.
+    void roofs(std::span<const prefab_reference> rows) {
+        for (const auto& roof : rows) {
+            const auto gone = gone_.find(roof.id);
+            row({roof.id, name_of(check_kind::roof), roof.kind},
+                home({kind_of(roof.kind), roof.id}).value_or(gone == gone_.end() ? square_place{} : gone->second));
+        }
     }
     [[nodiscard]] square_place target_square(const prefab_reference& target) const {
         return home_or_origin({kind_of(target.kind), target.id});
@@ -509,6 +524,10 @@ class old_squares {
     names_of_rows stands_;
     /// The names of removed children, removed buildings and transfers.
     std::pmr::multimap<link_name, square_place, link_name_less> kept_;
+    /// The names of removed children and of the children of removed buildings alone.
+    names_of_rows left_;
+    /// The objects whose names a retired transfer keeps.
+    std::pmr::map<std::string_view, square_place, ordinal_less> gone_;
     std::pmr::map<link_name, effective_transform, link_name_less> poses_;
     std::pmr::map<std::string_view, const root_surface*, ordinal_less> floors_;
     std::pmr::map<std::string_view, patch_key_view, ordinal_less> first_patches_;

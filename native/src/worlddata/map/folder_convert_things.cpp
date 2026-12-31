@@ -96,7 +96,11 @@ void rows::add_prefabs() {
     for (const auto row : items(set.at("transfers"))) {
         // It only keeps a name and a number, also when nobody has its building.
         const named building{R"("Instance")", field(row, "instanceId")};
-        put(thing_list::transfer, row, find_home(building).value_or(square_place{}));
+        const auto square = find_home(building).value_or(square_place{});
+        put(thing_list::transfer, row, square);
+        const canonical_object transfer(row), binding(transfer.at("binding"));
+        if (transfer.is_true("retired") && field(binding.at("child"), "kind") == R"("Placement")")
+            gone_.try_emplace(binding.at("worldId"), square);
     }
     for (const auto row : items(set.find("attachments").value_or(""))) {
         const canonical_object attachment(row);
@@ -155,8 +159,14 @@ void rows::add_intent() {
         add_home(R"("Light")", id, square);
         put(thing_list::light, row, square);
     }
-    for (const auto row : items(intent.find("roofs").value_or("")))
-        put(thing_list::roof, row, home_of(canonical_object(row), {"roof", field(row, "id")}));
+    for (const auto row : items(intent.find("roofs").value_or(""))) {
+        const canonical_object roof(row);
+        const auto id = roof.at("id");
+        // Format 9 keeps the row of an object that is gone, as long as something keeps the name.
+        const auto gone = gone_.find(id);
+        put(thing_list::roof, row,
+            gone != gone_.end() && !find_home({roof.at("kind"), id}) ? gone->second : home_of(roof, {"roof", id}));
+    }
 }
 
 void rows::add_water() {

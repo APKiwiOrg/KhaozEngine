@@ -90,6 +90,22 @@ TEST_CASE("an attachment and its transform follow a captured outline into the pa
     CHECK_FALSE(stands(folder, old_pin));
 }
 
+TEST_CASE("a light with the name of a moved outline keeps the digest in its own transform") {
+    const std::string light_pin(64, 'c');
+    auto map = with_rows(captured_outline(old_pin),
+                         {"lights", R"({"payloadVersion":1,"id":"beside-outline","owner":null,)"
+                                    R"("position":{"x":3,"y":2,"z":-3},"colour":{"x":1,"y":1,"z":1},"intensity":1,)"
+                                    R"("radius":2,"castShadows":false})"});
+    map = with_rows(std::move(map), {"nativeResourceTransforms",
+                                     R"({"kind":"Light","ownerId":"beside-outline","transform":{"x":1,"y":0,"z":-2,)"
+                                     R"("yawRadians":0,"scale":1},"sourceDigest":")" +
+                                         light_pin + "\"}"});
+    const auto answer = convert(map);
+    const auto& folder = given(answer);
+    CHECK(stands(folder, outline_transform(new_pin)));
+    CHECK(stands(folder, light_pin));
+}
+
 TEST_CASE("a captured outline that changed before the move is refused with its attachment") {
     const std::string other(64, 'a');
     auto torn = captured_outline(old_pin);

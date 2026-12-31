@@ -215,7 +215,7 @@ class row_reader {
             facts_.add(check_kind::transform, {id, canonical_inside(kind)},
                        fact_values{}
                            .add(without(row, std::array<std::string_view, 1>{"sourceDigest"}))
-                           .add(pin_of(id).value_or(pin)),
+                           .add(moved ? pin_of(id).value_or(pin) : pin),
                        moved);
         }
     }

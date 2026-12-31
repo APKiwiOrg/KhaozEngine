@@ -66,7 +66,7 @@ template <class Ground> class ground_route {
     void pay(charge next, uint32_t count, uint64_t& spent) noexcept;
     // Ends a question that needs a block which is not loaded.
     [[nodiscard]] bool waits() noexcept;
-    void begin_search();
+    void begin_search(const selection& selected);
     void finish(route_state state) noexcept;
 
     Ground ground_;

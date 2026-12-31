@@ -6,7 +6,6 @@ namespace khaoz::worlddata::nav {
 
 template <class Ground> void ground_route<Ground>::begin(const selection& selected, const route_question& question) {
     abandon();
-    ground_.select(selected, question.search.radius);
     question_ = question;
     // The search copies the list only when it starts, which can be calls later.
     cells_.clear();
@@ -16,12 +15,15 @@ template <class Ground> void ground_route<Ground>::begin(const selection& select
     question_.cells = {};
     result_ = {};
     state_ = route_state::running;
+    if constexpr (Ground::whole_map) {
+        if (!selected.owner->columns.present()) {
+            begin_search(selected);
+            return;
+        }
+    }
+    ground_.select(selected, question.search.radius);
     if (ground_.empty()) {
         finish(route_state::finished);
-        return;
-    }
-    if (!ground_.footprints()) {
-        begin_search();
         return;
     }
     endpoint_.emplace(ground_, question_.search.start);
@@ -105,14 +107,14 @@ bool ground_route<Ground>::admit(endpoint_request<Ground>& endpoint, uint64_t li
         endpoint_.emplace(ground_, question_.search.goal.anchor);
         stage_ = stage::admit_goal;
     } else {
-        begin_search();
+        begin_search(ground_.selected());
     }
     return true;
 }
 
-template <class Ground> void ground_route<Ground>::begin_search() {
+template <class Ground> void ground_route<Ground>::begin_search(const selection& selected) {
     endpoint_.reset();
-    search_.emplace(workspace_).begin(ground_.selected(), question_.search);
+    search_.emplace(workspace_).begin(selected, question_.search);
     stage_ = stage::search;
 }
 

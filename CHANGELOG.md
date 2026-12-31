@@ -10,10 +10,18 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
-- An object of a map is a roof in every window as soon as the map or any of its buildings names it, also when that
-  building lies outside the window. `map_validate` reports the map as invalid when such an object is animated, does
-  not exist or could not be checked. `map_save` and the editor save as before and warn, and the editor says why it
-  cannot show a view.
+- An object is a roof in every window of a map as soon as the map or any standing building names it. Before, a window
+  asked only the buildings that it had loaded, so one object could be a roof in one window and an ordinary object in
+  the next.
+  - A window that worked before is now refused when a distant building names an animated object as a roof. The refusal
+    names the object and its asset.
+  - `map_validate` answers invalid when a roof name hits an animated object or none, and when the check itself fails.
+    Without the render policy of the game it says that animated objects were not checked. That alone does not make the
+    map invalid.
+  - `map_save` writes as before. Animated roofs and what was not checked stand in its `Warnings`, and a name without
+    an object still refuses the save. The editor says why a view is empty or old.
+  - `MapRoofCheck` and `MapRoofReport` give a program the same check. A host that knows its render policy without
+    preparing the map implements `IMapNativeRenderHost.ResolvePolicy`.
 - `MapScene3DSink` lends the plant rows of a map to the upload without a copy. Callers of `SceneFoliageSource` see no
   change.
 - Ground navigation asks a native search for every run-time question: `GroundNavigation.Planner`,

@@ -2,22 +2,38 @@
 
 #include "path_world.hpp"
 
+#include <array>
 #include <utility>
 
 namespace khaoz::worlddata::nav {
 
 /// Takes ownership of the current immutable list without taking a publication lock.
 class published_path_world {
-    struct readers {
+    static constexpr std::size_t stripe_count = 8;
+
+    struct alignas(128) reader_stripe {
         std::atomic<std::size_t> copying{};
     };
+
+    struct readers {
+        std::array<reader_stripe, stripe_count> stripes;
+
+        [[nodiscard]] bool idle() const noexcept {
+            for (const auto& stripe : stripes)
+                if (stripe.copying.load(std::memory_order_seq_cst) != 0)
+                    return false;
+            return true;
+        }
+    };
+
+    inline static std::atomic<std::size_t> next_stripe_{};
 
     struct revision : retired_nav {
         revision(std::shared_ptr<const path_world> owned, std::shared_ptr<readers> active_reads)
             : list(std::move(owned)), active(std::move(active_reads)) {
             destroy = [](retired_nav* base) noexcept { delete static_cast<revision*>(base); };
             ready = [](const retired_nav* base) noexcept {
-                return static_cast<const revision*>(base)->active->copying.load(std::memory_order_seq_cst) == 0;
+                return static_cast<const revision*>(base)->active->idle();
             };
         }
 
@@ -34,10 +50,12 @@ class published_path_world {
     published_path_world& operator=(const published_path_world&) = delete;
 
     [[nodiscard]] std::shared_ptr<const path_world> current() const noexcept {
-        // A retired revision stays on the loader's queue until every concurrent copy is safe.
-        active_->copying.fetch_add(1, std::memory_order_seq_cst);
+        // Readers use different cache lines so taking a snapshot does not serialize them on one counter.
+        static thread_local const auto stripe = next_stripe_.fetch_add(1, std::memory_order_relaxed) % stripe_count;
+        auto& copying = active_->stripes[stripe].copying;
+        copying.fetch_add(1, std::memory_order_seq_cst);
         auto snapshot = newest_.load(std::memory_order_seq_cst)->list;
-        active_->copying.fetch_sub(1, std::memory_order_seq_cst);
+        copying.fetch_sub(1, std::memory_order_seq_cst);
         return snapshot;
     }
 

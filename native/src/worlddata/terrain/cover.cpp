@@ -4,7 +4,6 @@
 #include <cmath>
 #include <numbers>
 #include <span>
-#include <vector>
 
 namespace khaoz::worlddata::terrain {
 namespace {
@@ -81,9 +80,9 @@ khaoz_status decide_cover(const fp::FpScope& scope, const cover_desc& desc, cons
     else if (hash(density_channel) >= surface.density)
         result.kind = KHAOZ_TERRAIN_COVER_DENSITY_REJECTED;
     else {
-        const std::vector<float> weights(desc.model_weights, desc.model_weights + desc.model_count);
         result.kind = KHAOZ_TERRAIN_COVER_ACCEPTED;
-        result.model_index = pick_model(weights, hash(model_channel) * desc.total_weight);
+        result.model_index =
+            pick_model(std::span(desc.model_weights, desc.model_count), hash(model_channel) * desc.total_weight);
         result.scale = desc.scale_min + hash(scale_channel) * (desc.scale_max - desc.scale_min);
         result.yaw = hash(yaw_channel) * tau;
         result.normal = normalize_dotnet(surface.normal);

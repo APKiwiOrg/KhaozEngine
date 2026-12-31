@@ -72,8 +72,8 @@ void replay_cover(const tile_command& step, row_sink& sink) {
                     product_outcome outcome;
                     const auto objects = collect_cover_objects(step.scope, view, layers, {rx, rz}, view.order, outcome);
                     REQUIRE_FALSE(outcome.failed());
-                    const auto sample =
-                        sample_cover(step.scope, view, {layer, objects.on(layer.plane), smooth}, {x, z}, outcome);
+                    const auto sample = cover_sampler(step.scope, view)
+                                            .sample({layer, objects.on(layer.plane), smooth}, {x, z}, outcome);
                     if (!add_failure(rows, outcome))
                         answer_rows(rows, answer).add(table, [&](const auto& visit) { sample_fields(sample, visit); });
                 }

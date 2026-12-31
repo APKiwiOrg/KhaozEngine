@@ -1,5 +1,9 @@
 name: Metal test output
-description: Compile the stock Metal shards and upload their three managed output archives.
+description: Compile the stock Metal shards of one plan and upload their managed output archives.
+inputs:
+  plan:
+    description: The plan of scripts/gpu-test-shards.py, metal-landing for a merge group or metal-native.
+    required: true
 runs:
   using: composite
   steps:
@@ -20,6 +24,7 @@ runs:
         KhaozNativeStageLater: 'true'
         KhaozEngineFlattenHostNatives: 'false'
         GITHUB_PACKAGES_PAT: ${{ github.token }}
+        PLAN: ${{ inputs.plan }}
       run: |
         set -euo pipefail
         workspace=$(python3 -B scripts/metal-test-output.py workspace)
@@ -28,7 +33,7 @@ runs:
         trap 'sudo umount "$workspace"' EXIT
         (
           cd "$workspace"
-          python3 -B scripts/metal-test-output.py build "$RUNNER_TEMP/metal-test-output"
+          python3 -B scripts/metal-test-output.py build "$PLAN" "$RUNNER_TEMP/metal-test-output"
         )
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
@@ -39,6 +44,7 @@ runs:
         compression-level: 0
         overwrite: ${{ github.run_attempt > 1 }}
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      if: inputs.plan != 'metal-landing'
       with:
         name: metal-tests-rest
         path: ${{ runner.temp }}/metal-test-output/rest.tar.zst

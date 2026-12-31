@@ -37,7 +37,7 @@ internal sealed class TileMovementSnapshot
             if (supplied is null)
             {
                 using var hold = TileNativeWorld.Of(_captured).HoldForSave();
-                supplied = TileNativeColliderRows.Capture(hold, regions.Length, contentId: false);
+                supplied = TileNativeColliderRows.Capture(hold, contentId: false);
             }
             var snapshot = supplied.Value;
             _ground = new(_captured, regions, snapshot);

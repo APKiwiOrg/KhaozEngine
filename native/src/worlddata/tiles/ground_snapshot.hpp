@@ -26,6 +26,12 @@ struct ground_snapshot {
     digest256 fingerprint, content_id;
 };
 
+struct ground_snapshot_size {
+    std::uint64_t cells, triangles;
+};
+
+[[nodiscard]] ground_snapshot_size count_ground_snapshot(const version& world);
+
 [[nodiscard]] ground_snapshot capture_ground(const fp::FpScope& scope, const version& world, bool content_id,
                                              product_outcome& outcome);
 

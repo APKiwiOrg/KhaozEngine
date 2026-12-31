@@ -131,9 +131,9 @@ public sealed partial class TileWorldColliders
 
         var regions = document.Regions.Keys.OrderBy(region => region.Rz).ThenBy(region => region.Rx).ToArray();
         using var hold = TileNativeWorld.Of(document).HoldCurrent(regions.Length == 0 ? TileWorldCatalogs.Empty() : catalogs);
-        var rows = TileNativeColliderRows.Read(hold, regions.Length, options.WallThickness,
+        var rows = TileNativeColliderRows.Read(hold, options.WallThickness,
             options.BlockedHeight ?? document.PlaneHeight, options.WalkSurfaceThickness);
-        var snapshot = TileNativeColliderRows.Capture(hold, regions.Length, capturedWorldId is null);
+        var snapshot = TileNativeColliderRows.Capture(hold, capturedWorldId is null);
         var captured = new TileMovementSnapshot(document, regions, snapshot);
         var colliders = new TileCollider[rows.Rows.Length];
         var owners = new TileColliderProvenance[rows.Rows.Length];

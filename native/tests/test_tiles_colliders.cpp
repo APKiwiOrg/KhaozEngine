@@ -57,9 +57,12 @@ test::product_input collider_world() {
     plane.heights.emplace(std::span(heights));
     auto wall = solid("wall", 2.0F);
     wall.collision = collision_kind::wall;
+    auto rejected_deck = deck(0.5F);
+    rejected_deck.min_x = 1.0F;
+    rejected_deck.max_x = 0.0F;
     return test::catalog_world({std::move(body)},
                                {std::move(wall), solid("low", 1.0F), solid("high", 2.0F),
-                                walkable(std::string("deck"), {1, 1}, test::walk::slots{deck(0.5F)})});
+                                walkable(std::string("deck"), {1, 1}, test::walk::slots{deck(0.5F), rejected_deck})});
 }
 
 } // namespace
@@ -68,24 +71,46 @@ TEST_SUITE("tiles_colliders") {
     TEST_CASE("static collider rows and their digest keep the managed answer") {
         test::product_document document;
         const auto held = document.publish(collider_world());
-        std::array<khaoz_tiles_collider_row, 6> rows{};
+        std::array<khaoz_tiles_collider_row, 7> rows{};
         std::array<khaoz_tiles_vec3, 6> vertices{};
         std::array<std::int32_t, 6> indices{};
         const khaoz_tiles_collider_options options{0.25F, 3.0F, 0.25F};
-        const khaoz_tiles_collider_buffers buffers{rows.data(), vertices.data(), indices.data(),
-                                                   static_cast<std::uint32_t>(rows.size()),
-                                                   static_cast<std::uint32_t>(vertices.size())};
+        khaoz_tiles_collider_buffers buffers{};
         khaoz_tiles_collider_counts counts{};
         khaoz_tiles_product_outcome outcome{};
         khaoz_tiles_refusal refusal{};
-        REQUIRE(khaoz_tiles_read_colliders(held.lease.token, &held.context, &options, &buffers, &counts, &outcome,
-                                           &refusal) == KHAOZ_OK);
-        REQUIRE(counts.rows_written == rows.size());
+        const auto read = [&] {
+            return khaoz_tiles_read_colliders(held.lease.token, &held.context, &options, &buffers, &counts, &outcome,
+                                              &refusal);
+        };
+        REQUIRE(read() == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        REQUIRE(counts.rows_required == rows.size());
+        REQUIRE(counts.points_required == vertices.size());
+        rows.front().kind = 255;
+        vertices.front().x = -9.0F;
+        indices.front() = -9;
+        buffers = {rows.data(), vertices.data(), indices.data(), counts.rows_required - 1, counts.points_required};
+        REQUIRE(read() == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(counts.rows_written == 0);
+        CHECK(counts.points_written == 0);
+        CHECK(rows.front().kind == 255);
+        CHECK(vertices.front().x == -9.0F);
+        CHECK(indices.front() == -9);
+        buffers.row_capacity = counts.rows_required;
+        --buffers.point_capacity;
+        REQUIRE(read() == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(rows.front().kind == 255);
+        CHECK(vertices.front().x == -9.0F);
+        CHECK(indices.front() == -9);
+        buffers.point_capacity = counts.points_required;
+        REQUIRE(read() == KHAOZ_OK);
+        REQUIRE(counts.rows_written == rows.size() - 1);
         REQUIRE(counts.points_written == vertices.size());
         const std::array<std::uint8_t, 6> kinds{KHAOZ_TILES_COLLIDER_GROUND,  KHAOZ_TILES_COLLIDER_WALL,
                                                 KHAOZ_TILES_COLLIDER_BLOCKED, KHAOZ_TILES_COLLIDER_OBJECT,
                                                 KHAOZ_TILES_COLLIDER_OBJECT,  KHAOZ_TILES_COLLIDER_WALK_SURFACE};
-        CHECK(std::ranges::equal(rows, kinds, {}, &khaoz_tiles_collider_row::kind));
+        CHECK(
+            std::ranges::equal(std::span(rows).first(counts.rows_written), kinds, {}, &khaoz_tiles_collider_row::kind));
         CHECK((indices == std::array<std::int32_t, 6>{0, 2, 1, 3, 5, 4}));
         CHECK(vertices[1].x == 64.0F);
         CHECK(vertices[1].y == 2.0F);
@@ -101,5 +126,36 @@ TEST_SUITE("tiles_colliders") {
         std::ranges::transform(counts.hash, hash.begin(),
                                [](std::uint8_t value) { return static_cast<std::byte>(value); });
         CHECK(digest_hex(hash) == "03b063e3b7ca1213a72395ad17479b0c45489cba10293f8a423fdfb35796a546");
+    }
+
+    TEST_CASE("ground sizing fits exactly and short buffers stay untouched") {
+        test::product_document document;
+        const auto held = document.publish(collider_world());
+        khaoz_tiles_ground_snapshot_buffers buffers{};
+        khaoz_tiles_ground_snapshot_counts counts{};
+        khaoz_tiles_product_outcome outcome{};
+        khaoz_tiles_refusal refusal{};
+        const auto read = [&] {
+            return khaoz_tiles_read_ground_snapshot(held.lease.token, &held.context, 1, &buffers, &counts, &outcome,
+                                                    &refusal);
+        };
+        REQUIRE(read() == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        REQUIRE(counts.cells_required == 1);
+        REQUIRE(counts.triangles_required == 2);
+        khaoz_tiles_ground_snapshot_cell cell{99, 0, 0, 0};
+        std::array<khaoz_tiles_ground_snapshot_triangle, 2> triangles{};
+        triangles.front().first.x = 99.0F;
+        buffers = {&cell, triangles.data(), 1, counts.triangles_required - 1};
+        REQUIRE(read() == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(counts.cells_written == 0);
+        CHECK(counts.triangles_written == 0);
+        CHECK(cell.x == 99);
+        CHECK(triangles.front().first.x == 99.0F);
+        buffers.triangle_capacity = counts.triangles_required;
+        REQUIRE(read() == KHAOZ_OK);
+        CHECK(counts.cells_written == 1);
+        CHECK(counts.triangles_written == 2);
+        CHECK(cell.x == 63);
+        CHECK(cell.z == 0);
     }
 }

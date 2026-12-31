@@ -28,8 +28,8 @@ public sealed class TileNativeColliderReadTests
         var regions = document.Regions.Keys.OrderBy(r => r.Rz).ThenBy(r => r.Rx).ToArray();
         var options = new TileColliderOptions();
         using var hold = TileNativeWorld.Of(document).HoldCurrent(catalogs);
-        var ground = TileNativeColliderRows.Capture(hold, regions.Length, contentId: true);
-        var rows = TileNativeColliderRows.Read(hold, regions.Length, options.WallThickness, document.PlaneHeight,
+        var ground = TileNativeColliderRows.Capture(hold, contentId: true);
+        var rows = TileNativeColliderRows.Read(hold, options.WallThickness, document.PlaneHeight,
             options.WalkSurfaceThickness).Rows;
         var snapshot = new FrozenTileMovementGround(document, regions);
 

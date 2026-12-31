@@ -51,6 +51,12 @@ struct collider_list {
     std::optional<missing_collider_height> missing_height;
 };
 
+struct collider_list_size {
+    std::uint64_t rows, points;
+};
+
+[[nodiscard]] collider_list_size count_colliders(const version& world);
+
 [[nodiscard]] collider_list build_colliders(const fp::FpScope& scope, const version& world, collider_options options,
                                             product_outcome& outcome);
 

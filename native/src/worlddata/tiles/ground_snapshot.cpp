@@ -146,6 +146,20 @@ void append_fingerprint(digest_rows& digest, ground_snapshot& result) {
 
 } // namespace
 
+ground_snapshot_size count_ground_snapshot(const version& world) {
+    const auto view = product_view_of(world, product_need::world);
+    ground_snapshot_size size{};
+    for (const auto region : view.order) {
+        const auto origin = region_origin(view, region);
+        if (!far_edge(origin.x, region_edge) || !far_edge(origin.z, region_edge))
+            continue;
+        const auto region_size = count_drawn_region(view.resident(region_of(origin.x, origin.z)));
+        size.cells += region_size.cells;
+        size.triangles += region_size.triangles;
+    }
+    return size;
+}
+
 ground_snapshot capture_ground(const fp::FpScope& scope, const version& world, bool content_id,
                                product_outcome& outcome) {
     ground_snapshot result;

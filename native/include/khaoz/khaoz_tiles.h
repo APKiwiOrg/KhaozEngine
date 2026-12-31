@@ -2473,7 +2473,7 @@ typedef struct khaoz_tiles_ground_snapshot_counts {
 /* Plane-zero colliders in kind, region Z and X, then anchor Z, X and id order. */
 /* Kinds are ground (0), wall (1), blocked (2), object (3), and walk surface (4). */
 /* Each ground row addresses equal-length position and index slices. Indices are local to the slice. */
-/* A short buffer reports all required counts and leaves the caller's arrays as they are. */
+/* Required counts are upper bounds and short buffers leave the arrays untouched. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_colliders(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_collider_options* options,
     const khaoz_tiles_collider_buffers* buffers, khaoz_tiles_collider_counts* counts,
@@ -2481,7 +2481,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_colliders(
 
 /* Drawable plane-zero tiles, their tile-local triangles, widened ground heights and the drawn-ground-v1 digest. */
 /* Pass content_id as one to also compute the tile-content-v1 digest. */
-/* A short buffer reports all required counts and leaves the caller's arrays as they are. */
+/* Required counts are upper bounds and short buffers leave the arrays untouched. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_ground_snapshot(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, uint8_t content_id,
     const khaoz_tiles_ground_snapshot_buffers* buffers, khaoz_tiles_ground_snapshot_counts* counts,

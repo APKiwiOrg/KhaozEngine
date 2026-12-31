@@ -5,7 +5,9 @@
 #include "common/fp_scope.hpp"
 #include "corner_rectangle.hpp"
 #include "ground_lattice.hpp"
+#include "ground_triangles.hpp"
 #include "physics_rows.hpp"
+#include "walk_extents.hpp"
 
 #include <algorithm>
 #include <array>
@@ -246,6 +248,48 @@ void append_blocked(const fp::FpScope& scope, const product_view& view, collider
 }
 
 } // namespace
+
+collider_list_size count_colliders(const version& world) {
+    const auto view = product_view_of(world, product_need::catalog);
+    collider_list_size size{view.order.size(), 0};
+    for (const auto region : view.order) {
+        const auto origin = region_origin(view, region);
+        const auto* home = view.resident(region_of(origin.x, origin.z));
+        size.points += std::uint64_t{3} * count_drawn_region(home).triangles;
+        if (far_edge(origin.x, region_edge) && far_edge(origin.z, region_edge)) {
+            for (std::int32_t index = 0; index < region_edge * region_edge; ++index) {
+                product_outcome ignored;
+                if (!home || ground_blocked(*home, base_plane, index, ignored) || ignored.failed())
+                    ++size.rows;
+            }
+        }
+        const auto& body = *view.resident(region);
+        for (std::size_t slot = 0; slot < object_count(body); ++slot) {
+            const auto object = borrowed(object_in(body, slot));
+            if (object.plane != base_plane)
+                continue;
+            const auto* archetype = find_archetype(*view.catalog, object.archetype_id);
+            if (!archetype || archetype->is_roof)
+                continue;
+            switch (archetype->collision) {
+            case collision_kind::wall:
+                ++size.rows;
+                break;
+            case collision_kind::wall_corner:
+                size.rows += 2;
+                break;
+            case collision_kind::solid:
+            case collision_kind::diagonal:
+                size.rows += collides_by_boxes(*archetype) ? archetype->collision_boxes->size() : 1U;
+                break;
+            default:
+                break;
+            }
+            size.rows += slots_of(*archetype).size();
+        }
+    }
+    return size;
+}
 
 collider_list build_colliders(const fp::FpScope& scope, const version& world, collider_options options,
                               product_outcome& outcome) {

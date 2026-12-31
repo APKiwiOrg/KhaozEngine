@@ -111,14 +111,45 @@ bool split_sw_ne(corner_heights_cm corners, cell_cut authored) noexcept {
     return std::abs(corners.sw - corners.ne) <= std::abs(corners.se - corners.nw);
 }
 
+constexpr bool corner_cut(std::uint8_t shape) noexcept {
+    return shape == tile_cut::CornerQuarter || shape == tile_cut::CornerThreeQuarter;
+}
+
 std::uint32_t triangulate(cell_cut cut, bool sw_ne, std::span<lattice_triangle, 4> into) noexcept {
-    if (cut.shape == tile_cut::CornerQuarter || cut.shape == tile_cut::CornerThreeQuarter)
+    if (corner_cut(cut.shape))
         return cut_corner(cut, into);
     const bool whole = cut.shape != tile_cut::DiagonalHalf;
     const bool first = (cut.raw_rotation & 3U) == (sw_ne ? 2U : 3U);
     into[0] = {Sw, Se, sw_ne ? Ne : Nw, whole || first};
     into[1] = {sw_ne ? Sw : Se, Ne, Nw, whole || !first};
     return 2;
+}
+
+drawn_region_size count_drawn_region(const region_block* home) {
+    if (!home)
+        return {};
+    constexpr auto tiles = static_cast<std::uint32_t>(region_edge * region_edge);
+    if (home->planes.empty())
+        return {tiles, tiles * 4U};
+    const auto& plane = home->planes.front();
+    if (!plane.underlay)
+        return {};
+    const auto short_layer = [tiles](const auto& values) { return values && values->size() < tiles; };
+    // A malformed layer gets a conservative bound so evaluation reports the original failure in order.
+    if (short_layer(plane.underlay) || short_layer(plane.settings) || short_layer(plane.overlay) ||
+        short_layer(plane.overlay_shape))
+        return {tiles, tiles * 4U};
+    drawn_region_size size{};
+    for (std::size_t index = 0; index < tiles; ++index) {
+        if ((*plane.underlay)[index] == 0 || (plane.settings && ((*plane.settings)[index] & tile_setting::NoDraw)))
+            continue;
+        ++size.cells;
+        size.triangles += plane.overlay && (*plane.overlay)[index] != 0 && plane.overlay_shape &&
+                                  corner_cut((*plane.overlay_shape)[index])
+                              ? 4U
+                              : 2U;
+    }
+    return size;
 }
 
 bool is_drawable(const product_view& view, tile_coord tile, product_outcome& outcome) {

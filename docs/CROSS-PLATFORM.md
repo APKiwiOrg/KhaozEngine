@@ -2596,8 +2596,8 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   45 to 66 on Metal, between runs `46161349141` and `46163068231`. The Vulkan slices are re-balanced from the second
   run's per-test durations, which put every slice at an estimated 25 to 31 test minutes.
   Metal's shards are balanced together, because a merge group that reuses a PR run ends with the longest of
-  them. `TemporalFollowPhaseGpuTests` is a serial chain of 25 to 29 minutes, so its methods are split across the three
-  slices of either plan. xUnit starts a class only as one of the runner's 3
+  them. `TemporalFollowPhaseGpuTests` was a serial chain of 25 to 29 minutes in the measured runs, so its methods are
+  split across the three slices of either plan. xUnit starts a class only as one of the runner's 3
   workers frees, and the named collections run one at a time after every parallel class, so a long chain that starts
   late sets the time of a slice. The four shards are estimated at 25 to 29 minutes for the longest job at the median
   class order, and the three of a merge group at 17 to 20 with the shared build and 20 to 23 when each Mac compiles. The basis is in the header of `scripts/gpu-test-shards.py`.

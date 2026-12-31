@@ -319,13 +319,17 @@ In this repository:
 - Rule 12's category is excluded by every default filter (`product-ci.yml`, `ci.yml`,
   `cross-platform-gpu.yml`). Run it on demand with the cross-platform-gpu `renderTestFilter` input set to
   `Category=Diagnostic`. Issue #491 is the precedent: a wall-clock bound that flaked on a loaded shared runner.
+- Rule 13 also covers a bounded wait for work beside the test. Start such work, and whatever releases it, with
+  `DedicatedThread.Run` from `test-shared`, never with `Task.Run`. On a busy runner the thread pool has no free
+  thread, so the work starts too late and a correct product turns the test red. See
+  [Work beside a test](../test-shared/README.md#work-beside-a-test).
 - Rule 14's reference is `tools/Renderer.Perf.Tooling.Tests`, outside `KhaozEngine.slnx`. It runs on the free
   `tooling-validation.yml` workflow when its own inputs change, never in the engine full suite. `tools/Items.Benchmark.Tests`,
   `tools/NavCapture.Research.Tests` and `tools/PhysicsTrace.Tests` follow the same pattern. Which project a tooling family lives in is the owner's
   decision, family by family, and moving one means out of the engine's default CI run, never deletion.
-- Rule 6's shared helpers include `test-shared` (allocation measurement, serialized reporting) and each area
-  test project's fixtures. Process-global state still needs a `DisableParallelization` collection (see
-  above).
+- Rule 6's shared helpers include `test-shared` (allocation measurement, serialized reporting, work on a thread of
+  its own) and each area test project's fixtures. Process-global state still needs a `DisableParallelization`
+  collection (see above).
 - A test that no job of a landing runs turns `CI passed` red. A full pull request run also checks for gaps
   against the last full landing. Let a job run the test, or put it into `scripts/tests-without-a-run.json`
   with the reason and where it runs instead. A job that runs tests uploads its result files in a step named
@@ -569,10 +573,14 @@ several classes takes more than 150 seconds, so a busy machine does not change t
 A complete test result supplies class times even when a test failed.
 
 On macOS every step that draws uses a Metal shader cache folder that no other running step has, of any worktree. Metal
-can truncate a file that another process has mapped, and that process then can die in `MTLCompilerFSCache`. CTest runs
-its cases there one after the other. The folders are `khaozengine-gate-<number>` below `getconf DARWIN_USER_CACHE_DIR`.
-A step takes the lowest free one, so they stay filled, since an empty one can double the time of a step. One that a
-stopped run left is free again after a day.
+can truncate a file that another process has mapped, and that process then can die in `MTLCompilerFSCache`. The folders
+are `khaozengine-gate-<number>` below `getconf DARWIN_USER_CACHE_DIR`. A step takes the lowest free one, so they stay
+filled, since an empty one can double the time of a step. One that a stopped run left is free again after a day.
+
+The native tests are two steps, so each has a shader cache of its own. `native tests on Vulkan` takes the cases with the
+label `gpu-driver`, which open no window, and `native tests` takes all others. The two can run side by side, and one that
+fails does not stop the other. In each CTest runs four cases side by side. Those that open a window or a Metal device,
+also through MoltenVK, hold one lock, so one of them runs at a time (see [`native/README.md`](../native/README.md)).
 
 The renderer faults start with the filters of Product CI from
 [`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py). The gate can split each filter further

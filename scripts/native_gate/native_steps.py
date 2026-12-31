@@ -136,9 +136,13 @@ def forget_configure(folder):
 
 
 class NativeTests(Step):
-    """Every CTest case of the build folder, and the roster that names the required ones."""
+    """The CTest cases that need a Vulkan driver, or all others, and the roster that names the required ones."""
 
     area = "native"
+
+    @property
+    def vulkan(self):
+        return self.gate.vulkan if self.details["suite"] == "ctest-gpu" else None
 
     def files(self):
         return self.gate.native_code(managed=False)
@@ -147,21 +151,25 @@ class NativeTests(Step):
         return [self.gate.tools.describe("ctest", "--version"), *self.gate.tools.compiler()]
 
     def environment(self):
-        return self.gate.vulkan.environment if self.gate.vulkan else {}
+        return self.vulkan.environment if self.vulkan else {}
 
     def outside(self):
-        return [self.gate.preset, self.gate.vulkan.files if self.gate.vulkan else None]
+        return [self.gate.preset, self.vulkan.files if self.vulkan else None]
 
     def perform(self, log):
-        gate = self.gate
+        gate, suite = self.gate, self.details["suite"]
         results = log.with_suffix(".xml")
-        without = [] if gate.vulkan else ["-LE", "gpu-driver"]
-        # On a Mac the cases share the shader cache of this step.
-        self.call(log, "ctest", "--test-dir", gate.build.folder, "--timeout", "300", "--output-on-failure", "--no-tests=error",
-                  "-j", 1 if gate.is_mac else 4, *without, "--output-junit", results, environment=self.environment(),
+        chosen, host = ("-L", ()) if self.vulkan else ("-LE", ("--rid", gate.rid))
+        # CTest writes its log and the times of the cases where it starts, and the two steps can run side by side.
+        folder = gate.state / f"{suite}-{gate.preset}"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "CTestTestfile.cmake").write_text(f'subdirs("{gate.build.folder.as_posix()}")\n', encoding="utf-8")
+        # The cases that share a shader cache or the window server hold a lock from native/cmake/Doctest.cmake.
+        self.call(log, "ctest", "--test-dir", folder, "--timeout", "300", "--output-on-failure", "--no-tests=error",
+                  "-j", 4, chosen, "gpu-driver", "--output-junit", results, environment=self.environment(),
                   folder=gate.root / "native", draws=True)
-        for suite in (["ctest", "--rid", gate.rid], *([["ctest-gpu"]] if gate.vulkan else [])):
-            self.call(log, *python("native/scripts/check-required-tests.py", results, f"--domains={';'.join(gate.domains)}", "--suite", *suite))
+        self.call(log, *python("native/scripts/check-required-tests.py", results, f"--domains={';'.join(gate.domains)}",
+                               "--suite", suite, *host))
         return {"tests": len(re.findall(r"<testcase\b", results.read_text(encoding="utf-8", errors="replace")))}
 
 

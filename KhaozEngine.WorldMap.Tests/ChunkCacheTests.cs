@@ -186,7 +186,7 @@ public sealed class ChunkCacheTests
         };
         using var cache = new WorldMapChunkCache(source, Style);
         cache.Request(new(0, 0), 1f);
-        Task<bool> build = OwnThread.Run(cache.BuildNext);
+        Task<bool> build = DedicatedThread.Run(cache.BuildNext);
         try
         {
             Assert.True(entered.Wait(Timeout));
@@ -220,7 +220,7 @@ public sealed class ChunkCacheTests
         };
         using var cache = new WorldMapChunkCache(source, Style);
         cache.Request(new(0, 0), 1f);
-        Task<bool> build = OwnThread.Run(cache.BuildNext);
+        Task<bool> build = DedicatedThread.Run(cache.BuildNext);
         try
         {
             Assert.True(entered.Wait(Timeout));
@@ -299,7 +299,7 @@ public sealed class ChunkCacheTests
         };
         using var cache = new WorldMapChunkCache(source, Style);
         cache.Request(new(0, 0), 1f);
-        Task<bool> build = OwnThread.Run(cache.BuildNext);
+        Task<bool> build = DedicatedThread.Run(cache.BuildNext);
         try
         {
             Assert.True(entered.Wait(Timeout));

@@ -560,6 +560,10 @@ class StageCase(GateCase):
         domains = ["audio", "gpu", "physics", "render"]
         return IncrementalStage(cache, "osx-arm64", source, domains, native, "macos-arm64-dev")
 
+    def in_build_folder(self):
+        """The library that the last build linked, which the stand-in tools name for the machine they run on."""
+        return next((self.fixture.root / DEV_BUILD).glob("libkhaoz_native.*"))
+
     def by_hand(self, *command):
         subprocess.run(["cmake", *command, "--preset", "macos-arm64-dev"], cwd=self.fixture.root / "native", check=True,
                        env=self.fixture.environment(), capture_output=True)

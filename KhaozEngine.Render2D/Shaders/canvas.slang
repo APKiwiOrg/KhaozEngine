@@ -69,7 +69,7 @@ uint absoluteVertexIndex(uint vertex)
     }
 }
 
-bool isPlain(uint offset, uint4 meta, float4 color)
+bool isPlain(uint offset, uint4 meta)
 {
     uint kind = meta.x;
     if (kind != Box && kind != Image && kind != LayerComposite)
@@ -83,7 +83,7 @@ bool isPlain(uint offset, uint4 meta, float4 color)
         return false;
     if (kind == Box)
         return asfloat(Instances.Load(offset + 64u)) == 0 && meta.z == 0;
-    return color.a >= 0 && color.a <= 1;
+    return true;
 }
 
 CanvasInstance readInstance(uint row)
@@ -145,7 +145,7 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
         float2 first = floor(edges.xy);
         float2 last = ceil(edges.zw);
         point = lerp(first, last, corners[vertex]);
-        if (isPlain(offset, meta, color))
+        if (isPlain(offset, meta))
         {
             result.edges = edges;
             result.plain = meta.x;
@@ -153,13 +153,15 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
                 result.plain |= PixelEdges;
             if ((meta.y & 1u) != 0)
                 result.plain |= PlainAdditive;
-            result.paint = meta.x == LayerComposite ? color.aaaa : premultiply(color, 1, false);
+            result.paint = meta.x == Box ? premultiply(color, 1, (meta.y & 1u) != 0) : color;
             if (meta.x != Box)
             {
                 float2 axes = asfloat(uint2(Instances.Load(offset + 176u), Instances.Load(offset + 196u)));
                 float2 uv = (point - edges.xy) / (edges.zw - edges.xy);
                 result.uv = select(axes < 0, 1 - uv, uv);
                 result.source = asfloat(Instances.Load4(offset + 64u));
+                if ((result.plain & PixelEdges) != 0)
+                    result.uv = result.source.xy + result.source.zw * result.uv;
             }
         }
     }
@@ -172,21 +174,15 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
 float4 plainFragment(CanvasFragment input)
 {
     uint kind = input.plain & PlainKind;
-    float coverage = (input.plain & PixelEdges) != 0 ? 1 : rectCoverage(input.edges, input.position.xy);
-    float4 paint = input.paint;
-    if (kind != Box)
-    {
-        float2 uv = input.source.xy + input.source.zw * saturate(input.uv);
-        float4 sampleColor = Picture.SampleLevel(PictureSampler, uv, 0);
-        if (kind == LayerComposite)
-            return sampleColor * (paint.a * coverage);
-        paint *= float4(sampleColor.rgb, 1) * max(sampleColor.a, 0);
-        if (paint.a > 1)
-            paint /= paint.a;
-    }
-    if ((input.plain & PlainAdditive) != 0)
-        paint.a = 0;
-    return paint * coverage;
+    bool whole = (input.plain & PixelEdges) != 0;
+    float coverage = whole ? 1 : rectCoverage(input.edges, input.position.xy);
+    if (kind == Box)
+        return input.paint * coverage;
+    float2 uv = whole ? input.uv : input.source.xy + input.source.zw * saturate(input.uv);
+    float4 sampleColor = Picture.SampleLevel(PictureSampler, uv, 0);
+    if (kind == LayerComposite)
+        return sampleColor * (input.paint.a * coverage);
+    return premultiply(input.paint * sampleColor, coverage, (input.plain & PlainAdditive) != 0);
 }
 
 float4 getFill(CanvasInstance item, float2 p)

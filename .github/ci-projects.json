@@ -31,7 +31,7 @@
   "compile-native-smoke": {"role": "compile", "roots": ["native/smoke/NativeSmoke.csproj"]},
   "compile-native-tests": {"role": "compile", "windowsExclusion": {"reason": "The loader suite needs native build fixtures and a qualified library.", "runs": "Test: native-managed-win-x64"}, "roots": ["KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj"]},
   "compile-nav-capture-research": {"role": "compile", "windowsExclusion": {"reason": "Tool process tests have a dedicated lane.", "runs": "Tooling validation nav on Windows"}, "roots": ["tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj"]},
-  "compile-packed-golden-identity": {"role": "compile", "roots": ["native/gpu-smoke/packed-golden-identity/PackedGoldenIdentityCompile.csproj"]},
+  "compile-packed-golden-identity": {"role": "compile", "windowsExclusion": {"reason": "The suite tests published GPU packages.", "runs": "Packed desktop GPU qualification"}, "roots": ["native/gpu-smoke/packed-golden-identity/PackedGoldenIdentityCompile.csproj"]},
   "compile-packed-gpu-headless": {"role": "compile", "roots": ["native/gpu-smoke/packed-headless/PackedHeadlessCompile.csproj"]},
   "compile-packed-gpu-refusals": {"role": "compile", "roots": ["native/gpu-smoke/packed-refusals/PackedRefusalsCompile.csproj"]},
   "compile-packed-gpu-window": {"role": "compile", "roots": ["native/gpu-smoke/packed-window/PackedWindowCompile.csproj"]},

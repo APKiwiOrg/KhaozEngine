@@ -5,7 +5,7 @@ import re
 from .steps import Step, python
 from .tree import is_compiled
 
-TIDY = "native/scripts/clang-tidy.py"
+TIDY = "native/scripts/tidy-source.py"
 # Words in the path or the text of a source that only a Mac compiles, or compiles in part.
 MAC_PATH, MAC_TEXT = re.compile(r"\.mm?$|metal|cocoa"), re.compile(r"\b(?:__APPLE__|__emutls_\w+|metal_stdlib)\b")
 

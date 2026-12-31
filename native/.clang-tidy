@@ -10,11 +10,11 @@ Checks: >
   modernize-use-override,
   modernize-use-using,
   performance-*
-# scripts/clang-tidy.py decides about this rule, since the query cannot tell a written noexcept.
+# scripts/tidy-source.py decides about this rule, since the query cannot tell a written noexcept.
 WarningsAsErrors: '*,-custom-noexcept-takes-memory'
 HeaderFilterRegex: '.*'
 SystemHeaders: false
-# Run it with scripts/clang-tidy.py, which switches these rules on.
+# Run it with scripts/tidy-source.py, which switches these rules on.
 CustomChecks:
   - Name: size-into-fewer-bits
     Query: |
@@ -42,29 +42,32 @@ CustomChecks:
     Query: |
       let container cxxRecordDecl(hasAnyName("::std::list", "::std::map", "::std::multimap", "::std::set", "::std::multiset",
         "::std::unordered_map", "::std::unordered_multimap", "::std::unordered_set", "::std::unordered_multiset"))
-      let wrapper hasAnyName("::std::array", "::std::pair")
       let type1 hasUnqualifiedDesugaredType(recordType(hasDeclaration(container)))
       let owner1 cxxRecordDecl(anyOf(container, has(fieldDecl(hasType(type1))), hasDirectBase(hasType(type1)),
-        classTemplateSpecializationDecl(wrapper, hasAnyTemplateArgument(refersToType(type1)))))
+        classTemplateSpecializationDecl(hasName("::std::array"), hasAnyTemplateArgument(refersToType(type1)))))
       let type2 hasUnqualifiedDesugaredType(recordType(hasDeclaration(owner1)))
       let owner2 cxxRecordDecl(anyOf(owner1, has(fieldDecl(hasType(type2))), hasDirectBase(hasType(type2)),
-        classTemplateSpecializationDecl(wrapper, hasAnyTemplateArgument(refersToType(type2)))))
+        classTemplateSpecializationDecl(hasName("::std::array"), hasAnyTemplateArgument(refersToType(type2)))))
       let type3 hasUnqualifiedDesugaredType(recordType(hasDeclaration(owner2)))
       let owner3 cxxRecordDecl(anyOf(owner2, has(fieldDecl(hasType(type3))), hasDirectBase(hasType(type3)),
-        classTemplateSpecializationDecl(wrapper, hasAnyTemplateArgument(refersToType(type3)))))
+        classTemplateSpecializationDecl(hasName("::std::array"), hasAnyTemplateArgument(refersToType(type3)))))
       let type4 hasUnqualifiedDesugaredType(recordType(hasDeclaration(owner3)))
       let owner4 cxxRecordDecl(anyOf(owner3, has(fieldDecl(hasType(type4))), hasDirectBase(hasType(type4)),
-        classTemplateSpecializationDecl(wrapper, hasAnyTemplateArgument(refersToType(type4)))))
+        classTemplateSpecializationDecl(hasName("::std::array"), hasAnyTemplateArgument(refersToType(type4)))))
       let owner hasUnqualifiedDesugaredType(recordType(hasDeclaration(owner4)))
       let maybe classTemplateSpecializationDecl(hasName("::std::optional"), hasAnyTemplateArgument(refersToType(owner)))
       let holder cxxRecordDecl(anyOf(maybe, has(fieldDecl(hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(maybe))))))))
       let taking cxxConstructorDecl(anyOf(ofClass(owner4), allOf(isMoveConstructor(), ofClass(holder))))
-      let failure references(cxxRecordDecl(hasAnyName("::std::bad_alloc", "::std::exception")))
-      let caught cxxTryStmt(has(cxxCatchStmt(anyOf(isCatchAll(), has(varDecl(hasType(failure)))))))
-      let made cxxConstructExpr(unless(hasAncestor(caught)), anyOf(hasDeclaration(taking),
-        allOf(hasDeclaration(cxxConstructorDecl(ofClass(maybe))), hasArgument(0, expr(hasType(owner))))))
-      match functionDecl(isNoThrow(), unless(isImplicit()), unless(isDeleted()), decl().bind("function"),
-        anyOf(taking, allOf(unless(cxxConstructorDecl()), hasDescendant(cxxConstructExpr(made, forFunction(equalsBoundNode("function")))))))
+      let filling cxxMethodDecl(isMoveAssignmentOperator(), isDefaulted(), ofClass(holder))
+      let failure cxxRecordDecl(hasAnyName("::std::bad_alloc", "::std::exception"))
+      let caught cxxTryStmt(has(cxxCatchStmt(anyOf(isCatchAll(), has(varDecl(anyOf(
+        hasType(references(failure)), hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(failure)))))))))))
+      let unevaluated expr(anyOf(unaryExprOrTypeTraitExpr(), cxxNoexceptExpr()))
+      let elsewhere anyOf(hasAncestor(caught), hasAncestor(unevaluated), hasAncestor(typeLoc()))
+      let made cxxConstructExpr(anyOf(hasDeclaration(taking),
+        allOf(hasDeclaration(cxxConstructorDecl(ofClass(maybe))), hasArgument(0, expr(hasType(owner))))), unless(elsewhere))
+      match functionDecl(isNoThrow(), unless(isImplicit()), unless(isDeleted()), decl().bind("function"), anyOf(taking, filling,
+        allOf(unless(cxxConstructorDecl()), hasDescendant(cxxConstructExpr(made, forFunction(equalsBoundNode("function")))))))
     Diagnostic:
       - BindName: function
         Message: this noexcept ends the program on Windows when memory runs out, because an empty map, set, list or unordered container takes memory there

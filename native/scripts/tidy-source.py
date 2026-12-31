@@ -11,16 +11,17 @@ CONFIGURATION = Path(__file__).resolve().parents[1] / ".clang-tidy"
 # clang-tidy still calls this switch experimental, and without it leaves our own rules out in silence.
 OWN_RULES = "--experimental-custom-checks"
 # To the rule a constructor is noexcept as well when the compiler found that out for a plain "= default".
-WRITTEN = "custom-noexcept-takes-memory"
-DIAGNOSTIC = re.compile(r"(?P<file>.+?):(?P<line>\d+):(?P<column>\d+): (?:error|warning): .*\[(?P<check>[\w.-]+)[^\]]*\]$")
+WRITTEN = b"[custom-noexcept-takes-memory]"
+DIAGNOSTIC = re.compile(rb"(?:(?P<file>.+?):(?P<line>\d+):(?P<column>\d+): )?(?:error|warning): ")
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 UNCONDITIONAL = re.compile(r"\bnoexcept\b(?!\s*\(\s*(?!true\s*\)))")
 
 
-def says_noexcept(text, line, column):
+def says_noexcept(source, line, column):
     """Tell whether the function that starts there is written noexcept, without a condition."""
-    start = sum(map(len, text.splitlines(keepends=True)[:line - 1])) + column - 1
-    text = COMMENT.sub(lambda comment: " " * len(comment[0]), text)
+    start = sum(map(len, source.splitlines(keepends=True)[:line - 1])) + column - 1
+    # clang counts bytes, and in this encoding each byte is one character.
+    text = COMMENT.sub(lambda comment: " " * len(comment[0]), source.decode("latin-1"))
     # A lambda starts at its specifiers.
     if text.startswith("noexcept", start):
         return bool(UNCONDITIONAL.match(text, start))
@@ -37,19 +38,19 @@ def says_noexcept(text, line, column):
 def report(output):
     """Print what clang-tidy found, without the functions that are not written noexcept, and count the others of that rule."""
     shown, found = True, 0
-    for row in output.splitlines():
+    for row in output.splitlines(keepends=True):
         if hit := DIAGNOSTIC.match(row):
-            shown = hit["check"] != WRITTEN
-            if not shown and says_noexcept(Path(hit["file"]).read_text(encoding="utf-8"), int(hit["line"]), int(hit["column"])):
-                shown, found = True, found + 1
+            written = row.rstrip().endswith(WRITTEN)
+            shown = not written or says_noexcept(Path(os.fsdecode(hit["file"])).read_bytes(), int(hit["line"]), int(hit["column"]))
+            found += written and shown
         if shown:
-            print(row)
+            sys.stdout.buffer.write(row)
     return found
 
 
 def main():
     command = [os.environ.get("CLANG_TIDY", "clang-tidy"), OWN_RULES, "-quiet", f"--config-file={CONFIGURATION}", *sys.argv[1:]]
-    result = subprocess.run(command, stdout=subprocess.PIPE, encoding="utf-8")
+    result = subprocess.run(command, stdout=subprocess.PIPE)
     found = report(result.stdout)
     return result.returncode or int(found > 0)
 

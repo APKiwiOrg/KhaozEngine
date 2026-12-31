@@ -11,7 +11,7 @@ import tarfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/scripts"))
-from managed_test_output import test_assembly
+from managed_test_output import managed_projects, test_assembly
 from native_stage import LIBRARIES
 
 MAC_WORKSPACE = Path("/Users/runner/work/KhaozEngine/KhaozEngine")
@@ -66,10 +66,9 @@ def archive(archive_path, projects):
             raise ValueError(f"Could not archive {archive_path}")
 
 
-def managed_projects():
+def registered_projects():
     root = Path.cwd()
-    driver = Path(__file__).resolve().parents[1] / "native/scripts/run-managed-tests.py"
-    return [root / project for project in runpy.run_path(str(driver))["managed_projects"](root)]
+    return [root / project for project in managed_projects(root)]
 
 
 def checkout_tree():
@@ -80,7 +79,7 @@ def take_managed_output(source):
     require_workspace()
     if (source / "tree.txt").read_bytes() != checkout_tree():
         raise ValueError("The native managed test archive belongs to another checkout tree")
-    assemblies = {test_assembly(project, required=False).relative_to(Path.cwd()) for project in managed_projects()}
+    assemblies = {test_assembly(project, required=False).relative_to(Path.cwd()) for project in registered_projects()}
     outputs = {assembly.parent for assembly in assemblies}
     missing = assemblies.copy()
     packed = source / f"{NATIVE_MANAGED}.tar.zst"
@@ -113,7 +112,7 @@ def build(plan, destination):
     results = Path("TestResults")
     results.mkdir(exist_ok=True)
     if plan == NATIVE_MANAGED:
-        parts = {NATIVE_MANAGED: managed_projects()}
+        parts = {NATIVE_MANAGED: registered_projects()}
     else:
         parts = {}
         for name, shard in archives(plan).items():

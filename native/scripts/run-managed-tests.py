@@ -3,7 +3,7 @@
 
 import argparse
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import runpy
 import subprocess
 import sys
@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 
 # scripts/ci-product-build.py loads this file with runpy, which leaves this folder off the import path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from managed_test_output import current_library_digest, stage_test_output, test_assembly
+from managed_test_output import JOBS, current_library_digest, managed_projects, stage_test_output, test_assembly
 from native_stage import domain_set
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -36,26 +36,6 @@ NATIVE_FILTER = "(Category=Native|Category=NativePhysics)&VulkanFixture!=Require
 WINDOWS_RENDER_FILTER = f"({NATIVE_FILTER})|WindowsVulkan=Required"
 # The console logger drops the output of a passing test.
 VULKAN_ADAPTER_LINE = "Vulkan adapter: "
-JOBS = ("build", "physics")
-
-
-def managed_projects(root, job=None):
-    projects = {}
-    for line in (root / "native/ci/managed-tests.txt").read_text().splitlines():
-        project, _, label = line.strip().partition(" ")
-        if not project:
-            continue
-        path = PurePosixPath(project)
-        if (path.is_absolute() or path.as_posix() != project or ".." in path.parts
-                or path.suffix != ".csproj" or "\\" in project or ":" in project):
-            raise ValueError(f"Invalid registered native test project: {project}")
-        if project in projects:
-            raise ValueError(f"Duplicate registered native test project: {project}")
-        label = label or "build"
-        if label not in JOBS:
-            raise ValueError(f"Unknown job for registered native test project: {line}")
-        projects[project] = label
-    return [project for project, label in projects.items() if job in (None, label)]
 
 
 def run_managed_tests(projects, library, fixtures=None, *, job="build", windows=sys.platform == "win32", kept=None,

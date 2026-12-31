@@ -1,5 +1,6 @@
-"""Find and stage the Release output of a native managed test project."""
+"""List the native managed test projects, and find and stage their Release output."""
 
+from pathlib import PurePosixPath
 import subprocess
 import xml.etree.ElementTree as ET
 
@@ -7,6 +8,26 @@ from native_source import source_identity
 from native_stage import LIBRARIES, domain_set, sha256, validate
 
 MAC_RID = "osx-arm64"
+JOBS = ("build", "physics")
+
+
+def managed_projects(root, job=None):
+    projects = {}
+    for line in (root / "native/ci/managed-tests.txt").read_text().splitlines():
+        project, _, label = line.strip().partition(" ")
+        if not project:
+            continue
+        path = PurePosixPath(project)
+        if (path.is_absolute() or path.as_posix() != project or ".." in path.parts
+                or path.suffix != ".csproj" or "\\" in project or ":" in project):
+            raise ValueError(f"Invalid registered native test project: {project}")
+        if project in projects:
+            raise ValueError(f"Duplicate registered native test project: {project}")
+        label = label or "build"
+        if label not in JOBS:
+            raise ValueError(f"Unknown job for registered native test project: {line}")
+        projects[project] = label
+    return [project for project, label in projects.items() if job in (None, label)]
 
 
 def test_assembly(project, *, required=True):

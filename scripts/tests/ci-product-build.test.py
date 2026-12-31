@@ -2268,7 +2268,7 @@ def check_native_managed_archive(scratch):
             for name in ('Quick.Tests', 'Long.Tests'):
                 shutil.rmtree(scratch / name / 'bin')
             take(output)
-            projects = tool['managed_projects']()
+            projects = tool['registered_projects']()
             assert {project.stem for project in projects} == {'Quick.Tests', 'Long.Tests'}
             assert all(tool['test_assembly'](project).is_file() for project in projects)
 

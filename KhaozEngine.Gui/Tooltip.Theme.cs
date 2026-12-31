@@ -41,7 +41,6 @@ public sealed partial class Tooltip
 
     private void DrawThemed(WidgetPaint paint)
     {
-        if (!CanDraw()) return;
         SpriteFont title = TitleFace, font = BodyFace;
         TooltipMetrics metrics = ThemedMetrics(out Vector2 minimum);
         Rect bounds = ComputeLayout(title, _title, _titleRight, font, font, _lines, _anchor, Viewport, metrics,

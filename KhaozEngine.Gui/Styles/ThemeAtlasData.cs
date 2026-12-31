@@ -9,6 +9,7 @@ namespace KhaozEngine.Gui.Styles;
 internal readonly record struct ThemeAtlasImage(ThemePicture Picture, ThemePictureLayout Layout, int Page, Vector4[] Frames)
 {
     internal ThemePictureLayout? Raster { get; init; }
+    internal Vector4 Tone { get; init; }
 
     internal Vector4 Frame(double milliseconds, bool steady)
     {
@@ -115,7 +116,7 @@ internal sealed record ThemeAtlasData(ThemeAtlasImage[] Images, ThemeAtlasPixels
                 frames[frame] = rect.Uv(page.Width, page.Height);
                 ThemePictureResampler.Write(picture, rasters[i], decoded, frame, page.Pixels, page.Width, rect);
             }
-            images[i] = new(picture, layouts[i], pageOf[i], frames) { Raster = rasters[i] };
+            images[i] = new(picture, layouts[i], pageOf[i], frames) { Raster = rasters[i], Tone = ThemePictureTone.Sample(decoded) };
         }
         return new(images, output) { Factor = factor };
     }

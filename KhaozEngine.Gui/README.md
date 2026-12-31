@@ -1460,7 +1460,8 @@ existing contracts. When no native theme is active, controls use the regular spr
 When drawing a long list, iterate from `ScrollablePanel.VisibleItems.Start` up to its exclusive `End`.
 The range uses the same row metrics as `ItemBounds` and hit-testing. Put row draws between `BeginClip` and
 `EndClip` to crop sprite content and theme effects. `WindowStack` closes each window's light layer before
-it starts the next window. A radial menu uses its own segment and ring geometry with the theme's fills and ink.
+it starts the next window. A radial menu uses its own segment and ring geometry with the theme's fills and ink. Picture-only radial styles
+use the artwork's alpha-weighted color on the arc.
 
 
 A widget can select another style for each exposed part. Default colours come from the theme. Custom text colours

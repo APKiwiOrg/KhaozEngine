@@ -11,6 +11,7 @@ public sealed partial class Tooltip
     /// <summary>Draw the tooltip if visible. <paramref name="white"/> is a 1x1 white texture.</summary>
     public void Draw(SpriteBatch batch, Texture2D white)
     {
+        if (!CanDraw()) return;
         _themeBatch = batch;
         if (WidgetPaint.TryOpen(batch, out var paint))
         {

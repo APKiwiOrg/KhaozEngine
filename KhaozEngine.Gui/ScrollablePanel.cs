@@ -129,7 +129,8 @@ namespace KhaozEngine.Gui
                 var row = RowMetrics();
                 float stride = row.Height + row.Spacing;
                 float height = ContentBounds.Height;
-                if (!(stride > 0 && height > 0 && row.Height > 0) || ItemCount <= 0) return default;
+                if (!(stride > 0 && height > 0 && row.Height > 0) || ItemCount <= 0 || !float.IsFinite(ScrollOffset))
+                    return default;
                 int start = (int)Math.Clamp(MathF.Floor(ScrollOffset / stride), 0, ItemCount);
                 if (start < ItemCount && ScrollOffset - start * stride >= row.Height) start++;
                 int end = (int)Math.Clamp(MathF.Ceiling((ScrollOffset + height) / stride), start, ItemCount);
@@ -361,7 +362,11 @@ namespace KhaozEngine.Gui
         /// <summary>Flush the clipped draws and restore the full viewport.</summary>
         public void EndClip(SpriteBatch batch)
         {
-            if (WidgetPaint.TryOpen(batch, out var paint)) paint.EndRegion();
+            if (WidgetPaint.TryOpen(batch, out var paint))
+            {
+                paint.EndRegion();
+                DrawThemedScrollbar(paint);
+            }
             else batch.ClearScissor();
         }
     }

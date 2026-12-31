@@ -36,15 +36,19 @@ public sealed partial class ScrollablePanel
     private void DrawThemed(WidgetPaint paint)
     {
         paint.Box(CurrentBounds, PanelStyle, StyleState.Rest, ref _themePanel, opacity: TransitionAlpha);
+    }
+
+    private void DrawThemedScrollbar(WidgetPaint paint)
+    {
         Rect body = ContentBounds;
         if (MaxScroll <= 0 || body.Height <= 0 || body.Width <= 0) return;
         string style = ScrollbarStyleName ?? "scrollbar";
-        float width = MathF.Min(body.Width, MathF.Max(4, paint.Minimum(style).X));
+        float width = MathF.Min(body.Width, MathF.Max(8, paint.Minimum(style).X));
         Rect track = new(body.Right - width, body.Y, width, body.Height);
         StyleState state = WidgetPaint.State(hovered: _scrollHover);
         var bar = paint.Begin(track, style, state, ref _themeScroll, opacity: TransitionAlpha);
         Rect inside = bar.Content;
-        string thumbStyle = style + ".knob";
+        string thumbStyle = ScrollbarStyleName is null ? "scrollbar.knob" : style + ".knob";
         float height = MathF.Min(inside.Height, MathF.Max(paint.Minimum(thumbStyle).Y, inside.Height * body.Height / ContentHeight));
         var knob = new Rect(inside.X, inside.Y + (inside.Height - height) * Math.Clamp(ScrollOffset / MaxScroll, 0, 1),
             inside.Width, height);

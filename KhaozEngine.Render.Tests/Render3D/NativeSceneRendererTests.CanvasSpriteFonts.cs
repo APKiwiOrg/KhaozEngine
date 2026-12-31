@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
@@ -107,9 +108,12 @@ public sealed partial class NativeSceneRendererTests
         var field = new NumberField(new(4, 71, 120, 30), 123.45f);
         var input = new InputManager();
         Vector2 click = new(15, 81);
-        input.Update(new([], [], [], [MouseButton.Left], [MouseButton.Left], click, Vector2.Zero, 0, 180, 105));
+        var keys = new HashSet<Key>();
+        var left = new HashSet<MouseButton> { MouseButton.Left };
+        var idle = new HashSet<MouseButton>();
+        input.Update(new(keys, keys, keys, left, left, click, Vector2.Zero, 0, 180, 105));
         field.Update(input, 0);
-        input.Update(new([], [], [], [], [], click, Vector2.Zero, 0, 180, 105, mouseReleased: [MouseButton.Left]));
+        input.Update(new(keys, keys, keys, idle, idle, click, Vector2.Zero, 0, 180, 105, mouseReleased: left));
         field.Update(input, 0);
         Assert.True(field.IsEditing);
 

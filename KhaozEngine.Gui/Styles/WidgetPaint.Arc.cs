@@ -27,7 +27,7 @@ internal readonly partial struct WidgetPaint
         float low = inner * scale.X, high = outer * scale.X;
         Vector4 shape = new(low, high, start, sweep);
         ref readonly StyleLook current = ref styles.Look(style, blend.Current);
-        Vector4 fill = ThemeBoxPaint.Tint(from.Fill.Color, to.Fill.Color, blend.Share);
+        Vector4 fill = ThemeBoxPaint.Tint(ArcFill(styles.Table, from), ArcFill(styles.Table, to), blend.Share);
         uint gradient = _frame.Paint.ArcFill.TableFill(styles.Table, new(-high, -high, high * 2, high * 2), current.Fill, 1, null);
         if (fill.W > 0 || gradient != 0)
             rows.Arc(Vector2.Zero, shape, fill, gradient);
@@ -43,10 +43,23 @@ internal readonly partial struct WidgetPaint
         foreach (ref readonly var light in styles.Table.Pictures(current.Light))
         {
             float strength = light.Opacity * current.Pulse.Strength(theme.Clock, theme.Steady);
-            if (strength > 0)
-                rows.Arc(Vector2.Zero, shape, ThemeBoxPaint.WithAlpha(ink, strength), flags: CanvasRows.Additive);
+            Vector4 tone = _frame.Assets.Atlas.Image(light.Picture).Tone;
+            if (strength > 0 && tone.W > 0)
+                rows.Arc(Vector2.Zero, shape, ThemeBoxPaint.WithAlpha(tone, strength), flags: CanvasRows.Additive);
         }
         rows.EndTransform();
         return ink;
+    }
+
+    private Vector4 ArcFill(ThemeTable table, in StyleLook look)
+    {
+        if (look.Fill.Kind != FillKind.None) return look.Fill.Color;
+        Vector4 color = default;
+        foreach (ref readonly var picture in table.Pictures(look.Picture))
+        {
+            Vector4 tone = _frame.Assets.Atlas.Image(picture.Picture).Tone;
+            if (tone.W > 0) color = ThemeBoxPaint.WithAlpha(tone, picture.Opacity);
+        }
+        return color;
     }
 }

@@ -42,7 +42,8 @@ internal readonly partial struct WidgetPaint
 
     internal void BarFront(Rect fill, FillDirection direction, string style, float opacity, ref WidgetPart part)
     {
-        Vector2 size = IntrinsicSize(style);
+        Vector2 minimum = Minimum(style);
+        Vector2 size = minimum.X > 0 ? minimum : IntrinsicSize(style);
         if (size.X <= 0) return;
         bool horizontal = direction is FillDirection.LeftToRight or FillDirection.RightToLeft;
         if (size.Y <= 0) size.Y = horizontal ? fill.Height : fill.Width;

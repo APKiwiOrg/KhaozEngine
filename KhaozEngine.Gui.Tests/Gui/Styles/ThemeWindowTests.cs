@@ -9,6 +9,9 @@ using KhaozEngine.App;
 using KhaozEngine.Gui;
 using KhaozEngine.Render2D;
 using KhaozEngine.Imaging;
+using KhaozEngine.Windowing;
+using System.Numerics;
+using KhaozEngine.Primitives;
 using Xunit;
 using static KhaozEngine.Tests.Gui.ThemeFixture;
 
@@ -120,13 +123,40 @@ public sealed class ThemeWindowTests
         using var surface = new TreeViewDrawRig();
         using var theme = WindowTheme.Attach(surface.Batch, fixture.Library, Main);
         theme.BeginFrame(400, 400, milliseconds: 0);
-        var bounds = new KhaozEngine.Primitives.Rect(5, 5, 130, 40);
+        var bounds = new Rect(5, 5, 130, 40);
 
         Assert.Equal(bounds, WidgetPaint.Content(bounds, "test", surface.Font, surface.Batch, 7, 8));
-        Assert.Equal(new KhaozEngine.Primitives.Rect(12, 13, 116, 24),
+        Assert.Equal(new Rect(12, 13, 116, 24),
             WidgetPaint.Content(bounds, "without-pad", surface.Font, surface.Batch, 7, 8));
         Assert.True(theme.PartFont("test", ThemePass.Default, state: StyleState.Hover).LineHeight >
             theme.PartFont("test", ThemePass.Default).LineHeight);
+    }
+
+    [Fact]
+    public void A_focused_area_reveals_its_caret_after_reflow_then_respects_manual_scroll()
+    {
+        using var surface = new TreeViewDrawRig();
+        surface.Font.Surface = surface.Batch;
+        using var theme = WindowTheme.Attach(surface.Batch, new ThemeLibrary(), ThemeLibrary.Plain);
+        theme.BeginFrame(1000, 400, milliseconds: 0);
+        var area = new TextArea(new(0, 0, 980, 240), surface.Font, surface.Font);
+        area.Focus();
+        area.SetText(new string('W', 120));
+        var pointer = new Pointer();
+        area.Update(pointer, InputState.Empty, 0);
+        Assert.Equal(0, area.ScrollY);
+
+        area.Bounds = new(0, 0, 90, 48);
+        area.Update(pointer, InputState.Empty, 0);
+        Assert.True(area.ScrollY > 0);
+
+        var keys = new HashSet<Key>();
+        var mouse = new HashSet<MouseButton>();
+        var wheel = new InputState(keys, keys, keys, mouse, mouse, new Vector2(20, 20), Vector2.Zero, 100, 1000, 400);
+        pointer.Update(wheel);
+        area.Update(pointer, wheel, 0);
+        area.Update(pointer, InputState.Empty, 0);
+        Assert.Equal(0, area.ScrollY);
     }
 
     [Fact]

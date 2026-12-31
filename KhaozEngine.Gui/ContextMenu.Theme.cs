@@ -33,8 +33,8 @@ public sealed partial class ContextMenu
         var metrics = Metrics;
         if (!WidgetMetrics.TryGet(_bodySpriteFont, _themeBatch, MenuStyle, out var menu)) return metrics;
         WidgetMetrics.TryGet(_bodySpriteFont, _themeBatch, RowStyle, out var row);
-        if (metrics.PadX == 10) metrics.PadX = MathF.Max(menu.PadX, row.PadX);
-        if (metrics.RowPadY == 4) metrics.RowPadY = MathF.Max(row.PadY, (row.Minimum.Y - BodyMeasure.LineHeight) / 2);
+        if (metrics.PadX == 10 && (menu.HasPad || row.HasPad)) metrics.PadX = MathF.Max(menu.PadX, row.PadX);
+        if (metrics.RowPadY == 4) metrics.RowPadY = MathF.Max(row.HasPad ? row.PadY : metrics.RowPadY, (row.Minimum.Y - BodyMeasure.LineHeight) / 2);
         if (metrics.TitleGap == 5) metrics.TitleGap = menu.Gap;
         if (metrics.DetailGap == 16) metrics.DetailGap = MathF.Max(menu.Gap, row.Gap);
         return metrics;

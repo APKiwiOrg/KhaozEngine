@@ -294,7 +294,8 @@ namespace KhaozEngine.Gui
             if (input.WasTyped(Key.Up)) MoveVertical(-1);
             if (input.WasTyped(Key.Down)) MoveVertical(1);
 
-            if (Caret != caretBefore || !ReferenceEquals(Text, textBefore))
+            if (Caret != caretBefore || !ReferenceEquals(Text, textBefore) ||
+                horizontal && WidgetPaint.FindTheme(Font, _themeBatch) is not null)
             {
                 _revealCaret = true;
                 ResetBlink();

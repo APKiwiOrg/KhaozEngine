@@ -23,7 +23,7 @@ public sealed partial class TextArea
 
     private void DrawThemed(WidgetPaint paint)
     {
-        RevealIfNeeded();
+        if (IsFocused) RevealIfNeeded();
         string style = StyleName ?? "field";
         var box = paint.Begin(Bounds, style, FieldState,
             ref _themeField, focus: IsFocused, padX: PadX, padY: PadY);

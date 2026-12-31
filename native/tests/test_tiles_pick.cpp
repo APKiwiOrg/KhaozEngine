@@ -157,14 +157,14 @@ TEST_SUITE("tiles_pick") {
         const std::array<std::uint8_t, 4> texels{0, 5, 0, 8};
         const khaoz_tiles_pick_cut cut{texels.data(), 4, 1, 8192., 8192., -8192., 0.F, 0.F, 1.F, 0.F, 1.F};
         const vec3 start{8192.5F, 8197.F, -8191.5F}, direction{0.F, 1.F, 0.F};
-        REQUIRE(pick_cut_contains(cut, start));
+        REQUIRE(pick_cut_contains(scope, cut, start));
 
-        const auto visible = pick_first_uncut(cut, start, direction, {0.F, 6.F});
+        const auto visible = pick_first_uncut(scope, cut, start, direction, {0.F, 6.F});
         const float edge = visible.value_or(std::numeric_limits<float>::infinity());
         REQUIRE(std::isfinite(edge));
         const float previous = std::nextafter(edge, -std::numeric_limits<float>::infinity());
-        CHECK(pick_cut_contains(cut, {start.x, start.y + previous, start.z}));
-        CHECK_FALSE(pick_cut_contains(cut, {start.x, start.y + edge, start.z}));
+        CHECK(pick_cut_contains(scope, cut, {start.x, start.y + previous, start.z}));
+        CHECK_FALSE(pick_cut_contains(scope, cut, {start.x, start.y + edge, start.z}));
     }
 
     TEST_CASE("TiedWaterTakesTheLowerTileAndADeckBeatsIt") {

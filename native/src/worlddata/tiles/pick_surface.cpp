@@ -1,5 +1,6 @@
 #include "pick_surface.hpp"
 
+#include "common/fp_scope.hpp"
 #include "ray_box.hpp"
 #include "tile_math.hpp"
 #include "vector_math.hpp"

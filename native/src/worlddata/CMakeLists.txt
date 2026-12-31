@@ -510,7 +510,6 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_blocks_abi.cpp" "${PROJEC
     tiles/interior_volumes.cpp
     tiles/ground_ray.cpp
     tiles/pick_cut.cpp
-    tiles/pick_inputs.cpp
     tiles/pick_surface.cpp
     tiles/pick_objects.cpp
     tiles/ground_triangles.cpp

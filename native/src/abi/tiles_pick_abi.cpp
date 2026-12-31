@@ -1,4 +1,5 @@
 #include "abi_guard.hpp"
+#include "common/fp_scope.hpp"
 #include "tiles_query_io.hpp"
 #include "tiles_query_view.hpp"
 #include "worlddata/tiles/pick_objects.hpp"

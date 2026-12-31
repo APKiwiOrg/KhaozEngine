@@ -1,5 +1,7 @@
 #include "pick_cut.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -106,12 +108,12 @@ struct cut_ray_axis {
 
 } // namespace
 
-bool pick_cut_contains(const khaoz_tiles_pick_cut& cut, const vec3& point) noexcept {
+bool pick_cut_contains(const fp::FpScope&, const khaoz_tiles_pick_cut& cut, const vec3& point) noexcept {
     return span_at(cut, point).has_value();
 }
 
-std::optional<float> pick_first_uncut(const khaoz_tiles_pick_cut& cut, const vec3& origin, const vec3& direction,
-                                      ray_span interval) noexcept {
+std::optional<float> pick_first_uncut(const fp::FpScope&, const khaoz_tiles_pick_cut& cut, const vec3& origin,
+                                      const vec3& direction, ray_span interval) noexcept {
     const cut_ray_axis x{axis_x(cut), origin.x, direction.x};
     const cut_ray_axis y{axis_y(cut), origin.y, direction.y};
     const cut_ray_axis z{axis_z(cut), origin.z, direction.z};

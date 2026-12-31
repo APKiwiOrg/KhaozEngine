@@ -1,5 +1,6 @@
 #include "pick_objects.hpp"
 
+#include "common/fp_scope.hpp"
 #include "pick_cut.hpp"
 #include "placement.hpp"
 #include "ray_box.hpp"
@@ -126,7 +127,7 @@ std::optional<object_pick_hit> hit_box(const fp::FpScope& scope, const product_v
             outcome.kind = KHAOZ_TILES_OUTCOME_ARGUMENT;
             return std::nullopt;
         }
-        const auto visible = pick_first_uncut(*cut, ray.origin, ray.direction, {segment.enter, limit});
+        const auto visible = pick_first_uncut(scope, *cut, ray.origin, ray.direction, {segment.enter, limit});
         if (!visible || *visible >= limit)
             return std::nullopt;
         segment.enter = *visible;

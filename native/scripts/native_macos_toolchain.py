@@ -1,4 +1,4 @@
-"""Select and fingerprint the compiler and SDK used by a qualified Mac build."""
+"""Fingerprint the compiler and SDK used by the Xcode stubs."""
 
 import hashlib
 import os
@@ -7,26 +7,23 @@ import subprocess
 
 from native_stage import sha256
 
-LANGUAGE_DRIVERS = {"C": "clang", "CXX": "clang++", "OBJC": "clang", "OBJCXX": "clang++"}
+LANGUAGES = ("C", "CXX", "OBJC", "OBJCXX")
 
 
 class MacToolchain:
-    def __init__(self):
-        sdk_selector = os.environ.get("SDKROOT") or "macosx"
+    def __init__(self, *, require_sdk=False):
+        sdk_root = os.environ.get("SDKROOT")
+        sdk_option = [] if sdk_root else ["--sdk", "macosx"]
 
         def xcrun(*args):
-            return subprocess.check_output(["xcrun", "--sdk", sdk_selector, *args], text=True).strip()
+            return subprocess.check_output(["xcrun", *sdk_option, *args], text=True).strip()
 
-        self.sdk = Path(xcrun("--show-sdk-path")).resolve(strict=True)
-        self.drivers = {name: Path(xcrun("--find", name)) for name in ("clang", "clang++")}
-        compiler = subprocess.check_output([self.drivers["clang"], "--version"], text=True).splitlines()[0]
+        sdk = Path(xcrun("--show-sdk-path")).resolve(strict=True)
+        if require_sdk and sdk_root and (not Path(sdk_root).is_absolute() or Path(sdk_root).resolve() != sdk):
+            raise ValueError("SDKROOT does not match the SDK reported by xcrun")
+        clang, cxx = (Path(xcrun("--find", name)) for name in ("clang", "clang++"))
+        compiler = subprocess.check_output([clang, "--version"], text=True).splitlines()[0]
         sdk_build = xcrun("--show-sdk-build-version")
-        components = [sha256(path) for path in self.drivers.values()]
-        components.extend((sdk_build, sha256(self.sdk / "SDKSettings.json")))
+        components = [sha256(clang), sha256(cxx), sdk_build, sha256(sdk / "SDKSettings.json")]
         digest = hashlib.sha256("\0".join(components).encode()).hexdigest()
-        self.record = {"digest": digest, "compiler": compiler, "sdk": f"{self.sdk.name} ({sdk_build})"}
-
-    def configure(self):
-        return [f"-DCMAKE_OSX_SYSROOT:PATH={self.sdk}",
-                *(f"-DCMAKE_{language}_COMPILER:FILEPATH={self.drivers[name]}"
-                  for language, name in LANGUAGE_DRIVERS.items())]
+        self.record = {"digest": digest, "compiler": compiler, "sdk": f"{sdk.name} ({sdk_build})"}

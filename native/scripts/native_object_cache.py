@@ -8,7 +8,7 @@ import sys
 
 from native_build_recipe import read_recipe
 from native_build_tools import verify_version
-from native_macos_toolchain import LANGUAGE_DRIVERS
+from native_macos_toolchain import LANGUAGES
 
 
 class QualifiedObjectCache:
@@ -22,7 +22,7 @@ class QualifiedObjectCache:
         self.launcher = Path(executable).absolute()
         self.stats = build / "ccache-stats.log"
         self.compile_all = compile_all
-        self.languages = LANGUAGE_DRIVERS if mac_toolchain else ("C", "CXX")
+        self.languages = LANGUAGES if mac_toolchain else ("C", "CXX")
         objects = objects.resolve()
         if objects.is_relative_to(build) or build.is_relative_to(objects):
             raise ValueError("The object cache and the qualified build must use separate directories")

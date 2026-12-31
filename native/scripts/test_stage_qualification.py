@@ -472,7 +472,8 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             }
 
             def probe(command, **_):
-                return str(replies[tuple(command[3:])]) if command[0] == "xcrun" else "Apple clang fixture"
+                options = command[3:] if command[1:3] == ["--sdk", "macosx"] else command[1:]
+                return str(replies[tuple(options)]) if command[0] == "xcrun" else "Apple clang fixture"
 
             with mock.patch("native_macos_toolchain.subprocess.check_output", side_effect=probe):
                 original = MacToolchain().record["digest"]
@@ -482,6 +483,10 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
                         file.write_bytes(b"changed!")
                         self.assertNotEqual(MacToolchain().record["digest"], original)
                         file.write_bytes(b"baseline")
+                with mock.patch.dict(os.environ, SDKROOT=str(sdk)):
+                    self.assertEqual(MacToolchain(require_sdk=True).record["digest"], original)
+                with mock.patch.dict(os.environ, SDKROOT=str(root / "Other.sdk")), self.assertRaises(ValueError):
+                    MacToolchain(require_sdk=True)
 
     def test_qualified_receipt_requires_a_nonnegative_integer_reuse_count(self):
         with tempfile.TemporaryDirectory() as temp:

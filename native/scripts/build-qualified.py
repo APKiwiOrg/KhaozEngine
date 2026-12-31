@@ -54,9 +54,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
         clang_cl, builtins = install_worldmath_llvm(llvm, build / "llvm-toolchain", archive_cache)
         configure.extend([f"-DKHAOZ_NATIVE_CORE_MATH_CLANG_CL:FILEPATH={clang_cl.as_posix()}",
                           f"-DKHAOZ_NATIVE_CORE_MATH_BUILTINS:FILEPATH={builtins.as_posix()}"])
-    mac_toolchain = MacToolchain() if rid == "osx-arm64" else None
-    if mac_toolchain:
-        configure.extend(mac_toolchain.configure())
+    mac_toolchain = MacToolchain(require_sdk=objects is not None) if rid == "osx-arm64" else None
     cache = None
     environment = None
     if objects is not None:

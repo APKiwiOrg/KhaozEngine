@@ -122,7 +122,8 @@ std::shared_ptr<const path_world> path_world::with(std::span<const std::shared_p
         const auto place = added->place();
         const auto* old = stored(place);
         if (old && old->facts->source().hash == added->source().hash) {
-            edited_world->blocks_.push_back({place, old->facts->bodies().data(), old->facts, old->joined, old->since});
+            edited_world->blocks_.push_back(
+                {place, old->facts->bodies().data(), old->facts, old->joined, old->since, old->rim});
         } else {
             check_block(*added);
             edited_world->blocks_.push_back({place, added->bodies().data(), added, nullptr, edited_world->generation_});

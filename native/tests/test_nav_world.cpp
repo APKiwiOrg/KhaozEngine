@@ -293,7 +293,8 @@ TEST_SUITE("nav_world") {
                 if (std::ranges::any_of(gone, edited) ||
                     std::ranges::any_of(back, edited, [](const auto& facts) { return facts->place(); }))
                     continue;
-                if (list->stored(place))
+                // The last one is put again when it is there already.
+                if (list->stored(place) && i < 2)
                     gone.push_back(place);
                 else
                     back.push_back(loaded.pieces.blocks.at(place));

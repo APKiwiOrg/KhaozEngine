@@ -7,11 +7,14 @@ public sealed partial class NavPath
     /// <summary>The answer to a question that needs a part of the map which is not loaded.</summary>
     internal static NavPath NotLoaded { get; } = new(NavPathStatus.Unreachable, []);
 
+    /// <summary>The answer to a question that found another map on each of its tries. It is never current.</summary>
+    internal static NavPath MapChanged { get; } = new(NavPathStatus.Unreachable, []);
+
     /// <summary>What a route over a path world keeps beside its waypoints.</summary>
     internal NavPathStands? Stands { get; init; }
 
     /// <summary>Whether the map still has what the route was found on. A route over a whole map always does.</summary>
-    internal bool IsCurrent => Stands is null || Stands.IsCurrent;
+    internal bool IsCurrent => Stands is null ? !ReferenceEquals(this, MapChanged) : Stands.IsCurrent;
 
     /// <summary>Ends the hold on the blocks of the route.</summary>
     internal void LetGo() => Stands?.LetGo();

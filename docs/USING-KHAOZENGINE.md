@@ -17724,9 +17724,9 @@ Stair and ordinary accepted walking exits. The default is false for existing que
 its straightening preserve the option. Pursuit also refuses every non-Walk waypoint.
 Actual-to-route entry and shortcuts use the profile's supported-walk segment guard. Partial, unreachable, empty,
 non-walk and invalid endpoint or entry routes return NoPath with `GroundPursuitDetail`. `MapNotLoaded` says that the
-route needs a part of the map which is not loaded, and no profile that a game can make gives it. Profile mismatch,
-airborne, swimming and incompatible commitment state return UnsupportedState. Malformed parameters throw BCL
-exceptions.
+route needs a part of the map which is not loaded, and `MapChanged` that the map changed around each try, after which a
+game asks again on the next tick. No profile that a game can make gives either of them. Profile mismatch, airborne,
+swimming and incompatible commitment state return UnsupportedState. Malformed parameters throw BCL exceptions.
 
 An ability can refuse an area that ordinary movement permits by supplying
 `navigation.ExcludingAreas(wetSurfaceBit)`. Area bits come from the game's `NavAreaClassifier`.

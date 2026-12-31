@@ -23,7 +23,8 @@ public enum GroundPursuitStatus
 /// cannot supply a usable horizontal commitment direction. ProfileMismatch includes unsupported context bindings.
 /// ExcludedArea means the additional area exclusion refused the route while the original baked profile admits
 /// a complete supported-walk route under the same query budget. MapNotLoaded means that the route needs a part of the
-/// map that is not loaded, which no whole map has.</summary>
+/// map that is not loaded. MapChanged means that the map changed around each try, so ask again on the next tick. No whole
+/// map has either of the two.</summary>
 public enum GroundPursuitDetail
 {
     None,
@@ -42,6 +43,7 @@ public enum GroundPursuitDetail
     NotAdmitted,
     ExcludedArea,
     MapNotLoaded,
+    MapChanged,
 }
 
 /// <summary>A pursuit decision, with no actor identity, physics mutation or player-facing text.</summary>

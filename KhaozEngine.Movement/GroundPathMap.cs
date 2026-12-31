@@ -67,7 +67,7 @@ internal sealed class GroundPathMap : GroundMap
         int spent = 0;
         try
         {
-            return run.Advance(search, 0, ref spent) ?? new(NavPath.NotLoaded, 0d, 0, false, false);
+            return run.Advance(search, 0, ref spent) ?? new(NavPath.MapChanged, 0d, 0, false, false);
         }
         finally
         {

@@ -36,6 +36,7 @@ internal sealed class GroundPursuitRoute
     {
         route = null;
         if (ReferenceEquals(path, NavPath.NotLoaded)) return GroundPursuitDetail.MapNotLoaded;
+        if (!path.IsCurrent) return GroundPursuitDetail.MapChanged;
         if (path.Status == NavPathStatus.Partial) return GroundPursuitDetail.PartialRoute;
         if (path.Status != NavPathStatus.Complete) return GroundPursuitDetail.UnreachableRoute;
         if (path.Waypoints.Count == 0) return GroundPursuitDetail.EmptyRoute;

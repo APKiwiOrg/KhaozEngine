@@ -41,7 +41,7 @@ public sealed class GroundPursuit
     {
     }
 
-    private GroundPursuit(IRegionPathPlanner planner, NavRouteMap map,
+    internal GroundPursuit(IRegionPathPlanner planner, NavRouteMap map,
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow)
     {
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));
@@ -136,21 +136,9 @@ public sealed class GroundPursuit
 
     private GroundPursuitResult Plan(Vector3 feet, NavGoalRegion goal, float radius, GroundPursuitStatus status)
     {
-        NavPath path = _planner.FindPath(feet, goal, radius, _budget);
-        GroundPursuitDetail detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out var route);
-        if (!path.IsCurrent)
-        {
-            path.LetGo();
-            path = _planner.FindPath(feet, goal, radius, _budget);
-            detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out route);
-            if (!path.IsCurrent) detail = GroundPursuitDetail.MapNotLoaded;
-        }
-        if (detail != GroundPursuitDetail.None)
-        {
-            path.LetGo();
-            return Finish(GroundPursuitStatus.NoPath,
-                GroundPursuitAreaDiagnostic.Classify(_navigation, feet, goal, radius, _budget, detail));
-        }
+        GroundPursuitDetail detail = TryPlan(feet, goal, radius, out var route);
+        if (detail == GroundPursuitDetail.MapChanged) detail = TryPlan(feet, goal, radius, out route);
+        if (detail != GroundPursuitDetail.None) return Finish(GroundPursuitStatus.NoPath, detail);
         _route?.LetGo();
         _route = route!;
         _route.Advance(feet, _follow.AcceptRadius, _allowsSegment);
@@ -160,6 +148,17 @@ public sealed class GroundPursuit
         double length = _route.Remaining(feet);
         if (length > _settings.MaximumPathLength) return Finish(GroundPursuitStatus.TooLong);
         return Steering(feet, status);
+    }
+
+    // A route that is refused lets its blocks go here.
+    private GroundPursuitDetail TryPlan(Vector3 feet, NavGoalRegion goal, float radius, out GroundPursuitRoute? route)
+    {
+        NavPath path = _planner.FindPath(feet, goal, radius, _budget);
+        GroundPursuitDetail detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out route);
+        if (!path.IsCurrent) detail = GroundPursuitDetail.MapChanged;
+        if (detail == GroundPursuitDetail.None) return detail;
+        path.LetGo();
+        return GroundPursuitAreaDiagnostic.Classify(_navigation, feet, goal, radius, _budget, detail);
     }
 
     private GroundPursuitResult Steering(Vector3 feet, GroundPursuitStatus status)

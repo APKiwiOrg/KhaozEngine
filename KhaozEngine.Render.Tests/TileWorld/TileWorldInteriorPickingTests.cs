@@ -92,6 +92,7 @@ public sealed class TileWorldInteriorPickingTests
         var hits = new List<TileObjectHit>();
         var origin = new Vector3(11.5f, 1f, -10.5f);
         Assert.Equal(0, rig.View.PickObjects(0, origin, -Vector3.UnitY, 1f, rig.Bounds, hits));
+        Assert.Equal(0f, rig.View.PickSurface(0, origin, -Vector3.UnitY, 2f)!.Value.Point.Y);
 
         rig.Options.PropLayers = [rig.Options.PropLayers[0] with { ArchetypeIds = new HashSet<string> { "rock_large" } }];
         rig.Complete();
@@ -99,6 +100,7 @@ public sealed class TileWorldInteriorPickingTests
         Assert.NotNull(rig.View.AppliedInteriorCut);
         rig.View.PickObjects(0, origin, -Vector3.UnitY, 1f, rig.Bounds, hits);
         Assert.Equal(rig.Tree.Id, Assert.Single(hits).ObjectId);
+        Assert.Equal(0.75f, rig.View.PickSurface(0, origin, -Vector3.UnitY, 2f)!.Value.Point.Y);
     }
 
     internal sealed class Rig : IDisposable

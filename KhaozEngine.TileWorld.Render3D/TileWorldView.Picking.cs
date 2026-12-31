@@ -32,7 +32,7 @@ public sealed partial class TileWorldView
         ArgumentNullException.ThrowIfNull(bounds);
         ArgumentNullException.ThrowIfNull(hits);
         return TileNativePicker.Objects(_doc, _catalogs, plane, origin, direction, maxDistance, bounds, hits,
-            PickScene(plane, withWater: false), null, startsInside);
+            _pickInputs.Cut(this), CutArchetypeIds, this, startsInside);
     }
 
     internal int LegacyPickObjects(int plane, Vector3 origin, Vector3 direction, float maxDistance,
@@ -85,7 +85,7 @@ public sealed partial class TileWorldView
             || !IsFinite(origin)) return null;
 
         return TileNativePicker.Surface(_doc, _catalogs, plane, origin, direction, maxDistance,
-            PickScene(plane, withWater: true));
+            PickScene(plane));
     }
 
     internal TileHit? LegacyPickSurface(int plane, Vector3 origin, Vector3 direction, float maxDistance = 2000f)

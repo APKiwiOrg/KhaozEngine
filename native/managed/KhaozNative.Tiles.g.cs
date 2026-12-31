@@ -3315,7 +3315,6 @@ internal enum khaoz_tiles_pick_kind
 {
     KHAOZ_TILES_PICK_SURFACE = 1,
     KHAOZ_TILES_PICK_OBJECTS = 2,
-    KHAOZ_TILES_PICK_GAMEPLAY = 4,
 }
 
 internal partial struct khaoz_tiles_pick_object_slot

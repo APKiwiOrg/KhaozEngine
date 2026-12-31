@@ -82,19 +82,18 @@ class pick_world {
     }
 
     /// Gives every candidate the same local box.
-    [[nodiscard]] std::vector<object_pick_hit> objects(const ray_request& ray, const scene_pick_inputs& scene,
-                                                       bool gameplay, const pick_object_box& shape,
-                                                       product_outcome& failure) const {
+    [[nodiscard]] std::vector<object_pick_hit> objects(const ray_request& ray, const khaoz_tiles_pick_cut* cut,
+                                                       const pick_object_box& shape, product_outcome& failure) const {
         std::vector<pick_object_box> boxes;
         for (const auto& slot : candidates(ray, failure))
             boxes.push_back({slot, shape.low, shape.high, shape.cut});
         REQUIRE_FALSE(failure.failed());
-        return pick_objects(scope_, view_, ray, scene, gameplay, boxes, failure);
+        return pick_objects(scope_, view_, ray, cut, boxes, failure);
     }
 
     [[nodiscard]] std::vector<object_pick_hit> bodies_on(const ray_request& ray) const {
         product_outcome failure;
-        auto hits = objects(ray, {}, false, {{}, body_low, body_high, false}, failure);
+        auto hits = objects(ray, nullptr, {{}, body_low, body_high, false}, failure);
         CHECK_FALSE(failure.failed());
         return hits;
     }
@@ -238,7 +237,7 @@ TEST_SUITE("tiles_pick") {
         CHECK(failure.kind == KHAOZ_TILES_OUTCOME_INVALID_OPERATION);
     }
 
-    TEST_CASE("OnlyAListedArchetypeIsHitWhereItsCutEnds") {
+    TEST_CASE("AMarkedBoxIsHitWhereItsCutEndsAndAListedDeckLetsTheRayThrough") {
         // The key is stored as UTF-8 and listed as UTF-16.
         const std::string key("w\xC3\xA9ll");
         const std::vector<std::uint16_t> units{'w', 0xE9, 'l', 'l'};
@@ -246,29 +245,24 @@ TEST_SUITE("tiles_pick") {
                                                    {walkable(key, {1, 1}, slots{deck(2.F)})}));
         const wide_cut open;
         const auto field = open.field();
-        const std::array regions{home_region};
-        const std::array listed{khaoz_tiles_pick_text_range{0, 4}}, shorter{khaoz_tiles_pick_text_range{0, 3}};
-        const scene_pick_inputs cutting{regions, {}, &field, listed, units},
-            sparing{regions, {}, &field, shorter, units};
         ray_request ray{0, {10.5F, 10.F, -10.5F}, down, 20.F};
-        const vec3 high{.5F, 3.F, .5F};
-        const auto distance = [&](const scene_pick_inputs& scene, bool gameplay, bool box_cut) {
+        const auto distance = [&](const khaoz_tiles_pick_cut* cut, bool marked) {
             product_outcome failure;
-            const auto hits = world.objects(ray, scene, gameplay, {{}, body_low, high, box_cut}, failure);
+            const auto hits = world.objects(ray, cut, {{}, body_low, {.5F, 3.F, .5F}, marked}, failure);
             CHECK_FALSE(failure.failed());
             return hits.empty() ? unbounded : hits.front().distance;
         };
-        const float below = std::nextafter(9.F, unbounded);
-        CHECK(distance(cutting, true, false) == below);
-        CHECK(distance({{}, {}, &field, {}, {}}, false, true) == below);
-        CHECK(distance(sparing, true, false) == 7.F);
-        CHECK(distance(cutting, false, false) == 7.F);
-        CHECK(distance({{}, {}, nullptr, {}, {}}, true, false) == unbounded);
+        CHECK(distance(&field, true) == std::nextafter(9.F, unbounded));
+        CHECK(distance(&field, false) == 7.F);
+        CHECK(distance(nullptr, true) == 7.F);
         ray.max_metres = 9.F;
-        CHECK(distance(cutting, true, false) == unbounded);
+        CHECK(distance(&field, true) == unbounded);
 
-        CHECK_FALSE(world.surface(ray, cutting).found);
-        CHECK(world.surface(ray, sparing).distance_metres == 8.F);
+        const std::array regions{home_region};
+        const std::array listed{khaoz_tiles_pick_text_range{0, 4}}, shorter{khaoz_tiles_pick_text_range{0, 3}};
+        CHECK_FALSE(world.surface(ray, {regions, {}, &field, listed, units}).found);
+        CHECK(world.surface(ray, {regions, {}, &field, shorter, units}).distance_metres == 8.F);
+        CHECK(world.surface(ray, {regions, {}, nullptr, listed, units}).distance_metres == 8.F);
     }
 
     TEST_CASE("ACutRefusesASegmentThatIsNotFinite") {
@@ -280,7 +274,7 @@ TEST_SUITE("tiles_pick") {
         const ray_request unordered{0, endless.origin, down, not_a_number};
         const vec3 bottomless{-.5F, -unbounded, -.5F};
         const auto pick = [&](const ray_request& ray, const vec3& low, bool cut, product_outcome& failure) {
-            return world.objects(ray, {{}, {}, &field, {}, {}}, false, {{}, low, body_high, cut}, failure);
+            return world.objects(ray, &field, {{}, low, body_high, cut}, failure);
         };
         for (const auto& [ray, low] : {std::pair{endless, bottomless}, std::pair{unordered, body_low}}) {
             CAPTURE(low.y);
@@ -357,7 +351,7 @@ TEST_SUITE("tiles_pick") {
             CHECK(all_zero(result));
             value = saved;
         };
-        refused("kind", kind, 8U);
+        refused("kind", kind, 4U);
         refused("no cells", field.cells, 0U);
         refused("too few texels", field.cells, 2U);
         refused("a texel cut short", field.texel_bytes, 3U);

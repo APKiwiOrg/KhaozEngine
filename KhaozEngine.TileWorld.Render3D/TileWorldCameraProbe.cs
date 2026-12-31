@@ -50,7 +50,9 @@ public sealed class TileWorldCameraProbe : ICameraBoomProbe
     /// <param name="view">The view whose drawn surfaces, observer and roof rule the boom is tested against.</param>
     /// <param name="bounds">The model box per archetype, normally <see cref="TileObjectBoundsCache.TryGetBounds"/>
     /// over the resolver the view draws with.</param>
-    /// <param name="blocks">Which archetypes stop the camera. Tags are game content, so the engine names none.</param>
+    /// <param name="blocks">Which archetypes stop the camera. Tags are game content, so the engine names none. One
+    /// call of <see cref="Reach"/> answers for the document as it was when the call began, so what this function
+    /// edits counts from the next call on.</param>
     public TileWorldCameraProbe(TileWorldView view, TileObjectRaycast.BoundsSource bounds,
                                 Func<TileObjectArchetype, bool> blocks)
     {

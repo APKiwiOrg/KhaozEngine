@@ -38,7 +38,8 @@ public readonly record struct TileObjectCut(InteriorHeightField? Field, IReadOnl
 public static class TileObjectRaycast
 {
     /// <summary>The local-space model box of an archetype, relative to its anchor. False when the source has
-    /// none, which drops that object from picking rather than inventing a box.</summary>
+    /// none, which drops that object from picking rather than inventing a box. A pick answers for the document as it
+    /// was when the pick began, so what this function edits counts from the next pick on.</summary>
     /// <param name="archetype">The archetype being asked about.</param>
     /// <param name="min">The box minimum, relative to the anchor position.</param>
     /// <param name="max">The box maximum.</param>
@@ -72,10 +73,8 @@ public static class TileObjectRaycast
         ArgumentNullException.ThrowIfNull(catalogs);
         ArgumentNullException.ThrowIfNull(bounds);
         ArgumentNullException.ThrowIfNull(hits);
-        var scene = new TileNativePicker.Scene(default, default, TileNativePicker.Cut.Of(cut.Field, cut.Frame),
-            default, default, gameplay: false);
         return TileNativePicker.Objects(document, catalogs, plane, origin, direction, maxDistance, bounds, hits,
-            scene, cut.ArchetypeIds, null);
+            TileNativePicker.Cut.Of(cut.Field, cut.Frame), cut.ArchetypeIds);
     }
 
     internal static int LegacyPick(TileWorldDocument document, TileWorldCatalogs catalogs, int plane,

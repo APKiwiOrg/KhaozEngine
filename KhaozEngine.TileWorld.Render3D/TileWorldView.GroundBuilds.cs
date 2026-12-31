@@ -45,7 +45,6 @@ public sealed partial class TileWorldView
         catch
         {
             if (_loaded.Remove(region)) GeneratedCoverCount -= handles.Cover.Count;
-            _pickInputs.MarkRegionsStale();
             for (int plane = 0; plane < _planes; plane++) ReleaseWater(region, plane);
             throw;
         }

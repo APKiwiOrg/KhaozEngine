@@ -59,7 +59,7 @@ vec3 unrotate(const vec3& value, float cosine, float sine) noexcept {
 }
 
 std::optional<object_pick_hit> hit_box(const fp::FpScope& scope, const product_view& view, const ray_request& ray,
-                                       const scene_pick_inputs& inputs, bool gameplay, const pick_object_box& box,
+                                       const khaoz_tiles_pick_cut* cut, const pick_object_box& box,
                                        product_outcome& outcome) {
     const auto object = find_attached(view, box.source.region, box.source.slot, outcome);
     if (!object.object || object.archetype == nullptr)
@@ -82,21 +82,18 @@ std::optional<object_pick_hit> hit_box(const fp::FpScope& scope, const product_v
         return std::nullopt;
     const bool starts_inside = start.x >= box.low.x && start.x <= box.high.x && start.y >= box.low.y &&
                                start.y <= box.high.y && start.z >= box.low.z && start.z <= box.high.z;
-    if (inputs.cut && (box.cut || (gameplay && inputs.cuts(item.archetype_id)))) {
+    if (cut && box.cut) {
         const float limit = minimum_f32(segment.leave, ray.max_metres);
         if (!finite(ray.origin) || !finite(ray.direction) || !std::isfinite(segment.enter) || !std::isfinite(limit) ||
             limit < segment.enter) {
             outcome.kind = KHAOZ_TILES_OUTCOME_ARGUMENT;
             return std::nullopt;
         }
-        const auto visible = pick_first_uncut(*inputs.cut, ray.origin, ray.direction, {segment.enter, limit});
+        const auto visible = pick_first_uncut(*cut, ray.origin, ray.direction, {segment.enter, limit});
         if (!visible || *visible >= limit)
             return std::nullopt;
         segment.enter = *visible;
     }
-
-    if (gameplay && inputs.region(region_of(item.x, item.z)) == nullptr)
-        return std::nullopt;
     return object_pick_hit{item.id, segment.enter, starts_inside};
 }
 
@@ -132,13 +129,13 @@ std::vector<pick_object_slot> pick_object_candidates(const fp::FpScope& scope, c
 }
 
 std::vector<object_pick_hit> pick_objects(const fp::FpScope& scope, const product_view& view, const ray_request& ray,
-                                          const scene_pick_inputs& inputs, bool gameplay,
-                                          std::span<const pick_object_box> boxes, product_outcome& outcome) {
+                                          const khaoz_tiles_pick_cut* cut, std::span<const pick_object_box> boxes,
+                                          product_outcome& outcome) {
     if (!can_pick(scope, ray))
         return {};
     std::vector<object_pick_hit> hits;
     for (const auto& box : boxes) {
-        if (const auto hit = hit_box(scope, view, ray, inputs, gameplay, box, outcome))
+        if (const auto hit = hit_box(scope, view, ray, cut, box, outcome))
             hits.push_back(*hit);
         if (outcome.failed())
             return {};

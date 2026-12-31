@@ -111,9 +111,8 @@ khaoz_status KHAOZ_CALL khaoz_tiles_pick(const void* view, const khaoz_tiles_ray
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
         const auto* held = static_cast<const held_tile_queries*>(view);
-        constexpr auto flags = static_cast<std::uint32_t>(KHAOZ_TILES_PICK_SURFACE) |
-                               static_cast<std::uint32_t>(KHAOZ_TILES_PICK_OBJECTS) |
-                               static_cast<std::uint32_t>(KHAOZ_TILES_PICK_GAMEPLAY);
+        constexpr auto flags =
+            static_cast<std::uint32_t>(KHAOZ_TILES_PICK_SURFACE) | static_cast<std::uint32_t>(KHAOZ_TILES_PICK_OBJECTS);
         const auto nested = borrowed_scene(scene);
         const std::array inputs{output_range(held),
                                 output_range(request),
@@ -153,8 +152,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_pick(const void* view, const khaoz_tiles_ray
             std::vector<pick_object_box> owned;
             owned.reserve(supplied.size());
             std::ranges::transform(supplied, std::back_inserter(owned), box_value);
-            const auto rows =
-                pick_objects(scope, source, ray, prepared, (kind & KHAOZ_TILES_PICK_GAMEPLAY) != 0, owned, failure);
+            const auto rows = pick_objects(scope, source, ray, prepared.cut, owned, failure);
             if (failure.failed()) {
                 *outcome = outcome_record(failure);
                 return KHAOZ_OK;

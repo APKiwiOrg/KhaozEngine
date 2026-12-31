@@ -2331,11 +2331,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_walk_hits(const void* view, 
                                                               khaoz_tiles_walk_candidate* candidates, uint32_t capacity,
                                                               uint32_t* required, khaoz_tiles_product_outcome* outcome);
 
-enum khaoz_tiles_pick_kind {
-    KHAOZ_TILES_PICK_SURFACE = 1,
-    KHAOZ_TILES_PICK_OBJECTS = 2,
-    KHAOZ_TILES_PICK_GAMEPLAY = 4
-};
+enum khaoz_tiles_pick_kind { KHAOZ_TILES_PICK_SURFACE = 1, KHAOZ_TILES_PICK_OBJECTS = 2 };
 
 typedef struct khaoz_tiles_pick_object_slot {
     khaoz_tiles_region_coord region;
@@ -2372,6 +2368,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_pick_object_candidates(const void*
                                                                      khaoz_tiles_product_outcome* outcome);
 
 /* Reads the requested surface and object hits. Objects use the caller's supplied local boxes from the same view. */
+/* The regions, the water and the archetypes of the scene count for the surface. The cut counts for both. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_pick(const void* view, const khaoz_tiles_ray_request* request,
                                                    uint32_t kind, const khaoz_tiles_pick_inputs* scene,
                                                    const khaoz_tiles_pick_box* boxes, uint32_t box_count,

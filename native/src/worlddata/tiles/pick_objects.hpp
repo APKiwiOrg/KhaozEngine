@@ -1,7 +1,8 @@
 #pragma once
 
+#include <khaoz/khaoz_tiles.h>
+
 #include "ground_ray.hpp"
-#include "pick_inputs.hpp"
 
 #include <cstdint>
 #include <span>
@@ -31,8 +32,8 @@ struct object_pick_hit {
                                                                    const ray_request& ray, product_outcome& outcome);
 
 [[nodiscard]] std::vector<object_pick_hit> pick_objects(const fp::FpScope& scope, const product_view& view,
-                                                        const ray_request& ray, const scene_pick_inputs& inputs,
-                                                        bool gameplay, std::span<const pick_object_box> boxes,
+                                                        const ray_request& ray, const khaoz_tiles_pick_cut* cut,
+                                                        std::span<const pick_object_box> boxes,
                                                         product_outcome& outcome);
 
 } // namespace khaoz::worlddata::tiles

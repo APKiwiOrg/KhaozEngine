@@ -13,6 +13,7 @@ import sys
 from native_build_recipe import needs_pinned_llvm, read_recipe, worldmath_llvm_identity
 from native_build_tools import install_worldmath_llvm
 from native_isa import audit_target_flags
+from native_macos_toolchain import MacToolchain
 from native_object_cache import QualifiedObjectCache
 from native_pdb_lines import check_pose_lines
 from native_pose_object import check_pose_object
@@ -53,17 +54,21 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
         clang_cl, builtins = install_worldmath_llvm(llvm, build / "llvm-toolchain", archive_cache)
         configure.extend([f"-DKHAOZ_NATIVE_CORE_MATH_CLANG_CL:FILEPATH={clang_cl.as_posix()}",
                           f"-DKHAOZ_NATIVE_CORE_MATH_BUILTINS:FILEPATH={builtins.as_posix()}"])
+    mac_toolchain = MacToolchain() if rid == "osx-arm64" else None
+    if mac_toolchain:
+        configure.extend(mac_toolchain.configure())
     cache = None
     environment = None
     if objects is not None:
-        cache = QualifiedObjectCache(build, snapshot, rid, objects, ccache=ccache, compile_all=compile_all)
+        cache = QualifiedObjectCache(build, snapshot, rid, objects, ccache=ccache, compile_all=compile_all,
+                                     mac_toolchain=mac_toolchain)
         configure.extend(cache.configure())
         environment = cache.environment
-    launcher = cache.launcher if cache else None
+    audit = {"launcher": cache.launcher, "require_launcher": mac_toolchain is not None} if cache else {}
     subprocess.run(configure, cwd=snapshot, env=environment, check=True)
     if PRECOMPILED_HEADERS.search((build / "CMakeCache.txt").read_text(encoding="utf-8")):
         raise ValueError(f"Preset {preset} builds with precompiled headers, which can hide a missing include")
-    commands = shipping_compile_commands(build, sub_builds=sub_builds, launcher=launcher)
+    commands = shipping_compile_commands(build, sub_builds=sub_builds, **audit)
     for command in commands:
         translation_unit = (Path(command["directory"]) / command["file"]).resolve()
         if not translation_unit.is_relative_to(build):
@@ -74,7 +79,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     subprocess.run([cmake, "--build", str(build), *target_only, "--", "-k", "0"], cwd=snapshot, env=environment, check=True)
     reused_objects = cache.reused_objects() if cache else 0
     verify_contents(snapshot.parent, tracked)
-    if shipping_compile_commands(build, sub_builds=sub_builds, launcher=launcher) != commands:
+    if shipping_compile_commands(build, sub_builds=sub_builds, **audit) != commands:
         raise ValueError("Ninja's native compile commands changed during the build")
     if "physics" in domains:
         CHECK_CHECKPOINT_READS(build, snapshot, tracked=tracked)
@@ -94,6 +99,8 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
         "build_library_sha256": sha256(build / LIBRARIES[rid]),
         "notice_inputs": shipping_notice_inputs(build, snapshot, commands),
     }
+    if mac_toolchain:
+        receipt["mac_toolchain"] = mac_toolchain.record
     if pinned_llvm:
         receipt["worldmath_llvm"] = worldmath_llvm_identity(rid, domains, target)
     if pose_object is not None:
@@ -112,7 +119,7 @@ def main():
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--ninja", type=Path)
     parser.add_argument("--archive-cache", type=Path)
-    parser.add_argument("--objects", type=Path, help="Cache compiled objects for a qualified Linux build")
+    parser.add_argument("--objects", type=Path, help="Cache compiled objects for a qualified Linux or Mac build")
     parser.add_argument("--compile-all", action="store_true", help="Populate the object cache without reusing objects")
     parser.add_argument("--ccache", type=Path, help="Use this installed recipe ccache instead of searching PATH")
     parser.add_argument("--library-only", action="store_true", help="Leave the native test programs unbuilt")

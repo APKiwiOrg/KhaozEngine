@@ -1,4 +1,4 @@
-"""Configure ccache for a qualified Linux build and count its object hits."""
+"""Configure ccache for a qualified build and count its object hits."""
 
 import os
 from pathlib import Path
@@ -8,10 +8,11 @@ import sys
 
 from native_build_recipe import read_recipe
 from native_build_tools import verify_version
+from native_macos_toolchain import LANGUAGE_DRIVERS
 
 
 class QualifiedObjectCache:
-    def __init__(self, build, snapshot, rid, objects, *, ccache, compile_all):
+    def __init__(self, build, snapshot, rid, objects, *, ccache, compile_all, mac_toolchain=None):
         specification = read_recipe(snapshot)["shipping"][rid]["build_tools"].get("ccache")
         if not specification:
             raise ValueError(f"No qualified object cache is configured for {rid}")
@@ -21,6 +22,7 @@ class QualifiedObjectCache:
         self.launcher = Path(executable).absolute()
         self.stats = build / "ccache-stats.log"
         self.compile_all = compile_all
+        self.languages = LANGUAGE_DRIVERS if mac_toolchain else ("C", "CXX")
         objects = objects.resolve()
         if objects.is_relative_to(build) or build.is_relative_to(objects):
             raise ValueError("The object cache and the qualified build must use separate directories")
@@ -34,11 +36,14 @@ class QualifiedObjectCache:
             CCACHE_CONFIGPATH=os.devnull, CCACHE_DIR=str(objects), CCACHE_COMPILERCHECK="content",
             CCACHE_NODIRECT="1", CCACHE_STATSLOG=str(self.stats), CCACHE_PREFIX_CPP=prefix.name,
         )
+        if mac_toolchain:
+            self.environment.update(CCACHE_COMPILERCHECK="string:" + mac_toolchain.record["digest"],
+                                    CCACHE_EXTRAFILES=str(prefix), CCACHE_SLOPPINESS="pch_defines,time_macros")
         if compile_all:
             self.environment["CCACHE_RECACHE"] = "1"
 
     def configure(self):
-        return [f"-DCMAKE_{language}_COMPILER_LAUNCHER:FILEPATH={self.launcher}" for language in ("C", "CXX")]
+        return [f"-DCMAKE_{language}_COMPILER_LAUNCHER:FILEPATH={self.launcher}" for language in self.languages]
 
     def reused_objects(self):
         if not self.stats.is_file():

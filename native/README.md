@@ -8499,7 +8499,15 @@ or merge group restore the objects that the last build on `main` saved and compi
 The key is `native-objects-v1-<build or worlddata>-<rid>-<hash>-<run id>`, restored by prefix. The hash
 covers the build recipe, the manylinux Dockerfile, its package lists and their install script. A failed
 restore compiles everything without the cache. Every other event compiles everything, and no pull request
-or merge group saves. Windows and macOS have no object cache.
+or merge group saves. Product CI restores objects on Linux.
+
+An explicit qualified Mac build can use the recipe ccache with `--objects`. It runs the launcher for
+C, C++, Objective-C and Objective-C++, with direct mode disabled. The compiler check hashes the
+actual Apple Clang drivers and macOS SDK identity. The preprocessor wrapper hashes flags and the raw
+bytes of dependency files, including SDK headers. Qualified Mac builds record the toolchain in their
+build receipt. A library run that builds on a Mac uses `--compile-all`. Apple Clang builds of Jolt
+omit timestamps in its precompiled header, including builds without ccache. The engine's own
+precompiled headers remain disabled in qualified builds.
 
 A library run is Product CI dispatched with `native-library`. It builds the native library alone: the four
 `Build: native-<rid>` jobs, the world data jobs, `Package: native`, the Linux package smokes, `Test: secrets`

@@ -77,6 +77,17 @@ class ReuseTests(unittest.TestCase):
                     self.assertEqual(mode, run.text(build["env"]["OBJECTS"]))
                     self.assertEqual(options, object_options(build["run"], mode))
 
+    def test_the_mac_library_build_populates_an_empty_cache_without_reusing_objects(self):
+        build = step("native-build-osx-arm64", "name", "Build and test macOS")
+        for library, options in (
+            (True, ["--objects", "/runner/native-objects", "--ccache", "/tools/ccache", "--compile-all"]),
+            (False, []),
+        ):
+            with self.subTest(library=library):
+                run = ScopedRun({"inputs.native-library": library})
+                setting = run.text(build["env"]["COMPILE_ALL"])
+                self.assertEqual(options, object_options(build["run"], "", compile_all=setting))
+
     def test_no_run_but_a_library_run_on_main_saves_an_object_cache(self):
         saves = [(name, item) for name, job in JOBS.items() for item in job.get("steps", [])
                  if "actions/cache" in item.get("uses", "") and "cache/restore" not in item["uses"]
@@ -107,7 +118,7 @@ class ReuseTests(unittest.TestCase):
             self.assertEqual((prefix + "${{ github.run_id }}", prefix), (restore["key"], restore["restore-keys"]))
 
 
-def object_options(script, mode):
+def object_options(script, mode, *, compile_all=""):
     """Run the option lines of a build script and return what it passes to the builder."""
     start = script.index("objects=()")
     end = script.index("\n", script.index('"${objects[@]}"', start))
@@ -117,8 +128,9 @@ def object_options(script, mode):
         builder.chmod(0o755)
         env = {**os.environ, "OBJECTS": mode, "CCACHE_EXE": "/tools/ccache", "BUILD_PYTHON": str(builder),
                "RID": "linux-x64", "PRESET": "linux-x64", "build": "/b", "DOMAINS": "core", "CMAKE_EXE": "cmake",
-               "NINJA_EXE": "ninja"}
-        passed = subprocess.check_output(["bash", "-euo", "pipefail", "-c", script[start:end]], env=env,
+               "BUILD_DIR": "/b", "NINJA_EXE": "ninja", "RUNNER_TEMP": "/runner", "COMPILE_ALL": compile_all}
+        command = 'python3() { "$BUILD_PYTHON" "$@"; }\n' + script[start:end]
+        passed = subprocess.check_output(["bash", "-euo", "pipefail", "-c", command], env=env,
                                          text=True).splitlines()
     first = next((index for index, argument in enumerate(passed) if argument == "--objects"), len(passed))
     return passed[first:]

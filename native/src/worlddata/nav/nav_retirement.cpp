@@ -11,11 +11,11 @@ constinit thread_local nav_retirement* collecting_queue{};
 nav_retirement::~nav_retirement() { drain(); }
 
 void nav_retirement::put(retired_nav* object, uint64_t storage) noexcept {
-    object->bytes = storage;
+    object->retired_bytes = storage;
     bytes_.fetch_add(storage, std::memory_order_relaxed);
     auto* head = pending_.load(std::memory_order_relaxed);
     do {
-        object->next = head;
+        object->next_retired = head;
     } while (!pending_.compare_exchange_weak(head, object, std::memory_order_release, std::memory_order_relaxed));
 }
 
@@ -26,9 +26,9 @@ void nav_retirement::drain() noexcept {
     uint64_t drained = 0;
     auto* object = pending_.exchange(nullptr, std::memory_order_acquire);
     while (object) {
-        auto* next_object = object->next;
-        drained += object->bytes;
-        object->destroy(object);
+        auto* next_object = object->next_retired;
+        drained += object->retired_bytes;
+        object->destroy_retired(object);
         object = next_object;
     }
     bytes_.fetch_sub(drained, std::memory_order_relaxed);

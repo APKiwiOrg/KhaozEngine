@@ -259,8 +259,8 @@ public sealed partial class MapRenderResidency : IDisposable
                         attempt.Publish(receipt);
                     }
                     var context = contextOwner.Context;
-                    var routing = MapPlacementRouting.Create(scene, pending.State.Policy.Placements, pending.State.Policy.AnimatedAssets).Routing
-                        ?? throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "Composite routing refused before selected decode.");
+                    var routing = MapPlacementRouting.Require(scene, pending.State.Policy.Placements, pending.State.Policy.AnimatedAssets,
+                        "Composite routing refused before selected decode.");
                     var cells = MapPlacementCellInventory.Capture(scene, routing);
                     var selected = MapRenderPlan.SelectedAssets(scene, context, cells);
                     var materials = MapRenderPlan.SelectedMaterials(scene, pending.State.Policy);
@@ -450,7 +450,10 @@ public sealed partial class MapRenderResidency : IDisposable
     void Refuse(MapSceneStatus status, long epoch, Exception error)
     {
         if (_acceptedState is not null) DesiredState = _acceptedState; _transition = new(epoch, status, _transition.AcceptedWitness, null)
-        { Capacity = MapSceneCapacity.From(error), BackendFailure = MapRenderAssets.BackendFailure(error), Findings = Array.AsReadOnly(new[] { error.Message }) };
+        {
+            Capacity = MapSceneCapacity.From(error), BackendFailure = MapRenderAssets.BackendFailure(error), Findings = Array.AsReadOnly(new[] { error.Message }),
+            RoofPlacementId = (error as MapRenderAssetRefusal)?.RoofPlacementId, RoofAssetId = (error as MapRenderAssetRefusal)?.RoofAssetId,
+        };
     }
     static MapSceneStatus? Refusal(Exception error) => error switch
     {

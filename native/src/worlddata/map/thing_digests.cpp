@@ -34,10 +34,10 @@ void add_floors(const canonical_object& record, std::map<std::string, std::strin
         floors.try_emplace(canonical_decoded(id), id);
     };
     if (type == "\"chain\"") {
-        for (const auto vertex : canonical_items(record.at("vertices")))
+        for (const auto vertex : canonical_elements(record.at("vertices")))
             add(canonical_object(vertex).at("vertex"));
     } else if (type == "\"portal\"") {
-        for (const auto vertex : canonical_items(record.at("interval")))
+        for (const auto vertex : canonical_elements(record.at("interval")))
             add(vertex);
     } else if (type == "\"seam\"") {
         for (const auto* side : {"first", "second"})
@@ -144,13 +144,18 @@ std::string thing_digests::record(std::string_view row, const thing_sources& sou
     const canonical_object record(row);
     std::map<std::string, std::string_view, ordinal_less> floors;
     add_floors(record, floors);
+    // Before the hash starts, because a new chain runs one of its own.
+    std::vector<std::string> chains;
+    chains.reserve(4);
+    for (const auto* name : {"lowerChain", "upperChain", "bandBottom", "bandTop"})
+        if (const auto reference = record.find(name); reference && *reference != "null")
+            chains.push_back(sources.chain(*reference));
     return thing_digest(scope_, "record", [&](form_writer& out) {
         write_record_shape(out, row);
         write_transform(out, "\"Record\"", record.at("id"));
         out.array([&] {
-            for (const auto* name : {"lowerChain", "upperChain", "bandBottom", "bandTop"})
-                if (const auto reference = record.find(name); reference && *reference != "null")
-                    out.text(sources.chain(*reference));
+            for (const auto& chain : chains)
+                out.text(chain);
         });
         out.array([&] {
             for (const auto& [name, floor] : floors)

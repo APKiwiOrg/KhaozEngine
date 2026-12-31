@@ -53,9 +53,20 @@ bool in_settings(const folder_settings& settings, thing_kind kind, std::string_v
 
 std::optional<std::int64_t> number_in(std::string_view quoted) { return canonical_int64(canonical_inside(quoted)); }
 
+/// What a building or a transfer says of the name of a child, as the exact bytes of its row.
+struct name_claim {
+    /// Nothing for a name that a row has for itself.
+    std::string_view instance;
+    std::string_view binding;
+    bool transfer = false;
+    /// The building is gone and has left its living children to the map.
+    bool left = false;
+};
+
 struct found_name {
     home_row row;
     row_place at;
+    name_claim claim{};
 };
 struct found_number {
     number_entry entry;
@@ -76,6 +87,7 @@ int name_order(const id_entry& a, const id_entry& b) {
 std::string escaped_name(std::string_view name) {
     constexpr std::string_view digits("0123456789ABCDEF");
     std::string text;
+    text.reserve(3 * name.size());
     for (const char letter : name) {
         const auto unit = static_cast<unsigned char>(letter);
         const bool plain = (unit >= '0' && unit <= '9') || (unit >= 'A' && unit <= 'Z') ||
@@ -91,21 +103,28 @@ std::string escaped_name(std::string_view name) {
 /// The starts that the names of the children of one building can have.
 class child_groups {
   public:
-    explicit child_groups(std::string_view instance)
-        : own_(std::string(canonical_inside(instance)) + "/"),
-          made_("prefab/" + escaped_name(canonical_decoded(instance)) + "/") {}
+    child_groups(std::string_view instance, folder_budget& budget)
+        // The longest is a name whose letters are all escaped, beside the name itself.
+        : room_(budget, 4 * instance.size() + 64), made_(escaped_name(canonical_decoded(instance))),
+          own_(canonical_inside(instance)) {}
 
     [[nodiscard]] std::string_view of(std::string_view name) const {
+        constexpr std::string_view made("prefab/");
         const auto inside = canonical_inside(name);
-        for (const auto* start : {&own_, &made_})
-            if (inside.starts_with(*start))
-                return inside.substr(0, start->size() - 1);
+        const auto starts = [&](std::size_t from, std::string_view building) {
+            return inside.substr(from).starts_with(building) && inside.substr(from + building.size()).starts_with('/');
+        };
+        if (starts(0, own_))
+            return inside.substr(0, own_.size());
+        if (inside.starts_with(made) && starts(made.size(), made_))
+            return inside.substr(0, made.size() + made_.size());
         return inside;
     }
 
   private:
-    std::string own_;
+    budget_room room_;
     std::string made_;
+    std::string_view own_;
 };
 
 class name_finder {
@@ -120,7 +139,7 @@ class name_finder {
             const auto patches = square.patches();
             for (std::size_t at = 0; at < patches.size(); ++at) {
                 const canonical_object patch(patches[at]);
-                for (const auto record : canonical_items(patch.at("records"))) {
+                for (const auto record : canonical_elements(patch.at("records"))) {
                     const canonical_object row(record);
                     add_name(row.at("id"), thing_kind::record, square.patch_row(at), at);
                     names_.back().row.anchor = patch.at("key");
@@ -182,7 +201,7 @@ class name_finder {
         for (std::size_t at = 0; at < objects.size(); ++at) {
             const canonical_object row(objects[at]);
             if (const auto model = row.find("assetId"))
-                add_brought(row.at("id"), *model, taken, things.row_of(thing_list::placement, at), at);
+                add_brought(row.at("id"), taken, *model, things.row_of(thing_list::placement, at), at);
             if (const auto number = row.find("numericId"))
                 add_number(number_in(*number), row.at("id"), thing_kind::placement,
                            things.row_of(thing_list::placement, at), false);
@@ -190,18 +209,22 @@ class name_finder {
         const auto buildings = things.of(thing_list::instance);
         for (std::size_t at = 0; at < buildings.size(); ++at) {
             const canonical_object row(buildings[at]);
-            const child_groups groups(row.at("id"));
-            for (const auto binding : canonical_items(canonical_object(row.at("bindings")).at("entries"))) {
-                add_child(binding, groups, row.is_true("removed"), things.row_of(thing_list::instance, at), at);
+            const child_groups groups(row.at("id"), budget_);
+            const bool gone = row.is_true("removed"), left = gone && row.is_true("unpacked");
+            for (const auto binding : canonical_elements(canonical_object(row.at("bindings")).at("entries"))) {
+                add_child(binding, groups, gone, things.row_of(thing_list::instance, at), at);
                 names_.back().row.bringer = thing_list::instance;
+                names_.back().claim = {row.at("id"), binding, false,
+                                       left && !canonical_object(binding).is_true("removed")};
             }
         }
         const auto transfers = things.of(thing_list::transfer);
         for (std::size_t at = 0; at < transfers.size(); ++at) {
             // A transfer owns nothing. What it has handed over is alive only through a row of its own.
             const canonical_object row(transfers[at]);
-            add_child(row.at("binding"), child_groups(row.at("instanceId")), true,
+            add_child(row.at("binding"), child_groups(row.at("instanceId"), budget_), true,
                       things.row_of(thing_list::transfer, at), at);
+            names_.back().claim = {row.at("instanceId"), row.at("binding"), true};
         }
     }
 
@@ -220,7 +243,7 @@ class name_finder {
     }
 
     /// The floors, rooms and lights that the model of an object brings, under the names that format 9 gives them.
-    void add_brought(std::string_view object, std::string_view model, const attached& taken, const row_place& at,
+    void add_brought(std::string_view object, const attached& taken, std::string_view model, const row_place& at,
                      std::size_t row) {
         const auto* asset = models_.graph().find_asset(canonical_decoded(model));
         if (asset == nullptr)
@@ -279,7 +302,29 @@ class name_finder {
             refuse_row(std::next(twice)->at, folder_fault::number_refused);
     }
 
-    static bool is_transfer(const home_row& row) noexcept { return row.from_building && !row.bringer; }
+    /// A building and a transfer share a name only when the transfer hands over what that building has left.
+    void check_claims() const {
+        const found_name *building = nullptr, *transfer = nullptr;
+        for (const auto& name : names_) {
+            const auto another = [&](const found_name* known) {
+                return known != nullptr && name_order(known->row.entry, name.row.entry) != 0;
+            };
+            if (another(building))
+                building = nullptr;
+            if (another(transfer))
+                transfer = nullptr;
+            if (name.claim.instance.empty())
+                continue;
+            auto& known = name.claim.transfer ? transfer : building;
+            if (known != nullptr)
+                refuse_row(name.at, folder_fault::number_refused);
+            known = &name;
+            if (building != nullptr && transfer != nullptr &&
+                (!building->claim.left || building->claim.instance != transfer->claim.instance ||
+                 building->claim.binding != transfer->claim.binding))
+                refuse_row(transfer->at, folder_fault::number_refused);
+        }
+    }
 
     std::vector<home_row> sorted_names() {
         // A living name comes before the kept ones, and of those the last one found counts.
@@ -287,16 +332,16 @@ class name_finder {
             const auto order = name_order(a.row.entry, b.row.entry);
             return order != 0 ? order < 0 : !a.row.entry.kept && b.row.entry.kept;
         });
+        check_claims();
         std::vector<home_row> homes;
         homes.reserve(names_.size());
         for (const auto& name : names_) {
             const auto& entry = name.row.entry;
             const bool again = !homes.empty() && name_order(homes.back().entry, entry) == 0;
-            // The name out of a model is in no page, so a kept one stays beside it. A building that stands cannot have
-            // handed over a name that it still binds.
+            // The name out of a model is in no page, so a kept one stays beside it.
             if (!again || (entry.kept && !homes.back().object.empty()))
                 homes.push_back(name.row);
-            else if (!entry.kept || (!homes.back().entry.kept && homes.back().from_building && is_transfer(name.row)))
+            else if (!entry.kept)
                 refuse_row(name.at, folder_fault::number_refused);
             else if (homes.back().entry.kept)
                 homes.back() = name.row;
@@ -358,7 +403,7 @@ struct loose_name {
 };
 
 /// Whether a record of this type can stand where the member names it.
-bool fits_member(std::string_view member, std::string_view type) {
+bool fits_member(const loose_name& name, std::string_view type) {
     constexpr std::array<std::pair<std::string_view, std::string_view>, 17> types{{{"lowerChain", R"("chain")"},
                                                                                    {"upperChain", R"("chain")"},
                                                                                    {"bandBottom", R"("chain")"},
@@ -377,30 +422,28 @@ bool fits_member(std::string_view member, std::string_view type) {
                                                                                    {"opening", R"("opening")"},
                                                                                    {"openings", R"("opening")"}}};
     const auto rows = std::span(types);
-    if (const auto found = std::ranges::find(rows, member, &std::pair<std::string_view, std::string_view>::first);
+    if (const auto found = std::ranges::find(rows, name.member, &std::pair<std::string_view, std::string_view>::first);
         found != rows.end())
         return found->second == type;
     // What is left names the owner of the shape of a link.
     return type != R"("space")" && type != R"("footprint")" && type != R"("link")";
 }
 
-/// The names in one row that carry neither a square nor a slot of a floor in map.json.
-class loose_names {
+/// Gives the names in one row that carry neither a square nor a slot of a floor in map.json, each while it is read.
+template <typename Work> class loose_names {
   public:
-    explicit loose_names(const folder_settings& settings) noexcept : settings_(settings) {}
+    loose_names(const folder_settings& settings, const Work& work) noexcept : settings_(settings), work_(work) {}
 
     /// The names in the ground, in an indoor floor and the floor of an object are of the map itself.
-    void walk_row(thing_list list, std::string_view row) { walk(row, {}, list == thing_list::placement); }
-    void walk_patch(std::string_view row) { walk(row, {}, true); }
-    void walk_settings(std::string_view row) { walk(row, {}, false); }
-
-    std::vector<loose_name> found;
+    void walk_row(thing_list list, std::string_view row) const { walk(row, list == thing_list::placement, {}); }
+    void walk_patch(std::string_view row) const { walk(row, true, {}); }
+    void walk_settings(std::string_view row) const { walk(row, false, {}); }
 
   private:
-    void walk(std::string_view text, std::string_view member, bool own) {
+    void walk(std::string_view text, bool own, std::string_view member) const {
         if (text.starts_with('[')) {
-            for (const auto item : canonical_items(text))
-                walk(item, member, own);
+            for (const auto item : canonical_elements(text))
+                walk(item, own, member);
         } else if (text.starts_with('{')) {
             const canonical_object object(text);
             const auto members = object.members();
@@ -412,16 +455,16 @@ class loose_names {
             add_members(object, member, own);
             // A border of a room holds the name of its record one step deeper.
             for (const auto& next : members)
-                walk(next.value, next.name == "record" ? member : next.name, own || next.name == "indoorSpan");
+                walk(next.value, own || next.name == "indoorSpan", next.name == "record" ? member : next.name);
         }
     }
 
-    void add(const loose_name& name) {
+    void add(const loose_name& name) const {
         if (!in_settings(settings_, name.kind, name.id))
-            found.push_back(name);
+            work_(name);
     }
 
-    void add_members(const canonical_object& object, std::string_view member, bool own) {
+    void add_members(const canonical_object& object, std::string_view member, bool own) const {
         constexpr std::array<std::pair<std::string_view, thing_kind>, 5> names{
             {{"surfaceId", thing_kind::surface},
              {"paintTargetSurfaceId", thing_kind::surface},
@@ -434,10 +477,11 @@ class loose_names {
         if (const auto child = object.find("localChild"))
             add({quoted_kind(canonical_object(*child).at("kind")), object.at("worldId")});
         if (const auto anchor = object.find("anchor"); object.members().size() == 2 && anchor && object.find("id"))
-            found.push_back({thing_kind::record, object.at("id"), *anchor, member, own});
+            work_(loose_name{thing_kind::record, object.at("id"), *anchor, member, own});
     }
 
     const folder_settings& settings_;
+    const Work& work_;
 };
 
 /// Whether a row may name this home. Only the ground is strict about the patch and the type of a record.
@@ -447,7 +491,7 @@ bool may_name(const loose_name& name, const home_row* home) {
     if (!name.own)
         return true;
     return !home->from_building && home->object.empty() &&
-           (name.anchor.empty() || (home->anchor == name.anchor && fits_member(name.member, home->type)));
+           (name.anchor.empty() || (home->anchor == name.anchor && fits_member(name, home->type)));
 }
 
 /// Whether one building or the model of one object brings both.
@@ -492,14 +536,14 @@ std::optional<loose_name> owner_of(thing_list list, const canonical_object& row)
 class settings_links {
   public:
     settings_links(const folder_settings& settings, const name_table& names, folder_budget& budget)
-        : names_(names), budget_(budget), loose_(settings) {
+        : settings_(settings), names_(names), budget_(budget) {
         for (const auto floor : settings.surfaces()) {
             const canonical_object row(floor);
-            if (auto homes = homes_in(floor, "surface", row); !homes.empty())
+            if (auto homes = homes_in("surface", row, floor); !homes.empty())
                 floors_.emplace(row.at("id"), std::move(homes));
         }
         for (const auto& layer : settings.layers())
-            if (auto homes = homes_in(layer.row, "plantLayer", canonical_object(layer.row)); !homes.empty())
+            if (auto homes = homes_in("plantLayer", canonical_object(layer.row), layer.row); !homes.empty())
                 layers_.emplace(layer.number, std::move(homes));
     }
 
@@ -514,12 +558,10 @@ class settings_links {
     }
 
   private:
-    std::vector<const home_row*> homes_in(std::string_view row, std::string_view kind,
-                                          const canonical_object& members) {
-        loose_.found.clear();
-        loose_.walk_settings(row);
+    std::vector<const home_row*> homes_in(std::string_view kind, const canonical_object& members,
+                                          std::string_view row) {
         std::vector<const home_row*> homes;
-        for (const auto& target : loose_.found) {
+        const auto add = [&](const loose_name& target) {
             const auto* home = names_.home_for(target.kind, target.id);
             if (!may_name(target, home)) {
                 folder_failure failure{folder_fault::missing_target, {folder_kind::settings}};
@@ -531,13 +573,14 @@ class settings_links {
             if (!budget_.charge(256))
                 throw budget_exceeded{};
             homes.push_back(home);
-        }
+        };
+        loose_names(settings_, add).walk_settings(row);
         return homes;
     }
 
+    const folder_settings& settings_;
     const name_table& names_;
     folder_budget& budget_;
-    loose_names loose_;
     std::map<std::string_view, std::vector<const home_row*>> floors_;
     std::map<std::int32_t, std::vector<const home_row*>> layers_;
 };
@@ -568,12 +611,18 @@ const id_entry* name_table::find(thing_kind kind, std::string_view id) const {
 }
 
 name_table find_names(const map_pieces& pieces, const verified_assets& models, folder_budget& budget) {
-    return name_finder(pieces, models, budget).find();
+    budget_scope charged(budget);
+    auto names = name_finder(pieces, models, budget).find();
+    std::uint64_t kept = names.ids.capacity() * sizeof(home_row) + names.numbers.capacity() * sizeof(number_entry);
+    for (const auto& text : names.texts)
+        kept += sizeof(std::string) + text.capacity() + 1;
+    charged.keep(kept);
+    return names;
 }
 
 std::vector<name_entry> find_references(const map_pieces& pieces, const name_table& names, const page_sources& sources,
                                         folder_budget& budget) {
-    loose_names loose(pieces.settings);
+    budget_scope charged(budget);
     const settings_links settings(pieces.settings, names, budget);
     std::vector<name_entry> references;
     const auto refer_from = [&](square_place square, const home_row& home) {
@@ -592,21 +641,19 @@ std::vector<name_entry> find_references(const map_pieces& pieces, const name_tab
             if (!(home.bringer ? brought_together(home, names.living(thing_kind::surface, floor)) : same_patch))
                 refer(home);
         };
-        const auto add = [&](const row_place& place, std::string_view list, std::string_view row) {
-            for (const auto& target : loose.found) {
-                const auto* home = names.home_for(target.kind, target.id);
-                // Format 9 leaves an object in the list of the roofs when it goes, and a transfer without its building.
-                if ((list == "roof" && home != nullptr && home->entry.kept) || (list == "transfer" && home == nullptr))
-                    continue;
-                if (!may_name(target, home))
-                    refuse_target(place, list, row, target);
-                if (target.anchor.empty())
-                    refer(*home);
-                else
-                    refer_record(*home, home->anchor == target.anchor,
-                                 canonical_decoded(canonical_object(target.anchor).at("surfaceId")));
-            }
-            loose.found.clear();
+        const auto add = [&](const row_place& place, std::string_view list, std::string_view row,
+                             const loose_name& target) {
+            const auto* home = names.home_for(target.kind, target.id);
+            // Format 9 leaves an object in the list of the roofs when it goes, and a transfer without its building.
+            if ((list == "roof" && home != nullptr && home->entry.kept) || (list == "transfer" && home == nullptr))
+                return;
+            if (!may_name(target, home))
+                refuse_target(place, list, row, target);
+            if (target.anchor.empty())
+                refer(*home);
+            else
+                refer_record(*home, home->anchor == target.anchor,
+                             canonical_decoded(canonical_object(target.anchor).at("surfaceId")));
         };
         // What a building or a model names has a row when somebody has it. Without one a reader says that it is
         // missing.
@@ -650,14 +697,17 @@ std::vector<name_entry> find_references(const map_pieces& pieces, const name_tab
                 }
                 if (const auto* parts = list == thing_list::placement ? sources.object(index, at) : nullptr)
                     add_parts(*parts);
-                loose.walk_row(list, rows[at]);
-                add(place, thing_list_names[n], rows[at]);
+                const auto add_name = [&](const loose_name& target) {
+                    add(place, thing_list_names[n], rows[at], target);
+                };
+                loose_names(pieces.settings, add_name).walk_row(list, rows[at]);
             }
         }
         const auto patches = square.patches();
         for (std::size_t at = 0; at < patches.size(); ++at) {
-            loose.walk_patch(patches[at]);
-            add(square.patch_row(at), "patch", patches[at]);
+            const auto place = square.patch_row(at);
+            const auto add_name = [&](const loose_name& target) { add(place, "patch", patches[at], target); };
+            loose_names(pieces.settings, add_name).walk_patch(patches[at]);
             const canonical_object key(canonical_object(patches[at]).at("key"));
             for (const auto* home : settings.of_floor(key.at("surfaceId")))
                 refer(*home);
@@ -684,6 +734,7 @@ std::vector<name_entry> find_references(const map_pieces& pieces, const name_tab
         return a.square == b.square && a.kind == b.kind && a.id == b.id;
     });
     references.resize(references.size() - twice.size());
+    charged.keep(references.capacity() * sizeof(name_entry));
     return references;
 }
 

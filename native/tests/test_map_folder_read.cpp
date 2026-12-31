@@ -165,6 +165,15 @@ TEST_CASE("an open map says whether its models were compared, and which one has 
         CHECK_FALSE(folder.map().check_models(*models_of(name), budget).has_value());
         CHECK_FALSE(folder.map().models_unchecked());
         CHECK(budget.used() == 0);
+        if (budget.peak() == 0)
+            continue;
+        // A comparison that found no room has compared nothing.
+        folder_budget little(budget.peak() - 1);
+        const auto refusal = folder.map().check_models(*models_of(name), little);
+        CHECK(refusal.value_or(folder_failure{}).fault == folder_fault::over_budget);
+        CHECK(folder.map().models_unchecked());
+        CHECK_FALSE(folder.map().check_models(*models_of(name), budget).has_value());
+        CHECK_FALSE(folder.map().models_unchecked());
     }
     const auto deck = read_bytes("fixtures/map/maps/yard/assets/deck-support"),
                tower = read_bytes("fixtures/map/maps/yard/assets/tower");

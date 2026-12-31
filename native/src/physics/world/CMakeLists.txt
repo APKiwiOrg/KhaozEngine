@@ -61,5 +61,5 @@ if(BUILD_TESTING)
             "-DPROBE=$<TARGET_FILE:khaoz_native_physics_allocation_first_touch>" "-DMODE=first-touch"
             -P "${PROJECT_SOURCE_DIR}/tests/check_physics_allocation_failure.cmake")
     endif()
-    khaoz_add_doctest(physics.World 11 --case-sensitive=true --test-suite=physics_world)
+    khaoz_add_doctest(physics.World 13 --case-sensitive=true --test-suite=physics_world)
 endif()

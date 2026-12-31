@@ -4,6 +4,9 @@
 
 #include "worlddata/map/folder_child_links.hpp"
 #include "worlddata/map/scene_dependencies.hpp"
+#include "worlddata/map/thing_digests.hpp"
+
+#include "common/fp_scope.hpp"
 
 #include <doctest/doctest.h>
 
@@ -57,7 +60,7 @@ struct small_map {
     void add_resource(std::string_view id, std::string_view path, std::string_view like, std::string text) {
         const auto at = manifest.find(std::string(R"({"reference":{"id":")").append(like).append("\""));
         REQUIRE(at != std::string::npos);
-        const auto end = manifest.find("}", manifest.find("\"dependencies\":", at)) + 1;
+        const auto end = manifest.find('}', manifest.find("\"dependencies\":", at)) + 1;
         const auto hash = manifest.find(R"("sha256":")", at) + 10;
         const auto kind = manifest.substr(hash + 64, end - hash - 64);
         const auto row = std::string(R"({"reference":{"id":")")
@@ -155,6 +158,7 @@ TEST_CASE("a building gives each name that format 9 has a slot for, and all that
             for (const auto& slot : child.references)
                 slots.emplace(kind_of_child(slot.target.kind), slot.target.id);
             const auto failure = scene_dependencies(
+                // NOLINTNEXTLINE(bugprone-exception-escape): An exception here has to end the test program.
                 child, {&followed, [](void* context, scene_dependency_key key) noexcept {
                             static_cast<std::set<name>*>(context)->emplace(kind_of_child(key.kind), key.id);
                         }});
@@ -185,7 +189,7 @@ TEST_CASE("a name in the file of a building leads to its square like one in its 
     REQUIRE(children.find("dock/deck-support/floor") != std::string::npos);
     pavilion.insert(pavilion.find(R"(],"roofs")"), children);
     // Only a file has a list of roofs, and nobody has the first of these two.
-    const auto roofs = pavilion.find("]", pavilion.find(R"("roofs":[)"));
+    const auto roofs = pavilion.find(']', pavilion.find(R"("roofs":[)"));
     pavilion.insert(roofs, R"(,{"scope":"World","kind":"Placement","id":"nobody"})"
                            R"(,{"scope":"World","kind":"Placement","id":"stage"})");
     // The new name of the way in is no part of the model.
@@ -282,6 +286,11 @@ TEST_CASE("the floor beside the name of a brought record leads there only out of
     const std::string room("record stage/deck-support/room");
     CHECK(names_from_pond("exterior").contains(room));
     CHECK(names_from_pond("dock/deck-support/floor").contains(room));
+    // The kiosk stands in the list of its square where the stage stands in the list of the other one.
+    auto kiosk = changed(map.row_of("dock"), {R"("id":"dock")", R"("id":"kiosk")"});
+    kiosk = changed(changed(std::move(kiosk), {"thing\t-1\t", "thing\t0\t"}), {R"("x":-2)", R"("x":40)"});
+    map.rows = changed(map.rows, {map.row_of("post"), kiosk + map.row_of("post")});
+    CHECK(names_from_pond("kiosk/deck-support/floor").contains(room));
     const auto from_stage = names_from_pond("stage/deck-support/floor");
     CHECK(from_stage.contains("surface stage/deck-support/floor"));
     CHECK_FALSE(from_stage.contains(room));
@@ -309,6 +318,22 @@ TEST_CASE("the support of an object may stand on a floor of the map") {
     const auto before = map.rows;
     map.rows = changed(before, {R"("yawRadians":0.3,)", R"("yawRadians":0.25,)"});
     CHECK(digest(map.pages()) != digest(on_raft));
+    map.rows = before;
+    // One end on the raft and the other one on the floor of a building, which stand in the order of their names.
+    const std::string sill("prefab/wall-far/Surface/sill");
+    auto on_both = deck_with_beam("raft");
+    const auto second = on_both.find("raft", on_both.find("raft") + 1);
+    on_both.replace(second, 4, sill);
+    on_both.replace(on_both.rfind("raft"), 4, sill);
+    map.files.insert_or_assign("assets/deck-support", on_both);
+    const auto stage = map.row_of("stage");
+    square_rows rows;
+    const auto own = std::string_view(stage).substr(stage.find('{'), stage.size() - stage.find('{') - 1);
+    rows.things[static_cast<std::size_t>(thing_list::placement)].push_back(own);
+    const khaoz::fp::FpScope scope;
+    const outside_things both{{{sill, {20, 0.25, -8, 0, 1}}, {"raft", {10.1, 0, -40.3, 0.3, 1.2}}}, {}};
+    CHECK(digest(map.pages()) == "\"" + thing_digests(scope, rows).placement(own, both) + "\"");
+    map.files.insert_or_assign("assets/deck-support", deck_with_beam("raft"));
     // The dock itself moves away from the border, then it gives its support away.
     const auto reaches = [](const folder_answer<written_files>& answer, square_place square) {
         return std::ranges::any_of(reach_of(answer, "dock"), [&](const auto& row) { return row.first == square; });
@@ -345,13 +370,12 @@ TEST_CASE("what a floor or a plant layer of map.json names counts where the map 
     const auto before = yard.read("map.json");
     REQUIRE_FALSE(outside_names(pages_of(yard.path(""), models), {-1, -1}).contains("surface tower/floor"));
     yard.write({"map.json", changed(before, {R"("surfaceId": "ledge")", R"("surfaceId": "tower/floor")"})});
-    std::set<square_place, bool (*)(square_place, square_place)> squares(
-        [](square_place a, square_place b) { return place_order(a, b) < 0; });
+    std::set<std::pair<std::int32_t, std::int32_t>> squares;
     const auto answer = pages_of(yard.path(""), models);
     for (const auto row : rows_with(answer, folder_kind::reach, R"("surface","tower/floor")"))
-        squares.insert({number(canonical_items(row)[1]), number(canonical_items(row)[2])});
+        squares.emplace(number(canonical_items(row)[1]), number(canonical_items(row)[2]));
     // The plants of the layer stand in this square, and the tower in the one beside it.
-    CHECK(std::vector(squares.begin(), squares.end()) == std::vector<square_place>{{-1, -1}});
+    CHECK(squares == std::set<std::pair<std::int32_t, std::int32_t>>{{-1, -1}});
     yard.write({"map.json", changed(before, {R"("surfaceId": "ledge")", R"("surfaceId": "ghost")"})});
     const auto missing = pages_of(yard.path(""), models);
     const auto& failure = refused(missing);

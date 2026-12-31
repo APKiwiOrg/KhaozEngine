@@ -50,7 +50,8 @@ struct row_place {
 /// Throws the answer about a row for the exception that is being handled.
 [[noreturn]] void refuse_caught(const row_place& place);
 
-/// The same for the row of an object or of a building, and it names the model that the row wants in vain.
+/// The same for the row of an object or of a building, and it names the model that the row wants in vain. A name that
+/// is too long for a refusal stays out.
 [[noreturn]] void refuse_caught(const row_place& place, std::string_view list, std::string_view row);
 
 /// Runs the work on one row, so that every answer about its content names the row.

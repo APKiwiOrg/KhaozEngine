@@ -157,11 +157,14 @@ void count_walk_rows(const fp::FpScope& scope, const version& snapshot, region_c
 
 std::int32_t walk_reach(const fp::FpScope& scope, const version& snapshot) {
     const auto view = product_view_of(snapshot, product_need::catalog);
-    const float tile_size = view.geometry.tile_size;
+    return walk_reach(scope, *view.catalog, view.geometry.tile_size);
+}
+
+std::int32_t walk_reach(const fp::FpScope& scope, const catalog_data& catalog, float tile_size) {
     bool any = false;
     std::int32_t side = 0;
     float radius = 0.0F;
-    for (const auto& archetype : view.catalog->archetypes) {
+    for (const auto& archetype : catalog.archetypes) {
         const auto slots = slots_of(archetype);
         if (slots.empty())
             continue;

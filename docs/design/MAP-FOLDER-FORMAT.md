@@ -60,7 +60,7 @@ Limit 16 MiB. Hash and length stand in `world.jsonl`.
 |---:|---|---|---|
 | 1 | `formatVersion` | 10 | never |
 | 2 | `id` | text | never |
-| 3 | `displayName` | text | empty |
+| 3 | `displayName` | text | empty. Of the two writers of format 9 the one of a single file writes `""` then, and the one of a folder leaves the member out. A reader takes both here, because no digest holds this name |
 | 4 | `squareMetres`, `regionSquares` | 64 and 8. Another number is refused | never |
 | 5 | `tileSize` | finite positive binary32 metres, at least the span of one format 9 sculpt tile | 16 |
 | 6 | `bounds` | `MapBounds` | never |
@@ -205,13 +205,13 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 | building | **all children after its own changes** (`MapPrefabMaterializationOverrides.Reconcile`): added, replaced, moved, given another model, without the removed ones. Each with the pose it really has, also a captured one. For placements their models with floors and lights. Also surfaces, water, lights, markers, prisms and the points of all other records, **also those on a floor outside of the building**, where the transform of that floor puts them, and those of the chains outside that its strips and portals name. A removed building has no row |
 | light | its radius, around the pose of its transform, else of its owner |
 | water, prism, footprint, opening, patch | the exact area. The upper border is outside, so a lake that ends on a border is not listed behind it |
-| chain, strip, portal, seam | the exact box of the points, for a strip and a portal with their chains. A line exactly on a border counts on both sides |
+| chain, strip, portal, seam | the exact box of the points, for a strip and a portal with their chains. A line without any width that lies exactly on a border counts on both of its sides. For every other one, such as a wall around a corner, the upper border is outside as in the row above, so a reader that needs a wall beside its square reads the neighbour too |
 | the last two, when a transform moves them | the moved points, widened like a placement |
 
-- **Points on a floor move with the transform of the floor. The transform of a record moves the shape of a prism only.** For every other record it still counts in the digests of occupied space and of water, and so it stands in `kemap/thing/1`.
+- **Points on a floor move with the transform of the floor. The transform of a record moves the shape of a prism only.** For every other record it moves nothing, but it still counts in the digest of the rooms, and so it stands in `kemap/thing/1`.
 - For a widened box both ends count, so a thing that ends on a border is also listed behind it.
 - **No row has a height.** An object without `y` stands on what is under it, and that can be ground, a floor or another object. An edit there would otherwise change rows in other squares.
-- **A room is in no reach row,** and neither is a link, because they have no place of their own. A reader follows the anchor to the square of the room.
+- **A room is in no `in` row,** and neither is a link, because they have no place of their own. A name can still give both a `ref` row. A reader follows the anchor to the square of the room.
 - **The reader of a window returns the list of squares that it read** for shapes, heights and rooms. A path file keeps the digests of those squares. This also covers ground whose patch belongs to a third square.
 - `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`, also one that another floor paints. A name that is only kept is no target.
 - **A building counts with all its living children after its own changes,** whether a child comes from its file, from a change or from a model, and the model of an object counts too. So does the list `roofs` in the file of a building, which belongs to no child. Each name that they hold and that is not inside of them is one of these names. A removed building and a child that a change has taken away name nothing, and neither does a parent room that no child needs.
@@ -256,7 +256,8 @@ A save or conversion refuses a rectangle touching more than 256 squares after cl
 **`places`**, limit 16 MiB. `[kind,id,name,role,archetypeId,enabled,x,y,z,squareX,squareZ]`, sorted by square, then kind, id, name. Kinds are `marker`, `spawn`, `playerSpawn`, `area`. Markers are listed where they really stand: moved by their transform, and for a building after its own changes. `y` is the height as written, or null. An area has only its name and its square. `squareX` and `squareZ` name the square that holds the row, also when a building stands in it and its marker beside it. A server reads all of these at start, so they are also the way from a place name to a square.
 
 **`ids`**, limit 4 MiB. `[id,kind,x,z]`, sorted by id, kind. Kinds are `placement`, `instance`, `light`, `marker`, `spawn`, `playerSpawn`, `roofLink`, `roofGroup`, `storey`, `water`, `surface` (the floors in `things`), `record`, `medium`, and the children of every building under their world names.
-- **A name that is only kept free has a fifth member `"kept"`.** These are the names of removed children, removed buildings and transfers, unless something living has the name. **A transfer owns nothing, wherever its building is.** What it has handed over lives only through a row of its own, and a building that stands and still binds such a name is `number_refused`. A new id must avoid them too, as `MapPrefabBindings` does.
+- **A name that is only kept free has a fifth member `"kept"`.** These are the names of the children of a building that is gone, of children that a change has taken away, and of transfers. A removed building itself still has its row, so its own name stands without `"kept"`. When a living row has a name that is also kept, only the living one stands. The name out of a model is in no row, so a kept one beside it stays. A new id must avoid them too, as `MapPrefabBindings` does.
+- **A transfer owns nothing, wherever its building is.** What it has handed over lives only through a row of its own. One building at most can bind a name, and one transfer at most can hand it over, also when the child or the building is removed. A name has both only when that building is removed and unpacked, the child is not removed there, and the transfer names this building and repeats its whole binding. Everything else is `number_refused`, as `MapPrefabIdentityRegistry` refuses it in format 9.
 - The bucket of a name is the first 4 bytes, big endian, of its SHA-256 in UTF-8, modulo `idBuckets`. A child whose name starts with the name of its building and `/`, or with `prefab/`, the escaped name of the building and `/`, stands in the bucket of that **first part**, everything else in the bucket of its own name. The second form is the one that `MapPrefabBindings.WorldId` makes. So a new building changes one file, not one for each child.
 - To find a name, look in its own bucket, then in the buckets of the name cut at each `/`, from the last to the first. Names that only share a first part are spread evenly.
 - `idBuckets` is the smallest power of two with at most 2,048 rows for each bucket on average.
@@ -304,7 +305,7 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 |---|---|---|---|
 | `kemap/ground/1` (16) | patches except the role `PaintOverride`: surface, slot x, slot z, `cellMinX`, `cellMinZ`, `width`, `depth`, `presence`, `heights`, facts, `cornerDependencies`, `edgeSubdivisions` | path files | materials, feather, a cut that has no overlay and does not turn the diagonal |
 | `kemap/solid/1` (16) | placements (`id x z y yaw scale supportBinding assetId`), standing buildings (see below), support attachments, transforms of placements | path files | number, kind, tags, names, the model file |
-| `kemap/water/1` (16) | bodies (`id surfaceY medium domain covers`), transforms of bodies | path files | material, name |
+| `kemap/water/1` (16) | bodies (`id surfaceY medium domain covers`), transforms of bodies and of media | path files | material, name |
 | `kemap/rooms/1` (16) | for each patch with records: surface, slot x, slot z, records without `materialId`. Then `[id,instanceId]` of storeys, floors in `things`, transforms of surfaces and records | path files | the colour of a wall, the name of a storey |
 | `kemap/looks/1` (16) | `[id,kind,tags]` of placements, `[id,resourceSha256,overrides]` of standing buildings, `[surface,slotX,slotZ,id,materialId]` of strips, `[id,renderMaterial]` of bodies, roofs, roof links, roof groups | drawing | places and shapes |
 | `kemap/plants/1` (16) | `[layer number,x,z,density hash]` by layer, z, x, then owners, masks | plants | ground, layer settings |
@@ -317,7 +318,7 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | `kemap/surface-settings/1` | one surface row of `map.json` | path files, for each floor that their squares name | every other floor |
 | `kemap/water-medium/1`, **as in format 9** | one medium: the name, a zero byte, then the object | path files, for each medium that their water names | every other medium |
 | `kemap/model-boxes/1` (16) | asset: `sourceUnitsToMetres`, `renderBounds`, `lodBounds`, `lightBounds` or null, radius of `MapSceneShapeReach`, `[id,hash]` of each support file, `[id,hash]` of each light file, both in list order. Prefab: hash of its file, then `[asset,digest]` by id | a reader of reach pages | mesh and texture inside the same box |
-| `kemap/model-solid/1` (16) | asset: `sourceUnitsToMetres`, collider hash or null, `[id,hash]` of each support file in list order. Prefab: `[type,key,localTransform,shape]` in file order, the captured support attachments with their poses, then `[asset,digest]` by id. Water media are in it. Lights, markers and roofs are not | path files | colours, meshes, lights |
+| `kemap/model-solid/1` (16) | asset: `sourceUnitsToMetres`, collider hash or null, `[id,hash]` of each support file in list order. Prefab: `[type,key,localTransform,shape]` in file order, then `[placementId,resourceId,resourceSha256,placementFrame,[[kind,id,ownerLocalPose]]]` of each captured support attachment, then `[asset,digest]` by id. Water media are in it. Lights, markers and roofs are not | path files | colours, meshes, lights |
 | `kemap/square/1` | x, z, `[kind,digest]` in the order of this table | the region digest, the answer after an edit | names people read, file form |
 | `kemap/region/1` | x, z, `[x,z,square digest]` | the world digest. Stands in `world` | what reaches in, file form |
 | `kemap/settings/1` | `map.json` as one object without `formatVersion`, `displayName`, `squareMetres`, `regionSquares`, `numericIdHighWaterMark` | the world digest | a new object |
@@ -347,7 +348,7 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | building | its row as in solid, then a list with `[floor,transform]` of each floor outside of it, when a transform, another building or a model places that floor and points stand on it. These are its own points and those of the chains in the next list. A floor of its own stands there only under such a chain. Then a list with the `kemap/thing/1` of each chain outside of it that its strips and portals name. Both stand in the ordinal order of the names. The second one is left out when it is empty, and the first one when both are |
 | water | its row as in water, its transform |
 | patch | its ground row, the row of its floor when that is in `things`, the transform of the floor |
-| record | its row, its transform, the `kemap/thing/1` of each chain that a strip or a portal names, in the order `lowerChain`, `upperChain`, `bandBottom`, `bandTop`, then `[floor,transform]` of each moved floor under its own points |
+| record | its row without `materialId`, its transform, a list with the `kemap/thing/1` of each chain that a strip or a portal names, in the order `lowerChain`, `upperChain`, `bandBottom`, `bandTop`, then a list with `[floor,transform]` of each moved floor under its own points, in the ordinal order of the floors. Both lists stand there also when they are empty |
 | light | its row, its transform |
 
 **The id of a support or light file belongs to both digests of a model.** It is a part of the names of the floors, rooms and lights in the file, and an attachment row takes a file away by its id. So a file with the same bytes and a new id is another model.
@@ -427,9 +428,9 @@ For every file, in this order:
 | `models` names a model that the reader does not have | `missing_target`, with its name and the line in `models` |
 | nobody has compared the models | `models_unchecked`. This is no refusal: the map is open and can be read |
 
-- Every answer names the file, the expected and the found length and hash.
+- Every answer names the file. When a file that a page names is missing or has other bytes, the answer has the expected length and hash and what was found of them. An answer about a row or a model has the line instead, and the names when they are known. A name that is too long for a refusal stays out.
 - **A reader cannot tell a merge from damage.** Both are a wrong hash. The text says so: "Run `rebuild` if you merged or edited. Otherwise take the file from Git."
-- **What makes a reach page stale:** a moved or changed thing, which the save handles, or a model with another box, which it cannot see. A reader with the models compares `kemap/model-boxes/1` for every row of `models` before it uses a reach page. A reader without models takes the page as it is and says `models_unchecked`. Every map says that after opening, and only a comparison without a difference ends it.
+- **What makes a reach page stale:** a moved or changed thing, which the save handles, or a model with another box, which it cannot see. A reader with the models compares `kemap/model-boxes/1` for every row of `models` before it uses a reach page. Nothing forces it: opening a map and reading a reach page work without that, so whoever reads a window has to ask for the comparison. A reader without models takes the page as it is and says `models_unchecked`. Every map says that after opening, and only a comparison without a difference ends it.
 - **That comparison proves the boxes of the models on the page, and no more.** It does not see a model that the map uses and the page does not name, and it does not read the colliders in `kemap/model-solid/1`. A path file compares those itself.
 - A reader never lists the folder. A save and `rebuild` do. They name files that do not fit the rule of section 1 and never delete them.
 
@@ -666,4 +667,4 @@ A chain on the ground, a chain that its transform raises by 1 m, and the strip `
 | rooms | `9fa549cf098cc4fbff850abcac7ef0a6a929a411cb3fc9f794f06d69e79c9665` | `f42a2ed1f83fd26a8b6571ba4258a7cd8a671dcef0f286361785df0850fc5272` |
 | shore | `e781089e96ad8e7894ca43d32e4366d9c53a7c70d0aef0a9df4206c3af0b8bc9` | `2f97d5972853c51a27294def1462d2f94b77638182c075fdc178149c452631be` |
 | stacked | `fea53816517210a4ef18f7c1e78584930097300628ca01dd18d2dc4939f72bc5` | `12d8ec6d776614cbaa0f5fd90d7edbe162a008646551c4562d66450f0f36d341` |
-| yard | `e3db86efc5b82dbae4f66f44e09532e00404231d8559817af7adaafe1e13196f` | `d65d5c4714a5428b73e544fa20112335c2ea43244dc2851227fe9df93b5593ab` |
+| yard | `4a2e9cc294906f1b3984308674a273bb324ad3d9b386496de239e5aebde920ec` | `c69312698cf306897b7151b354a3331a5a4871eeb2adedc80facf29a053243e4` |

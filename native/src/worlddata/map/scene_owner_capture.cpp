@@ -263,6 +263,7 @@ void scene_owner_capture::capture_rows(std::string_view id, scene_owner& owner) 
     if (observer_.roofs != nullptr && owner.instance != nullptr && enumeration->roofs)
         observer_.roofs(observer_.context, owner.instance->id, materialize_effective_roofs(*enumeration->roofs));
     rows.finish();
+    roof_names_.add(materialize_effective_roofs(*enumeration->roofs), output_, scan_);
 }
 
 void scene_owner_capture::add_globals() {
@@ -302,6 +303,7 @@ void scene_owner_capture::add_globals() {
         }
         for (const auto& roof : intent.roofs)
             output_.roof_annotations[{roof.kind, roof.id}].push_back(&roof);
+        roof_names_.add(intent.roofs, output_, scan_);
         for (const auto& marker : intent.markers) {
             const auto [id, owner] = output_.start({.kind = "Marker", .id = marker.id}, {});
             require_prospective_scene_rows(scan_, 1);
@@ -355,6 +357,7 @@ void scene_owner_capture::add_globals() {
     if (observer_.all_seen != nullptr)
         observer_.all_seen(observer_.context);
     patch_lights();
+    output_.roofs = roof_names_.finish(root_->prefabs() ? &root_->prefabs()->data() : nullptr, output_);
     output_.complete_edges(observer_);
 }
 

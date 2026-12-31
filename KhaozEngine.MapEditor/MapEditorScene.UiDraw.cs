@@ -45,6 +45,7 @@ public partial class MapEditorScene
         batch.DrawString(font, statusLine,
             new Vector2(MathF.Floor(L.Status.X + StatusTextInset), MathF.Floor(L.Status.Y + (StatusHeight - font.LineHeight) * 0.5f)),
             new Color(0.85f, 0.87f, 0.92f, 1f));
+        DrawNotice(batch, font, L);
         DrawSculptOverlayLabel(batch, font, ui);
 
         // Drawn last over ordinary chrome so an inspector row description can escape the grid's scissor.

@@ -105,7 +105,9 @@ released queue, culling and zero-origin upload behavior.
 `MapPlacementPolicy` freezes disjoint caller asset selections and increasing positive LOD thresholds.
 An empty threshold list keeps base geometry. Otherwise each asset needs one threshold per declared far tier.
 `MapPlacementRouting.Create` freezes one ordinary, cluster or animated route for every placement. Cluster and
-animated selections cannot overlap. Animated roofs refuse. Roof and ordinary members of a shared asset
+animated selections cannot overlap. Animated roofs refuse, and `RoofPlacementId` and `RoofAssetId` name the roof on
+the result, on the thrown `MapRenderAssetRefusal` and on `MapRenderTransition`. A building outside of the window can be
+the one that calls the placement a roof. Roof and ordinary members of a shared asset
 enter distinct canonical cohorts and retain Roof versus Placement resource kinds.
 Invalid policies refuse before preparation. Pass the same partition object to the rigid and animated producers.
 Explicit animated placements use `MapPlacementPolicy.DefaultDrawRadius`, independently of generated cover's
@@ -470,6 +472,9 @@ synchronization. Each plan and its pickers are serial frame consumers sharing on
 source, extent proofs, frozen render policy, capture lighting and style. The editor and ke-mapedit use
 this host contract. Native input failure refuses before any terrain-only success. The adapter adds no
 root field. MapDoc stays format 9, prefab payload 1 and foliage payload 1.
+`IMapNativeRenderHost.ResolvePolicy` returns the render policy of a style alone, or null for a host without one. By
+default it calls `Resolve`. `MapRoofReport.Of` asks it which assets are animated and compares them with every roof name
+of a map. The report never throws for what the host throws, it becomes `MapRoofCheckState.Failed`.
 
 `NativeMapView` drives `MapRenderResidency` and `MapScene3DSink`. `MapDrawRecorder` records the same
 complete registrations and typed frame values without a device, window or backend. A draw set contains

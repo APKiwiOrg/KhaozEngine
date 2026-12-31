@@ -253,6 +253,8 @@ void read_identity(byte_source& input, square_facts& facts, const body_identity&
     const auto source = input.value<std::array<uint8_t, 32>>();
     if (!same_numbers(numbers, expected.numbers) || source != expected.source)
         input.refuse(KHAOZ_NAV_PIECE_REASON_BODY);
+    if (low_piece_body(numbers))
+        input.refuse(KHAOZ_NAV_PIECE_REASON_LOW_BODY);
     facts.bodies.push_back({numbers, source});
 }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Tests.Gpu
@@ -342,7 +343,7 @@ namespace KhaozEngine.Tests.Gpu
 
         // The fixture every supersampled reference renders through: factor times the size, the caller's setup, then
         // anti-aliasing off at a 1:1 internal size with the cap raised for this fixture alone.
-        static TemporalFixture ReferenceFixture(int w, int h, int factor, Action<Scene3D> setup)
+        static TemporalFixture ReferenceFixture(int w, int h, int factor, Action<Scene3D> setup, IGpuDevice? device = null)
         {
             if (factor < 1)
                 throw new ArgumentOutOfRangeException(nameof(factor), factor, "The factor must be at least 1.");
@@ -361,7 +362,7 @@ namespace KhaozEngine.Tests.Gpu
                 s.Post.MaxRenderHeight = Math.Max(s.Post.MaxRenderHeight, rh);
                 s.ForceTemporalForTests = false;
                 s.DebugView = SceneDebugView.None;
-            });
+            }, device);
         }
 
         /// <summary>Flips per pixel per frame over <paramref name="region"/> for <paramref name="measured"/> frames

@@ -86,9 +86,12 @@ class folder_buildings::observer {
             else
                 add_box(widened_box({found->second.frame, std::move(points), found->second.pose}));
         }
+        for (const auto& frame : all.light_frames)
+            if (const auto found = lights_.find(frame.light); found != lights_.end() && !found->second.hanging)
+                found->second.hanging = &frame;
         for (const auto& [key, light] : lights_) {
-            const auto hanging = std::ranges::find(all.light_frames, key, &effective_light_frame::light);
-            if (hanging != all.light_frames.end() && !inner.seats.contains(hanging->placement)) {
+            const auto* hanging = light.hanging;
+            if (hanging != nullptr && !inner.seats.contains(hanging->placement)) {
                 const auto& [position, yaw, scale] = hanging->local;
                 parts.lights.push_back({std::string(hanging->placement),
                                         {position.x, position.y, position.z, yaw, scale},
@@ -115,6 +118,7 @@ class folder_buildings::observer {
         prefab_vector position;
         float radius;
         effective_transform pose;
+        const effective_light_frame* hanging = nullptr;
     };
 
     void add_box(const scene_box& box) { parts.box = parts.box ? scene_union(*parts.box, box) : box; }
@@ -261,9 +265,9 @@ std::size_t folder_buildings::text_of(std::string_view resource) const noexcept 
 void folder_buildings::collect(const prefab_instance& instance, folder_budget& budget, observer& seen) {
     if (assets_->find_prefab(instance.resource_id) == nullptr)
         reject(refusal(refusal_reason::reference_missing).resource_id(instance.resource_id).subject_kind("prefab"));
-    const auto bytes = row_form::typed_bytes(text_of(instance.resource_id));
-    if (!known_.contains(instance.resource_id)) {
-        if (!budget.charge(bytes))
+    // The cache takes no layout of a building with changes of its own.
+    if (instance.overrides.empty() && !known_.contains(instance.resource_id)) {
+        if (!budget.charge(building_room(instance)))
             throw budget_exceeded{};
         known_.emplace(instance.resource_id);
     }
@@ -274,7 +278,7 @@ void folder_buildings::collect(const prefab_instance& instance, folder_budget& b
 
 standing_parts folder_buildings::building(const prefab_instance& instance, folder_budget& budget,
                                           folder_reach_observation reach) {
-    const budget_room room(budget, row_form::typed_bytes(text_of(instance.resource_id)));
+    const budget_room room(budget, building_room(instance));
     observer seen(*this, observer::look::parts, reach);
     collect(instance, budget, seen);
     if (!budget.charge(seen.parts.retained_bytes()))
@@ -283,7 +287,7 @@ standing_parts folder_buildings::building(const prefab_instance& instance, folde
 }
 
 void folder_buildings::look_inside(const prefab_instance& instance, folder_budget& budget, const inner_work& work) {
-    const budget_room room(budget, row_form::typed_bytes(text_of(instance.resource_id)));
+    const budget_room room(budget, building_room(instance));
     observer seen(*this, observer::look::inside);
     collect(instance, budget, seen);
     work(seen.inner);
@@ -299,12 +303,39 @@ const asset_descriptor* folder_buildings::model_of(const prefab_placement& objec
     return model;
 }
 
-std::uint64_t folder_buildings::model_room(const prefab_placement& object) const {
+std::size_t folder_buildings::files_of(const asset_descriptor* model) const noexcept {
     std::size_t text = 0;
-    if (const auto* model = model_of(object))
+    if (model != nullptr)
         for (const auto* resources : {&model->support_resource_ids, &model->light_resource_ids})
             for (const auto& resource : *resources)
                 text += text_of(resource);
+    return text;
+}
+
+std::uint64_t folder_buildings::model_room(const prefab_placement& object) const {
+    return row_form::typed_bytes(files_of(model_of(object)));
+}
+
+std::uint64_t folder_buildings::building_room(const prefab_instance& instance) const {
+    auto text = text_of(instance.resource_id);
+    const auto add_model = [&](const std::optional<std::string_view>& asset) {
+        text += files_of(assets_->graph().find_asset(asset.value_or("")));
+    };
+    const auto add = [&](const prefab_child& child) {
+        if (const auto* object = std::get_if<prefab_placement>(&child.value))
+            add_model(object->asset_id);
+    };
+    if (const auto* prefab = assets_->find_prefab(instance.resource_id))
+        std::ranges::for_each(prefab->children, add);
+    for (const auto& change : instance.overrides)
+        std::visit(
+            [&](const auto& to) {
+                if constexpr (requires { to.asset_id; })
+                    add_model(to.asset_id);
+                else if constexpr (requires { to.value; })
+                    add(*to.value);
+            },
+            change.value);
     return row_form::typed_bytes(text);
 }
 

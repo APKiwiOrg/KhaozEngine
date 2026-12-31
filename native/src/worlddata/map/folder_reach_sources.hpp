@@ -32,6 +32,8 @@ class folder_reach_sources {
     void standalone(const square_pieces& square, const page_sources& sources);
 
     void finish(const name_table& names);
+    /// What it has charged and still holds.
+    [[nodiscard]] std::uint64_t held() const noexcept { return memory_.held() + backs_.held() + plants_.held(); }
 
     template <typename Visit> void each_square(const Visit& visit) const {
         for (const auto& plant : plant_rows_)

@@ -1,5 +1,6 @@
 #include "block.hpp"
 #include "block_walk.hpp"
+#include "nav_retirement.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -208,7 +209,7 @@ std::size_t block_body::storage_bytes() const noexcept {
     std::size_t bytes = sizeof(*this) + closed_.storage_bytes() + noted_.storage_bytes() + linked_.storage_bytes() +
                         bytes_of(steps_) + bytes_of(resting_) + bytes_of(notes_) + bytes_of(note_ranks_) +
                         bytes_of(first_links_) + bytes_of(links_) + bytes_of(refusals_) + bytes_of(areas_.labels) +
-                        bytes_of(areas_.sizes) + bytes_of(areas_.outer);
+                        bytes_of(areas_.sizes) + bytes_of(areas_.outer) + bytes_of(areas_.landings);
     for (const auto& plane : refusals_)
         bytes += bytes_of(plane.cells) + bytes_of(plane.links) + bytes_of(plane.steps);
     return own_ == own_columns::none ? bytes : bytes + columns_->storage_bytes();
@@ -236,7 +237,8 @@ std::vector<std::shared_ptr<const block>> make_blocks(const square_facts& facts,
     std::vector<std::shared_ptr<const block>> blocks;
     for (std::size_t i = 0; i < facts.blocks.size(); ++i)
         if ((chosen >> i & 1u) != 0)
-            blocks.push_back(std::make_shared<const block>(facts.blocks[i], facts.place(i), facts.digests[i], source));
+            blocks.push_back(retire_nav(new block(facts.blocks[i], facts.place(i), facts.digests[i], source),
+                                        block_retirement_scope::current));
     return blocks;
 }
 

@@ -21,7 +21,7 @@ public sealed class SqliteCleanupIsolationTests
         const int rounds = 50;
         using var phase = new Barrier(2);
         var failures = new ConcurrentQueue<Exception>();
-        Task cleanup = Task.Run(() =>
+        Task cleanup = DedicatedThread.Run(() =>
         {
             for (int i = 0; i < rounds; i++)
             {
@@ -32,7 +32,7 @@ public sealed class SqliteCleanupIsolationTests
                 phase.SignalAndWait();
             }
         });
-        Task independentStores = Task.Run(async () =>
+        Task independentStores = DedicatedThread.Run(async () =>
         {
             for (int i = 0; i < rounds; i++)
             {

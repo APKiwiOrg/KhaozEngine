@@ -46,7 +46,7 @@ internal sealed class TilePendingSave : IDisposable
     private Exception? _missingReply;
 
     private TilePendingSave(TileWorldDocument doc, TileSaveLock lease, TileSaveDestination destination,
-        TilePreparedSave plan, ulong at, bool create)
+        TilePreparedSave plan, in TileVersionHold hold, bool create)
     {
         _doc = doc;
         _lease = lease;
@@ -55,7 +55,7 @@ internal sealed class TilePendingSave : IDisposable
         _create = create;
         _regionMembershipVersion = doc.RegionMembershipVersion;
         var manifest = plan.Next.Rows?.Manifest ?? throw new InvalidDataException("The save plan has no next manifest.");
-        var next = new TileSavedManifest(plan.Next.Revision, plan.Next.Rows, plan.Next.File, at);
+        var next = new TileSavedManifest(plan.Next.Revision, plan.Next.Rows, plan.Next.File, hold.Version.At);
         (_committed, _uncertain) = doc.SaveState.Prepare(destination, plan.Previous, next);
         AtHome = destination.AtHome;
         _covered = AtHome ? [.. doc.Regions.Values] : [];
@@ -72,7 +72,7 @@ internal sealed class TilePendingSave : IDisposable
                 throw new InvalidDataException("The save receipt omitted a resident region.");
             hashes[coord] = canonical;
         }
-        WorldHash = TileWorldHash.OfSavedWorld(doc, hashes);
+        WorldHash = TileWorldHash.OfSavedWorld(hold, manifest, hashes);
         _index = AtHome ? doc.Source?.PrepareIndex(lease.Directory, lease.AbsoluteDirectory, manifest) : null;
         _content = AtHome && doc.TracksSavedContent ? new(doc) : null;
     }
@@ -98,24 +98,27 @@ internal sealed class TilePendingSave : IDisposable
         if (destination.ReplacedFolder)
             destination = destination with { Baseline = null };
 
-        TileVersion version;
-        TilePreparedSave plan;
+        TileVersionHold hold = default;
         try
         {
-            using var hold = TileNativeWorld.Of(doc).HoldForSave();
-            version = hold.Version;
-            plan = backend.Prepare(lease, destination, hold, ChangedKeys(doc, destination), create);
+            TilePreparedSave plan;
+            try
+            {
+                hold = TileNativeWorld.Of(doc).HoldForSave();
+                plan = backend.Prepare(lease, destination, hold, ChangedKeys(doc, destination), create);
+            }
+            catch (TileWorldException error) when (error.Reason == TileWorldRefusal.WorldChangedOnDisk && error.DiskChange is null)
+            {
+                throw TileSaveConflict.Describe(lease, destination, error.ExpectedHash, error.ActualHash, error.Region);
+            }
+            catch (Exception error) when (error is TileWorldException or InvalidOperationException)
+            {
+                throw TileSavePreparationRefusal.Describe(doc, lease.Directory, error);
+            }
+            try { return new(doc, lease, destination, plan, hold, create); }
+            catch { plan.Dispose(); throw; }
         }
-        catch (TileWorldException error) when (error.Reason == TileWorldRefusal.WorldChangedOnDisk && error.DiskChange is null)
-        {
-            throw TileSaveConflict.Describe(lease, destination, error.ExpectedHash, error.ActualHash, error.Region);
-        }
-        catch (Exception error) when (error is TileWorldException or InvalidOperationException)
-        {
-            throw TileSavePreparationRefusal.Describe(doc, lease.Directory, error);
-        }
-        try { return new(doc, lease, destination, plan, version.At, create); }
-        catch { plan.Dispose(); throw; }
+        finally { hold.Dispose(); }
     }
 
     private static RegionCoord[] ChangedKeys(TileWorldDocument doc, TileSaveDestination destination)

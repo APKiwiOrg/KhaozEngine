@@ -100,9 +100,30 @@ inline std::string changed_map(std::string_view variant) {
     return text.erase(chunk, text.find(end, chunk) + end.size() - chunk);
 }
 
-inline opened_window open_window(std::string_view name, bool border) {
+inline std::uint64_t trace_number(std::string_view field) {
+    std::uint64_t value{};
+    const auto result = std::from_chars(field.data(), field.data() + field.size(), value);
+    REQUIRE(result.ec == std::errc{});
+    REQUIRE(result.ptr == field.data() + field.size());
+    return value;
+}
+
+struct window_slice {
+    double west, east;
+};
+
+/// The window of a row that names its west and its east end and not a size.
+inline std::optional<window_slice> sliced(std::string_view window) {
+    const auto comma = window.find(',');
+    if (comma == std::string_view::npos)
+        return std::nullopt;
+    return window_slice{static_cast<double>(trace_number(window.substr(0, comma))),
+                        static_cast<double>(trace_number(window.substr(comma + 1)))};
+}
+
+inline opened_window open_window(std::string_view name, bool border, std::optional<window_slice> slice = {}) {
     const bool roof_union = name == "shore-union" || name == "shore-two-roofs";
-    const bool two_layers = name == "shore-two-layers" || name == "shore-moved-member";
+    const bool two_layers = name == "shore-two-layers" || name == "shore-moved-member" || name.starts_with("roof-");
     const bool painted = name == "shore-painted";
     const bool changed = name == "yard-narrow" || name == "shore-two-roofs" || name == "shore-bare";
     const auto base = painted || changed ? name.substr(0, name.find('-')) : name;
@@ -131,6 +152,8 @@ inline opened_window open_window(std::string_view name, bool border) {
                                          : map::scene_box{-1, -64, -1, 2, 32, 2};
     } else if (base == "yard") {
         scope.draw = {-8, -64, -32, 72, 32, 0};
+    } else if (slice) {
+        scope.draw = {slice->west, -64, -4, slice->east, 32, 4};
     }
     scope.surfaces.minimum = {static_cast<float>(scope.draw.min_x), static_cast<float>(scope.draw.min_z)};
     scope.surfaces.maximum = {static_cast<float>(scope.draw.max_x), static_cast<float>(scope.draw.max_z)};
@@ -156,18 +179,12 @@ inline map::placement_routing_policy routing(std::string_view policy) {
         return {items, {}};
     if (policy.starts_with("cluster-roof"))
         return {roofs, {}};
+    if (policy == "cluster-placed")
+        return {choices.first(1), ordinary_tree};
     if (policy.starts_with("cluster"))
         return {choices.first(1), policy.starts_with("cluster-animated") ? std::span<const std::string_view>(tree)
                                                                          : std::span<const std::string_view>{}};
     return {};
-}
-
-inline std::uint64_t trace_number(std::string_view field) {
-    std::uint64_t value{};
-    const auto result = std::from_chars(field.data(), field.data() + field.size(), value);
-    REQUIRE(result.ec == std::errc{});
-    REQUIRE(result.ptr == field.data() + field.size());
-    return value;
 }
 
 /// Takes the rest of the ledger once the scene of the window is there.

@@ -231,6 +231,11 @@ public sealed class MapScopedSurfaces
     public IEnumerable<MapTopologyRecord> RecordsIn(MapPatchKey key) => _facts.CopyRecords(key);
     /// <summary>True when the acquisition recorded a read of <paramref name="key"/>, whatever its status.</summary>
     internal bool HasRead(MapPatchKey key) => _facts.HasRead(key);
+    /// <summary>True when no patch at <paramref name="key"/> meets the window: the complete acquisition of a role without a
+    /// limit of height or space never read it.</summary>
+    internal bool HasNoPatchInWindow(MapPatchKey key, MapSurfaceRole role) =>
+        Status == MapAcquireStatus.Complete && Scope.MinY is null && Scope.MaxY is null && Scope.SpaceIds is null &&
+        Scope.Roles.Contains(role) && !HasRead(key);
     internal bool TryAcquiredPatch(MapPatchKey key, out MapSurfacePatch? patch, out MapPatchStatus status)
     {
         patch = _facts.OwnedPatch(key);

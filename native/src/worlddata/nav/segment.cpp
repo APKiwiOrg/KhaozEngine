@@ -121,6 +121,8 @@ template <class Ground> void segment_request<Ground>::step_crossing() noexcept {
     }
     const direction step{x_.next <= z_.next ? x_.direction : 0, z_.next <= x_.next ? z_.direction : 0};
     const auto next = step.x == 0 && step.z == 0 ? std::nullopt : ground_->walked(cell_, step);
+    if (ground_->waits())
+        return;
     if (!next) {
         finish(false);
         return;

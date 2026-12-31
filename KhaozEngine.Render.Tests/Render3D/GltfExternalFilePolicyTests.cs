@@ -53,7 +53,7 @@ public sealed class GltfExternalFilePolicyTests
         File.Delete(resource);
         Assert.Equal(0, MakeFifo(resource, 0x180));
 
-        var load = Task.Run(() => Record.Exception(() => GltfLoader.LoadPartsWithMaterials(model)));
+        var load = DedicatedThread.Run(() => Record.Exception(() => GltfLoader.LoadPartsWithMaterials(model)));
         var refusal = Assert.IsType<GltfImportStateException>(await load.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(GltfImportRefusal.ExternalFileNotRegular, refusal.Reason);
         Assert.Equal(model, refusal.Identity);

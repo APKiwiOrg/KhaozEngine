@@ -25,11 +25,11 @@ claude mcp add ke-mapedit -- dotnet run --project /path/to/KhaozEngine/KhaozEngi
 ```
 
 To edit without renders, a library with the `worlddata` domain is enough. This command prints the folder of a
-verified one, which can lack the gpu domain. Use `python` on Windows, and create `local-feed` before the first
-restore.
+verified library and allows a local development build with reused objects. Use `python` on Windows, and create
+`local-feed` before the first restore.
 
 ```bash
-python3 -B scripts/resolve-native-stage.py --host --world-data --allow-local-build
+python3 -B scripts/resolve-native-stage.py --host --world-data --allow-local-build --allow-reused-objects
 ```
 
 Against the packaged tool, once installed globally:
@@ -644,7 +644,20 @@ the native surface storage closure without loading cold content into the session
 byte and semantic integrity, references and incident bookkeeping, not geometry or navigation certification.
 `WholeWorldChecked`, `WholeWorldValid`, and
 `WholeWorldErrors` report that separate pass. `Valid` includes whole-world validity only when the option was
-requested. `bake_region` freezes a scatter layer's procedural output over a world rect
+requested.
+
+A native document also gets a check of its roof names. `RoofErrors` lists every name of the map or of a standing
+building that hits no object, and with a render policy also every name of an object with an animated asset, each with
+the building that gives it. Windows of such a map are refused in the game, so `Valid` is false. `MapDocumentValidator`
+sees neither the names inside a prefab nor what is animated: only the `AnimatedAssets` of the game's render policy
+say that. `RoofCheck` says in both results whether they were compared: `Checked`, `NoRenderPolicy` or `Failed`, and
+`RoofsUnchecked` gives the reason. A check that failed makes `Valid` false, a missing policy does not. The check needs
+the policy and the verified resources, not a prepared window, and asks for the policy only when a named object stands.
+It stops at the 262,144 reference edges that the resolver takes. `map_save` refuses a name without an object in its
+complete check, before it writes. Animated roofs and what was not checked never stop it. They stand in `Warnings`,
+because the policy can change without the map. Both results list at most 100 names and then say how many more there are.
+
+`bake_region` freezes a scatter layer's procedural output over a world rect
 into authored placements (`baked-<layer>-N`, an explicit ground Y, tagged `baked`) plus a covering
 exclusion scoped to that layer, so a designer can hand-tune what was procedural. `freeze_zone` is the
 whole-document terminal form: it bakes every scatter layer and companion layer across the document bounds

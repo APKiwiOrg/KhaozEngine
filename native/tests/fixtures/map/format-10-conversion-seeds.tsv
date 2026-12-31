@@ -309,7 +309,7 @@ pages/r_-1_0.places.jsonl	f5bb2b6ab7c76fb557f2731bac77ad87b4f21e0f594495fa927481
 pages/r_-1_0.region.jsonl	296766f8b22af18ff8a3d1b254fe284180eee2552f69b6a436cd6b1e046303d7
 pages/r_0_-1.places.jsonl	d2d245d8bbd2b9b8686f69b137b16d3e34aaa7713a286a2006bc16aa57fd0d3a
 pages/r_0_-1.reach.jsonl	9c6fff4367e8b256ca19af09086f877c34d87496d4d96cba5c4f73998f836c30
-pages/r_0_-1.region.jsonl	6b8c7288817617b0d3e914e2a9761681572622aa1fc54d0fe56ca291b6c45f81
+pages/r_0_-1.region.jsonl	6123e70e67c7f138d693fcee000a921383c55cb9b6c1ac67b13e771089cfb25d
 pages/r_0_0.reach.jsonl	b8fa085b7b09b9ec9871b1bb9b7fe9371a3e41347c13bc119efa81fa726ebffa
 pages/r_0_0.region.jsonl	7991b69799c529ff7700c0fe915ca828dc1b9297689561a8d07a0aa3bef8c807
 pieces/r_-1_-1.p1.plants.jsonl	1549073949dd978498a72641279db01848b7a201f983358b4f582dc7e54e1fcb
@@ -326,7 +326,7 @@ pieces/s_0_-1.ground.jsonl	880c2451a3e700dfdc1742464a9bbfe6ba83b102e732355bc836e
 pieces/s_0_-1.things.jsonl	7ab1e7e710eb81640ae99071f5bb900b087060aa9b861902226ad08491626b18
 pieces/s_0_-4.ground.jsonl	ea4bfbc5b8009d306eae59e5d30804c7fded483668c945f82a3d23c1076f7299
 pieces/s_0_0.things.jsonl	c758095786eeda07a0ac71c590096fb05a92ab75dcf9fc2680fc317b602319af
-world.jsonl	d91ca455f01b82ba68b036496bb5bf0a6cfa1f0522d2697cf231e5131daeb78f
+world.jsonl	36f84052eaad5b3e862e248d1cb4d56e3bc8d314ba8e926d4f9a624205521915
 
 yard	28	{"regions":[{"name":"area-28-0","shape":{"type":"disc","centerX":-192,"centerZ":-128,"radius":35},"tags":[]},{"name":"area-28-3","shape":{"type":"disc","centerX":-128,"centerZ":-128,"radius":39},"tags":[]},{"name":"area-28-2","shape":{"type":"polygon","points":[[-64,-64],[-54,-64],[-64,-13]]},"tags":[]},{"name":"area-28-4","shape":{"type":"rect","minX":-64,"minZ":-256,"maxX":-37,"maxZ":-225},"tags":[]},{"name":"area-28-1","shape":{"type":"rect","minX":-64,"minZ":-128,"maxX":-34,"maxZ":-74},"tags":[]},{"name":"area-28-5","shape":{"type":"polygon","points":[[-192,-192],[-165,-192],[-192,-151]]},"tags":[]}],"spawns":[{"id":"rat-28-5","archetypeId":"rat","x":-192,"z":-192.25,"enabled":false,"tags":[]},{"id":"rat-28-2","archetypeId":"rat","x":-64,"z":-64.25,"enabled":true,"tags":[]},{"id":"rat-28-0","archetypeId":"rat","x":-192,"z":-128.25,"enabled":true,"tags":[]},{"id":"rat-28-3","archetypeId":"rat","x":-128,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-1","archetypeId":"rat","x":-64,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-4","archetypeId":"rat","x":-64,"z":-256.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-28-3","x":-128.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-1","x":-64.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-5","x":-192.25,"z":-192,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-4","x":-64.25,"z":-256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-2","x":-64.25,"z":-64,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-0","x":-192.25,"z":-128,"yaw":0,"enabled":false,"tags":[]}]}
 map.json	2698fa3a79e83db1d5b9b5530832857a86bfc5d55542ce779e4ea5cb23ff8c35
@@ -339,7 +339,7 @@ pages/r_-1_-1.reach.jsonl	791b3ca02fb4e6f590bcb4da6a4ddbcb53cb4f0d33adf244fbb3fd
 pages/r_-1_-1.region.jsonl	ef7dc574b28679a5e5e4c17d78c5b278e8876c1576a2c9d19c84f12e890d5f78
 pages/r_0_-1.places.jsonl	c6967f5cd6e774922d590c14ea6882755a302f41bd2a70e5e0c24277fc75a1f5
 pages/r_0_-1.reach.jsonl	9c6fff4367e8b256ca19af09086f877c34d87496d4d96cba5c4f73998f836c30
-pages/r_0_-1.region.jsonl	0c60497ae18e31c9155f56d90b15a93b657939356b374dbd5c3b1a1968f5b8f1
+pages/r_0_-1.region.jsonl	8a7f3e76e37f411088ff6395b3a01ce192584ce79d2c1f981822a0575abcc0c9
 pages/r_0_0.reach.jsonl	b8fa085b7b09b9ec9871b1bb9b7fe9371a3e41347c13bc119efa81fa726ebffa
 pages/r_0_0.region.jsonl	7991b69799c529ff7700c0fe915ca828dc1b9297689561a8d07a0aa3bef8c807
 pieces/r_-1_-1.p1.plants.jsonl	1549073949dd978498a72641279db01848b7a201f983358b4f582dc7e54e1fcb
@@ -362,5 +362,5 @@ pieces/s_0_-1.ground.jsonl	880c2451a3e700dfdc1742464a9bbfe6ba83b102e732355bc836e
 pieces/s_0_-1.things.jsonl	b57a5a10496b5f809ae01f673cf95b9330121ffe4bfb8977982f7bd5c38b2220
 pieces/s_0_-4.ground.jsonl	ea4bfbc5b8009d306eae59e5d30804c7fded483668c945f82a3d23c1076f7299
 pieces/s_0_0.things.jsonl	c758095786eeda07a0ac71c590096fb05a92ab75dcf9fc2680fc317b602319af
-world.jsonl	c2b44dacdc156b8341ef31ac99954f9fd19ccd3fb5da85efcb6eb019c3b084ca
+world.jsonl	6e08ab7b998745b8818444969e540c1f0dac09c11df974321169aef686c7f38d
 

@@ -42,10 +42,11 @@ class Failures(GateCase):
             self.assertIn(f"{name}: golden 'one' regressed", run.output)
         self.assertEqual(self.listed(*HERE).keys(), failed | {"managed build 1"}, "a failed step left a receipt")
 
-    def test_a_driver_case_that_is_gone_fails_the_native_tests(self):
+    def test_a_driver_case_that_is_gone_fails_the_native_tests_on_vulkan_alone(self):
         self.fixture.append("native/tests/test_render.cpp", "int NO_DEVICE_TEST = 1;\n")
         run = self.fixture.gate(*HERE, *without("native-tests"))
-        self.assertEqual(run.states("failed"), {"native tests"}, run.output)
+        self.assertEqual(run.states("failed"), {"native tests on Vulkan"}, run.output)
+        self.assertLessEqual({"native tests", "native tests of worlddata"}, run.states("passed"))
 
     def test_a_failed_build_stops_what_needs_it(self):
         self.fixture.append("native/src/gpu/gpu.cpp", "#error\n")

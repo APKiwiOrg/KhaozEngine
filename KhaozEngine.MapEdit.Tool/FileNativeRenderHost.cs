@@ -111,10 +111,13 @@ public sealed class FileNativeRenderHost : IMapNativeRenderHost
         _styles = _file.Styles.ToDictionary(s => s.Id, s => s.Render.Freeze(), StringComparer.Ordinal);
         _lighting = _file.Lighting.Freeze();
     }
+    public MapRenderPolicy ResolvePolicy(MapDocument document, string documentPath, string styleId) =>
+        _styles.TryGetValue(string.IsNullOrEmpty(styleId) ? _file.DefaultStyleId : styleId, out var render) ? render
+            : throw new ArgumentException("NativeStyleUnavailable");
     public MapNativeRenderContext Resolve(MapDocument document, string documentPath, string styleId)
     {
+        var render = ResolvePolicy(document, documentPath, styleId);
         if (string.IsNullOrEmpty(styleId)) styleId = _file.DefaultStyleId;
-        if (!_styles.TryGetValue(styleId, out var render)) throw new ArgumentException("NativeStyleUnavailable");
         var form = MapDocumentFile.DetectForm(documentPath);
         var closure = MapAssetClosure.Load(document.NativeAssets, new MapStorageGuardedAssetSource(documentPath, form));
         using var documentSource = form == MapDocumentForm.Tiled && document.Tiles?.IsPartial == true

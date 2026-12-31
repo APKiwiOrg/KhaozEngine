@@ -316,6 +316,10 @@ is written. Missing or unloaded owner metadata refuses capture rather than certi
 `MapScopedScene` only when every selected resource and dependency is available within the captured allowances.
 `Surfaces` contains detached selected surface payloads and `SurfaceView` carries the acquired physical query witness.
 Placements, exact transforms, paint regions, water, building intent and foliage remain separate channels.
+A scene lists each of its placements as a roof that the map or any standing building of the map names, also when that
+building is outside of the window, so a placement has one role in every window. Removed buildings name nothing. Capture
+counts 64 bytes and the length of each name in `MapSceneWork.RoofNameBytes`, and no limit refuses them. Rooms, roof
+links and roof groups still come only from the buildings that the window selects.
 `MapEffectiveAnnotations.Lights(scene)` and `Markers(scene)` read the captured annotations.
 The complete prefab, world and foliage builders still require complete documents.
 
@@ -1189,7 +1193,15 @@ still refuses with MissingGeometry. Support-bound markers and placements on spar
 named owner, and `MapPrefabResolver.Expand` and native resolution agree. `SeatSupportSlotTests` pins both cases.
 Completeness is relative to the acquisition's own filters. The seat query acquires every role with no space or height
 filter, so a skipped slot holds nothing at the point anywhere in the world. A caller that filters roles, spaces or
-height gets an answer scoped to that filter and must acquire the geometry its support search needs.
+height gets an answer scoped to that filter and must acquire the geometry its support search needs. Membership skips
+the indoor span of a floor in a slot that an empty range of the view covers. A slot that no range covers and that was
+never read counts as empty only when the view is complete, has no space or height filter and asked for the role of that
+floor. A role list with only SupportFloor is enough. Otherwise membership cannot tell an empty slot from a floor that
+the view hides, and refuses with MissingGeometry. It asks only the spans of the floors that the view lists, so a filter
+does not always lead to a refusal. When the search of a source ended early and named nothing that is unavailable, the
+view may miss a whole floor, and a point that would resolve refuses with MissingGeometry too. An unavailable patch that
+is named and does not matter to the point changes nothing. `MapMembershipResult.Finding` names the span, patch, cell and
+state when an unread patch refused the query.
 
 ### Marker names, lookup and typed views
 

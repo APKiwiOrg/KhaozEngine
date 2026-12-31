@@ -35,5 +35,6 @@ void count_walk_rows(const fp::FpScope& scope, const version& snapshot, region_c
 
 /// The search window of a point query in tiles, over placed and unplaced archetypes, or -1 without a surface.
 [[nodiscard]] std::int32_t walk_reach(const fp::FpScope& scope, const version& snapshot);
+[[nodiscard]] std::int32_t walk_reach(const fp::FpScope& scope, const catalog_data& catalog, float tile_size);
 
 } // namespace khaoz::worlddata::tiles

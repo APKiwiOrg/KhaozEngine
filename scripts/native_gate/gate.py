@@ -31,6 +31,14 @@ def without_comments(text):
     return [line.rstrip() for line in lines if line.strip()]
 
 
+def native_preset(root, rid, ci):
+    recipe = json.loads((root / "native/ci/build-recipe.json").read_text(encoding="utf-8"))
+    ordinary = recipe["shipping"][rid]["preset"]
+    presets = json.loads((root / "native/CMakePresets.json").read_text(encoding="utf-8"))["configurePresets"]
+    fast = f"{ordinary}{DEV}"
+    return ordinary if ci or fast not in {preset["name"] for preset in presets} else fast
+
+
 @dataclass
 class Options:
     base: str = "origin/main"
@@ -56,17 +64,10 @@ class Gate:
         self.fork = self.tree.fork(options.base)
         self.receipts = Receipts(self.state / "receipts", options.receipts and not self.ci,
                                  self.tree.commit_time(self.fork) if options.final else 0)
-        self.preset = self._preset()
+        self.preset = native_preset(self.root, self.rid, self.ci)
         self.build_folder = NativeBuild(self.tree, self.preset)
         self.built = None
         self.children = self.temporary = None
-
-    def _preset(self):
-        recipe = json.loads((self.root / "native/ci/build-recipe.json").read_text(encoding="utf-8"))
-        ordinary = recipe["shipping"][self.rid]["preset"]
-        presets = json.loads((self.root / "native/CMakePresets.json").read_text(encoding="utf-8"))["configurePresets"]
-        fast = f"{ordinary}{DEV}"
-        return ordinary if self.ci or fast not in {preset["name"] for preset in presets} else fast
 
     @property
     def hides_includes(self):

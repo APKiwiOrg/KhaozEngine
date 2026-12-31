@@ -31,6 +31,14 @@ template <typename Body> std::string model_digest(const fp::FpScope& scope, std:
     return short_hex(hash_named_list(scope, name, body));
 }
 
+/// The room for the digest of a model with these files, and for the lists of them.
+std::uint64_t files_room(std::initializer_list<std::span<const std::string>> lists) noexcept {
+    std::uint64_t rows = 0;
+    for (const auto files : lists)
+        rows += files.size() * sizeof(model_file);
+    return hash_room + rows;
+}
+
 void write_files(form_writer& out, std::span<const model_file> files) {
     out.array([&] {
         for (const auto& file : files)
@@ -117,31 +125,43 @@ const std::string& model_digests::asset_boxes(std::string_view id) {
     if (const auto known = boxes_.find(id); known != boxes_.end())
         return known->second;
     const auto& model = asset(id);
+    const budget_room room(budget_, files_room({model.support_resource_ids, model.light_resource_ids}));
     const auto supports = files_of(model.support_resource_ids), lights = files_of(model.light_resource_ids);
-    return boxes_.emplace(id, model_boxes_digest(scope_, model, radius(model), {supports, lights})).first->second;
+    return keep(boxes_, id, model_boxes_digest(scope_, model, radius(model), {supports, lights}));
 }
 
 const std::string& model_digests::asset_solid(std::string_view id) {
     if (const auto known = solids_.find(id); known != solids_.end())
         return known->second;
     const auto& model = asset(id);
+    const budget_room room(budget_, files_room({model.support_resource_ids}));
     std::optional<std::string_view> collider;
     if (model.collision_resource_id)
         collider = resource_sha256(*model.collision_resource_id);
-    return solids_.emplace(id, model_solid_digest(scope_, model, collider, files_of(model.support_resource_ids)))
-        .first->second;
+    return keep(solids_, id, model_solid_digest(scope_, model, collider, files_of(model.support_resource_ids)));
 }
 
-std::vector<std::string_view> model_digests::assets_in(const prefab_asset& prefab) const {
+const std::string& model_digests::keep(digests& all, std::string_view id, std::string digest) {
+    // A node with the name and the digest.
+    kept_.charge(256 + id.size());
+    return all.emplace(id, std::move(digest)).first->second;
+}
+
+std::uint64_t model_digests::prefab_room(const prefab_asset& prefab) {
+    // A name stands in the node of a set and in a list.
+    std::uint64_t models = 0;
+    each_model(prefab, [&](std::string_view) { ++models; });
+    return hash_room + 128 * models;
+}
+
+std::vector<std::string_view> model_digests::assets_in(const prefab_asset& prefab) {
     std::set<std::string_view, ordinal_less> assets;
-    for (const auto& child : prefab.children)
-        if (const auto* placement = std::get_if<prefab_placement>(&child.value);
-            placement != nullptr && placement->asset_id && !placement->asset_id->empty())
-            assets.insert(*placement->asset_id);
+    each_model(prefab, [&](std::string_view asset) { assets.insert(asset); });
     return {assets.begin(), assets.end()};
 }
 
 std::string model_digests::prefab_boxes(std::string_view id) {
+    const budget_room room(budget_, prefab_room(prefab(id)));
     return model_digest(scope_, "kemap/model-boxes/1", [&](form_writer& out) {
         out.text(resource_sha256(id));
         out.array([&] {
@@ -156,6 +176,10 @@ std::string model_digests::prefab_boxes(std::string_view id) {
 
 std::string model_digests::prefab_solid(std::string_view id) {
     const auto& definition = prefab(id);
+    const auto* file = assets_.graph().find_resource(id);
+    const auto text = file == nullptr ? std::uint64_t{0} : std::uint64_t{file->byte_count()};
+    // A child is written out before it goes into the hash.
+    const budget_room room(budget_, prefab_room(definition) + 3 * text);
     return model_digest(scope_, "kemap/model-solid/1", [&](form_writer& out) {
         out.array([&] {
             for (const auto& child : definition.children) {

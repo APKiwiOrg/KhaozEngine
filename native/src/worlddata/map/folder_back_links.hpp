@@ -32,6 +32,7 @@ class folder_back_links {
     void add_grouped(const prefab_child& child, square_place home);
     void add_roofs(std::string_view id, square_place home, std::span<const prefab_reference> roofs);
     [[nodiscard]] std::span<const back_entry> finish(const name_table& names);
+    [[nodiscard]] std::uint64_t held() const noexcept { return memory_.held(); }
 
   private:
     struct resource_key {

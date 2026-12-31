@@ -441,8 +441,8 @@ Picking evidence uses these source bounds and the released `TileObjectPlacement`
 `sourceBounds`, `nativeBounds`, signed `boundsDelta` (native minus source), original local bounds and the
 source matrix. Deterministic unit-axis rays through source, native and union centres record their world
 origin, direction, maximum distance, both hit/distance answers, `hitChanged` and nullable `distanceDelta`.
-Source queries use the released `RayMath.IntersectObbY` seam that `TileObjectRaycast` uses. Native queries
-use `MapShapeQueries.Raycast` against the actual interaction envelope. No rendering assembly is needed.
+Source queries use the released `RayMath.IntersectObbY` seam. Native queries use `MapShapeQueries.Raycast`
+against the actual interaction envelope. No rendering assembly is needed.
 The source picking delta is labelled `deferred R11 acceptance` and is recorded separately from parity
 failures. A nonzero picking difference does not make leaf geometry parity fail. Legacy visual-AABB picking
 is never called lossless. Doorway checks prove physical apertures only, not walking, route or renderer integration.

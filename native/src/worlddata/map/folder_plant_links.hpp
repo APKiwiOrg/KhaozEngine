@@ -52,6 +52,7 @@ class folder_plant_links {
     void add_child(const prefab_child& child, square_place home, const effective_transform& pose);
 
     [[nodiscard]] std::span<const plant_entry> finish();
+    [[nodiscard]] std::uint64_t held() const noexcept { return memory_.held(); }
     [[nodiscard]] const std::optional<plant_fanout>& largest() const noexcept { return largest_; }
     [[nodiscard]] const std::optional<plant_rule_work>& largest_rule_work() const noexcept {
         return largest_rule_work_;

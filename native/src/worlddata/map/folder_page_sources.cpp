@@ -10,6 +10,7 @@
 
 #include "../json/json_reader.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <set>
 #include <variant>
@@ -55,6 +56,15 @@ bool is_patch(std::string_view key, const patch_name& patch) {
            canonical_decoded(text.at("surfaceId")) == patch.surface;
 }
 
+std::span<const prefab_attachment_transfer> attachments_of(const typed_rows<prefab_set_block>& attachments,
+                                                           std::string_view object) {
+    if (!attachments)
+        return {};
+    const std::span<const prefab_attachment_transfer> all(attachments->data().attachments);
+    const auto own = std::ranges::equal_range(all, object, ordinal_less{}, &prefab_attachment_transfer::placement_id);
+    return {own.begin(), own.end()};
+}
+
 square_rows rows_of(const square_pieces& square) {
     square_rows rows;
     for (std::size_t list = 0; list < rows.things.size(); ++list) {
@@ -67,10 +77,15 @@ square_rows rows_of(const square_pieces& square) {
 }
 
 std::uint64_t rows_room(const square_pieces& square) noexcept {
-    // Beside the list a digest looks up transforms, supports and floors.
-    constexpr std::uint64_t row_bytes = 256;
-    const auto rows = (square.things ? square.things->rows.size() : 0) + square.patches().size();
-    return row_bytes * (rows + 1);
+    // Beside the list a digest looks up transforms, supports and floors, and it holds the members of every patch.
+    constexpr std::uint64_t row_bytes = 256, patch_bytes = 896;
+    // One patch at a time is decoded, and its cells are written out again. A building can hold a patch too.
+    std::size_t longest = 0;
+    for (const auto rows : {square.patches(), square.of(thing_list::instance)})
+        for (const auto row : rows)
+            longest = std::max(longest, row.size());
+    return row_bytes * ((square.things ? square.things->rows.size() : 0) + 1) + patch_bytes * square.patches().size() +
+           3 * longest;
 }
 
 object_row::object_row(const fp::FpScope& scope, std::string_view row) {
@@ -172,13 +187,8 @@ template <typename Work>
 void page_sources::with_object(const reading& from, const square_pieces& square, std::size_t row,
                                const typed_rows<prefab_set_block>& attachments, const Work& work) const {
     const object_row object(from.scope, square.of(thing_list::placement)[row]);
-    std::vector<prefab_attachment_transfer> own;
-    if (attachments)
-        for (const auto& attachment : attachments->data().attachments)
-            if (attachment.placement_id == object.id)
-                own.push_back(attachment);
     const auto stands = pose("Placement", object.id).value_or(object.seat());
-    work(folder_buildings::standing_object{object.value, stands, own});
+    work(folder_buildings::standing_object{object.value, stands, attachments_of(attachments, object.id)});
 }
 
 void page_sources::read_objects(const reading& from, std::size_t at) {
@@ -205,22 +215,27 @@ void page_sources::read_chains(const square_pieces& square) {
     const auto patches = square.patches();
     for (const auto patch : patches) {
         const canonical_object text(patch);
-        const auto records = canonical_items(text.at("records"));
+        const canonical_elements records(text.at("records"));
         const auto is_chain = [](std::string_view record) {
             return canonical_object(record).at("type") == R"("chain")";
         };
-        if (std::ranges::none_of(records, is_chain))
+        bool any = false;
+        for (const auto record : records)
+            any = any || is_chain(record);
+        if (!any)
             continue;
         const budget_room room(budget_, row_form::typed_bytes(patch.size()));
         const auto typed = row_form::read_patch(patch);
-        for (std::size_t record = 0; record < records.size(); ++record) {
-            if (!is_chain(records[record]))
+        auto value = typed.data().records.begin();
+        for (const auto record : records) {
+            const auto& points = *value++;
+            if (!is_chain(record))
                 continue;
             // A point takes less room than the text that names its floor and its place.
-            keep(node_bytes + 2 * records[record].size());
-            chain_row row{records[record], {}};
-            add_points(row.points, typed.data().records[record]);
-            chains_.emplace(anchored_name{text.at("key"), canonical_object(records[record]).at("id")}, std::move(row));
+            keep(node_bytes + 2 * record.size());
+            chain_row row{record, {}};
+            add_points(row.points, points);
+            chains_.emplace(anchored_name{text.at("key"), canonical_object(record).at("id")}, std::move(row));
         }
     }
 }
@@ -249,19 +264,23 @@ bool page_sources::ask(const reading& from, asked_names& asked, const home_row& 
     const auto who = bringer_of(from, home);
     if (!who)
         return false;
-    keep(2 * node_bytes + name.size());
-    asked[*who].emplace(name, &home);
+    auto& names = asked.by_bringer[*who];
+    if (!names.contains(name)) {
+        asked.room.charge(2 * node_bytes + name.size());
+        names.emplace(name, &home);
+    }
     return true;
 }
 
 template <typename Work>
 void page_sources::look_inside(const reading& from, const asked_names& asked, const Work& work) {
-    for (auto at = asked.begin(); at != asked.end();) {
+    const auto& all = asked.by_bringer;
+    for (auto at = all.begin(); at != all.end();) {
         const auto [square_index, list, first] = at->first;
         const auto& square = from.pieces.squares[square_index];
         const typed_rows<prefab_set_block> rows(form_, square,
                                                 list == thing_list::instance ? list : thing_list::attachment, budget_);
-        for (; at != asked.end() && at->first.square == square_index && at->first.list == list; ++at) {
+        for (; at != all.end() && at->first.square == square_index && at->first.list == list; ++at) {
             const auto& [who, names] = *at;
             const inner_work look = [&](const inner_parts& inner) {
                 for (const auto& [name, home] : names)
@@ -280,7 +299,7 @@ void page_sources::look_inside(const reading& from, const asked_names& asked, co
 }
 
 void page_sources::follow_chains(const reading& from) {
-    asked_names asked;
+    asked_names asked{.room = growing_room(budget_)};
     each_standing([&](const standing_parts& parts) {
         for (const auto& name : parts.names) {
             const auto& patch = name.patch;
@@ -291,8 +310,11 @@ void page_sources::follow_chains(const reading& from) {
                 continue;
             // A room with this name is no chain.
             if (const auto found = chains_.find({home->anchor, home->entry.id}); found != chains_.end()) {
+                std::pair followed(name.id, *patch);
+                if (followed_.contains(followed))
+                    continue;
                 keep(node_bytes + name.id.size() + patch->surface.size());
-                followed_.emplace(std::pair(name.id, *patch), &found->second);
+                followed_.emplace(std::move(followed), &found->second);
             }
         }
     });
@@ -305,25 +327,21 @@ void page_sources::follow_chains(const reading& from) {
         const auto& row = brought_chains_.emplace_back(chain_row{texts_.emplace_back(chain.row), chain.points});
         followed_.emplace(std::pair(name, chain.patch), &row);
     });
-    each_standing([&](standing_parts& parts) {
-        for (const auto& name : parts.names)
-            if (const auto* found = chain(name))
-                for (const auto& [floor, points] : found->points) {
-                    // The list and the older half of it while it grows.
-                    keep(node_bytes + floor.size() + 3 * points.size() * sizeof(lattice_address));
-                    auto& all = parts.outside[floor];
-                    all.insert(all.end(), points.begin(), points.end());
-                }
-    });
 }
 
 void page_sources::read_outside_floors(const reading& from) {
-    asked_names asked;
-    each_standing([&](const standing_parts& parts) {
-        for (const auto& [floor, points] : parts.outside)
+    asked_names asked{.room = growing_room(budget_)};
+    const auto want = [&](const floor_points& points_by_floor) {
+        for (const auto& [floor, points] : points_by_floor)
             if (!frames_.contains(floor))
                 if (const auto* home = from.names.living(thing_kind::surface, floor))
                     ask(from, asked, *home, floor);
+    };
+    each_standing([&](const standing_parts& parts) {
+        want(parts.outside);
+        for (const auto& name : parts.names)
+            if (const auto* followed = chain(name))
+                want(followed->points);
     });
     look_inside(from, asked, [&](const std::string& name, const home_row& home, const inner_parts& inner) {
         const auto found = inner.floors.find(name);
@@ -341,7 +359,7 @@ void page_sources::read_outside_floors(const reading& from) {
 }
 
 void page_sources::read_seats(const reading& from) {
-    asked_names asked;
+    asked_names asked{.room = growing_room(budget_)};
     const auto want = [&](std::string_view owner) {
         const auto* home = from.names.living(thing_kind::placement, owner);
         if (home == nullptr || seats_.contains(owner) || ask(from, asked, *home, owner))

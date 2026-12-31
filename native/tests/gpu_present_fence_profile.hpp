@@ -1,5 +1,6 @@
 #pragma once
 
+#include "environment.hpp"
 #include "gpu_wait_system_loader.hpp"
 
 #include <vulkan/vulkan.h>
@@ -7,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstdlib>
 #include <new>
 #include <string_view>
 #include <vector>
@@ -17,10 +17,7 @@ namespace khaoz::gpu::test {
 /// Forwards to the system driver and hides everything that offers present fences.
 class hidden_present_fences {
   public:
-    static bool requested() {
-        const auto* value = std::getenv("KE_GPU_FIXTURE_NO_PRESENT_FENCES");
-        return value != nullptr && std::string_view{value} == "1";
-    }
+    static bool requested() { return khaoz::test::env_value("KE_GPU_FIXTURE_NO_PRESENT_FENCES") == "1"; }
 
     static PFN_vkVoidFunction dispatch(const wait_system_loader& system, VkInstance instance, const char* name) {
         driver = &system;

@@ -703,9 +703,43 @@ for the same pull request. A rerun uses its own group, and each main push has a 
 Product CI calls the PR matrix after Scope and any needed native build. The GPU jobs remain
 independent of ordinary Product CI test outcomes. They use the current run's RID parts when it
 builds them and verified retained parts when Scope finds them. Each leg attests the image loaded by
-its Jolt canary, including the producer attempt and upload digest. Standalone GPU matrix jobs, Vulkan sync and
-the hosted renderer benchmarks require a verified Product CI stage for the same `native/` tree, kept for seven
-days. Provider comparisons record their own receipts.
+its Jolt canary, including the producer attempt and upload digest. The weekly and nightly GPU jobs and
+the hosted renderer benchmarks require a verified stage for the same `native/` tree from a green Product CI run, kept
+for seven days. Provider comparisons record their own receipts.
+
+### Library of a GPU run started by hand
+
+A `cross-platform-gpu` run that somebody starts by hand takes its library by two looser rules. Its four stage jobs ask for
+them with `--gpu-test-run`, and `scripts/resolve-native-stage.py` refuses that option in every other workflow and event,
+beside a package and beside a pinned run. The routes of that workflow that pack, qualify or probe never use it. They
+still need the same tree from a Product CI run that is green as a whole.
+
+- **The match.** The same `native/` tree goes first. Without one, a tree matches when it differs only in `*.md` and
+  `native/scripts/test_*`, because no byte of the library depends on those. Native tests, `ci/`, `notices/`,
+  `exports/` and all other scripts count. Both trees are listed whole, here or by GitHub, and a list that is cut short
+  is no match. The two licence texts in `native/third_party/` that end in `.md` reach only the notices of a package.
+- **The run.** A finished green run goes first. Without one, the library comes from a run that still works once its
+  `Build: native-<rid>` is green. A run that ended red, was cancelled or has a red native test for that platform gives none.
+  The log of that build job proves the checkout and the upload, because there is no package yet.
+
+The log of the stage job names the run, the attempt, the build job, the match and the state of the run at that moment.
+A test job gets the tree of the library and proves both trees again before it uses the stage.
+
+`Confirm the library source` runs after the GPU jobs. When a library came from an unfinished run it waits until these
+jobs of that run have ended, and only green ones count:
+
+| Platform | Jobs |
+| --- | --- |
+| Linux and Windows | `Build: native-<rid>`, `Test: native-worlddata-<rid>`, `Test: native-physics-<rid>`, `Test: native-managed-<rid>` |
+| macOS | `Build: native-osx-arm64`, `Test: native-managed-osx-arm64` |
+
+It is red when one of them is red, cancelled, skipped or missing, when the run was cancelled, when a newer attempt
+replaced it, or when a job is still open after 90 minutes. It is also red when a stage job of the GPU run did not end
+well, because the test jobs of a rerun can still take the library of an earlier attempt. A red managed product test or a
+red package of the Product CI run does not matter. The `full suite` and `receipt` jobs need this job, so a script that
+reads one of them by its name never takes a result with an unconfirmed library. After a red one that only ran out of
+time, rerun the failed jobs of the GPU run. A Vulkan suite receipt names the tree of its checkout, and its digest names
+the library.
 
 Product CI also supplies the native stages for renderer, coverage and Items tooling. Renderer tooling uses
 Linux x64, Windows x64 and macOS ARM64. Coverage and Items use Linux x64. A reused merge group runs no
@@ -2362,7 +2396,8 @@ Comparisons pin the same lavapipe packages and adapter in both implementations.
 Control and candidate run in separate processes against the `vulkan-native` goldens. Both use
 `KE_RENDERER=managed` in the strict shards and sync subset so they compare GPU providers. The suite receipt
 checks the value recorded by each test process. Every job on the C++ provider requires a verified Product CI native stage
-for the committed native inputs, because a library built on the runner has no GPU domain. A bake takes only
+([which one a run by hand takes](#library-of-a-gpu-run-started-by-hand)), because a library built on the runner has no
+GPU domain. A bake takes only
 the stock provider, so the references are the ones a game's backend writes.
 
 The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed GPU results name
@@ -2417,8 +2452,8 @@ other two are described next.
 
 `legs=windows-vulkan-native` runs the whole Windows suite on the C++ Vulkan provider, in jobs named
 `windows-latest / vulkan-native / <shard>`. With `renderer=native` or `both` it also runs the
-[native renderer parts](#native-3d-renderer-checks). It takes the verified `win-x64` library of a Product CI run for
-the committed native inputs. Without one the stage job fails, because a library built on the test runner
+[native renderer parts](#native-3d-renderer-checks). It takes the verified `win-x64` library of a Product CI run
+([which one a run by hand takes](#library-of-a-gpu-run-started-by-hand)). Without one the stage job fails, because a library built on the test runner
 would prove a different binary.
 
 It is the Windows leg of the landing path. Pull requests, merge groups and selected pushes run its golden
@@ -2462,11 +2497,25 @@ discovered case must have run. The roster lists required rows by the Linux shard
 which Windows shard runs each of them. The artifacts are `vulkan-suite-windows-vulkan-native-<shard>`. The golden
 subset and a bake write none. There the setup installs the pinned driver and library without the audit loader.
 
-The `rest` shard builds `KhaozEngine.Gpu.Vulkan.Tests` with its Release inputs and runs its headless contracts afterward.
-It installs the same validation layer as the Windows native renderer parts and enables `strict` only for the provider contracts.
-The contracts leave out the native GPU and window fixtures and the two startup theories that mix fixture-dependent and fixture-free cases.
-The `windows-vulkan-contracts-<attempt>` artifact has the discovery inventory and provider receipt. The shard's test
-results artifact includes the provider TRX. A failed case, an empty suite or a discovery row without a result fails the shard.
+The `rest` shard builds `KhaozEngine.Gpu.Vulkan.Tests` in Release and runs its provider contracts with `strict`
+validation. It gets the wait, window and stale ABI DLLs from the Windows build that produced its verified stage,
+using the artifact ID and digest recorded in that build's log. They are kept for 90 days, because a library run
+passes a stage on for seven more days while the DLLs stay with the run that built it. A missing DLL fails the
+shard after the ordinary contracts have run.
+
+The ordinary contracts use the audit loader. The wait fixture forwards to the installed system Vulkan loader,
+and the window, destroy-refusal and supported startup cases run in a separate test host. Both take the settings
+that the same cases have in Product CI on Linux, so validation is on and not `strict`. The C++ `Wait` suite
+and the partial native library fixture still run on Unix. Three startup rows require that partial library:
+
+- `CandidateNativeAssetRefusalsCarryTheirIdentifiers` with `missing-pipeline-export`
+- `CandidateNativeAssetRefusalsCarryTheirIdentifiers` with `missing-loader-bootstrap`
+- `PinnedStartupReportsLibraryAndDriverRefusals` with `missing-pipeline-export`
+
+The `windows-vulkan-contracts-<attempt>` artifact contains the audited provider receipt, the fixture receipt
+and the discovery inventories. The shard compares both selections with complete non-diagnostic discovery,
+allowing only the three exclusions above. The shard's test results artifact includes the TRX files. Missing
+results, a failed case or a difference between discovery and execution fails the shard.
 
 The ordinary test suite on this leg runs with validation off. The Linux leg runs the same suite on the same
 backend under `strict` every week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
@@ -2486,10 +2535,17 @@ pushes. It verifies the `vulkan-native` goldens and never writes them, so a bake
 a dispatch that picks a provider. The planner adds no `sync` row or receipt for it, and its `full suite` check is its
 own.
 
+#### One shard by hand
+
+`shard` limits a dispatch to one shard of the selected legs, such as `legs=windows-vulkan-native shard=rest`. A name that
+no selected leg has is refused, and no other trigger can set it. Such a run has no `full suite`, `receipt` or sync job
+and writes no qualification record, so nothing can take it for a whole leg. The packed, headless and probe routes have
+no shards. They ignore the choice and do their whole work.
+
 #### Trying the landing shape
 
 `planFor=pull_request` or `planFor=merge_group` makes a dispatch plan the jobs that trigger would get, golden
-subset and parallel tests included. It takes no other provider, renderer, filter or bake. The run is a
+subset and parallel tests included. It takes no other provider, renderer, filter, shard or bake. The run is a
 trial. It writes no full qualification record, and the Gate 3 collector finds none of the full-suite jobs in it.
 
 #### Shards and tiers
@@ -2550,27 +2606,17 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   Every table is an ordered first-match
   partition over `FullyQualifiedName`: a test belongs to the first slice whose rules match it, and the last slice
   takes everything the earlier slices do not name. A new class or method therefore always lands in exactly one
-  slice. The heaviest methods are named one by one and set each backend's floor. `TemporalFollowPhaseGpuTests`'
-  orthographic sweep took 17 to 22 minutes on serialised lavapipe as one method, so it is split by preset like the
-  perspective sweep beside it. Native and Quality now have separate methods and Vulkan slices (#1458), with
-  Performance and UltraPerformance together in a third method. Quality, that third method and its perspective
-  sibling have one method for Fine and one for Display history. Every matrix leg keeps such a pair on one slice.
-  Before the renderer probe reductions, the
-  twelve Vulkan slices were balanced at 10.2 to 10.5 normalized test minutes in the source runs above.
-  The default history mode's asserted rows took the summed render job minutes from 229 to 349 on Vulkan and from
-  45 to 66 on Metal, between runs `46161349141` and `46163068231`. The Vulkan slices are re-balanced from the second
-  run's per-test durations, which put every slice at an estimated 25 to 31 test minutes.
-  Metal's shards are balanced together, because a merge group that reuses a PR run ends with the longest of
-  them. `TemporalFollowPhaseGpuTests` is a serial chain of 25 to 29 minutes, so its methods are split across the three
-  slices of either plan. xUnit starts a class only as one of the runner's 3
-  workers frees, and the named collections run one at a time after every parallel class, so a long chain that starts
-  late sets the time of a slice. The four shards are estimated at 25 to 29 minutes for the longest job at the median
-  class order, and the three of a merge group at 17 to 20 with the shared build and 20 to 23 when each Mac compiles. The basis is in the header of `scripts/gpu-test-shards.py`.
-  `ShadowCascadeCullPerfGpuTests.A_small_caster_fixture_draws_fewer_instances_with_culling` now uses a
-  small near/far fixture and fixed draw-count observations. It runs in Windows' catch-all `render-9` and
-  Vulkan's S-prefix `render-9`. Its dedicated Windows `render-1` and Vulkan `render-2` slices are removed,
-  with every remaining shard name preserved. Each shard uploads its TRX files as
-  `shard-trx-<backend>-<shard>`, which carry the per-test durations to re-balance from.
+  slice. Temporal follow sweeps have separate methods for some presets and history details, so
+  a backend can place expensive groups on different shards while keeping their theory rows together.
+  The timing basis is in the header of [the shard planner](../scripts/gpu-test-shards.py).
+  Metal timings replay the measured class work across three xUnit workers, then run each serial
+  collection alone. Including setup and the window contracts on `render-2`, the three landing shards
+  have a projected longest job of about 13 minutes with the shared build. The four full Metal shards
+  have a projected longest job of about 24 minutes. Linux Vulkan runs its render tests serially.
+  Its render shards replay at 13 to 15 minutes including setup and build. The separate `rest` job
+  took about 23 minutes in run `52967605093`. The Windows Vulkan render shards replay at up to
+  about 56 minutes. Its `rest` job took 59 to 71 minutes across the source runs. Each shard uploads its TRX files as
+  `shard-trx-<backend>-<shard>`, which carry the per-test durations for future rebalancing.
 
 Each shard restores a solution containing only its assigned test projects and their project references. Stock
 Metal shards in a merge group or standalone full GPU run share one Linux Release build. It compiles the
@@ -2626,6 +2672,29 @@ Each shard's report is read from the TRX files its suite wrote, one per test ass
 parallel detailed console output cannot attribute totals to an assembly. That job is the per-backend result in
 the checks list, and its job summary carries the per-assembly totals summed across the shards. The software
 legs' push path, a bake dispatch and a `renderTestFilter` dispatch stay one job per leg under their old names.
+
+**Refreshing shard timings**
+
+1. Pick a recent full run or landing and the comparable runs listed in the shard planner's header.
+   Download each part that runs a render slice, including Metal's `projects-1`, with
+   `gh run download RUN_ID -n shard-trx-BACKEND-SHARD -D RUN_ID/SHARD`. For Metal, use `metal-native`
+   as the artifact backend for either plan and record the ordinary-project and window test steps separately.
+   Read the job and step times with `gh run view RUN_ID --json jobs`.
+2. Join each TRX result to its test definition by `testId`. Sum the durations of executed
+   `KhaozEngine.Render.Tests` rows by fully qualified method name, including all the rows of each theory.
+   For Vulkan, sum the proposed slice's methods and add the job time outside the render test host. For
+   Metal, sum methods in each class, assign parallel classes in their start order to the first available of
+   three workers, then add the serial collections. Replay the current slices the same way first. The measured
+   job time less that replay holds setup, any build, the ordinary tests on `projects-1`, the window contracts
+   on `render-2` and the error of the replay, so it can be negative. Add it to the replay of the new slices.
+   Hosted machines differ by up to a third, so read the result as a range.
+3. Move a costly method or class rule from the longest slice to a lighter one. Add an explicit rule for a
+   method currently in the catch-all. Recalculate with the first matching rule taking precedence and compare
+   the longest job across runs. Keep the catch-all last.
+4. Run `python3 -B scripts/gpu-test-shards.py check-render BACKEND LISTING` on a fresh Render.Tests
+   `dotnet test --list-tests` listing. Use `metal-landing` for the landing plan. The tooling fixture
+   `scripts/tests/gpu-test-shards.test.sh` checks that every listed method is assigned exactly once and
+   that the guard rejects overlaps and gaps.
 
 The suite each leg runs is split by trigger, from measured hosted-runner cost
 (`KE_GPU_TESTS=1`, `fail-fast: false`).

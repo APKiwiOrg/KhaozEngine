@@ -43,6 +43,12 @@ internal static class MapEditorStrings
     public static readonly StringId SculptHover = new("mapeditor.sculpt.hover");
     public static readonly StringId SculptActive = new("mapeditor.sculpt.active");
     public static readonly StringId SculptUnavailable = new("mapeditor.sculpt.unavailable");
+    public static readonly StringId ViewRefused = new("mapeditor.view.refused");
+    public static readonly StringId ViewRefusedRoof = new("mapeditor.view.refused.roof");
+    public static readonly StringId RoofsAnimated = new("mapeditor.roofs.animated");
+    public static readonly StringId RoofsMissing = new("mapeditor.roofs.missing");
+    public static readonly StringId RoofsNoPolicy = new("mapeditor.roofs.no_policy");
+    public static readonly StringId RoofsUnchecked = new("mapeditor.roofs.unchecked");
 
     static readonly IReadOnlyDictionary<string, string> English = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -82,6 +88,12 @@ internal static class MapEditorStrings
         ["mapeditor.sculpt.hover"] = "Hover",
         ["mapeditor.sculpt.active"] = "Active",
         ["mapeditor.sculpt.unavailable"] = "Unavailable",
+        ["mapeditor.view.refused"] = "View refused: {0}",
+        ["mapeditor.view.refused.roof"] = "View refused: '{0}' is a roof, but its asset '{1}' is animated.",
+        ["mapeditor.roofs.animated"] = "Bad roof names: {0}. First: '{1}' has the animated asset '{2}'.",
+        ["mapeditor.roofs.missing"] = "Bad roof names: {0}. First: '{1}' is no object of the map.",
+        ["mapeditor.roofs.no_policy"] = "Animated roofs not checked: no render settings.",
+        ["mapeditor.roofs.unchecked"] = "Roofs not checked: {0}",
     };
 
     public static string Resolve(StringId id, params object?[] args)

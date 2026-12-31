@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Tests.Gpu
@@ -65,9 +66,9 @@ namespace KhaozEngine.Tests.Gpu
         /// back, its jitter sequence started <paramref name="startPhase"/> phases on
         /// (<see cref="TemporalFixture.SkipPhases"/>).</summary>
         public static byte[][] Sequence(int w, int h, Action<Scene3D> setup, Action<Scene3D, int> draw, int warm,
-            int count, int startPhase = 0)
+            int count, int startPhase = 0, IGpuDevice? device = null)
         {
-            using var fx = new TemporalFixture(w, h, setup);
+            using var fx = new TemporalFixture(w, h, setup, device);
             fx.SkipPhases(startPhase);
             fx.Frames(warm, draw);
             var frames = new byte[count][];
@@ -86,9 +87,9 @@ namespace KhaozEngine.Tests.Gpu
         /// 320 by 180, through <see cref="TemporalFixture.Frame"/>.
         /// </summary>
         public static byte[][] ReferenceSequence(int w, int h, Action<Scene3D> setup, Action<Scene3D, int> draw,
-            int firstFrame, int count, int factor = SequenceReferenceFactor)
+            int firstFrame, int count, int factor = SequenceReferenceFactor, IGpuDevice? device = null)
         {
-            using TemporalFixture fx = ReferenceFixture(w, h, factor, setup);
+            using TemporalFixture fx = ReferenceFixture(w, h, factor, setup, device);
             fx.SkipFrames(firstFrame);
             var references = new byte[count][];
             for (int i = 0; i < count; i++)

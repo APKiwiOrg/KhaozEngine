@@ -47,6 +47,7 @@ class scene_owner_capture {
     std::map<std::string_view, std::vector<const standalone_transform*>, ordinal_less> poses_by_owner_;
     std::map<std::string_view, std::vector<const prefab_attachment_transfer*>, ordinal_less> attachments_;
     std::vector<external_light> lights_;
+    scene_roof_names roof_names_;
     std::set<std::string_view, ordinal_less> placements_;
     std::set<std::int64_t> numeric_;
     std::int64_t high_water_ = 0;

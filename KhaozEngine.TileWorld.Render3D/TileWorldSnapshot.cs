@@ -288,12 +288,20 @@ public static class TileWorldSnapshot
     {
         float min = float.PositiveInfinity, max = float.NegativeInfinity;
         // Corners, not tiles, so the far edge is included: a rect of W tiles has W+1 corner columns.
-        for (int z = rect.Z; z <= rect.Z1; z++)
-            for (int x = rect.X; x <= rect.X1; x++)
+        int maxX = rect.X1, maxZ = rect.Z1;
+        Span<short> heights = stackalloc short[TileRegion.Size + 1];
+        for (long z = rect.Z; z <= maxZ; z++)
+            for (long x = rect.X; x <= maxX; x += heights.Length)
             {
-                float h = doc.CornerHeight(x, z, plane);
-                if (h < min) min = h;
-                if (h > max) max = h;
+                int count = (int)Math.Min(heights.Length, maxX - x + 1);
+                var run = heights[..count];
+                TileWorldRowReader.ReadCornerRow(doc, (int)x, (int)z, plane, run);
+                foreach (short cm in run)
+                {
+                    float h = cm * 0.01f;
+                    if (h < min) min = h;
+                    if (h > max) max = h;
+                }
             }
         return ((min + max) * 0.5f, max - min + 2f * TopDownHeightPadding);
     }

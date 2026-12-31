@@ -229,6 +229,8 @@ struct map_effective_view {
     [[nodiscard]] const effective_surface* surface(std::string_view id) const noexcept;
     [[nodiscard]] const space_patch_read* read(patch_key_view key) const noexcept;
     [[nodiscard]] space_lookup_patch patch(patch_key_view key) const noexcept;
+    /// True when the complete acquisition of a role without a limit of height or space never read a patch at the key.
+    [[nodiscard]] bool has_no_patch_in_window(patch_key_view key, std::uint8_t role) const noexcept;
     [[nodiscard]] space_lookup_record record(record_ref reference) const noexcept;
 };
 

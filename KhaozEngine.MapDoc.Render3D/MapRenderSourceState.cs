@@ -18,6 +18,10 @@ public sealed record MapRenderTransition(long Epoch, MapSceneStatus Status, MapS
 {
     public MapSceneCapacity? Capacity { get; init; }
     public KhaozEngine.Render2D.NativeImageBackendFailure? BackendFailure { get; init; }
+    /// <summary>The roof with an animated asset that refused the scene, or null for every other refusal.</summary>
+    public string? RoofPlacementId { get; init; }
+    /// <summary>The animated asset of <see cref="RoofPlacementId"/>.</summary>
+    public string? RoofAssetId { get; init; }
     public IReadOnlyList<string> Findings { get; init; } = Array.Empty<string>();
 }
 public sealed record MapRenderReadiness(MapRenderTransition Transition, int Pending, int Ready, long CpuBytes, long GpuBytes, long QueuedBytes);

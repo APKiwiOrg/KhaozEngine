@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace khaoz::worlddata::map {
@@ -22,17 +23,13 @@ constexpr std::size_t cell_bytes = 8;
 constexpr std::uint8_t indoor_flag = 2, blocked_flag = 1, legacy_bridge_flag = 4, no_draw_flag = 8, feather_flag = 16;
 
 template <typename Keep> void write_members(form_writer& out, std::string_view row, Keep keep) {
-    std::string kept("{");
     const canonical_object object(row);
-    for (const auto& member : object.members()) {
-        if (!keep(member.name))
-            continue;
-        if (kept.size() > 1)
-            kept.push_back(',');
-        kept.append("\"").append(member.name).append("\":").append(member.value);
-    }
-    kept.push_back('}');
-    out.encoded(kept);
+    std::vector<form_writer::member> kept;
+    kept.reserve(object.members().size());
+    for (const auto& member : object.members())
+        if (keep(member.name))
+            kept.push_back({member.name, [&out, &member] { out.encoded(member.value); }});
+    out.object(std::move(kept));
 }
 
 void write_or_null(form_writer& out, const canonical_object& row, std::string_view name) {
@@ -57,7 +54,9 @@ std::int32_t integer_of(const canonical_object& row, std::string_view name) {
 }
 
 std::string quoted_base64(std::span<const std::byte> bytes) {
-    std::string text("\"");
+    std::string text;
+    text.reserve(bytes.size() / 3 * 4 + 6);
+    text.push_back('"');
     append_base64(text, bytes);
     text.push_back('"');
     return text;
@@ -125,23 +124,21 @@ void write_window(form_writer& out, const canonical_object& patch) {
 }
 
 void write_records(form_writer& out, const canonical_object& patch) {
-    for (const auto record : canonical_items(patch.at("records")))
+    for (const auto record : canonical_elements(patch.at("records")))
         write_record_shape(out, record);
 }
 
 void write_surface_shape(form_writer& out, const canonical_object& child) {
-    std::vector<canonical_object> patches;
-    for (const auto patch : canonical_items(child.at("patches")))
-        patches.emplace_back(patch);
+    const canonical_elements patches(child.at("patches"));
     out.array([&] {
         write_members(out, child.at("surface"), [](std::string_view name) { return name != "semanticSha256"; });
         out.array([&] {
-            for (const auto& patch : patches)
-                write_ground_row(out, patch);
+            for (const auto patch : patches)
+                write_ground_row(out, canonical_object(patch));
         });
         out.array([&] {
-            for (const auto& patch : patches)
-                write_records(out, patch);
+            for (const auto patch : patches)
+                write_records(out, canonical_object(patch));
         });
     });
 }
@@ -224,7 +221,7 @@ void write_instance_shape(form_writer& out, const canonical_object& instance) {
             out.encoded(instance.at(name));
         write_or_null(out, instance, "parentSpace");
         out.array([&] {
-            for (const auto entry : canonical_items(canonical_object(instance.at("bindings")).at("entries"))) {
+            for (const auto entry : canonical_elements(canonical_object(instance.at("bindings")).at("entries"))) {
                 const canonical_object binding(entry);
                 if (binding.is_true("removed"))
                     continue;
@@ -237,7 +234,7 @@ void write_instance_shape(form_writer& out, const canonical_object& instance) {
             }
         });
         out.array([&] {
-            for (const auto change : canonical_items(instance.at("overrides")))
+            for (const auto change : canonical_elements(instance.at("overrides")))
                 write_change(out, canonical_object(change));
         });
     });
@@ -256,7 +253,7 @@ void write_attachment_row(form_writer& out, const canonical_object& attachment) 
             out.encoded(attachment.at(name));
         out.boolean(attachment.is_true("retired"));
         out.array([&] {
-            for (const auto entry : canonical_items(attachment.at("children"))) {
+            for (const auto entry : canonical_elements(attachment.at("children"))) {
                 const canonical_object child(entry);
                 const canonical_object key(child.at("localChild"));
                 out.array([&] {

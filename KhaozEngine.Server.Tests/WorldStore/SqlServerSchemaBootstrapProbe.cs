@@ -31,8 +31,8 @@ internal static class SqlServerSchemaBootstrapProbe
         string application = "schema-bootstrap-" + Guid.NewGuid().ToString("N");
         var builder = new SqlConnectionStringBuilder(connectionString) { ApplicationName = application };
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<T> first = Task.Run(async () => { await start.Task; return construct(builder.ConnectionString); });
-        Task<T> second = Task.Run(async () => { await start.Task; return construct(builder.ConnectionString); });
+        Task<T> first = DedicatedThread.Run(async () => { await start.Task; return construct(builder.ConnectionString); });
+        Task<T> second = DedicatedThread.Run(async () => { await start.Task; return construct(builder.ConnectionString); });
         start.SetResult();
         try
         {

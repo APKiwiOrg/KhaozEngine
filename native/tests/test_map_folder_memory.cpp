@@ -1,10 +1,12 @@
 #include "failing_allocations.hpp"
 #include "map_folder_border.hpp"
 #include "map_folder_copy.hpp"
+#include "map_folder_rows.hpp"
 #include "map_loose_pieces.hpp"
 #include "map_made_world.hpp"
 
 #include "worlddata/map/answer_errors.hpp"
+#include "worlddata/map/folder_hash.hpp"
 #include "worlddata/map/folder_homes.hpp"
 #include "worlddata/map/folder_page_sources.hpp"
 #include "worlddata/map/folder_refusal.hpp"
@@ -28,6 +30,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <new>
 #include <optional>
@@ -47,7 +50,7 @@ using namespace khaoz::worlddata::map;
 using namespace khaoz::worlddata::map::test_folder;
 
 constexpr std::string_view yard = "fixtures/map/format-10/yard";
-/// Paths, handles and the strings that keep their few letters inside themselves.
+/// What nobody charges: the path of a file and the members of a single row, which are at most 64.
 constexpr std::ptrdiff_t small_change = 4096;
 
 template <typename Value> const Value& read_page(const folder_answer<std::optional<Value>>& answer) {
@@ -90,16 +93,51 @@ loaded load_window(const map_folder& map, const square_window& window, folder_bu
     return all;
 }
 
+/// Compares what is taken with what is charged at every allocation, so that a large charge at one time hides no missing
+/// one at another.
+class charge_watch {
+  public:
+    explicit charge_watch(const folder_budget& budget)
+        : budget_(budget), before_(counted::live_bytes() - static_cast<std::ptrdiff_t>(budget.used())) {
+        counted::after_each_allocation(look, this);
+    }
+    charge_watch(const charge_watch&) = delete;
+    charge_watch& operator=(const charge_watch&) = delete;
+    ~charge_watch() { counted::after_each_allocation(nullptr, nullptr); }
+
+    /// The most that was taken and not charged.
+    [[nodiscard]] std::ptrdiff_t uncharged() const noexcept { return uncharged_; }
+
+  private:
+    static void look(void* self) {
+        auto& watch = *static_cast<charge_watch*>(self);
+        watch.uncharged_ = std::max(watch.uncharged_, counted::live_bytes() - watch.before_ -
+                                                          static_cast<std::ptrdiff_t>(watch.budget_.used()));
+    }
+
+    const folder_budget& budget_;
+    std::ptrdiff_t before_;
+    std::ptrdiff_t uncharged_ = 0;
+};
+
 /// Checks that a piece of work takes no more at any time than it charges, and keeps what it says.
 template <typename Work> void check_charges(const Work& work, std::optional<folder_fault> expected = std::nullopt) {
     folder_budget budget;
     const auto before = counted::live_bytes();
+    std::ptrdiff_t uncharged = 0;
     counted::reset_peak_bytes();
-    const auto kept = work(budget);
-    const auto peak = counted::peak_bytes() - before;
+    const auto kept = [&] {
+        const charge_watch watch(budget);
+        auto answer = work(budget);
+        uncharged = watch.uncharged();
+        return answer;
+    }();
+    const auto left = counted::live_bytes() - before, peak = counted::peak_bytes() - before;
+    INFO(words_of(kept));
     CHECK(fault_of(kept) == expected);
+    CHECK(uncharged <= small_change);
     CHECK(peak <= static_cast<std::ptrdiff_t>(budget.peak()) + small_change);
-    CHECK(std::abs(counted::live_bytes() - before - static_cast<std::ptrdiff_t>(budget.used())) <= small_change);
+    CHECK(std::abs(left - static_cast<std::ptrdiff_t>(budget.used())) <= small_change);
 }
 
 /// Checks that work with one byte too little is refused, and that it then takes and keeps nothing.
@@ -236,6 +274,8 @@ TEST_CASE("a row of another form takes no more than it charges") {
             counted::reset_peak_bytes();
             CHECK(first_wrong(text, budget));
             CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(budget.peak()));
+            // A block stays only as its text while it is compared.
+            CHECK(budget.peak() <= row_form::typed_bytes(text.size() + 1'024) + 2 * text.size() + 1'024);
             CHECK(budget.used() == 0);
         }
     };
@@ -572,7 +612,8 @@ TEST_CASE("making pages charges what it takes and reports a lack of memory") {
         counted::reset_peak_bytes();
         const auto found = find_names(crowd_pieces.pieces(), *models, crowd_budget);
         CHECK(found.texts.size() == 4'000);
-        CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(crowd_budget.used()));
+        CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(crowd_budget.peak()));
+        CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(crowd_budget.used()) + small_change);
     }
     // Walls that stand on floors outside their own building.
     const border_map border;
@@ -614,11 +655,11 @@ TEST_CASE("what buildings and models name outside of themselves charges what it 
             if (line.find(std::string(R"({"id":")").append(name).append("\"")) == std::string_view::npos)
                 continue;
             // The strip of each building follows the chain of another one, and each deck stands on a floor far away.
-            for (int n = 1'000; n < 1'200; ++n) {
+            for (int n = 1'000; n < 1'040; ++n) {
                 auto copy = std::string(line);
                 for (const std::string_view old : {"wall-far", "wall-long", R"("id":"dock)"})
                     for (auto at = copy.find(old); at != std::string::npos; at = copy.find(old, at + 1))
-                        copy.insert(at + old.size(), std::to_string(n) + std::string(200, 'x'));
+                        copy.insert(at + old.size(), std::to_string(n) + std::string(2'000, 'x'));
                 constexpr std::string_view number = R"("numericId":")";
                 for (auto at = copy.find(number); at != std::string::npos; at = copy.find(number))
                     copy.replace(at, copy.find('"', at + number.size()) + 1 - at, R"("numericId":null)");
@@ -644,6 +685,233 @@ TEST_CASE("what buildings and models name outside of themselves charges what it 
     const page_sources sources(scope, pieces.pieces(), names, buildings, held);
     CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(held.used()) - charged + small_change);
     CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(held.peak()) - charged + small_change);
+
+    // Each building alone, because the chains of all of them hide its names.
+    const auto all = pieces.pieces();
+    const row_form form(all.settings.members());
+    for (const auto& square : all.squares) {
+        const typed_rows<prefab_set_block> instances(form, square, thing_list::instance, held);
+        for (std::size_t row = 0; row < square.of(thing_list::instance).size(); ++row) {
+            const auto& building = instances->data().instances[row];
+            if (building.removed)
+                continue;
+            CAPTURE(building.id);
+            folder_budget one;
+            const auto empty = counted::live_bytes();
+            const auto parts = buildings.building(building, one);
+            CHECK(counted::live_bytes() - empty <= static_cast<std::ptrdiff_t>(one.used()));
+        }
+    }
+}
+
+TEST_CASE("large files of a model charge what they take") {
+    const auto manifest = read_bytes("fixtures/map/maps/yard/assets/manifest");
+    // The name of a light file goes into the digest of the deck.
+    const border_map border;
+    const auto named = std::string("\"").append(16'384, 'g').append("\"");
+    const auto long_name =
+        yard_models_with({{"assets/manifest", changed_everywhere(manifest, {R"("glow-light")", named})}});
+    border.write_all_pages(long_name);
+    opened folder(border.folder);
+    check_charges([&](folder_budget& budget) -> folder_answer<bool> {
+        const auto failure = folder.map().check_models(*long_name, budget);
+        return failure ? folder_answer<bool>(*failure) : folder_answer<bool>(true);
+    });
+}
+
+TEST_CASE("a building charges the files of its models") {
+    // Each patch is small, and each becomes a child of the building.
+    const auto deck = read_bytes("fixtures/map/maps/yard/assets/deck-support");
+    std::string patches("["), slots("[");
+    for (int n = 0; n < 4'000; ++n) {
+        const auto number = std::to_string(n);
+        patches.append(n == 0 ? "" : ",").append(R"({"key":{"surfaceId":"floor","slotX":")").append(number);
+        patches.append(R"(","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":")");
+        patches.append(R"(AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=",)");
+        patches.append(R"("cornerDependencies":[],"edgeSubdivisions":[],"records":[]})");
+        slots.append(n == 0 ? "" : ",").append(R"({"path":"/patches/)").append(number);
+        slots.append(R"(/key/surfaceId","target":{"scope":"Local","kind":"Surface","id":"floor"}})");
+    }
+    auto broad = changed(deck, {value_of(deck, "patches"), patches.append("]")});
+    broad = changed(std::move(broad), {value_of(deck, "references"), slots.append("]")});
+    const auto models = yard_models_with({{"assets/deck-support", broad}});
+
+    const loose_pieces pieces("fixtures/map/format-10/yard");
+    const auto yard_pieces = pieces.pieces();
+    const row_form form(yard_pieces.settings.members());
+    folder_budget rows;
+    const auto& square = *std::ranges::find(yard_pieces.squares, square_place{0, -1}, &square_pieces::place);
+    const typed_rows<prefab_set_block> instances(form, square, thing_list::instance, rows);
+    const auto check = [&](std::string_view id, prefab_bindings bindings, std::vector<prefab_override> changes) {
+        CAPTURE(id);
+        const auto& standing = *std::ranges::find(instances->data().instances, id, &prefab_instance::id);
+        std::ranges::copy(standing.bindings.entries, std::back_inserter(bindings.entries));
+        const prefab_instance changed{standing.id,
+                                      standing.resource_id,
+                                      standing.resource_sha256,
+                                      standing.transform,
+                                      standing.parent_space,
+                                      std::move(bindings),
+                                      std::move(changes),
+                                      false,
+                                      false};
+        folder_buildings buildings(models);
+        folder_budget budget;
+        // What the first look leaves in the cache has its charge too.
+        for (int look = 0; look < 2; ++look) {
+            const auto before = counted::live_bytes();
+            const auto used = budget.used();
+            counted::reset_peak_bytes();
+            const auto parts = buildings.building(changed, budget);
+            CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(budget.peak() - used));
+            CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(budget.used() - used));
+        }
+    };
+    check("b", {}, {});
+    // The tower has no deck of its own, and an object in it becomes one.
+    const auto brought = [] {
+        return prefab_bindings{{{{"Light", "item/glow-light/glow"}, "glow", {}, false},
+                                {{"Surface", "item/deck-support/floor"}, "floor", {}, false}}};
+    };
+    std::vector<prefab_override> other_model, other_object;
+    other_model.push_back({{"Placement", "item"}, prefab_placement_override{{}, "deck", {}}});
+    check("tower", brought(), std::move(other_model));
+    for (const auto& child : models->find_prefab("hut")->children)
+        if (child.key.key == "deck") {
+            auto object = std::get<prefab_placement>(child.value);
+            object.id = "item";
+            const prefab_child_key key{"Placement", "item"};
+            other_object.push_back(
+                {key, prefab_replace_override{std::make_unique<const prefab_child>(
+                          key, object, child.local_transform, child.references, child.payload_kind)}});
+        }
+    REQUIRE(other_object.size() == 1);
+    check("tower", brought(), std::move(other_object));
+}
+
+TEST_CASE("a hash takes the same room for every text") {
+    const khaoz::fp::FpScope scope;
+    const auto check = [&](const std::function<void(form_writer&)>& body) {
+        const auto before = counted::live_bytes();
+        counted::reset_peak_bytes();
+        const auto digest = hash_named_list(scope, "name", body);
+        CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(hash_room));
+        CHECK(digest != khaoz::worlddata::digest256{});
+    };
+    const auto raw = std::string("\"").append(16'000, 'x').append("\"");
+    const std::string quotes(16'000, '"');
+    for (const std::size_t size : {std::size_t{8}, std::size_t{1'000}, raw.size()})
+        check([&, size](form_writer& out) {
+            out.array([&] {
+                for (int n = 0; n < 200; ++n)
+                    out.encoded(std::string_view(raw).substr(0, size));
+            });
+        });
+    check([&](form_writer& out) { out.text(quotes); });
+    check([&](form_writer& out) {
+        std::vector<form_writer::member> members;
+        members.reserve(canonical_member_limit);
+        for (std::size_t n = 0; n < canonical_member_limit; ++n)
+            members.push_back({std::string_view(raw).substr(1, 200), [&out, &quotes] { out.text(quotes); }});
+        out.object(std::move(members));
+    });
+}
+
+TEST_CASE("many rows and long rows of each list charge what they take") {
+    const map_copy folder("yard");
+    const auto border = read_bytes("fixtures/map/folder-border.tsv");
+    const auto first = split(border, '\n').front();
+    REQUIRE(first.starts_with("settings\t"));
+    const auto mark = std::string(value_of(first.substr(first.find('\t') + 1), "numericIdHighWaterMark"));
+    const auto settings = changed(std::string(first), {mark, R"("20000")"});
+    const auto models = models_of("yard");
+    const auto check = [&](const std::vector<std::string>& rows, std::optional<folder_fault> expected = std::nullopt) {
+        std::vector<std::string_view> lines{settings};
+        lines.insert(lines.end(), rows.begin(), rows.end());
+        write_rows(folder, lines);
+        CAPTURE(rows.front().substr(0, 80));
+        const loose_pieces pieces(folder.path(""));
+        check_charges([&](folder_budget& budget) { return write_pages(pieces.pieces(), models, budget); }, expected);
+    };
+    // Every # is the number of the row, and all numbers have as many digits.
+    const auto many = [](std::string_view row, int count = 2'000) {
+        std::vector<std::string> rows;
+        rows.reserve(static_cast<std::size_t>(count));
+        for (int n = 0; n < count; ++n)
+            rows.push_back(changed_everywhere(std::string(row), {"#", std::to_string(10'000 + n)}));
+        return rows;
+    };
+    const auto joined = [&](std::string_view item, int count) {
+        std::string list;
+        for (const auto& next : many(item, count))
+            list.append(list.empty() ? "" : ",").append(next);
+        return list;
+    };
+    const std::string west("thing\t-1\t-1\t"), home("thing\t0\t0\t");
+    const std::string post =
+        west + R"(placement	{"id":"post","kind":"item","x":-9,"z":-9,"y":0,"yaw":0,"scale":1,"tags":[]})";
+    const std::string lamp = R"({"kind":"Light","key":"lamp#"},"worldId":"kept#","numericId":null,"removed":)";
+    for (
+        const std::string_view row : {
+            R"(placement	{"id":"p#","kind":"item","x":-9,"z":-9,"y":0,"yaw":0,"scale":1,"tags":[],"numericId":"#","assetId":"item"})",
+            R"(attachment	{"placementId":"p#","resourceId":"glow-light","resourceSha256":"bf31fed63e085cf0238c94528de5cd48d5a0b9014d0cab129ef155528dbe3713","kind":"Light","children":[],"retired":true})",
+            R"(light	{"payloadVersion":1,"id":"l#","owner":null,"position":{"x":-9,"y":3,"z":-9},"colour":{"x":1,"y":1,"z":1},"intensity":1,"radius":60,"castShadows":true})",
+            R"(marker	{"payloadVersion":1,"id":"m#","name":"n#","position":{"x":-9,"y":1,"z":-9},"yawRadians":0,"role":"gate","enabled":true,"tags":[]})",
+            R"(spawn	{"id":"s#","archetypeId":"rat","x":-9,"z":-9,"enabled":true,"tags":[]})",
+            R"(playerSpawn	{"id":"s#","x":-9,"z":-9,"yaw":0,"enabled":true,"tags":[]})",
+            R"(roof	{"scope":"World","kind":"Placement","id":"p#"})",
+            R"(roofLink	{"id":"l#","roof":{"scope":"World","kind":"Placement","id":"post"},"rooms":[],"groups":[],"aboveY":3})",
+            R"(roofGroup	{"id":"g#","rooms":[]})",
+            R"(storey	{"payloadVersion":1,"id":"s#","name":"Ground","instanceId":null})",
+            R"(surface	{"id":"f#","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native"})",
+            R"(water	{"id":"w#","surfaceY":0,"medium":"brine","renderMaterial":"blue","domain":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"rects":[{"minX":"-9","minZ":"2","maxX":"9","maxZ":"3"}],"rings":[]},"covers":[]})",
+            R"(plantMask	{"layer":1,"id":"m#","owner":{"scope":"World","kind":"Placement","id":"post"},"support":{"kind":"Surface","surfaceId":"exterior"},"kind":"Solid","footprint":{"minX":-9,"minZ":-9,"maxX":-8,"maxZ":-8}})",
+            R"(area	{"order":#,"name":"a#","shape":{"type":"disc","centerX":-2,"centerZ":-20,"radius":4},"tags":[]})",
+        }) {
+        CAPTURE(row);
+        auto rows = many(west + std::string(row));
+        // Attachments and roofs have an object each.
+        if (row.starts_with("attachment") || row.starts_with("roof\t"))
+            for (auto& object : many(changed(post, {R"("id":"post")", R"("id":"p#")"})))
+                rows.push_back(std::move(object));
+        rows.push_back(post);
+        check(rows);
+    }
+    check(many(
+        home +
+        R"(transform	{"kind":"Light","ownerId":"o#","transform":{"x":2,"y":3,"z":-12,"yawRadians":0,"scale":1},"sourceDigest":"8228a042cc3b280ca279231bba9d05492424a1d5d6d10b27c6909fb3c1a6cd3d"})"));
+    check(many(home + R"(transfer	{"instanceId":"gone","binding":{"child":)" + lamp + "false}}"));
+    check(many(
+        "patch\t0\t-1\t"
+        R"({"key":{"surfaceId":"exterior","slotX":"#","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]})"));
+
+    // The largest patch that there is.
+    const auto letters = [](std::size_t count, std::string_view end) { return std::string(count, 'A').append(end); };
+    check(
+        {"patch\t0\t-1\t"
+         R"({"key":{"surfaceId":"hall-floor","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":64,"depth":64,"heights":")" +
+         letters(22'534, "==") + R"(","cells":")" + letters(43'691, "=") + R"(","presence":")" +
+         std::string(682, '/').append("8=") + R"(","cornerDependencies":[],"edgeSubdivisions":[],"records":[]})"});
+
+    // One row with a long name, whose letters are all escaped in the names of its children.
+    const std::string slashes(16'000, '/');
+    check({changed_everywhere(home + R"(transfer	{"instanceId":"gone","binding":{"child":)" +
+                                  changed_everywhere(lamp, {"#", ""}) + "false}}",
+                              {"gone", slashes})});
+    check({west + R"(marker	{"payloadVersion":1,"id":"m","name":")" + slashes +
+           R"(","position":{"x":-9,"y":1,"z":-9},"yawRadians":0,"role":"gate","enabled":true,"tags":[]})"});
+
+    // One row with a long list.
+    const auto tags = std::string("\"").append(16'000, 'x').append("\"");
+    check({changed(post, {R"("tags":[])", "\"tags\":[" + tags + "," + tags + "," + tags + "]"})});
+    check({changed(post, {R"("tags":[])", "\"tags\":[" + joined(R"("t#")", 4'000) + "]"})});
+    check({west + R"(roofGroup	{"id":"far","rooms":[)" +
+           joined(R"({"scope":"World","kind":"Record","id":"room#"})", 1'025) + "]}"},
+          folder_fault::missing_target);
+    check(
+        {west +
+         R"(instance	{"id":"gone","resourceId":"canopy","resourceSha256":"64981bc4db29d6364aadce85e8c64845b9141dcd210aee706d5bfa86bc671633","transform":{"position":{"x":-9,"y":0,"z":-9},"yawRadians":0,"scale":1},"bindings":{"entries":[)" +
+         joined("{\"child\":" + lamp + "true}", 4'000) + R"(]},"overrides":[],"removed":true})"});
 }
 
 TEST_SUITE_END();

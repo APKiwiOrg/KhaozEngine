@@ -4,6 +4,7 @@
 #include "map_tile_content.hpp"
 #include "scene_bounds.hpp"
 #include "scene_dependencies.hpp"
+#include "scene_roofs.hpp"
 
 #include <map>
 #include <optional>
@@ -79,6 +80,7 @@ class scene_owners {
     std::set<scene_dependency_key, scene_key_less> globals;
     std::map<std::string_view, std::pair<const foliage::layer*, foliage::coord>, ordinal_less> foliage_chunks;
     std::map<scene_dependency_key, std::vector<const prefab_reference*>, scene_key_less> roof_annotations;
+    scene_roofs roofs;
 
   private:
     std::set<std::string, ordinal_less> strings_;

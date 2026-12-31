@@ -12,10 +12,27 @@ from .receipts import stamp
 from .tree import GateError
 
 PRODUCT = re.compile(r"(.+): \w+_(?:EXECUTABLE|SHARED_LIBRARY|MODULE_LIBRARY)_LINKER__(.+?)(?:_[A-Z][A-Za-z]*)?")
-DEPENDENCY_RECORD = re.compile(r"(\S.*): #deps \d+, deps mtime \d+ \((VALID|STALE)\)")
+DEPENDENCY_RECORD = re.compile(r"(\S.*): #deps \d+, deps mtime (\d+) \((VALID|STALE)\)")
 DATABASE = "lint/compile_commands.json"
 
 Unit = namedtuple("Unit", "source output arguments directory")
+
+
+def has_native_objects(folder):
+    """Tell whether a completed configure has left native objects in this folder."""
+    if not all((folder / name).is_file() for name in ("CMakeCache.txt", "build.ninja")):
+        return False
+    try:
+        with (folder / ".ninja_log").open(encoding="utf-8", errors="replace") as log:
+            for row in log:
+                fields = row.split("\t")
+                if len(fields) == 5 and fields[3].endswith(".o"):
+                    path = Path(fields[3])
+                    if not path.is_absolute() and ".." not in path.parts and (folder / path).is_file():
+                        return True
+    except OSError:
+        return False
+    return False
 
 
 class NativeBuild:
@@ -73,8 +90,35 @@ class NativeBuild:
                 if current is not None:
                     current.append(self._relative(line[4:]))
             elif record := DEPENDENCY_RECORD.fullmatch(line):
-                current = records.setdefault(record[1], []) if record[2] == "VALID" else None
+                current = records.setdefault(record[1], []) if record[3] == "VALID" else None
         return {output: frozenset(files) for output, files in records.items()}
+
+    def strangers(self, since, started):
+        """Files below native/ that Git does not know and that an object compiled since then has read.
+
+        Ninja itself compiles an object from before the start again if its file is gone.
+        """
+        lines, compiled = {}, 0
+        for line in self.ninja("deps").splitlines():
+            if line.startswith("    "):
+                if compiled > since:
+                    lines[line] = max(compiled, lines.get(line, 0))
+            elif record := DEPENDENCY_RECORD.fullmatch(line):
+                compiled = int(record[2])
+        # A compiler names a file by the way it took, which can lead through a link or spell a folder in another case.
+        known = {path.casefold() for path in self.tree.files}
+        native, strange = f"{os.path.realpath(self.tree.root)}/native/".casefold(), set()
+        for line, compiled in lines.items():
+            path = self._relative(line[4:])
+            if path in self.tree.files:
+                continue
+            full = os.path.join(self.tree.root, path)
+            real = os.path.realpath(full).casefold()
+            below = f"native/{real.removeprefix(native)}"
+            if (real.startswith(native) and not below.startswith("native/out/") and below not in known
+                    and (compiled > started or os.path.exists(full))):
+                strange.add(path)
+        return strange
 
     def files_read(self, source):
         """The content of all that a source and its headers are, as far as Git holds them, and stamps of the rest."""

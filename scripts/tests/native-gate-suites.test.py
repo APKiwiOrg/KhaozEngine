@@ -2,7 +2,7 @@
 
 import unittest
 
-from native_gate_fixture import HERE, RENDER_CPP, RENDER_TESTS, GateCase, cases, without
+from native_gate_fixture import HERE, NATIVE_TESTS, RENDER_CPP, RENDER_TESTS, GateCase, cases, without
 
 
 class Suites(GateCase):
@@ -46,7 +46,22 @@ class Suites(GateCase):
         self.assertEqual({draws for draws, _ in tests}, {True, False})
         self.assertEqual([draws for draws, _ in tests], [own for _, own in tests])
         self.assertEqual({own for _, own in self.fixture.called("ctest", "caches")}, {True})
-        self.assertEqual({call[call.index("-j") + 1] for call in self.fixture.called("ctest")}, {"1"}, "its cases share one cache")
+
+    def test_the_native_tests_are_three_steps_beside_each_other(self):
+        self.fixture.append(RENDER_CPP, "int beside = 1;\n")
+        self.cache("timings.json", {name: 100 for name in NATIVE_TESTS})
+        self.build()
+        parts = [part for part in self.fixture.plan().parts if part.name.startswith("native-tests")]
+        self.assertEqual([len(part.steps) for part in parts], [1, 1, 1])
+        self.assertFalse({part.name for part in parts} & {need for part in parts for need in part.needs})
+        run = self.fixture.gate(*HERE, *without("native-tests"))
+        self.assertLessEqual(NATIVE_TESTS, run.states("passed"), run.output)
+        calls = self.fixture.called("ctest")
+        # Both parts without a driver run the two cases that every roster asks for.
+        self.assertEqual({name: run.steps[name]["data"]["tests"] for name in NATIVE_TESTS},
+                         {"native tests": 3, "native tests of worlddata": 3, "native tests on Vulkan": 1})
+        self.assertEqual({call[call.index("-j") + 1] for call in calls}, {"4"})
+        self.assertEqual(len({call[call.index("--test-dir") + 1] for call in calls}), 3, "CTest writes where it starts")
 
 
 if __name__ == "__main__":

@@ -176,6 +176,16 @@ public sealed class TileWaterBodiesTests
         Assert.Empty(Collect(GrassWorld(), new RegionCoord(7, 7)));
     }
 
+    [Theory]
+    [InlineData(0, 5)]
+    [InlineData(5, 0)]
+    public void AZeroLengthMaskAxisHasNoBodiesOrRectangles(int width, int height)
+    {
+        var mask = new bool[width, height];
+        Assert.Empty(TileWaterBodies.Components(mask));
+        Assert.Empty(TileWaterBodies.Rectangles(mask));
+    }
+
     [Fact]
     public void DiagonalNeighboursAreSeparateBodies()
     {

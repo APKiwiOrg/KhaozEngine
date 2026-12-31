@@ -5,7 +5,7 @@ import sys
 import unittest
 from unittest import mock
 
-from native_gate_fixture import CHECKS, DOCUMENTS, GPU, GUARDS, HERE, METAL, ORDINARY, RENDER_CPP, RENDER_TESTS, GateCase, lint
+from native_gate_fixture import CHECKS, DOCUMENTS, GPU, GUARDS, HERE, METAL, NATIVE_TESTS, ORDINARY, RENDER_CPP, RENDER_TESTS, GateCase, lint
 from native_gate.locks import run_lock
 
 
@@ -51,7 +51,7 @@ class Verdicts(GateCase):
                 self.assertEqual((run.code, run.states("failed")), (1, {"format", "doc versions", *lint("src/render/render.cpp")}), run.output)
                 # Jobs run in processes of their own, which see the real host.
                 gpu = GPU - METAL if jobs and sys.platform != "darwin" else GPU
-                expensive = {"native tests", "managed build 1", *gpu, *(ORDINARY & run.steps.keys()), "Physics.Tests native"}
+                expensive = {*NATIVE_TESTS, "managed build 1", *gpu, *(ORDINARY & run.steps.keys()), "Physics.Tests native"}
                 self.assertEqual(run.states("not run"), expensive - run.states("unchanged"), run.output)
                 self.assertFalse(self.fixture.called("ctest"))
                 ran, red = ({run.steps[name]["part"] for state in states for name in run.states(state)}

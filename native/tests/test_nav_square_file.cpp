@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <functional>
 #include <optional>
@@ -74,19 +75,18 @@ struct sample_file {
             at += number<uint32_t>(file, nav::lengths_offset + 4 * i);
         return at;
     }
-    [[nodiscard]] std::optional<khaoz_nav_refusal> read(const file_bytes& bytes) const {
+    [[nodiscard]] static khaoz_nav_refusal read(const file_bytes& bytes, const nav::square_expected& expected) {
         try {
-            static_cast<void>(nav::read_square(bytes, nav_test::expected_of(facts)));
+            static_cast<void>(nav::read_square(bytes, expected));
         } catch (const nav::piece_refused& refused) {
             return refused.detail;
         }
-        return std::nullopt;
+        return {};
     }
     [[nodiscard]] uint32_t reason(file_bytes bytes, bool sealed = true) const {
         if (sealed)
             seal(bytes);
-        const auto refused = read(bytes);
-        return refused ? refused->reason : uint32_t{KHAOZ_NAV_PIECE_REASON_NONE};
+        return read(bytes, nav_test::expected_of(facts)).reason;
     }
     /// The reason for facts that no map has, written as they are.
     [[nodiscard]] uint32_t reason_of(const std::function<void(nav::square_facts&)>& change) const {
@@ -190,6 +190,22 @@ TEST_SUITE("nav_square_file") {
             CAPTURE(at);
             CHECK(good.reason(other, false) == KHAOZ_NAV_PIECE_REASON_DAMAGED);
         }
+
+        auto low = good.facts;
+        auto& numbers = low.bodies[1].numbers;
+        numbers.height = std::nextafter(numbers.step, 0.0);
+        const auto low_file = nav::write_square(low);
+        const auto refused = sample_file::read(low_file, nav_test::expected_of(low));
+        CHECK(refused.present == 1);
+        CHECK(refused.reason == KHAOZ_NAV_PIECE_REASON_LOW_BODY);
+        CHECK(refused.section == KHAOZ_NAV_PIECE_BODY);
+        CHECK(refused.body == 1);
+        CHECK(good.reason(low_file, false) == KHAOZ_NAV_PIECE_REASON_BODY);
+
+        low.bodies[0].source[0] ^= 1U;
+        const auto mismatch = sample_file::read(low_file, nav_test::expected_of(low));
+        CHECK(mismatch.reason == KHAOZ_NAV_PIECE_REASON_BODY);
+        CHECK(mismatch.body == 0);
     }
 
     TEST_CASE("a file cut short, made longer or with any length changed is refused under a right hash") {
@@ -434,6 +450,7 @@ TEST_SUITE("nav_square_file") {
         const auto& good = sample();
         nav_test::level_map map(6, 4);
         map.fill(0, 1.0F);
+        map.body_height = 0.5;
         map.areas[{2, 2}] = 4;
         nav_test::token token;
         token.value = map.create();
@@ -454,6 +471,20 @@ TEST_SUITE("nav_square_file") {
         REQUIRE(khaoz_nav_square_write(&desc, file.data(), file.size(), &needed, &refusal) == KHAOZ_OK);
         CHECK(needed == file.size());
         CHECK(refusal.present == 0);
+
+        nav_test::token low_map;
+        map.body_height = std::nextafter(body.numbers.step, 0.0);
+        low_map.value = map.create();
+        const khaoz_nav_square_body low_body{low_map.hold()->owner->body, {}};
+        auto low_desc = desc;
+        low_desc.maps = &low_map.value;
+        low_desc.bodies = &low_body;
+        CHECK(khaoz_nav_square_write(&low_desc, nullptr, 0, &needed, &refusal) == KHAOZ_OK);
+        CHECK(refusal.present == 1);
+        CHECK(refusal.reason == KHAOZ_NAV_PIECE_REASON_LOW_BODY);
+        CHECK(refusal.section == KHAOZ_NAV_PIECE_MAP);
+        CHECK(refusal.body == 0);
+        CHECK(needed == 0);
 
         body.numbers.radius += 0.125;
         CHECK(khaoz_nav_square_write(&desc, file.data(), file.size(), &needed, &refusal) == KHAOZ_OK);

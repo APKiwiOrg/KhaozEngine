@@ -2,7 +2,7 @@
 #include "common/fp_scope.hpp"
 #include "tiles_product_io.hpp"
 #include "tiles_query_view.hpp"
-#include "worlddata/tiles/ground_lattice.hpp"
+#include "worlddata/tiles/corner_rectangle.hpp"
 
 #include <array>
 #include <cstddef>
@@ -42,17 +42,8 @@ khaoz_tiles_corner_result corner_record(const corner_result& corner) noexcept {
 
 void copy_corners(const khaoz::fp::FpScope& scope, const product_view& view, std::int32_t plane,
                   const khaoz_tiles_tile_rect& rectangle, std::span<std::int16_t> heights, product_outcome& failure) {
-    if (!check_plane(view, plane, failure) || rectangle.width == 0)
-        return;
-    const auto width = static_cast<std::size_t>(rectangle.width);
-    auto z = rectangle.z;
-    while (!heights.empty()) {
-        read_corner_row(scope, view, {rectangle.x, z, plane}, heights.first(width), failure);
-        if (failure.failed())
-            return;
-        heights = heights.subspan(width);
-        z = wrap_add(z, 1);
-    }
+    read_corner_rectangle(scope, view, {rectangle.x, rectangle.z, plane}, static_cast<std::size_t>(rectangle.width),
+                          heights, failure);
 }
 } // namespace
 

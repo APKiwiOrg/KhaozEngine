@@ -1,4 +1,4 @@
-#include "ground_lattice.hpp"
+#include "corner_rectangle.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -71,6 +71,53 @@ void read_owned_run(const product_view& view, const region_block& body, tile_coo
         const auto lift = plane_lift(view.geometry, start.plane);
         std::ranges::transform(values, heights.begin(), [lift](auto cm) { return lift_cm(cm, lift); });
     }
+}
+
+struct corner_band_run {
+    const std::int16_t* values;
+    std::size_t offset, count;
+    std::int32_t lift;
+};
+
+bool copy_owned_band(const product_view& view, tile_coord start, std::size_t width, std::size_t rows,
+                     std::span<std::int16_t> heights) {
+    std::array<corner_band_run, 16> runs;
+    std::size_t count = 0, offset = 0;
+    const auto lift = plane_lift(view.geometry, start.plane);
+    const auto local_z = static_cast<std::size_t>(floor_mod(start.z, region_edge));
+    while (offset < width) {
+        const auto local_x = static_cast<std::size_t>(floor_mod(start.x, region_edge));
+        const auto columns = std::min(width - offset, region_edge - local_x);
+        const auto* body = view.resident(region_of(start.x, start.z));
+        if (!body || count == runs.size() || static_cast<std::size_t>(start.plane) >= body->planes.size())
+            return false;
+        const auto& authored = body->planes[static_cast<std::size_t>(start.plane)].heights;
+        const auto& layer = authored ? authored : body->planes.front().heights;
+        const auto first = local_z * region_edge + local_x;
+        const auto end = first + ((rows - 1) * region_edge) + columns;
+        if (layer && layer->size() < end)
+            return false;
+        runs[count++] = {layer ? layer->data() + first : nullptr, offset, columns, authored ? 0 : lift};
+        offset += columns;
+        start.x = wrap_add(start.x, static_cast<std::int32_t>(columns));
+    }
+
+    // Every source is resident and long enough, so no read in the band can record a failure.
+    for (const auto& run : std::span(runs).first(count)) {
+        for (std::size_t row = 0; row < rows; ++row) {
+            const auto target = heights.subspan(row * width + run.offset, run.count);
+            if (!run.values) {
+                std::ranges::fill(target, lift_cm(0, run.lift));
+                continue;
+            }
+            const std::span source(run.values + row * region_edge, run.count);
+            if (run.lift == 0)
+                std::ranges::copy(source, target.begin());
+            else
+                std::ranges::transform(source, target.begin(), [&](auto cm) { return lift_cm(cm, run.lift); });
+        }
+    }
+    return true;
 }
 
 corner_sample sample_of(std::int16_t height_cm) noexcept {
@@ -188,6 +235,29 @@ void read_corner_row(const fp::FpScope& scope, const product_view& view, tile_co
             return;
         heights = heights.subspan(count);
         start.x = wrap_add(start.x, static_cast<std::int32_t>(count));
+    }
+}
+
+void read_corner_rectangle(const fp::FpScope& scope, const product_view& view, tile_coord origin, std::size_t width,
+                           std::span<std::int16_t> heights, product_outcome& outcome) {
+    if (!check_plane(view, origin.plane, outcome) || width == 0)
+        return;
+    while (!heights.empty()) {
+        const auto local_z = floor_mod(origin.z, region_edge);
+        const auto rows = std::min(heights.size() / width, static_cast<std::size_t>(region_edge - local_z));
+        auto band = heights.first(rows * width);
+        if (rows == 1 || !copy_owned_band(view, origin, width, rows, band)) {
+            auto row_origin = origin;
+            while (!band.empty()) {
+                read_corner_row(scope, view, row_origin, band.first(width), outcome);
+                if (outcome.failed())
+                    return;
+                band = band.subspan(width);
+                row_origin.z = wrap_add(row_origin.z, 1);
+            }
+        }
+        heights = heights.subspan(rows * width);
+        origin.z = wrap_add(origin.z, static_cast<std::int32_t>(rows));
     }
 }
 

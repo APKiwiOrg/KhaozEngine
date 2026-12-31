@@ -120,6 +120,11 @@ class field_sheet {
         cell_point at;
         std::array<std::optional<float>, 2> rests; ///< On the stand of each floor.
     };
+    struct body_height {
+        int floor;
+        float height;
+        bool rests; ///< It is the height at rest on a stand.
+    };
     struct expected {
         std::size_t field;
         int leg, floor;
@@ -195,18 +200,19 @@ class field_sheet {
         for (const int floor : {0, 1}) {
             const auto& at_rest = point.rests.at(static_cast<std::size_t>(floor));
             if (at_rest)
-                add(point, floor, *at_rest, true, bodies, right);
+                add(point, {floor, *at_rest, true}, bodies, right);
             const bool room = floor == 1 || field.at(1, point.z) == kept::nothing || field.fits(point.at, cell_, body_);
             if (field.at(floor, point.z) == kept::nothing || !room)
                 continue;
             const auto on_slope =
                 static_cast<float>(field.height(floor, point.at) + field.lift(floor, cell_, body_.radius));
             if (!at_rest || std::abs(on_slope - *at_rest) > 1.0e-4F)
-                add(point, floor, on_slope, false, bodies, right);
+                add(point, {floor, on_slope, false}, bodies, right);
         }
     }
-    void add(const asked_point& point, int floor, float height, bool rests, std::vector<khaoz_nav_leg_body>& bodies,
+    void add(const asked_point& point, const body_height& body, std::vector<khaoz_nav_leg_body>& bodies,
              std::vector<expected>& right) const {
+        const auto [floor, height, rests] = body;
         const auto& field = fields_[point.field];
         const auto first = corner(point.field);
         bool near = false, on_edge = false;

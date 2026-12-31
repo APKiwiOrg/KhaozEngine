@@ -275,8 +275,15 @@ level_map strip_beside_ground() {
     return map;
 }
 
+struct slope_pair {
+    float cell, lift;
+    float rise; ///< For each cell along X and along Z.
+    float apart;
+};
+
 /// Two floors that slope along both axes. A row and a line of columns across it have the surfaces alone.
-level_map crossed_slopes(float cell, float lift, float rise, float apart) {
+level_map crossed_slopes(const slope_pair& floors) {
+    const auto [cell, lift, rise, apart] = floors;
     auto map = storeys();
     map.cell = cell;
     map.body_height = 0.5;
@@ -842,12 +849,12 @@ std::vector<case_field> height_cases() {
              {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.0F, 1.8F, no},
          }},
         {"crossed slopes, large cells",
-         crossed_slopes(0.5F, 0.0351861F, 0.21875F, 0.625F),
+         crossed_slopes({0.5F, 0.0351861F, 0.21875F, 0.625F}),
          {
              {{node{1, 2, 4}, {1, 10, 4}}, 5.625F, 2.863311F, 2.625F, unsaid_no},
          }},
         {"crossed slopes of 44.71 degrees",
-         crossed_slopes(0.25F, 0.08142494F, 0.175F, 0.67F),
+         crossed_slopes({0.25F, 0.08142494F, 0.175F, 0.67F}),
          {
              {{node{1, 2, 4}, {1, 10, 4}}, 3.0464287F, 1.9214249F, 1.5464286F, no},
          }},
@@ -930,6 +937,7 @@ TEST_SUITE("nav_world_levels") {
             std::ranges::rotate(gone, gone.begin() + static_cast<std::ptrdiff_t>(i % 4));
             gone.resize(i / 4 % 2 == 0 ? 1 : 3);
             std::vector<khaoz_nav_leg_body> bodies;
+            bodies.reserve(field.rows.size());
             for (const auto& row : field.rows)
                 bodies.push_back(world.body(row.leg, world.at(row.x, row.y, row.z)));
             world.change(gone);

@@ -199,9 +199,10 @@ TEST_SUITE("nav_world_levels") {
         REQUIRE(route.count() == 3);
         REQUIRE(route.waypoints[1].kind == KHAOZ_NAV_WAYPOINT_DROP);
         const std::array blocks{khaoz_nav_block_place{1, 0}, khaoz_nav_block_place{0, 0}};
-        const auto ask = [&](uint32_t held, float x, bool closed = false) {
+        const auto ask = [&](std::span<const khaoz_nav_block_place> held, float x, bool closed = false) {
             khaoz_worldstore_token drop = 0;
-            REQUIRE(khaoz_nav_drop_hold(route.answer.route, blocks.data(), held, &drop) == KHAOZ_OK);
+            REQUIRE(khaoz_nav_drop_hold(route.answer.route, held.data(), static_cast<uint32_t>(held.size()), &drop) ==
+                    KHAOZ_OK);
             const khaoz_nav_leg_body landed{route.before(1),
                                             0.0F,
                                             0.0F,
@@ -216,10 +217,11 @@ TEST_SUITE("nav_world_levels") {
         };
         // The landing lies in the first column of its block. Between its middle and the border the other one counts.
         for (const float x : {5.05F, 5.125F, 5.2F})
-            CHECK(ask(2, x) == yes);
-        CHECK(ask(1, 5.05F) == lacks);
-        CHECK(ask(1, 5.05F, true) == yes);
-        CHECK(ask(1, 5.125F) == yes);
-        CHECK(ask(1, 5.2F) == yes);
+            CHECK(ask(blocks, x) == yes);
+        const auto landing = std::span(blocks).first(1);
+        CHECK(ask(landing, 5.05F) == lacks);
+        CHECK(ask(landing, 5.05F, true) == yes);
+        CHECK(ask(landing, 5.125F) == yes);
+        CHECK(ask(landing, 5.2F) == yes);
     }
 }

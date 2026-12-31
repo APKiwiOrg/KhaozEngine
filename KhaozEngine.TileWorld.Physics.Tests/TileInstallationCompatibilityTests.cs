@@ -249,7 +249,7 @@ public class TileInstallationCompatibilityTests(ITestOutputHelper output)
             feet => scene.Colliders.Medium.MediumAt(feet.X, feet.Z, feet.Y).InWater ? Wet : Dry);
         var serial = GroundNavigationBake.Create(capture, sources, profiles, new NavBakeExecution(1));
         var parallel = GroundNavigationBake.Create(capture, sources, profiles, new NavBakeExecution(3));
-        Assert.All(parallel.GetProfile("player").Space.Layers, grid => Assert.True(grid.HasRestingHeights));
+        Assert.All(parallel.GetProfile("player").Graph.Space.Layers, grid => Assert.True(grid.HasRestingHeights));
         byte[] bytes = WriteNavigationFile(parallel);
         Assert.Equal(WriteNavigationFile(serial), bytes);
         var restored = Reload(bytes, new(options, sources, profiles));

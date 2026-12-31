@@ -179,7 +179,7 @@ public sealed class SqlServerJournalRowTimestampTests : IDisposable
         Assert.Equal(1, await CountAsync("SELECT COUNT(*) FROM dbo.journal_stream WHERE stream_key = N'legacy/a';"));
         using var probe = new SqlServerJournalMigrationBackfillProbe(ConnectionString);
         var clock = new SqlServerJournalManualTimeProvider(T0.AddHours(1));
-        var firstHoldsSchemaLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstHoldsSchemaLock = new TaskCompletionSource();
         bool secondWaited = false;
         var hook = new SqlServerJournalSchemaTestHook(async (_, _, _) =>
         {

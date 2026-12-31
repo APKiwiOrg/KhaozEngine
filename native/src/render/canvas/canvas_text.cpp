@@ -80,7 +80,7 @@ void text_rows::check(const source& from) {
 }
 
 void text_rows::read(const khaoz_canvas_row& row, uint32_t index, const text_target& target) {
-    if ((row.flags & ~uint32_t{KHAOZ_CANVAS_ADDITIVE}) != 0)
+    if ((row.flags & ~(uint32_t{KHAOZ_CANVAS_ADDITIVE} | KHAOZ_CANVAS_BASELINE)) != 0)
         throw input_failure{KHAOZ_CANVAS_REASON_FLAGS, index};
     require_coordinates(std::span{row.bounds, 2}, index);
     require_coordinates(row.color, index);
@@ -121,15 +121,16 @@ void text_rows::append(const khaoz_canvas_row& row, const source& from, const te
                                  .blur = soft / 2 / units},
                                 font_);
     const float left = row.bounds[0] * scale_x + mapping.x[2];
-    const float baseline =
-        std::floor((row.bounds[1] + font_->metrics(style.size).ascent) * scale_y + mapping.y[2] + tie + 0.5F);
+    // Letters of several fonts stand on one line only when nothing is added to the place that they share.
+    const float ascent = (row.flags & KHAOZ_CANVAS_BASELINE) != 0 ? 0 : font_->metrics(style.size).ascent;
+    const float baseline = std::floor((row.bounds[1] + ascent) * scale_y + mapping.y[2] + tie + 0.5F);
     const auto& extent = target.recording.targets()[target.index].size;
     const auto clip =
         target.scopes.device_clip({0, 0, static_cast<float>(extent.width), static_cast<float>(extent.height)});
 
     instance item{};
     item.color = {row.color[0], row.color[1], row.color[2], row.color[3]};
-    item.meta = {letter_kind, row.flags, 0, 0};
+    item.meta = {letter_kind, row.flags & KHAOZ_CANVAS_ADDITIVE, 0, 0};
     item.scope_meta[0] = clip.index;
 
     const auto draw = [&](const text::pen::letter& letter) {

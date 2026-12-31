@@ -28,6 +28,7 @@ internal enum khaoz_canvas_flags
     KHAOZ_CANVAS_REPEAT_CENTER = ((int)(16U)),
     KHAOZ_CANVAS_SHADOW_INSIDE = ((int)(32U)),
     KHAOZ_CANVAS_SHADOW_KNOCKOUT = ((int)(64U)),
+    KHAOZ_CANVAS_BASELINE = ((int)(128U)),
 }
 
 internal enum khaoz_canvas_sampler

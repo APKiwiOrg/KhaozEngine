@@ -13,7 +13,8 @@ internal readonly record struct CanvasTextShadow(Vector2 Offset, float Soft, Vec
 
 internal sealed partial class CanvasRows
 {
-    /// <summary>One line of text. <paramref name="place"/> is its left end at the height of the ascent.</summary>
+    /// <summary>One line of text. <paramref name="place"/> is its left end at the height of the ascent, or on the
+    /// baseline with the flag for it.</summary>
     internal void Text(NativeFont font, ReadOnlySpan<char> text, Vector2 place, khaoz_text_style style, Vector4 color,
         uint flags = 0) => Text(font, text, place, style, color, default, default, flags);
 

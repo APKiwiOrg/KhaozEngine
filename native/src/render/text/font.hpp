@@ -39,6 +39,8 @@ class font {
     // How far the edges of a thicker letter move outwards, in font units. The size is not zero.
     [[nodiscard]] float growth(float size, float thicken) const noexcept;
     [[nodiscard]] khaoz_text_metrics metrics(float size) const noexcept;
+    // How high the capitals are in pixels, or half of the ascent without a capital.
+    [[nodiscard]] float capital_height(float size) const noexcept;
     [[nodiscard]] const truetype& outlines() const noexcept { return file_; }
     // Empty for a font without small letters, such as one of icons.
     [[nodiscard]] const letter_lines& lines() const noexcept { return lines_; }
@@ -54,6 +56,7 @@ class font {
     // Searching the pair lookup of a font takes ten times as long as the rest of measuring a letter.
     std::array<int16_t, size_t{glyph::ascii_count} * glyph::ascii_count> ascii_pairs_;
     int figure_advance_{};
+    int capital_height_{};
     letter_lines lines_;
 };
 

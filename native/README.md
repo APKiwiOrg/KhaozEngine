@@ -2768,7 +2768,7 @@ bottom right and bottom left. Array field indices in the table start at zero.
 | Triangles | One triangle per row. `bounds` holds positions A and B. `radii.xy` holds position C, and `radii.zw` holds UV A. `parameters` holds UV B and UV C. `color` is color A. `extra[0..7]` holds colors B and C. `data` can name a picture. |
 | Shadow | `bounds` and `radii` describe the original box. `parameters` gives x and y offset, spread and Gaussian sigma, all in author units. Flags choose inset or outer knockout. `color` is the shadow tint. |
 | Clip begin and end | The begin row takes `bounds` and `radii`. The shader intersects nested clips. |
-| Text | One line of text, one instance for each letter that shows. `bounds.xy` is its left end at the height of the ascent, as for `SpriteBatch.DrawString`. `color` is the ink. `data` names an entry of the text table. `parameters[0]` draws the letters with a band of this width around them, and `parameters[1]` blurs them with this radius. |
+| Text | One line of text, one instance for each letter that shows. `bounds.xy` is its left end at the height of the ascent, as for `SpriteBatch.DrawString`, or on the baseline with `KHAOZ_CANVAS_BASELINE`. `color` is the ink. `data` names an entry of the text table. `parameters[0]` draws the letters with a band of this width around them, and `parameters[1]` blurs them with this radius. |
 | Transform begin and end | `extra[0..2]` and `extra[4..6]` on the begin row contain the two affine rows. Each row has x coefficient, y coefficient and translation. |
 | Layer begin and end | The begin row clips its content to `bounds`. `parameters[0]` is opacity from zero to one. `extra` carries the same affine fields as a transform. A nonzero `data` selects a picture whose alpha masks the composite. |
 
@@ -2791,7 +2791,8 @@ units of its piece in the UTF-16 text of the call. Several rows may name one ent
 
 Text at rest is drawn from the outline at its size in device pixels, after every group that moves or scales it. The
 baseline stands on a whole device pixel and each letter on the nearest quarter of a pixel across, so a texel is a pixel
-and nothing is filtered. A place halfway between two goes right and down, also from 1/256 of a pixel below it, so that
+and nothing is filtered. Texts of several fonts or sizes in one line are placed by their baseline, because rounding the
+sum of a place and an ascent could put them on two rows. A place halfway between two goes right and down, also from 1/256 of a pixel below it, so that
 rounding inside a layer cannot move a letter.
 
 Small letters also end on whole pixel rows, otherwise the top edge of a line of text is a row of gray at most sizes. A
@@ -2883,6 +2884,20 @@ does not.
 
 A line names a part of the text and carries the style flags that measure and draw it. Measure or draw it with those
 flags and it is exactly as wide as the line says. Its `x` is its place in the room for the chosen alignment.
+
+`khaoz_text_break_pieces` breaks a text of several styles as one paragraph. Its pieces follow each other from the first
+unit to the last one, each with a font, a style and a line height, or as a gap for a picture. Both calls use one line
+breaker, so a text in one piece gets the same lines, places and widths from both, bit for bit. It returns the lines and
+their runs. A run is the part of a line that lies in one piece, with its place and the flags to draw it.
+
+| Rule | Meaning |
+| --- | --- |
+| Border | A line breaks at spaces and line ends only, never because a piece ends. Spaces at a border count once, where the first of them stands. Two letters at a border do not kern, and the spacing of the left one stands between them |
+| Gap | Stands for one unit of the text, the character U+FFFC, and is a letter of its word. Any other unit is refused as `GAP`, because a space there could break the line. Its middle stands half as high as the capitals beside it: those of the nearest text before it, or behind it when there is none. `gap_shift` moves it down |
+| Height | All pieces of a line stand on one baseline. Half of the room that a line height leaves goes above the letters and half below, as in CSS, and the line reaches as far up and down as the highest and the lowest of its pieces. An empty line is as high as the piece that holds its line break |
+| Place | The `y` of a run counts from the top of the first line of the call. It is the baseline of text, for `KHAOZ_CANVAS_BASELINE`, and the upper edge of a gap |
+| Ellipsis | Takes the style of the piece in which it stands. Behind a gap it takes the one of the text beside the gap and is a run without units |
+| Limits | 4096 pieces. One run for each piece and two for each line are always enough, and more runs than there is room for are refused as `COUNT`. A refusal names the piece that it is about |
 
 The call fills the lines that the caller has room for and returns in `next` where the following line starts, so a long
 text can be read in several calls. With `BREAK_ELLIPSIS` the room is the limit: the last line ends with an ellipsis

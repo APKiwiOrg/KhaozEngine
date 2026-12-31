@@ -102,6 +102,28 @@ TEST_SUITE("CanvasText") {
         }
     }
 
+    TEST_CASE("Texts of several sizes with one baseline stand on one pixel row") {
+        const open_font font{shipped_file()};
+        for (const float scale : {1.0F, 1.25F, 1.5F}) {
+            for (int step = 0; step < 512; ++step) {
+                CAPTURE(scale);
+                CAPTURE(step);
+                const float baseline = 40 + static_cast<float>(step) / 256;
+                page input;
+                input.open_scale(scale);
+                for (const float size : {11.0F, 14.3F, 27.7F})
+                    input.write(font.token(), u"H", {5, baseline}, {size, 0, 0, 0}).flags = KHAOZ_CANVAS_BASELINE;
+                input.add(KHAOZ_CANVAS_TRANSFORM_END);
+                plan display;
+                display.read(input.list());
+                REQUIRE(display.instances().size() == 3);
+                const float row = std::floor(baseline * scale + static_cast<float>(tie) + 0.5F);
+                for (const auto& letter : display.instances())
+                    CHECK(letter.bounds[3] == row);
+            }
+        }
+    }
+
     TEST_CASE("A letter stands on the nearest quarter of a pixel and is drawn once for each quarter") {
         const open_font font{shipped_file()};
         page input;

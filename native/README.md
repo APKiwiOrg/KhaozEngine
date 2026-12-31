@@ -3331,6 +3331,11 @@ The writer refuses what would pass these limits. It also refuses maps of differe
 small, an open cell that is not accepted, two stands of one height in a column, and an origin from which a cell
 centre rounds to another place than in the path world.
 
+Path world creation, writing and reading refuse a body whose height is less than its step, even with headroom
+checks disabled. `KHAOZ_NAV_PIECE_REASON_LOW_BODY` names the body by its zero-based index. The sections are
+`HEAD` for creation, `MAP` for writing and `BODY` for reading. The reader visits bodies in file order and checks
+each body's identity before its height, so an earlier refusal or an identity mismatch takes precedence.
+
 ### Path worlds
 
 A [`path_world`](src/worlddata/nav/path_world.hpp) is an immutable list of blocks. A world publishes a replacement

@@ -458,6 +458,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     the objects near a ray, and `khaoz_tiles_pick` finds what it hits.
   - `khaoz_tiles_open_map_surface`, `khaoz_tiles_read_map_surface` and `khaoz_tiles_release_map_surface` sample a world
     for a map picture. `khaoz_tiles_hash_manifest_regions` joins the hashes of regions into the hash of their world.
+  - Path world creation, square writing and square reading refuse a body whose height is less than its step, with
+    `KHAOZ_NAV_PIECE_REASON_LOW_BODY`.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted

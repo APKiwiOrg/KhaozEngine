@@ -145,8 +145,6 @@ public sealed partial class TileWorldView : IDisposable
     readonly TileWorldDocument _doc;
     readonly TileWorldCatalogs _catalogs;
     readonly TileWorldViewOptions _options;
-    readonly Func<int, int, int, bool> _terrainPickFilter;
-    readonly Func<TileObject, bool> _walkSurfacePickFilter;
     readonly Dictionary<string, IReadOnlyList<MeshHandle>> _propMeshes = new(StringComparer.Ordinal);
     // The one upload of PlaceholderParts every unresolved archetype's _propMeshes entry points at, null until an
     // archetype needs it. Freed once by UnloadPropMeshes, never per archetype.
@@ -216,9 +214,7 @@ public sealed partial class TileWorldView : IDisposable
         TileWorldPropClusters.ValidatedLayers validatedPropLayers =
             TileWorldPropClusters.Validate(catalogs, _options.PropLayers);
         _planes = Math.Max(0, doc.PlaneCount);
-        _terrainPickFilter = IsRenderedTerrain;
         _canApplyProfileBuild = CanApplyProfileBuild;
-        _walkSurfacePickFilter = IsGameplayObject;
         _onCpuBuild = onCpuBuild;
         _propLayerResolver = resolver;
         _propLayerQueueOptions = buildQueueOptions;
@@ -659,22 +655,6 @@ public sealed partial class TileWorldView : IDisposable
         _archetypeOverrides.Clear();
 
         if (_material.IsValid) _release.Add(_scene.UnloadTileGroundMaterial, _material);
-    }
-
-    // Refills the observer's interior when a move or an edit left it stale. Lazy rather than eager so a game
-    // that sets Observer every frame pays one flood fill per tile it actually walks onto.
-    void EnsureInterior()
-    {
-        if (!_interiorStale) return;
-        _interiorStale = false;
-        _interior.Rebuild(_doc, _observer, ObserverIndoors);
-        if (!_interior.Truncated || _interiorTruncationLogged) return;
-        // Once per view: the observer standing in an over-flagged interior would otherwise log every frame they
-        // walk through it. Developer diagnostics, never shown to a player, so it is deliberately not localized.
-        _interiorTruncationLogged = true;
-        _options.Log?.Invoke($"tile world: the interior around tile ({_observer.X}, {_observer.Z}) on plane " +
-                             $"{_observer.Plane} is larger than {MaxInteriorTiles} tiles, so the roofs past that " +
-                             "stay visible. Check the Indoors flags there.");
     }
 
     bool IndoorsAt(TileCoord tile) => (_doc.GetSettings(tile.X, tile.Z, tile.Plane) & TileSettings.Indoors) != 0;

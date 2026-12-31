@@ -17,6 +17,7 @@ public sealed partial class TileWorldView
         var handles = new RegionHandles(new MeshHandle?[_planes], props, Array.Empty<GroundCoverInstance>(),
             residency, profileManaged: true);
         _loaded[region] = handles;
+        _pickInputs.MarkRegionsStale();
         MarkCoverObjectsStale(region);
         RequestPropClusters(props);
         if (residency == TileRegionResidencyState.Gameplay) RequestGameplay(region, handles);
@@ -29,6 +30,7 @@ public sealed partial class TileWorldView
     {
         handles.ProfileManaged = true;
         handles.Residency = TileRegionResidencyState.Gameplay;
+        _pickInputs.MarkRegionsStale();
         RequestGameplay(region, handles);
     }
 
@@ -49,6 +51,7 @@ public sealed partial class TileWorldView
         ReplaceCover(handles, Array.Empty<GroundCoverInstance>());
         ReleaseAnimatedFoliage(handles);
         handles.Residency = TileRegionResidencyState.Decor;
+        _pickInputs.MarkRegionsStale();
         RequestGround(region, handles, TileGroundLod.Coarse4);
     }
 

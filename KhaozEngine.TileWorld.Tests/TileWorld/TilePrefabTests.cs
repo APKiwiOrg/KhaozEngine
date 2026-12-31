@@ -553,8 +553,11 @@ public class TilePrefabTests
 
         void RefusesWithoutWriting(TileWorldDocument target)
         {
-            string hash = TileWorldHash.OfWorld(target);
+            string hash = Identity();
             var before = (target.NextObjectId, target.AuthoredAt, target.Now, target.DirtyWrites);
+            // A world whose regions have another plane count has no hash.
+            string Identity() => failure == "region plane"
+                ? string.Concat(target.LoadedRegions.Select(TileWorldHash.OfRegion)) : TileWorldHash.OfWorld(target);
             void Stamp()
             {
                 if (failure == "tag copy changes plane") prefab.Objects[1].Plane = 0;
@@ -569,7 +572,7 @@ public class TilePrefabTests
                 _ => Record.Exception(Stamp),
             };
             Assert.Equal(before, (target.NextObjectId, target.AuthoredAt, target.Now, target.DirtyWrites));
-            Assert.Equal(hash, TileWorldHash.OfWorld(target));
+            Assert.Equal(hash, Identity());
             Assert.All(target.Regions.Values, region => Assert.False(region.Dirty));
             Assert.IsType(exceptionType, ex);
             Assert.Equal(parameter, (ex as ArgumentException)?.ParamName);

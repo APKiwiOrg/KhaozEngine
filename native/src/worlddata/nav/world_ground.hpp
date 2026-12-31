@@ -142,8 +142,6 @@ class world_ground {
     [[nodiscard]] bool has(node cell) const noexcept {
         return cell.layer >= 0 && cell.layer < stand_count(cell.x, cell.z);
     }
-    /// The stand beside this one that a step, or else the lowest stair, joins with it in either direction.
-    [[nodiscard]] std::optional<node> joined(node cell, direction step) const noexcept;
     /// The water sampled in a column, or minus infinity.
     [[nodiscard]] float water_height(direction column) const noexcept;
 

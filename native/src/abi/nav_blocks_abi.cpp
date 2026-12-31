@@ -36,6 +36,8 @@ khaoz_status cut_of(const khaoz_nav_square_desc& desc, std::optional<map_cut>& c
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         if (!same_numbers(held->owner->body, desc.bodies[i].numbers))
             refuse_piece(KHAOZ_NAV_PIECE_REASON_BODY, {KHAOZ_NAV_PIECE_MAP, i});
+        if (low_piece_body(held->owner->body))
+            refuse_piece(KHAOZ_NAV_PIECE_REASON_LOW_BODY, {KHAOZ_NAV_PIECE_MAP, i});
         bodies.push_back({held->owner, source_of(desc.bodies[i])});
     }
     ground_columns ground{desc.ground};

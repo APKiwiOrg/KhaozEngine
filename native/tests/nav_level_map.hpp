@@ -24,7 +24,8 @@ struct level_map {
     double step{0.4};
     double radius{0.2};
     double body_height{1.8};
-    float lift{}; ///< How far a body rests above each surface, as a capsule does on a slope.
+    float lift{};                          ///< How far a body rests above each surface, as a capsule does on a slope.
+    std::vector<std::vector<float>> lifts; ///< The same for each cell of each level, in place of the one for all.
 
     int width, height;
     nav::direction first{}; ///< Its first column in the world that it is a window of.
@@ -171,8 +172,8 @@ struct level_map {
         std::vector<khaoz_nav_layer> layers;
         for (const auto level : order) {
             auto& lifted = resting.emplace_back(levels[level]);
-            for (float& at : lifted)
-                at += lift;
+            for (std::size_t i = 0; i < lifted.size(); ++i)
+                lifted[i] += lifts.empty() ? lift : lifts[level][i];
             auto& open = clearance.emplace_back();
             auto& stands = accepted.emplace_back();
             auto& leaves = exits.emplace_back();

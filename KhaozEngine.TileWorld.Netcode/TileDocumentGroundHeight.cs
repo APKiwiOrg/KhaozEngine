@@ -51,12 +51,6 @@ public sealed class TileDocumentGroundHeight : ITileGroundHeight
         float worldX = TileWorldSpace.WorldX(tileX, document.TileSize);
         float worldZ = TileWorldSpace.WorldZ(tileZ, document.TileSize);
         int clamped = Math.Clamp(plane, 0, document.PlaneCount - 1);
-        if (!TileGroundHeight.TrySample(document, worldX, worldZ, clamped, out float terrain))
-            terrain = document.HeightAt(worldX, worldZ, clamped);
-        return catalogs is not null
-            && TileWalkSurfaces.TryHeightAt(document, catalogs, worldX, worldZ, clamped, out float surface)
-            && surface > terrain
-            ? surface
-            : terrain;
+        return TileLiveHeightQueries.GroundForBody(document, catalogs, worldX, worldZ, clamped);
     }
 }

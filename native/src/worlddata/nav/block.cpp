@@ -108,6 +108,7 @@ block_body::block_body(const body_facts& facts, const std::shared_ptr<const surf
     areas_ = connect_stands(*this);
     if (areas_.count <= 1)
         areas_.labels = std::vector<uint8_t>{};
+    spreads_ = spread_rests(*this);
 }
 
 void block_body::add_links(const body_facts& facts) {
@@ -223,9 +224,10 @@ bool block_body::refuses_link(const block_link& link, uint32_t areas) const noex
 
 std::size_t block_body::storage_bytes() const noexcept {
     std::size_t bytes = sizeof(*this) + closed_.storage_bytes() + noted_.storage_bytes() + linked_.storage_bytes() +
-                        bytes_of(steps_) + bytes_of(resting_) + bytes_of(notes_) + bytes_of(note_ranks_) +
-                        bytes_of(first_links_) + bytes_of(links_) + bytes_of(refusals_) + bytes_of(areas_.labels) +
-                        bytes_of(areas_.sizes) + bytes_of(areas_.outer) + bytes_of(areas_.landings);
+                        bytes_of(steps_) + bytes_of(resting_) + bytes_of(spreads_) + bytes_of(notes_) +
+                        bytes_of(note_ranks_) + bytes_of(first_links_) + bytes_of(links_) + bytes_of(refusals_) +
+                        bytes_of(areas_.labels) + bytes_of(areas_.sizes) + bytes_of(areas_.outer) +
+                        bytes_of(areas_.landings);
     for (const auto& plane : refusals_)
         bytes += bytes_of(plane.cells) + bytes_of(plane.links) + bytes_of(plane.steps);
     return own_ == own_columns::none ? bytes : bytes + columns_->storage_bytes();

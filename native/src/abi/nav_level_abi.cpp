@@ -9,10 +9,10 @@ namespace {
 using namespace khaoz::worlddata::nav;
 
 /// A missing block only matters while nothing else has said yes.
-khaoz_nav_world_verdict verdict_of(const level_columns& columns, bool yes) noexcept {
-    if (const auto place = columns.lacking(); place && !yes)
+khaoz_nav_world_verdict verdict_of(const level_columns& columns, level_answer said) noexcept {
+    if (const auto place = columns.lacking(); place && said != level_answer::yes)
         return {{{place->x, place->z}, 1}, KHAOZ_NAV_VERDICT_BLOCK, {}};
-    return {{}, static_cast<uint8_t>(yes), {}};
+    return {{}, static_cast<uint8_t>(said), {}};
 }
 
 /// Does the work of a call on the stands of a view, or on those that a drop holds.
@@ -47,18 +47,22 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_check_levels(khaoz_worldstore_token view
         const std::array outputs{output_range(on_level, count)};
         if (!outputs[0].valid || !apart(bodies, count, outputs))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        if (std::ranges::any_of(std::span(bodies, count),
-                                [](const auto& body) { return body.from.rank > KHAOZ_NAV_NO_RANK; }))
+        if (!std::ranges::all_of(std::span(bodies, count), [](const auto& body) {
+                return body.from.rank <= KHAOZ_NAV_NO_RANK && body.close_missing <= 1 &&
+                       std::ranges::all_of(body.reserved, [](uint8_t byte) { return byte == 0; });
+            }))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         return on_levels(view, [&](level_columns columns) {
             for (uint32_t i = 0; i < count; ++i) {
-                const auto& [from, begin_x, begin_z, to, feet] = bodies[i];
+                const auto& [from, begin_x, begin_z, to, feet, close_missing, reserved] = bodies[i];
                 const auto before = node_of(from);
                 const auto end = node_of(to.stand);
                 const auto begin = before ? ground_point{} : ground_point{begin_x, begin_z};
                 columns.ask_again();
-                const bool holds = end && on_leg_level(columns, {before, begin, *end, to.new_level != 0}, feet);
-                on_level[i] = verdict_of(columns, holds);
+                columns.close_missing(close_missing != 0);
+                const auto said =
+                    end ? on_leg_level(columns, {before, begin, *end, to.new_level != 0}, feet) : level_answer::no;
+                on_level[i] = verdict_of(columns, said);
             }
         });
     });
@@ -78,7 +82,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_stands_under(khaoz_worldstore_token view
                 const auto under = stand_under(columns, feet[i]);
                 stands[i] = under ? khaoz_nav_stand{under->x, under->z, static_cast<uint32_t>(under->layer)}
                                   : khaoz_nav_stand{0, 0, KHAOZ_NAV_NO_RANK};
-                found[i] = verdict_of(columns, under.has_value());
+                found[i] = verdict_of(columns, under ? level_answer::yes : level_answer::no);
             }
         });
     });

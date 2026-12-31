@@ -421,6 +421,7 @@ internal enum khaoz_nav_verdict
     KHAOZ_NAV_VERDICT_NO = 0,
     KHAOZ_NAV_VERDICT_YES = 1,
     KHAOZ_NAV_VERDICT_BLOCK = 2,
+    KHAOZ_NAV_VERDICT_UNSURE = 3,
 }
 
 internal partial struct khaoz_nav_segment
@@ -576,6 +577,7 @@ internal enum khaoz_nav_piece_reason
     KHAOZ_NAV_PIECE_REASON_RELIED = 18,
     KHAOZ_NAV_PIECE_REASON_REVISION = 19,
     KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS = 20,
+    KHAOZ_NAV_PIECE_REASON_LOW_BODY = 21,
 }
 
 internal enum khaoz_nav_piece_section
@@ -955,6 +957,18 @@ internal partial struct khaoz_nav_leg_body
     public khaoz_nav_waypoint_stand to;
 
     public khaoz_nav_vector feet;
+
+    [NativeTypeName("uint8_t")]
+    public byte close_missing;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
 }
 
 internal partial struct khaoz_nav_rest_point

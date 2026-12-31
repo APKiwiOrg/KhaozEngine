@@ -2,39 +2,35 @@ using System;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>The anchor and plane query of <see cref="TileWorldDocument.ObjectsIn"/> without iterator objects.
+/// <summary>The anchor query of <see cref="TileWorldDocument.ObjectsIn"/> without iterator objects.
 /// Intended for per-frame consumers. Region slots run Z then X and each resident list keeps its own order.</summary>
 internal readonly struct TileObjectCandidates
 {
     readonly TileWorldDocument _document;
     readonly TileRect _rect;
-    readonly int? _plane;
 
-    public TileObjectCandidates(TileWorldDocument document, TileRect rect, int? plane = null)
+    public TileObjectCandidates(TileWorldDocument document, TileRect rect)
     {
         _document = document;
         _rect = rect;
-        _plane = plane;
     }
 
     // The foreach pattern binds directly to this struct, avoiding IEnumerable and enumerator boxing.
-    public Enumerator GetEnumerator() => new(_document, _rect, _plane);
+    public Enumerator GetEnumerator() => new(_document, _rect);
 
     public struct Enumerator : IDisposable
     {
         readonly TileWorldDocument _document;
         readonly TileRect _rect;
-        readonly int? _plane;
         readonly int _minRx, _maxRx, _maxRz;
         int _rx, _rz;
         bool _regionsRemain, _hasObjects;
         TileList<TileObject>.Enumerator _objects;
 
-        internal Enumerator(TileWorldDocument document, TileRect rect, int? plane)
+        internal Enumerator(TileWorldDocument document, TileRect rect)
         {
             _document = document;
             _rect = rect;
-            _plane = plane;
             _objects = default;
             _hasObjects = false;
             _regionsRemain = !rect.IsEmpty;
@@ -57,9 +53,7 @@ internal readonly struct TileObjectCandidates
                     while (_objects.MoveNext())
                     {
                         TileObject candidate = _objects.Current;
-                        if (_rect.Contains(candidate.X, candidate.Z)
-                            && (_plane is null || candidate.Plane == _plane.Value))
-                            return true;
+                        if (_rect.Contains(candidate.X, candidate.Z)) return true;
                     }
                     _objects.Dispose();
                     _hasObjects = false;

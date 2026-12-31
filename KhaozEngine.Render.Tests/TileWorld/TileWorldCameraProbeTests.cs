@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Render3D;
@@ -202,11 +203,14 @@ public class TileWorldCameraProbeTests
         Assert.True(reach < bed.Distance - Radius);
     }
 
-    [Fact]
-    public void A_wall_the_filter_accepts_stops_the_boom()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1000)] // ids that the index does not know
+    public void A_wall_the_filter_accepts_stops_the_boom(int shift)
     {
         TileWorldDocument doc = TileRenderTestData.HouseWorld();
         using TileWorldView view = View(doc, out var bounds);
+        foreach (TileObject wall in doc.GetRegion(TileRenderTestData.Region)!.Objects) wall.Id += shift;
         var origin = new Vector3(11.5f, 1.5f, -10.5f);
 
         float reach = Reach(view, bounds, a => a.Id == "wall", origin, -Vector3.UnitX);
@@ -241,24 +245,86 @@ public class TileWorldCameraProbeTests
         Assert.Equal(Length, reach);
     }
 
-    [Fact]
-    public void A_visible_roof_on_the_plane_above_stops_the_boom()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1000)] // ids that the index does not know
+    public void A_visible_roof_on_the_plane_above_stops_the_boom(int shift)
     {
         TileWorldDocument doc = TileRenderTestData.HouseWorld();
         using TileWorldView view = View(doc, out var bounds);
         view.RoofMode = RoofVisibility.AlwaysVisible;
+        foreach (TileObject roof in doc.GetRegion(TileRenderTestData.Region)!.Objects) roof.Id += shift;
 
         float reach = Reach(view, bounds, a => a.IsRoof, new Vector3(11.5f, 1.5f, -10.5f), Vector3.UnitY);
 
         Assert.Equal(doc.PlaneHeight - 1.5f - Radius, reach, 1e-3f);
     }
 
-    [Fact]
-    public void A_hidden_roof_never_stops_the_boom()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void One_call_answers_for_the_world_before_the_game_edits_it(bool inBounds)
     {
+        TileWorldDocument doc = TileRenderTestData.HouseWorld();
+        using TileWorldView view = View(doc, out var bounds);
+        view.RoofMode = RoofVisibility.AlwaysVisible;
+        void RemoveRoofs()
+        {
+            foreach (TileObject roof in doc.AllObjects().Where(o => o.Plane == 1).ToArray()) doc.RemoveObject(roof.Id);
+        }
+        bool Box(TileObjectArchetype archetype, out Vector3 min, out Vector3 max)
+        {
+            if (inBounds) RemoveRoofs();
+            return bounds(archetype, out min, out max);
+        }
+        var probe = new TileWorldCameraProbe(view, Box, archetype =>
+        {
+            if (!inBounds) RemoveRoofs();
+            return archetype.IsRoof;
+        });
         var origin = new Vector3(11.5f, 1.5f, -10.5f);
 
-        using (TileWorldView view = View(TileRenderTestData.HouseWorld(), out var bounds))
+        Assert.Equal(doc.PlaneHeight - 1.5f - Radius, probe.Reach(origin, Vector3.UnitY, Length, Radius), 1e-3f);
+        Assert.Equal(Length, probe.Reach(origin, Vector3.UnitY, Length, Radius));
+    }
+
+    [Fact]
+    public void The_camera_filter_sees_the_nearest_box_across_both_planes_first()
+    {
+        var doc = new TileWorldDocument { PlaneCount = 2 };
+        doc.GetOrCreateRegion(TileRenderTestData.Region);
+        doc.SetUnderlay(6, 6, 0, TileRenderTestData.Grass);
+        doc.AddObject("tree", 6, 6, 0, 0);
+        doc.AddObject("rock_large", 6, 6, 1, 0);
+        using TileWorldView view = View(doc, out var bounds);
+        var filtered = new List<string>();
+
+        float reach = Reach(view, bounds, item =>
+        {
+            filtered.Add(item.Id);
+            return true;
+        }, new Vector3(6.5f, 8f, -6.5f), -Vector3.UnitY);
+
+        Assert.Equal(new[] { "rock_large" }, filtered);
+        Assert.Equal(8f - doc.PlaneHeight - GreyboxMeshResolver.RockHeight - Radius, reach, 1e-4f);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the ids of the roofs lead to trees far away
+    public void A_hidden_roof_never_stops_the_boom(bool shared)
+    {
+        var origin = new Vector3(11.5f, 1.5f, -10.5f);
+        TileWorldDocument doc = TileRenderTestData.HouseWorld();
+        if (shared)
+        {
+            TileRegion far = doc.GetOrCreateRegion(new RegionCoord(1, 0));
+            foreach (TileObject roof in doc.AllObjects().Where(o => o.Plane == 1).ToArray())
+                far.Objects.Add(new TileObject { Id = roof.Id, ArchetypeId = "tree", X = 75, Z = 10 });
+            doc.RebuildObjectIndex();
+        }
+
+        using (TileWorldView view = View(doc, out var bounds))
         {
             view.RoofMode = RoofVisibility.Interior;
             view.Observer = new TileCoord(11, 10, 0);
@@ -319,5 +385,26 @@ public class TileWorldCameraProbeTests
         float reach = Reach(view, bounds, a => a.Id == "wall", origin, Vector3.UnitY);
 
         Assert.Equal(Length, reach);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_box_containing_the_origin_is_skipped_alone_even_when_another_has_its_id(bool shared)
+    {
+        var doc = new TileWorldDocument();
+        doc.GetOrCreateRegion(TileRenderTestData.Region);
+        TileObject around = doc.AddObject("wall", 10, 10, 0, 0), ahead = doc.AddObject("wall", 14, 10, 0, 0);
+        if (shared) ahead.Id = around.Id;
+        using TileWorldView view = View(doc, out _);
+        static bool Post(TileObjectArchetype archetype, out Vector3 min, out Vector3 max)
+        {
+            (min, max) = (new Vector3(-0.5f, 0f, -0.5f), new Vector3(0.5f, 2f, 0.5f));
+            return true;
+        }
+
+        float reach = Reach(view, Post, _ => true, new Vector3(10.5f, 1f, -10.5f), Vector3.UnitX);
+
+        Assert.Equal(4f - 0.5f - Radius, reach, 1e-4f);
     }
 }

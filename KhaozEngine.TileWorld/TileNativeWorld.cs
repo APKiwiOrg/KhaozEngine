@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -14,7 +15,8 @@ internal sealed unsafe partial class TileNativeWorld
     private readonly Lock _asking = new();
     private readonly TileRowWriter _rows = new();
     private TileNativeWriter? _writer;
-    private TileVersion? Newest { get; set; }
+    private volatile TileVersion? _newest;
+    private TileVersion? Newest { get => _newest; set => _newest = value; }
     private bool _failNextHandover;
     private PrepareFault _prepareFault;
 
@@ -37,6 +39,28 @@ internal sealed unsafe partial class TileNativeWorld
         lock (_asking) return Ask().Hold();
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal TileQueryView AcquireQueries(TileWorldCatalogs? catalogs = null)
+    {
+        var version = Newest;
+        if (version is not null && version.At == _document.Now &&
+            (catalogs is null || version.CatalogSelection.Matches(catalogs, TileCatalogWrites.Count)) &&
+            version.QueryView is { } view && view.TryRetain())
+            return view;
+        return AcquireCurrentQueries(catalogs);
+    }
+
+    private TileQueryView AcquireCurrentQueries(TileWorldCatalogs? catalogs)
+    {
+        lock (_asking)
+        {
+            var view = Ask(catalogs).OpenQueryView();
+            if (!view.TryRetain())
+                throw new ObjectDisposedException(nameof(TileQueryView));
+            return view;
+        }
+    }
+
     /// <summary>Gets a hidden version of the current document for a question on the writing thread.</summary>
     internal TileVersion Ask(TileWorldCatalogs? catalogs = null)
     {
@@ -55,10 +79,7 @@ internal sealed unsafe partial class TileNativeWorld
         if (previous is not null && previous.At == _document.Now && !replace)
         {
             if (catalogs is not null)
-            {
-                previous.CatalogsOf = catalogs;
-                previous.CatalogsAt = sampled;
-            }
+                previous.RememberCatalogSelection(catalogs, sampled);
             version = previous;
             return true;
         }
@@ -73,16 +94,21 @@ internal sealed unsafe partial class TileNativeWorld
                 return false;
             }
             image = new(staged);
+            // Decoding the private image advances the global catalog stamp.
+            long checkedAt = TileCatalogWrites.Count;
+            if (checkedAt != sampled && image.MatchesValues(catalogs!))
+                sampled = checkedAt;
         }
-        version = HandOver(_writer ??= new TileNativeWriter(), previous, image, replace, catalogs ?? previous?.CatalogsOf,
-            catalogs is null ? previous?.CatalogsAt ?? 0 : sampled);
+        var selection = previous?.CatalogSelection;
+        version = HandOver(_writer ??= new TileNativeWriter(), previous, image, replace, catalogs ?? selection?.Catalogs,
+            catalogs is null ? selection?.Stamp ?? 0 : sampled);
         return true;
     }
 
     private static bool EqualCatalogs(TileVersion? version, TileWorldCatalogs selection, long sampled)
     {
         if (version?.Catalogs is not { } image) return false;
-        return (version.CatalogsOf == selection && version.CatalogsAt == sampled) || image.MatchesValues(selection);
+        return version.CatalogSelection.Matches(selection, sampled) || image.MatchesValues(selection);
     }
 
     private TileVersion HandOver(TileNativeWriter writer, TileVersion? previous, TileCatalogImage? image,

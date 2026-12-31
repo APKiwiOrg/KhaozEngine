@@ -271,6 +271,9 @@ force-include the [shared pragma header](src/common/fp_environment.hpp). Such a 
 platform. It follows quoted includes through first-party headers and identifies the file that includes
 `<numeric>`. Product CI audits each shipping RID's compile database against its source snapshot and
 also audits the Linux sanitizer build.
+The guard preserves pending exception flags on entry and restores the caller's flags on return. It
+uses the floating-point control and status registers used by native scalar arithmetic.
+The register boundaries were checked in Clang 23 and GCC 15.2 disassembly on ARM64 and x64.
 Both checks use the [same exception list](scripts/native_fp_exceptions.py) for the JPEG thumbnail
 decoder in the shared native object target. The decoder uses `/fp:strict` with MSVC and
 `-ffp-contract=off` on other compilers.
@@ -3328,6 +3331,11 @@ The writer refuses what would pass these limits. It also refuses maps of differe
 small, an open cell that is not accepted, two stands of one height in a column, and an origin from which a cell
 centre rounds to another place than in the path world.
 
+Path world creation, writing and reading refuse a body whose height is less than its step, even with headroom
+checks disabled. `KHAOZ_NAV_PIECE_REASON_LOW_BODY` names the body by its zero-based index. The sections are
+`HEAD` for creation, `MAP` for writing and `BODY` for reading. The reader visits bodies in file order and checks
+each body's identity before its height, so an earlier refusal or an identity mismatch takes precedence.
+
 ### Path worlds
 
 A [`path_world`](src/worlddata/nav/path_world.hpp) is an immutable list of blocks. A world publishes a replacement
@@ -3348,11 +3356,12 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal, for the default budget when passed zero |
 | `khaoz_nav_world_budget_drain` | Frees queued storage on the loader, using the default budget when passed zero |
 
-A retained route covers the blocks touched by the body's radius along its walking legs and at airborne endpoints.
-Those are the same blocks that a question asks for before it delivers the route. Ask `khaoz_nav_route_step` before each
-step all the same, also before the first: a change in between can have replaced a block, and one that the budget refused
-can have asked old searches and routes to let go. Then the search answers `CHANGED` and the route zero, although the
-published list is still the same.
+A retained route covers the blocks within the body's radius and half a cell along its walking legs and at airborne
+endpoints. The half cell on each axis is there because the height at which a body rests between the middle of a column
+and its border depends on the next column too. Those are the same blocks that a question asks for before it delivers the
+route, unless it closed missing blocks. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
+a change in between can have replaced a block, and one that the budget refused can have asked old searches and routes to
+let go. Then the search answers `CHANGED` and the route zero, although the published list is still the same.
 
 Each view and hold has its own release call. A view of a path world also works with the start, segment, cell and
 column calls. The ordinary path batch can use it for a one-off question. Use `khaoz_nav_world_path` for a question that
@@ -3387,14 +3396,16 @@ buffer. Its next resume starts the same question over. For a goal of chosen cell
 square counts as read from the start, because the caller read the cells there. After `CHANGED` it has to choose them
 again and ask a new question. A search that answered `CHANGED` holds no block.
 
-A search does not ask for a block that a step only touches. Before a route is delivered, each block that the body
-touches on its legs has to be there, and the question stops at the first one that is not. When it has come, the same
-route is delivered. A list notes for each block in which directions an existing block is missing, so a question asks only
-beside those. A goal with an extent needs the columns whose centres lie in its square, and not the blocks around them.
+A search does not ask for a block that a step only touches. Before a route is delivered, each block within the body's
+radius and half a cell of its legs has to be there, and the question stops at the first one that is not. When it has
+come, the same route is delivered. A list notes for each block in which directions an existing block is missing, so a
+question asks only beside those. A goal with an extent needs the columns whose centres lie in its square, and not the
+blocks around them.
 
 The caller can turn on `close_missing` when a block will not come. A closed block has no ground for a stand or for a
 footprint. The question then takes no stand, step, landing or straightened line on which the body touches one, as on a map
 without that ground. A route can keep a column or two away from the border of the loaded blocks, or find no way there.
+It only keeps the footprint clear of a closed block, so beside such a route the level of a body can still answer `BLOCK`.
 If no goal cell is usable, a region draws the search nearer only when a column centre in its square is in a closed
 block. A point draws the search nearer when its own column is closed, or when its column has a stand at that height
 and a closed block is the only obstacle to the body's footprint. The result then ends on the nearest reachable ground.
@@ -3460,43 +3471,69 @@ its point nearest to the feet and from there to the side to them. When the leg s
 nearer end. There are three ways to the side, the straight one and one around either corner. One of them that says yes
 is enough, so the answer does not depend on how the map lies.
 
-| In the column of the feet | On the level of the leg |
+| In the column of the feet | Answer |
 | --- | --- |
-| The level has a stand | When it rests at the height nearest to the feet, the lower one of two, and the body is not under it |
-| It has none, beside a wall or over an edge | When the feet are within a step of the last height on the way and nearer to it than to every other stand there, where a tie goes to the other one, and the body is not under it |
-| It has none, and in a column before it another stand lay within a step of that height | No |
-| The column lies beyond the edge | As without any stand |
+| The level has a stand, and the feet rest on it: it is the nearest one to them, the lower of two, and the body is not under it | `YES` |
+| The level has a stand, and the feet do not rest on it | `NO` |
+| The level has a stand, and only the unknown slope of another floor leaves it open | `UNSURE` |
+| The level has none, and another stand lies within a step of the feet | `NO`, the body is on another level |
+| The level has none, and no other stand is that near | `UNSURE` |
+| The world has no such column | `UNSURE` |
 
-A wrong yes takes a waypoint on another floor, and a wrong no costs some ticks, so in doubt the answer is no. A level
-never goes on behind a hole: what stands there may be another deck behind a rail. A body is under a level when the level
-is at least its height and at least one and a half steps over the feet. It is also under it when it fits between the level and a
-captured surface that the feet are nearer to, whether or not anybody may stand there, because on a slope the feet can be
-higher than the middle of their column. Any other body below a level is on its way up to it: just over the border of a
-column it still has the height of the slope that it came from. A height is at least twice the radius here, and a step at
-least a millimetre, or a body without one would lose its own level to rounding.
+A wrong yes takes a waypoint on another floor. So only a stand says yes. Without one, beside a wall, over an edge or
+behind a hole, a height alone cannot tell floors close above each other apart, however the level got there. The creature
+goes on towards the waypoint and asks again, which costs some ticks and never more: a waypoint always lies on a stand.
 
-Every waypoint lies in the middle of its column, and a body that rests there is always on the level of its leg, or it
-would wait for ever. The heights here are those of the middle too, while towards a corner of its column a level rises or
-falls by up to one and a half steps. For a body low enough to fit between two levels that near each other the answer is only sure in the middle. Near
-the rim it can get no on its own level, so it has to steer on to the middle, and yes for the other one.
+*Heights.* The stands are compared by the height at which the body would rest at the very point of its feet, the one of
+`khaoz_nav_rest_heights`. The height in the middle of a column is not enough: towards a corner a level can rise or fall
+by a step and a half, which is more than the room between two floors of a low body. So a body that rests in the column of
+a waypoint, on its stand, is always on the level of the leg, wherever in the column it is.
 
-Ask for a body that something carries, or that has come down in the column where it lands. In the air within a step of
-a deck the answer can be yes. Feet on a surface where nothing may stand, more than a step above the level, can get yes
-for the level below them too. On the way to the first waypoint `from.rank` is `KHAOZ_NAV_NO_RANK`, and a greater one is
-refused as a wrong argument.
+*Other floors.* A body is under a level that lies at least its height over the feet. It is on another floor when it fits
+between the level and a captured surface that the feet are nearer to, whether or not anybody may stand there. Any other
+body below a level is on its way up to it. A height is at least twice the radius here, and a step at least a
+millimetre, or a body without one would lose its own level to rounding. Floors just the body's height apart can lie a
+millimetre closer. Two rounded heights stay within that up to 16,384 m above or below zero, so the ground has to lie
+there. Along X and Z the answers are the same 30 km out.
+
+Only the height in the middle of its column is known of a surface. Towards the feet it can rise or fall by a step for
+each cell, and on a slope a capsule rests above the floor straight under it, by up to
+`radius * (sqrt(1 + 2 * (step / cell)^2) - 1)`. Where the feet could be on such a slope the answer is `UNSURE`. In the
+middle of a column nothing is open, so a creature that goes on gets its answer there. A stand with steps to all sides
+rests as its floor slopes, and its height at the feet says it. Between the middles of the columns that a step joins the
+ground counts as even: the bake has no hollow or hump between them, and neither does a route.
+
+*Rims.* The column under the middle of the feet decides, as it does for the start of a search and on a whole map. So a
+body that hangs on the rim of a deck, with its middle beyond the edge, is on the level below. It goes on, comes down and
+follows its route. `UNSURE` would hold it there when the waypoint lies right under it.
+
+*Holes.* A level never goes on behind a hole: what stands there may be another deck behind a rail.
+
+*Cost.* The heights at the feet take the neighbour columns, about as much work as all the rest. A block therefore stores
+for each stand [how far its height can be from the middle one](src/worlddata/nav/rest_spread.cpp) within its column, and
+the exact heights are only worked out where that range leaves the answer open. The range comes from the block alone. A
+stand at the border of its block has none, so no neighbour can make it wrong and the order in which blocks come does not
+matter. It takes four bytes for each surface and body, and nothing in a level block.
+
+Ask for a body that something carries, or that has come down in the column where it lands. In the air over a deck the
+answer can be yes. On the way to the first waypoint `from.rank` is `KHAOZ_NAV_NO_RANK`, and a greater one is refused as a
+wrong argument. A leg gets `NO` when the list does not have the stand from which its level is followed: the one at its
+nearer end, or where it ends when the level changes on the way.
 
 The stand under a body has the rank that `khaoz_nav_find_rests` names when both can answer. It reads the column of the
-feet alone, so it also answers where a block that the rest question needs around them is not loaded. It differs from the
-level of a leg on purpose where a body stands over the edge of a deck: only the ground is under it, and it is still on
-the level of the deck.
+feet alone, so it also answers where a block that the rest question needs around them is not loaded.
 
 A view answers from the newest list. A route's ranks count in that list as long as `khaoz_nav_route_step` calls the
 route current. `BLOCK` says that no way gave a yes and that one needs a block that exists and is not loaded. Every
-column on the three ways lies within the body's radius of the leg when the feet do, and a current route holds the
-blocks of all those columns, so such feet never get it. A follower that takes a waypoint early stands farther from its
-next leg for some ticks. It can get `BLOCK` there, or `NO` on a slope behind a corner, and steers on until it comes
-closer. During a drop the route may be old. Pass the drop then: the blocks that it holds answer, also when the newest
-list has others in their place, and every other block that exists counts as missing.
+column on the three ways lies within the body's radius of the leg when the feet do, the columns beside the feet lie
+within half a cell more, and a current route holds the blocks of all of these, so such feet never get it. A question
+that closed missing blocks is the exception: its route can pass closer to one. Ask with `close_missing` for the bodies
+on such a route. A missing block then counts as one without any ground, the heights end level towards it as towards a
+wall, and `BLOCK` never comes. A follower that takes a waypoint early stands farther from its next leg for some ticks.
+It can get `BLOCK` or `UNSURE` there, and steers on until it comes closer. During a drop the route may be old. Pass the
+drop then: the blocks that it holds answer, also when the newest list has others in their place, and every other block
+that exists counts as missing. A landing in the last column before a block that the drop does not hold gets `BLOCK`
+between its middle and that border, unless the body closes missing blocks.
 
 **What a list checks.** A file cannot know which stands another square has. So a new list follows each step, note and
 link that leaves one of its blocks, and refuses it with the column where the stand is missing. It looks again only at the
@@ -3985,7 +4022,7 @@ the name gives another.
 
 Steps 19001 to 19009 replay the [walk rows](src/worlddata/tiles/walk_rows.hpp) and the reach of the catalog. The native
 side calls the kernel. The managed side reads the rows through the C export and builds the same table from the live
-document with `TileObjectPlacement`. The reach has no C export, so that side takes it from `TileWalkSurfaces`. Their
+document with `TileObjectPlacement`. The reach has no C export, so that side repeats the frozen rule. Their
 payload is operation 1 `read-walk-surfaces`, the counted worlds and the queries. Every world is published before the first
 query.
 
@@ -4035,7 +4072,7 @@ the name says otherwise. Heights that end at corner 1 1 are a layer whose last e
 
 Steps 20001 to 20008 replay the [lowest corner](src/worlddata/tiles/lowest_corner.hpp) of a range. The native side calls
 the kernel. The managed side calls the C export and compares it with `TileCollisionBoxes.LowestCornerCm`. The corners under
-world extents have no C export, so that side takes them from `TileLoadedCorners`. Their payload is operation 1
+world extents have no C export, so that side repeats the frozen rule. Their payload is operation 1
 `lowest-corner`, the counted worlds of steps 15001 to 15015 and the queries. Every world is published before the first
 query.
 
@@ -4227,7 +4264,7 @@ The objects are in region 0 0 without a tag list of their own. All of that holds
 Steps 22400 to 22413 replay the [clearance rules](src/worlddata/tiles/clearance_query.hpp). The native side holds each plan
 until its document is gone, and then runs the kernel on every world in all four forms of the arithmetic that the probe steps
 describe. The managed side takes its rows from `khaoz_tiles_check_clearance`, in the form of its own runtime. It also runs
-the shipping `TileWorldClearance.Check` and the [managed adapter](../KhaozEngine.TileWorld/README.md#clearance-check-comparison)
+the shipping `TileWorldClearance.Check` and the [managed adapter](../KhaozEngine.TileWorld/README.md#clearance-snapshot)
 of the native check, each on fresh meshes. Of both it compares the code, the region, the tile and the overlap of each issue,
 or the exception with its parameter, and both have to ask for the same meshes in the same order. They show the other fields
 only in their messages, so those are compared with the frozen check alone.
@@ -6227,12 +6264,23 @@ centimetre with ties to even. The lift wraps in signed 32-bit arithmetic before 
 | Strict | `TryReadCornerHeight` | Skips the west or south step at the signed minimum and stops at the first known unloaded region. It fills availability, the inspected keys without repeats, the blocking owner of a miss and `strict`. |
 
 `legacy` and `strict` come from separate calls, because either search can reach a short layer that the other never
-reads. `khaoz_tiles_sample_bilinear` repeats `HeightAt` with four legacy corners in the order southwest, southeast,
-northwest, northeast. It converts each corner to metres once, then interpolates the south edge, the north edge and
-between them. An admitted read always finds a height unless a corner fails.
+reads. `khaoz_tiles_sample_bilinear` answers what `HeightAt` does, from four legacy corners in the order southwest,
+southeast, northwest, northeast. It converts each corner to metres once, then interpolates the south edge, the north
+edge and between them. An admitted read always finds a height unless a corner fails.
 
-`khaoz_tiles_lowest_corner` repeats `TileCollisionBoxes.LowestCornerCm`, the ground search under a collision box, for a
-range with both ends included. The [kernel](src/worlddata/tiles/lowest_corner.hpp) goes through the resident regions in
+`khaoz_tiles_hold_query_view` admits and retains one version for the raw `khaoz_tiles_query_*` calls. A catalog-bound
+read context lets the same view answer walk-surface questions. The caller keeps the view until all readers have
+returned. The corner and lattice scalar calls have bounded traversal and borrow their inputs for the duration
+of the call, so the managed imports suppress the GC transition for those two calls. A call with a released view is not
+detected.
+
+`khaoz_tiles_query_body_height` answers the drawn ground under a point, or the bilinear height where nothing is drawn.
+With `with_walk` it answers the highest walk surface there when that is higher. It then needs a view with a catalog and
+refuses any other with `KHAOZ_ERROR_INVALID_ARGUMENT`, as the walk queries do. `khaoz_tiles_query_walk_hits` returns every
+surface that a ray lands on, nearest first, for a caller that filters them.
+
+`khaoz_tiles_lowest_corner` answers what `TileCollisionBoxes.LowestCornerCm` does, the ground search under a collision
+box, for a range with both ends included. The [kernel](src/worlddata/tiles/lowest_corner.hpp) goes through the resident regions in
 document order and never through the space between them, so a range over the whole signed domain costs no more than the
 regions in it.
 
@@ -6249,7 +6297,7 @@ regions in it.
   even when it reaches no region.
 
 `loaded_corners` has no C export. It holds the bounding corners of all resident regions and turns world extents in double
-into a range inside them, as `TileLoadedCorners` does. An extent past the bounds stops at them, and NaN takes the lower one.
+into a range inside them. An extent past the bounds stops at them, and NaN takes the lower one.
 
 Three exports repeat [TileGroundTriangles](../KhaozEngine.TileWorld/TileGroundTriangles.cs) through one
 [native kernel](src/worlddata/tiles/ground_triangles.hpp). `khaoz_tiles_is_drawable` answers `IsDrawable`.
@@ -6316,7 +6364,7 @@ to the lowest and the highest vertex of its triangle.
 `khaoz_tiles_raycast_ground` answers `TileRaycast.Pick` without a tile filter. Its
 [kernel](src/worlddata/tiles/ground_ray.hpp) walks the tiles under the ray and tests the triangles that
 `describe_ground` places in each, from both sides and with `NoDraw` tiles included. Vertices are placed from tile
-(0, 0), as in the managed pick, because a nearer origin gives other bits far away.
+(0, 0), because a nearer origin gives other bits far away.
 
 | Rule | Value |
 | --- | --- |
@@ -6336,6 +6384,38 @@ that the C# conversion gives and finds nothing.
 [vector_math.hpp](src/worlddata/tiles/vector_math.hpp) repeats the .NET 10 `Vector3` dot product, cross product, length
 and normalization with the same rounding steps. No product is fused with a sum, on any processor. The dot product adds
 x and y, then z and a zero, and the zero decides the sign of a hit at distance zero.
+
+`khaoz_tiles_pick` answers what a view or a camera points at, on a held view with a catalog. `kind` asks for the
+surface, the objects or both. The caller lends the scene for one call, and no kernel keeps any of it:
+
+| Input | Content | Counts for |
+| --- | --- | --- |
+| Regions | The Gameplay regions of one plane, sorted by signed x, then z, and whether each one draws its ground | The surface |
+| Water | The prepared rectangles that the view draws | The surface |
+| Cut | The RGBA8 field of the interior cut and its float uniforms | Both |
+| Cut archetypes | The ids that the cut applies to. An object box carries that answer in its own `cut` | The surface |
+
+The [surface](src/worlddata/tiles/pick_surface.hpp) is the nearest of three, at a distance in metres with the limit inside:
+
+- **Ground:** the ground ray over the listed regions that draw their ground, without `NoDraw` tiles.
+- **Water:** the nearest rectangle, and of two at one distance the one with the lower tile x, then z. A level ray never
+  hits water. Water wins over ground only when it is strictly nearer.
+- **Walk surface:** the nearest one of an object in a listed region whose point is not cut away. It wins a tie with both.
+
+[Objects](src/worlddata/tiles/pick_objects.hpp) take two calls, because only the caller knows the box of a model.
+`khaoz_tiles_pick_object_candidates` names the objects of the plane under the ray and up to 8 tiles beside it, in region
+and slot order, and numbers their archetypes as it meets them. The caller supplies one local box for each archetype, at
+its number, and hands the boxes and the candidates to `khaoz_tiles_pick` with the same view and ray. A candidate whose
+slot holds another object is skipped, and one whose number has no box refuses the call.
+
+- Equal keys of one region share one text, so a search looks an archetype up once for each region.
+- The ray turns once for each archetype and quarter turn, not once for each object.
+
+- Distances are in units of the length of the direction. A box entered at the limit or past it is a miss.
+- Hits come nearest first, and at one distance the lower object id comes first.
+- A cut box reports its first visible point, and none when all of it is cut away.
+- `starts_inside` says that the ray begins in the box, which the camera probe leaves out.
+- Which regions are Gameplay is not asked here. `TileWorldView` asks it for each hit after the call.
 
 A collision [flag map](src/worlddata/tiles/collision_map.hpp) is a registered document of its own, with its own
 lineage and no catalog binding. It stores one block of u16 flags per region, by plane, then Z, then X, with 4096
@@ -6814,13 +6894,13 @@ far from the origin. It returns one of three outcomes:
 | --- | --- |
 | `clear` | No depth is greater than the tolerance. An equal depth is clear, and a NaN tolerance finds nothing. A negative one finds even a depth of zero. |
 | `penetration` | The deepest sample with its depth and its world point. The first of equal depths wins. |
-| `singular_obstacle` | The determinant of the obstacle matrix is zero, where the managed probe throws an `ArgumentException` for `obstacleToWorld`. The inverse comes first, so this holds without samples as well. A NaN determinant is no failure and leaves every depth at zero. |
+| `singular_obstacle` | The determinant of the obstacle matrix is zero, which C# reports as an `ArgumentException` for `obstacleToWorld`. The inverse comes first, so this holds without samples as well. A NaN determinant is no failure and leaves every depth at zero. |
 
 .NET takes the SSE form of `Matrix4x4.Invert` where it has SSE, and a plain cofactor form elsewhere. It adds a product in
 one fused step where the processor has one, in `Vector3.Transform` and in the SSE form. So a turned obstacle far from the
 origin can have another inverse on arm64 than on x64, by up to 0.00024 metres at 2,000 metres, and an almost singular
 matrix can fail on one of them alone. `runtime_math` holds both choices as an argument, so the kernel gives the bits of
-the managed check on every machine without asking the processor. The caller finds them by what the runtime answers, as
+.NET on every machine without asking the processor. The caller finds them by what the runtime answers, as
 [TileRuntimeMath](../KhaozEngine.TileWorld/TileRuntimeMath.cs) does. The
 [shared inverse](src/common/matrix_inverse.cpp) keeps both forms available for glTF geometry while it needs to match
 the managed loader.
@@ -6847,9 +6927,8 @@ because a load that throws ends the check there. `khaoz_tiles_release_clearance_
 `acquire_clearance_plan` in [tiles_plan.hpp](src/abi/tiles_plan.hpp) shares the plan with a later native step, so the
 plan can outlive its handle.
 
-An archetype whose `Id` is null has no outcome, because the managed check throws an `ArgumentNullException` for a
-parameter of the dictionary behind it. When the scan reaches such an object, the prepare call returns
-`KHAOZ_ERROR_UNSUPPORTED` and no handle. A caller has to run the managed check for that world.
+An archetype whose `Id` is null has no outcome. When the scan reaches such an object, the prepare call returns
+`KHAOZ_ERROR_UNSUPPORTED` and no handle, and the public check throws an `ArgumentNullException` for `key`.
 
 `check_clearance` in [clearance_query.hpp](src/worlddata/tiles/clearance_query.hpp) does the rest of the check. It takes the
 plan and one input for each of its meshes, which is the borrowed geometry or the reason why the source gave none. Another
@@ -6864,20 +6943,20 @@ number of inputs throws a `std::logic_error`. The issues come out in this order:
 Each rule places its subjects in the order of the plan and then its obstacles, and an object is placed once for the whole
 check. This happens even when the other side is empty. All objects of a piece use the archetype that the plan gives the
 piece. The first object whose ground cannot be read ends the check, and so does the first probed obstacle without an
-inverse. Such a failure leaves no issue, as an exception of the managed check does. An overlap names the region of the
+inverse. Such a failure leaves no issue, because the public check throws for it. An overlap names the region of the
 anchor tile of its subject, which can differ from the region that lists the object.
 
 `sort_as_list` in [list_sort.hpp](src/worlddata/tiles/list_sort.hpp) puts each side into id order with the steps of the .NET
 10 `List.Sort`. That sort is not stable, so objects that share an id come out in an order that `std::sort` and
-`std::stable_sort` do not give. It goes when the managed check does.
+`std::stable_sort` do not give. The order of the findings depends on it.
 
 `find_overlaps` puts the obstacles of a rule into buckets of 16 metres in x and z. An obstacle over more than 1024 buckets
 stays out of them and is considered for every subject, and a subject over more than that considers every obstacle. A pair
 is probed when its planar bounds touch, shared edges included, whichever planes its objects stand on. Two objects with the
 same id are never probed, even when they are different objects.
 
-A mesh whose heights need more samples than a .NET array holds ends the check as a `tall_piece`. The managed check has no
-such limit, so a caller has to run it for that world.
+A mesh whose heights need more samples than a .NET array holds ends the check as a `tall_piece`. The public check then
+names the mesh in a `NotSupportedException`, where visiting that many samples would keep the caller waiting.
 
 `khaoz_tiles_check_clearance` runs the check on the handle of a plan. The caller gives one descriptor for each mesh of
 `khaoz_tiles_read_clearance_inputs`, in that order, with the geometry or with the reason why the source gave none. It also
@@ -6910,14 +6989,14 @@ text array twice. The records hold what the managed messages say, but no message
 
 A check that ended early has no issue. Its failure is in the counts, in one of three kinds:
 
-| Kind | Fields | In the managed check |
+| Kind | Fields | What the public check throws |
 | --- | --- | --- |
 | Placement | The object by region, slot, id and plane, and the outcome of the height that could not be read | The exception of that outcome |
 | Singular obstacle | The object | An `ArgumentException` for `obstacleToWorld`. No world leads there, because a yaw always has an inverse |
-| Too many samples | The ordinal of the mesh | No failure, so a caller has to run the managed check |
+| Too many samples | The ordinal of the mesh | A `NotSupportedException` naming that mesh |
 
-Only comparison tests call the clearance exports, directly and through the internal
-[clearance adapter](../KhaozEngine.TileWorld/README.md#clearance-check-comparison), which loads the meshes.
+The public check calls these exports through the internal
+[clearance adapter](../KhaozEngine.TileWorld/README.md#clearance-snapshot), which loads the meshes.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),
@@ -7907,11 +7986,33 @@ region-local offset from the anchor:
 - Mesh to region: `dx = x*cos + z*sin`, `dz = -x*sin + z*cos`.
 
 Edges are inclusive. Quarter turns use exact axes, and one turn is `cos 0, sin -1`.
-`legacy_world_x` and `legacy_world_z` are float32 world metres kept only for parity with the
-managed query. They lose precision far from the origin, so never place anything with them.
+`legacy_world_x` and `legacy_world_z` are float32 world metres, as a height query
+measures them. They lose precision far from the origin, so never place anything with them.
 
 The [builder](src/worlddata/tiles/walk_channel.cpp) keeps the rows of `khaoz_tiles_read_walk_rows` as they are and adds the
 origin. A region key whose origin wraps measures its local anchors from the wrapped tile.
+
+#### World map surface
+
+`khaoz_tiles_open_map_surface` takes a catalog-bound lease on the source's owner thread.
+The returned handle holds the version and caches water surfaces for the life of that source.
+`khaoz_tiles_read_map_surface` can sample the held version concurrently after the original
+lease and document are released. A read covers the caller's stride-aligned grid in south-to-north
+row order. It returns a material key, the four-corner mean height and the water surface per cell.
+The caller resolves colours through its own palette. A void cell has material `UINT32_MAX` and
+NaN heights. A dry cell has a NaN water surface. The cell buffer must match the grid size and
+stays intact if the grid or a sampled value is refused.
+
+Validated live rows let the sampler read each span directly within its region. At unit stride the
+next row reuses the upper corner heights from the preceding row. Other versions retain the
+individual checked reads and their outcomes.
+
+#### World identity
+
+`khaoz_tiles_hash_manifest_regions` composes the scheme 2 terrain identity from a supplied
+header and region hashes. A held version optionally adds the foliage identity for a saved world.
+Only the supplied hashes count toward the terrain identity. The call sorts by row and then column,
+keeps input order for repeated keys and reports the first missing or repeated hash.
 
 #### Reach sources
 
@@ -8050,8 +8151,8 @@ both:
 
 - **Under the point** the drawn triangles decide. A tile without an overlay counts as whole, and a point that is off a
   triangle by at most 0.00001 of its size still belongs to it. Height and normal come from the same triangle.
-- **For the edge fade** the middle of each neighbour decides. That rule takes the stored shape even where no overlay
-  lies, and measures the distance from an edge as a cross product with a tolerance of 0.000001.
+- **For the edge fade** the middle of each neighbour decides, and only a neighbour with an overlay is asked. That rule
+  measures the distance from an edge as a cross product with a tolerance of 0.000001.
 
 One rule for both would change the material of points on a cut, or fade toward other neighbours.
 
@@ -8381,7 +8482,8 @@ for long physics suites that need neither test-only fixtures nor the Render3D sh
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
 The Windows Render invocation also selects `WindowsVulkan=Required`.
-The staged Jolt canary must pass. The Linux Vulkan candidate
+The staged Jolt canary must pass, and the physics step also requires the test that reads the floating point
+controls of the platform. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
 candidate step and the macOS `Test: native Metal renderer programs` step require a passing real-bundle
 renderer warm-up. The build job requires the WorldData test project
@@ -8709,8 +8811,8 @@ The include guard and clang-tidy share source selection. A CMake-generated Clang
 translation unit is excluded only for a vendor-only target, with the expected source and output
 paths and validated forwarding options.
 `Test: native Metal renderer programs` runs the real-bundle warm-up on the Metal candidate inside
-`Test: native-gpu-osx-arm64`, on the Linux-built Render.Tests staged against the current osx-arm64 stage.
-It runs only when the native build ran, so the Metal job adds no macOS build of its own.
+`Test: native-managed-osx-arm64`, on the Linux-built Render.Tests staged against the current osx-arm64 stage.
+It runs only when the native build ran, and it adds no macOS build of its own.
 These jobs contribute to `CI passed`.
 
 The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest

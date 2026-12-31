@@ -62,8 +62,7 @@ struct unplaced_object {
 struct singular_object {
     std::size_t object;
 };
-/// The first piece whose mesh has more samples than a product holds. The managed check has no such limit, so only it
-/// can answer for this plan.
+/// The first piece whose mesh has more samples than a product holds.
 struct tall_piece {
     std::size_t piece;
 };

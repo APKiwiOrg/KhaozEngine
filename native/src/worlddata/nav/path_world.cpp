@@ -71,6 +71,9 @@ std::shared_ptr<const path_world> path_world::create(world_identity identity, st
         refuse_piece(KHAOZ_NAV_PIECE_REASON_FRAME, {KHAOZ_NAV_PIECE_HEAD});
     if (identity.bodies.empty() || identity.bodies.size() > square_bodies_limit)
         refuse_piece(KHAOZ_NAV_PIECE_REASON_BODY, {KHAOZ_NAV_PIECE_HEAD});
+    for (uint32_t i = 0; i < identity.bodies.size(); ++i)
+        if (low_piece_body(identity.bodies[i].numbers))
+            refuse_piece(KHAOZ_NAV_PIECE_REASON_LOW_BODY, {KHAOZ_NAV_PIECE_HEAD, i});
     check_squares(identity.squares);
     const auto x = columns_along({edge.min_x, edge.max_x, origin_x, cell_size});
     const auto z = columns_along({edge.min_z, edge.max_z, origin_z, cell_size});

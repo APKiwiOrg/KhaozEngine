@@ -104,11 +104,13 @@ public static class TileWaterPlanes
         int minZ = region.OriginZ + (tiles.Z - region.OriginZ) / cellSize * cellSize;
         int maxX = region.OriginX + (tiles.X1 - region.OriginX + cellSize - 1) / cellSize * cellSize;
         int maxZ = region.OriginZ + (tiles.Z1 - region.OriginZ + cellSize - 1) / cellSize * cellSize;
-        float lowest = float.PositiveInfinity;
-        for (int z = minZ; z <= maxZ; z++)
-            for (int x = minX; x <= maxX; x++)
-                lowest = MathF.Min(lowest, doc.CornerHeight(x, z, plane));
-        return lowest;
+        if (minX > maxX || minZ > maxZ) return float.PositiveInfinity;
+        var corners = new TileRect(minX, minZ, maxX - minX + 1, maxZ - minZ + 1);
+        Span<short> heights = stackalloc short[corners.Width * corners.Height];
+        TileWorldRowReader.ReadCorners(doc, corners, plane, heights);
+        short lowest = short.MaxValue;
+        foreach (short height in heights) lowest = Math.Min(lowest, height);
+        return lowest * 0.01f;
     }
 
     /// <summary>Forwards to <see cref="TileWaterBodies.Components"/>, which owns the body search.</summary>

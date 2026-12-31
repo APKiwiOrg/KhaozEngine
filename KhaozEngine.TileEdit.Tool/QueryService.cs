@@ -30,11 +30,8 @@ public sealed partial class QueryService(TileEditSession session)
         ushort underlay = d.GetUnderlay(x, z, plane);
         ushort overlay = d.GetOverlay(x, z, plane);
         TileCollisionFlags flags = e.Collision.Get(x, z, plane);
-        short[] corners =
-        {
-            d.CornerHeightCm(x, z, plane), d.CornerHeightCm(x + 1, z, plane),
-            d.CornerHeightCm(x, z + 1, plane), d.CornerHeightCm(x + 1, z + 1, plane),
-        };
+        var corners = new short[4];
+        TileWorldRowReader.ReadCorners(d, new TileRect(x, z, 2, 2), plane, corners);
         return new TileInfo(x, z, plane,
             underlay, e.Catalogs.Material(underlay)?.Name,
             overlay, e.Catalogs.Material(overlay)?.Name,
@@ -102,8 +99,7 @@ public sealed partial class QueryService(TileEditSession session)
             for (int z = cornerRect.Z1 - 1; z >= cornerRect.Z; z--)
             {
                 var row = new short[cornerRect.Width];
-                for (int x = cornerRect.X; x < cornerRect.X1; x++)
-                    row[x - cornerRect.X] = e.Document.CornerHeightCm(x, z, plane);
+                TileWorldRowReader.ReadCornerRow(e.Document, cornerRect.X, z, plane, row);
                 rows.Add(row);
             }
             return new HeightMapResult(RectInfo.Of(cornerRect), plane, rows);

@@ -29,10 +29,10 @@ using (var device = new KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppVulkanProvider().
     difference = QuadPictures.Run(device, Path.Combine(output, "quad-parity.txt"));
 Console.WriteLine($"Canvas piece parity over 2304 scenes: maximum channel delta {difference}/255.");
 var probe = new SoftwareUiTimingProbe(Console.WriteLine);
-foreach (int width in new[] { 2560, 3840 })
+foreach (int width in new[] { 1920, 2560, 3840 })
 {
     probe.ReportSoftwareUiRatio(width, true);
-    probe.ReportSoftwareUiRatio(width, false);
+    if (width != 1920) probe.ReportSoftwareUiRatio(width, false);
 }
 return difference > 1 ? 1 : 0;
 

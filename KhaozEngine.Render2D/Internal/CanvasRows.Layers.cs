@@ -22,7 +22,7 @@ internal sealed partial class CanvasRows
         Write(transform[4..], new Vector4(matrix.M12, matrix.M22, matrix.M32, 0));
     }
 
-    internal void ReplaceTransformWithRestLayer(int index, Vector4 bounds, Matrix3x2 motion, float rasterScale)
+    internal void ReplaceTransformWithRestLayer(int index, Vector4 bounds, Matrix3x2 motion, Vector2 rasterScale)
     {
         ref var row = ref _rows[index];
         row.kind = (uint)KHAOZ_CANVAS_LAYER_BEGIN;
@@ -30,7 +30,7 @@ internal sealed partial class CanvasRows
         row.parameters[0] = 1;
         Write(row.bounds, bounds);
         WriteTransform(row.extra, motion);
-        if (rasterScale == 1) return;
+        if (rasterScale == Vector2.One) return;
 
         int first = index + 1;
         int end = _count;

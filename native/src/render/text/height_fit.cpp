@@ -11,7 +11,7 @@ namespace {
 // Browsers fit the heights of letters up to this size in pixels.
 constexpr float browser_size = 18;
 constexpr float browser_growth = 0.0106F;
-// A letter with more rows than this keeps its exact shape. One soft row is then too little of it to look soft.
+// A letter with more rows than this grows into its exact shape. One soft row is then too little of it to look soft.
 constexpr float most_rows = 32;
 
 float pixels_of(int height, float scale) { return static_cast<float>(height) * scale; }
@@ -84,15 +84,35 @@ height_map whole_lines(const letter_lines& font, float scale) {
     return held_lines(font, font.flat_small, row, scale);
 }
 
-height_map fitted_lines(const letter_lines& font, float scale, bool grows) {
-    const float rows = pixels_of(std::max({font.flat_small, font.figure, font.capital, font.ascender}), scale);
-    if (font.flat_small == 0)
-        return height_map{scale};
-    if (rows < 1 || rows > most_rows)
-        return grows ? exact_lines(font, scale) : height_map{scale};
+height_map row_lines(const letter_lines& font, float scale) {
     // The size times the scale of the display is seldom exact.
     const bool browser = static_cast<float>(font.em) * scale <= browser_size * 1.0001F;
     return browser ? browser_lines(font, scale) : whole_lines(font, scale);
+}
+
+// Holds the rows of the largest fitted size until the letter itself has grown to them.
+height_map outgrown_lines(const letter_lines& font, const height_map& fitted, float scale) {
+    const auto row = [&](int height) {
+        const float exact = pixels_of(height, scale);
+        const float held = fitted.pixels(height);
+        return height < 0 ? std::min(exact, held) : std::max(exact, held);
+    };
+    return held_lines(font, font.flat_small, row, scale);
+}
+
+height_map fitted_lines(const letter_lines& font, float scale, bool grows) {
+    const int tallest = std::max({font.flat_small, font.figure, font.capital, font.ascender});
+    const float rows = pixels_of(tallest, scale);
+    if (font.flat_small == 0)
+        return height_map{scale};
+    if (rows < 1)
+        return grows ? exact_lines(font, scale) : height_map{scale};
+    if (rows <= most_rows)
+        return row_lines(font, scale);
+    const height_map held = outgrown_lines(font, row_lines(font, most_rows / static_cast<float>(tallest)), scale);
+    const bool exact =
+        std::ranges::all_of(held.lines(), [&](const auto& line) { return line.row == pixels_of(line.height, scale); });
+    return exact && !grows ? height_map{scale} : held;
 }
 
 } // namespace

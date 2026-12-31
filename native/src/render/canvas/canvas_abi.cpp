@@ -141,7 +141,8 @@ khaoz_status KHAOZ_CALL khaoz_canvas_record(khaoz_canvas_token canvas, const kha
         const auto* reference = std::getenv("KHAOZ_CANVAS_PROBE_WHOLE");
         auto mode = canvas::quad_mode::normal;
         if (reference)
-            mode = *reference == '1' ? canvas::quad_mode::whole : canvas::quad_mode::reference;
+            mode = *reference == '1' ? canvas::quad_mode::whole
+                                     : (*reference == '2' ? canvas::quad_mode::reference : canvas::quad_mode::normal);
         owner->record(*desc, *result, mode);
     });
 }

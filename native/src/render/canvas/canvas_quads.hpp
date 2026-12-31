@@ -1,6 +1,7 @@
 #pragma once
 
 #include "canvas_scope.hpp"
+#include "gpu/texture_sampling_extent.hpp"
 
 #include <cstddef>
 #include <vector>
@@ -16,7 +17,9 @@ enum class quad_kind : uint8_t {
     gradient,
     shadow_y,
     frame_sample,
-    picture_sample
+    picture_sample,
+    copy,
+    copy_tint
 };
 enum class quad_mode : uint8_t { normal, whole, reference };
 
@@ -43,6 +46,7 @@ class canvas_quads {
     struct tables {
         std::span<const clip> clips;
         std::span<const khaoz_canvas_fill> fills;
+        std::span<const gpu::texture_sampling_extent> extents;
     };
 
     struct source {
@@ -55,7 +59,8 @@ class canvas_quads {
 
   private:
     enum class frame_mode : uint8_t { tiles, repeat, point };
-    [[nodiscard]] bool frame(const instance& item, const quad& whole, const vector& middle, frame_mode mode);
+    [[nodiscard]] bool frame(const instance& item, const quad& whole, const vector& middle, frame_mode mode,
+                             gpu::texture_sampling_extent extent);
     [[nodiscard]] bool box(const instance& item, const quad& whole, const vector& inside_clip,
                            std::span<const khaoz_canvas_fill> fills);
     [[nodiscard]] bool shadow(const instance& item, const quad& whole, const vector& inside_clip);

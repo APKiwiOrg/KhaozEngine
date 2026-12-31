@@ -23,6 +23,16 @@ internal sealed class SceneGpuCreationRecorder : IGpuDevice, INativeGpuToken
         return result;
     }
 
+    /// <summary>The next write into a buffer throws this once.</summary>
+    internal Exception? RefuseBufferWrite { get; set; }
+
+    void CheckBufferWrite()
+    {
+        if (RefuseBufferWrite is not { } refusal) return;
+        RefuseBufferWrite = null;
+        throw refusal;
+    }
+
     public ulong NativeToken => ((INativeGpuToken)_device).NativeToken;
     public GpuBackendKind Backend => _device.Backend;
     public GpuCapabilities Capabilities => _device.Capabilities;
@@ -35,8 +45,12 @@ internal sealed class SceneGpuCreationRecorder : IGpuDevice, INativeGpuToken
     public void Submit(IGpuCommandList cl, IGpuFence fence) => _device.Submit(cl, fence);
     public void Submit(IGpuCommandList cl, ReadOnlySpan<IGpuFence> completions) => _device.Submit(cl, completions);
     public void WaitForIdle() => _device.WaitForIdle();
-    public void UpdateBuffer<T>(IGpuBuffer b, uint offset, ReadOnlySpan<T> data) where T : unmanaged =>
+    public void UpdateBuffer<T>(IGpuBuffer b, uint offset, ReadOnlySpan<T> data) where T : unmanaged
+    {
+        CheckBufferWrite();
         _device.UpdateBuffer(b, offset, data);
+    }
+
     public void UpdateBuffer<T>(IGpuBuffer b, uint offset, T[] data) where T : unmanaged =>
         _device.UpdateBuffer(b, offset, data);
     public void UpdateBuffer<T>(IGpuBuffer b, uint offset, in T data) where T : unmanaged =>

@@ -59,6 +59,7 @@ internal sealed unsafe class NativeCanvas : IDisposable
     {
         Register(format, Bundle.Value.Get("canvas"));
         Register(format, Bundle.Value.Get("canvas", "short"));
+        Register(format, Bundle.Value.Get("canvas", "compact"));
     }
 
     void Register(khaoz_gpu_shader_payload_kind format, GpuShaderProgram program)

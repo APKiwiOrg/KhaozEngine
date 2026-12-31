@@ -1,4 +1,5 @@
 #include "api.hpp"
+#include "gpu/texture_sampling_extent.hpp"
 #include "image.hpp"
 #include "legacy.hpp"
 #include "texture_mapping.hpp"
@@ -27,7 +28,9 @@ khaoz_status khaoz::metal::legacy::texture_create(khaoz_gpu_handle owner, const 
     return with_device(owner, refusal, [&](auto& device) {
         auto& result = output(id);
         auto value = device.allocate_texture(descriptor(input));
-        result = registry().add_memory(owner, KHAOZ_GPU_KIND_TEXTURE, value, 0, value->readback != nullptr);
+        result =
+            registry().add_memory(owner, KHAOZ_GPU_KIND_TEXTURE, value,
+                                  gpu::texture_sampling_extent::from(value->desc).packed, value->readback != nullptr);
     });
 }
 

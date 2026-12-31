@@ -41,16 +41,17 @@ public sealed partial class SpriteBatch
         var clip = CanvasScissor;
         var vertices = _runs.AllItems;
         IGpuBuffer? buffer = null;
+        // A refused upload has drawn nothing yet, so it keeps the queued work.
+        if (!vertices.IsEmpty)
+        {
+            buffer = AcquireFlushBuffer((uint)vertices.Length * VertexSizeBytes);
+            _gd.UpdateBuffer<V>(buffer, 0, vertices);
+            _stats.AddSpriteUpload((long)vertices.Length * VertexSizeBytes);
+            _stats.Flushes++;
+        }
+
         try
         {
-            if (!vertices.IsEmpty)
-            {
-                buffer = AcquireFlushBuffer((uint)vertices.Length * VertexSizeBytes);
-                _gd.UpdateBuffer<V>(buffer, 0, vertices);
-                _stats.AddSpriteUpload((long)vertices.Length * VertexSizeBytes);
-                _stats.Flushes++;
-            }
-
             var runs = _runs.Runs;
             int group = 0;
             for (int run = 0; run <= runs.Count; run++)

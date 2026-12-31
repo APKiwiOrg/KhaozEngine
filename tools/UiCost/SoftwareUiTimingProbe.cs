@@ -102,6 +102,7 @@ public sealed class SoftwareUiTimingProbe(Action<string> write)
         void New()
         {
             QuadPictures.Exact(false);
+            QuadPictures.Options(true, true);
             canvas.Record(current.Commands, current.Framebuffer, rows);
         }
         void Before()
@@ -109,7 +110,14 @@ public sealed class SoftwareUiTimingProbe(Action<string> write)
             QuadPictures.Exact(true, legacy: true);
             canvas.Record(current.Commands, current.Framebuffer, rows);
         }
+        void RoundOne()
+        {
+            QuadPictures.RoundOne();
+            QuadPictures.Options(false, false);
+            canvas.Record(current.Commands, current.Framebuffer, rows);
+        }
         var beforeRatios = new List<double>();
+        var roundOneRatios = new List<double>();
 
         using var timestamps = device.Factory.CreateTimestampPool(2);
         ulong[] ticks = new ulong[2];
@@ -141,6 +149,7 @@ public sealed class SoftwareUiTimingProbe(Action<string> write)
             bool reversed = (round & 1) != 0;
             double first = reversed ? Sample(current, New, old.Framebuffer) : Sample(old, Today, current.Framebuffer);
             double before = Sample(current, Before, old.Framebuffer);
+            double roundOne = Sample(current, RoundOne, old.Framebuffer);
             double empty = Sample(old, static () => { }, current.Framebuffer);
             double last = reversed ? Sample(old, Today, current.Framebuffer) : Sample(current, New, old.Framebuffer);
             double today = reversed ? last : first;
@@ -149,6 +158,8 @@ public sealed class SoftwareUiTimingProbe(Action<string> write)
                 ratios.Add((themed - empty) / (today - empty));
             if (round >= 0 && today > empty && before > empty)
                 beforeRatios.Add((before - empty) / (today - empty));
+            if (round >= 0 && today > empty && roundOne > empty)
+                roundOneRatios.Add((roundOne - empty) / (today - empty));
         }
 
         ratios.Sort();
@@ -161,6 +172,10 @@ public sealed class SoftwareUiTimingProbe(Action<string> write)
         string baseline = beforeRatios.Count == 0 ? "below timing floor" :
             string.Create(CultureInfo.InvariantCulture, $"{beforeRatios[0]:F2}x / {beforeRatios[beforeRatios.Count / 2]:F2}x");
         write($"{adapter} | {name} {width}x{height} | before / today min / median {baseline} | {beforeRatios.Count}/17 valid");
+        roundOneRatios.Sort();
+        string roundOneRatio = roundOneRatios.Count == 0 ? "below timing floor" :
+            string.Create(CultureInfo.InvariantCulture, $"{roundOneRatios[0]:F2}x / {roundOneRatios[roundOneRatios.Count / 2]:F2}x");
+        write($"{adapter} | {name} {width}x{height} | round one / today min / median {roundOneRatio} | {roundOneRatios.Count}/17 valid");
         QuadPictures.Exact(false);
     }
 

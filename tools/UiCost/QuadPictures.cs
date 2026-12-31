@@ -16,6 +16,30 @@ internal static class QuadPictures
     [DllImport("libc", EntryPoint = "unsetenv")]
     static extern int UnsetEnvironment(string key);
 
+    internal static void Way(int selected)
+    {
+        const string key = "KHAOZ_CANVAS_PROBE_WAY";
+        int status = selected < 0 ? UnsetEnvironment(key) : SetEnvironment(key, selected.ToString(), 1);
+        if (status != 0) throw new InvalidOperationException("Cannot select the canvas path.");
+    }
+
+    internal static void Options(bool compact, bool vertical)
+    {
+        static void Switch(string key, bool enabled)
+        {
+            if ((enabled ? UnsetEnvironment(key) : SetEnvironment(key, "1", 1)) != 0)
+                throw new InvalidOperationException("Cannot select the canvas experiment.");
+        }
+        Switch("KHAOZ_CANVAS_PROBE_NO_COMPACT", compact);
+        Switch("KHAOZ_CANVAS_PROBE_NO_VERTICAL", vertical);
+    }
+
+    internal static void RoundOne()
+    {
+        if (SetEnvironment(Whole, "3", 1) != 0)
+            throw new InvalidOperationException("Cannot select round-one planning.");
+    }
+
     internal static void Exact(bool enabled, bool legacy = false)
     {
         int status = enabled ? SetEnvironment(Whole, legacy ? "2" : "1", 1) : UnsetEnvironment(Whole);
@@ -120,6 +144,12 @@ internal static class QuadPictures
                         rows.Text(font, "HG", new(1 + frac, 1), new khaoz_text_style { size = 9 }, paint,
                             new(.6f, border), new CanvasTextShadow(new(.8f, 1), .7f, border), blend);
                         break;
+                }
+                if (scene % 23 == 2)
+                {
+                    var copyFlags = snap | (uint)khaoz_canvas_flags.KHAOZ_CANVAS_PICTURE_PREMULTIPLIED;
+                    rows.Picture(new(2, 3, 16 / scale, 9 / scale), new(0, 0, 1, 1),
+                        scene % 2 == 0 ? Vector4.One : border, point, flags: copyFlags | blend);
                 }
                 rows.EndClip();
                 if (layer) rows.EndLayer();

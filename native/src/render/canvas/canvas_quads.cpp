@@ -1,5 +1,6 @@
 #include "canvas_quads.hpp"
 
+#include "canvas_copy.hpp"
 #include "canvas_quad_area.hpp"
 
 #include <algorithm>
@@ -126,14 +127,19 @@ void canvas_quads::append(const instance& item, source draw, quad_mode mode, tab
     if (reliable_device_mapping(item)) {
         const auto middle = clip_interior(item, lookups.clips);
         const auto kind = item.meta[0];
+        const auto picture = item.meta[3];
+        const auto extent = picture > 0 && picture <= lookups.extents.size() ? lookups.extents[picture - 1]
+                                                                             : gpu::texture_sampling_extent{};
         if (kind == KHAOZ_CANVAS_FRAME) {
             const auto sampling = sampler == KHAOZ_CANVAS_POINT ? frame_mode::point : frame_mode::tiles;
-            if (frame(item, whole, middle, sampling) ||
-                (sampling == frame_mode::tiles && frame(item, whole, middle, frame_mode::repeat)))
+            if (frame(item, whole, middle, sampling, extent) ||
+                (sampling == frame_mode::tiles && frame(item, whole, middle, frame_mode::repeat, {})))
                 return;
         }
         if (kind == KHAOZ_CANVAS_PICTURE && item.radii == vector{} && has_area(middle)) {
             ring(pieces_, whole, middle);
+            if (copy_picture({item, extent, sampler}, {middle, row, quad_kind::copy}, pieces_))
+                return;
             const auto way = sampler == KHAOZ_CANVAS_POINT ? quad_kind::picture_sample : quad_kind::picture;
             pieces_.push_back({middle, row, way});
             return;
@@ -151,10 +157,21 @@ void canvas_quads::append(const instance& item, source draw, quad_mode mode, tab
     pieces_.push_back(whole);
 }
 
-bool canvas_quads::frame(const instance& item, const quad& whole, const vector& inside_clip, frame_mode mode) {
+bool canvas_quads::frame(const instance& item, const quad& whole, const vector& inside_clip, frame_mode mode,
+                         gpu::texture_sampling_extent extent) {
     const auto middle = intersect({inside_clip, whole_pixels(flat_interior(item.mapping, {item.bounds, item.radii}))});
     if (!has_area(middle))
         return false;
+    if (extent.packed != 0) {
+        const auto first = pieces_.size();
+        const auto sampler = mode == frame_mode::point ? KHAOZ_CANVAS_POINT : KHAOZ_CANVAS_LINEAR;
+        if (copy_frame({item, extent, sampler}, {middle, whole.row, quad_kind::copy}, pieces_)) {
+            if (middle != whole.bounds)
+                ring(pieces_, whole, middle);
+            return true;
+        }
+        pieces_.resize(first);
+    }
     const bool tiles = mode == frame_mode::tiles;
     const auto& dst = item.extra[1];
     const auto& tile = item.extra[2];

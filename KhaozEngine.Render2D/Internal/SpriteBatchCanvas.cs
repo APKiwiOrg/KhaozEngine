@@ -61,24 +61,27 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
     private void EndMapping()
     {
         bool turns = _transform.M12 != 0 || _transform.M21 != 0 || _transform.M11 <= 0 || _transform.M22 <= 0;
-        float scale = turns ? 1 : MathF.Max(_transform.M11, _transform.M22);
-        float rasterScale = _rows.TextRasterScale(_start, scale);
-        if (float.IsPositiveInfinity(rasterScale) || !turns && rasterScale == scale)
+        // Each axis is drawn at its own size, so the layer needs no more pixels than the target shows.
+        Vector2 scale = turns
+            ? new(TurnedScale(_transform.M11, _transform.M12), TurnedScale(_transform.M21, _transform.M22))
+            : new(_transform.M11, _transform.M22);
+        if (!_rows.TextRasterScale(_start, scale, out Vector2 rasterScale) || !turns && rasterScale == scale ||
+            !Matrix3x2.Invert(_transform, out Matrix3x2 inverse))
         {
             _rows.EndTransform();
             return;
         }
 
-        var motion = Matrix3x2.CreateScale(1 / rasterScale) * _transform;
-        if (!Matrix3x2.Invert(motion, out Matrix3x2 inverse))
-        {
-            _rows.EndTransform();
-            return;
-        }
+        var motion = Matrix3x2.CreateScale(Vector2.One / rasterScale) * _transform;
+        inverse *= Matrix3x2.CreateScale(rasterScale);
         Vector4 bounds = EnclosingTarget(inverse, _target!.Width, _target.Height);
         _rows.ReplaceTransformWithRestLayer(_start - 1, bounds, motion, rasterScale);
         _rows.EndLayer();
     }
+
+    // In steps, because the length of a turning axis is never quite the same and each scale draws its own letters.
+    private static float TurnedScale(float x, float y) =>
+        MathF.Max(MathF.Round(new Vector2(x, y).Length() * 256), 1) / 256;
 
     private static Vector4 EnclosingTarget(Matrix3x2 inverse, uint width, uint height)
     {

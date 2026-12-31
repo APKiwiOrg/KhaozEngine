@@ -23,6 +23,7 @@ struct display_list {
     layer_size output{};
     uint32_t pixel_limit{16384};
     text_tables text{};
+    std::span<const gpu::texture_sampling_extent> extents{};
 };
 
 static_assert(sizeof(view) == 16);

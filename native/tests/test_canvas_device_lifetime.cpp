@@ -127,6 +127,35 @@ TEST_SUITE("CanvasLifetime") {
         CHECK(pages.find(letters, shape, 0) != nullptr);
     }
 
+    TEST_CASE("A refused second page leaves the first one and its letters") {
+        const canvas_device device;
+        const gfx::device gpu{gfx::device_handle{owner_of(device)}};
+        const khaoz::test::text::open_font font{khaoz::test::text::shipped_file()};
+        const auto face = khaoz::render::text::fonts().get(font.token());
+        khaoz::render::text::letter_pages pages;
+        const auto shape = face->find(U'A');
+        const float small_scale = face->scale(20);
+        const float large_scale = face->scale(1600);
+        auto& small = pages.open({font.token(), small_scale, small_scale, 0, 0, 0}, face);
+        const auto kept = pages.add(small, shape, 0);
+        pages.upload(gpu);
+        const auto picture = pages.picture(kept.page).id();
+
+        auto& large = pages.open({font.token(), large_scale, large_scale, 0, 0, 0}, face);
+        static_cast<void>(pages.add(large, shape, 0));
+        REQUIRE(pages.use().pages == 2);
+        const auto refuse = [&](gfx::texture_desc desc) {
+            desc.width = 0;
+            return gpu.create_texture(desc);
+        };
+        CHECK_THROWS_AS(pages.upload(gpu, refuse), gfx::error);
+
+        CHECK(pages.use().pages == 1);
+        CHECK(pages.picture(kept.page).id() == picture);
+        CHECK(pages.find(small, shape, 0) != nullptr);
+        CHECK(pages.find(large, shape, 0) == nullptr);
+    }
+
     TEST_CASE("An older record descriptor leaves the caller's result untouched") {
         const canvas_device device;
         const khaoz_canvas_desc creation{sizeof(creation), KHAOZ_CANVAS_DESCRIPTOR_VERSION, owner_of(device),

@@ -12,7 +12,7 @@ the bundled MSL with its native compiler. No backend compiles the bundled HLSL.
 | Assembly | Manifest | Programs | Owner |
 |---|---|---|---|
 | `KhaozEngine.Render2D` | `Shaders/programs.json` | `sprite`, `sprite.masked` | `SpriteBatch`, `MaskedSpriteBatchResources` |
-| `KhaozEngine.Render2D` | `Shaders/programs.json` | `canvas` (default and `short`) | `NativeCanvas` |
+| `KhaozEngine.Render2D` | `Shaders/programs.json` | `canvas` (default, `short`, and `compact`) | `NativeCanvas` |
 | `KhaozEngine.Gpu` | `Shaders/programs.json` | `scaledCopy` | `GpuScaledCopy` |
 | `KhaozEngine.Render3D` | `Shaders/post/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette`, `post.edge`, `post.edgeTemporal` | `PixelPostProcess`, `ColorGradeTonemap` |
 | `KhaozEngine.Render3D` | `Shaders/post/programs.json` | `post.transitionSolid`, `post.transitionCrossfade`, `post.motionVectorsView` | `TransitionRenderer`, `MotionVectorsView` |

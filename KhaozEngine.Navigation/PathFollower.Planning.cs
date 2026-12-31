@@ -103,6 +103,13 @@ public sealed partial class PathFollower
         request.Advance(Quota);
         if (request.Result is not { } path) return false;
 
+        if (!path.IsCurrent)
+        {
+            path.LetGo();
+            _cooldown = 0f;
+            return false;
+        }
+
         Adopt(path);
         return true;
     }
@@ -123,7 +130,7 @@ public sealed partial class PathFollower
             // Even its final slice holds. The next owner call decides whether to adopt.
             if (_config.Planning is not null || request.Result is null) return false;
         }
-        if (request.Result is { IsCurrent: true } path && request.StartsFrom(position))
+        if (request.Result is { } path && request.StartsFrom(position) && path.IsCurrent)
         {
             Adopt(path);
             return true;

@@ -138,12 +138,11 @@ public sealed class GroundPursuit
     {
         NavPath path = _planner.FindPath(feet, goal, radius, _budget);
         GroundPursuitDetail detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out var route);
-        if (detail != GroundPursuitDetail.None && !path.IsCurrent)
+        if (!path.IsCurrent)
         {
-            // The loader replaced a block between the search and the check.
             path = _planner.FindPath(feet, goal, radius, _budget);
             detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out route);
-            if (detail != GroundPursuitDetail.None && !path.IsCurrent) detail = GroundPursuitDetail.MapNotLoaded;
+            if (!path.IsCurrent) detail = GroundPursuitDetail.MapNotLoaded;
         }
         if (detail != GroundPursuitDetail.None)
         {

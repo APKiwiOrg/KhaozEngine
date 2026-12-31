@@ -94,14 +94,20 @@ internal sealed class NavPathWorld : IDisposable
     /// <summary>Adds, replaces and removes blocks at once. A refusal leaves everything as it was.</summary>
     internal khaoz_nav_refusal Change(ReadOnlySpan<ulong> blocks, ReadOnlySpan<khaoz_nav_block_place> remove)
     {
-        khaoz_nav_refusal refusal = _world.Change(blocks, remove);
-        // A route lets its blocks go when its mover asks again. One whose mover stands idle or is gone never does.
-        if (refusal.reason == (uint)khaoz_nav_piece_reason.KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS && SweepRoutes())
-            refusal = _world.Change(blocks, remove);
-        if (refusal.present != 0) return refusal;
         Interlocked.Increment(ref _revision);
-        if (RouteCount >= Volatile.Read(ref _sweepAt)) SweepRoutes();
-        return refusal;
+        try
+        {
+            khaoz_nav_refusal refusal = _world.Change(blocks, remove);
+            // A route lets its blocks go when its mover asks again. An idle or discarded mover may never ask.
+            if (refusal.reason == (uint)khaoz_nav_piece_reason.KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS && SweepRoutes())
+                refusal = _world.Change(blocks, remove);
+            if (refusal.present == 0 && RouteCount >= Volatile.Read(ref _sweepAt)) SweepRoutes();
+            return refusal;
+        }
+        finally
+        {
+            Interlocked.Increment(ref _revision);
+        }
     }
 
     /// <summary>Notes that a mover waits for a block.</summary>

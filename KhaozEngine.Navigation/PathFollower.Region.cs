@@ -139,6 +139,12 @@ public sealed partial class PathFollower
             _path = region is not null
                 ? ((IRegionPathPlanner)_planner).FindPath(position, region, agentRadius, _config.Budget)
                 : _planner.FindPath(position, goal, agentRadius, _config.Budget);
+            if (!_path.IsCurrent)
+            {
+                LeaveRoute();
+                _cooldown = 0f;
+                return HoldForPlanning();
+            }
             _freshRegionTerminal = false;
             _plannedGoalXz = goalXz;
             _plannedGoalY = goal.Y;

@@ -1,0 +1,58 @@
+using System.Numerics;
+using KhaozEngine.Movement;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Navigation;
+using KhaozEngine.Tests.Movement.Fixtures;
+using Xunit;
+using static KhaozEngine.Tests.Movement.Fixtures.PiecesField;
+
+namespace KhaozEngine.Tests.Movement;
+
+public sealed class GroundPiecesRouteLifetimeTests
+{
+    [Fact]
+    public void ARefusedChangeCannotLeaveASweptRouteCurrent()
+    {
+        using var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(64, 64, Tuning.CapsuleRadius),
+            InOneSquare, oldBlockBytes: 0).LoadAll();
+        var map = (GroundPathMap)pieces.Navigation.Map;
+        using var search = new NavNativeSearch();
+        var question = NavNativeQuery.ToPoint(new(5.5f, 0, 5.5f), new(10.5f, 0, 5.5f),
+            Tuning.CapsuleRadius, PathQueryBudget.Default);
+        var stands = new khaoz_nav_waypoint_stand[64];
+        search.AskWorld(map.View, new() { question = question.Question, keep_route = 1 },
+            [], new khaoz_nav_waypoint[64], stands, out var hold);
+        using var route = Assert.IsType<NavNativeHandle>(hold);
+        var tracked = new NavPathStands(pieces.World, stands, route);
+        using var drop = route.HoldDrop([new() { x = 0, z = 0 }]);
+        Assert.True(tracked.IsCurrent);
+
+        var refused = pieces.Change([], [new(0, 0)]);
+
+        Assert.Equal((uint)khaoz_nav_piece_reason.KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS, refused.reason);
+        Assert.False(tracked.IsCurrent);
+    }
+
+    [Fact]
+    public void HeightAndLevelFromAReplacedRouteAreUnknown()
+    {
+        using var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(64, 64, Tuning.CapsuleRadius),
+            InOneSquare).LoadAll();
+        GroundMap map = pieces.Navigation.Map;
+        Vector3 start = new(5.5f, 0, 5.5f), end = new(10.5f, 0, 5.5f);
+        NavPath path = pieces.Navigation.Planner.FindPath(start, end, Tuning.CapsuleRadius, PathQueryBudget.Default);
+        try
+        {
+            Assert.True(path.IsCurrent);
+            Assert.Equal(0u, pieces.Edit(new(0, 0)).reason);
+
+            Assert.False(map.Routes.TryRest(path, new Vector3[path.Waypoints.Count]));
+            NavLevelAnswer level = map.Routes.OnLevel(path, path.Waypoints.Count - 1, new(start.X, start.Z), end);
+            Assert.True(level is not (NavLevelAnswer.Yes or NavLevelAnswer.No));
+        }
+        finally
+        {
+            path.LetGo();
+        }
+    }
+}

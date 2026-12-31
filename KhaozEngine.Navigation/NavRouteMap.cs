@@ -9,8 +9,8 @@ internal enum NavLevelAnswer : byte
     No,
     Yes,
 
-    /// <summary>The answer needs a part of the map that is not loaded.</summary>
-    NotLoaded,
+    /// <summary>The necessary blocks are missing or no longer match the route.</summary>
+    Unknown,
 }
 
 /// <summary>What the body that follows a route asks the map it was found on.</summary>

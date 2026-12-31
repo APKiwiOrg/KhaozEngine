@@ -13,7 +13,8 @@ internal sealed unsafe class NavWorldRouteMap(NavNativeHandle view) : NavRouteMa
 
     internal override NavLevelAnswer OnLevel(NavPath path, int index, Vector2 begin, Vector3 feet)
     {
-        khaoz_nav_waypoint_stand[] rows = Stands(path);
+        NavPathStands stands = Stands(path);
+        khaoz_nav_waypoint_stand[] rows = stands.Rows;
         var body = new khaoz_nav_leg_body
         {
             from = index == 0 ? new khaoz_nav_stand { rank = (uint)khaoz_nav_rank.KHAOZ_NAV_NO_RANK } : rows[index - 1].stand,
@@ -26,10 +27,11 @@ internal sealed unsafe class NavWorldRouteMap(NavNativeHandle view) : NavRouteMa
         int status = khaoz_nav_world_check_levels(view.Token, &body, 1, &on);
         GC.KeepAlive(view);
         NavNativeStatus.ThrowIfFailed(status, "level");
+        if (!stands.IsCurrent) return NavLevelAnswer.Unknown;
         return (khaoz_nav_verdict)on.verdict switch
         {
             khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES => NavLevelAnswer.Yes,
-            khaoz_nav_verdict.KHAOZ_NAV_VERDICT_BLOCK => NavLevelAnswer.NotLoaded,
+            khaoz_nav_verdict.KHAOZ_NAV_VERDICT_BLOCK => NavLevelAnswer.Unknown,
             _ => NavLevelAnswer.No,
         };
     }
@@ -37,7 +39,8 @@ internal sealed unsafe class NavWorldRouteMap(NavNativeHandle view) : NavRouteMa
     internal override bool TryRest(NavPath path, Span<Vector3> feet)
     {
         if (feet.IsEmpty) return true;
-        khaoz_nav_waypoint_stand[] rows = Stands(path);
+        NavPathStands stands = Stands(path);
+        khaoz_nav_waypoint_stand[] rows = stands.Rows;
         khaoz_nav_rest_point[] points = ArrayPool<khaoz_nav_rest_point>.Shared.Rent(feet.Length);
         khaoz_nav_rest[] rests = ArrayPool<khaoz_nav_rest>.Shared.Rent(feet.Length);
         try
@@ -54,6 +57,7 @@ internal sealed unsafe class NavWorldRouteMap(NavNativeHandle view) : NavRouteMa
                 GC.KeepAlive(view);
                 NavNativeStatus.ThrowIfFailed(status, "rest");
             }
+            if (!stands.IsCurrent) return false;
             for (int i = 0; i < feet.Length; i++)
             {
                 if (rests[i].state != (uint)khaoz_nav_rest_state.KHAOZ_NAV_REST_FOUND) return false;
@@ -70,6 +74,6 @@ internal sealed unsafe class NavWorldRouteMap(NavNativeHandle view) : NavRouteMa
 
     internal override NavDropTraversal? Drop(NavPath path, int index) => null;
 
-    private static khaoz_nav_waypoint_stand[] Stands(NavPath path)
-        => path.Stands?.Rows ?? throw new InvalidOperationException("The route was not found on this path world.");
+    private static NavPathStands Stands(NavPath path)
+        => path.Stands ?? throw new InvalidOperationException("The route was not found on this path world.");
 }

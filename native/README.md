@@ -272,6 +272,8 @@ force-include the [shared pragma header](src/common/fp_environment.hpp). Such a 
 platform. It follows quoted includes through first-party headers and identifies the file that includes
 `<numeric>`. Product CI audits each shipping RID's compile database against its source snapshot and
 also audits the Linux sanitizer build.
+The guard preserves pending exception flags on entry and restores the caller's flags on return. It
+uses the floating-point control and status registers used by native scalar arithmetic.
 Both checks use the [same exception list](scripts/native_fp_exceptions.py) for the JPEG thumbnail
 decoder in the shared native object target. The decoder uses `/fp:strict` with MSVC and
 `-ffp-contract=off` on other compilers.

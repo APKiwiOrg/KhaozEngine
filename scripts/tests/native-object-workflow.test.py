@@ -78,7 +78,7 @@ class ReuseTests(unittest.TestCase):
                     self.assertEqual(mode, run.text(build["env"]["OBJECTS"]))
                     self.assertEqual(options, object_options(build["run"], mode))
 
-    def test_the_mac_library_build_populates_an_empty_cache_without_reusing_objects(self):
+    def test_mac_builds_only_reuse_objects_from_a_confirmed_intact_restore(self):
         build = step("native-build-osx-arm64", "name", "Build and test macOS")
         for library, options in (
             (True, ["--objects", "/runner/native-objects", "--ccache", "/tools/ccache", "--compile-all"]),
@@ -102,6 +102,23 @@ class ReuseTests(unittest.TestCase):
                     self.assertEqual(["--ccache", "/tools/ccache", "--compile-all"], options[2:])
                 else:
                     self.assertEqual([], options)
+
+        identify = step("native-build-osx-arm64", "id", "mac-toolchain")
+        for seed, verdict, library, permitted in ((True, True, False, True), (True, False, False, False),
+                                                   (False, True, False, False), (True, True, True, False)):
+            with self.subTest(seed=seed, verdict=verdict, library=library):
+                run = ScopedRun({"env.MAC_SEED": str(seed).lower(), "needs.scope.outputs.mac-reuse": str(verdict).lower(),
+                                 "inputs.native-library": library, "runner.os": "macOS"})
+                self.assertEqual(permitted, run.holds(run.condition(identify["if"])))
+
+        key = "native-objects-v1-build-osx-arm64-toolchain-1"
+        for outcome, match, valid, expected in (("success", key, True, True), ("success", key, False, False),
+                                                 ("success", "", True, False), ("failure", key, True, False)):
+            with self.subTest(outcome=outcome, match=match, valid=valid):
+                run = ScopedRun({"steps.mac-restore.outcome": outcome, "steps.mac-restore.outputs.cache-matched-key": match})
+                setting = run.text(build["env"]["MAC_RESTORED"])
+                options = object_options(build["run"], "", mac_seed="true", restored=setting, intact=valid)
+                self.assertEqual(not expected, "--compile-all" in options)
 
     def test_no_run_but_a_library_run_on_main_saves_an_object_cache(self):
         saves = [(name, item) for name, job in JOBS.items() for item in job.get("steps", [])
@@ -135,7 +152,7 @@ class ReuseTests(unittest.TestCase):
             self.assertEqual((prefix + "${{ github.run_id }}", prefix), (restore["key"], restore["restore-keys"]))
 
 
-def object_options(script, mode, *, compile_all="", mac_seed="false"):
+def object_options(script, mode, *, compile_all="", mac_seed="false", restored="false", intact=True):
     """Run the option lines of a build script and return what it passes to the builder."""
     start = script.index("objects=()")
     end = script.index("\n", script.index('"${objects[@]}"', start))
@@ -143,11 +160,26 @@ def object_options(script, mode, *, compile_all="", mac_seed="false"):
         builder = Path(directory) / "builder"
         builder.write_text('#!/bin/sh\nfor argument; do printf "%s\\n" "$argument"; done\n')
         builder.chmod(0o755)
+        checker = ROOT / "native/scripts/native_object_cache.py"
+        if restored == "true":
+            cache = Path(directory) / "mac-native-objects"
+            cached = cache / "a/b/testR"
+            cached.parent.mkdir(parents=True)
+            cached.write_bytes(b"compiled")
+            digest = subprocess.check_output([sys.executable, "-B", "-c",
+                                              "import sys; from native_object_cache import mac_cache_digest; "
+                                              "from pathlib import Path; print(mac_cache_digest(Path(sys.argv[1])))",
+                                              str(cache.resolve())], cwd=checker.parent, text=True).strip()
+            (cache / "cache.sha256").write_text(digest)
+            if not intact:
+                cached.write_bytes(b"damaged")
         env = {**os.environ, "OBJECTS": mode, "CCACHE_EXE": "/tools/ccache", "BUILD_PYTHON": str(builder),
                "RID": "linux-x64", "PRESET": "linux-x64", "build": "/b", "DOMAINS": "core", "CMAKE_EXE": "cmake",
                "BUILD_DIR": "/b", "NINJA_EXE": "ninja", "RUNNER_TEMP": directory if mac_seed == "true" else "/runner",
-               "COMPILE_ALL": compile_all, "MAC_SEED": mac_seed}
-        command = 'python3() { "$BUILD_PYTHON" "$@"; }\n' + script[start:end]
+               "COMPILE_ALL": compile_all, "MAC_PROOF": "false", "MAC_SEED": mac_seed, "MAC_RESTORED": restored,
+               "CACHE_CHECK": str(checker), "PYTHON": sys.executable}
+        command = ('python3() { if [[ "$2" == native/scripts/native_object_cache.py ]]; then\n'
+                   '  "$PYTHON" -B "$CACHE_CHECK" "$3"\nelse\n  "$BUILD_PYTHON" "$@"\nfi; }\n' + script[start:end])
         passed = subprocess.check_output(["bash", "-euo", "pipefail", "-c", command], env=env, cwd=directory,
                                          text=True).splitlines()
     first = next((index for index, argument in enumerate(passed) if argument == "--objects"), len(passed))
@@ -409,6 +441,12 @@ print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci
         self.assertEqual({"contents": "read", "actions": "write", "issues": "write"}, jobs["maintain"]["permissions"])
         job = jobs["dispatch"]
         save, = (step for step in job["steps"] if "actions/cache/save@" in step.get("uses", ""))
+        restore = step("native-build-osx-arm64", "id", "mac-restore")["with"]
+        saved = save["with"]
+        self.assertEqual(saved["path"], restore["path"])
+        self.assertEqual(saved["key"].replace("steps.promote.outputs.toolchain", "steps.mac-toolchain.outputs.digest"),
+                         restore["key"])
+        self.assertEqual(restore["key"].removesuffix("${{ github.run_id }}"), restore["restore-keys"])
         for event in EVENTS:
             for ref in ("refs/heads/main", "refs/heads/feature/x"):
                 with self.subTest(event=event, ref=ref):

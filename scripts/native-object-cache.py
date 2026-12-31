@@ -20,6 +20,7 @@ from native_object_policy import (CACHE_ENTRIES, CARRY_TITLE, CLEAN_TITLE, COMPA
                                   NO_PARTNER_STEP, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS,
                                   byte_check_passed, library_runs, switched_off)
 from native_source import NATIVE, git_command, pack_source_identity
+from native_object_cache import mac_cache_digest
 from native_stage import (domain_set, inventory_files, object_reuse_count, read_inventory, require_fresh_objects, sha256, validate,
                           write_inventory)
 
@@ -344,8 +345,9 @@ def promote_mac(args):
                 MAC_RID, record["producer_source"], record["reused_objects"]):
             raise ValueError("The Mac object folder does not describe the tested landing")
         toolchain = built["mac_toolchain"]["digest"]
-        if not re.fullmatch(r"[0-9a-f]{64}", toolchain) or not any(folder.glob("[0-9a-f]/**/*R")):
-            raise ValueError("The Mac object folder lacks a toolchain or compiled objects")
+        if not re.fullmatch(r"[0-9a-f]{64}", toolchain):
+            raise ValueError("The Mac object folder lacks a toolchain digest")
+        (folder / "cache.sha256").write_text(mac_cache_digest(folder))
         producer = record["producer"]
         candidate = next(run for run in candidates if run["databaseId"] == producer["run"])
         job = RESOLVER["producer"](RESOLVER["attempt_jobs"](candidate), f"Build: native-{MAC_RID}")

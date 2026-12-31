@@ -27,3 +27,7 @@ class MacToolchain:
         components = [sha256(clang), sha256(cxx), sdk_build, sha256(sdk / "SDKSettings.json")]
         digest = hashlib.sha256("\0".join(components).encode()).hexdigest()
         self.record = {"digest": digest, "compiler": compiler, "sdk": f"{sdk.name} ({sdk_build})"}
+
+
+if __name__ == "__main__":
+    print("digest=" + MacToolchain(require_sdk=True).record["digest"])

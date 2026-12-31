@@ -62,6 +62,8 @@ class Fixture(unittest.TestCase):
         self.repo = self.temp / "repo"
         (self.repo / "scripts").mkdir(parents=True)
         fixtures["copy_validation"](self.repo)
+        for name in ("native_object_cache.py", "native_macos_toolchain.py", "native_build_tools.py"):
+            shutil.copy2(fixtures["NATIVE_SCRIPTS"] / name, self.repo / "native/scripts")
         for name in ("native-object-cache.py", "native_object_policy.py"):
             shutil.copy2(SCRIPTS / name, self.repo / "scripts")
         self.git("init", "-q")

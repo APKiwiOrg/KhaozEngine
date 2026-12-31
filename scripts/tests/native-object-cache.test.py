@@ -114,6 +114,14 @@ class SwitchTests(Fixture):
                 self.assertEqual(expected, outputs["mac-reuse"])
                 self.assertEqual(LINUX, json.loads(outputs["reuse"]))
 
+        self.publish_library_runs(("success", ("success", "success", "success")))
+        for foreign, issues in ((True, []), (False, [{"title": f"Cache off for {policy.MAC_RID}"}])):
+            with self.subTest(foreign=foreign, issues=issues):
+                self.publish_entries(*([OWN] if foreign else []))
+                (self.host / "issues").write_text(json.dumps(issues))
+                outputs = self.run_script("switch", GITHUB_EVENT_NAME="pull_request", GITHUB_REF=OWN, IMAGE_HASH="version")
+                self.assertEqual("false", outputs["mac-reuse"])
+
     def test_a_night_skips_only_native_inputs_that_the_mac_compiled(self):
         self.publish_library_runs(("success", ("success", "success", "no-partner")))
         listing = self.host / "actions_runs_900_attempts_1_jobs?per_page=100"
@@ -268,6 +276,7 @@ class TakeOverTests(Fixture):
                 if fault == "none":
                     self.assertEqual({"toolchain": digest}, result)
                     self.assertEqual("compiled", (cache / object_path).read_text())
+                    self.assertTrue((cache / "cache.sha256").is_file())
                     self.assertFalse((cache / "qualified-build.json").exists())
                 else:
                     self.assertEqual({}, result)

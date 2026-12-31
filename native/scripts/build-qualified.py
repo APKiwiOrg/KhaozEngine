@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 from native_build_recipe import needs_pinned_llvm, read_recipe, worldmath_llvm_identity
 from native_build_tools import install_worldmath_llvm
@@ -29,6 +30,7 @@ PRECOMPILED_HEADERS = re.compile(r"^KHAOZ_NATIVE_PRECOMPILED_HEADERS:\w+=(?!(?:0
 
 def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake", ninja=None, archive_cache=None,
                     library_only=False, without_tests=(), objects=None, compile_all=False, ccache=None):
+    started = time.monotonic()
     if objects is None and (compile_all or ccache is not None):
         raise ValueError("--compile-all and --ccache require --objects")
     source = source_identity(native)
@@ -105,6 +107,12 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
         receipt["pose_object"] = {"path": pose_object.resolve().relative_to(build).as_posix(),
                                   "sha256": sha256(pose_object)}
     (build / "qualified-build.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    if mac_toolchain and (summary := os.environ.get("GITHUB_STEP_SUMMARY")):
+        outputs = {row.split("\t")[3] for row in (build / ".ninja_log").read_text().splitlines()[1:]}
+        total = sum(path.endswith((".o", ".pch")) for path in outputs)
+        with open(summary, "a", encoding="utf-8") as stream:
+            print(f"Mac build reused {reused_objects:,} of {total:,} objects in {(time.monotonic() - started) / 60:.2f} minutes.",
+                  file=stream)
     print(f"Qualified {rid} across {len(commands)} shipping compile commands with {receipt['compile_database_sha256']}")
 
 

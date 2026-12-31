@@ -27,6 +27,10 @@ on:
         description: Take over tested stages after a push to main
         type: boolean
         default: false
+      mac-cache-proof:
+        description: Run the Mac object cache proof on feature/mac-object-cache
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       linux-only:
@@ -56,7 +60,7 @@ env:
 
 jobs:
   test-secrets:
-    if: ${{ !inputs.tooling-only && (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch') }}
+    if: ${{ !inputs.mac-cache-proof && !inputs.tooling-only && (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch') }}
     name: 'Test: secrets'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -70,7 +74,7 @@ jobs:
       - uses: APKiwiOrg/ci-workflows/.github/actions/ci-secret-scan@f976db62de5f33425430f53d5bac92b369ef7a0b # ci-workflows main
 
   scope:
-    if: ${{ !inputs.tooling-only && (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch') }}
+    if: ${{ !inputs.mac-cache-proof && !inputs.tooling-only && (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch') }}
     name: Scope
     runs-on: ubuntu-26.04
     timeout-minutes: 11
@@ -99,6 +103,7 @@ jobs:
       physics: ${{ steps.plan.outputs.physics }}
       native: ${{ steps.plan.outputs.native }}
       reuse-objects: ${{ steps.objects.outputs.reuse }}
+      mac-reuse: ${{ steps.objects.outputs.mac-reuse }}
       objects-hash: ${{ steps.objects.outputs.hash }}
       takeover-producers: ${{ steps.takeover.outputs.producers }}
       candidate: ${{ steps.plan.outputs.candidate }}
@@ -1049,6 +1054,20 @@ jobs:
           read -ra packages <<< "$DESKTOP_PACKAGES"
           bounded_apt install -y "${packages[@]}"
           python3 -B native/scripts/test-platform-linux.py "$BUILD_DIR/khaoz_native_tests"
+      - id: mac-toolchain
+        name: Identify the Mac cache toolchain
+        if: ${{ !matrix.takeover && runner.os == 'macOS' && env.MAC_SEED == 'true' && needs.scope.outputs.mac-reuse == 'true' && !inputs.native-library }}
+        continue-on-error: true
+        run: python3 -B native/scripts/native_macos_toolchain.py >> "$GITHUB_OUTPUT"
+      - id: mac-restore
+        name: Restore the Mac objects for this toolchain
+        if: steps.mac-toolchain.outputs.digest
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: mac-native-objects
+          key: native-objects-v1-build-osx-arm64-${{ steps.mac-toolchain.outputs.digest }}-${{ github.run_id }}
+          restore-keys: native-objects-v1-build-osx-arm64-${{ steps.mac-toolchain.outputs.digest }}-
       - name: Build and test macOS
         if: ${{ !matrix.takeover && runner.os == 'macOS' }}
         shell: bash
@@ -1059,14 +1078,27 @@ jobs:
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
           CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
-          COMPILE_ALL: ${{ inputs.native-library }}
+          COMPILE_ALL: ${{ inputs.native-library || inputs.mac-cache-proof }}
+          MAC_PROOF: ${{ inputs.mac-cache-proof }}
+          MAC_RESTORED: ${{ steps.mac-restore.outcome == 'success' && steps.mac-restore.outputs.cache-matched-key != '' }}
         run: |
           objects=()
+          if [[ "$MAC_PROOF" == true ]]; then
+            DOMAINS=$(python3 -B native/scripts/check-native-abi.py --list-domains)
+            echo "DOMAINS=$DOMAINS" >> "$GITHUB_ENV"
+          fi
           if [[ "$COMPILE_ALL" == true ]]; then
             objects=(--objects "$RUNNER_TEMP/native-objects" --ccache "$CCACHE_EXE" --compile-all)
           elif [[ "$MAC_SEED" == true ]]; then
-            touch "$RUNNER_TEMP/mac-build-start"
-            objects=(--objects "$PWD/mac-native-objects" --ccache "$CCACHE_EXE" --compile-all)
+            marker="$RUNNER_TEMP/mac-build-start"
+            touch "$marker"
+            objects=(--objects "$PWD/mac-native-objects" --ccache "$CCACHE_EXE")
+            if [[ "$MAC_RESTORED" == true ]] && python3 -B native/scripts/native_object_cache.py mac-native-objects; then
+              find mac-native-objects -type f -name '*R' -exec touch -r "$marker" {} +
+            else
+              rm -rf -- mac-native-objects
+              objects+=(--compile-all)
+            fi
           fi
           python3 -B native/scripts/build-qualified.py "$RID" "$PRESET" "$BUILD_DIR" --domains="$DOMAINS" \
             --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" ${objects[@]+"${objects[@]}"}
@@ -1108,18 +1140,15 @@ jobs:
           retention-days: 3
           compression-level: 0
           overwrite: ${{ github.run_attempt > 1 }}
-      - name: 'Test: qualified Mac object cache'
-        if: ${{ !matrix.takeover && runner.os == 'macOS' && inputs.native-library && github.ref != 'refs/heads/main' }}
-        timeout-minutes: 3
+      - name: 'Test: warm Mac objects and include coverage'
+        if: ${{ runner.os == 'macOS' && inputs.mac-cache-proof && github.ref == 'refs/heads/feature/mac-object-cache' }}
+        timeout-minutes: 60
         shell: bash
         env:
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-          KHAOZ_NATIVE_TEST_CCACHE: ${{ steps.tools.outputs.ccache }}
-        run: |
-          export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
-          python3 -B native/scripts/test_stage_qualification.py \
-            StageQualificationTests.test_qualified_build_counts_reused_objects_and_compile_all_never_uses_them
+          CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
+        run: python3 -B scripts/tests/mac-native-object-proof.py
       - name: Build and test Windows
         if: ${{ !matrix.takeover && runner.os == 'Windows' }}
         uses: ./.github/actions/native-windows-test
@@ -1280,12 +1309,13 @@ jobs:
     name: 'Build: native-osx-arm64${{ matrix.none }}'
     needs: scope
     if: >-
-      !inputs.linux-only && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+      !cancelled() && !inputs.linux-only && (inputs.mac-cache-proof && github.ref == 'refs/heads/feature/mac-object-cache' ||
+        needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true')
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: ${{ inputs.mac-cache-proof && 105 || 75 }}
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.scope.outputs.native-osx-arm64-matrix) }}
+      matrix: ${{ fromJSON(inputs.mac-cache-proof && '{"include":[{"rid":"osx-arm64","preset":"macos-arm64","runner":"macos-26","none":""}]}' || needs.scope.outputs.native-osx-arm64-matrix) }}
     env: *native_build_env
     steps: *native_build_steps
 
@@ -2620,7 +2650,7 @@ jobs:
   ci-passed:
     name: CI passed
     needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, windows-test-output, windows-tests, tooling, gpu-test-output, metal-test-output, metal-pr-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64, native-object-bytes-osx-arm64]
-    if: ${{ always() && !inputs.tooling-only }}
+    if: ${{ always() && !inputs.tooling-only && !inputs.mac-cache-proof }}
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
     timeout-minutes: 15

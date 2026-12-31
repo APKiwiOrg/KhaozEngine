@@ -152,6 +152,12 @@ std::array<tile_coord, 4> corners_of(const bilinear_cell& cell, std::int32_t pla
         {{cell.west, cell.south, plane}, {east, cell.south, plane}, {cell.west, north, plane}, {east, north, plane}}};
 }
 
+/// True when no corner of the cell can take its height from a second region.
+bool reads_one_region(const bilinear_cell& cell) noexcept {
+    return region_of(wrap_add(cell.west, -1), wrap_add(cell.south, -1)) ==
+           region_of(wrap_add(cell.west, 1), wrap_add(cell.south, 1));
+}
+
 float interpolate(const bilinear_cell& cell, const std::array<float, 4>& metres) noexcept {
     const auto [southwest, southeast, northwest, northeast] = metres;
     const float along_x = cell.tile_x - static_cast<float>(cell.west);
@@ -308,11 +314,17 @@ std::optional<float> authored_bilinear(const region_block* body, const bilinear_
 height_result bilinear_height(const fp::FpScope& scope, const product_view& view, height_request request,
                               product_outcome& outcome) {
     const auto cell = cell_under(scope, view.geometry, request);
-    if (static_cast<std::uint32_t>(request.plane) < static_cast<std::uint32_t>(view.geometry.plane_count))
-        if (const auto height = authored_bilinear(view.resident(region_of(cell.west, cell.south)), cell, request.plane))
-            return {true, *height};
-    const auto corners = corners_of(cell, request.plane);
     std::array<float, 4> metres{};
+    if (static_cast<std::uint32_t>(request.plane) < static_cast<std::uint32_t>(view.geometry.plane_count)) {
+        const auto* body = view.resident(region_of(cell.west, cell.south));
+        if (const auto height = authored_bilinear(body, cell, request.plane))
+            return {true, *height};
+        if (!body && reads_one_region(cell)) {
+            metres.fill(unsupplied_corner(scope, view, request.plane, outcome).height_metres);
+            return {true, interpolate(cell, metres)};
+        }
+    }
+    const auto corners = corners_of(cell, request.plane);
     for (std::size_t i = 0; i < corners.size(); ++i) {
         metres.at(i) = legacy_corner(scope, view, corners.at(i), outcome).height_metres;
         if (outcome.failed())

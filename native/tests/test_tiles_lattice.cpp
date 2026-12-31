@@ -233,6 +233,41 @@ TEST_SUITE("tiles_lattice") {
         CHECK((corners == std::array<std::int16_t, 9>{400, 400, 300, 415, 415, 300, 415, 415, 300}));
     }
 
+    TEST_CASE("HeightsAroundTheOnlyRegionReadTheCornersThatItSupplies") {
+        test::product_document document;
+        auto draft = test::empty_world(2);
+        draft.residents = {flat_region({0, 0}, 0)};
+        draft.residents.front().planes.resize(2);
+        std::array<std::int16_t, 4096> ground{};
+        for (std::size_t i = 0; i < ground.size(); ++i)
+            ground.at(i) = static_cast<std::int16_t>(i * 37 % 991 + 1);
+        draft.residents.front().planes.front().heights.emplace(ground);
+        const auto world = document.publish_drafted(draft);
+
+        for (const std::int32_t west : {-3, -2, -1, 0, 62, 63, 64, 65, 66})
+            for (const std::int32_t south : {-3, -2, -1, 0, 62, 63, 64, 65, 66})
+                for (const std::int32_t plane : {0, 1}) {
+                    CAPTURE(west);
+                    CAPTURE(south);
+                    CAPTURE(plane);
+                    const auto metres = [&](std::int32_t x, std::int32_t z) {
+                        return corner_at(world, {x, z, plane}, KHAOZ_TILES_CORNER_LEGACY).legacy.height_metres;
+                    };
+                    const float sw = metres(west, south), nw = metres(west, south + 1);
+                    const float low = sw + (metres(west + 1, south) - sw) * 0.5F;
+                    const float high = nw + (metres(west + 1, south + 1) - nw) * 0.5F;
+                    const khaoz_tiles_height_point middle{static_cast<float>(west) + 0.5F,
+                                                          -(static_cast<float>(south) + 0.5F)};
+                    khaoz_tiles_height_result answer{};
+                    khaoz_tiles_product_outcome outcome{};
+                    khaoz_tiles_refusal refusal{};
+                    REQUIRE(khaoz_tiles_read_heights(world.lease.token, &world.context, KHAOZ_TILES_HEIGHT_LATTICE,
+                                                     plane, &middle, 1, &answer, &outcome, &refusal) == KHAOZ_OK);
+                    CHECK(answer.found == 1);
+                    CHECK(answer.height_metres == low + (high - low) * 0.5F);
+                }
+    }
+
     TEST_CASE("StrictOwnerStopsAtKnownUnloaded") {
         constexpr region_coord owner{2, 1}, west{1, 1};
         test::product_document document;

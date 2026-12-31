@@ -156,11 +156,15 @@ def compiler_dependency_records(directory, outputs):
     """Return each requested output's valid record, including any valid empty records."""
     remaining = set(outputs)
     records = {}
+    paths = {}
     dependencies = None
     for line in ninja_tool(directory, "deps").decode("utf-8").splitlines():
         if line.startswith("    "):
             if dependencies is not None:
-                dependencies.add(directory / line.strip())
+                name = line.strip()
+                if name not in paths:
+                    paths[name] = directory / name
+                dependencies.add(paths[name])
         else:
             dependencies = None
             header = re.fullmatch(r"(.+): #deps \d+, deps mtime \d+ \((VALID|STALE)\)", line)

@@ -208,7 +208,8 @@ def files():
     for name, details in projects.items():
         texts[f"{name}/{name}.csproj"] = project(name, *details.get("references", ()), test=details.get("test", False),
                                                  stages=details.get("stages", ()))
-    texts["tools/Probe/Probe.csproj"] = project("Probe", test=True)
+    texts["tools/Probe/Probe.csproj"] = project("Probe", "KhaozEngine.Updates.Tool", test=True, stages=["khaoz_native"]).replace(
+        'Include="../', 'Include="../../')
     tooling_project = f"{TOOLING}/ScriptProbe.Tests.csproj"
     texts.update({
         tooling_project: project("ScriptProbe.Tests", test=True),

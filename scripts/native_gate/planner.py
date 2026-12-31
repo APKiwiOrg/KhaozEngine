@@ -34,6 +34,7 @@ PRECOMPILED = "native/cmake/precompiled/"
 # The jobs of Product CI that hold what the gate leaves out.
 PRODUCT, PRODUCT_TESTS, TOOLING = "Linux x64 product", "Test: product", "Test: tooling"
 LINT, TIDY = "Test: native-lint", "Test: native-tidy"
+WORKFLOWS = ".github/workflows/"
 # Window tests of a Mac. They take the focus or open windows on the desktop, so no run of the gate has them.
 COCOA_TESTS = ("platform.CocoaDeferredWarp", "CocoaInputPreferences", "CocoaGestureDelivery")
 METAL_WINDOW_CLASSES = ("MetalCandidateWindowFrameGpuTests", "MetalWindowCaptureGpuTests")
@@ -129,8 +130,8 @@ class Planner:
             return projects.users(owner)
         if path.startswith("native/"):
             names = AUDIO if path.startswith("native/src/audio/") else ""
-            return {project for project in (*projects.tests, VULKAN) if gate.reaches_managed(path) and project.startswith(names)
-                    and INTEROP in projects.closure(project)}
+            return {project for project in (*projects.tests, *projects.outside, VULKAN)
+                    if gate.reaches_managed(path) and project.startswith(names) and INTEROP in projects.closure(project)}
         return set() if path in BASELINES or gate.is_tooling(path) else set(projects.graph)
 
     def make(self):
@@ -173,12 +174,26 @@ class Planner:
         return self.plan
 
     def _managed(self, suites):
+        self._name_outside()
         reached = [project for project in self.gate.projects.tests if project in self.reached]
         if not self.final:
             return self._affordable(reached, suites)
         if reached:
             self.plan.notes.hosted.append(f"the tests of {len(reached)} managed projects, their GPU suites aside: {PRODUCT_TESTS}")
         return []
+
+    def _name_outside(self):
+        """Name the reached test projects outside the solution. No other run says that nobody ran them here."""
+        gate = self.gate
+        reached = set().union(*map(self._reached, self.changed)).difference([VULKAN])
+        workflows = gate.tree.texts(path for path in gate.tree.files if path.startswith(WORKFLOWS))
+        named = []
+        for project in filter(reached.__contains__, gate.projects.outside):
+            files = sorted(posixpath.basename(path) for path, text in workflows.items() if project in text)
+            named.append(f"{posixpath.basename(project).removesuffix('.csproj')} ({', '.join(files) or 'no workflow'})")
+        if named:
+            self.plan.notes.hosted.append(f"the tests of {len(named)} projects outside the solution, which only their own workflows "
+                                          f"start, by changed paths or by hand: {', '.join(named)}")
 
     def _affordable(self, projects, suites):
         """The tests of the projects that changed themselves and then the shortest, as many as the budget holds."""

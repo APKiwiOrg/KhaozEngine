@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.TestKit;
@@ -7,15 +8,24 @@ using KhaozEngine.WorldMap;
 using KhaozEngine.WorldMap.Gui;
 using Xunit;
 using Xunit.Abstractions;
+using Xunit.Sdk;
 
 namespace KhaozEngine.Tests.WorldMap.Gui;
 
 [CollectionDefinition("WorldMapSnapshotGpu", DisableParallelization = true)]
 public sealed class WorldMapSnapshotGpuCollection { }
 
-public sealed class WorldMapGpuFactAttribute : FactAttribute
+[TraitDiscoverer("KhaozEngine.Tests.WorldMap.Gui.WorldMapGpuTraitDiscoverer", "KhaozEngine.WorldMap.Gui.Tests")]
+public sealed class WorldMapGpuFactAttribute : FactAttribute, ITraitAttribute
 {
     public WorldMapGpuFactAttribute() => Skip = GpuTestGate.SkipReason();
+}
+
+/// <summary>The trait of <c>GpuFact</c>, for a project that does not reference its assembly.</summary>
+public sealed class WorldMapGpuTraitDiscoverer : ITraitDiscoverer
+{
+    public IEnumerable<KeyValuePair<string, string>> GetTraits(IAttributeInfo traitAttribute)
+        => [new("GpuDevice", "Required")];
 }
 
 [Collection("WorldMapSnapshotGpu")]

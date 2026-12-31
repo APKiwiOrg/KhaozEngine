@@ -1,5 +1,6 @@
 #include "abi/abi_guard.hpp"
 #include "abi/abi_version.hpp"
+#include "abi/last_error.hpp"
 #include "common/fp_scope.hpp"
 #include "foliage_layout_kernel.hpp"
 #include "khaoz/khaoz_producers.h"
@@ -41,7 +42,8 @@ struct plant_source {
         const auto local = static_cast<std::uint32_t>(plants.model_indices[row]);
         if (local >= plants.models.size() || plants.models[local] >= models.size())
             return nullptr;
-        return &models[plants.models[local]];
+        const auto& model = models[plants.models[local]];
+        return model.part_count == 0 ? nullptr : &model;
     }
 
     [[nodiscard]] std::uint64_t expansion_capacity() const noexcept {
@@ -91,6 +93,8 @@ struct plant_source {
             for (std::uint32_t part = 0; part < model->part_count; ++part) {
                 if (model->parts[part] >= meshes.size())
                     return {KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_INDEX, {row, part}};
+                if (meshes[model->parts[part]].state == KHAOZ_PRODUCERS_FOLIAGE_MESH_ABSENT)
+                    return {KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_ABSENT, {row, part}};
                 if (const auto reason = visit({row, part}); reason != KHAOZ_PRODUCERS_FOLIAGE_REASON_NONE)
                     return {reason, {row, part}};
             }
@@ -124,8 +128,10 @@ khaoz_status build(const khaoz::fp::FpScope& scope, const plant_source& source,
     if (source.plants.transforms.size() > most_rows)
         return KHAOZ_ERROR_OUT_OF_MEMORY;
     const auto capacity = source.expansion_capacity();
-    if (capacity > most_rows)
+    if (capacity > most_rows) {
+        khaoz::abi::set_last_error("Window plants: the chunk has too many parts");
         return KHAOZ_ERROR_OUT_OF_MEMORY;
+    }
 
     const auto rows = std::make_shared<plant_rows>();
     std::vector<plant_part> order;

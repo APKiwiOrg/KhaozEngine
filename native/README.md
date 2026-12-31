@@ -2790,10 +2790,11 @@ therefore be a few units in the last place wider than the managed one and never 
 numbers. Each binding supplies mesh indices in part order, motion and the shadow policy. The producer reads the
 chunk's columns directly and uses the same layout and packing as `khaoz_producers_foliage_patches`. World translations
 are made relative to the chunk anchor in double precision and rounded once to float. Both world and anchor-local
-plants select cells in absolute metres. Absent meshes contribute no instances. A refused row reports the foliage
-reason, the chunk row and the model part. A missing model reports `UINT32_MAX` as the part. Stale and wrong-kind window
+plants select cells in absolute metres. No plant is left out. A mesh that is absent and a model without parts refuse
+their row, because the managed upload refuses a released binding too. A refused row reports the foliage reason, the
+chunk row and the model part. A missing model reports `UINT32_MAX` as the part. Stale and wrong-kind window
 tokens and out-of-range chunks return the status of `share_plant_chunk`. The finished streams and their anchor are
-independent of the window. Empty chunks and chunks whose parts are all absent still return a result token.
+independent of the window. A chunk without rows still returns a result token.
 
 `khaoz_producers_prop_cluster` reads no world data. It merges the placed props of one cluster into one world-space
 mesh, thins it when a cell is given and hands over what the upload copies: the vertices, their outline normals and the

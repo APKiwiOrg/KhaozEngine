@@ -20,7 +20,7 @@ struct window_plant_bindings {
     std::array<khaoz_producers_foliage_mesh, 4> meshes{{
         {4, 7, 1, {-1.0F, 0.0F, -1.0F}, {1.0F, 3.0F, 1.0F}, 0.4F, KHAOZ_PRODUCERS_FOLIAGE_MESH_PRESENT},
         {3, 6, 1, {-0.5F, 1.0F, -0.5F}, {0.5F, 2.0F, 0.5F}, 0.3F, KHAOZ_PRODUCERS_FOLIAGE_MESH_PRESENT},
-        {2, 5, 1, {}, {}, 0.0F, KHAOZ_PRODUCERS_FOLIAGE_MESH_ABSENT},
+        {2, 5, 1, {-0.75F, 0.5F, -0.75F}, {0.75F, 2.5F, 0.75F}, 0.25F, KHAOZ_PRODUCERS_FOLIAGE_MESH_PRESENT},
         {1, 4, 1, {-1.0F, 1.0F, -1.0F}, {1.0F, 2.0F, 1.0F}, 0.2F, KHAOZ_PRODUCERS_FOLIAGE_MESH_PRESENT},
     }};
     std::array<khaoz_producers_window_plant_model, 2> models{{

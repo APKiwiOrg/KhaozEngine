@@ -455,8 +455,10 @@ enum khaoz_producers_foliage_reason {
     KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_BOUNDS = 5,
     KHAOZ_PRODUCERS_FOLIAGE_REASON_WORLD_BOUNDS = 6,
     KHAOZ_PRODUCERS_FOLIAGE_REASON_WORLD_HEIGHT = 7,
+    /* The reasons below come from khaoz_producers_window_plants alone. */
     KHAOZ_PRODUCERS_FOLIAGE_REASON_MODEL_MISSING = 8,
-    KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_INDEX = 9
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_INDEX = 9,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_ABSENT = 10
 };
 
 typedef struct khaoz_producers_foliage_refusal {
@@ -472,7 +474,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_foliage_patches(const khaoz_pr
                                                                   khaoz_producers_foliage_result* result,
                                                                   khaoz_producers_foliage_refusal* refusal);
 
-/* One binding per model number in the prepared window. */
+/* One binding per model number in the prepared window. A row whose binding has no parts is refused. */
 typedef struct khaoz_producers_window_plant_model {
     /* Mesh table indices in the model's part order. */
     const uint32_t* parts;
@@ -499,7 +501,7 @@ typedef struct khaoz_producers_window_plant_refusal {
     /* A khaoz_producers_foliage_reason and a zero-based row and part. */
     uint32_t reason;
     uint32_t row;
-    /* UINT32_MAX when the model itself is missing. */
+    /* UINT32_MAX when the model itself is missing or has no parts. */
     uint32_t part;
 } khaoz_producers_window_plant_refusal;
 
@@ -514,8 +516,11 @@ typedef struct khaoz_producers_window_plants_result {
     uint32_t reserved0;
 } khaoz_producers_window_plants_result;
 
-/* Packs one plant chunk relative to its anchor. Cells use the absolute roots and absent meshes are left out. */
-/* The result owns its rows even after the window ends. A refused row writes only result.refusal. */
+/* Packs one plant chunk relative to its anchor. Cells use the absolute roots. No plant is left out: a mesh that is */
+/* absent refuses its row, which khaoz_producers_foliage_patches does not. The result owns its rows even after the */
+/* window ends. KHAOZ_ERROR_STALE_HANDLE is an ended window or a dropped chunk, KHAOZ_ERROR_WRONG_KIND another token. */
+/* KHAOZ_ERROR_INVALID_ARGUMENT is a bad descriptor, a chunk past the end or a refused row, and only a refused row */
+/* writes result.refusal. Clear it before the call to tell them apart. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_window_plants(uint64_t window,
                                                                 const khaoz_producers_window_plants_desc* desc,
                                                                 khaoz_producers_window_plants_result* result);

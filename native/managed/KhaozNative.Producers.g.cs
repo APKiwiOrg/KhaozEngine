@@ -787,6 +787,7 @@ internal enum khaoz_producers_foliage_reason
     KHAOZ_PRODUCERS_FOLIAGE_REASON_WORLD_HEIGHT = 7,
     KHAOZ_PRODUCERS_FOLIAGE_REASON_MODEL_MISSING = 8,
     KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_INDEX = 9,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_ABSENT = 10,
 }
 
 internal partial struct khaoz_producers_foliage_refusal

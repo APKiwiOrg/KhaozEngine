@@ -98,7 +98,7 @@ TEST_SUITE("RenderProducersMemory") {
             test::on_next_allocation(nullptr, nullptr);
             REQUIRE(status == KHAOZ_OK);
             CHECK(window.token == 0);
-            CHECK(retained->instance_count == 2);
+            CHECK(retained->instance_count == 3);
             CHECK(khaoz_producers_window_plants(token, &desc, retained.out()) == KHAOZ_ERROR_STALE_HANDLE);
         }
 

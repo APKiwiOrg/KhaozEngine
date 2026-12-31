@@ -120,15 +120,12 @@ TEST_SUITE("RenderProducersWindowPlants") {
         CHECK(result->packed[0].model[13] < result->packed[1].model[13]);
     }
 
-    TEST_CASE("a valid empty chunk and an entirely absent mesh each get an empty result token") {
-        auto chunk = two_plants();
+    TEST_CASE("a chunk without rows gets an empty result token whatever its bindings hold") {
         window_plant_bindings bindings;
-        SUBCASE("empty chunk") { chunk = make_test_plant_chunk(); }
-        SUBCASE("all parts absent") {
-            for (auto& mesh : bindings.meshes)
-                mesh.state = KHAOZ_PRODUCERS_FOLIAGE_MESH_ABSENT;
-        }
-        const test_plant_window window(chunk);
+        bindings.models[0] = {};
+        for (auto& mesh : bindings.meshes)
+            mesh.state = KHAOZ_PRODUCERS_FOLIAGE_MESH_ABSENT;
+        const test_plant_window window(make_test_plant_chunk());
         const auto desc = bindings.desc(0);
         answer result;
         REQUIRE(khaoz_producers_window_plants(window.token, &desc, result.out()) == KHAOZ_OK);
@@ -186,6 +183,20 @@ TEST_SUITE("RenderProducersWindowPlants") {
         SUBCASE("invalid cell size") { desc.patch_size = std::numeric_limits<float>::infinity(); }
         CHECK(khaoz_producers_window_plants(window.token, &desc, result.out()) == expected);
         CHECK(result.untouched());
+        CHECK(khaoz_producers_window_plants(window.token, nullptr, result.out()) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(result.untouched());
+        CHECK(khaoz_producers_window_plants(window.token, &desc, nullptr) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    }
+
+    TEST_CASE("more parts than 32 bits count are refused before any of them is read") {
+        const test_plant_window window(two_plants());
+        window_plant_bindings bindings;
+        bindings.models[0].part_count = std::numeric_limits<std::uint32_t>::max();
+        const auto desc = bindings.desc(0);
+        answer result;
+        CHECK(khaoz_producers_window_plants(window.token, &desc, result.out()) == KHAOZ_ERROR_OUT_OF_MEMORY);
+        CHECK(result.untouched());
+        CHECK(khaoz_last_error_message(nullptr, 0) > 0);
     }
 
     TEST_CASE("the first bad row and part name their foliage refusal") {
@@ -194,12 +205,40 @@ TEST_SUITE("RenderProducersWindowPlants") {
         auto desc = bindings.desc(0);
         std::uint32_t reason = KHAOZ_PRODUCERS_FOLIAGE_REASON_NONE;
         std::uint32_t part = 0;
+        std::uint32_t row = 1;
+        constexpr auto no_part = std::numeric_limits<std::uint32_t>::max();
         auto& transform = chunk->columns.transforms[1].rows;
         const auto huge = std::numeric_limits<float>::max();
         SUBCASE("missing model") {
             desc.model_count = 1;
             reason = KHAOZ_PRODUCERS_FOLIAGE_REASON_MODEL_MISSING;
-            part = std::numeric_limits<std::uint32_t>::max();
+            part = no_part;
+        }
+        SUBCASE("model without parts") {
+            bindings.models[1] = {};
+            chunk->columns.ranks[1] = 1.0F;
+            reason = KHAOZ_PRODUCERS_FOLIAGE_REASON_MODEL_MISSING;
+            part = no_part;
+        }
+        SUBCASE("negative model index") {
+            chunk->columns.model_indices[1] = -1;
+            reason = KHAOZ_PRODUCERS_FOLIAGE_REASON_MODEL_MISSING;
+            part = no_part;
+        }
+        SUBCASE("model index past the list of the chunk") {
+            chunk->columns.model_indices[1] = 2;
+            reason = KHAOZ_PRODUCERS_FOLIAGE_REASON_MODEL_MISSING;
+            part = no_part;
+        }
+        SUBCASE("absent mesh") {
+            bindings.meshes[2].state = KHAOZ_PRODUCERS_FOLIAGE_MESH_ABSENT;
+            reason = KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_ABSENT;
+            part = 1;
+        }
+        SUBCASE("two bad rows") {
+            chunk->columns.ranks = {1.0F, 1.0F};
+            reason = KHAOZ_PRODUCERS_FOLIAGE_REASON_RANK;
+            row = 0;
         }
         SUBCASE("mesh out of range") {
             bindings.multipart[2] = desc.mesh_count;
@@ -238,7 +277,7 @@ TEST_SUITE("RenderProducersWindowPlants") {
             reason = KHAOZ_PRODUCERS_FOLIAGE_REASON_WORLD_HEIGHT;
         }
         const test_plant_window window(chunk);
-        check_refused(window, desc, {reason, 1, part});
+        check_refused(window, desc, {reason, row, part});
     }
 
     TEST_CASE("two threads can produce independently and keep the rows after their window ends") {
@@ -247,7 +286,7 @@ TEST_SUITE("RenderProducersWindowPlants") {
         const auto desc = bindings.desc(0);
         answer reference;
         REQUIRE(khaoz_producers_window_plants(window.token, &desc, reference.out()) == KHAOZ_OK);
-        REQUIRE(check_parity(window.token, desc, reference) == 3);
+        REQUIRE(check_parity(window.token, desc, reference) == 4);
         const auto packed = bytes_of(reference->packed, reference->instance_count);
         const auto patches = bytes_of(reference->patches, reference->patch_count);
         REQUIRE(reference.end() == KHAOZ_OK);

@@ -2855,7 +2855,8 @@ pixels wide and high. No place of a page is written twice. A page that was not u
 whole, and the frames that still show it hold its texture. The pool holds 16 pages. A recording that needs more gets
 them, and `letter_pages_over_limit` says how many. Letters outside the clip or the target take no room. Pages belong to
 the canvas and are lost with its device, a font belongs to no device, so a canvas on a new one draws the same letters
-again.
+again. If a texture creation or upload is refused, the affected page is discarded and its letters can be
+drawn again in the next recording.
 
 A box, a picture and the letters of one page can share a draw, because the page is bound beside the picture.
 
@@ -2864,7 +2865,8 @@ layer had no transform of its own, at the full display scale, and that picture g
 filter. So its letters are drawn once, for the first frame, and do not jump between pixel rows while it moves. When the
 transform neither scales nor turns, the flag does nothing: nothing is filtered, and the last frame of a window that
 grows is as sharp as one that never moved. That holds for a transform that only moves, too, also by a part of a pixel.
-The layer holds as much of its content as its transform brings into view.
+The layer holds as much of its content as its transform brings into view. An at-rest layer can lose content when
+its visible source region exceeds the device's largest render texture.
 
 Validation finishes before recording commands. Float inputs must be finite and have magnitude at most 10,000,000.
 A refusal carries a structured reason and the first responsible row, or `KHAOZ_CANVAS_NO_ROW` for a packet or an

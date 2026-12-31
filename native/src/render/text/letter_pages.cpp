@@ -1,6 +1,7 @@
 #include "letter_pages.hpp"
 
 #include <algorithm>
+#include <exception>
 #include <tuple>
 #include <utility>
 
@@ -138,7 +139,7 @@ void letter_pages::close(page& entry) {
     ++entry.generation;
 }
 
-void letter_pages::upload(const gfx::device& device) {
+void letter_pages::upload(const gfx::device& device, const texture_factory& create) {
     std::erase_if(fresh_, [&](const fresh_letter& letter) {
         return pages_[letter.place.page].generation != letter.place.generation;
     });
@@ -146,25 +147,42 @@ void letter_pages::upload(const gfx::device& device) {
     std::ranges::sort(fresh_, {}, [&](const fresh_letter& letter) {
         return std::tuple_cat(shelf_of(letter), std::tuple{letter.place.x});
     });
+    std::exception_ptr failure;
     for (auto first = fresh_.begin(); first != fresh_.end();) {
         const auto last = std::find_if(
             first, fresh_.end(), [&](const fresh_letter& letter) { return shelf_of(letter) != shelf_of(*first); });
-        upload_shelf(device, {first, last});
+        page& target = pages_[first->place.page];
+        if (target.generation == first->place.generation) {
+            try {
+                upload_shelf(device, {first, last}, create);
+            } catch (...) {
+                if (!failure)
+                    failure = std::current_exception();
+                // Retire the failed picture through its noexcept destructor.
+                auto retired = std::move(target.picture);
+                close(target);
+            }
+        }
         first = last;
     }
     fresh_.clear();
     fresh_pixels_.clear();
+    if (failure)
+        std::rethrow_exception(failure);
 }
 
-void letter_pages::upload_shelf(const gfx::device& device, std::span<const fresh_letter> letters) {
+void letter_pages::upload_shelf(const gfx::device& device, std::span<const fresh_letter> letters,
+                                const texture_factory& create) {
     const placed_letter& first = letters.front().place;
     const placed_letter& last = letters.back().place;
     page& target = pages_[first.page];
-    if (!target.picture.borrow().id())
-        target.picture = device.create_texture({.width = target.extent,
-                                                .height = target.extent,
-                                                .format = gfx::pixel_format::r8_unorm,
-                                                .usage = gfx::texture_usage::sampled});
+    if (!target.picture.borrow().id()) {
+        const gfx::texture_desc desc{.width = target.extent,
+                                     .height = target.extent,
+                                     .format = gfx::pixel_format::r8_unorm,
+                                     .usage = gfx::texture_usage::sampled};
+        target.picture = create ? create(desc) : device.create_texture(desc);
+    }
     const auto width = last.x + static_cast<uint32_t>(last.box.width()) - first.x;
     int height = 0;
     for (const fresh_letter& letter : letters)

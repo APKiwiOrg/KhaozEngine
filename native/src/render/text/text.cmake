@@ -15,7 +15,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.TextFont 16 --test-suite=TextFont)
     khaoz_add_doctest(render.Cpu.TextHeights 11 --test-suite=TextHeights)
     khaoz_add_doctest(render.Cpu.TextLines 9 --test-suite=TextLines)
-    khaoz_add_doctest(render.Cpu.TextPages 2 --test-suite=TextPages)
+    khaoz_add_doctest(render.Cpu.TextPages 4 --test-suite=TextPages)
     khaoz_add_doctest(render.Cpu.TextParagraph 10 --test-suite=TextParagraph)
     khaoz_add_doctest(render.Cpu.TextStrokes 6 --test-suite=TextStrokes)
 

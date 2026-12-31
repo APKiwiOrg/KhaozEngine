@@ -35,6 +35,28 @@ constexpr double tie = 1.0 / 256;
 } // namespace
 
 TEST_SUITE("CanvasText") {
+    TEST_CASE("One call counts visible letters across text rows") {
+        const open_font font{shipped_file()};
+        page input;
+        input.write(font.token(), u"HH", {2, 2}, {16, 0, 0, 0});
+        input.write(font.token(), u"HH", {2, 20}, {16, 0, 0, 0});
+        passes recording;
+        recording.begin({120, 48});
+        std::vector<clip> clips;
+        const scope scopes{clips};
+        text_rows batch{3};
+        batch.begin(input.list().text);
+        const text_target target{recording, scopes, 0, false};
+        REQUIRE_NOTHROW(batch.read(input.rows[0], 0, target));
+        try {
+            batch.read(input.rows[1], 1, target);
+            FAIL_CHECK("Accepted more visible letters than the call allows");
+        } catch (const input_failure& failure) {
+            CHECK(failure.reason == KHAOZ_CANVAS_REASON_COUNT);
+            CHECK(failure.row == 1);
+        }
+    }
+
     TEST_CASE("The em limit applies to either axis of a transform") {
         const open_font font{shipped_file()};
         for (const bool horizontal : {false, true}) {

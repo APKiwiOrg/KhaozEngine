@@ -156,7 +156,7 @@ void text_rows::append(const khaoz_canvas_row& row, const source& from, const te
         item.geometry = intersect({corners, clip.bounds});
         if (!has_area(item.geometry))
             return;
-        if (++letters_ > KHAOZ_CANVAS_MAX_LETTERS)
+        if (++letters_ > limit_)
             throw input_failure{KHAOZ_CANVAS_REASON_COUNT, from.row};
         item.bounds = corners;
         item.parameters = {static_cast<float>(place->x) - corners[0], static_cast<float>(place->y) - corners[1], 0, 0};

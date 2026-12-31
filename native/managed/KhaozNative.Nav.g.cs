@@ -576,6 +576,7 @@ internal enum khaoz_nav_piece_reason
     KHAOZ_NAV_PIECE_REASON_RELIED = 18,
     KHAOZ_NAV_PIECE_REASON_REVISION = 19,
     KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS = 20,
+    KHAOZ_NAV_PIECE_REASON_LOW_BODY = 21,
 }
 
 internal enum khaoz_nav_piece_section

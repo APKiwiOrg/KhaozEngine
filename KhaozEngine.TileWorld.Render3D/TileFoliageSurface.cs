@@ -131,10 +131,9 @@ public sealed class TileFoliageSurface
 
     GroundPoint GroundAt(int x, int z, float localX, float localZ)
     {
-        short h00 = _doc.CornerHeightCm(x, z, _layer.Plane);
-        short h10 = _doc.CornerHeightCm(x + 1, z, _layer.Plane);
-        short h01 = _doc.CornerHeightCm(x, z + 1, _layer.Plane);
-        short h11 = _doc.CornerHeightCm(x + 1, z + 1, _layer.Plane);
+        Span<short> heights = stackalloc short[4];
+        TileWorldRowReader.ReadCorners(_doc, new TileRect(x, z, 2, 2), _layer.Plane, heights);
+        short h00 = heights[0], h10 = heights[1], h01 = heights[2], h11 = heights[3];
         TileOverlayShape authored = _doc.GetOverlayShape(x, z, _layer.Plane);
         int rotation = _doc.GetOverlayRotation(x, z, _layer.Plane);
         bool split = TileTriangulation.SplitSwNe(h00, h10, h01, h11, authored, rotation);
@@ -219,10 +218,9 @@ public sealed class TileFoliageSurface
     {
         TileOverlayShape shape = _doc.GetOverlayShape(x, z, _layer.Plane);
         int rotation = _doc.GetOverlayRotation(x, z, _layer.Plane);
-        short h00 = _doc.CornerHeightCm(x, z, _layer.Plane);
-        short h10 = _doc.CornerHeightCm(x + 1, z, _layer.Plane);
-        short h01 = _doc.CornerHeightCm(x, z + 1, _layer.Plane);
-        short h11 = _doc.CornerHeightCm(x + 1, z + 1, _layer.Plane);
+        Span<short> heights = stackalloc short[4];
+        TileWorldRowReader.ReadCorners(_doc, new TileRect(x, z, 2, 2), _layer.Plane, heights);
+        short h00 = heights[0], h10 = heights[1], h01 = heights[2], h11 = heights[3];
         bool split = TileTriangulation.SplitSwNe(h00, h10, h01, h11, shape, rotation);
         Span<TileLatticeTriangle> triangles = stackalloc TileLatticeTriangle[TileTriangulation.MaxTriangles];
         int count = TileTriangulation.Triangulate(shape, rotation, split, triangles);

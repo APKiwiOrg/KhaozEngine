@@ -28,6 +28,7 @@ enum class token_kind : uint64_t {
     prepared_window = 0x4d0000b000000000ULL,
     tile_file = 0x570000f000000000ULL,
     tile_bake_edit = 0x5730008000000000ULL,
+    tile_map_surface = 0x5730009000000000ULL,
     nav_map = 0x5710008000000000ULL,
     nav_search = 0x5710009000000000ULL,
     nav_blocks = 0x571000a000000000ULL,

@@ -24,7 +24,10 @@ internal sealed unsafe partial class TileNativeWorld
 
         // When the native document had to go, its shown catalog still describes this request.
         if (Newest is null && shown?.Catalogs is { } image)
-            return Show(HandOver(_writer ??= new TileNativeWriter(), null, image, true, shown.CatalogsOf, shown.CatalogsAt));
+        {
+            var selection = shown.CatalogSelection;
+            return Show(HandOver(_writer ??= new TileNativeWriter(), null, image, true, selection.Catalogs, selection.Stamp));
+        }
         return Show(AskCurrent(null));
     }
 
@@ -72,10 +75,7 @@ internal sealed unsafe partial class TileNativeWorld
             {
                 Abandon();
                 if (Newest == shown)
-                {
-                    shown.CatalogsOf = catalogs;
-                    shown.CatalogsAt = sampled;
-                }
+                    shown.RememberCatalogSelection(catalogs, sampled);
             }
         }
     }

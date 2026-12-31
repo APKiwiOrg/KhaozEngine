@@ -12,7 +12,19 @@ namespace KhaozEngine.Tests.TileWorld;
 
 public sealed partial class RecordingTileWorldScene
 {
-    public InteriorCutFrame InteriorCutFrame { get; set; }
+    /// <summary>Runs each time the view asks for the cut frame, as code of a game's own scene would.</summary>
+    public Action? CutFrameAsked { get; set; }
+
+    InteriorCutFrame _cutFrame;
+    public InteriorCutFrame InteriorCutFrame
+    {
+        get
+        {
+            CutFrameAsked?.Invoke();
+            return _cutFrame;
+        }
+        set => _cutFrame = value;
+    }
     public InteriorHeightField? InteriorCut { get; private set; }
     public List<InteriorHeightField?> InteriorPublications { get; } = new();
     public Action<InteriorHeightField?>? OnInteriorPublication { get; set; }

@@ -90,6 +90,7 @@ public sealed partial class TileWorldView
             planes = TileWaterPlanes.Collect(_doc, _catalogs, region, plane, _options.WaterLook);
         }
         _water[(region, plane)] = new WaterCache(index, generation, _options.WaterLook, planes);
+        _pickInputs.MarkWaterStale(plane);
         return planes;
     }
 
@@ -98,6 +99,7 @@ public sealed partial class TileWorldView
         CancelChange(region, plane);
         _water.Remove((region, plane));
         _publication.Release((region, plane));
+        _pickInputs.MarkWaterStale(plane);
     }
 
     void ReleaseAllWater()

@@ -169,6 +169,7 @@ worlddata.TilesCoverChannel
 worlddata.TilesInteriors
 worlddata.TilesDrawn
 worlddata.TilesGroundRay
+worlddata.TilesPick
 worlddata.TilesMap
 worlddata.TilesMapAbi
 worlddata.TilesLiveMap
@@ -183,6 +184,7 @@ worlddata.TilesWalkRows
 worlddata.TilesWalk
 worlddata.TilesWaterMask
 worlddata.TilesWater
+worlddata.TilesMapSurface
 worlddata.TilesGeometry
 worlddata.TilesSolid
 worlddata.TilesProbe

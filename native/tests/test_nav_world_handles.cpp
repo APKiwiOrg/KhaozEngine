@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <thread>
 #include <utility>
 
@@ -225,9 +226,44 @@ TEST_SUITE("nav_world_handles") {
         auto body = input.bodies.front();
         body.numbers.radius = -1.0;
         CHECK(refused([&](auto& desc) { desc.bodies = &body; }) == 100U + KHAOZ_ERROR_INVALID_ARGUMENT);
+        body = input.bodies.front();
+        for (const double invalid : {-1.0, std::numeric_limits<double>::infinity()}) {
+            body.numbers.height = invalid;
+            CHECK(refused([&](auto& desc) { desc.bodies = &body; }) == 100U + KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.present == 0);
+        }
         const khaoz_worldstore_token closed = blocks + 1000;
         CHECK(refused([&](auto& desc) { desc.blocks = &closed; }) == 100U + KHAOZ_ERROR_STALE_HANDLE);
         CHECK(khaoz_nav_blocks_release(blocks) == KHAOZ_OK);
+
+        auto empty = input.desc;
+        std::array bodies{input.bodies.front(), input.bodies.front()};
+        empty.bodies = bodies.data();
+        empty.body_count = static_cast<uint32_t>(bodies.size());
+        auto& numbers = bodies.back().numbers;
+        numbers = {0.2, 0.5, 0.5, 0.4, 0, 0, 0, {}};
+        numbers.height = std::nextafter(numbers.step, 0.0);
+        REQUIRE(khaoz_nav_world_budget_create(0, &empty.budget) == KHAOZ_OK);
+        world = 9;
+        REQUIRE(khaoz_nav_world_create(&empty, &world, &refusal) == KHAOZ_OK);
+        CHECK(refusal.present == 1);
+        CHECK(refusal.reason == KHAOZ_NAV_PIECE_REASON_LOW_BODY);
+        CHECK(refusal.section == KHAOZ_NAV_PIECE_HEAD);
+        CHECK(refusal.body == 1);
+        CHECK(world == 0);
+        khaoz_nav_old_blocks counts{};
+        REQUIRE(khaoz_nav_world_budget_counts(empty.budget, &counts) == KHAOZ_OK);
+        CHECK(counts.bytes == 0);
+        CHECK(counts.deferred_bytes == 0);
+
+        for (const double height : {numbers.step, 0.5}) {
+            CAPTURE(height);
+            numbers.height = height;
+            REQUIRE(khaoz_nav_world_create(&empty, &world, &refusal) == KHAOZ_OK);
+            REQUIRE(refusal.present == 0);
+            CHECK(khaoz_nav_world_release(world) == KHAOZ_OK);
+        }
+        CHECK(khaoz_nav_world_budget_release(empty.budget) == KHAOZ_OK);
     }
 
     TEST_CASE("a path world that is released during a search on another thread serves it to the end") {

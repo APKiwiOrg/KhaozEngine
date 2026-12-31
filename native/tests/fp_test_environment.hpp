@@ -76,8 +76,15 @@ inline FpObservation observe_fp() noexcept {
     const volatile float near_half = 0x1.000002p-1f;
     const volatile float minimum_subnormal = std::numeric_limits<float>::denorm_min();
     const volatile float normal_scale = 0x1p23f;
-    return {std::fegetround(), std::bit_cast<uint32_t>(one + half_ulp),
-            std::bit_cast<uint32_t>(minimum_normal * near_half),
+    const auto rounding = [] {
+#if defined(__x86_64__) || defined(_M_X64)
+        constexpr int modes[4]{FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO};
+        return modes[(_mm_getcsr() >> 13u) & 3u];
+#else
+        return std::fegetround();
+#endif
+    }();
+    return {rounding, std::bit_cast<uint32_t>(one + half_ulp), std::bit_cast<uint32_t>(minimum_normal * near_half),
             std::bit_cast<uint32_t>(minimum_subnormal * normal_scale)};
 }
 

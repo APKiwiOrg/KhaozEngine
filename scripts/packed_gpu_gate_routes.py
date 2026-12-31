@@ -83,7 +83,7 @@ def product():
               steps=("Pack and inspect the native runtime and physics adapters",))
     yield Row("product", "unsupported", "Test: native-smoke-unsupported", "linux-musl-x64", tier="refusal",
               steps=("Verify native package receipt", "Test: UnsupportedRid on Linux musl"))
-    yield Row("product", "metal", "Test: native-gpu-osx-arm64", "osx-arm64", "candidate", "Metal",
+    yield Row("product", "metal", "Test: native-managed-osx-arm64", "osx-arm64", "candidate", "Metal",
               steps=("Test: managed native render packet on Metal", "Test: native Metal renderer programs"))
     yield Row("product", "startup-refusals", "Test: native-gpu-linux-x64", "linux-x64", "candidate", "native fixtures",
               ("vulkan-textured-results",), ("Test: managed GPU candidate",))

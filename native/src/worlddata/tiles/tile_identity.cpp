@@ -4,6 +4,7 @@
 #include "../json/utf16_text.hpp"
 #include "catalog.hpp"
 #include "common/fp_scope.hpp"
+#include "product_read.hpp"
 #include "region_source.hpp"
 
 #include <algorithm>
@@ -175,19 +176,14 @@ digest256 catalog_identity(const fp::FpScope& scope, const version& snapshot) {
     return text.digest();
 }
 
-digest256 world_identity(const fp::FpScope& scope, const version& snapshot, const hash_cases& unloaded) {
-    const auto& geometry = *part<manifest>(snapshot, geometry_kind);
+digest256 manifest_identity(const fp::FpScope& scope, const version* snapshot, tile_geometry geometry,
+                            const hash_cases& hashes) {
     scheme_text world(scope, "");
     world.write(geometry.tile_size, '\n', geometry.plane_count, '\n', geometry.plane_height, '\n');
-    auto hashes = unloaded;
-    for (const auto entry : loaded_regions(snapshot)) {
-        const auto hex = digest_hex(region_digest(snapshot, entry.coord()));
-        hashes.emplace(std::pair(entry.key.z, entry.key.x), std::u16string(hex.begin(), hex.end()));
-    }
     for (const auto& [pos, hash] : hashes)
         world.region(pos.second, pos.first, hash);
     auto terrain = world.digest();
-    const auto* foliage = part<manifest>(snapshot, foliage_kind);
+    const auto* foliage = snapshot ? part<manifest>(*snapshot, foliage_kind) : nullptr;
     if (!foliage || !foliage->foliage_layers || foliage->foliage_layers->empty())
         return terrain;
     scheme_text text(scope, "foliage/");
@@ -196,6 +192,41 @@ digest256 world_identity(const fp::FpScope& scope, const version& snapshot, cons
          ordered(*foliage->foliage_layers, [](const auto& layer) { return ordinal(required_row(layer).id); }))
         foliage_lines(text, required_row(*slot));
     return text.digest();
+}
+
+digest256 world_identity(const fp::FpScope& scope, const version& snapshot, const hash_cases& unloaded) {
+    const auto& geometry = *part<manifest>(snapshot, geometry_kind);
+    auto hashes = unloaded;
+    for (const auto entry : loaded_regions(snapshot)) {
+        const auto hex = digest_hex(region_digest(snapshot, entry.coord()));
+        hashes.emplace(std::pair(entry.key.z, entry.key.x), std::u16string(hex.begin(), hex.end()));
+    }
+    return manifest_identity(scope, &snapshot, {geometry.tile_size, geometry.plane_count, geometry.plane_height},
+                             hashes);
+}
+
+khaoz_status manifest_hash_inputs(std::span<const khaoz_tiles_hash_case> rows, hash_cases& hashes,
+                                  refusal_detail& error) {
+    const auto sort_key = [](const auto& row) { return std::pair(row.key.rz, row.key.rx); };
+    std::vector<khaoz_tiles_hash_case> order(rows.begin(), rows.end());
+    std::stable_sort(order.begin(), order.end(),
+                     [&](const auto& a, const auto& b) { return sort_key(a) < sort_key(b); });
+    const auto reject = [&](const auto& row, khaoz_tiles_refusal_reason reason) {
+        error.reason = reason;
+        error.rx = row.key.rx;
+        error.rz = row.key.rz;
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    };
+    for (const auto& row : order) {
+        if (!row.present)
+            return reject(row, KHAOZ_TILES_REASON_MANIFEST_REGION_HASH_MISSING);
+        auto [found, fresh] = hashes.try_emplace(sort_key(row));
+        if (!fresh)
+            return reject(row, KHAOZ_TILES_REASON_MANIFEST_REGION_DUPLICATE);
+        for (auto unit : std::span(row.lower, row.count))
+            found->second.push_back(static_cast<char16_t>(unit));
+    }
+    return KHAOZ_OK;
 }
 
 digest256 combined_identity(const fp::FpScope& scope, const version& snapshot, const hash_cases& unloaded) {

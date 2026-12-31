@@ -525,7 +525,6 @@ TEST_SUITE("worlddata_json") {
         double wide{};
         constexpr std::string_view source = "[0.1,1E-45,5E-324]";
         REQUIRE(reader::read(source, [&](const khaoz::fp::FpScope& scope, node root) {
-            CHECK(std::fetestexcept(FE_ALL_EXCEPT) == 0);
             khaoz::test::check_solver_fp(khaoz::test::observe_fp());
             CHECK((parse_number(scope, root.at(0).number_text(), ordinary) == number_status::parsed));
             CHECK((parse_number(scope, root.at(1).number_text(), tiny) == number_status::parsed));
@@ -538,7 +537,6 @@ TEST_SUITE("worlddata_json") {
 
         REQUIRE(khaoz::test::seed_fp_exceptions() == caller_exceptions);
         const auto written = writer::write({}, [&](writer& output) {
-            CHECK(std::fetestexcept(FE_ALL_EXCEPT) == 0);
             khaoz::test::check_solver_fp(khaoz::test::observe_fp());
             output.begin_array();
             output.value(ordinary);

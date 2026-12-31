@@ -48,7 +48,8 @@ internal sealed record TileClearanceReport(khaoz_tiles_clearance_issue[] Issues,
 internal static unsafe class TileClearanceAdapter
 {
     /// <summary>The native answer to <see cref="TileWorldClearance.Check"/> for the borrowed world, whatever the source edits meanwhile.</summary>
-    internal static IReadOnlyList<TileWorldIssue> Check(in TileVersionHold world, ITileMeshGeometry meshes)
+    internal static IReadOnlyList<TileWorldIssue> Check(in TileVersionHold world, ITileMeshGeometry meshes,
+        bool throwOnCorruptIndex = false)
     {
         ArgumentNullException.ThrowIfNull(meshes);
         using var plan = Prepare(world);
@@ -57,6 +58,9 @@ internal static unsafe class TileClearanceAdapter
         for (int i = 0; i < schedule.Length; i++) acquired[i] = Acquire(meshes, schedule[i]);
         using var result = Run(plan, acquired, TileRuntimeMath.FusedSteps, TileRuntimeMath.SseInverse);
         var report = Copy(result);
+        if (throwOnCorruptIndex && Array.Exists(report.Issues,
+                static issue => issue.mesh_failure == (byte)KHAOZ_TILES_CLEARANCE_MESH_INDEX_OUT_OF_RANGE))
+            throw new IndexOutOfRangeException();
         if (ToException(report.Failure, schedule) is { } failure) throw failure;
         return Array.ConvertAll(report.Issues, issue => ToIssue(report, issue, acquired));
     }

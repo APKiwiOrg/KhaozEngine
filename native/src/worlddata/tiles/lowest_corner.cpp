@@ -7,6 +7,8 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <span>
+#include <vector>
 
 namespace khaoz::worlddata::tiles {
 namespace {
@@ -69,6 +71,69 @@ struct corner_scan {
     }
 };
 
+struct region_axis {
+    std::int32_t primary;
+    std::int32_t predecessor;
+    std::int32_t last;
+
+    [[nodiscard]] bool has_predecessor() const noexcept { return predecessor < primary || predecessor > last; }
+
+    [[nodiscard]] std::size_t size() const noexcept {
+        return static_cast<std::size_t>(last - primary + 1) + (has_predecessor() ? 1U : 0U);
+    }
+
+    [[nodiscard]] std::int32_t at(std::size_t offset) const noexcept {
+        if (!has_predecessor())
+            return primary + static_cast<std::int32_t>(offset);
+        if (offset == 0)
+            return predecessor;
+        return primary + static_cast<std::int32_t>(offset) - 1;
+    }
+};
+
+bool read_nearby(corner_scan& scan) {
+    const auto& range = scan.range;
+    const auto first = region_of(range.x0, range.z0), last = region_of(range.x1, range.z1);
+    const auto previous = region_of(wrap_add(range.x0, -1), wrap_add(range.z0, -1));
+    const region_axis columns{first.rx, previous.rx, last.rx}, rows{first.rz, previous.rz, last.rz};
+    const auto count = columns.size() * rows.size();
+    if (count == 1) {
+        if (scan.view.resident(first))
+            scan.read_region(first);
+        return true;
+    }
+    const auto* order = scan.view.order.indexed();
+    if (!order || count > scan.view.order.size())
+        return false;
+
+    struct candidate {
+        region_coord coord;
+        block_key position;
+    };
+    std::array<candidate, 16> nearby{};
+    std::vector<candidate> larger;
+    std::span<candidate> found(nearby);
+    if (count > found.size()) {
+        larger.resize(count);
+        found = larger;
+    }
+    std::size_t used = 0;
+    for (std::size_t rz = 0; rz < rows.size(); ++rz)
+        for (std::size_t rx = 0; rx < columns.size(); ++rx) {
+            const region_coord coord{columns.at(rx), rows.at(rz)};
+            if (const auto place = order->position_of(coord))
+                found[used++] = {coord, *place};
+        }
+    const auto ordered = found.first(used);
+    std::ranges::sort(ordered, {}, &candidate::position);
+    for (const auto& entry : ordered) {
+        scan.read_region(entry.coord);
+        if (scan.outcome.failed())
+            break;
+    }
+    return true;
+}
+
 /// The bound of the lattice corners at a region edge. The last region of the domain ends past the signed maximum.
 std::int32_t corner_at(std::int64_t region) noexcept {
     return static_cast<std::int32_t>(std::clamp<std::int64_t>(region * region_edge, least, greatest));
@@ -92,11 +157,14 @@ corner_minimum lowest_corner(const fp::FpScope& scope, const product_view& view,
     corner_scan scan{scope, view, range, outcome};
     if (is_empty(range))
         return scan.found;
-    for (const auto region : view.order) {
-        scan.read_region(region);
-        if (outcome.failed())
-            return {};
-    }
+    if (!read_nearby(scan))
+        for (const auto region : view.order) {
+            scan.read_region(region);
+            if (outcome.failed())
+                break;
+        }
+    if (outcome.failed())
+        return {};
     // Every counted corner is a different one, so a larger range holds a corner that no region supplies.
     const wide65 supplied{static_cast<std::uint64_t>(scan.found.corners_read)};
     if (supplied < area(corners_between(range.x0, range.x1), corners_between(range.z0, range.z1))) {

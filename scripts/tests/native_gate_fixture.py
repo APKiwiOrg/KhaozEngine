@@ -93,7 +93,7 @@ if "--database-only" in sys.argv:
     sys.exit()
 """
 ROSTER = """import sys, xml.etree.ElementTree as ET
-REQUIRED = {"managed": set(), "loader": set(), "ctest": {"render.Cpu"}, "worlddata": {"worlddata.Tiles"}, "ctest-gpu": {"render.Device"}, "managed-gpu": {"V.One.A", "V.Absent.A(row:1)", "V.Absent.A(row:2)"}, "managed-gpu-wait": {"V.Wait.A"},
+REQUIRED = {"managed": set(), "loader": set(), "ctest": set(), "ctest-gpu": {"render.Device"}, "managed-gpu": {"V.One.A", "V.Absent.A(row:1)", "V.Absent.A(row:2)"}, "managed-gpu-wait": {"V.Wait.A"},
             "managed-gpu-render-faults": {"F.One.A", "F.Two.A"},
             "metal-native-renderer": {"G.One.A", "G.Two.A", "G.Three.A"},
             "vulkan-native-renderer": {"G.One.A", "G.Two.A", "G.Three.A", "G.Four.A", "G.Five.A"}}
@@ -105,8 +105,14 @@ def check_results(root, suite):
     return len(cases)
 if __name__ == "__main__":
     names = {case.get("name") for case in ET.parse(sys.argv[1]).iter("testcase")}
-    suite = "worlddata" if "--domains=worlddata" in sys.argv else sys.argv[sys.argv.index("--suite") + 1]
-    sys.exit(not REQUIRED[suite] <= names)
+    suite, own = sys.argv[sys.argv.index("--suite") + 1], {"worlddata.Tiles"}
+    if "--without-tests" in sys.argv and sys.argv[sys.argv.index("--without-tests") + 1:][:1] != ["worlddata"]:
+        sys.exit("--without-tests takes worlddata")
+    required = set(REQUIRED[suite])
+    if suite == "ctest":
+        required |= {"abi.AbiHeaderIsC11", "khaoz_native_abi"}
+        required |= own if "--domains=worlddata" in sys.argv else {"render.Cpu"} if "--without-tests" in sys.argv else {"render.Cpu"} | own
+    sys.exit(not required <= names or "--without-tests" in sys.argv and bool(own & names))
 """
 MANAGED = """REQUIRED_SUITES = {}
 def managed_projects(root):

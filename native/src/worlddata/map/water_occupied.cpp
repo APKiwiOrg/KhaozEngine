@@ -354,8 +354,8 @@ static water_occupied_result prepare(const fp::FpScope& scope, const map_effecti
     }
     auto context = membership_bound_context::prepare(
         view, demands,
-        {static_cast<std::size_t>(limits.context_patches), static_cast<std::size_t>(limits.context_faces), nullptr,
-         false, scene_bound_preparation(meter.scene())},
+        {static_cast<std::size_t>(limits.context_patches), static_cast<std::size_t>(limits.context_faces), false,
+         scene_bound_preparation(meter.scene())},
         std::move(planner).take_validation(), membership_opening_mode::exact_triangles);
     if (const auto* error = std::get_if<membership_cold_failure>(&context)) {
         require_memory(error->reason());

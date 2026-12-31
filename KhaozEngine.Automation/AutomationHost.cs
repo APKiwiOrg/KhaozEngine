@@ -174,6 +174,9 @@ namespace KhaozEngine.Automation
         internal void StopAcceptSocketForTests() => (_listener
             ?? throw new InvalidOperationException("The automation listener has not started.")).StopAcceptSocketForTests();
 
+        /// <summary>Test seam (InternalsVisibleTo): the clock of the command deadlines.</summary>
+        internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
         /// <summary>Test seam (InternalsVisibleTo): how many commands are parked on a frame that has not arrived, so
         /// a test can pump until one is genuinely waiting instead of sleeping and hoping.</summary>
         internal int WaitingCount
@@ -214,7 +217,7 @@ namespace KhaozEngine.Automation
                 if (_disposed)
                     return Task.FromResult(AutomationReply.Failure(request.Id, frame, StoppedError));
                 _incoming.AddLast(pending!);
-                pending!.StartTimeout(_options.CommandTimeout, () => Expire(pending));
+                pending!.StartTimeout(Clock, _options.CommandTimeout, () => Expire(pending));
             }
             return pending!.Completion.Task;
         }

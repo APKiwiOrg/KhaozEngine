@@ -907,7 +907,8 @@ def check_linux_check_jobs():
     dispatch_input = wrapper['on']['workflow_dispatch']['inputs']['tooling-only']
     assert dispatch_input['type'] == 'boolean' and dispatch_input['default'] is False
     assert wrapper['concurrency']['cancel-in-progress'] is True
-    assert set(wrapper['jobs']) == {'check', 'host-compiler'}
+    assert set(wrapper['jobs']) == {'check', 'host-compiler', 'windows-scope', 'windows-native',
+                                    'windows-native-worlddata', 'windows-output', 'windows-tests'}
     caller = wrapper['jobs']['check']
     assert caller['uses'] == './.github/workflows/product-ci.yml'
     foliage = Document('foliage-conformance.yml', (ROOT / '.github/workflows/foliage-conformance.yml').read_text()).read()
@@ -916,9 +917,25 @@ def check_linux_check_jobs():
     stage, = [step['with'] for step in conformance['steps'] if step.get('uses') == './.github/actions/physics-test-stage']
     assert stage['world-data'] == stage['render'] == stage['allow-host-build'] == 'true'
     check_host_compiler_scope(host)
-    starts = {name: [ScopedRun({'inputs.tooling-only': only}).runs(job) for only in (False, True)]
-              for name, job in wrapper['jobs'].items()}
-    assert starts == {'check': [True, True], 'host-compiler': [True, False]}, starts
+    for mode, only, stage, expected in (
+        ('off', False, '', {'check', 'host-compiler'}),
+        ('off', True, '', {'check'}),
+        ('native', False, '', {'windows-native', 'windows-native-worlddata'}),
+        ('managed', False, 'retained', {'windows-scope', 'windows-output', 'windows-tests'}),
+        ('managed', False, 'current', {'windows-scope', 'windows-native', 'windows-output', 'windows-tests'}),
+    ):
+        run = ScopedRun({
+            'inputs.windows': mode, 'inputs.tooling-only': only,
+            'needs.windows-scope.result': 'success' if mode == 'managed' else 'skipped',
+            'needs.windows-scope.outputs.parts': '[1]' if mode == 'managed' else '[]',
+            'needs.windows-scope.outputs.stage': stage,
+            'needs.windows-native.result': 'success' if stage == 'current' else 'skipped',
+            'needs.windows-output.result': 'success' if mode == 'managed' else 'skipped',
+        })
+        starts = {name for name, job in wrapper['jobs'].items() if run.runs(job)}
+        assert starts == expected, (mode, only, starts)
+        if mode != 'off':
+            assert all(wrapper['jobs'][name]['runs-on'] in ('ubuntu-26.04', 'windows-2025') for name in starts)
     build = host['steps'][-1]['run']
     assert "'-DKHAOZ_NATIVE_DOMAINS=gpu;physics;render;worlddata'" in build
     presets = json.loads((ROOT / 'native/CMakePresets.json').read_text())['buildPresets']
@@ -929,10 +946,15 @@ def check_linux_check_jobs():
     assert inputs['tooling-only']['type'] == 'boolean' and inputs['tooling-only']['default'] is False
     assert 'tooling-only' not in workflow['on']['workflow_dispatch']['inputs']
     jobs = workflow['jobs']
+    for branch, product in (('windows-native', 'native-build-win-x64'),
+                             ('windows-native-worlddata', 'native-worlddata')):
+        shared = './.github/actions/native-windows-test'
+        assert any(step.get('uses') == shared for step in wrapper['jobs'][branch]['steps'])
+        assert any(step.get('uses') == shared for step in jobs[product]['steps'])
     finish, = [item['with'] for item in jobs['ci-passed']['steps'] if 'allow-skipped' in item.get('with', {})]
 
     def dispatch(tooling):
-        run = ScopedRun({'inputs.tooling-only': tooling, 'github.ref': 'refs/heads/feature/check'})
+        run = ScopedRun({'inputs.tooling-only': tooling, 'inputs.windows': 'off', 'github.ref': 'refs/heads/feature/check'})
         return run.value(caller['with']), run.text(wrapper['concurrency']['group']), run.text(wrapper['run-name'])
 
     regular, regular_group, regular_title = dispatch(dispatch_input['default'])
@@ -984,7 +1006,8 @@ def check_linux_check_jobs():
                 if name in NATIVE_BUILDS:
                     run.values[f'needs.{name}.result'] = 'skipped'
         skipped = {name for name, job in jobs.items() if not run.runs(job)}
-        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos', 'base-checks'}) | {'metal-test-output'} | LIBRARY_ONLY, (
+        metal_builds = {'metal-test-output', 'metal-pr-test-output'}
+        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos', 'base-checks'}) | metal_builds | LIBRARY_ONLY, (
             linux_only, skipped)
 
         if linux_only:
@@ -1000,7 +1023,7 @@ def check_linux_check_jobs():
         allowed = set(run.value(finish['allow-skipped']).split())
         calls = {name for name, job in jobs.items() if 'uses' in job}
         assert allowed == (platform_jobs - calls if linux_only else set()), allowed
-        skippable = calls | LIBRARY_ONLY | {'metal-test-output', 'base-checks'}
+        skippable = calls | LIBRARY_ONLY | metal_builds | {'base-checks'}
         assert set(json.loads(run.value(finish['allow-skipped-always']))) == (
             skippable | {jobs[name]['name'] for name in skippable}
         )
@@ -1116,6 +1139,7 @@ def load_finish(matcher, jobs):
 def full_scope_run(event, outputs=None):
     scope = {'full': 'true', 'reuse': 'false', 'group-reuse': 'false', 'native': 'true', 'candidate': 'true',
              'build': 'true', 'water': 'true', 'physics': 'true', 'segments': '[]', 'test-parts': '[1,2,3]',
+             'windows-test-parts': json.dumps(planner()[0].full_windows_test_parts()), 'windows-test-stage': 'current',
              'ready-build': 'true', 'pr-gpu': 'true', 'pr-terrain': 'true', 'pr-nav': 'true', 'pr-tooling': 'true',
              'pr-tooling-suites': '["renderer","nav","items","coverage","physics-trace"]',
              'pr-tooling-rids': '["linux-x64","osx-arm64","win-x64"]',
@@ -1133,7 +1157,7 @@ def check_unbuilt_native_consumers(matcher, jobs):
         'linux-arm64': {'native-managed-linux-arm64', 'native-physics'},
         'osx-arm64': {'water-arm64', 'native-managed-osx-arm64', 'native-gpu-osx-arm64',
                       'gpu-pr-metal', 'terrain-pr-macos', 'tooling-pr-macos'},
-        'win-x64': {'native-managed-win-x64', 'native-physics', 'gpu-pr', 'terrain-pr', 'tooling-pr'},
+        'win-x64': {'windows-tests', 'native-managed-win-x64', 'native-physics', 'gpu-pr', 'terrain-pr', 'tooling-pr'},
     }
     downstream = {'native-pack', 'native-smoke', 'native-smoke-unsupported'}
     for rid, direct_and_indirect in dependents.items():
@@ -1194,8 +1218,10 @@ def check_split_calls(matcher, jobs):
         passed, problems = finish.verdict(needs, direct, allowed, scope.value(gate['full']) == 'true')
         assert passed, (event, problems)
         skipped_ids = {name for name, result in outcomes.items() if result == 'skipped'}
-        assert skipped_ids == LIBRARY_ONLY | {'terrain-pr-macos'} | {'pull_request': {'metal-test-output'}, 'merge_group': set(),
-                                                                     'push': {'metal-test-output', 'base-checks'}}[event], (
+        assert skipped_ids == LIBRARY_ONLY | {'terrain-pr-macos'} | {
+            'pull_request': {'metal-test-output'}, 'merge_group': {'metal-pr-test-output'},
+            'push': {'metal-test-output', 'metal-pr-test-output', 'base-checks'},
+        }[event], (
             event, skipped_ids)
         skips = [jobs[name]['name'] for name in skipped_ids]
         for filename in ('cross-platform-gpu.yml', 'tooling-validation.yml', 'terrain-format.yml'):
@@ -1268,13 +1294,15 @@ def merge_group_scope(scratch):
         'case "$*" in\n'
         '    "--host --allow-reused-objects --rid osx-arm64 --physics-qualification "*) printf "{}\\n" > "$6" ;;\n'
         '    "--host --allow-reused-objects --rid linux-x64 --world-data") ;;\n'
+        '    "--host --allow-reused-objects --rid win-x64"*) ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
-        'printf "%s\\n" "$FIXTURE_STAGE/lib/osx-arm64"\n'
+        'printf "%s\\n" "$FIXTURE_STAGE/lib/$4"\n'
     )
     resolver.chmod(0o755)
     stage = scratch / 'reuse-stage'
-    (stage / 'lib/osx-arm64').mkdir(parents=True)
+    for rid in ('linux-x64', 'osx-arm64', 'win-x64'):
+        (stage / 'lib' / rid).mkdir(parents=True)
     (stage / 'inventory.json').touch()
     url = 'https://github.com/APKiwiOrg/KhaozEngine/actions/runs/10/attempts/2'
     tree = '2' * 40
@@ -1406,10 +1434,12 @@ def check_merge_group_jobs(scratch):
         expected = {'scope', 'test-secrets', 'base-checks', 'ci-passed'}
         if metal:
             expected.add('gpu-pr-metal')
-        assert {name for name, result in results.items() if result == 'success'} == expected
+        passed = {name for name, result in results.items() if result == 'success'}
+        assert passed == expected, (metal, renderer, passed ^ expected)
         # A landing that reuses no run still draws the tooling's device tests on a Mac.
-        results = full_scope_run('merge_group', outputs | {'group-reuse': 'false'}).with_results(jobs, {})
+        results = full_scope_run('merge_group', outputs | {'group-reuse': 'false', 'windows-test-stage': 'retained'}).with_results(jobs, {})
         assert (results['tooling-pr-macos'] == 'success') == renderer, results
+        assert results['windows-test-output'] == results['windows-tests'] == 'success', results
 
 
 def check_headless_tooling():
@@ -1687,6 +1717,7 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
 
 def check_metal_test_output(matcher, scratch):
     producer = "metal-test-output"
+    pr_producer = "metal-pr-test-output"
     product = Document("product-ci.yml", (ROOT / ".github/workflows/product-ci.yml").read_text()).read()["jobs"]
     workflow = (ROOT / ".github/workflows/cross-platform-gpu.yml").read_text()
     gpu = Document("cross-platform-gpu.yml", workflow).read()["jobs"]
@@ -1697,9 +1728,20 @@ def check_metal_test_output(matcher, scratch):
     assert product[producer]["needs"] == "scope" and producer in product["ci-passed"]["needs"]
     assert producer in product["gpu-pr-metal"]["needs"] and producer in gpu["gpu-golden"]["needs"]
     assert not {producer} & {*product["gpu-pr"]["needs"], *product["gpu-pr"]["with"]}, "only Metal waits for its test output"
+    def require_pr_verdict(jobs):
+        waits = {name for name, job in jobs.items() if pr_producer in job.get("needs", [])}
+        assert waits == {"ci-passed"}, ("CI passed alone waits for the PR Metal build", waits)
+
+    require_pr_verdict(product)
+    broken = {**product, "ci-passed": {**product["ci-passed"], "needs": [
+        job for job in product["ci-passed"]["needs"] if job != pr_producer]}}
+    catches_metal_fault("CI passed alone waits for the PR Metal build", require_pr_verdict, broken)
     assert product[producer]["steps"][-1]["uses"] == gpu[producer]["steps"][-1]["uses"]
+    assert product[pr_producer]["steps"][-1]["uses"] == product[producer]["steps"][-1]["uses"]
+    assert product[pr_producer]["needs"] == "scope" and product[pr_producer]["runs-on"].startswith("ubuntu-")
     landing = runpy.run_path(str(ROOT / "scripts/gpu-test-shards.py"))["METAL_LANDING"]
     assert product[producer]["steps"][-1]["with"] == {"plan": landing}
+    assert product[pr_producer]["steps"][-1]["with"]["plan"] == landing
     uploads = [step for step in Document("action.yml", (ROOT / ".github/actions/metal-test-output/action.yml").read_text())
                .read()["runs"]["steps"] if "upload-artifact" in step.get("uses", "")]
     archives = runpy.run_path(str(ROOT / "scripts/metal-test-output.py"))["archives"]
@@ -1707,6 +1749,9 @@ def check_metal_test_output(matcher, scratch):
         run = ScopedRun({"inputs.plan": plan})
         kept = {step["with"]["name"] for step in uploads if "if" not in step or run.holds(run.condition(step["if"]))}
         assert kept == {f"metal-tests-{name}" for name in archives(plan)}, (plan, kept)
+    for upload in uploads:
+        archive = upload["with"]["name"].removeprefix("metal-tests-")
+        assert {Path(path).name for path in upload["with"]["path"].splitlines()} == {f"{archive}.tar.zst", "tree.txt"}
     pick = next(step["run"] for step in gpu["legs"]["steps"] if step.get("id") == "pick")
     landed = {"render-1": "render", "render-2": "render", "projects-1": "projects-1"}
     selected = {**landed, "rest": "rest"}
@@ -1722,6 +1767,7 @@ def check_metal_test_output(matcher, scratch):
         values = dict(line.split("=", 1) for line in output.read_text().splitlines())
         context = ScopedRun({
             "inputs.pr-stage-source": source, "inputs.metal-test-output": use_output, "needs.legs.result": "success",
+            "inputs.metal-test-output-run": "310" if carried else "",
             "needs.legs.outputs.metal_test_output": values["metal_test_output"],
         })
         standalone = context.holds(context.condition(gpu[producer]["if"]))
@@ -1746,7 +1792,7 @@ def check_metal_test_output(matcher, scratch):
         ("pull_request", "current", False, False, "", "stock", "ordinary", {}),
         ("push", "retained", False, False, "", "stock", "ordinary", {}),
         ("merge_group", "current", False, True, "", "stock", "ordinary", landed),
-        ("merge_group", "retained", True, False, "", "stock", "ordinary", {}),
+        ("merge_group", "retained", True, False, "", "stock", "ordinary", landed),
         ("workflow_dispatch", "", False, False, "merge_group", "stock", "ordinary", landed),
         ("workflow_dispatch", "", False, False, "", "both", "ordinary", {}),
         ("workflow_dispatch", "", False, False, "", "stock", "native", {}),
@@ -1757,29 +1803,111 @@ def check_metal_test_output(matcher, scratch):
     for event, carried, gpu_selected, full in (
         ("merge_group", False, True, True), ("merge_group", True, True, False),
         ("merge_group", False, False, False), ("pull_request", False, True, True),
+        ("pull_request", False, False, False),
         ("pull_request", False, True, False), ("push", False, True, True),
         ("workflow_dispatch", False, False, True), ("schedule", False, False, True),
     ):
-        required = event == "merge_group" and gpu_selected and not carried
-        for result in ("success", "failure", "cancelled", "skipped") if required else ("skipped",):
+        required = {producer: event == "merge_group" and gpu_selected and not carried,
+                    pr_producer: event == "pull_request" and gpu_selected}
+        active = next((job for job, selected in required.items() if selected), None)
+        for result in ("success", "failure", "cancelled", "skipped") if active else ("skipped",):
+            outcomes = {job: result if job == active else "skipped" for job in required}
             run = ScopedRun({
                 "github.event_name": event,
                 "needs.scope.result": "success", "needs.scope.outputs.reuse": "false",
                 "needs.scope.outputs.group-reuse": str(carried).lower(), "needs.scope.outputs.native": "false",
+                "needs.scope.outputs.group-reuse-run": "310" if carried else "",
                 "needs.scope.outputs.pr-gpu": str(gpu_selected).lower(),
                 "needs.scope.outputs.pr-full": str(full).lower(),
                 "needs.scope.outputs.pr-full-skips": json.dumps(routes["full_non_test_skips"](event)),
                 "needs.scope.outputs.segments": "[]", "needs.scope.outputs.pr-tooling-suites": "[]",
-                "steps.carried-skips.outputs.jobs": producer,
-                f"needs.{producer}.result": result,
+                "steps.carried-skips.outputs.jobs": f"{producer} {pr_producer}",
+                **{f"needs.{job}.result": outcome for job, outcome in outcomes.items()},
             })
-            assert run.holds(run.condition(product[producer]["if"])) == required
-            assert run.holds(run.condition(product["gpu-pr-metal"]["if"])) == (gpu_selected and (not required or result == "success"))
-            assert run.value(product["gpu-pr-metal"]["with"][producer]) == (result == "success")
+            for job, selected in required.items():
+                assert run.runs(product[job]) == selected, (event, job)
+            assert run.runs(product["gpu-pr-metal"]) == (gpu_selected and (not required[producer] or result == "success"))
+            assert run.value(product["gpu-pr-metal"]["with"][producer]) == (outcomes[producer] == "success")
+            assert run.text(product["gpu-pr-metal"]["with"]["metal-test-output-run"]) == ("310" if carried else "")
             allowed = run.text(finish_inputs["allow-skipped"]).split()
             always = json.loads(run.text(finish_inputs["allow-skipped-always"]) or "[]")
-            passed, problems = verdict({producer: {"result": result}}, allowed, always, full)
-            assert passed == (not required or result == "success"), (event, result, problems)
+            passed, problems = verdict({job: {"result": outcome} for job, outcome in outcomes.items()}, allowed, always, full)
+            assert passed == (not active or result == "success"), ("CI passed requires the selected Metal build", event, result, problems)
+
+
+def catches_metal_fault(guard, check, *arguments):
+    try:
+        check(*arguments)
+    except AssertionError as failure:
+        assert failure.args[0][0] == guard, failure
+    else:
+        raise AssertionError(f"{guard} let the planted fault pass")
+
+
+def check_metal_reused_archive(scratch):
+    path = ROOT / ".github/workflows/cross-platform-gpu.yml"
+    steps = Document(path.name, path.read_text()).read()["jobs"]["gpu-golden"]["steps"]
+    fetch, verify, local, stage, build = (next(step for step in steps if step.get("name") == name) for name in (
+        "Download the managed Metal shard from the PR run", "Check the PR archive tree before using the managed Metal shard",
+        "Download the managed Metal shard", "Stage the managed output and verified Mac library", "Build the shard in Release"))
+    assert steps.index(fetch) < steps.index(verify) < steps.index(stage)
+    prebuilt_steps = [step for step in steps if step.get("name") in (
+        "Select the shard build inputs", "Test: native physics canary")]
+    assert len(prebuilt_steps) == 2
+    archive_dir = scratch / "metal-test-output"
+    archive_dir.mkdir()
+    archive = archive_dir / "render.tar.zst"
+    marker = archive_dir / "tree.txt"
+    checkout_tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=ROOT, text=True).strip()
+    def decide(case, outcome, have_archive, tree, use, download=fetch, select=verify):
+        run_id = "310"
+        context = ScopedRun({"inputs.metal-test-output-run": run_id, "github.run_id": "320",
+                             "steps.pr-metal-output.outcome": outcome, "env.METAL_TEST_OUTPUT": "render"})
+        assert context.runs(download) and download["continue-on-error"] is True, case
+        assert context.text(download["with"]["run-id"]) == run_id, ("the fetch uses the vouching PR run ID", case)
+        assert context.runs(select) and not context.runs(local), case
+        archive.unlink(missing_ok=True)
+        marker.unlink(missing_ok=True)
+        if have_archive:
+            archive.write_bytes(b"managed output")
+        if tree is not None:
+            marker.write_text(tree + "\n")
+        updates, summary = scratch / "outputs", scratch / "summary"
+        updates.write_text("")
+        summary.write_text("")
+        env = {key: context.text(value) for key, value in select["env"].items()}
+        decision = subprocess.run(["bash", "-c", select["run"]], check=True, capture_output=True, text=True, cwd=ROOT,
+                                  env={**os.environ, **env, "METAL_TEST_OUTPUT": "render", "RUNNER_TEMP": str(scratch),
+                                       "GITHUB_OUTPUT": str(updates), "GITHUB_STEP_SUMMARY": str(summary)})
+        for line in updates.read_text().splitlines():
+            key, value = line.split("=", 1)
+            context.values[f"steps.{verify['id']}.outputs.{key}"] = value
+        assert (context.runs(stage), context.runs(build)) == (use, not use), ("tree check and local fallback", case)
+        for candidate in prebuilt_steps:
+            assert context.value(candidate["env"]["PREBUILT"]) == use, (case, candidate["name"])
+        lines = decision.stdout.splitlines()
+        assert len(lines) == 1 and summary.read_text() == decision.stdout and lines[0].startswith("Metal tests: ") and (
+            run_id in lines[0] and ("fetched" if use else "compiled") in lines[0]), (
+            "one Metal test source line in the log and job summary", case, lines)
+        assert not use or checkout_tree in lines[0], (case, lines)
+
+    matching = ("same tree", "success", True, checkout_tree, True)
+    different = ("wrong tree", "success", True, "0" * len(checkout_tree), False)
+    missing = ("missing archive", "success", False, checkout_tree, False)
+    for case in (matching, different, missing, ("missing tree record", "success", True, None, False),
+                 ("failed download", "failure", True, checkout_tree, False)):
+        decide(*case)
+
+    wrong_run = {**fetch, "with": {**fetch["with"], "run-id": "${{ github.run_id }}"}}
+    catches_metal_fault("the fetch uses the vouching PR run ID", decide, *matching, wrong_run)
+    script = verify["run"]
+    for case, removed, guard in (
+        (different, ' || [[ "$archive_tree" != "$tree" ]]', "tree check and local fallback"),
+        (missing, 'echo \'fallback=true\' >> "$GITHUB_OUTPUT"', "tree check and local fallback"),
+        (matching, '''printf 'Metal tests: %s\\n' "$message" | tee -a "$GITHUB_STEP_SUMMARY"''',
+         "one Metal test source line in the log and job summary"),
+    ):
+        catches_metal_fault(guard, decide, *case, fetch, {**verify, "run": script.replace(removed, "", 1)})
 
 
 def check_native_call_sites(matcher, rules, manifest, scratch):
@@ -1963,11 +2091,54 @@ def check_product_test_weights():
             continue
         raise AssertionError(f'Accepted invalid weight {weight!r} on {segment}')
     manifest = {f'{weight}': {'role': 'test', 'roots': [f'{weight}.csproj'], 'seconds': weight} for weight in (900, 700, 400, 200)}
-    parts = module.partition_tests([entry['roots'][0] for entry in manifest.values()], manifest)
+    weights = module.test_weights(manifest)
+    parts = module.partition_tests(weights, weights, module.SECONDS_PER_TEST_PART, module.MAX_TEST_PARTS)
     assert [sum(int(Path(root).stem) for root in part) for part in parts] == [1100, 1100], parts
     projects = [f'{number}.csproj' for number in range(module.MAX_TEST_PARTS + 1)]
-    heavy = {root: {'role': 'test', 'roots': [root], 'seconds': 2 * module.SECONDS_PER_TEST_PART} for root in projects}
-    assert len(module.partition_tests(projects, heavy)) == module.MAX_TEST_PARTS
+    heavy = dict.fromkeys(projects, 2 * module.SECONDS_PER_TEST_PART)
+    assert len(module.partition_tests(projects, heavy, module.SECONDS_PER_TEST_PART, module.MAX_TEST_PARTS)) == module.MAX_TEST_PARTS
+
+
+def check_windows_parts(scratch):
+    module, repository = planner()
+    included = {entry['roots'][0] for entry in repository.manifest.values()
+                if entry['role'] == 'test' and 'windowsExclusion' not in entry}
+    full = plan(True, [], scratch)
+    parts = full['windows_test_parts']
+    assert sorted(included) == sorted(full['windows_test_roots'])
+    assert len(full['windows_test_roots']) == sum(map(len, full['windows_test_part_roots']))
+    assert plan(False, ['catalog'], scratch)['windows_test_parts'] == []
+    assert plan(False, ['foundation'], scratch)['windows_test_parts'] == [1]
+    for index in parts:
+        selected = planned(['true', '[]', '--solutions', str(scratch / str(index)),
+                            '--windows-test-part', f'{index}/{len(parts)}', '--windows-native-covered'])
+        expected = set(full['windows_test_part_roots'][index - 1])
+        assert set(selected['windows_test_roots']) == expected
+        covered = scratch / str(index) / 'windows-covered.slnx'
+        assert covered.exists() == bool(expected & repository.native_projects)
+
+    read_project = runpy.run_path(str(ROOT / 'scripts/world_data_projects.py'))['document']
+
+    def respelled(path):
+        project = deepcopy(read_project(path))
+        for item in project.iter('PackageReference'):
+            item.set('Include', item.get('Include', '').lower())
+        return project
+
+    for name, replacement, read in (('foundation', None, read_project), ('foundation', None, respelled),
+                                    ('catalog', {'reason': '', 'runs': 'Nightly Windows'}, read_project)):
+        manifest = dict(repository.manifest)
+        project, = manifest[name]['roots']
+        if replacement is None:
+            del manifest[name]
+        else:
+            manifest[name] = {**manifest[name], 'windowsExclusion': replacement}
+        try:
+            module.audit_inventory(manifest, repository.canonical, repository.outside, read)
+        except ValueError as error:
+            assert project in str(error), error
+        else:
+            raise AssertionError(f'{project}: accepted missing Windows inventory or reason')
 
 
 def check_product_archive(scratch):
@@ -2084,12 +2255,14 @@ def main():
         lambda scratch: check_merge_group_reuse(scratch),
         lambda scratch: check_solutions(matcher, rules, manifest, canonical, scratch),
         check_product_test_parts,
+        check_windows_parts,
         check_product_outputs,
         check_product_archive,
         lambda scratch: check_native_builds(matcher, rules, manifest, scratch),
         lambda scratch: check_solution_destination_alias(scratch),
         lambda scratch: check_gpu_scope(matcher, rules, manifest, set(canonical), scratch),
         lambda scratch: check_metal_test_output(matcher, scratch),
+        check_metal_reused_archive,
         lambda scratch: check_native_call_sites(matcher, rules, manifest, scratch),
         lambda scratch: check_registered_native_roots(scratch),
         lambda scratch: check_test_stage_routing(matcher, rules, scratch),

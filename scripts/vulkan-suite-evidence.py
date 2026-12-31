@@ -16,7 +16,7 @@ from native_source import pack_source_identity
 from vulkan_suite_findings import validation_findings
 from vulkan_suite_lifecycle import SUITE, check_lifecycle
 from vulkan_suite_attribution import case_outcomes, classify, compiled_by, compiler_skip_approvals, skip_approvals
-from vulkan_suite_results import discoveries, reconcile, result_rows
+from vulkan_suite_results import census_errors, discoveries, reconcile, result_rows
 
 PROVIDERS = {
     "control": ("VulkanBackendProvider", "VulkanGpuDevice"),
@@ -282,6 +282,8 @@ def main():
         print(f"Parity families {result['parity_family_counts']}, owners {result['parity_owner_counts']}")
     for problem in result["problems"]:
         print(f"::error::{problem}")
+    for error in census_errors(result["census"]):
+        print(error)
     return bool(result["problems"])
 
 

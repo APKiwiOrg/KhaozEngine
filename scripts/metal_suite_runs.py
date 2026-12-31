@@ -54,8 +54,14 @@ def jobs(run, attempt, may_be_empty=False):
 
 def complete_suite(workflow, listed):
     """The job that answers for the complete Metal suite among the jobs of a run, or None where no such suite ran."""
+    return named_suite(listed, CALLER[workflow] + SUITE, CALLER[workflow] + REST)
+
+
+def named_suite(listed, suite, rest):
     named = {job["name"]: job for job in listed}
-    return named.get(CALLER[workflow] + SUITE) if CALLER[workflow] + REST in named else None
+    if rest not in named:
+        return None
+    return named[rest] if passed(named.get(suite)) and not passed(named[rest]) else named.get(suite)
 
 
 def passed(job):

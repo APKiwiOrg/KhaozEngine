@@ -150,7 +150,7 @@ void enlarge(const fp::FpScope& fp, scene_box& bounds, scene_acquisition_result&
 
 } // namespace
 
-placement_cell_scene_result acquire_placement_cell(const open_map& map, const scoped_scene& window,
+placement_cell_scene_result acquire_placement_cell(scene_manifest manifest, const scoped_scene& window,
                                                    const placement_cell_key& key,
                                                    scene_acquisition_admission* shared) noexcept {
     placement_cell_scene_result answer;
@@ -165,7 +165,7 @@ placement_cell_scene_result acquire_placement_cell(const open_map& map, const sc
         std::optional<scene_acquisition_admission> isolated;
         if (!shared)
             shared = &isolated.emplace(window.limits());
-        acquired = acquire_scene_dependencies(map, window, scope, shared);
+        acquired = acquire_scene_dependencies(manifest, window, scope, shared);
         if (roof && acquired.scene) {
             const auto initial = acquired.scene;
             bounds = required_geometry(bounds, acquired.witness, window.generation());
@@ -177,7 +177,7 @@ placement_cell_scene_result acquire_placement_cell(const open_map& map, const sc
                 bounds = expanded;
                 scope.surfaces = roof_scope(bounds, base.limits);
                 ++answer.reacquisitions;
-                acquired = acquire_scene_dependencies(map, *acquired.scene, scope, shared);
+                acquired = acquire_scene_dependencies(manifest, *acquired.scene, scope, shared);
                 if (!acquired.scene)
                     break;
             }

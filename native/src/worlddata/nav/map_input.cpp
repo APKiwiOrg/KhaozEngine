@@ -1,3 +1,4 @@
+#include "link_order.hpp"
 #include "map.hpp"
 #include "map_admission.hpp"
 #include "search_bound.hpp"
@@ -36,20 +37,6 @@ bool valid_cells(const khaoz_nav_layer& grid, output_range output) noexcept {
            valid(grid.surface_heights, true) && valid(grid.resting_heights, true);
 }
 
-bool valid_columns(const khaoz_nav_columns& columns, output_range output) noexcept {
-    if (columns.reserved != 0)
-        return false;
-    if (!columns.starts)
-        return columns.width == 0 && columns.height == 0 && columns.surfaces == nullptr;
-    const auto size = cell_count(columns.width, columns.height);
-    const output_range starts(columns.starts, size + 1);
-    if (!size || size >= static_cast<std::size_t>(std::numeric_limits<int32_t>::max()) || !starts.valid ||
-        starts.intersects(output) || columns.starts[0] != 0)
-        return false;
-    const output_range surfaces(columns.surfaces, columns.starts[size]);
-    return surfaces.valid && !surfaces.intersects(output);
-}
-
 bool copy_columns(const khaoz_nav_columns& src, capture& dst) {
     if (!src.starts)
         return true;
@@ -70,7 +57,7 @@ bool copy_columns(const khaoz_nav_columns& src, capture& dst) {
             prior = surface.height;
         }
     }
-    dst = {src.width, src.height, src.min_x, src.min_z, src.max_x, src.max_z, src.cell_size, {}, {}};
+    dst = {{src.min_x, src.min_z, src.max_x, src.max_z, src.cell_size}, src.width, src.height, {}, {}};
     dst.starts.assign(starts.begin(), starts.end());
     if (!surfaces.empty())
         dst.surfaces.assign(surfaces.begin(), surfaces.end());
@@ -184,12 +171,14 @@ bool copy_links(const khaoz_nav_map_desc& input, map& dst) {
         page_for(dst, layer, link.from_x, link.from_z).links.push_back(link);
     }
     const auto offset = [](const khaoz_nav_link& link) { return page::offset(link.from_x, link.from_z); };
+    const bool ranked = dst.kind == map_kind::baked;
     for (auto& layer : dst.layers)
         for (auto& entry : layer.pages) {
             if (!entry || entry->links.empty())
                 continue;
-            std::stable_sort(entry->links.begin(), entry->links.end(),
-                             [&](const auto& a, const auto& b) { return offset(a) < offset(b); });
+            std::stable_sort(entry->links.begin(), entry->links.end(), [&](const auto& a, const auto& b) {
+                return offset(a) != offset(b) ? offset(a) < offset(b) : ranked && precedes(dst, a, b);
+            });
             for (uint32_t i = 0; i < entry->links.size();) {
                 const uint32_t first = i++;
                 const auto from = offset(entry->links[first]);
@@ -212,6 +201,26 @@ std::optional<map_kind> kind_of(const khaoz_nav_map_desc& input) noexcept {
 
 } // namespace
 
+bool valid_body(const khaoz_nav_body& body) noexcept {
+    return finite(body.radius, body.height, body.surface_reach, body.step) && body.radius >= 0.0 &&
+           body.radius <= std::numeric_limits<float>::max() && body.height >= 0.0 && body.surface_reach >= 0.0 &&
+           body.step >= 0.0 && body.checks_headroom <= 1 && reserved_is_zero(body.reserved);
+}
+
+bool valid_columns(const khaoz_nav_columns& columns, output_range output) noexcept {
+    if (columns.reserved != 0)
+        return false;
+    if (!columns.starts)
+        return columns.width == 0 && columns.height == 0 && columns.surfaces == nullptr;
+    const auto size = cell_count(columns.width, columns.height);
+    const output_range starts(columns.starts, size + 1);
+    if (!size || size >= static_cast<std::size_t>(std::numeric_limits<int32_t>::max()) || !starts.valid ||
+        starts.intersects(output) || columns.starts[0] != 0)
+        return false;
+    const output_range surfaces(columns.surfaces, columns.starts[size]);
+    return surfaces.valid && !surfaces.intersects(output);
+}
+
 bool valid_map_spans(const khaoz_nav_map_desc& input, output_range output) noexcept {
     const output_range layers(input.layers, input.layer_count);
     const output_range links(input.links, input.link_count);
@@ -223,17 +232,14 @@ bool valid_map_spans(const khaoz_nav_map_desc& input, output_range output) noexc
 }
 
 khaoz_status make_map(const khaoz_nav_map_desc& input, std::shared_ptr<const map>& result) {
-    const auto& body = input.body;
-    if (!finite(body.radius, body.height, body.surface_reach, body.step) || body.radius < 0.0 ||
-        body.radius > std::numeric_limits<float>::max() || body.height < 0.0 || body.surface_reach < 0.0 ||
-        body.step < 0.0 || body.checks_headroom > 1 || !reserved_is_zero(body.reserved))
+    if (!valid_body(input.body))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const auto kind = kind_of(input);
     if (!kind)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     auto owned = std::make_shared<map>();
     owned->kind = *kind;
-    owned->body = body;
+    owned->body = input.body;
     if (!copy_columns(input.columns, owned->columns))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 

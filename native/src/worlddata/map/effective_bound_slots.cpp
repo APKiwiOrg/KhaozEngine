@@ -56,11 +56,13 @@ class effective_slots {
     }
 
     void floors() {
-        for (const auto* surface : facts_.captured_surfaces())
-            if (surface->pose && surface->ground.role == static_cast<std::uint8_t>(surface_role::support_floor)) {
-                require(metadata_.before_metadata());
-                collect(*surface, window_, true);
-            }
+        for (const auto& [id, captured] : facts_.captured_surfaces()) {
+            const auto& surface = captured.row;
+            if (!surface.pose || surface.ground.role != static_cast<std::uint8_t>(surface_role::support_floor))
+                continue;
+            require(metadata_.before_metadata());
+            collect(surface, window_, true);
+        }
     }
 
     std::vector<patch_key_view> take() {

@@ -77,6 +77,7 @@ struct plant_work {
     bool operator==(const plant_work&) const noexcept = default;
 };
 
+class plant_ledger;
 class scene_acquisition_admission;
 class scene_foliage_kernel;
 class plant_dependency_parts;
@@ -143,6 +144,8 @@ struct plant_chunk_view {
     plant_dependency_parts* dependencies = nullptr;
     std::size_t* grid_discovery_steps = nullptr;
     scene_acquisition_admission* admission = nullptr;
+    /// Settled before each compilation, so that paint finds the faces of the chunk on the ledger.
+    plant_ledger* ledger = nullptr;
 };
 
 } // namespace khaoz::worlddata::map

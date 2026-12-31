@@ -53,7 +53,7 @@ struct column_span {
 
 class footprint_rows {
   public:
-    void set(khaoz_nav_segment sweep, const capture& capture, double radius, cell_box bounds) noexcept;
+    void set(khaoz_nav_segment sweep, const capture_extent& extent, double radius, cell_box bounds) noexcept;
     [[nodiscard]] column_span at(double bottom, int first, int last) const noexcept;
 
   private:
@@ -61,15 +61,58 @@ class footprint_rows {
     double start_x_{}, start_z_{}, dx_{}, dz_{}, strip_{};
 };
 
+/// What a footprint asks of a whole map: the body, how far the captured columns reach and what lies in one of them.
+class map_columns {
+  public:
+    struct column {
+        std::span<const khaoz_nav_surface> rows;
+
+        [[nodiscard]] std::size_t size() const noexcept { return rows.size(); }
+        [[nodiscard]] float height(std::size_t i) const noexcept { return rows[i].height; }
+        [[nodiscard]] const khaoz_nav_surface& surface(std::size_t i) const noexcept { return rows[i]; }
+    };
+
+    map_columns() = default;
+    explicit map_columns(const map& owner) noexcept : owner_(&owner) {}
+    [[nodiscard]] bool present() const noexcept { return owner_->columns.present(); }
+    [[nodiscard]] const khaoz_nav_body& body() const noexcept { return owner_->body; }
+    [[nodiscard]] const capture_extent& extent() const noexcept { return owner_->columns; }
+    /// How many columns lie along each axis.
+    [[nodiscard]] direction size() const noexcept { return {owner_->columns.width, owner_->columns.height}; }
+    /// A column, counted from the edge. It is empty beyond the last one.
+    [[nodiscard]] column at(int x, int z) const noexcept { return {owner_->columns.column(x, z)}; }
+    /// Reads the columns of one row one after the other.
+    class row {
+      public:
+        void begin(const map_columns& columns, int z) noexcept {
+            captured_ = &columns.owner_->columns;
+            z_ = z;
+        }
+        [[nodiscard]] column at(int x) const noexcept { return {captured_->column(x, z_)}; }
+        static constexpr void require(int /*x*/) noexcept {}
+
+      private:
+        const capture* captured_{};
+        int z_{};
+    };
+    /// Whether an answer waits for something that is not loaded.
+    [[nodiscard]] static constexpr bool waits() noexcept { return false; }
+
+  private:
+    const map* owner_{};
+};
+
 enum class footprint_rule : uint8_t { full, exclusions };
 
-class footprint_request {
+/// Whether every column that a body touches on its way holds a surface for it, one operation at a time.
+template <class Columns> class footprint_request {
   public:
-    footprint_request(const map& owner, khaoz_nav_segment sweep, uint32_t areas,
+    footprint_request(const Columns& columns, khaoz_nav_segment sweep, uint32_t areas,
                       footprint_rule rule = footprint_rule::full) noexcept;
     [[nodiscard]] operation next() const noexcept { return next_; }
     [[nodiscard]] bool accepted() const noexcept { return accepted_; }
-    // Takes one operation, or up to that many columns of the current row. Returns how many it took.
+    // Takes one operation, or up to that many columns of the current row. Returns how many it took. One that waits for
+    // a column changes nothing and is not counted.
     uint32_t step(uint32_t columns = 1) noexcept;
 
   private:
@@ -77,9 +120,10 @@ class footprint_request {
     [[nodiscard]] uint32_t step_columns(uint32_t count) noexcept;
     void finish_row() noexcept;
     void finish(bool accepted) noexcept;
-    [[nodiscard]] bool accepts_column() const noexcept;
+    [[nodiscard]] bool accepts(const typename Columns::column& column) const noexcept;
+    [[nodiscard]] bool fits(const khaoz_nav_surface& surface, double low, double high) const noexcept;
 
-    const map* map_;
+    const Columns* columns_;
     khaoz_nav_segment sweep_;
     uint32_t areas_;
     footprint_rule rule_;
@@ -87,9 +131,12 @@ class footprint_request {
     bool accepted_{};
     cell_box bounds_;
     footprint_rows rows_;
+    typename Columns::row row_;
     int x_{}, z_{}, last_{};
     double low_y_{}, high_y_{}, bottom_{};
 };
+
+extern template class footprint_request<map_columns>;
 
 [[nodiscard]] bool footprint_allows(const map& owner, khaoz_nav_segment sweep, uint32_t areas,
                                     footprint_rule rule = footprint_rule::full) noexcept;

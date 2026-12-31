@@ -46,7 +46,7 @@ cell_state layer::cell(int x, int z) const noexcept {
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
-std::optional<direction> layer::unbounded_cell_of(float x, float z) const noexcept {
+std::optional<direction> cell_grid::unbounded_cell_of(float x, float z) const noexcept {
     const float dx = x - grid.origin_x;
     const float dz = z - grid.origin_z;
     const auto cx = floor_cell((dx * grid.cell_yaw_cosine + dz * grid.cell_yaw_sine) / grid.cell_size);
@@ -57,25 +57,25 @@ std::optional<direction> layer::unbounded_cell_of(float x, float z) const noexce
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
-std::optional<direction> layer::cell_of(float x, float z) const noexcept {
+std::optional<direction> cell_grid::cell_of(float x, float z) const noexcept {
     const auto cell = unbounded_cell_of(x, z);
     return cell && contains(cell->x, cell->z) ? cell : std::nullopt;
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
-direction layer::managed_cell_of(float x, float z) const noexcept {
+direction cell_grid::managed_cell_of(float x, float z) const noexcept {
     const auto local = to_local({x, z});
     return {managed_int(std::floor(local.x / grid.cell_size)), managed_int(std::floor(local.z / grid.cell_size))};
 }
 
-ground_point layer::to_local(ground_point world) const noexcept {
+ground_point cell_grid::to_local(ground_point world) const noexcept {
     const float dx = world.x - grid.origin_x;
     const float dz = world.z - grid.origin_z;
     return {dx * grid.cell_yaw_cosine + dz * grid.cell_yaw_sine, -dx * grid.cell_yaw_sine + dz * grid.cell_yaw_cosine};
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
-ground_point layer::center(int x, int z) const noexcept {
+ground_point cell_grid::center(int x, int z) const noexcept {
     const float dx = (static_cast<float>(x) + 0.5F) * grid.cell_size;
     const float dz = (static_cast<float>(z) + 0.5F) * grid.cell_size;
     return {grid.origin_x + dx * grid.cell_yaw_cosine - dz * grid.cell_yaw_sine,

@@ -8,6 +8,7 @@ from pathlib import Path
 from gpu_suite_stage import check_qualification, stage_hosts
 from metal_suite_receipt import PROVIDERS, candidate_filter, receipt
 from native_source import pack_source_identity
+from vulkan_suite_results import census_errors
 
 RID = "osx-arm64"
 
@@ -57,6 +58,8 @@ def main():
     print(f"Failure owners: {dict(Counter(row['owner'] for row in result['case_failures']))}")
     for problem in result["problems"]:
         print(f"::error::{problem}")
+    for error in census_errors(result["census"]):
+        print(error)
     return bool(result["problems"])
 
 

@@ -102,8 +102,8 @@ class scene_discovery {
                     scene_acquisition_admission* shared, scene_acquisition_admission::workspace* workspace)
         : capture_(capture), result_(result), limits_(limits), shared_(shared), workspace_(workspace) {}
 
-    void run(const fp::FpScope& fp, const open_map& map, scene_scope scope, std::optional<scene_foliage_demand> foliage,
-             scene_merge_mode mode) {
+    void run(const fp::FpScope& fp, scene_manifest manifest, scene_scope scope,
+             std::optional<scene_foliage_demand> foliage, scene_merge_mode mode) {
         if (limits_.selected_resources < 0 || limits_.prepared_bytes < 0)
             throw scene_refused{scene_status::invalid, refusal(reason::value_outside_range).operation("SceneDemand")};
         const auto draw = scene_discovery_bounds(scope);
@@ -119,10 +119,7 @@ class scene_discovery {
             scope.surfaces.space_ids = space_ids;
         }
         result_.scope_digest = scene_scope_identity(fp, scope, scene_value(scope_digest(scope.surfaces)));
-        if (!foliage || !foliage->manifest_checked) {
-            scene_scan manifest({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
-            attest_scene_manifest(map, capture_.lease(), manifest);
-        }
+        manifest.before_reads(capture_.lease());
         if (foliage)
             for (const auto name : foliage->owners)
                 add_key(name);
@@ -391,7 +388,7 @@ std::variant<std::string, refusal> hash_scene_scope(const scene_scope& scope) no
     }
 }
 
-scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
+scene_demand_result discover_scene(scene_manifest manifest, std::shared_ptr<const scene_generation> source,
                                    const scene_scope& scope, scene_demand_limits limits,
                                    std::optional<scene_foliage_demand> foliage, scene_merge_mode mode,
                                    scene_acquisition_admission* shared,
@@ -406,7 +403,7 @@ scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const sc
         const fp::FpScope fp;
         scene_discovery work(*result.backing, result, limits, shared, workspace);
         try {
-            work.run(fp, map, scope, foliage, mode);
+            work.run(fp, manifest, scope, foliage, mode);
         } catch (scene_refused& error) {
             result.status = error.status;
             result.detail = std::move(error.detail);

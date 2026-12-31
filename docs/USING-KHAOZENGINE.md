@@ -15357,8 +15357,7 @@ buffer set and NOT thread safe, so give each worker its own. The walk does not c
 identical to the allocating one.
 
 **Picking and prefabs.** `TileRaycast.Pick(doc, plane, origin, direction)` is the GPU-free ray against the
-lattice. It consumes `TileGroundTriangles` for the canonical cut, authored diagonal split and `TileLatticePoint`
-placement shared with the ground mesher. Document picking includes authored `NoDraw` ground when it has a
+lattice. It uses the canonical cut, authored diagonal split and lattice placement that the ground mesher shares. Document picking includes authored `NoDraw` ground when it has a
 nonzero underlay, so an editor can inspect hidden terrain. Drawable descriptions and `TileWorldView` visible-ground
 picking continue to exclude that ground. Every triangle comes back wound the same way, so a pass that culls a face
 direction keeps or drops all of them together. `TilePrefabs.Extract`/`Rotate`/`Place` lift a rect of tiles (layers,
@@ -15496,7 +15495,14 @@ bounds source (the per-archetype vertex box, measured once), and apply your own 
 (the archetype id rides on each one): a roof the view is currently hiding (`TileWorldView.IsRoofHidden`), a
 non-interactive archetype, or a cut at the ground hit's distance are all the caller's rules, deliberately.
 Reuse the hit list and bounds cache between picks, including the per-frame picks made by
-`TileWorldCameraProbe`. Native picking asks the bounds source on each pick.
+`TileWorldCameraProbe`. Native picking asks the bounds source on each pick. A pick, and one call of the camera probe,
+answers for the document as it was when the call began. What your bounds source or `blocks` function edits counts from
+the next call on.
+
+Corner heights, `HeightAt`, `TileRaycast`, `TileWalkSurfaces` and the picks of the view are answered by the native
+worlddata domain, so ship that library with every head that reads a tile world. They throw `TileWorldException` with
+`RegionPlaneCountMismatch` when any loaded region has another plane count than the document, so set the plane count
+before you add regions.
 
 The overload with trailing `TileObjectCut(field, archetypeIds, frame)` intersects an opted-in object's OBB
 entry/exit interval with the field's represented cell and height boundaries. The optional frame defaults to origin zero. CPU queries and GPU
@@ -16245,7 +16251,7 @@ For a player-facing ground click, use the view's visible-surface picker instead:
 TileHit? hit = view.PickSurface(plane, rayOrigin, rayDirection, maxDistance: 2000f);
 ```
 
-`PickSurface` compares drawable authored terrain in the view's loaded regions with the exact cached `WaterPlane`
+`PickSurface` compares drawable authored terrain in the view's Gameplay regions with the exact prepared `WaterPlane`
 rectangles drawn there. Unloaded and `NoDraw` terrain are not targets. It returns whichever is nearer as a
 `TileHit`, so an oblique river click names the tile under the visible water crossing instead of a farther tile on
 the lowered bed. Direction does not need normalising and distances are world metres. The maximum is inclusive.

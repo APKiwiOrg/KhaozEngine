@@ -719,6 +719,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   takes 1.3 ms instead of 10.8 ms on an Apple M2 Max (#2449).
 - The native ground cover of a region reuses tile data and corner normals across its plants, which are the same in every
   bit as before. With 25,600 plants it takes less time than the managed build on every x64 machine measured.
+- Native calls clear the upper halves of the vector registers, which .NET 10 can leave in use. On Linux with Intel
+  processors the plants of the first 60 to 70 regions of a process took about three times as long because of that.
 - The interior cut of a tile world is made in the native library from the published world. After an edit or a load the
   scene thread compares one number instead of digesting and copying the world, which takes 0.02 ms instead of 70 ms with
   30 regions and 4,500 objects. An unchanged field is not published again.

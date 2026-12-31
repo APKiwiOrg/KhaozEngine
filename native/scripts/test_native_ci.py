@@ -478,8 +478,12 @@ class NativeCiTests(unittest.TestCase):
                 with self.subTest(required=required), self.assertRaises(ValueError):
                     incomplete = results("ctest", [name for name in full_macos if name != required])
                     CHECK_RESULTS(incomplete, "ctest", "gpu;render", native, rid="osx-arm64")
-            self.assertEqual(CHECK_RESULTS(results("ctest", headless), "ctest", "gpu;render", native,
-                                           rid="linux-x64"), len(headless))
+            linux = [*headless, "abi.GuardClearsTheUpperRegisterHalves"]
+            self.assertEqual(CHECK_RESULTS(results("ctest", linux), "ctest", "gpu;render", native,
+                                           rid="linux-x64"), len(linux))
+            for report in (results("ctest", headless), results("ctest", linux, linux[-1], "SKIP_RETURN_CODE=77")):
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(report, "ctest", "gpu;render", native, rid="linux-x64")
 
     def test_only_a_timestamp_case_may_skip_and_only_by_its_own_exit_code(self):
         native = SCRIPTS.parent
@@ -573,7 +577,7 @@ class NativeCiTests(unittest.TestCase):
                     ET.SubElement(case, "system-out").text = "Hosted save process stops are disabled\n"
                 ET.ElementTree(root).write(report)
                 for _, options in checks:
-                    arguments = [re.sub(r"\$(env:)?DOMAINS", "worlddata", option).replace("$RID", "linux-x64")
+                    arguments = [re.sub(r"\$(env:)?DOMAINS", "worlddata", option).replace("$RID", "osx-arm64")
                                  for option in shlex.split(options)]
                     with self.subTest(ran=ran, options=options):
                         run = subprocess.run([sys.executable, "-B", str(SCRIPTS / "check-required-tests.py"), str(report),

@@ -1,5 +1,5 @@
 #include "render/text/letter_blur.hpp"
-#include "render/text/outline_bands.hpp"
+#include "render/text/outer_path.hpp"
 #include "text_test_font.hpp"
 #include "text_test_letter.hpp"
 
@@ -136,9 +136,7 @@ TEST_SUITE("TextEdges") {
 
     TEST_CASE("The corners of an outline are sharp up to four times its width") {
         const auto far = [](std::array<text::contour_point, 3> corners) {
-            text::flat_outline parts;
-            text::add_bands(corners, 2, parts);
-            return std::ranges::max(parts.points, {}, &text::contour_point::y).y - corners[1].y;
+            return std::ranges::max(text::path_around(corners, 2), {}, &text::contour_point::y).y - corners[1].y;
         };
         CHECK(far({{{0, 0}, {50, 50}, {100, 0}}}) == doctest::Approx(2 * std::sqrt(2.0F)));
         CHECK(far({{{0, 0}, {10, 38}, {20, 0}}}) == doctest::Approx(2 * std::hypot(10.0F, 38.0F) / 10));

@@ -4,7 +4,7 @@
 #include "contour.hpp"
 #include "font_refusal.hpp"
 #include "letter_blur.hpp"
-#include "outline_bands.hpp"
+#include "outer_path.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -152,7 +152,13 @@ letter_box pixels_around(const extent& numbers, float scale_x, float scale_y, fl
     return result;
 }
 
-// The straight edges of an outline that are close enough at the size of the letter, with the bands along them.
+// Closed lines of straight edges, one after the other, and how many points each has.
+struct flat_outline {
+    std::vector<contour_point> points;
+    std::vector<int> counts;
+};
+
+// The straight edges of an outline that are close enough at the size of the letter, or the path around them.
 flat_outline flatten(fine_outline& outline, const letter_shape& letter, call_memory& memory) {
     // With the 0.35 pixels that stb takes itself, a pixel of a small letter is wrong by up to a third.
     constexpr float curve_error = 0.01F;
@@ -168,9 +174,10 @@ flat_outline flatten(fine_outline& outline, const letter_shape& letter, call_mem
         for (const auto& [x, y] : std::span{next, static_cast<size_t>(count)})
             line.push_back({x, y});
         next += count;
-        result.add(line);
         if (letter.outline != 0)
-            add_bands(line, letter.outline * outline.parts, result);
+            line = path_around(line, letter.outline * outline.parts);
+        result.points.insert(result.points.end(), line.begin(), line.end());
+        result.counts.push_back(static_cast<int>(line.size()));
     }
     return result;
 }

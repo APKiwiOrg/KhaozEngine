@@ -49,7 +49,7 @@ public partial class MapEditorScene
 
         CommitReload(replacementDocument, replacementViewport, replacementWindow, replacementAnchor);
         _statusText = MapEditorStrings.Resolve(MapEditorStrings.Reloaded, _options.DocumentPath);
-        _roofNotice = "";
+        _roofNotice = [];
         return true;
     }
 

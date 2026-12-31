@@ -14,7 +14,7 @@ public sealed record OpenResult(string Path, string Id, string DisplayName, MapS
 /// rect centre, and the rest of the rect renders terrain only.</summary>
 public sealed record TopDownRender(byte[] Png, bool Capped, float CoveredReach);
 
-/// <summary>Result of a save: the path written and whether it was saved. Warnings name what windows of a native map will refuse.</summary>
+/// <summary>Result of a save: the path written and whether it was saved. Warnings name what windows of a native map will refuse. Two results are equal only with the same list of warnings.</summary>
 public sealed record SaveResult(string Path, bool Saved)
 {
     public IReadOnlyList<string> Warnings { get; init; } = System.Array.Empty<string>();
@@ -48,7 +48,7 @@ public sealed record RetileResult(string Path, float TileSize, string OldWorldHa
 /// validation. Whole-world fields describe the optional on-disk <c>VerifyTiled</c> pass. <see cref="Valid"/>
 /// includes that pass only when the caller requested it. Closure fields describe the fresh complete native
 /// validation (<see cref="NativeDocumentService"/>): unchecked for an analytic document, and a failed closure
-/// makes <see cref="Valid"/> false rather than throwing.</summary>
+/// makes <see cref="Valid"/> false rather than throwing. Two results are equal only with the same lists of errors.</summary>
 public sealed record ValidateResult(bool StructuralValid, IReadOnlyList<string> StructuralErrors,
     bool SchemaChecked, bool SchemaValid, IReadOnlyList<string> SchemaErrors)
 {

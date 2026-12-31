@@ -132,8 +132,24 @@ public sealed class NativeRoofNameTests
         new SceneManager().Push(scene);
         SavedMap.Name(scene.Document.Doc, "sun-caster");
         Assert.True(scene.SaveDocument());
-        Assert.Equal(MapEditorStrings.Resolve(MapEditorStrings.RoofsAnimated, 1, "sun-caster", "sun"), scene.NoticeLine());
+        Assert.Equal(new[] { MapEditorStrings.Resolve(MapEditorStrings.RoofsAnimated, 1, "sun-caster", "sun") }, scene.NoticeLines());
         Assert.NotNull(MapDocumentFile.Load(f.Path).BuildingIntent);
+    }
+
+    [Fact]
+    public void Editor_ThatOpensTheMapAgain_ForgetsWhatTheLastSaveFound()
+    {
+        using var f = new SavedMap();
+        var scene = new SavingScene();
+        scene.Init(null!, null!, null!, new MapEditorOptions { DocumentPath = f.Path, NativeRenderHost = new PolicyHost(f.Folder) });
+        var manager = new SceneManager();
+        manager.Push(scene);
+        SavedMap.Name(scene.Document.Doc, "sun-caster");
+        Assert.True(scene.SaveDocument());
+        Assert.Single(scene.NoticeLines());
+        manager.Pop();
+        manager.Push(scene);
+        Assert.Empty(scene.NoticeLines());
     }
 
     [Fact]
@@ -146,13 +162,13 @@ public sealed class NativeRoofNameTests
         new SceneManager().Push(scene);
         SavedMap.Name(scene.Document.Doc, "sun-caster");
         Assert.True(scene.SaveDocument());
-        Assert.Equal(MapEditorStrings.Resolve(MapEditorStrings.RoofsUnchecked, "no such style"), scene.NoticeLine());
+        Assert.Equal(new[] { MapEditorStrings.Resolve(MapEditorStrings.RoofsUnchecked, "no such style") }, scene.NoticeLines());
         answer = () => null;
         Assert.True(scene.SaveDocument());
-        Assert.Equal(MapEditorStrings.Resolve(MapEditorStrings.RoofsNoPolicy), scene.NoticeLine());
+        Assert.Equal(new[] { MapEditorStrings.Resolve(MapEditorStrings.RoofsNoPolicy) }, scene.NoticeLines());
         answer = () => Animating("point");
         Assert.True(scene.SaveDocument());
-        Assert.Equal("", scene.NoticeLine());
+        Assert.Empty(scene.NoticeLines());
         Assert.Equal("sun-caster", Assert.Single(MapDocumentFile.Load(f.Path).BuildingIntent!.Roofs).Id);
     }
 

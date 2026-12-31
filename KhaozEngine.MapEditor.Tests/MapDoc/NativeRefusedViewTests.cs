@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Game;
 using KhaozEngine.MapDoc;
@@ -23,12 +24,35 @@ public sealed class NativeRefusedViewTests
     {
         using var editor = new OpenEditor("sun-caster");
         editor.Show(Vector3.Zero);
-        Assert.Equal(Refused("sun-caster"), editor.Scene.NoticeLine());
-        editor.Scene.SceneViewport.Update(Vector3.Zero, 0);
-        Assert.NotEqual("", editor.Scene.NoticeLine());
+        Assert.Equal(new[] { Refused("sun-caster") }, editor.Scene.NoticeLines());
+        // What the save finds has its own line, so no refusal pushes it out.
+        Assert.True(editor.Scene.SaveDocument());
+        Assert.Equal(new[] { Refused("sun-caster"), MapEditorStrings.Resolve(MapEditorStrings.RoofsAnimated, 1, "sun-caster", "sun") }, editor.Scene.NoticeLines());
         editor.Repair();
         editor.Show(Vector3.Zero);
-        Assert.Equal("", editor.Scene.NoticeLine());
+        Assert.Single(editor.Scene.NoticeLines());
+        Assert.True(editor.Scene.SaveDocument());
+        Assert.Empty(editor.Scene.NoticeLines());
+    }
+
+    /// <summary>The author moves an animated roof into the view, looks elsewhere and comes back.</summary>
+    [Fact]
+    public void ARefusedEdit_IsNeverReplacedByTheMapBeforeIt()
+    {
+        using var editor = new OpenEditor("unrelated-far");
+        editor.Show(Vector3.Zero);
+        Assert.Equal(80, editor.AcceptedRoof.X);
+        var roof = editor.Scene.Document.Doc.Placements.Single(placement => placement.Id == "unrelated-far");
+        (roof.X, roof.Z) = (-8, 0);
+        Assert.True(editor.Scene.SceneViewport.RefreshNative(editor.Scene.Document.Doc));
+        editor.Show(Vector3.Zero);
+        Assert.Equal(new[] { Refused("unrelated-far") }, editor.Scene.NoticeLines());
+        editor.Show(new(-90, 0, -90));
+        Assert.Empty(editor.Scene.NoticeLines());
+        Assert.Equal(-8, editor.AcceptedRoof.X);
+        editor.Show(Vector3.Zero);
+        Assert.Equal(new[] { Refused("unrelated-far") }, editor.Scene.NoticeLines());
+        Assert.Equal(-8, editor.AcceptedRoof.X);
     }
 
     [Fact]
@@ -36,14 +60,14 @@ public sealed class NativeRefusedViewTests
     {
         using var editor = new OpenEditor("unrelated-far");
         editor.Show(Vector3.Zero);
-        Assert.Equal("", editor.Scene.NoticeLine());
+        Assert.Empty(editor.Scene.NoticeLines());
         editor.Show(Far);
-        Assert.Equal(Refused("unrelated-far"), editor.Scene.NoticeLine());
+        Assert.Equal(new[] { Refused("unrelated-far") }, editor.Scene.NoticeLines());
         editor.Repair();
         // The next view is still being prepared.
-        Assert.Equal(Refused("unrelated-far"), editor.Scene.NoticeLine());
+        Assert.Equal(new[] { Refused("unrelated-far") }, editor.Scene.NoticeLines());
         editor.Show(Far);
-        Assert.Equal("", editor.Scene.NoticeLine());
+        Assert.Empty(editor.Scene.NoticeLines());
     }
 
     const string Reason = "The game has no such style.";
@@ -64,14 +88,14 @@ public sealed class NativeRefusedViewTests
         editor.Refusal = refusal;
         editor.Scene.OnDraw3D(editor.Device.Scene);
         string line = MapEditorStrings.Resolve(MapEditorStrings.ViewRefused, Reason);
-        Assert.Equal(line, editor.Scene.NoticeLine());
+        Assert.Equal(new[] { line }, editor.Scene.NoticeLines());
         // The view of the older map stays accepted.
         editor.Show(Vector3.Zero);
-        Assert.Equal(line, editor.Scene.NoticeLine());
+        Assert.Equal(new[] { line }, editor.Scene.NoticeLines());
         editor.Refusal = null;
         editor.Repair();
         editor.Show(Vector3.Zero);
-        Assert.Equal("", editor.Scene.NoticeLine());
+        Assert.Empty(editor.Scene.NoticeLines());
     }
 
     [Theory]
@@ -112,6 +136,9 @@ public sealed class NativeRefusedViewTests
             Scene = new MapEditorScene().Init(Device.Scene, null!, null!, Options);
             _manager.Push(Scene);
         }
+
+        /// <summary>The far object in the map that the accepted view shows.</summary>
+        internal MapPlacement AcceptedRoof => Assert.Single(Scene.SceneViewport.NativeContext!.Source.Data.Owners["Placement:unrelated-far"].Input.Placements);
 
         internal void Show(Vector3 focus)
         {

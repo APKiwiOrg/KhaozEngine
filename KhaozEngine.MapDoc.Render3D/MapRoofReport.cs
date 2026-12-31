@@ -19,20 +19,26 @@ public sealed record MapRoofReport(MapRoofCheckState State, IReadOnlyList<MapRoo
     public string? Failure { get; init; }
 
     public const string NoPolicy = "Animated objects were not checked, because no render policy is set.";
+    internal const int MostMessages = 100;
+
+    /// <summary>A sentence for each finding, at most a hundred, and one that says how many more there are.</summary>
+    public IReadOnlyList<string> Messages() =>
+        [.. Findings.Take(MostMessages).Select(f => f.Message), .. Findings.Count > MostMessages ? [$"{Findings.Count - MostMessages} more roof names are bad."] : Array.Empty<string>()];
 
     /// <summary>Checks a native document and never throws for it or for the host. <paramref name="verified"/> saves reading the resources again.</summary>
     public static MapRoofReport Of(MapDocument document, string documentPath, IMapNativeRenderHost? host, string styleId = "", MapAssetClosure? verified = null)
     {
         ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(documentPath);
-        var nothing = new MapRoofReport(MapRoofCheckState.Checked, [], null);
-        if (document.BuildingIntent is not { Roofs.Count: > 0 } && !MapRoofCheck.Standing(document).Any()) return nothing;
+        if (document.BuildingIntent is not { Roofs.Count: > 0 } && !MapRoofCheck.Standing(document).Any()) return new(MapRoofCheckState.Checked, [], null);
         try
         {
             var assets = verified is not null && Holds(verified, document) ? verified
                 : MapAssetClosure.Load(document.NativeAssets, new MapStorageGuardedAssetSource(Path.GetFullPath(documentPath), MapDocumentFile.DetectForm(documentPath)));
-            if (MapRoofCheck.Count(document, assets) == 0) return nothing;
+            var objects = MapRoofCheck.Named(document, assets);
+            // Without a standing object there is no asset to compare, so nothing the game says can matter.
+            if (objects.Values.All(asset => asset is null)) return new(MapRoofCheckState.Checked, MapRoofCheck.Find(document, assets, objects, null), null);
             var policy = Policy(document, documentPath, host, styleId, out string? failure);
-            var findings = MapRoofCheck.Find(document, assets, policy?.AnimatedAssets);
+            var findings = MapRoofCheck.Find(document, assets, objects, policy?.AnimatedAssets);
             return policy is not null ? new(MapRoofCheckState.Checked, findings, null)
                 : failure is null ? new(MapRoofCheckState.NoRenderPolicy, findings, NoPolicy)
                 : new(MapRoofCheckState.Failed, findings, "Animated objects were not checked. " + failure) { Failure = failure };

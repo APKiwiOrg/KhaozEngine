@@ -34,6 +34,7 @@ public partial class MapEditorScene
     {
         _window = null;
         _windowAnchor = null;
+        _roofNotice = [];
         if (string.IsNullOrWhiteSpace(_options.DocumentPath) ||
             MapDocumentFile.DetectForm(_options.DocumentPath) == MapDocumentForm.None)
         {

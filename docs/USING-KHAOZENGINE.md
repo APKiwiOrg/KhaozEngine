@@ -17431,8 +17431,9 @@ on-disk check, which does not replace validation of unsaved loaded edits. A fail
 check makes the overall `Valid` result false. For a native document `RoofErrors` names every roof reference that hits
 nothing or, with the game's render policy, an object with an animated asset. `MapDocumentValidator` cannot know what is
 animated, so `RoofCheck` says `Checked`, `NoRenderPolicy` or `Failed` and `RoofsUnchecked` why. `Failed` makes `Valid`
-false too. `map_save` and the editor write the map in every case and warn. `MapRoofCheck.Find(document, assets,
-animatedAssetIds)` is the same check for a document and its verified closure.
+false too. `map_save` refuses a reference that hits nothing before it writes. An animated roof or a check that failed
+only warns, there and in the editor. `MapRoofCheck.Find(document, assets, animatedAssetIds)` is the same check for a
+document and its verified closure.
 
 **Native marker consumers.** `map_open(path, manifestPaths?, markerOptionsJson?)` accepts caller role vocabulary and
 the Surface owner used to read unadopted legacy spawns. `map_summary.markers` reports the effective marker total,

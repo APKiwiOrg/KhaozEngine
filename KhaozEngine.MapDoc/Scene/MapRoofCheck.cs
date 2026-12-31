@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Prefabs;
 
@@ -12,31 +13,53 @@ public enum MapRoofFault { Animated, Missing }
 /// <summary>A roof name that fails. The building is null when the map itself gives the name.</summary>
 public sealed record MapRoofFinding(MapRoofFault Fault, string? BuildingId, string PlacementId, string? AssetId)
 {
-    public string Message => (BuildingId is { } building ? $"The building '{building}'" : "The map") + $" names '{PlacementId}' as a roof, but " +
-        (Fault == MapRoofFault.Animated ? $"its asset '{AssetId}' is animated, so every window with this object is refused."
+    public string Message => (BuildingId is { } building ? $"The building '{Shown(building)}'" : "The map") + $" names '{Shown(PlacementId)}' as a roof, but " +
+        (Fault == MapRoofFault.Animated ? $"its asset '{Shown(AssetId!)}' is animated, so every window with this object is refused."
             : "no such object exists" + (BuildingId is null ? "." : ", so every window with the building is refused."));
+
+    /// <summary>A name as a message shows it, cut after 192 bytes in UTF-8 as in a native refusal.</summary>
+    internal static string Shown(string name)
+    {
+        const int most = 192;
+        if (Encoding.UTF8.GetByteCount(name) <= most) return name;
+        int bytes = 0, length = 0;
+        foreach (var rune in name.EnumerateRunes())
+        {
+            if ((bytes += rune.Utf8SequenceLength) > most) break;
+            length += rune.Utf16SequenceLength;
+        }
+        return name[..length] + "...";
+    }
 }
 
 /// <summary>Checks the roof names of a whole map for its author, before a player meets a refused window.</summary>
 public static class MapRoofCheck
 {
     /// <summary>Every bad roof name, those of the map first and then by building and object. Null skips the animated assets.</summary>
-    public static IReadOnlyList<MapRoofFinding> Find(MapDocument document, MapAssetClosure assets, IReadOnlySet<string>? animatedAssetIds)
+    public static IReadOnlyList<MapRoofFinding> Find(MapDocument document, MapAssetClosure assets, IReadOnlySet<string>? animatedAssetIds) =>
+        Find(document, assets, Named(document, assets), animatedAssetIds);
+
+    /// <summary>The asset of each named object, null for a name without one. A name whose object went with its building is left out.</summary>
+    internal static IReadOnlyDictionary<string, string?> Named(MapDocument document, MapAssetClosure assets)
     {
         long count = Count(document, assets);
         int limit = new MapPrefabExpansionLimits().MaxReferenceEdges;
         if (count > limit)
             throw new MapDocumentException(MapDocumentRefusal.WorkCapacityExceeded, $"The map gives {count} roof names, and {limit} are allowed.")
             { DocumentId = document.Id, Budget = nameof(MapPrefabExpansionLimits.MaxReferenceEdges), ActualCount = count, Limit = limit, Operation = nameof(MapRoofCheck) };
-        // The asset of each named object. Null stands for a name without an object.
         var objects = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var (_, name) in Names(document, assets)) objects.TryAdd(name, null);
-        if (objects.Count == 0) return [];
+        if (objects.Count == 0) return objects;
         foreach (var placement in Placements(document))
             if (objects.ContainsKey(placement.Id)) objects[placement.Id] = placement.AssetId ?? "";
         foreach (var building in Standing(document)) Locate(building, assets, objects);
         foreach (string gone in MapSceneRoofs.Gone(document.Prefabs))
             if (objects.TryGetValue(gone, out var asset) && asset is null) objects.Remove(gone);
+        return objects;
+    }
+
+    internal static IReadOnlyList<MapRoofFinding> Find(MapDocument document, MapAssetClosure assets, IReadOnlyDictionary<string, string?> objects, IReadOnlySet<string>? animatedAssetIds)
+    {
         // The routing compares ordinal, whatever the set of the caller does.
         var animated = new HashSet<string>(animatedAssetIds ?? new HashSet<string>(), StringComparer.Ordinal);
         if (objects.Values.All(asset => asset is not null && !animated.Contains(asset))) return [];
@@ -46,7 +69,7 @@ public static class MapRoofCheck
     }
 
     /// <summary>How many roof names the map and its standing buildings give, a shared list once for each building.</summary>
-    internal static long Count(MapDocument document, MapAssetClosure assets) =>
+    static long Count(MapDocument document, MapAssetClosure assets) =>
         (document.BuildingIntent?.Roofs.Count ?? 0) + Standing(document).Sum(building => (long)assets.BorrowPrefab(building.ResourceId).Roofs.Count);
 
     internal static IEnumerable<MapPrefabInstance> Standing(MapDocument document) => (document.Prefabs?.Instances ?? []).Where(building => !building.Removed);

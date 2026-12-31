@@ -13,7 +13,7 @@ public sealed partial class MapEditSession
         {
             Valid = result.Valid && report.Findings.Count == 0 && report.State != MapRoofCheckState.Failed,
             RoofCheck = report.State,
-            RoofErrors = report.Findings.Select(f => f.Message).ToArray(),
+            RoofErrors = report.Messages(),
             RoofsUnchecked = report.Unchecked,
         };
     }
@@ -25,7 +25,7 @@ public sealed partial class MapEditSession
         return result with
         {
             RoofCheck = report.State,
-            Warnings = report.Findings.Select(f => f.Message).Concat(report.Unchecked is { } missed ? [missed] : []).ToArray(),
+            Warnings = report.Messages().Concat(report.Unchecked is { } missed ? [missed] : []).ToArray(),
         };
     }
 }

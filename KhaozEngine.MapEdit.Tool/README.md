@@ -652,9 +652,10 @@ the building that gives it. Windows of such a map are refused in the game, so `V
 sees neither the names inside a prefab nor what is animated: only the `AnimatedAssets` of the game's render policy
 say that. `RoofCheck` says in both results whether they were compared: `Checked`, `NoRenderPolicy` or `Failed`, and
 `RoofsUnchecked` gives the reason. A check that failed makes `Valid` false, a missing policy does not. The check needs
-the policy and the verified resources, not a prepared window. It stops at the 262,144 reference edges that the
-resolver takes. `map_save` writes the map in every case and lists animated roofs and what was not checked in
-`Warnings`, because the policy can change without the map. It refuses a name without an object, as before.
+the policy and the verified resources, not a prepared window, and asks for the policy only when a named object stands.
+It stops at the 262,144 reference edges that the resolver takes. `map_save` refuses a name without an object in its
+complete check, before it writes. Animated roofs and what was not checked never stop it. They stand in `Warnings`,
+because the policy can change without the map. Both results list at most 100 names and then say how many more there are.
 
 `bake_region` freezes a scatter layer's procedural output over a world rect
 into authored placements (`baked-<layer>-N`, an explicit ground Y, tagged `baked`) plus a covering

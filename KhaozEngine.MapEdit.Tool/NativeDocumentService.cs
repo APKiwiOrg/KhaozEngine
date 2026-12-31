@@ -71,7 +71,7 @@ public static class NativeDocumentService
         {
             // The resolved map no longer knows which building gave a name.
             string roofs = ex.SubjectKind == "roof placement"
-                ? string.Concat(MapRoofReport.Of(document, storagePath, host: null).Findings.Select(f => " " + f.Message)) : "";
+                ? string.Concat(MapRoofReport.Of(document, storagePath, host: null).Messages().Select(message => " " + message)) : "";
             throw ex.WithSourceName(storagePath,
                 $"{context}: native document failed complete validation against resources under '{resourceRoot}'. {ex.Message}{roofs}", resourceRoot: resourceRoot);
         }

@@ -3,6 +3,7 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/asset_manifest.hpp"
 #include "worlddata/map/plant_compact_budget.hpp"
+#include "worlddata/map/prefab_records.hpp"
 #include "worlddata/map/scene_demand.hpp"
 #include "worlddata/map/scene_foliage_kernel.hpp"
 #include "worlddata/map/scene_owners.hpp"
@@ -66,8 +67,13 @@ TEST_CASE("the index of the roof names keeps each text once and counts it" *
     // Two buildings with the same names.
     index.add(names, owners, scan);
     index.add(names, owners, scan);
-    const auto made = index.finish(nullptr, owners);
-    CHECK(made.is_missing(texts.front()));
+    prefab_set_records prefabs{};
+    prefabs.transfers = {{"old", {{"Placement", "leaf"}, texts.front(), {}, false}, true},
+                         {"old", {{"Placement", "leaf"}, texts.back(), {}, false}, false}};
+    const auto made = index.finish(&prefabs, owners);
+    // The object of a retired transfer is gone and no longer open.
+    CHECK_FALSE(made.is_missing(texts.front()));
+    CHECK(made.is_missing(texts.back()));
     const auto charged = scan.work(true);
     CHECK(charged.retained_bytes == 0);
     CHECK(charged.roof_name_bytes == static_cast<std::int64_t>(texts.size() * (64 + length)));

@@ -17,7 +17,8 @@ public sealed partial class ViewportWorld
     internal void RecordNativeForTests(MapFrameState frame, IMapDrawSink sink) => _nativeView!.RecordForTests(frame, sink);
     internal string NativePolicyDigestForTests => _nativeView!.DesiredPolicyDigestForTests;
     NativeMapView? _nativeView;
-    MapNativeRenderContext? _nativeContext;
+    /// <summary>The map of the accepted view, which draws and lights, and the newest one that the host gave, which every new window shows.</summary>
+    MapNativeRenderContext? _nativeContext, _nativeNewest;
     MapRenderSourceState? _nativeState, _nativePendingState;
     MapNativeRenderContext? _nativePendingContext;
     MapFrameState _nativeFrame;
@@ -29,7 +30,7 @@ public sealed partial class ViewportWorld
     public MapRoofMode NativeRoofMode { get; set; } = MapRoofMode.AlwaysVisible;
     internal bool IsNative => _nativeView is not null;
     internal MapNativeRenderContext? NativeContext => _nativeContext;
-    /// <summary>Why the newest view is not there, until a view is accepted again. The old one or none stays drawn.</summary>
+    /// <summary>Why the newest map is not there, until a view of it is accepted. The old one or none stays drawn.</summary>
     internal MapRenderTransition? NativeRefusal { get; private set; }
     bool _nativeHostRefused;
     bool TryBuildNative(MapDocument document, Vector3 focus)
@@ -43,7 +44,7 @@ public sealed partial class ViewportWorld
         { throw new MapDocumentException(MapDocumentRefusal.AcquisitionContractMismatch, error.Message, error) { DocumentId = document.Id, Path = NativeDocumentPath, Operation = nameof(Build) }; }
         if (NativeObserver is null) throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "NativeObserverRequired") { DocumentId = document.Id, FieldPath = nameof(NativeObserver) };
         _nativeState = NativeState(context, focus);
-        _nativeContext = context; _doc = document;
+        _nativeContext = _nativeNewest = context; _doc = document;
         _nativeView = new(_scene, new(_nativeState, new MapScene3DSink(_scene)));
         _nativeFrame = Frame(focus, 0); _built = true; return true;
     }
@@ -64,8 +65,8 @@ public sealed partial class ViewportWorld
         var b = _nativeState!.Windows[0].DrawBounds;
         if (_nativePendingState is null && (focus.X < b.MinX + 8 || focus.X > b.MaxX - 8 || focus.Z < b.MinZ + 8 || focus.Z > b.MaxZ - 8))
         {
-            var next = NativeState(_nativeContext!, focus);
-            _nativePendingState = next; _nativePendingContext = _nativeContext; _nativeView.Replace(next);
+            var next = NativeState(_nativeNewest!, focus);
+            _nativePendingState = next; _nativePendingContext = _nativeNewest; _nativeView.Replace(next);
         }
         _nativeFrame = Frame(focus, _nativeFrame.TimeSeconds + dt);
         var readiness = _nativeView.Update(_nativeFrame);
@@ -86,7 +87,7 @@ public sealed partial class ViewportWorld
             NativeRefusal = new(0, MapSceneStatus.Invalid, null, null) { Findings = [error.Message], RoofPlacementId = refusal?.RoofPlacementId, RoofAssetId = refusal?.RoofAssetId };
             return _nativeHostRefused = true;
         }
-        _nativeHostRefused = false;
+        _nativeHostRefused = false; _nativeNewest = context;
         var state = NativeState(context, _nativeFrame.Focus.Local);
         _nativePendingState = state; _nativePendingContext = context;
         var transition = effects is null ? _nativeView.Replace(state) : _nativeView.Invalidate(state, effects);
@@ -97,7 +98,7 @@ public sealed partial class ViewportWorld
     }
     void KeepRefusal(MapRenderTransition transition)
     {
-        // The view of the last document stays accepted while the host refuses the newest one.
+        // Every window shows the newest map, so an accepted one ends the refusal, unless the host has refused a newer map since.
         if (!_nativeHostRefused && transition.Status != MapSceneStatus.Incomplete)
             NativeRefusal = transition.Status == MapSceneStatus.CompleteForScope ? null : transition;
     }
@@ -109,7 +110,7 @@ public sealed partial class ViewportWorld
         { _nativeState = pending; _nativeContext = _nativePendingContext; }
         _nativePendingState = null; _nativePendingContext = null;
     }
-    void DisposeNative() { _nativeView?.Dispose(); _nativeView = null; _nativeState = null; _nativeContext = null; _nativePendingState = null; _nativePendingContext = null; NativeRefusal = null; _nativeHostRefused = false; }
+    void DisposeNative() { _nativeView?.Dispose(); _nativeView = null; _nativeState = null; _nativeContext = _nativeNewest = null; _nativePendingState = null; _nativePendingContext = null; NativeRefusal = null; _nativeHostRefused = false; }
 }
 
 public partial class MapEditorScene

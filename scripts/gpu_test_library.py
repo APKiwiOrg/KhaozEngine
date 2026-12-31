@@ -197,7 +197,8 @@ class GpuTestLibrary:
         validate(stage, domains, {rid}, origin, require_current_commit=True, native=native)
         producer = dict(repository=REPO, workflow=resolver["WORKFLOW"], run=run_id, attempt=attempt, job=build["id"],
                         artifact=artifact, archive_sha256=digest, rid_artifacts={name: {"id": artifact, "sha256": digest}})
-        return qualification(rid, inventory[rid], source, producer), info["status"]
+        # GitHub may leave the status empty, and only a library of a finished green run goes without the last look.
+        return qualification(rid, inventory[rid], source, producer), info.get("status") or "without a status"
 
     def keep(self, stage, receipt, state, match, qualified):
         """Tell the later jobs where the library came from. `open` asks the last job to look at its run once more."""

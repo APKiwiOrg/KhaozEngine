@@ -212,10 +212,11 @@ class FindTests(Fixture):
 
     def test_the_library_of_an_unfinished_run_is_proven_by_its_own_build_job(self):
         jobs = self.publish_unfinished()
-        for status, rid in (("in_progress", "linux-x64"), ("queued", "osx-arm64"), ("in_progress", "win-x64")):
-            with self.subTest(rid=rid):
+        for listed, status, rid in (("in_progress", "in_progress", "linux-x64"), ("queued", "queued", "osx-arm64"),
+                                    ("in_progress", None, "win-x64")):
+            with self.subTest(rid=rid, status=status):
                 self.change_run(status=status)
-                _, told = self.take(rid=rid, FIXTURE_UNFINISHED=json.dumps({status: [42]}))
+                _, told = self.take(rid=rid, FIXTURE_UNFINISHED=json.dumps({listed: [42]}))
                 self.assertEqual(dict(rid=rid, run=42, attempt=1, job=jobs[f"Build: native-{rid}"], match=EXACT_MATCH,
                                       open=True, inputs=self.source), told)
         requests = (self.hosted / "requests").read_text().splitlines()

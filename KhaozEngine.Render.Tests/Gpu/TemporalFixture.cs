@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -85,7 +86,10 @@ public sealed class TemporalFixture : IDisposable
     public byte[] Frame(Action<Scene3D, int> draw)
     {
         Render(draw);
-        return GpuReadback.ToRgba(Device, _targetTexture, DisplayWidth, DisplayHeight);
+        byte[] picture = GpuReadback.ToRgba(Device, _targetTexture, DisplayWidth, DisplayHeight);
+        // A lost device drops its work and still reads back, so only its diagnostics tell a failed frame.
+        Assert.Null(Device.Diagnostics.DeviceLossReason);
+        return picture;
     }
 
     /// <summary><see cref="Frame"/> without the readback, <paramref name="count"/> times.</summary>

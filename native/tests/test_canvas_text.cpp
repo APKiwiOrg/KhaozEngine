@@ -217,6 +217,9 @@ TEST_SUITE("CanvasText") {
         input.write(font.token(), u"A", {0, 500}, {20, 0, 0});
         input.write(font.token(), u" \t", {5, 5}, {20, 0, 0});
         input.write(font.token(), u"A", {5, 5}, {0, 0, 0});
+        input.open_scale(0);
+        input.write(font.token(), u"A", {5, 5}, {20, 0, 0});
+        input.add(KHAOZ_CANVAS_TRANSFORM_END);
         plan display;
         display.read(input.list());
         REQUIRE(!display.instances().empty());
@@ -302,6 +305,12 @@ TEST_SUITE("CanvasText") {
         CHECK(with([](page& input) { input.texts[1].start = 2; }) == KHAOZ_CANVAS_REASON_TEXT);
         CHECK(with([](page& input) { input.texts[1].unit_count = 0xffffffff; }) == KHAOZ_CANVAS_REASON_TEXT);
         CHECK(with([](page& input) { input.texts[1].font = 0; }) == KHAOZ_CANVAS_REASON_FONT);
+
+        page collapsed;
+        collapsed.open_scale(0);
+        collapsed.write(font.token(), u"A", {5, 5}, {-1, 0, 0});
+        collapsed.add(KHAOZ_CANVAS_TRANSFORM_END);
+        CHECK(refused(display, collapsed, 1) == KHAOZ_CANVAS_REASON_NEGATIVE_SIZE);
         page unused;
         unused.write(font.token(), u"A", {5, 5}, {20, 0, 0});
         unused.texts.push_back({0, {20, 0, 0}, 0, 1, 0});

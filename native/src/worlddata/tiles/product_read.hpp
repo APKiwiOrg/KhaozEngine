@@ -85,7 +85,7 @@ class resident_read_cache {
 
   private:
     static constexpr auto side = 4U;
-    mutable std::array<std::atomic<const region_block*>, side * side> regions_{};
+    mutable std::array<std::atomic<const region_block*>, std::size_t{side} * side> regions_{};
 };
 
 /// Borrows one admitted version, which must outlive the view. A view belongs to one call on one thread.

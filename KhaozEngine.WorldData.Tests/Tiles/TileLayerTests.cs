@@ -554,7 +554,9 @@ public sealed class TileLayerTests
         Assert.Equal(NativeProbeStatus.LoadFailed,
             Assert.Throws<NativeLibraryUnavailableException>(() => TileWorldFile.Save(document, empty)).Reason);
         Assert.False(Directory.Exists(empty));
-        Assert.Equal((0, 300, 0), (document.CornerHeightCm(5, 5, 0), document.CornerHeightCm(5, 5, 1), document.GetUnderlay(5, 5, 0)));
+        Assert.Equal((2, 3f, 0), (document.PlaneCount, document.PlaneHeight, document.GetUnderlay(5, 5, 0)));
+        Assert.Equal(NativeProbeStatus.LoadFailed,
+            Assert.Throws<NativeLibraryUnavailableException>(() => document.CornerHeightCm(5, 5, 0)).Reason);
         Assert.Equal("tree", Assert.Single(document.AllObjects()).ArchetypeId);
 
         var region = document.GetRegion(default)!;

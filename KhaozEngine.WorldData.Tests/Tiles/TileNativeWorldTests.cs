@@ -26,7 +26,7 @@ public sealed partial class TileNativeWorldTests
             var first = ReadCatalog("same");
             long sampled = TileCatalogWrites.Count;
             var original = world.Ask(first);
-            Assert.Equal(sampled, original.CatalogSelection.Stamp);
+            Assert.InRange(original.CatalogSelection.Stamp, sampled + 1, TileCatalogWrites.Count);
             Assert.True(TileCatalogWrites.Count > sampled);
             Assert.NotEqual(0UL, original.Binding);
             var twin = ReadCatalog("same");

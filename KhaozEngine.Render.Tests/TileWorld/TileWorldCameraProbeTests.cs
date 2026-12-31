@@ -254,6 +254,27 @@ public class TileWorldCameraProbeTests
     }
 
     [Fact]
+    public void The_camera_filter_sees_the_nearest_box_across_both_planes_first()
+    {
+        var doc = new TileWorldDocument { PlaneCount = 2 };
+        doc.GetOrCreateRegion(TileRenderTestData.Region);
+        doc.SetUnderlay(6, 6, 0, TileRenderTestData.Grass);
+        doc.AddObject("tree", 6, 6, 0, 0);
+        doc.AddObject("rock_large", 6, 6, 1, 0);
+        using TileWorldView view = View(doc, out var bounds);
+        var filtered = new List<string>();
+
+        float reach = Reach(view, bounds, item =>
+        {
+            filtered.Add(item.Id);
+            return true;
+        }, new Vector3(6.5f, 8f, -6.5f), -Vector3.UnitY);
+
+        Assert.Equal(new[] { "rock_large" }, filtered);
+        Assert.Equal(8f - doc.PlaneHeight - GreyboxMeshResolver.RockHeight - Radius, reach, 1e-4f);
+    }
+
+    [Fact]
     public void A_hidden_roof_never_stops_the_boom()
     {
         var origin = new Vector3(11.5f, 1.5f, -10.5f);

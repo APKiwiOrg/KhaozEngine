@@ -203,3 +203,27 @@ khaoz_status KHAOZ_CALL khaoz_tiles_query_heights(const void* view, std::int32_t
         return KHAOZ_OK;
     });
 }
+
+khaoz_status KHAOZ_CALL khaoz_tiles_query_body_height(const void* view, std::int32_t plane,
+                                                      khaoz_tiles_height_point point, std::uint8_t with_walk,
+                                                      float* height, khaoz_tiles_product_outcome* outcome) {
+    const khaoz::fp::FpScope scope;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        return answer_held_query(view, height, outcome, [&](const held_tile_queries& held, product_outcome& failure) {
+            const auto reader = held.read();
+            const height_request request{point.world_x, point.world_z, plane};
+            auto ground = drawn_height(scope, reader, request, failure);
+            if (failure.failed())
+                return 0.F;
+            if (!ground.found)
+                ground = bilinear_height(scope, reader, request, failure);
+            if (failure.failed() || with_walk == 0)
+                return ground.metres;
+            const auto window = walk_window(scope, held.geometry(), request, held.surface_reach());
+            if (!window)
+                return ground.metres;
+            const auto step = walk_height_in_window(scope, reader, *window, request, failure);
+            return step.found && step.metres > ground.metres ? step.metres : ground.metres;
+        });
+    });
+}

@@ -6,6 +6,8 @@
 
 namespace khaoz::worlddata::tiles {
 
+struct scene_pick_inputs;
+
 /// World metres on one plane. The direction need not have unit length.
 struct ray_request {
     std::int32_t plane;
@@ -27,6 +29,6 @@ struct ray_hit {
                                      product_outcome& outcome);
 
 [[nodiscard]] ray_hit ground_hit(const fp::FpScope& scope, const product_view& view, const ray_request& request,
-                                 product_outcome& outcome);
+                                 product_outcome& outcome, const scene_pick_inputs* inputs = nullptr);
 
 } // namespace khaoz::worlddata::tiles

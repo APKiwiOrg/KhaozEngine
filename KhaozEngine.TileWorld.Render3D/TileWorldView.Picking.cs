@@ -22,11 +22,26 @@ public sealed partial class TileWorldView
     /// report their first uncut point against the field currently published to the scene.</summary>
     public int PickObjects(int plane, Vector3 origin, Vector3 direction, float maxDistance,
                            TileObjectRaycast.BoundsSource bounds, List<TileObjectHit> hits)
+        => PickObjectsWithContainment(plane, origin, direction, maxDistance, bounds, hits, null);
+
+    internal int PickObjectsWithContainment(int plane, Vector3 origin, Vector3 direction, float maxDistance,
+                                            TileObjectRaycast.BoundsSource bounds, List<TileObjectHit> hits,
+                                            HashSet<long>? startsInside)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(bounds);
+        ArgumentNullException.ThrowIfNull(hits);
+        return TileNativePicker.Objects(_doc, _catalogs, plane, origin, direction, maxDistance, bounds, hits,
+            PickScene(plane, withWater: false), null, startsInside);
+    }
+
+    internal int LegacyPickObjects(int plane, Vector3 origin, Vector3 direction, float maxDistance,
+                                   TileObjectRaycast.BoundsSource bounds, List<TileObjectHit> hits)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         // Picks keep the archetype-set route. Relevance only removes render flags from instances whose
         // drawn bounds cannot overlap an interior, so their existing pick result is unchanged.
-        int count = TileObjectRaycast.Pick(_doc, _catalogs, plane, origin, direction, maxDistance, bounds, hits,
+        int count = TileObjectRaycast.LegacyPick(_doc, _catalogs, plane, origin, direction, maxDistance, bounds, hits,
             new TileObjectCut(AppliedInteriorCut, CutArchetypeIds, _scene.InteriorCutFrame));
         int kept = 0;
         for (int i = 0; i < count; i++)
@@ -64,6 +79,18 @@ public sealed partial class TileWorldView
     public TileHit? PickSurface(int plane, Vector3 origin, Vector3 direction, float maxDistance = 2000f)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        float lengthSquared = direction.LengthSquared();
+        if (plane < 0 || plane >= _planes || !(maxDistance >= 0f)
+            || !(lengthSquared >= 1e-12f) || !float.IsFinite(lengthSquared)
+            || !IsFinite(origin)) return null;
+
+        return TileNativePicker.Surface(_doc, _catalogs, plane, origin, direction, maxDistance,
+            PickScene(plane, withWater: true));
+    }
+
+    internal TileHit? LegacyPickSurface(int plane, Vector3 origin, Vector3 direction, float maxDistance = 2000f)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
 
         float lengthSquared = direction.LengthSquared();
         if (plane < 0 || plane >= _planes || !(maxDistance >= 0f)
@@ -93,7 +120,7 @@ public sealed partial class TileWorldView
             && (terrain is null || nearestWater.Distance < terrain.Value.Distance)
             ? nearestWater
             : terrain;
-        TileHit? surface = TileWalkSurfaces.Raycast(_doc, _catalogs, plane, origin, ray, maxDistance,
+        TileHit? surface = TileWalkSurfaces.LegacyRaycast(_doc, _catalogs, plane, origin, ray, maxDistance,
             _walkSurfacePickFilter, _walkSurfacePointFilter ??= AcceptWalkSurfacePoint);
         return surface is { } deck && (nearest is null || deck.Distance <= nearest.Value.Distance)
             ? deck

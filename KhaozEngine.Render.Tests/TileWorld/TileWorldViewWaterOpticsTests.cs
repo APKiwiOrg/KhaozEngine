@@ -358,10 +358,21 @@ public sealed class TileWorldViewWaterOpticsTests
         var scene = new RecordingTileWorldScene();
         using var view = View(scene, doc);
         view.LoadRegion(Origin);
-        var first = Water(view, scene)[0].Optics;
+        WaterPlane previous = Water(view, scene)[0];
+        var first = previous.Optics;
+        var ray = new Vector3(11f, previous.SurfaceY + 5f, -11f);
+        TileHit before = Assert.IsType<TileHit>(view.PickSurface(0, ray, -Vector3.UnitY));
+        Assert.Equal(previous.SurfaceY, before.Point.Y, 4);
+        bool pickedDuringUpload = false;
+        scene.BeforeMeshLoad = () =>
+        {
+            Assert.NotEqual<float?>(before.Point.Y, view.PickSurface(0, ray, -Vector3.UnitY)?.Point.Y);
+            pickedDuringUpload = true;
+        };
         if (tileSize) doc.TileSize = 2f;
         else doc.PlaneHeight += 1f;
         view.Flush();
+        Assert.True(pickedDuringUpload);
         var next = Water(view, scene)[0].Optics;
         Assert.NotEqual(first.Field, next.Field);
         Assert.Single(scene.TriangleFields);

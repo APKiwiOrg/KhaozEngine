@@ -71,8 +71,11 @@ public sealed class TileWorldInteriorPickingTests
         var frame = new InteriorCutFrame(0d, 128d, 0d);
         Assert.True(rig.View.AppliedInteriorCut!.Contains(point));
         Assert.False(rig.View.AppliedInteriorCut.Contains(point, frame));
-        rig.Scene.InteriorCutFrame = frame;
         var hits = new List<TileObjectHit>();
+        rig.View.PickObjects(0, point, -Vector3.UnitZ, .01f, rig.Bounds, hits);
+        Assert.DoesNotContain(hits, hit => hit.ObjectId == rig.Tree.Id);
+
+        rig.Scene.InteriorCutFrame = frame;
         Assert.Equal(1, rig.View.PickObjects(0, point, -Vector3.UnitZ, .01f, rig.Bounds, hits));
         Assert.Equal(rig.Tree.Id, hits[0].ObjectId);
         Assert.Equal(0f, hits[0].Distance);
@@ -82,6 +85,22 @@ public sealed class TileWorldInteriorPickingTests
         Assert.Equal(height, hit.Point.Y);
     }
 
+    [Fact]
+    public void Replacing_the_cut_archetypes_restores_the_previously_cut_object()
+    {
+        using var rig = new Rig(true);
+        var hits = new List<TileObjectHit>();
+        var origin = new Vector3(11.5f, 1f, -10.5f);
+        Assert.Equal(0, rig.View.PickObjects(0, origin, -Vector3.UnitY, 1f, rig.Bounds, hits));
+
+        rig.Options.PropLayers = [rig.Options.PropLayers[0] with { ArchetypeIds = new HashSet<string> { "rock_large" } }];
+        rig.Complete();
+
+        Assert.NotNull(rig.View.AppliedInteriorCut);
+        rig.View.PickObjects(0, origin, -Vector3.UnitY, 1f, rig.Bounds, hits);
+        Assert.Equal(rig.Tree.Id, Assert.Single(hits).ObjectId);
+    }
+
     internal sealed class Rig : IDisposable
     {
         readonly ManualTileBuildDispatcher _dispatcher = new();
@@ -89,6 +108,7 @@ public sealed class TileWorldInteriorPickingTests
         public TileWorldDocument Doc { get; } = TileRenderTestData.HouseWorld();
         public TileWorldCatalogs Catalogs { get; } = TileRenderTestData.Catalogs;
         public TileWorldView View { get; }
+        public TileWorldViewOptions Options { get; }
         public RecordingTileWorldScene Scene { get; } = new();
         public TileObject Tree { get; }
 
@@ -98,7 +118,7 @@ public sealed class TileWorldInteriorPickingTests
             Catalogs.Archetype("tree")!.WalkSurfaces = [new TileWalkSurface { Height = 0.75f }];
             var resolver = new GreyboxMeshResolver();
             _bounds = new TileObjectBoundsCache(resolver);
-            var options = new TileWorldViewOptions
+            Options = new TileWorldViewOptions
             {
                 PropLayers = [new TilePropLayerDefinition
                 {
@@ -107,7 +127,7 @@ public sealed class TileWorldInteriorPickingTests
                 }],
             };
             View = new TileWorldView(Scene, Doc, Catalogs, resolver,
-                options, null, _dispatcher);
+                Options, null, _dispatcher);
             View.LoadRegion(default);
             View.SettleForCapture(default);
             InteriorTestWorker.Run(_dispatcher);

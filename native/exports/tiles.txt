@@ -93,3 +93,6 @@ khaoz_tiles_query_corners
 khaoz_tiles_query_ground_ray
 khaoz_tiles_query_lowest_corner
 khaoz_tiles_query_supplied_box
+khaoz_tiles_pick_object_candidates
+khaoz_tiles_pick
+khaoz_tiles_query_body_height

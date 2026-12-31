@@ -519,7 +519,8 @@ enum khaoz_tiles_outcome_kind {
     KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE = 1,
     KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE = 2,
     KHAOZ_TILES_OUTCOME_NULL_REFERENCE = 3,
-    KHAOZ_TILES_OUTCOME_INVALID_OPERATION = 4
+    KHAOZ_TILES_OUTCOME_INVALID_OPERATION = 4,
+    KHAOZ_TILES_OUTCOME_ARGUMENT = 5
 };
 /* The managed parameter name of an argument failure. */
 enum khaoz_tiles_outcome_parameter {
@@ -2329,6 +2330,59 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_walk_ray(const void* view, c
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_walk_hits(const void* view, const khaoz_tiles_ray_request* request,
                                                               khaoz_tiles_walk_candidate* candidates, uint32_t capacity,
                                                               uint32_t* required, khaoz_tiles_product_outcome* outcome);
+
+enum khaoz_tiles_pick_kind {
+    KHAOZ_TILES_PICK_SURFACE = 1,
+    KHAOZ_TILES_PICK_OBJECTS = 2,
+    KHAOZ_TILES_PICK_GAMEPLAY = 4
+};
+
+typedef struct khaoz_tiles_pick_object_slot {
+    khaoz_tiles_region_coord region;
+    uint32_t slot;
+    uint32_t reserved;
+    int64_t object_id;
+} khaoz_tiles_pick_object_slot;
+
+typedef struct khaoz_tiles_pick_box {
+    khaoz_tiles_pick_object_slot source;
+    khaoz_tiles_vec3 low;
+    khaoz_tiles_vec3 high;
+    uint8_t cut;
+    uint8_t reserved[7];
+} khaoz_tiles_pick_box;
+
+typedef struct khaoz_tiles_pick_object_hit {
+    int64_t object_id;
+    float distance;
+    uint8_t starts_inside;
+    uint8_t reserved[3];
+} khaoz_tiles_pick_object_hit;
+
+typedef struct khaoz_tiles_pick_result {
+    khaoz_tiles_ray_hit surface;
+    uint32_t object_count;
+} khaoz_tiles_pick_result;
+
+/* Returns candidates in bounds callback order for the held version. A short buffer receives only the required count. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_pick_object_candidates(const void* view,
+                                                                     const khaoz_tiles_ray_request* request,
+                                                                     khaoz_tiles_pick_object_slot* candidates,
+                                                                     uint32_t capacity, uint32_t* count,
+                                                                     khaoz_tiles_product_outcome* outcome);
+
+/* Reads the requested surface and object hits. Objects use the caller's supplied local boxes from the same view. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_pick(const void* view, const khaoz_tiles_ray_request* request,
+                                                   uint32_t kind, const khaoz_tiles_pick_inputs* scene,
+                                                   const khaoz_tiles_pick_box* boxes, uint32_t box_count,
+                                                   khaoz_tiles_pick_object_hit* hits, uint32_t hit_capacity,
+                                                   khaoz_tiles_pick_result* result,
+                                                   khaoz_tiles_product_outcome* outcome);
+
+/* Samples the higher of the terrain and the walk surface under a body. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_body_height(const void* view, int32_t plane,
+                                                                khaoz_tiles_height_point point, uint8_t with_walk,
+                                                                float* height, khaoz_tiles_product_outcome* outcome);
 
 #ifdef __cplusplus
 }

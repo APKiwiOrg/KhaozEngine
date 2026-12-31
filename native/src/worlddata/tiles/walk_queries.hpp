@@ -42,7 +42,8 @@ struct walk_ray_candidate {
 };
 
 [[nodiscard]] ray_hit walk_ray_first(const fp::FpScope& scope, const product_view& view, std::int32_t reach,
-                                     const ray_request& request, product_outcome& outcome);
+                                     const ray_request& request, product_outcome& outcome,
+                                     const scene_pick_inputs* inputs = nullptr);
 
 [[nodiscard]] std::vector<walk_ray_candidate> walk_ray_candidates(const fp::FpScope& scope, const product_view& view,
                                                                   std::int32_t reach, const ray_request& request,

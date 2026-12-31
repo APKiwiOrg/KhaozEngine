@@ -302,7 +302,7 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_path_counts.steps_written), 0),
             (nameof(khaoz_tiles_path_counts.steps_required), 4));
         CheckVocabulary<khaoz_tiles_path_mode>(2, "fccf91fed09bf0a83f5dd96330019b9e724fb87a13bbff72557ba3ae9e30b57f");
-        CheckVocabulary<khaoz_tiles_outcome_kind>(5, "b1574bb1c0c57190e26f295c99073b22fbf3dd23c6dd3f5158108e3d7ffb878b");
+        CheckVocabulary<khaoz_tiles_outcome_kind>(6, "46aefdf2f6f26064668c9270b6849534a769ee3aaa8cb66326f7bfd5d92d3318");
         CheckVocabulary<khaoz_tiles_outcome_parameter>(9, "6033aa164c1f40b5a9b93b0f6449f8f470511efa74b18d88a332672235824950");
         CheckVocabulary<khaoz_tiles_outcome_field>(11, "b2aef639d1e8c4171846f3d0d280f2396abe31206bfb595e07ca751b284797fa");
         CheckVocabulary<khaoz_tiles_collider_kind>(2, "91b46a86f33b3d21add2512f8bd0aade5d08ba28116773f6339537ab96be712a");

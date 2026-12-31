@@ -440,8 +440,6 @@ public class TileWorldViewSurfacePickTests
             new TileWorldBuildQueueOptions(), new ImmediateDispatcher());
         var origin = new Vector3(far.OriginX + 33.5f, 5f, -(far.OriginZ + 33.5f));
 
-        view.LoadRegion(far, TileRegionResidencyState.Decor);
-
         Assert.NotNull(TileWalkSurfaces.Raycast(document, catalogs, 0, origin, -Vector3.UnitY, 2000f));
         Assert.Null(view.PickSurface(0, origin, -Vector3.UnitY));
 
@@ -450,6 +448,33 @@ public class TileWorldViewSurfacePickTests
         TileHit deck = Assert.IsType<TileHit>(view.PickSurface(0, origin, -Vector3.UnitY));
         Assert.Equal((far.OriginX + 33, far.OriginZ + 33), (deck.X, deck.Z));
         Assert.Equal(0.825f, deck.Point.Y, Tolerance);
+
+        view.LoadRegion(far, TileRegionResidencyState.Decor);
+        Assert.Null(view.PickSurface(0, origin, -Vector3.UnitY));
+        view.LoadRegion(far, TileRegionResidencyState.Gameplay);
+        Assert.Equal(deck, view.PickSurface(0, origin, -Vector3.UnitY));
+    }
+
+    [Fact]
+    public void A_deck_is_pickable_during_ground_upload_and_withdrawn_after_rollback()
+    {
+        var document = new TileWorldDocument { PlaneCount = 1 };
+        document.GetOrCreateRegion(Origin);
+        document.SetUnderlay(21, 21, 0, TileRenderTestData.Grass);
+        document.AddObject("bridge", 20, 20, 0, 0);
+        TileWorldCatalogs catalogs = SurfaceCatalogs();
+        var scene = new RecordingTileWorldScene { ThrowOnMeshLoad = 1 };
+        using var view = new TileWorldView(scene, document, catalogs,
+            new GreyboxMeshResolver(document.TileSize, document.PlaneHeight));
+        var origin = new Vector3(21.5f, 5f, -21.5f);
+        Assert.Null(view.PickSurface(0, origin, -Vector3.UnitY));
+        TileHit? duringUpload = null;
+        scene.BeforeMeshLoad = () => duringUpload = view.PickSurface(0, origin, -Vector3.UnitY);
+
+        Assert.Throws<InvalidOperationException>(() => view.LoadRegion(Origin));
+
+        Assert.Equal(0.825f, Assert.IsType<TileHit>(duringUpload).Point.Y, Tolerance);
+        Assert.Null(view.PickSurface(0, origin, -Vector3.UnitY));
     }
 
     sealed class HlodPickResolver : ITileMeshResolver, ITileLodMeshResolver

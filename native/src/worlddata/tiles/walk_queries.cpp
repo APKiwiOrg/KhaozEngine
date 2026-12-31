@@ -1,7 +1,10 @@
 #include "walk_queries.hpp"
 
 #include "common/fp_scope.hpp"
+#include "pick_cut.hpp"
+#include "pick_inputs.hpp"
 #include "placement.hpp"
+#include "ray_box.hpp"
 #include "vector_math.hpp"
 #include "walk_extents.hpp"
 #include "walk_rows.hpp"
@@ -129,33 +132,6 @@ void raise(const fp::FpScope& scope, const product_view& view, const region_bloc
     }
 }
 
-/// The part of a ray inside a box.
-struct ray_span {
-    float enter = -unreachable, leave = unreachable;
-};
-
-struct slab {
-    float low, high;
-};
-
-/// Cuts the span to one axis of the box. It returns false when the ray never enters that slab.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the origin before the direction, as in a ray.
-bool cut(ray_span& span, float origin, float direction, slab axis) noexcept {
-    if (std::isnan(origin) || std::isnan(direction))
-        return false;
-    if (direction == 0.0F)
-        return origin >= axis.low && origin <= axis.high;
-    const float inverse = 1.0F / direction;
-    float near_side = (axis.low - origin) * inverse, far_side = (axis.high - origin) * inverse;
-    if (near_side > far_side)
-        std::swap(near_side, far_side);
-    if (near_side > span.enter)
-        span.enter = near_side;
-    if (far_side < span.leave)
-        span.leave = far_side;
-    return true;
-}
-
 /// Tells which regions and objects are too far from the shadow of a ray on the ground to be hit.
 class ray_shadow {
   public:
@@ -169,9 +145,9 @@ class ray_shadow {
         const auto east = wrap_add(west, region_edge), north = wrap_add(south, region_edge);
         const auto& [plane, origin, direction, limit] = ray_;
         ray_span span;
-        if (!cut(span, origin.x, direction.x, {world_x(west) - reach_, world_x(east) + reach_}) ||
-            !cut(span, origin.y, direction.y, {-tallest, tallest}) ||
-            !cut(span, origin.z, direction.z, {world_z(north) - reach_, world_z(south) + reach_}))
+        if (!cut_slab(span, origin.x, direction.x, {world_x(west) - reach_, world_x(east) + reach_}) ||
+            !cut_slab(span, origin.y, direction.y, {-tallest, tallest}) ||
+            !cut_slab(span, origin.z, direction.z, {world_z(north) - reach_, world_z(south) + reach_}))
             return false;
         return span.leave >= 0.0F && span.enter <= span.leave && std::max(span.enter, 0.0F) <= limit;
     }
@@ -217,7 +193,7 @@ std::optional<ray_request> descending(const fp::FpScope& scope, const ray_reques
 
 template <class Report>
 void trace_landings(const fp::FpScope& scope, const product_view& view, std::int32_t reach, const ray_request& request,
-                    Report report, product_outcome& outcome) {
+                    Report report, product_outcome& outcome, const scene_pick_inputs* inputs = nullptr) {
     const auto ray = descending(scope, request);
     product_outcome outside;
     if (!ray || !check_plane(view, request.plane, outside) || reach < 0)
@@ -229,15 +205,19 @@ void trace_landings(const fp::FpScope& scope, const product_view& view, std::int
         for (std::size_t slot = 0; body && slot < object_count(*body); ++slot) {
             if (const auto held = object_at(*body, slot, outcome)) {
                 const auto object = borrowed(held);
-                if (object.plane == ray->plane && shadow.reaches(object))
-                    if (const auto* archetype = walkable_archetype(view, object))
+                if (object.plane == ray->plane && shadow.reaches(object) &&
+                    (!inputs || inputs->region(region_of(object.x, object.z)) != nullptr))
+                    if (const auto* archetype = walkable_archetype(view, object)) {
+                        const bool cuts = inputs && inputs->cuts(object.archetype_id);
                         standing_surfaces(scope, view, {*archetype, object})
                             .land(
                                 *ray,
                                 [&](ray_hit hit, std::uint32_t surface_slot) {
-                                    report(walk_ray_candidate{hit, object.id, surface_slot});
+                                    if (!cuts || !pick_cut_contains(*inputs->cut, hit.point))
+                                        report(walk_ray_candidate{hit, object.id, surface_slot});
                                 },
                                 outcome);
+                    }
             }
             if (outcome.failed())
                 return;
@@ -310,7 +290,7 @@ ray_hit raycast_walk_surface(const fp::FpScope& scope, const version& snapshot, 
 }
 
 ray_hit walk_ray_first(const fp::FpScope& scope, const product_view& view, std::int32_t reach,
-                       const ray_request& request, product_outcome& outcome) {
+                       const ray_request& request, product_outcome& outcome, const scene_pick_inputs* inputs) {
     ray_hit nearest{};
     nearest.distance_metres = unreachable;
     trace_landings(
@@ -319,7 +299,7 @@ ray_hit walk_ray_first(const fp::FpScope& scope, const product_view& view, std::
             if (candidate.hit.distance_metres < nearest.distance_metres)
                 nearest = candidate.hit;
         },
-        outcome);
+        outcome, inputs);
     if (outcome.failed() || !nearest.found)
         return {};
     locate_landing(scope, view.geometry.tile_size, request.plane, nearest);

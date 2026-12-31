@@ -1203,9 +1203,9 @@ boundary walls leave affected tiles uncut and report `interior.wall-inner-edge` 
 Unreadable roofs report `interior.roof-mesh`, and coarser vertical encoding reports `interior.step` at
 collection. No world validation integration is implied ([#1473](https://github.com/APKiwiOrg/KhaozEngine/issues/1473)).
 
-The optional walk-surface `acceptPoint` predicate is `Func<TileObject, Vector3, bool>`. It runs for each
-candidate intersection before that candidate competes for the nearest hit, so rejecting a cut surface still
-allows a farther surface to win. `include` remains the separate object-level filter. `TryHeightAt` is unchanged.
+The optional walk-surface `acceptPoint` predicate is `Func<TileObject, Vector3, bool>`. Native hits reach it
+from nearest to farthest until one is accepted. `include` runs once when the nearest candidate for an object
+is reached. If a filter edits the world, the remaining candidates are read again.
 
 `TileWalkSurfaces` answers the walk surfaces two ways. `TryHeightAt(doc, catalogs, worldX, worldZ, plane, out
 height)` takes world metres, as `HeightAt` does, and reports the HIGHEST surface covering the point on that plane,
@@ -1213,10 +1213,9 @@ edges inclusive, as the anchor height plus `Height`. It allocates nothing and do
 surface buried under the ground is still reported and the caller takes the higher of the two.
 `Raycast(doc, catalogs, plane, origin, direction, maxDistance, include?, acceptPoint?)` returns the nearest `TileHit` on a surface
 TOP. Only a descending ray can land on one, the direction need not be normalised, the distance is world metres,
-the maximum is inclusive, and the tile is the floor of the hit point in tile coordinates. `include` is consulted per
-candidate object, which is how a view limits the pick to what it draws. Both read the document and the catalogs
-through on every call, so an edit shows up on the next frame, and both place each surface through
-`TileObjectPlacement`, with quarter turns taken on exact axes so a point exactly on a deck edge stays on it under
+the maximum is inclusive, and the tile is the floor of the hit point in tile coordinates. The native height and ray
+queries read the live document and catalogs on every call, so an edit shows up on the next frame. They use the
+same placement as `TileObjectPlacement`, with quarter turns taken on exact axes so a point on a deck edge stays on it under
 every rotation. The search covers every anchor that could reach the point, a radius built from the farthest rect
 corner over the archetypes that carry a surface plus the largest footprint side, so it holds under any yaw offset.
 A catalog without a surfaced archetype answers before touching a region. Only loaded regions are searched, an

@@ -93,11 +93,13 @@ internal static unsafe class TileLiveHeightQueries
         var view = TileNativeWorld.Of(document).AcquireQueries(catalogs);
         try
         {
-            var drawn = Sample(view, KHAOZ_TILES_HEIGHT_DRAWN, worldX, worldZ, plane);
-            float terrain = drawn.found != 0 ? drawn.height_metres : HeightAt(view, worldX, worldZ, plane);
-            if (catalogs is null) return terrain;
-            var surface = Sample(view, KHAOZ_TILES_HEIGHT_WALK, worldX, worldZ, plane);
-            return surface.found != 0 && surface.height_metres > terrain ? surface.height_metres : terrain;
+            var point = new khaoz_tiles_height_point { world_x = worldX, world_z = worldZ };
+            khaoz_tiles_product_outcome outcome;
+            float height;
+            int status = khaoz_tiles_query_body_height(view.Pointer, plane, point,
+                catalogs is null ? (byte)0 : (byte)1, &height, &outcome);
+            Check(status, in outcome);
+            return height;
         }
         finally { view.Return(); }
     }

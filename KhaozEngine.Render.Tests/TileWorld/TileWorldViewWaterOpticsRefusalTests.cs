@@ -148,10 +148,16 @@ public sealed class TileWorldViewWaterOpticsRefusalTests
         var grassOnly = new RegionCoord(3, 0);
         var scene = new RecordingTileWorldScene();
         TileWorldViewOptions options = Authored();
-        using var view = View(scene, WaterAndGrassOnly(grassOnly), options);
+        TileWorldDocument document = WaterAndGrassOnly(grassOnly);
+        document.SetCornerHeightCm(11, 11, 0, -100);
+        using var view = View(scene, document, options);
         view.LoadRegion(Origin);
         view.LoadRegion(grassOnly);
-        WaterOpticsHandle first = Assert.Single(Water(view, scene)).Optics.Field;
+        WaterPlane prepared = Assert.Single(Water(view, scene));
+        WaterOpticsHandle first = prepared.Optics.Field;
+        var ray = new Vector3(11f, prepared.SurfaceY + 5f, -11f);
+        TileHit before = Assert.IsType<TileHit>(view.PickSurface(0, ray, -Vector3.UnitY));
+        Assert.Equal(prepared.SurfaceY, before.Point.Y, 4);
         int meshes = scene.MeshLoads.Count;
 
         options.WaterLook = new WaterLook { WaveSource = WaterWaveSource.FftOcean };
@@ -160,6 +166,8 @@ public sealed class TileWorldViewWaterOpticsRefusalTests
         Assert.Empty(scene.TriangleFields);
         Assert.Equal(new[] { first }, scene.OpticalUnloads);
         Assert.Equal(meshes, scene.MeshLoads.Count);
+        TileHit bed = Assert.IsType<TileHit>(view.PickSurface(0, ray, -Vector3.UnitY));
+        Assert.True(bed.Distance > before.Distance);
         TileWaterOpticsFailure failure = Assert.Single(view.WaterOpticsFailures);
         Assert.Equal((Origin, TileWaterOpticsFailureKind.UncertifiedDisplacement), (failure.Region, failure.Kind));
         // The refused state is latched. Further flushes and edits elsewhere neither upload nor throw.

@@ -471,6 +471,7 @@ public sealed partial class TileWorldView : IDisposable
         ReleaseWaterSourceRefusals(region);
         if (_loaded.Remove(region, out RegionHandles? handles))
         {
+            _pickInputs.MarkRegionsStale();
             GeneratedCoverCount -= handles.Cover.Count;
             FreeMeshes(handles);
             // Fields elsewhere that consumed these surfaces cannot outlive the drawn bed.

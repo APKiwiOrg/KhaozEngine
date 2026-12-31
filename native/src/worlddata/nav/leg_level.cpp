@@ -132,8 +132,7 @@ std::optional<level_answer> said_by_ways(level_columns& columns, const level_way
             const auto here = rests_on(columns, column, feet, *stand);
             if (here == level_answer::yes)
                 return here;
-            if (said != level_answer::unsure)
-                said = here;
+            said = std::max(said.value_or(level_answer::no), here);
         }
         // Without any stand no other way can say yes.
         if (const auto* body = columns.at(column); body && stand_count(*body, column) == 0)

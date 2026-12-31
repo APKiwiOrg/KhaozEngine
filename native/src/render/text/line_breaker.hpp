@@ -32,12 +32,14 @@ class line_breaker {
   private:
     [[nodiscard]] size_t skip_spaces(size_t at) const noexcept;
     [[nodiscard]] size_t break_units(size_t at) const noexcept;
+    [[nodiscard]] bool in_word(size_t at) const noexcept;
     [[nodiscard]] size_t word_end(size_t at) const noexcept;
     [[nodiscard]] size_t paragraph_end(size_t at) const noexcept;
     [[nodiscard]] bool blank_from(size_t at) const noexcept;
     [[nodiscard]] std::optional<text_line> find(size_t from) const;
     [[nodiscard]] text_line fill(size_t start) const;
-    [[nodiscard]] text_line cut_word(size_t start) const;
+    // Sets the letters of a word that fit, at least one, and returns the unit behind them.
+    [[nodiscard]] size_t place_fitting(pen& line, size_t start) const;
     [[nodiscard]] text_line shorten(const text_line& line, size_t limit) const;
 
     const font* face_;

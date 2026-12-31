@@ -9,7 +9,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_text_font.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_text_lines.cpp")
     khaoz_add_doctest(render.Cpu.TextFont 10 --test-suite=TextFont)
-    khaoz_add_doctest(render.Cpu.TextLines 7 --test-suite=TextLines)
+    khaoz_add_doctest(render.Cpu.TextLines 8 --test-suite=TextLines)
 
     # Its own program, because it replaces operator new to make allocations fail.
     add_executable(khaoz_text_memory_tests

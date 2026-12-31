@@ -114,7 +114,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_text_font_metrics(khaoz_text_font_token 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_text_measure(khaoz_text_font_token font, const khaoz_text_style* style,
                                                      const uint16_t* text, uint32_t unit_count, float* width,
                                                      khaoz_text_refusal* refusal);
-/* Fills at most line_capacity lines. With BREAK_ELLIPSIS the last of them ends the text visibly. */
+/* Fills at most line_capacity lines. With BREAK_ELLIPSIS the last of them shows when it leaves text out. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_text_break(khaoz_text_font_token font, const khaoz_text_break_desc* desc,
                                                    khaoz_text_line* lines, uint32_t line_capacity,
                                                    khaoz_text_break_result* result, khaoz_text_refusal* refusal);

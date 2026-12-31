@@ -251,6 +251,16 @@ TEST_SUITE("TextLines") {
         CHECK(plain.measure(u"word", ended) == plain.measure(u"word...", normal));
     }
 
+    TEST_CASE("The longest text is one word that is cut in a single pass") {
+        const open_font font{shipped_file()};
+        const std::u16string text(KHAOZ_TEXT_MAX_UNITS, u'o');
+        request of{text, font.measure(u"oooooooo", normal), cut, normal, 0, KHAOZ_TEXT_MAX_UNITS / 8};
+        const auto made = split(font, of);
+        CHECK(made.lines.size() == KHAOZ_TEXT_MAX_UNITS / 8);
+        CHECK(made.result.next == KHAOZ_TEXT_END);
+        CHECK(std::ranges::all_of(made.lines, [](const khaoz_text_line& line) { return line.unit_count == 8; }));
+    }
+
     TEST_CASE("A surrogate pair stays whole when even one character is too wide") {
         const open_font font{shipped_file()};
         const std::u16string face{char16_t{0xd83d}, char16_t{0xde00}};

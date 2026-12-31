@@ -35,20 +35,20 @@ text_line line_breaker::fill(size_t start) const {
     pen line{*face_, style_};
     size_t end = start;
     for (size_t word = start;;) {
-        const size_t stop = word_end(word);
-        pen longer = line;
-        longer.place(text_.subspan(end, stop - end));
-        if (longer.width() > max_width_) {
-            if (end != start)
+        if (end == start && (options_ & KHAOZ_TEXT_BREAK_LONG_WORDS) != 0) {
+            end = place_fitting(line, start);
+            if (in_word(end))
+                return {start, end, end, line.width(), style_.flags};
+        } else {
+            const size_t stop = word_end(word);
+            pen longer = line;
+            longer.place(text_.subspan(end, stop - end));
+            if (longer.width() > max_width_ && end != start)
                 return {start, end, word, line.width(), style_.flags};
-            if ((options_ & KHAOZ_TEXT_BREAK_LONG_WORDS) != 0) {
-                if (const text_line part = cut_word(start); part.end != stop)
-                    return part;
-            }
+            line = longer;
+            end = stop;
         }
-        line = longer;
-        end = stop;
-        word = skip_spaces(stop);
+        word = skip_spaces(end);
         if (word == text_.size())
             return {start, end, text_line::no_next, line.width(), style_.flags};
         if (const size_t units = break_units(word); units != 0)
@@ -56,20 +56,18 @@ text_line line_breaker::fill(size_t start) const {
     }
 }
 
-text_line line_breaker::cut_word(size_t start) const {
-    const size_t stop = word_end(start);
-    pen part{*face_, style_};
+size_t line_breaker::place_fitting(pen& line, size_t start) const {
     size_t end = start;
-    while (end != stop) {
+    while (in_word(end)) {
         const character next = read_character(text_, end);
-        pen longer = part;
+        pen longer = line;
         longer.place(next.code);
         if (end != start && longer.width() > max_width_)
             break;
-        part = longer;
+        line = longer;
         end += next.units;
     }
-    return {start, end, end, part.width(), style_.flags};
+    return end;
 }
 
 text_line line_breaker::shorten(const text_line& line, size_t limit) const {
@@ -107,8 +105,12 @@ size_t line_breaker::break_units(size_t at) const noexcept {
     return text_[at] == u'\r' && at + 1 != text_.size() && text_[at + 1] == u'\n' ? 2 : 0;
 }
 
+bool line_breaker::in_word(size_t at) const noexcept {
+    return at != text_.size() && text_[at] != u' ' && break_units(at) == 0;
+}
+
 size_t line_breaker::word_end(size_t at) const noexcept {
-    while (at != text_.size() && text_[at] != u' ' && break_units(at) == 0)
+    while (in_word(at))
         ++at;
     return at;
 }

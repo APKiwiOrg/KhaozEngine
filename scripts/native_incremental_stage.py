@@ -68,7 +68,7 @@ def checked_source(native, expected_tree=None, *, compiled=None):
 
 class IncrementalStage:
     def __init__(self, directory, rid, source, domains, native, preset):
-        self.path = directory / f"{rid}-incremental"
+        self.path = directory / f"{rid}-gate-build"
         self.native = native
         self.source = source
         self.identity = {"rid": rid, "native_inputs": source["native_inputs"], "domains": domains,

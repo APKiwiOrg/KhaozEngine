@@ -4,31 +4,37 @@ from contextlib import contextmanager
 from time import time_ns
 
 from .receipts import read_json, stamp, write_json
+from .sources import sources_record
 from .steps import StepFailed, Unfinished
+
+LOG = ".ninja_log"
 
 
 class CompileSources:
-    """The last compile in a build folder: its run, its start, and Ninja's log before it and at its end."""
+    """The last compile in a build folder: its run, its start, Ninja's log before it, and the state at its end."""
 
     def __init__(self, gate, paths=()):
         self.gate = gate
         self.paths = paths
         self.record = gate.state / f"compiling-{gate.preset}.json"
-        self.last = read_json(self.record) or {}
+        self.last = read_json(self.record) or self._older()
 
     @property
     def started(self):
         """The start of this run's compile, or None when it has none."""
         return self.last["started"] if self.last.get("run") == self.gate.run.name else None
 
+    @property
+    def stands(self):
+        """Whether the last compile came to a good end, and nobody configured or built in the folder since."""
+        return bool(self.last.get("end")) and self.last["end"] == self._state()
+
     def doubtful(self):
-        """The files that changed since a compile that was refused or cut off, or that somebody else followed with another."""
-        if not self.last or self.last["end"] and self.last["end"] == self._log():
-            return set()
-        return set(self._changed())
+        """The files that changed since the start of the last compile."""
+        return set(self._changed()) if self.last else set()
 
     def begin(self):
-        self.last = {"run": self.gate.run.name, "started": time_ns(), "before": self._log(), "end": None}
+        self.last = {"run": self.gate.run.name, "started": time_ns(), "before": self._state()[LOG], "end": None}
         write_json(self.record, self.last)
 
     def check(self):
@@ -50,8 +56,8 @@ class CompileSources:
 
     def _finish(self):
         self.check()
-        end = self._log()
-        if end != self.last["before"] and (strange := self.gate.build_folder.strangers(self.last["started"])):
+        end = self._state()
+        if end[LOG] != self.last["before"] and (strange := self.gate.build_folder.strangers(self.last["started"])):
             raise StepFailed(f"The native compile read {min(strange)}, which Git does not know. Run it again without that file.")
         self.last["end"] = end
         write_json(self.record, self.last)
@@ -65,5 +71,10 @@ class CompileSources:
             if changed is None or changed > self.last["started"]:
                 yield path
 
-    def _log(self):
-        return stamp(self.gate.build_folder.folder / ".ninja_log")
+    def _state(self):
+        return {name: stamp(self.gate.build_folder.folder / name) for name in (LOG, "build.ninja", "CMakeCache.txt")}
+
+    def _older(self):
+        """A gate without this record wrote the one of the sources just before it configured."""
+        sources = stamp(sources_record(self.gate, self.gate.preset))
+        return {"started": sources[1], "end": None} if sources else {}

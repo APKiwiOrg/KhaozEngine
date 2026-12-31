@@ -8018,13 +8018,13 @@ which reuses the library's objects when it builds the remaining targets.
 Ninja knows only the headers that a source read last time. When a new native file could hide one of them, the
 shared build step makes Ninja compile everything again that names it. A native build is refused when a file under
 `native/` changed while it configured or compiled, even when the change was taken back, or when an object read a file
-there that Git does not know. After a build that was refused, stopped or followed by one by hand, the next one doubts
-each file that changed since its start. It compiles what names such a file, configures anew if CMake reads it, and
-keeps all other objects.
+there that Git does not know. After a build that was refused or stopped, or that somebody followed by a configure or a
+build by hand, the next one configures anew, compiles whatever names a file that changed since then, and keeps all
+other objects.
 
 Incremental staging requires the committed `native/` tree and checks it again before publishing.
 It reuses byte checks in the worktree for files with the same committed blob and filesystem identity.
-It checks the linked exports and binary identity, then saves a copy in `khaozengine/native-host/<native-tree>/<rid>-incremental/`
+It checks the linked exports and binary identity, then saves a copy in `khaozengine/native-host/<native-tree>/<rid>-gate-build/`
 under `XDG_CACHE_HOME` (default `~/.cache`). The receipt records the tree, RID, preset, domains, ABI,
 library SHA-256 and incremental build marker. Packing and hosted jobs use qualified stages.
 

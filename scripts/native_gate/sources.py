@@ -24,6 +24,10 @@ def _stamp(path):
     return [info.st_size, info.st_mtime_ns, info.st_ino, info.st_ctime_ns]
 
 
+def sources_record(gate, name):
+    return gate.state / f"sources-{name}.json"
+
+
 def renew(gate, name, paths, tools, outputs, owners=lambda path: (), readers=lambda paths: (), doubtful=()):
     """Give each file whose change the last build cannot tell by its time a new one.
 
@@ -31,7 +35,7 @@ def renew(gate, name, paths, tools, outputs, owners=lambda path: (), readers=lam
     the outputs go, whose absence makes the build start over. owners names the files that stand in for one that is gone,
     and readers those that new and doubtful files may change.
     """
-    record = gate.state / f"sources-{name}.json"
+    record = sources_record(gate, name)
     known = read_json(record) or {}
     root, files = gate.root, gate.tree.files
     if known.get("tools") != tools:

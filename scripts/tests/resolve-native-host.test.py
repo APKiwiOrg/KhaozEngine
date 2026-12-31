@@ -973,7 +973,7 @@ sys.exit(main())
         self.env["FIXTURE_HOST_RID"] = RID
 
         tree = self.git("rev-parse", "HEAD:native")
-        original = self.temp / "cache/khaozengine/native-host" / tree / f"{RID}-incremental"
+        original = self.temp / "cache/khaozengine/native-host" / tree / f"{RID}-gate-build"
         library = original / library_path(RID)
         library.parent.mkdir(parents=True)
         shutil.copyfile(self.part / library_path(RID), library)

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -21,6 +22,7 @@ from native_gate.jobs import Job
 from native_gate.lint_steps import mac_sources
 from native_gate.lint_tests import LONG, WORKFLOW, reached, started
 from native_gate.locks import part_lock, run_lock
+from native_gate.native_build import NativeBuild
 from native_gate.native_steps import NativeCompile
 from native_gate.parts import result_path
 from native_gate.planner import Part, check_writes, hosted_gpu_runs
@@ -146,6 +148,24 @@ class Trees(unittest.TestCase):
         part = Tree(self.root, self.state, refresh=False)
         self.assertEqual(part.files, start.files)
         self.assertEqual(part.moved(), {"kept.txt", "script.sh"})
+
+
+class BuildFolder(unittest.TestCase):
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_a_file_that_git_does_not_know_is_a_stranger_however_the_compiler_names_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, link = Path(directory).resolve() / "repository", Path(directory).resolve() / "link"
+            (root / "native/src").mkdir(parents=True)
+            link.symlink_to(root)
+            build = NativeBuild(SimpleNamespace(root=root, files={"native/src/Known.h": "1 blob"}), "dev")
+            names = {"by its path": f"{root}/native/src/gone.h", "from the build folder": "../../../src/gone.h",
+                     "through a link": f"{link}/native/src/gone.h", "in another case": f"{root}/Native/src/gone.h"}
+            fine = [f"{root}/native/src/Known.h", f"{link}/native/src/known.h", f"{root}/native/out/build/dev/made.h", "/usr/include/stdio.h"]
+            for how, name in names.items():
+                for compiled, strangers in ((20, 1), (5, 0)):
+                    log = f"a.o: #deps 9, deps mtime {compiled} (VALID)\n" + "".join(f"    {file}\n" for file in [*fine, name])
+                    with self.subTest(how, compiled=compiled), mock.patch.object(build, "ninja", return_value=log):
+                        self.assertEqual(len(build.strangers(since=10)), strangers)
 
 
 class Receipt(unittest.TestCase):

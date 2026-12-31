@@ -102,10 +102,15 @@ class NativeBuild:
                     lines.add(line)
             elif record := DEPENDENCY_RECORD.fullmatch(line):
                 current = int(record[2]) > since
+        # A compiler names a file by the way it took, which can lead through a link or spell a folder in another case.
         known = {path.casefold() for path in self.tree.files}
-        paths = (self._relative(line[4:]) for line in lines)
-        return {path for path in paths
-                if path.startswith("native/") and not path.startswith("native/out/") and path.casefold() not in known}
+        native, strange = f"{os.path.realpath(self.tree.root)}/native/".casefold(), set()
+        for path in {self._relative(line[4:]) for line in lines} - self.tree.files.keys():
+            real = os.path.realpath(os.path.join(self.tree.root, path)).casefold()
+            below = f"native/{real.removeprefix(native)}"
+            if real.startswith(native) and not below.startswith("native/out/") and below not in known:
+                strange.add(path)
+        return strange
 
     def files_read(self, source):
         """The content of all that a source and its headers are, as far as Git holds them, and stamps of the rest."""

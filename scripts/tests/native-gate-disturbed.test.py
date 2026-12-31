@@ -2,12 +2,17 @@
 
 from contextlib import contextmanager
 import os
+import shutil
+import subprocess
 import unittest
 from unittest import mock
 
 from native_gate_fixture import DEV_BUILD, RENDER_CPP, Inside, StageCase
+from native_gate.gate import STATE
 from native_gate.native_steps import NativeCompile
 from native_gate.steps import Unfinished
+
+SHADOW = "native/src/render/shadowed.h"
 
 
 class DisturbedBuilds(StageCase):
@@ -33,22 +38,54 @@ class DisturbedBuilds(StageCase):
         with mock.patch.object(NativeCompile, "call", disturb):
             yield
 
-    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
-    def test_a_change_during_the_build_is_refused_and_leaves_nothing_behind(self):
-        compiling, configuring = ("cmake", "--build"), ("cmake", "--preset")
+    def undisturbed(self):
+        """The library of a branch with two headers, one of which hides another."""
         for name in ("shadowed", "found"):
             self.fixture.write(f"native/include/{name}.h", f"int {name}_further_away = 1;\n")
             self.fixture.append(RENDER_CPP, f'#include "{name}.h"\n')
-        self.fixture.write("native/src/render/shadowed.h", "int shadowed_beside = 1;\n")
+        self.fixture.write(SHADOW, "int shadowed_beside = 1;\n")
         self.fixture.commit("Two headers, one of which hides another")
-        right = (self.stage().build() / "libkhaoz_native.dylib").read_text()
+        return (self.stage().build() / "libkhaoz_native.dylib").read_text()
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_a_folder_that_somebody_else_built_in_is_brought_back(self):
+        right, folder = self.undisturbed(), self.fixture.root / DEV_BUILD
+        header, cache = self.fixture.root / SHADOW, folder / "CMakeCache.txt"
+        record = self.fixture.root / STATE / "compiling-macos-arm64-dev.json"
+
+        def by_hand(*command):
+            subprocess.run(["cmake", *command, "--preset", "macos-arm64-dev"], cwd=self.fixture.root / "native", check=True,
+                           env=self.fixture.environment(), capture_output=True)
+
+        for name in ("other flags", "a header that was away", "a header that was away under a gate without this record"):
+            with self.subTest(name):
+                if name == "other flags":
+                    cache.write_text(cache.read_text() + "FLAGS:STRING=-DBY_HAND\n")
+                    by_hand("-DKHAOZ_NATIVE_DOMAINS=audio;gpu;physics;render")
+                    by_hand("--build")
+                else:
+                    text = header.read_text()
+                    header.unlink()
+                    by_hand("--build")
+                    header.write_text(text)
+                    os.utime(header, (1, 1))
+                    if name.endswith("record"):
+                        record.unlink()
+                self.assertNotEqual((folder / "libkhaoz_native.dylib").read_text(), right)
+                shutil.rmtree(self.stages)
+                self.assertEqual((self.stage().build() / "libkhaoz_native.dylib").read_text(), right)
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_a_change_during_the_build_is_refused_and_leaves_nothing_behind(self):
+        compiling, configuring = ("cmake", "--build"), ("cmake", "--preset")
+        right = self.undisturbed()
         source = (self.fixture.root / RENDER_CPP).read_text() + "int passing = 1;\n"
         presets = "native/CMakePresets.json"
         flagged = (self.fixture.root / presets).read_text().replace('-dev"', '-dev", "cacheVariables": {"FLAGS": "-DPASSING"}')
         for name, command, path, text, options in (
                 ("an edit with its old time put back", compiling, RENDER_CPP, source, {"old_time": True}),
                 ("a header that came and went", compiling, "native/src/render/found.h", "int passing = 1;\n", {}),
-                ("a header that went and came", compiling, "native/src/render/shadowed.h", None, {}),
+                ("a header that went and came", compiling, SHADOW, None, {}),
                 ("a preset", configuring, presets, flagged, {}),
                 ("a preset in a build that was stopped before Ninja", configuring, presets, flagged, {"stop": True})):
             with self.subTest(name):

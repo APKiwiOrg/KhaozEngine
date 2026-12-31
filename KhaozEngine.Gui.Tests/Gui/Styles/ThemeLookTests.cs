@@ -91,7 +91,7 @@ public sealed class ThemeLookTests
                   "rest": {
                     "fill": { "from": "centre", "stops": [[0.25, "#445566"], [0.75, "#77889900"]] },
                     "shadow": [{ "color": "#010101", "spread": -2 }, { "color": "#020202", "offset": [9, 8], "soft": 7 }],
-                    "border": { "width": 3, "color": "#030303", "sides": ["bottom", "left"], "outside": 2 }
+                    "border": { "width": 3, "color": "#030303", "sides": ["top", "left"], "outside": 2 }
                   }
                 }
                 """);
@@ -105,7 +105,7 @@ public sealed class ThemeLookTests
         StyleLook box = Look(theme, "box", "rest");
         Assert.Equal((new ThemeEdges(1, 2, 3, 4), new ThemeCorners(5, 6, 7, 8), new Vector2(-3, 4)), (box.Pad, box.Radius, box.Move));
         Assert.Equal((new ThemeContent(Hex("#112233"), 0.25f, -0.5f, 0.75f), Hex("#ffffff")), (box.Content, box.Ink));
-        Assert.Equal((FillKind.FromCentre, new ThemeBorder(3, Hex("#030303"), BorderSides.Left | BorderSides.Bottom, 2)), (box.Fill.Kind, box.Border));
+        Assert.Equal((FillKind.FromCentre, new ThemeBorder(3, Hex("#030303"), BorderSides.Left | BorderSides.Top, 2)), (box.Fill.Kind, box.Border));
         Assert.Equal([new ThemeStop(0.25f, Hex("#445566")), new ThemeStop(0.75f, Hex("#77889900"))], theme.Ordinary.Stops(box.Fill.Stops).ToArray());
         Assert.Equal([new ThemeShadow(default, 0, -2, Hex("#010101")), new ThemeShadow(new Vector2(9, 8), 7, 0, Hex("#020202"))],
             theme.Ordinary.Shadows(box.Shadow).ToArray());

@@ -62,6 +62,7 @@ public sealed class ThemePictureTests
     [InlineData("\"over\": [0, 20, 0, 40]", nameof(ThemeRefusal.MarginTooLarge), "over")]
     [InlineData("\"parts\": 9, \"cut\": [10, 10, 10, 10], \"over\": [10, 10, 10, 11]", nameof(ThemeRefusal.MarginPastCut), "over[3]")]
     [InlineData("\"frames\": { \"count\": 8, \"columns\": 3, \"per.second\": 12 }", nameof(ThemeRefusal.FramesUneven), "frames")]
+    [InlineData("\"frames\": { \"count\": 8, \"columns\": 1, \"per.second\": 12 }", nameof(ThemeRefusal.FramesUneven), "frames")]
     [InlineData("\"frames\": { \"count\": 4, \"columns\": 5, \"per.second\": 12 }", nameof(ThemeRefusal.FramesUneven), "frames")]
     [InlineData("\"frames\": { \"count\": 4, \"columns\": 4 }", nameof(ThemeRefusal.ValueMissing), "frames.per.second")]
     public void A_picture_that_does_not_fit_its_file_is_refused(string picture, string reason, string field)
@@ -107,7 +108,7 @@ public sealed class ThemePictureTests
     [InlineData("picture", "\"it\"", "\"density\": 2", false)]
     [InlineData("picture", "\"it\"", "\"parts\": 9", false)]
     [InlineData("picture", "\"it\"", "\"cut\": [1, 0, 0, 0]", false)]
-    [InlineData("picture", "\"it\"", "\"over\": [1, 0, 0, 0]", false)]
+    [InlineData("picture", "\"it\"", "\"over\": [1, 0, 1, 0]", false)]
     [InlineData("picture", "[\"it\", \"it\"]", "", false)]
     [InlineData("cover", "\"it\"", "\"density\": 2", true)]
     [InlineData("cover", "[\"it\", \"it\"]", "", false)]
@@ -116,9 +117,11 @@ public sealed class ThemePictureTests
     public void The_flag_for_a_soft_change_compares_two_states(string layer, string hover, string other, bool soft)
     {
         using var themes = new ThemeFixture();
+        // With its margin of 1 and 1 this file leaves the same size as the other one.
+        themes.WritePicture("wide.png", 102, 60);
         Write(themes, "\"parts\": 1", "\"it\"", json =>
         {
-            Set(json, "pictures/other", $"{{ \"file\": \"it.png\", {(other.Length == 0 ? "\"density\": 1" : other.Contains("density") ? other : "\"density\": 1, " + other)} }}");
+            Set(json, "pictures/other", $"{{ \"file\": \"{(other.Contains("over") ? "wide" : "it")}.png\", {(other.Length == 0 ? "\"density\": 1" : other.Contains("density") ? other : "\"density\": 1, " + other)} }}");
             Set(json, $"styles/box/rest/{layer}", hover);
             Set(json, $"styles/box/hover/{layer}", "\"other\"");
         });

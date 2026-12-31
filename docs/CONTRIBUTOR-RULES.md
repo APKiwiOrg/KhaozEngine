@@ -397,6 +397,9 @@ native world data tests of Linux and Windows beside the build. The package waits
 builds. A failed or cancelled required build fails `CI passed` and its selected consumers cannot pass
 by skipping. Retained-stage consumers require a successful producer run.
 
+`Build: native-win-x64` uploads the Vulkan wait and window test DLLs separately from the shipping stage.
+The Windows native branch check builds both and checks the wait DLL's entry points in the PE export table.
+
 Linux native builds of pull requests and merge groups reuse compiled objects that only the library run on
 `main` saves. That run compares its library from nothing with the one the landing tested. A platform reuses
 nothing while the newest library run on `main` has not confirmed it, or while an issue labelled

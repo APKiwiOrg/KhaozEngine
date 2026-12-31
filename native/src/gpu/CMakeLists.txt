@@ -491,6 +491,15 @@ if(BUILD_TESTING)
         ComputeProgramRequiresTheNamedComputeEntry ComputeProgramChecksTheDeclaredLocalSizeAgainstSpirv
         ComputeDispatchRequiresPipelineAndUsesTheDeviceLimit ComputeSetRequiresAStorageViewForAStorageImage
         ComputeWritableBufferCanAlsoBindReadOnly ComputeDynamicWindowChecksTheRotatedFrameSegment)
+    if(UNIX OR WIN32)
+        add_library(khaoz_gpu_wait_fixture SHARED
+            ../../tests/gpu_wait_fixture.cpp ../../tests/gpu_portability_profile.cpp
+            ../../tests/gpu_pipeline_executable_profile.cpp vulkan/loader.cpp)
+        target_include_directories(khaoz_gpu_wait_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
+        target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
+        set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
+            RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    endif()
     if(UNIX)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp ../../tests/test_gpu_timestamp_drain.cpp
             ../../tests/test_gpu_uniform_writes.cpp ../../tests/test_gpu_device_loss.cpp
@@ -529,12 +538,6 @@ if(BUILD_TESTING)
         target_include_directories(khaoz_gpu_partial_fixture PRIVATE "${PROJECT_SOURCE_DIR}/include")
         target_link_libraries(khaoz_gpu_partial_fixture PRIVATE khaoz_native_warnings)
         set_target_properties(khaoz_gpu_partial_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
-        add_library(khaoz_gpu_wait_fixture SHARED
-            ../../tests/gpu_wait_fixture.cpp ../../tests/gpu_portability_profile.cpp
-            ../../tests/gpu_pipeline_executable_profile.cpp vulkan/loader.cpp)
-        target_include_directories(khaoz_gpu_wait_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
-        target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
-        set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(Wait CountersCountOnlyDrainsThatWait CountersCountOnlyBusyUniformRingBoundaries
             SubmissionGatesAndTeardownFollowTheQueueDevice CachedCommandsSurviveUnrelatedInstanceDestruction
             FenceRemainsInUseWhileItsSubmissionIsHeld ExtensionSubmitIsAbsentWhereTheDeviceLacksIt

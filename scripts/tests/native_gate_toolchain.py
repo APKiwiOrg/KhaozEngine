@@ -134,7 +134,7 @@ def ninja(native, folder):
 def ctest():
     build = re.fullmatch(r'subdirs\("(.+)"\)\n', (Path(after("--test-dir")) / "CTestTestfile.cmake").read_text())[1]
     built = (Path(build) / "khaoz_native_tests").read_text()
-    name = "render.Device" if "-L" in ARGUMENTS else "render.Cpu"
+    name = "render.Device" if "-L" in ARGUMENTS else "worlddata.Tiles" if "-R" in ARGUMENTS else "render.Cpu"
     outcome = "" if "TEST_FAULT" not in built else "<failure/>"
     case = f'<testcase name="{name}" status="run">{outcome}</testcase>'
     if "-L" in ARGUMENTS and "NO_DEVICE_TEST" in built:

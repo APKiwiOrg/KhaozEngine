@@ -577,9 +577,10 @@ can truncate a file that another process has mapped, and that process then can d
 are `khaozengine-gate-<number>` below `getconf DARWIN_USER_CACHE_DIR`. A step takes the lowest free one, so they stay
 filled, since an empty one can double the time of a step. One that a stopped run left is free again after a day.
 
-The native tests are two steps, so each has a shader cache of its own. `native tests on Vulkan` takes the cases with the
-label `gpu-driver`, which open no window, and `native tests` takes all others. The two can run side by side, and one that
-fails does not stop the other. In each CTest runs four cases side by side. Those that open a window or a Metal device,
+The native tests are three steps, so each has a shader cache of its own. `native tests on Vulkan` takes the cases with
+the label `gpu-driver`, which open no window. `native tests of worlddata` takes the domain that needs most of the time,
+as Product CI does, and `native tests` takes all others. The steps can run side by side, and one that fails does not stop
+the others. In each CTest runs four cases side by side. Those that open a window or a Metal device,
 also through MoltenVK, hold one lock, so one of them runs at a time (see [`native/README.md`](../native/README.md)).
 
 The renderer faults start with the filters of Product CI from

@@ -570,6 +570,9 @@ the other projects, the remaining script tests and the lint of the other sources
 which runs it where the change reaches it. Builds for other hosts, sanitizers, packing and windowed tests run in
 hosted CI alone, so no run of the gate takes the focus of the desktop.
 
+For a stack of pull requests one final run on the top is enough, when the top holds the lower heads and is compared with
+the same main.
+
 Working and final runs select managed script tests from the tooling validation projects outside the solution.
 For a changed file under `scripts/`, the gate starts with C# files that name it and follows the types they declare
 to the files that use them, including uses inside interpolated strings. A change in an eligible test project starts with

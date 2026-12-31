@@ -44,18 +44,17 @@ class LocalStageBuilds(StageCase):
             self.fixture.write(f"native/include/feature_{mode}.h", f"int old_{mode} = 1;\n")
             self.fixture.append(RENDER_CPP, f'#{directive} "feature_{mode}.h"\n')
         self.fixture.commit("Include headers through the search path")
-        library = self.fixture.root / DEV_BUILD / "libkhaoz_native.dylib"
         self.build()
-        self.assertIn("int old_resolver = 1;", library.read_text())
+        self.assertIn("int old_resolver = 1;", self.in_build_folder().read_text())
         for mode in modes:
             with self.subTest(mode=mode):
                 self.fixture.write(f"native/src/render/feature_{mode}.h", f"int new_{mode} = 1;\n")
                 self.fixture.commit(f"Shadow the {mode} header")
                 if mode == "resolver":
-                    built = self.stage().build() / library.name
+                    built = self.stage().build() / "libkhaoz_native.dylib"
                 else:
                     self.build(final=mode == "final")
-                    built = library
+                    built = self.in_build_folder()
                 self.assertIn(f"int new_{mode} = 1;", built.read_text())
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463

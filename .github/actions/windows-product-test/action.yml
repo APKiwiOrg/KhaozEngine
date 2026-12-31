@@ -1,0 +1,86 @@
+name: Test a Windows product part
+description: Build Windows test output once or test one part of that output.
+inputs:
+  full:
+    description: Whether the scope selects every root.
+    required: true
+  segments:
+    description: JSON array of scope segments.
+    required: true
+  part:
+    description: One-based test part and total, separated by a slash. Empty builds all selected roots.
+    default: ''
+  stage-source:
+    description: Current or retained native stage, or empty if no stage is needed.
+    default: ''
+  world-data:
+    description: Require the worlddata domain in the stage.
+    default: 'false'
+  native-covered:
+    description: Whether separate Windows managed native jobs own the native categories.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      with:
+        dotnet-version: '10.0.x'
+    - uses: ./.github/actions/slangc-cache
+      if: inputs.part == ''
+      with:
+        save: 'false'
+    - uses: ./.github/actions/shader-stage-cache
+      if: inputs.part == ''
+    - uses: ./.github/actions/physics-test-stage
+      if: inputs.part != '' && inputs.stage-source != ''
+      with:
+        source: ${{ inputs.stage-source }}
+        rid: win-x64
+        world-data: ${{ inputs.world-data }}
+    - name: Plan the Windows solutions
+      shell: bash
+      env:
+        FULL: ${{ inputs.full }}
+        SEGMENTS: ${{ inputs.segments }}
+        TEST_PART: ${{ inputs.part }}
+        NATIVE_COVERED: ${{ inputs.native-covered }}
+      run: |
+        mkdir -p local-feed obj/ci-product
+        args=()
+        if [[ -n "$TEST_PART" ]]; then args+=(--windows-test-part "$TEST_PART"); fi
+        if [[ "$NATIVE_COVERED" == true ]]; then args+=(--windows-native-covered); fi
+        python -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
+          --solutions obj/ci-product "${args[@]}" > obj/ci-product/selection.json
+    - name: Build and archive Windows Release output
+      if: inputs.part == ''
+      shell: bash
+      env:
+        GITHUB_PACKAGES_PAT: ${{ github.token }}
+        KhaozNativeStageLater: 'true'
+      run: |
+        dotnet build obj/ci-product/windows-build.slnx -c Release -p:ShouldUnsetParentConfigurationAndPlatform=false
+        python -B scripts/ci-product-output.py pack obj/ci-product/selection.json "$RUNNER_TEMP/windows-test-output" --windows
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      if: inputs.part == ''
+      with:
+        name: windows-test-output
+        path: ${{ runner.temp }}/windows-test-output
+        if-no-files-found: error
+        retention-days: 1
+        compression-level: 0
+        overwrite: ${{ github.run_attempt > 1 }}
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      if: inputs.part != ''
+      with:
+        name: windows-test-output
+        path: ${{ runner.temp }}/windows-test-output
+    - name: Unpack the Windows Release output
+      if: inputs.part != ''
+      shell: bash
+      env:
+        GITHUB_PACKAGES_PAT: ${{ github.token }}
+      run: |
+        sh scripts/print-processor-facts.sh
+        python -B scripts/ci-product-output.py take obj/ci-product/selection.json "$RUNNER_TEMP/windows-test-output" --windows
+        dotnet restore obj/ci-product/windows-build.slnx
+        dotnet msbuild obj/ci-product/windows-build.slnx -t:StageNativeTestOutput -p:Configuration=Release -p:VSTestNoBuild=true

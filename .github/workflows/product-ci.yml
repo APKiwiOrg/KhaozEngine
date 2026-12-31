@@ -83,6 +83,9 @@ jobs:
       group-reuse-required: ${{ steps.plan.outputs.group-reuse-required }}
       build: ${{ steps.plan.outputs.build }}
       test-parts: ${{ steps.plan.outputs.test-parts }}
+      windows-test-parts: ${{ steps.plan.outputs.windows-test-parts }}
+      windows-test-stage: ${{ steps.plan.outputs.windows-test-stage }}
+      windows-world-data: ${{ steps.plan.outputs.windows-world-data }}
       ready-build: ${{ steps.plan.outputs.ready-build }}
       water: ${{ steps.plan.outputs.water }}
       physics: ${{ steps.plan.outputs.physics }}
@@ -178,9 +181,11 @@ jobs:
             --native-base "$BASE_SHA" --scope-event merge_group --pr-event-file "$GITHUB_EVENT_PATH")
           routes=$(jq -c '[.pr_routes | to_entries[] | select(.value) | .key]' <<< "$plan")
           test_parts=$(jq -c '.test_parts' <<< "$plan")
+          windows_test_parts=$(jq -c '.windows_test_parts' <<< "$plan")
           suites=$(jq -c '.pr_tooling_suites' <<< "$plan")
           if vouch=$(python3 -B scripts/ci-prior-pr-verdict.py --merge-group "$GITHUB_EVENT_PATH" \
             --routes "$routes" --tooling-suites "$suites" --product-test-parts "$test_parts" \
+            --windows-test-parts "$windows_test_parts" \
             --scope-full "$FULL" --scope-reason "$SCOPE_REASON" "$GITHUB_RUN_ID" \
             2> "$RUNNER_TEMP/vouch-refusal"); then
             echo "vouch=$vouch" >> "$GITHUB_OUTPUT"
@@ -231,6 +236,9 @@ jobs:
             plan=$staged
           fi
           if [[ $(jq -r '.reuse' <<< "$plan") != true ]] && ! jq -e '.group_reuse != null' <<< "$plan" > /dev/null; then
+            if [[ "$LINUX_ONLY" != true ]] && jq -e '.windows_stage' <<< "$plan" > /dev/null; then
+              plan=$(jq -c '.native_test_rids += ["win-x64"]' <<< "$plan")
+            fi
             plan=$(bash scripts/ci-product-physics-stage.sh "$RUNNER_TEMP/physics-retained" <<< "$plan")
           fi
           jq . <<< "$plan"
@@ -266,6 +274,9 @@ jobs:
             echo "group-reuse-required=$(jq -r '.group_reuse.required // [] | join(" ")' <<< "$plan")"
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
             echo "test-parts=$(jq -c 'if .reuse or .group_reuse != null then [] else .test_parts end' <<< "$plan")"
+            echo "windows-test-parts=$(jq -c --arg linux "$LINUX_ONLY" 'if .reuse or .group_reuse != null or $linux == "true" then [] else .windows_test_parts end' <<< "$plan")"
+            echo "windows-test-stage=$(jq -r 'if .windows_stage then (if .native then "current" else "retained" end) else "" end' <<< "$plan")"
+            echo "windows-world-data=$(jq -r '.windows_world_data' <<< "$plan")"
             # Whether one job compiles for the product jobs while the native library builds. Decided here only,
             # because a stage miss above can still turn the native build on.
             echo "ready-build=$(jq -r '.reuse != true and .group_reuse == null and .native and (.test_parts | length > 1)' <<< "$plan")"
@@ -559,6 +570,64 @@ jobs:
           if-no-files-found: error
           overwrite: ${{ github.run_attempt > 1 }}
 
+  windows-test-output:
+    name: 'Build: Windows product test output'
+    needs: scope
+    if: >-
+      !inputs.native-library && !inputs.linux-only && !cancelled() && github.event.action != 'unlabeled' &&
+      needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+      needs.scope.outputs.group-reuse != 'true' && needs.scope.outputs.windows-test-parts != '[]'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        uses: ./.github/actions/windows-product-test
+        with:
+          full: ${{ needs.scope.outputs.full }}
+          segments: ${{ needs.scope.outputs.segments }}
+
+  windows-tests:
+    name: 'Test: product Windows (${{ matrix.part }})'
+    needs: [scope, native-build-win-x64, windows-test-output]
+    if: >-
+      !inputs.native-library && !inputs.linux-only && !cancelled() &&
+      needs.windows-test-output.result == 'success' &&
+      (needs.scope.outputs.windows-test-stage != 'current' || needs.native-build-win-x64.result == 'success')
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.scope.outputs.windows-test-parts) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare Windows test output
+        uses: ./.github/actions/windows-product-test
+        with:
+          full: ${{ needs.scope.outputs.full }}
+          segments: ${{ needs.scope.outputs.segments }}
+          part: ${{ matrix.part }}/${{ strategy.job-total }}
+          stage-source: ${{ needs.scope.outputs.windows-test-stage }}
+          world-data: ${{ needs.scope.outputs.windows-world-data }}
+          native-covered: ${{ needs.native-build-win-x64.result == 'success' }}
+      - name: 'Test: product Windows'
+        shell: bash
+        run: bash scripts/ci-product-windows-test.sh
+      - name: 'Keep test results: product-ci-win-x64-${{ matrix.part }}'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: product-ci-win-x64-${{ matrix.part }}
+          path: ${{ runner.temp }}/product-ci-results
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
+
   tooling:
     name: 'Test: tooling'
     # It reads no build output, so it does not wait for the native builds.
@@ -651,7 +720,7 @@ jobs:
           retention-days: 1
 
   metal-test-output:
-    name: 'Build: Metal test output'
+    name: 'Build: Metal landing test output'
     needs: scope
     if: >-
       github.event_name == 'merge_group' && !inputs.linux-only && needs.scope.outputs.reuse == 'false' &&
@@ -667,6 +736,25 @@ jobs:
       - uses: ./.github/actions/metal-test-output
         with:
           plan: metal-landing
+
+  metal-pr-test-output:
+    name: 'Build: Metal test output'
+    needs: scope
+    if: >-
+      github.event_name == 'pull_request' && !inputs.linux-only &&
+      needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-gpu == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/metal-test-output
+        with:
+          plan: metal-landing
+          retention-days: '3'
 
   water-x64:
     name: Linux x64 water
@@ -965,54 +1053,12 @@ jobs:
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "${ImageOS:?} ${ImageVersion:?}"
       - name: Build and test Windows
         if: ${{ !matrix.takeover && runner.os == 'Windows' }}
-        shell: pwsh
-        env:
-          CC: ${{ matrix.cc }}
-          CXX: ${{ matrix.cxx }}
-          MSVC_ARCH: ${{ matrix.msvc_arch }}
-          MSVC_COMPONENT: ${{ matrix.msvc_component }}
-          MSVC_TOOLSET: ${{ matrix.msvc_toolset }}
-          KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
-          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
-          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
-          BUILD_TOOL_ARCHIVE_CACHE: ${{ runner.temp }}/native-build-tool-archives
-          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
-            -requires $env:MSVC_COMPONENT -property installationPath
-          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
-            -DevCmdArguments "-arch=$env:MSVC_ARCH -host_arch=$env:MSVC_ARCH -vcvars_ver=$env:MSVC_TOOLSET"
-          python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS" `
-            --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE --archive-cache $env:BUILD_TOOL_ARCHIVE_CACHE --without-tests worlddata
-          $build = Join-Path $PWD $env:BUILD_DIR
-          $ctestResults = Join-Path $build "ctest.xml"
-          Push-Location (Join-Path $build "source/native")
-          python -B scripts/check-native-fp-scope.py (Join-Path $build "compile_commands.json") "--domains=$env:DOMAINS" --tests --without-tests worlddata
-          python -B scripts/check-native-build-flags.py $env:RID (Join-Path $build "qualified-compile-commands.json") "--domains=$env:DOMAINS" `
-            --test-compile-commands (Join-Path $build "compile_commands.json") --without-tests worlddata
-          & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Image khaoz_native_tests.exe -Heap standard `
-            -Dumps "$env:RUNNER_TEMP/native-dumps"
-          & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Check (Join-Path $build "khaoz_native_tests.exe") -Symbols $build `
-            -Dumps "$env:RUNNER_TEMP/native-dumps"
-          & $env:CTEST_EXE -LE gpu-driver -j 4 --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
-          Pop-Location
-          python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS" --without-tests worlddata
-
-          if (($env:DOMAINS -split ';') -contains 'platform') {
-            $env:KE_NATIVE_DESKTOP_TEST_DRIVER = 'windows'
-            & (Join-Path $build "khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiDesktopDriver
-            & (Join-Path $build "khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32IconPair
-            & (Join-Path $build "khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32ClipboardContention
-            dumpbin /NOLOGO /DEPENDENTS (Join-Path $build "src/platform/tests/khaoz_native_sdl_dependency_probe.exe")
-            & $env:NINJA_EXE -C $build -t commands khaoz_native_sdl_dependency_probe | Select-Object -Last 1
-          }
-
-          $env:KhaozNativePython = 'python'
-          $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
-          & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
+        uses: ./.github/actions/native-windows-test
+        with:
+          mode: shipping
+          cmake: ${{ steps.tools.outputs.cmake }}
+          ctest: ${{ steps.tools.outputs.ctest }}
+          ninja: ${{ steps.tools.outputs.ninja }}
       - name: Report where Windows native tests crashed
         if: ${{ !matrix.takeover && failure() && runner.os == 'Windows' }}
         # The debugger loads symbols from the network. A job that runs into its own limit uploads nothing.
@@ -1276,41 +1322,12 @@ jobs:
           overwrite: ${{ github.run_attempt > 1 }}
       - name: 'Test: native world data on Windows'
         if: ${{ !matrix.takeover && runner.os == 'Windows' }}
-        shell: pwsh
-        env:
-          CC: ${{ matrix.cc }}
-          CXX: ${{ matrix.cxx }}
-          MSVC_ARCH: ${{ matrix.msvc_arch }}
-          MSVC_COMPONENT: ${{ matrix.msvc_component }}
-          MSVC_TOOLSET: ${{ matrix.msvc_toolset }}
-          KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
-          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
-          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
-          BUILD_TOOL_ARCHIVE_CACHE: ${{ runner.temp }}/native-build-tool-archives
-          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
-            -requires $env:MSVC_COMPONENT -property installationPath
-          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
-            -DevCmdArguments "-arch=$env:MSVC_ARCH -host_arch=$env:MSVC_ARCH -vcvars_ver=$env:MSVC_TOOLSET"
-          python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS" `
-            --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE --archive-cache $env:BUILD_TOOL_ARCHIVE_CACHE
-          $build = Join-Path $PWD $env:BUILD_DIR
-          $ctestResults = Join-Path $build "ctest.xml"
-          Push-Location (Join-Path $build "source/native")
-          python -B scripts/check-native-fp-scope.py (Join-Path $build "compile_commands.json") "--domains=$env:DOMAINS" --tests
-          python -B scripts/check-native-build-flags.py $env:RID (Join-Path $build "qualified-compile-commands.json") "--domains=$env:DOMAINS" `
-            --test-compile-commands (Join-Path $build "compile_commands.json")
-          & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Image khaoz_native_tests.exe -Heap standard `
-            -Dumps "$env:RUNNER_TEMP/native-dumps"
-          & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Check (Join-Path $build "khaoz_native_tests.exe") -Symbols $build `
-            -Dumps "$env:RUNNER_TEMP/native-dumps"
-          & $env:CTEST_EXE -LE gpu-driver -j 4 --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
-          Pop-Location
-          python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS" --require-save-kills
+        uses: ./.github/actions/native-windows-test
+        with:
+          mode: worlddata
+          cmake: ${{ steps.tools.outputs.cmake }}
+          ctest: ${{ steps.tools.outputs.ctest }}
+          ninja: ${{ steps.tools.outputs.ninja }}
       - name: Report where Windows native tests crashed
         if: ${{ !matrix.takeover && failure() && runner.os == 'Windows' }}
         # The debugger loads symbols from the network. A job that runs into its own limit uploads nothing.
@@ -1518,6 +1535,7 @@ jobs:
       pr-stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
       legs: metal-native
       metal-test-output: ${{ needs.metal-test-output.result == 'success' }}
+      metal-test-output-run: ${{ needs.scope.outputs.group-reuse-run }}
 
   terrain-pr:
     name: Terrain format
@@ -2502,7 +2520,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, tooling, gpu-test-output, metal-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64]
+    needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, windows-test-output, windows-tests, tooling, gpu-test-output, metal-test-output, metal-pr-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64]
     if: ${{ always() && !inputs.tooling-only }}
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
@@ -2615,10 +2633,12 @@ jobs:
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
                 steps.carried-skips.outputs.jobs ||
                 inputs.native-library && steps.library-skips.outputs.jobs ||
-                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15} {16} {17}',
+                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15} {16} {17} {18} {19}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' || needs.scope.outputs.test-parts == '[]') && 'product-tests' || '',
                 (needs.scope.outputs.ready-build != 'true' || github.event.action == 'unlabeled') && 'product-test-output' || '',
+                (inputs.linux-only || needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' ||
+                needs.scope.outputs.windows-test-parts == '[]') && 'windows-test-output windows-tests' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-x64 water-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build-linux-x64 native-build-linux-arm64 native-build-osx-arm64 native-build-win-x64 native-managed-linux-x64 native-managed-linux-arm64 native-managed-osx-arm64 native-managed-win-x64 native-worlddata' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-tidy native-sanitized native-pack native-smoke native-smoke-unsupported' || '',
@@ -2636,11 +2656,15 @@ jobs:
                 needs.scope.outputs.pr-full != 'true' && (github.event_name != 'merge_group' ||
                 needs.scope.outputs.reuse == 'true' || needs.scope.outputs.pr-gpu != 'true') &&
                 'metal-test-output' || '',
+                contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) &&
+                needs.scope.outputs.pr-full != 'true' && (github.event_name != 'pull_request' ||
+                needs.scope.outputs.reuse == 'true' || needs.scope.outputs.pr-gpu != 'true') &&
+                'metal-pr-test-output' || '',
                 contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-full != 'true' &&
                 'native-object-bytes-linux-x64 native-object-bytes-linux-arm64' || '') || '' }}
           allow-skipped-always: >-
             ${{ !inputs.native-library && (inputs.linux-only || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-                '["gpu-pr","GPU","gpu-pr-metal","GPU Metal","terrain-pr","Terrain format","terrain-pr-macos","Terrain format macOS","tooling-pr","Tooling validation","tooling-pr-macos","Tooling validation macOS","metal-test-output","Build: Metal test output","base-checks","Test: against the base","native-object-bytes-linux-x64","Test: native-object-bytes-linux-x64","native-object-bytes-linux-arm64","Test: native-object-bytes-linux-arm64"]' ||
+                '["gpu-pr","GPU","gpu-pr-metal","GPU Metal","terrain-pr","Terrain format","terrain-pr-macos","Terrain format macOS","tooling-pr","Tooling validation","tooling-pr-macos","Tooling validation macOS","metal-test-output","Build: Metal landing test output","metal-pr-test-output","Build: Metal test output","base-checks","Test: against the base","native-object-bytes-linux-x64","Test: native-object-bytes-linux-x64","native-object-bytes-linux-arm64","Test: native-object-bytes-linux-arm64"]' ||
                 needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
           full: >-
             ${{ (inputs.linux-only || inputs.native-library || needs.scope.outputs.reuse == 'true' || needs.scope.outputs.group-reuse == 'true') && 'false' ||

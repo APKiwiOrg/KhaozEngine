@@ -96,6 +96,24 @@ public sealed class GroundPiecesRequestTests
         Assert.Equal(RangeMoveStatus.Following, next);
     }
 
+    [Fact]
+    public void ARegionPredicateOnlySeesCentresInItsSquareEvenWithBlocksMissing()
+    {
+        using var pieces = Edge();
+        var anchor = new Vector3(64f, 0f, 50.5f);
+        const float extent = 0.6f;
+        var goal = new NavGoalRegion(anchor, extent, feet =>
+        {
+            Assert.InRange(feet.X, anchor.X - extent, anchor.X + extent);
+            Assert.InRange(feet.Z, anchor.Z - extent, anchor.Z + extent);
+            return true;
+        });
+
+        NavPath route = pieces.Navigation.Planner.FindPath(Start, goal, Tuning.CapsuleRadius, PathQueryBudget.Default);
+
+        route.LetGo();
+    }
+
     private static PathWorldLoader Edge()
     {
         var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(128, 64, Tuning.CapsuleRadius), InOneSquare);

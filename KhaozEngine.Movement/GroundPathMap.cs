@@ -88,9 +88,22 @@ internal sealed class GroundPathMap : GroundMap
         if (!View.Stands(question.Start, out missing)) return NavNativeQuery.ToCells(reach, [], 0);
         khaoz_nav_cell[] cells = RentCells(region.Anchor, region.HorizontalExtent, null, out int count, out missing);
         int chosen = 0;
-        foreach (khaoz_nav_cell cell in cells.AsSpan(0, count))
-            if (region.Contains(new(cell.feet.x, cell.feet.y, cell.feet.z))) cells[chosen++] = cell;
-        return NavNativeQuery.ToCells(reach, cells, chosen);
+        bool transferred = false;
+        try
+        {
+            foreach (khaoz_nav_cell cell in cells.AsSpan(0, count))
+                if (Math.Abs((double)cell.feet.x - region.Anchor.X) <= region.HorizontalExtent &&
+                    Math.Abs((double)cell.feet.z - region.Anchor.Z) <= region.HorizontalExtent &&
+                    region.Contains(new(cell.feet.x, cell.feet.y, cell.feet.z)))
+                    cells[chosen++] = cell;
+            NavNativeQuery query = NavNativeQuery.ToCells(reach, cells, chosen);
+            transferred = true;
+            return query;
+        }
+        finally
+        {
+            if (!transferred && cells.Length != 0) ArrayPool<khaoz_nav_cell>.Shared.Return(cells);
+        }
     }
 
     internal override GroundMapCoverage FindStands(Vector3 centre, float halfExtent, List<Vector3> feet)

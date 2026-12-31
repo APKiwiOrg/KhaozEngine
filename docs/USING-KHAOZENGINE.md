@@ -15141,9 +15141,8 @@ prop renderer draws it and returns `clearance.overlap`, `clearance.mesh` and `cl
 meshes through `ITileMeshGeometry` (the glb implementation is `GltfTileMeshGeometry` in
 `KhaozEngine.TileWorld.Render3D`). Overlap issues expose `TileWorldIssue.Overlap`, an immutable
 `TileClearanceOverlap` containing the rule name, both object ids and the full sampled depth in metres.
-`TileWorldValidator.Validate` never runs it, the block is outside
-`TileWorldHash.OfWorld`, and the geometry core is `ClearanceMesh`, `ClearanceSolid`, `ClearanceSamples` and
-`ClearanceProbe` in `KhaozEngine.Primitives`. An obstacle is solid from its lowest point to its top surface, so a
+`TileWorldValidator.Validate` never runs it. The block is outside `TileWorldHash.OfWorld`. The check takes a native
+version before acquiring its `ClearanceMesh` inputs. An obstacle is solid from its lowest point to its top surface, so a
 hollow piece such as a bridge deck must not carry an obstacle tag. Field contracts, rule matching and the issue
 order are in the `KhaozEngine.TileWorld` package README under Clearance.
 

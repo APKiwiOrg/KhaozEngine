@@ -3926,7 +3926,7 @@ The objects are in region 0 0 without a tag list of their own. All of that holds
 Steps 22400 to 22413 replay the [clearance rules](src/worlddata/tiles/clearance_query.hpp). The native side holds each plan
 until its document is gone, and then runs the kernel on every world in all four forms of the arithmetic that the probe steps
 describe. The managed side takes its rows from `khaoz_tiles_check_clearance`, in the form of its own runtime. It also runs
-the shipping `TileWorldClearance.Check` and the [managed adapter](../KhaozEngine.TileWorld/README.md#clearance-check-comparison)
+the shipping `TileWorldClearance.Check` and the [managed adapter](../KhaozEngine.TileWorld/README.md#clearance-snapshot)
 of the native check, each on fresh meshes. Of both it compares the code, the region, the tile and the overlap of each issue,
 or the exception with its parameter, and both have to ask for the same meshes in the same order. They show the other fields
 only in their messages, so those are compared with the frozen check alone.
@@ -6584,10 +6584,10 @@ A check that ended early has no issue. Its failure is in the counts, in one of t
 | --- | --- | --- |
 | Placement | The object by region, slot, id and plane, and the outcome of the height that could not be read | The exception of that outcome |
 | Singular obstacle | The object | An `ArgumentException` for `obstacleToWorld`. No world leads there, because a yaw always has an inverse |
-| Too many samples | The ordinal of the mesh | No failure, so a caller has to run the managed check |
+| Too many samples | The ordinal of the mesh | A `NotSupportedException` naming that mesh |
 
-Only comparison tests call the clearance exports, directly and through the internal
-[clearance adapter](../KhaozEngine.TileWorld/README.md#clearance-check-comparison), which loads the meshes.
+The public check calls these exports through the internal
+[clearance adapter](../KhaozEngine.TileWorld/README.md#clearance-snapshot), which loads the meshes.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

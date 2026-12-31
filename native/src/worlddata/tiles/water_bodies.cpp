@@ -40,7 +40,7 @@ bool is_water(const product_view& view, tile_coord tile, product_outcome& outcom
     if (!is_drawable(view, tile, outcome))
         return false;
     const auto* material = find_material(*view.catalog, tile_value(view, tile, underlay_layer, outcome));
-    return material && material->kind == material_kind::water;
+    return water_material(material, 0);
 }
 
 water_product collect_water(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,

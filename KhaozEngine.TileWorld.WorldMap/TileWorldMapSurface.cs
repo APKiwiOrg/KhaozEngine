@@ -1,31 +1,37 @@
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.WorldMap;
+using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_status_code;
 
 namespace KhaozEngine.TileWorld.WorldMap;
 
-/// <summary>Samples the static tile lattice and caches material colours and region water surfaces.</summary>
-internal sealed class TileWorldMapSurface
+/// <summary>Samples a held tile lattice and resolves material colours through the source's palette.</summary>
+internal sealed unsafe class TileWorldMapSurface
 {
-    readonly TileWorldDocument _document;
+    readonly TileStoreHandle _surface;
     readonly TileWorldCatalogs _catalogs;
-    readonly int _plane;
     readonly float _tileSize;
     readonly ConcurrentDictionary<ushort, Color> _colours = new();
     readonly Dictionary<ushort, Color>? _groundPalette;
-    readonly ConcurrentDictionary<RegionCoord, float[]> _waterSurfaces = new();
 
     internal TileWorldMapSurface(TileWorldDocument document, TileWorldCatalogs catalogs, int plane, float tileSize,
         IReadOnlyDictionary<ushort, Color>? groundPalette)
     {
-        _document = document;
         _catalogs = catalogs;
-        _plane = plane;
         _tileSize = tileSize;
         _groundPalette = groundPalette is null ? null : new Dictionary<ushort, Color>(groundPalette);
+        using var hold = TileNativeWorld.Of(document).HoldCurrent(catalogs);
+        ulong lease = hold.ProductLease(out var context), token;
+        khaoz_tiles_refusal refusal;
+        int status = khaoz_tiles_open_map_surface(lease, &context, plane, &token, &refusal);
+        CheckStatus(status, default, refusal);
+        _surface = TileStoreHandle.AdoptMapSurface(token);
     }
 
     internal WorldMapSurfaceGrid Sample(MapRect area, float maxCellSize)
@@ -39,41 +45,56 @@ internal sealed class TileWorldMapSurface
         int height = rect.Height <= 0 ? 0 : checked((int)Math.Ceiling((double)rect.Z1 / stride) - bottom);
         var grid = new WorldMapSurfaceGrid(new Vector2(checked(left * stride) * _tileSize, checked(bottom * stride) * _tileSize),
             stride * _tileSize, width, height);
-        for (int row = 0; row < grid.Height; row++)
-            for (int column = 0; column < grid.Width; column++)
+        int count = grid.Ground.Length;
+        if (count == 0) return grid;
+        _ = checked((left + (width - 1)) * stride + stride / 2);
+        _ = checked((bottom + (height - 1)) * stride + stride / 2);
+        var request = new khaoz_tiles_map_grid
+        {
+            left = left, bottom = bottom, stride = stride, width = (uint)width, height = (uint)height,
+        };
+        var cells = ArrayPool<khaoz_tiles_map_cell>.Shared.Rent(count);
+        try
+        {
+            CheckStatus((int)KHAOZ_OK, _surface.Borrow(token => Read(token, request, cells, count)), default);
+            uint previous = uint.MaxValue;
+            Color colour = default;
+            for (int i = 0; i < count; i++)
             {
-                int x = checked((left + column) * stride + stride / 2);
-                int z = checked((bottom + row) * stride + stride / 2);
-                ushort underlay = _document.GetUnderlay(x, z, _plane);
-                if (_catalogs.Material(underlay) is null) continue;
-                ushort overlay = _document.GetOverlay(x, z, _plane);
-                ushort material = overlay != 0 && _catalogs.Material(overlay) is not null ? overlay : underlay;
-                int index = grid.Index(column, row);
-                grid.Ground[index] = _colours.GetOrAdd(material, ParseColour);
-                grid.SurfaceHeight[index] = (_document.CornerHeight(x, z, _plane)
-                    + _document.CornerHeight(x + 1, z, _plane)
-                    + _document.CornerHeight(x, z + 1, _plane)
-                    + _document.CornerHeight(x + 1, z + 1, _plane)) * 0.25f;
-                if (!TileWaterBodies.IsWater(_document, _catalogs, x, z, _plane)) continue;
-                RegionCoord region = RegionCoord.Of(x, z);
-                float[] water = _waterSurfaces.GetOrAdd(region, CollectWater);
-                grid.WaterSurface[index] = water[(z - region.OriginZ) * TileRegion.Size + x - region.OriginX];
+                var cell = cells[i];
+                if (cell.material != previous)
+                {
+                    previous = cell.material;
+                    colour = previous == uint.MaxValue ? default : _colours.GetOrAdd(checked((ushort)previous),
+                        static (material, source) => source.ParseColour(material), this);
+                }
+                grid.Ground[i] = colour;
+                grid.SurfaceHeight[i] = cell.height;
+                grid.WaterSurface[i] = cell.water;
             }
+        }
+        finally { ArrayPool<khaoz_tiles_map_cell>.Shared.Return(cells); }
         return grid;
+    }
+
+    private static khaoz_tiles_product_outcome Read(ulong token, khaoz_tiles_map_grid request,
+        khaoz_tiles_map_cell[] cells, int count)
+    {
+        fixed (khaoz_tiles_map_cell* buffer = cells)
+        {
+            khaoz_tiles_product_outcome outcome;
+            int status = khaoz_tiles_read_map_surface(token, request, buffer, (uint)count, &outcome);
+            if (status != (int)KHAOZ_OK) CheckStatus(status, default, default);
+            return outcome;
+        }
+    }
+
+    private static void CheckStatus(int status, in khaoz_tiles_product_outcome outcome, in khaoz_tiles_refusal refusal)
+    {
+        if (status == (int)KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
+        TileProductOutcome.ThrowIfFailed(status, outcome, refusal);
     }
 
     Color ParseColour(ushort material) => _groundPalette is not null && _groundPalette.TryGetValue(material, out Color colour)
         ? colour : Color.FromHex(_catalogs.Material(material)!.Color);
-
-    float[] CollectWater(RegionCoord region)
-    {
-        var surfaces = new float[TileRegion.TileCount];
-        Array.Fill(surfaces, float.NaN);
-        foreach (TileWaterBody body in TileWaterBodies.Collect(_document, _catalogs, region, _plane))
-            foreach (TileRect rect in body.Rects)
-                for (int z = rect.Z; z < rect.Z1; z++)
-                    for (int x = rect.X; x < rect.X1; x++)
-                        surfaces[(z - region.OriginZ) * TileRegion.Size + x - region.OriginX] = body.SurfaceY;
-        return surfaces;
-    }
 }

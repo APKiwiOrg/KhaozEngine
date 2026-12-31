@@ -2428,7 +2428,8 @@ Detail segments may extend outside a concave fill,
 are clipped to the footprint box and are excluded from building shadows. Transparent fills leave
 terrain visible. Null geometry preserves existing bytes, feature anchors and hover targets.
 
-Keep the `TileWorldDocument` and `TileWorldCatalogs` unchanged while a `TileWorldMapSource` is in use. Its
+Construct the `TileWorldMapSource` on the document's owning thread. It holds terrain and water from
+that version. Keep the `TileWorldDocument` and `TileWorldCatalogs` unchanged while the source is in use. Its
 `Revision` stays zero and it never raises `Changed`. After edits or loaded-region changes, stop and dispose
 the old map pipeline and create a new source, cache, worker and view. `surfacePlane` selects terrain, objects
 and markers, while roofs on all planes are included.
@@ -15564,7 +15565,7 @@ library requirements below.
 | The source array | A layer copies the array it is made from. Writing to the array afterwards no longer changes the world |
 | Saving | Direct writes leave `Dirty` alone. Use the document's setters, or set `Dirty` yourself before a normal save |
 | Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
-| Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live document queries such as `TileWorldMapSource` and `TileGroundSampler` still require the document to stay unchanged while they run |
+| Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live queries such as `TileGroundSampler` and the map source's footprint and marker collection require the document to stay unchanged while they run |
 | Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
 | The native library | Opening a world file, creating a layer, and allocating collision storage for a region require the worlddata library. A collision bake or an editor opening a world with regions needs that storage. When the library is unavailable, these operations throw `NativeLibraryUnavailableException` |
 

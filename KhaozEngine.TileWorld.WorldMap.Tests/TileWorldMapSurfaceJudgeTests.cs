@@ -10,6 +10,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld.WorldMap;
 
+[Trait("Category", "Native")]
 public sealed class TileWorldMapSurfaceJudgeTests
 {
     [Theory]

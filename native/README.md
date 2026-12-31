@@ -7521,6 +7521,10 @@ The caller resolves colours through its own palette. A void cell has material `U
 NaN heights. A dry cell has a NaN water surface. The cell buffer must match the grid size and
 stays intact if the grid or a sampled value is refused.
 
+Validated live rows let the sampler read each span directly within its region. At unit stride the
+next row reuses the upper corner heights from the preceding row. Other versions retain the
+individual checked reads and their outcomes.
+
 #### World identity
 
 `khaoz_tiles_hash_manifest_regions` composes the scheme 2 terrain identity from a supplied

@@ -23,9 +23,11 @@ The palette overload takes an explicit `surfacePlane`. The original three-parame
 
 ## Static source and coordinates
 
-Keep the document and catalogs unchanged for the source's lifetime. Concurrent worker reads are
-supported. `Revision` is always zero and `Changed` is never raised. Create a new source after edits
-or region loading changes.
+Construct the source on the document's owning thread. Its terrain and water show the world as it
+stood at construction, through a native version held for the source's lifetime. Keep the document
+and catalogs unchanged while the source collects footprints and markers. Concurrent worker reads
+are supported. `Revision` is always zero and `Changed` is never raised. Create a new source after
+edits or region loading changes.
 
 Map x is east and map y is north, both in metres. Tile `(x, z)` becomes map `(x, z) * TileSize`.
 `Bounds` is the union of loaded 64 by 64 tile region rectangles, including negative regions.
@@ -58,8 +60,8 @@ order to put north at the top.
   `TileWaterBody.SurfaceY`, already in world metres. Dry tiles have NaN water height. Water-coloured
   overlays do not create a body. Bodies keep the TileWorld region-clipped surface rule.
 
-Parsed colours are cached per material id. Water bodies are collected lazily per region and expanded
-into a cached tile-to-surface lookup in a `ConcurrentDictionary`.
+Parsed colours are cached per material id in C#. Native water bodies are collected lazily per region
+and expanded into a cached tile-to-surface lookup for the held version.
 
 The core pyramid uses `WorldMapChunkCoord(X, Y, Level = 0)` and chunk lengths
 `ChunkMetres * 2^Level`, with fixed image dimensions. Raster resolution is

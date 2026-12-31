@@ -196,7 +196,7 @@ struct bodies_call {
 
 } // namespace
 
-TEST_SUITE("tiles_water") {
+TEST_SUITE("tiles_map_surface") {
     TEST_CASE("MapSurfaceKeepsItsWaterAndGroundAfterTheLeaseEnds") {
         struct surface_owner {
             khaoz_worldstore_token token{};
@@ -274,7 +274,9 @@ TEST_SUITE("tiles_water") {
         CHECK(valid == KHAOZ_OK);
         CHECK(cells[0].material == UINT32_MAX);
     }
+}
 
+TEST_SUITE("tiles_water") {
     TEST_CASE("RimTracksUnloadedNeighborOnANewLease") {
         constexpr region_coord south{-2, 3}, north{-2, 4};
         auto input = water_world({pools_at(south, {tile_index(20, 30), tile_index(20, 63)})});

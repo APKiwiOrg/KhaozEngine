@@ -18,9 +18,17 @@ class map_surface {
   private:
     using region_water_cells = std::array<float, std::size_t{region_edge} * region_edge>;
     using water_regions = std::map<std::pair<std::int32_t, std::int32_t>, region_water_cells>;
+    struct water_lookup {
+        region_coord region{};
+        const region_water_cells* values = nullptr;
+    };
 
     [[nodiscard]] const region_water_cells* water_at(const fp::FpScope&, const product_view&, region_coord,
                                                      product_outcome&);
+    [[nodiscard]] float water_cell(const fp::FpScope&, const product_view&, tile_coord, water_lookup&,
+                                   product_outcome&);
+    [[nodiscard]] std::vector<khaoz_tiles_map_cell> sample_rows(const fp::FpScope&, const product_view&,
+                                                                khaoz_tiles_map_grid, product_outcome&);
 
     const std::shared_ptr<const version> snapshot_;
     const std::int32_t plane_;

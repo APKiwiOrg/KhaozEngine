@@ -327,9 +327,9 @@ In this repository:
   `tooling-validation.yml` workflow when its own inputs change, never in the engine full suite. `tools/Items.Benchmark.Tests`,
   `tools/NavCapture.Research.Tests` and `tools/PhysicsTrace.Tests` follow the same pattern. Which project a tooling family lives in is the owner's
   decision, family by family, and moving one means out of the engine's default CI run, never deletion.
-- Rule 6's shared helpers include `test-shared` (allocation measurement, serialized reporting) and each area
-  test project's fixtures. Process-global state still needs a `DisableParallelization` collection (see
-  above).
+- Rule 6's shared helpers include `test-shared` (allocation measurement, serialized reporting, work on a thread of
+  its own) and each area test project's fixtures. Process-global state still needs a `DisableParallelization`
+  collection (see above).
 - A test that no job of a landing runs turns `CI passed` red. A full pull request run also checks for gaps
   against the last full landing. Let a job run the test, or put it into `scripts/tests-without-a-run.json`
   with the reason and where it runs instead. A job that runs tests uploads its result files in a step named

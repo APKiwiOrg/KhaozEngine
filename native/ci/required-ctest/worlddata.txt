@@ -43,6 +43,7 @@ worlddata.NavWorldHandles
 worlddata.NavWorldRest
 worlddata.NavWorldRoute
 worlddata.NavWorldUnload
+worlddata.NavWorldEnd
 worlddata.NavWorldBudget
 worlddata.MapJsonSpans
 worlddata.MapRoot

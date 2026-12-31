@@ -683,9 +683,11 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_handles.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_rest.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_route.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_world_unload.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_answer_judge.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_corpus_reader.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_piece_judge.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/nav_world_calls.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_world_judge.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_pages.cpp"
@@ -934,7 +936,8 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavWorldBudget 5 --test-suite=nav_world_budget)
     khaoz_add_doctest(worlddata.NavWorldHandles 15 --test-suite=nav_world_handles)
     khaoz_add_doctest(worlddata.NavWorldUnload 1 --test-suite=nav_world_unload)
-    set_tests_properties(worlddata.NavWorldUnload PROPERTIES
+    khaoz_add_doctest(worlddata.NavWorldEnd 1 --test-suite=nav_world_end)
+    set_tests_properties(worlddata.NavWorldUnload worlddata.NavWorldEnd PROPERTIES
         ENVIRONMENT "KHAOZ_NAV_TEST_LIBRARY=$<TARGET_FILE:khaoz_native>" TIMEOUT 30)
     if(CMAKE_DL_LIBS)
         target_link_libraries(khaoz_native_tests PRIVATE ${CMAKE_DL_LIBS})

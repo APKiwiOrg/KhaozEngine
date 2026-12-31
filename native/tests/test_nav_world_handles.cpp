@@ -1,86 +1,22 @@
 #include "nav_answer_judge.hpp"
+#include "nav_world_calls.hpp"
 #include "nav_world_fixture.hpp"
 
 #include <array>
-#include <bit>
 #include <cmath>
-#include <cstdlib>
 #include <functional>
-#include <string>
 #include <thread>
 #include <utility>
 
-#if defined(_WIN32)
-#include <windows.h>
-#else
-#include <dlfcn.h>
-#endif
-
 using nav_test::level_map;
+using nav_test::strip;
+using nav_test::world_input;
 using nav_test::nav::block_place;
 using nav_test::nav::direction;
 
 namespace {
 
 namespace nav = nav_test::nav;
-
-/// What a caller needs to make a path world by itself.
-struct world_input {
-    nav::world_identity identity;
-    std::vector<khaoz_nav_square_body> bodies;
-    std::vector<khaoz_nav_world_square> squares;
-    khaoz_nav_world_desc desc{};
-
-    explicit world_input(const nav_test::cut_pieces& pieces) : identity(nav_test::identity_of(pieces)) {
-        for (const auto& body : identity.bodies)
-            bodies.push_back(nav_test::described(body));
-        for (const auto place : identity.squares)
-            squares.push_back({place.x, place.z});
-        const auto& [cell_size, origin_x, origin_z, edge] = identity.frame;
-        desc.byte_size = sizeof(desc);
-        desc.abi_version = khaoz_native_abi_version();
-        desc.bodies = bodies.data();
-        desc.squares = squares.data();
-        desc.body_count = static_cast<uint32_t>(bodies.size());
-        desc.square_count = static_cast<uint32_t>(squares.size());
-        desc.rules = identity.rules;
-        desc.cell_size = cell_size;
-        desc.origin_x = origin_x;
-        desc.origin_z = origin_z;
-        desc.edge = {edge.min_x, edge.min_z, edge.max_x, edge.max_z};
-    }
-    /// Some blocks of a square, one bit for each.
-    [[nodiscard]] khaoz_worldstore_token
-    blocks(const nav_test::cut_pieces& pieces, block_place square, uint32_t chosen,
-           decltype(&khaoz_nav_square_read) read_blocks = khaoz_nav_square_read) const {
-        khaoz_nav_square_expected expected{};
-        expected.byte_size = sizeof(expected);
-        expected.abi_version = khaoz_native_abi_version();
-        expected.bodies = bodies.data();
-        expected.body_count = desc.body_count;
-        expected.square_x = square.x;
-        expected.square_z = square.z;
-        expected.rules = desc.rules;
-        expected.cell_size = desc.cell_size;
-        expected.origin_x = desc.origin_x;
-        expected.origin_z = desc.origin_z;
-        expected.edge = desc.edge;
-        std::vector<uint8_t> bytes;
-        for (const auto byte : pieces.files.at(square))
-            bytes.push_back(std::to_integer<uint8_t>(byte));
-        khaoz_worldstore_token token = 0;
-        khaoz_nav_refusal refusal{};
-        REQUIRE(read_blocks(bytes.data(), bytes.size(), &expected, chosen, &token, &refusal) == KHAOZ_OK);
-        REQUIRE(refusal.present == 0);
-        return token;
-    }
-};
-
-level_map strip() {
-    level_map map(140, 5);
-    map.fill(0, 0.0F);
-    return map;
-}
 
 struct stream_question {
     nav_test::search_token search;
@@ -102,104 +38,6 @@ struct stream_question {
         REQUIRE(khaoz_nav_world_path(&input, &answer) == KHAOZ_OK);
         return answer;
     }
-};
-
-struct retirement_calls {
-    decltype(&khaoz_nav_square_read) read_blocks = khaoz_nav_square_read;
-    decltype(&khaoz_nav_world_create) create_world = khaoz_nav_world_create;
-    decltype(&khaoz_nav_world_change) change_world = khaoz_nav_world_change;
-    decltype(&khaoz_nav_world_release) release_world = khaoz_nav_world_release;
-    decltype(&khaoz_nav_blocks_release) release_blocks = khaoz_nav_blocks_release;
-    decltype(&khaoz_nav_world_budget_create) create_budget = khaoz_nav_world_budget_create;
-    decltype(&khaoz_nav_world_budget_counts) counts = khaoz_nav_world_budget_counts;
-    decltype(&khaoz_nav_world_budget_drain) drain = khaoz_nav_world_budget_drain;
-    decltype(&khaoz_nav_world_budget_release) release_budget = khaoz_nav_world_budget_release;
-};
-
-void queue_navigation_storage(const retirement_calls& calls, bool drain_before_unload) {
-    const nav_test::loaded_world loaded(strip());
-    const world_input input(loaded.pieces);
-    const auto blocks = input.blocks(loaded.pieces, {0, 0}, 0b0011, calls.read_blocks);
-    khaoz_worldstore_token budget = 0, world = 0;
-    REQUIRE(calls.create_budget(0, &budget) == KHAOZ_OK);
-    auto desc = input.desc;
-    desc.budget = budget;
-    desc.blocks = &blocks;
-    desc.block_count = 1;
-    khaoz_nav_refusal refusal{};
-    REQUIRE(calls.create_world(&desc, &world, &refusal) == KHAOZ_OK);
-    REQUIRE(refusal.present == 0);
-    const khaoz_nav_block_place removed{1, 0};
-    REQUIRE(calls.change_world(world, nullptr, 0, &removed, 1, &refusal) == KHAOZ_OK);
-    REQUIRE(refusal.present == 0);
-    khaoz_nav_old_blocks counts{};
-    REQUIRE(calls.counts(budget, &counts) == KHAOZ_OK);
-    CHECK(counts.deferred_bytes == 0);
-
-    REQUIRE(calls.release_blocks(blocks) == KHAOZ_OK);
-    REQUIRE(calls.release_world(world) == KHAOZ_OK);
-    REQUIRE(calls.counts(budget, &counts) == KHAOZ_OK);
-    CHECK(counts.deferred_bytes > 0);
-    CHECK(counts.bytes == 0);
-    if (drain_before_unload) {
-        REQUIRE(calls.drain(budget) == KHAOZ_OK);
-        REQUIRE(calls.counts(budget, &counts) == KHAOZ_OK);
-        CHECK(counts.deferred_bytes == 0);
-        CHECK(calls.release_budget(budget) == KHAOZ_OK);
-    }
-}
-
-class navigation_module {
-  public:
-    navigation_module() {
-#if defined(_WIN32)
-        const wchar_t* const variable = L"KHAOZ_NAV_TEST_LIBRARY";
-        const auto size = GetEnvironmentVariableW(variable, nullptr, 0);
-        REQUIRE(size > 1);
-        std::wstring location(size, L'\0');
-        REQUIRE(GetEnvironmentVariableW(variable, location.data(), size) == size - 1);
-        handle_ = LoadLibraryW(location.c_str());
-#else
-        const auto* location = std::getenv("KHAOZ_NAV_TEST_LIBRARY");
-        REQUIRE(location != nullptr);
-        handle_ = dlopen(location, RTLD_NOW | RTLD_LOCAL);
-#endif
-        REQUIRE(handle_ != nullptr);
-    }
-
-    navigation_module(const navigation_module&) = delete;
-    navigation_module& operator=(const navigation_module&) = delete;
-    ~navigation_module() { close(); }
-
-    template <class Function> [[nodiscard]] Function symbol(const char* name) const {
-#if defined(_WIN32)
-        const auto address = GetProcAddress(handle_, name);
-        REQUIRE(address != nullptr);
-        // NOLINTNEXTLINE(bugprone-bitwise-pointer-cast): GetProcAddress returns FARPROC for the named C export.
-        return std::bit_cast<Function>(address);
-#else
-        const auto address = dlsym(handle_, name);
-        REQUIRE(address != nullptr);
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): POSIX allows recovering the named function type.
-        return reinterpret_cast<Function>(address);
-#endif
-    }
-
-    bool close() noexcept {
-        const auto handle = std::exchange(handle_, nullptr);
-#if defined(_WIN32)
-        return !handle || FreeLibrary(handle) != 0;
-#else
-        return !handle || dlclose(handle) == 0;
-#endif
-    }
-
-  private:
-#if defined(_WIN32)
-    HMODULE handle_{};
-#else
-    void* handle_{};
-#endif
 };
 
 } // namespace
@@ -656,10 +494,11 @@ TEST_SUITE("nav_world_handles") {
         CHECK(khaoz_nav_world_budget_release(budget) == KHAOZ_OK);
     }
 
-    TEST_CASE("the loader drains deferred navigation storage outside the block budget") {
-        queue_navigation_storage({}, true);
-        khaoz_nav_old_blocks shared{};
-        CHECK(khaoz_nav_world_budget_counts(0, &shared) == KHAOZ_OK);
+    TEST_CASE("a budget of its own and the shared one count what is held and what waits to be freed") {
+        for (const bool own_budget : {true, false}) {
+            CAPTURE(own_budget);
+            nav_test::use_navigation({}, own_budget, nav_test::left_behind::nothing);
+        }
     }
 
     TEST_CASE("a retained route beside a block loses currency when its footprint loses that block") {
@@ -884,27 +723,5 @@ TEST_SUITE("nav_world_handles") {
         CHECK(khaoz_nav_blocks_release(blocks) == KHAOZ_OK);
         CHECK(khaoz_nav_world_release(world) == KHAOZ_OK);
         CHECK(khaoz_nav_world_budget_release(budget) == KHAOZ_OK);
-    }
-}
-
-TEST_SUITE("nav_world_unload") {
-    TEST_CASE("navigation unloads with and without pending block storage") {
-        for (const bool drain_before_unload : {true, false}) {
-            CAPTURE(drain_before_unload);
-            navigation_module library;
-            const retirement_calls calls{
-                library.symbol<decltype(&khaoz_nav_square_read)>("khaoz_nav_square_read"),
-                library.symbol<decltype(&khaoz_nav_world_create)>("khaoz_nav_world_create"),
-                library.symbol<decltype(&khaoz_nav_world_change)>("khaoz_nav_world_change"),
-                library.symbol<decltype(&khaoz_nav_world_release)>("khaoz_nav_world_release"),
-                library.symbol<decltype(&khaoz_nav_blocks_release)>("khaoz_nav_blocks_release"),
-                library.symbol<decltype(&khaoz_nav_world_budget_create)>("khaoz_nav_world_budget_create"),
-                library.symbol<decltype(&khaoz_nav_world_budget_counts)>("khaoz_nav_world_budget_counts"),
-                library.symbol<decltype(&khaoz_nav_world_budget_drain)>("khaoz_nav_world_budget_drain"),
-                library.symbol<decltype(&khaoz_nav_world_budget_release)>("khaoz_nav_world_budget_release"),
-            };
-            queue_navigation_storage(calls, drain_before_unload);
-            CHECK(library.close());
-        }
     }
 }

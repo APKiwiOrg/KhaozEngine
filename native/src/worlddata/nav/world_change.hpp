@@ -11,7 +11,8 @@ class world_change {
     world_change(path_world_store& stream, std::span<const std::shared_ptr<const block>> put,
                  std::span<const block_place> remove);
 
-    /// Counts what the holds would keep and asks the oldest to let go. False when that is still too much.
+    /// Counts what the holds would keep and asks the oldest to let go. False when that is still too much, or when new
+    /// holds overtook too many counts.
     [[nodiscard]] bool fits();
     /// False when a hold that came since is too much, and the change has to count again.
     [[nodiscard]] bool publish();
@@ -24,6 +25,7 @@ class world_change {
     std::vector<block_lifetime> removed_, history_;
     const std::unique_lock<std::mutex> counting_;
     std::optional<old_block_tally> tally_;
+    int counts_{};
 };
 
 } // namespace khaoz::worlddata::nav

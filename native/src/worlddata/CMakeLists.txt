@@ -1430,7 +1430,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPaintRegionAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_paint_region_allocations)
     set_tests_properties(worlddata.MapPaintRegionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    khaoz_add_doctest(worlddata.NavSearchAllocations 4 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.NavSearchAllocations 5 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=nav_search_allocations)
     khaoz_add_doctest(worlddata.MapSpaceAllocations 21 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)

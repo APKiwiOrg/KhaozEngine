@@ -22,6 +22,12 @@ world_change::world_change(path_world_store& stream, std::span<const std::shared
 }
 
 bool world_change::fits() {
+    // Searches that begin during each count would hold a change up for ever.
+    constexpr int most_counts = 8;
+    if (counts_++ == most_counts) {
+        ++budget_.waiting_changes_;
+        return false;
+    }
     budget_.take_arrivals();
     for (const auto& weak : budget_.holds_)
         if (const auto held = weak.lock(); held && held->changed())

@@ -23,13 +23,18 @@ void world_budget::record(const std::shared_ptr<world_hold>& held) {
 }
 
 void world_budget::take_arrivals() {
+    const auto keep_taken = [this] {
+        holds_.insert(holds_.end(), std::make_move_iterator(taken_.begin()), std::make_move_iterator(taken_.end()));
+        taken_.clear();
+    };
+    // What is left when memory ran out in an earlier count.
+    keep_taken();
     {
         const std::scoped_lock server(mutex_);
         taken_.swap(arrived_);
     }
     drop_ended(holds_);
-    std::ranges::move(taken_, std::back_inserter(holds_));
-    taken_.clear();
+    keep_taken();
 }
 
 old_block_counts world_budget::counts() {

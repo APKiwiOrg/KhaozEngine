@@ -128,6 +128,20 @@ TEST_SUITE("nav_world_budget") {
             search->unclaim();
             CHECK(world.store->change({}, removed));
         }
+        SUBCASE("searches that begin during every count make the change wait") {
+            const held_world world(0);
+            {
+                std::vector<std::shared_ptr<nav::route_query>> begun;
+                nav::world_change change(*world.store, {}, removed);
+                while (change.fits()) {
+                    begun.push_back(world.paused());
+                    REQUIRE(begun.size() < 100);
+                    CHECK_FALSE(change.publish());
+                }
+            }
+            CHECK(world.budget->counts().waiting_changes == 1);
+            CHECK(world.store->change({}, removed));
+        }
         SUBCASE("holds that fit go in with the same count") {
             const held_world world(nav::default_old_block_bytes);
             nav::world_change change(*world.store, {}, removed);
@@ -146,7 +160,7 @@ TEST_SUITE("nav_world_budget") {
                 nav::world_change change(*world.store, {}, next);
                 REQUIRE(change.fits());
                 const auto drop = world.store->keep_drop(*route, removed);
-                REQUIRE(drop);
+                REQUIRE(drop.get());
                 CHECK(change.publish());
             }
             REQUIRE(world.store->change(std::array{world.loaded.pieces.blocks.at(next[0])}, {}));

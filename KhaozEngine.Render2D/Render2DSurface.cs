@@ -87,7 +87,7 @@ namespace KhaozEngine.Render2D
         /// Render an offscreen 2D pass into a fresh sampleable <see cref="Texture2D"/> on THIS surface's live GPU
         /// device. The <paramref name="draw"/> callback gets its own batch (do the usual <c>Begin(..)/End()</c>
         /// passes inside it) and can draw textures/fonts already loaded on this surface - unlike
-        /// <see cref="Render2DSnapshot.Capture"/>, which spins up a throwaway headless device and cannot reuse
+        /// <see cref="Render2DSnapshot.Capture(int, int, Color, Action{Render2DContext})"/>, which spins up a throwaway headless device and cannot reuse
         /// live assets. Intended for one-shot captures (e.g. a freeze-frame screenshot). The returned texture is
         /// owned by the caller - dispose it when done. Runs synchronously (submits + waits for the GPU).
         /// <para>

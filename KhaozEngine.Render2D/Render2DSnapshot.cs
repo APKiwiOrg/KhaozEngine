@@ -61,7 +61,7 @@ namespace KhaozEngine.Render2D
         internal int OwnedCount => _owned.Count;
 
         /// <summary>Free everything the callback created through this context. Called by
-        /// <see cref="Render2DSnapshot.Capture"/> once the submit has drained and before the per-capture device
+        /// <see cref="Render2DSnapshot.Capture(int, int, Color, Action{Render2DContext})"/> once the submit has drained and before the per-capture device
         /// goes. Idempotent: a second call has nothing left to free.</summary>
         internal void DisposeOwned()
         {
@@ -140,7 +140,7 @@ namespace KhaozEngine.Render2D
         }
 
         /// <summary>
-        /// As <see cref="Capture"/>, but encodes the result to a PNG (via the dependency-free <see cref="Png"/>
+        /// As <see cref="Capture(int, int, Color, Action{Render2DContext})"/>, but encodes the result to a PNG (via the dependency-free <see cref="Png"/>
         /// encoder) and writes it to <paramref name="path"/>. Returns the raw RGBA buffer too (for assertions /
         /// further processing). The one-call path a game's snapshot tool needs.
         /// </summary>

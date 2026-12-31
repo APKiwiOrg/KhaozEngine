@@ -68,7 +68,7 @@ namespace KhaozEngine.Render2D.Internal
 
         /// <summary>
         /// Offscreen 2D render into a fresh sampleable <see cref="Texture2D"/> on <paramref name="gd"/>. Unlike
-        /// <see cref="Render2DSnapshot.Capture"/> (which owns a throwaway headless device and reads back to the
+        /// <see cref="Render2DSnapshot.Capture(int, int, Color, Action{Render2DContext})"/> (which owns a throwaway headless device and reads back to the
         /// CPU), this stays on the supplied live device, so the <paramref name="draw"/> callback can use
         /// textures/fonts already created on that device and the result is a GPU texture you can sample. The
         /// returned <see cref="Texture2D"/> owns the GPU target; the caller disposes it.
@@ -126,7 +126,7 @@ namespace KhaozEngine.Render2D.Internal
         /// <summary>
         /// As <see cref="RenderToTexture"/>, but reads the result back to a tightly-packed CPU RGBA8 buffer
         /// (<c>width * height * 4</c> bytes, row-major, top-left origin) and frees the GPU target. The on-device
-        /// equivalent of <see cref="Render2DSnapshot.Capture"/> - it reuses the live device's textures/fonts
+        /// equivalent of <see cref="Render2DSnapshot.Capture(int, int, Color, Action{Render2DContext})"/> - it reuses the live device's textures/fonts
         /// rather than a throwaway headless one. For pixels a game needs on the CPU (e.g. a clipboard copy).
         /// </summary>
         public static byte[] RenderToRgba(IGpuDevice gd, int width, int height, Color clear, Action<SpriteBatch> draw)

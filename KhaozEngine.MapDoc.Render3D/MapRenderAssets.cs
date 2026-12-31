@@ -28,6 +28,10 @@ public sealed class MapRenderAssetRefusal : Exception
     public MapRenderAssetStatus Status { get; }
     public MapSceneCapacity? Capacity => InnerException is { } error ? MapRenderDecodeCapacity.From(error) : null;
     public NativeImageBackendFailure? BackendFailure { get; init; }
+    /// <summary>The roof with an animated asset that refused the scene, or null for every other refusal.</summary>
+    public string? RoofPlacementId { get; init; }
+    /// <summary>The animated asset of <see cref="RoofPlacementId"/>.</summary>
+    public string? RoofAssetId { get; init; }
     public MapRenderAssetRefusal(MapRenderAssetStatus status, string detail) : base(detail) => Status = status;
     public MapRenderAssetRefusal(MapRenderAssetStatus status, string detail, Exception innerException) : base(detail, innerException) => Status = status;
 }

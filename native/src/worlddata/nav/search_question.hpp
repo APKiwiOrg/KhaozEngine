@@ -46,7 +46,15 @@ enum class search_phase : uint8_t {
 inline constexpr std::size_t counted_phases = static_cast<std::size_t>(search_phase::copy) + 1;
 
 enum class search_status : uint8_t { complete, partial, unreachable };
-enum class search_state : uint8_t { ready, work_limit, unsupported_frame, invalid_goal, invalid_start, missing_block };
+enum class search_state : uint8_t {
+    ready,
+    work_limit,
+    unsupported_frame,
+    invalid_goal,
+    invalid_start,
+    missing_block,
+    block_limit
+};
 
 struct search_request {
     khaoz_nav_vector start;
@@ -56,6 +64,8 @@ struct search_request {
     // Only a plain map reads these two.
     float radius{};
     float snap_radius{};
+    uint32_t block_limit{};
+    bool close_missing{};
 };
 
 struct search_result {
@@ -69,6 +79,7 @@ struct search_result {
     // What the route held before a plain map pulled it tight.
     uint32_t raw_count{};
     bool pulled{};
+    bool used_closed{};
     std::span<const raw_waypoint> route;
 };
 

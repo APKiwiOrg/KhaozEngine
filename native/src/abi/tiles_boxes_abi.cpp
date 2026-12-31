@@ -1,6 +1,7 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_product_io.hpp"
+#include "tiles_query_view.hpp"
 #include "worlddata/tiles/collision_boxes.hpp"
 
 #include <algorithm>
@@ -55,25 +56,32 @@ khaoz_tiles_placed_box box_record(const sourced_box& row) noexcept {
     return record;
 }
 
+std::optional<placed_box> supplied_box(const khaoz::fp::FpScope& scope, const product_view& view,
+                                       const loaded_corners& loaded, const khaoz_tiles_box_request& request,
+                                       product_outcome& outcome) {
+    catalog_archetype archetype;
+    archetype.size_x = request.size_x;
+    archetype.size_z = request.size_z;
+    archetype.yaw_offset_degrees = request.yaw_offset_degrees;
+    object_ref object;
+    object.x = request.anchor_tile.x;
+    object.z = request.anchor_tile.z;
+    object.plane = request.anchor_tile.plane;
+    object.rotation = request.rotation;
+    const auto& given = request.box;
+    const catalog_box box{given.min_x, given.max_x, given.min_y,      given.max_y,
+                          given.min_z, given.max_z, given.yaw_degrees};
+    return place_box(scope, view, loaded, {archetype, object}, box, outcome);
+}
+
 struct box_call {
     const khaoz::fp::FpScope& scope;
     const khaoz_tiles_box_request& request;
     const version& snapshot;
 
     [[nodiscard]] std::optional<sourced_box> supplied(product_outcome& outcome) const {
-        catalog_archetype archetype;
-        archetype.size_x = request.size_x;
-        archetype.size_z = request.size_z;
-        archetype.yaw_offset_degrees = request.yaw_offset_degrees;
-        object_ref object;
-        object.x = request.anchor_tile.x;
-        object.z = request.anchor_tile.z;
-        object.plane = request.anchor_tile.plane;
-        object.rotation = request.rotation;
-        const auto& given = request.box;
-        const catalog_box box{given.min_x, given.max_x, given.min_y,      given.max_y,
-                              given.min_z, given.max_z, given.yaw_degrees};
-        return with_source({}, place_box(scope, snapshot, {archetype, object}, box, outcome));
+        const auto view = product_view_of(snapshot, product_need::world);
+        return with_source({}, supplied_box(scope, view, loaded_corners(view), request, outcome));
     }
 
     [[nodiscard]] std::optional<sourced_box> attached(product_outcome& outcome) const {
@@ -116,6 +124,33 @@ khaoz_status KHAOZ_CALL khaoz_tiles_place_box(khaoz_worldstore_token lease, cons
         };
         return read_product({lease, context, attached ? product_need::catalog : product_need::world}, *outcome,
                             *refusal, evaluate, deliver);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_query_supplied_box(const void* view, const khaoz_tiles_box_request* request,
+                                                       const khaoz_tiles_corner_range* loaded,
+                                                       khaoz_tiles_placed_box* box,
+                                                       khaoz_tiles_product_outcome* outcome) {
+    const khaoz::fp::FpScope scope;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        const auto* held = static_cast<const held_tile_queries*>(view);
+        if (!clear_product_records(std::array{output_range(held), output_range(request), output_range(loaded)}, {}, box,
+                                   outcome))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (const auto status = check_request(request); status != KHAOZ_OK)
+            return status;
+        if (const auto status = check_descriptor(loaded); status != KHAOZ_OK)
+            return status;
+        if (request->mode != KHAOZ_TILES_PLACEMENT_SUPPLIED || loaded->x0 > loaded->x1 || loaded->z0 > loaded->z1)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        const loaded_corners bounds({0, loaded->x0, loaded->x1, loaded->z0, loaded->z1}, held->geometry().tile_size);
+        product_outcome failure;
+        const auto answer = supplied_box(scope, held->read(), bounds, *request, failure);
+        if (failure.failed())
+            *outcome = outcome_record(failure);
+        else if (answer)
+            *box = box_record({{}, *answer});
+        return KHAOZ_OK;
     });
 }
 

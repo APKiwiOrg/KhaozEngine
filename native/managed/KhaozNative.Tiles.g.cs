@@ -722,6 +722,7 @@ internal enum khaoz_tiles_outcome_kind
     KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE = 2,
     KHAOZ_TILES_OUTCOME_NULL_REFERENCE = 3,
     KHAOZ_TILES_OUTCOME_INVALID_OPERATION = 4,
+    KHAOZ_TILES_OUTCOME_ARGUMENT = 5,
 }
 
 internal enum khaoz_tiles_outcome_parameter
@@ -3182,6 +3183,226 @@ internal enum khaoz_tiles_finish_mode
     KHAOZ_TILES_FINISH_VERIFY = 1,
 }
 
+internal partial struct khaoz_tiles_map_grid
+{
+    [NativeTypeName("int32_t")]
+    public int left;
+
+    [NativeTypeName("int32_t")]
+    public int bottom;
+
+    [NativeTypeName("int32_t")]
+    public int stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint width;
+
+    [NativeTypeName("uint32_t")]
+    public uint height;
+}
+
+internal partial struct khaoz_tiles_map_cell
+{
+    [NativeTypeName("uint32_t")]
+    public uint material;
+
+    public float height;
+
+    public float water;
+}
+
+internal partial struct khaoz_tiles_height_point
+{
+    public float world_x;
+
+    public float world_z;
+}
+
+internal partial struct khaoz_tiles_pick_region
+{
+    public khaoz_tiles_region_coord key;
+
+    [NativeTypeName("uint32_t")]
+    public uint has_ground_mesh;
+}
+
+internal partial struct khaoz_tiles_pick_water
+{
+    public float center_x;
+
+    public float center_z;
+
+    public float surface_y;
+
+    public float half_extent_x;
+
+    public float half_extent_z;
+}
+
+internal unsafe partial struct khaoz_tiles_pick_cut
+{
+    [NativeTypeName("const uint8_t *")]
+    public byte* texels;
+
+    [NativeTypeName("uint32_t")]
+    public uint texel_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint cells;
+
+    public double origin_x;
+
+    public double origin_y;
+
+    public double origin_z;
+
+    public float window_x;
+
+    public float window_z;
+
+    public float inverse_cell_size;
+
+    public float base_y;
+
+    public float inverse_step_y;
+}
+
+internal partial struct khaoz_tiles_pick_text_range
+{
+    [NativeTypeName("uint32_t")]
+    public uint first_unit;
+
+    [NativeTypeName("uint32_t")]
+    public uint unit_count;
+}
+
+internal unsafe partial struct khaoz_tiles_pick_inputs
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("const khaoz_tiles_pick_region *")]
+    public khaoz_tiles_pick_region* regions;
+
+    [NativeTypeName("const khaoz_tiles_pick_water *")]
+    public khaoz_tiles_pick_water* water;
+
+    [NativeTypeName("const khaoz_tiles_pick_cut *")]
+    public khaoz_tiles_pick_cut* cut;
+
+    [NativeTypeName("const khaoz_tiles_pick_text_range *")]
+    public khaoz_tiles_pick_text_range* cut_archetypes;
+
+    [NativeTypeName("const uint16_t *")]
+    public ushort* cut_units;
+
+    [NativeTypeName("uint32_t")]
+    public uint region_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint water_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint cut_archetype_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint cut_unit_count;
+}
+
+internal partial struct khaoz_tiles_walk_candidate
+{
+    public khaoz_tiles_ray_hit hit;
+
+    [NativeTypeName("int64_t")]
+    public long object_id;
+
+    public khaoz_tiles_region_coord region;
+
+    [NativeTypeName("uint32_t")]
+    public uint object_slot;
+
+    [NativeTypeName("uint32_t")]
+    public uint surface_slot;
+}
+
+internal enum khaoz_tiles_pick_kind
+{
+    KHAOZ_TILES_PICK_SURFACE = 1,
+    KHAOZ_TILES_PICK_OBJECTS = 2,
+}
+
+internal partial struct khaoz_tiles_pick_object_slot
+{
+    public khaoz_tiles_region_coord region;
+
+    [NativeTypeName("uint32_t")]
+    public uint slot;
+
+    [NativeTypeName("uint32_t")]
+    public uint archetype;
+
+    [NativeTypeName("int64_t")]
+    public long object_id;
+}
+
+internal partial struct khaoz_tiles_pick_box
+{
+    public khaoz_tiles_vec3 low;
+
+    public khaoz_tiles_vec3 high;
+
+    [NativeTypeName("uint8_t")]
+    public byte found;
+
+    [NativeTypeName("uint8_t")]
+    public byte cut;
+
+    [NativeTypeName("uint8_t[2]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(2)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal partial struct khaoz_tiles_pick_object_hit
+{
+    [NativeTypeName("int64_t")]
+    public long object_id;
+
+    public khaoz_tiles_region_coord region;
+
+    [NativeTypeName("uint32_t")]
+    public uint candidate;
+
+    public float distance;
+
+    [NativeTypeName("uint8_t")]
+    public byte starts_inside;
+
+    [NativeTypeName("uint8_t[7]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(7)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal partial struct khaoz_tiles_pick_result
+{
+    public khaoz_tiles_ray_hit surface;
+
+    [NativeTypeName("uint32_t")]
+    public uint object_count;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -3503,6 +3724,84 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_resolve_content_path([NativeTypeName("const khaoz_tiles_file_path *")] khaoz_tiles_file_path* root, [NativeTypeName("const khaoz_tiles_file_path *")] khaoz_tiles_file_path* directory, [NativeTypeName("const khaoz_tiles_text_view *")] khaoz_tiles_text_view* reference, [NativeTypeName("uint16_t *")] ushort* path, [NativeTypeName("uint32_t")] uint capacity, [NativeTypeName("uint32_t *")] uint* required, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_open_map_surface([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("int32_t")] int plane, [NativeTypeName("khaoz_worldstore_token *")] ulong* surface, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_read_map_surface([NativeTypeName("khaoz_worldstore_token")] ulong surface, khaoz_tiles_map_grid grid, khaoz_tiles_map_cell* cells, [NativeTypeName("uint32_t")] uint count, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_release_map_surface([NativeTypeName("khaoz_worldstore_token")] ulong surface);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_hash_manifest_regions([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, float tile_size, [NativeTypeName("int32_t")] int plane_count, float plane_height, [NativeTypeName("const khaoz_tiles_hash_case *")] khaoz_tiles_hash_case* regions, [NativeTypeName("uint32_t")] uint count, khaoz_tiles_digest256* digest, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_hold_query_view([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, void** view, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_release_query_view(void* view);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    [SuppressGCTransition]
+    public static extern int khaoz_tiles_query_corner_cm([NativeTypeName("const void *")] void* view, khaoz_tiles_tile_coord tile, [NativeTypeName("int16_t *")] short* height, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_corner([NativeTypeName("const void *")] void* view, khaoz_tiles_tile_coord tile, [NativeTypeName("uint8_t")] byte mode, khaoz_tiles_corner_result* result, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    [SuppressGCTransition]
+    public static extern int khaoz_tiles_query_lattice_height([NativeTypeName("const void *")] void* view, [NativeTypeName("int32_t")] int plane, khaoz_tiles_height_point point, float* height, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_corners([NativeTypeName("const void *")] void* view, [NativeTypeName("int32_t")] int plane, [NativeTypeName("const khaoz_tiles_tile_rect *")] khaoz_tiles_tile_rect* rectangle, [NativeTypeName("int16_t *")] short* heights, [NativeTypeName("uint32_t")] uint capacity, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_ground_ray([NativeTypeName("const void *")] void* view, [NativeTypeName("const khaoz_tiles_ray_request *")] khaoz_tiles_ray_request* request, khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_lowest_corner([NativeTypeName("const void *")] void* view, [NativeTypeName("const khaoz_tiles_corner_range *")] khaoz_tiles_corner_range* range, [NativeTypeName("int16_t *")] short* height, [NativeTypeName("int64_t *")] long* corners_read, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_supplied_box([NativeTypeName("const void *")] void* view, [NativeTypeName("const khaoz_tiles_box_request *")] khaoz_tiles_box_request* request, [NativeTypeName("const khaoz_tiles_corner_range *")] khaoz_tiles_corner_range* loaded, khaoz_tiles_placed_box* box, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_walk_height([NativeTypeName("const void *")] void* view, [NativeTypeName("int32_t")] int plane, khaoz_tiles_height_point point, khaoz_tiles_height_result* height, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_walk_ray([NativeTypeName("const void *")] void* view, [NativeTypeName("const khaoz_tiles_ray_request *")] khaoz_tiles_ray_request* request, khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_walk_hits([NativeTypeName("const void *")] void* view, [NativeTypeName("const khaoz_tiles_ray_request *")] khaoz_tiles_ray_request* request, khaoz_tiles_walk_candidate* candidates, [NativeTypeName("uint32_t")] uint capacity, [NativeTypeName("uint32_t *")] uint* required, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_pick_object_candidates([NativeTypeName("const void *")] void* view, [NativeTypeName("const khaoz_tiles_ray_request *")] khaoz_tiles_ray_request* request, khaoz_tiles_pick_object_slot* candidates, [NativeTypeName("uint32_t")] uint capacity, [NativeTypeName("uint32_t *")] uint* count, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_pick([NativeTypeName("const void *")] void* view, [NativeTypeName("const khaoz_tiles_ray_request *")] khaoz_tiles_ray_request* request, [NativeTypeName("uint32_t")] uint kind, [NativeTypeName("const khaoz_tiles_pick_inputs *")] khaoz_tiles_pick_inputs* scene, [NativeTypeName("const khaoz_tiles_pick_object_slot *")] khaoz_tiles_pick_object_slot* candidates, [NativeTypeName("uint32_t")] uint candidate_count, [NativeTypeName("const khaoz_tiles_pick_box *")] khaoz_tiles_pick_box* boxes, [NativeTypeName("uint32_t")] uint box_count, khaoz_tiles_pick_object_hit* hits, [NativeTypeName("uint32_t")] uint hit_capacity, khaoz_tiles_pick_result* result, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_body_height([NativeTypeName("const void *")] void* view, [NativeTypeName("int32_t")] int plane, khaoz_tiles_height_point point, [NativeTypeName("uint8_t")] byte with_walk, float* height, khaoz_tiles_product_outcome* outcome);
 
     [NativeTypeName("#define KHAOZ_TILES_NO_TEXT 0xFFFFFFFFu")]
     public const uint KHAOZ_TILES_NO_TEXT = 0xFFFFFFFFU;

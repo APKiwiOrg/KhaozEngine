@@ -1,5 +1,6 @@
 #pragma once
 
+#include "block_reads.hpp"
 #include "footprint.hpp"
 #include "path_world.hpp"
 
@@ -21,8 +22,8 @@ class world_columns {
     };
 
     world_columns() = default;
-    world_columns(const path_world& world, uint32_t body) noexcept
-        : world_(&world), numbers_(&world.identity().bodies[body].numbers), body_(body) {}
+    world_columns(const path_world& world, uint32_t body, block_reads* reads = nullptr) noexcept
+        : world_(&world), numbers_(&world.identity().bodies[body].numbers), body_(body), reads_(reads) {}
 
     [[nodiscard]] static constexpr bool present() noexcept { return true; }
     [[nodiscard]] const khaoz_nav_body& body() const noexcept { return *numbers_; }
@@ -43,23 +44,28 @@ class world_columns {
         void begin(const world_columns& columns, int z) noexcept {
             columns_ = &columns;
             z_ = z;
-            if (const auto in_block = static_cast<unsigned>(z - begin_z_); in_block < block_side)
-                row_ = read_->row_at(static_cast<int>(in_block));
-            else
+            if (const auto in_block = static_cast<unsigned>(z - begin_z_); in_block < block_side) {
+                if (read_)
+                    row_ = read_->row_at(static_cast<int>(in_block));
+            } else {
                 begin_x_ = nowhere;
+            }
         }
         [[nodiscard]] column at(int x) noexcept {
-            if (static_cast<unsigned>(x - begin_x_) >= block_side && !enter(x))
-                return {};
-            return {read_, row_.column(static_cast<unsigned>(x - begin_x_))};
+            if (static_cast<unsigned>(x - begin_x_) >= block_side)
+                enter(x);
+            return read_ ? column{read_, row_.column(static_cast<unsigned>(x - begin_x_))} : column{};
         }
-        void require(int x) const noexcept;
+        [[nodiscard]] bool needs_read() const noexcept { return !observed_; }
+        void require(int x) noexcept;
 
       private:
-        [[nodiscard]] bool enter(int x) noexcept;
+        void enter(int x) noexcept;
 
         const world_columns* columns_{};
+        const loaded_block* loaded_{};
         const surface_columns* read_{};
+        bool observed_{};
         surface_columns::row row_;
         // Counted from the edge, where no block begins, so the first column enters its own.
         static constexpr int nowhere = std::numeric_limits<int>::max();
@@ -74,27 +80,41 @@ class world_columns {
         return enter(block_of(x, z)) ? block_ : nullptr;
     }
 
-    [[nodiscard]] bool waits() const noexcept { return lacking_.has_value(); }
+    /// Whether a block was lacking or one too many, which a search asks after every operation.
+    [[nodiscard]] bool waits() const noexcept { return stopped_; }
+    [[nodiscard]] bool limited() const noexcept { return reads_ && reads_->limited(); }
+    [[nodiscard]] bool require(const loaded_block* found, int x, int z) const noexcept {
+        return found ? observe(*found) : absent(block_of(x, z));
+    }
     [[nodiscard]] std::optional<block_place> lacking() const noexcept { return lacking_; }
-    void ask_again() const noexcept { lacking_.reset(); }
+    void ask_again() const noexcept {
+        lacking_.reset();
+        stopped_ = limited();
+    }
     void miss(block_place place) const noexcept {
         if (!lacking_)
             lacking_ = place;
+        stopped_ = true;
     }
 
   private:
-    [[nodiscard]] bool enter(block_place place, bool required = true) const noexcept {
-        return (block_ && block_->place == place) || find(place, required);
+    [[nodiscard]] bool enter(block_place place) const noexcept {
+        return (block_ && block_->place == place) || find(place);
     }
-    [[nodiscard]] bool find(block_place place, bool required) const noexcept;
+    [[nodiscard]] bool find(block_place place) const noexcept;
+    [[nodiscard]] bool observe(const loaded_block& loaded) const noexcept;
+    [[nodiscard]] const surface_columns& surfaces(const loaded_block& loaded) const noexcept;
+    [[nodiscard]] bool absent(block_place place) const noexcept;
 
     const path_world* world_{};
     const khaoz_nav_body* numbers_{};
     uint32_t body_{};
+    block_reads* reads_{};
     // One question has these columns for itself, so what it saw last needs no guard.
     mutable const loaded_block* block_{};
     mutable const surface_columns* read_{};
     mutable std::optional<block_place> lacking_;
+    mutable bool stopped_{};
 };
 
 extern template class footprint_request<world_columns>;

@@ -46,7 +46,7 @@ class Failures(GateCase):
         self.fixture.append("native/tests/test_render.cpp", "int NO_DEVICE_TEST = 1;\n")
         run = self.fixture.gate(*HERE, *without("native-tests"))
         self.assertEqual(run.states("failed"), {"native tests on Vulkan"}, run.output)
-        self.assertIn("native tests", run.states("passed"))
+        self.assertLessEqual({"native tests", "native tests of worlddata"}, run.states("passed"))
 
     def test_a_failed_build_stops_what_needs_it(self):
         self.fixture.append("native/src/gpu/gpu.cpp", "#error\n")

@@ -698,8 +698,8 @@ always keep the constructor map.
   triangles shared by the mesh and colliders. Where the document draws no ground, it samples the bilinear lattice.
   The one-argument form stands bodies on the terrain, including the carved bed under a bridge deck.
   `new TilePresenter(document, catalogs)` wires `new TileDocumentGroundHeight(document, catalogs)` instead, which
-  answers the higher of the terrain height and `TileWalkSurfaces.TryHeightAt`, the highest
-  `TileObjectArchetype.WalkSurfaces` top covering the point. A walk surface buried under the terrain loses to it,
+  uses one native query for the higher of the terrain and the highest `TileObjectArchetype.WalkSurfaces` top
+  covering the point. A walk surface buried under the terrain loses to it,
   the same clamped plane is used for terrain and walk surfaces, and both the document and the catalogs are
   held and read through, so an edit is visible to the next pose. Build it with the same catalogs the props are drawn
   from, so the deck a body stands on is the deck on screen. The

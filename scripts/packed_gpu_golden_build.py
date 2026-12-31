@@ -30,6 +30,7 @@ SOURCE_INPUTS = (
     "KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverBatchOracle.cs",
     "KhaozEngine.WorldData.Tests/Tiles/Oracle/InteriorFillOracle.cs",
     "KhaozEngine.WorldData.Tests/Map/MapScenesPart.cs",
+    "KhaozEngine.WorldData.Tests/Map/MapScenesUnionAssets.cs",
     "KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs",
     "KhaozEngine.WorldData.Tests/Map/MapScenesWriter.cs",
     "native/tests/fixtures/map/placement-cell-*", "native/tests/fixtures/map/plant-chunk-*",

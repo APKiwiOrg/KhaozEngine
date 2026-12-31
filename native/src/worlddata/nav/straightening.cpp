@@ -101,7 +101,10 @@ template <class Ground> void straightening<Ground>::select_candidate() noexcept 
 template <class Ground> void straightening<Ground>::test_candidate() {
     // While the waypoint before it may go, the candidate is walked to on the level of the anchor.
     const auto feet = mandatory(best_) ? std::nullopt : feet_of(raw_[candidate_]);
-    if (!feet) {
+    bool may_go = feet.has_value();
+    if constexpr (!Ground::whole_map)
+        may_go = may_go && ground_->supported({anchor_feet_, *feet});
+    if (!may_go) {
         next_ = straighten_operation::keep_anchor;
         return;
     }

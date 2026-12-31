@@ -88,6 +88,7 @@ jobs:
       windows-world-data: ${{ steps.plan.outputs.windows-world-data }}
       ready-build: ${{ steps.plan.outputs.ready-build }}
       water: ${{ steps.plan.outputs.water }}
+      arm64-tests: ${{ steps.plan.outputs.arm64-tests }}
       physics: ${{ steps.plan.outputs.physics }}
       native: ${{ steps.plan.outputs.native }}
       reuse-objects: ${{ steps.objects.outputs.reuse }}
@@ -283,6 +284,7 @@ jobs:
             echo "native=$(jq -r '.native' <<< "$plan")"
             echo "candidate=$(jq -r '.candidate' <<< "$plan")"
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
+            echo "arm64-tests=$(jq -r '.arm64_test_roots | length > 0' <<< "$plan")"
             echo "physics=$(jq -r '.physics_rids | length > 0' <<< "$plan")"
             jq -r '.pr_routes | to_entries[] | "pr-\(.key)=\(.value)"' <<< "$plan"
             echo "pr-tooling-suites=$(jq -c '.pr_tooling_suites' <<< "$plan")"
@@ -305,6 +307,14 @@ jobs:
         with:
           name: physics-retained-stage-linux-x64
           path: ${{ runner.temp }}/physics-retained/linux-x64
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-linux-arm64 == 'true'
+        with:
+          name: physics-retained-stage-linux-arm64
+          path: ${{ runner.temp }}/physics-retained/linux-arm64
           if-no-files-found: error
           retention-days: 1
           overwrite: ${{ github.run_attempt > 1 }}
@@ -820,13 +830,13 @@ jobs:
           overwrite: ${{ github.run_attempt > 1 }}
 
   water-arm64:
-    name: macOS ARM64 water
-    needs: [scope, native-build-osx-arm64]
+    name: Linux ARM64 water
+    needs: [scope, native-build-linux-arm64]
     if: >-
-      ${{ !inputs.native-library && !inputs.linux-only && !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
-          needs.scope.outputs.group-reuse != 'true' && needs.scope.outputs.water == 'true' &&
-          (needs.scope.outputs.native == 'false' || needs.native-build-osx-arm64.result == 'success') }}
-    runs-on: macos-26
+      ${{ !inputs.native-library && !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+          needs.scope.outputs.group-reuse != 'true' && (needs.scope.outputs.water == 'true' || needs.scope.outputs.arm64-tests == 'true') &&
+          (needs.scope.outputs.native == 'false' || needs.native-build-linux-arm64.result == 'success') }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     env:
       GITHUB_PACKAGES_PAT: ${{ github.token }}
@@ -839,24 +849,30 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
-      - name: Stage native physics for ARM64 tests
+      - name: Stage khaoz_native for ARM64 tests
         uses: ./.github/actions/physics-test-stage
         with:
           source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
-          rid: osx-arm64
+          rid: linux-arm64
+          world-data: 'true'
+      - uses: ./.github/actions/slangc-cache
+        with:
+          save: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
+      - uses: ./.github/actions/shader-stage-cache
       - name: Build
+        id: build
         env:
           FULL: ${{ needs.scope.outputs.full }}
           SEGMENTS: ${{ needs.scope.outputs.segments }}
         run: |
           echo "Runner architecture $RUNNER_ARCH, machine architecture $(uname -m)"
           test "$RUNNER_ARCH" = ARM64
-          test "$(uname -m)" = arm64
-          mkdir -p local-feed
+          test "$(uname -m)" = aarch64
+          mkdir -p local-feed obj/ci-product
           python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" \
-            --solutions obj/ci-product > /dev/null
-          dotnet restore obj/ci-product/water.slnx
-          dotnet build obj/ci-product/water.slnx -c Release --no-restore -p:ShouldUnsetParentConfigurationAndPlatform=false
+            --solutions obj/ci-product > obj/ci-product/selection.json
+          dotnet restore obj/ci-product/arm64-build.slnx
+          dotnet build obj/ci-product/arm64-build.slnx -c Release --no-restore -p:ShouldUnsetParentConfigurationAndPlatform=false
           debug_outputs=$(find . -type d -path '*/bin/Debug' -prune -print)
           if [[ -n "$debug_outputs" ]]; then
             printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
@@ -865,13 +881,17 @@ jobs:
       - name: 'Test: native physics canary'
         run: sh scripts/test-native-physics-stage.sh --no-build --no-restore
       - name: 'Test: water-kernel'
+        if: needs.scope.outputs.water == 'true'
         run: bash scripts/ci-product-test.sh water-kernel
-      - name: 'Keep test results: product-ci-macos-arm64'
+      - name: 'Test: product on ARM64'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.scope.outputs.arm64-tests == 'true' }}
+        run: bash scripts/ci-product-test.sh arm64
+      - name: 'Keep test results: product-ci-linux-arm64'
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         timeout-minutes: 5
         with:
-          name: product-ci-macos-arm64
+          name: product-ci-linux-arm64
           path: ${{ runner.temp }}/product-ci-results
           if-no-files-found: ignore
           overwrite: ${{ github.run_attempt > 1 }}
@@ -1393,23 +1413,29 @@ jobs:
       - id: stage
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: khaoz-native-stage-${{ matrix.rid }}
+          name: ${{ needs.scope.outputs.native == 'true' && 'khaoz-native-stage' || 'physics-retained-stage' }}-${{ matrix.rid }}
           path: ${{ runner.temp }}/native-stage
       - uses: ./.github/actions/slangc-cache
+        if: needs.scope.outputs.native == 'true'
         with:
           save: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
       - uses: ./.github/actions/shader-stage-cache
+        if: needs.scope.outputs.native == 'true'
       - name: Fetch managed native fixtures
+        if: needs.scope.outputs.native == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: native-managed-fixtures-${{ matrix.rid }}
           path: ${{ runner.temp }}
       - name: Extract managed native fixtures
+        id: fixtures
+        if: needs.scope.outputs.native == 'true'
         shell: bash
         run: >-
           python -B native/scripts/managed-test-fixtures.py unpack "$RID" "$RUNNER_TEMP/native-managed-fixtures"
           "$RUNNER_TEMP/native-managed-fixtures.tar"
       - name: Prepare the Windows Vulkan provider
+        id: windows-vulkan
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -1417,19 +1443,65 @@ jobs:
           $timer = [Diagnostics.Stopwatch]::StartNew()
           scripts/setup-windows-vulkan-leg.ps1 "$env:RUNNER_TEMP/windows-vulkan" -SkipTestHostStage
           Write-Host ("Windows Vulkan setup: {0:N1} seconds" -f $timer.Elapsed.TotalSeconds)
+      - name: Fetch the Linux-built render tests
+        if: runner.os == 'macOS' && env.METAL_PACKET == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-gpu-managed
+          path: ${{ runner.temp }}/gpu-artifacts
+      - name: 'Test: managed native render packet on Metal'
+        if: runner.os == 'macOS' && env.METAL_PACKET == 'true'
+        env: &native_metal_env
+          KE_NATIVE_TESTS: '1'
+          KE_GPU_TESTS: '1'
+          KE_GRAPHICS_BACKEND: metal-native
+          KE_METAL_TEST_PROVIDER: candidate
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          mkdir -p "$render" "$results"
+          tar -xf "$RUNNER_TEMP/gpu-artifacts/gpu-render.tar" -C "$render"
+          project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          dotnet msbuild "$project" -target:StageNativeAssets -property:TargetDir="$render/" \
+            -property:RuntimeIdentifier=osx-arm64 -property:KhaozNativeLibPath="$RUNNER_TEMP/native-stage/lib/osx-arm64" \
+            -property:StageImageCodecAbiFixture=false
+          dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:(FullyQualifiedName~NativeSceneRendererTests.Metal|FullyQualifiedName~NativeSceneRendererTests.WarmMetal)&GpuCandidate=Required' \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-packet.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-packet.trx" --suite managed-metal-render-packet
+      - name: 'Test: native Metal renderer programs'
+        if: runner.os == 'macOS' && env.METAL_PACKET == 'true' && needs.scope.outputs.native == 'true'
+        env: *native_metal_env
+        run: |
+          results="$RUNNER_TEMP/gpu-results"
+          dotnet vstest "$RUNNER_TEMP/gpu-render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms' \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-programs-metal.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-programs-metal.trx" --suite managed-gpu-render-programs
+      - name: 'Keep test results: native-metal-results'
+        if: ${{ !cancelled() && runner.os == 'macOS' && env.METAL_PACKET == 'true' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-metal-results
+          path: ${{ runner.temp }}/gpu-results/*.trx
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
       - name: 'Test: managed native'
+        # A red Metal step above must not hide these results.
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' && steps.windows-vulkan.outcome != 'failure' }}
         shell: bash
         run: >-
           python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID"
           "$RUNNER_TEMP/native-managed-fixtures" --results "$RUNNER_TEMP/native-results"
       - name: 'Test: native physics'
-        if: ${{ !cancelled() && runner.os == 'macOS' && steps.stage.outcome == 'success' }}
+        if: ${{ !cancelled() && runner.os == 'macOS' && needs.scope.outputs.native == 'true' && steps.stage.outcome == 'success' }}
         shell: bash
         run: >-
           python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" --job physics
           --results "$RUNNER_TEMP/native-results"
       - name: 'Keep test results: native-managed-results-${{ matrix.rid }}'
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: native-managed-results-${{ matrix.rid }}
@@ -1453,8 +1525,13 @@ jobs:
 
   native-managed-osx-arm64:
     name: 'Test: native-managed-osx-arm64${{ matrix.none }}'
-    needs: [scope, native-build-osx-arm64]
-    if: ${{ !inputs.native-library && !cancelled() && needs.native-build-osx-arm64.result == 'success' }}
+    # Also runs without a native build, for the render packet on Metal alone.
+    needs: [scope, gpu-test-output, native-build-osx-arm64]
+    if: >-
+      ${{ !inputs.native-library && !inputs.linux-only && !cancelled() && needs.scope.result == 'success' &&
+          (needs.native-build-osx-arm64.result == 'success' ||
+           needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'false' && needs.scope.outputs.candidate == 'true' &&
+           needs.gpu-test-output.result == 'success') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -1462,6 +1539,7 @@ jobs:
       matrix: ${{ fromJSON(needs.scope.outputs.native-osx-arm64-matrix) }}
     env:
       RID: ${{ matrix.rid }}
+      METAL_PACKET: ${{ needs.scope.outputs.candidate == 'true' && needs.gpu-test-output.result == 'success' }}
     steps: *native_managed_steps
 
   native-managed-win-x64:
@@ -2208,70 +2286,6 @@ jobs:
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
 
-  native-gpu-osx-arm64:
-    name: 'Test: native-gpu-osx-arm64'
-    needs: [scope, gpu-test-output, native-build-osx-arm64]
-    if: >-
-      ${{ !inputs.native-library && !inputs.linux-only && !cancelled() && needs.scope.result == 'success' && needs.gpu-test-output.result == 'success' &&
-          needs.scope.outputs.reuse == 'false' && needs.scope.outputs.candidate == 'true' &&
-          (needs.scope.outputs.native == 'false' || needs.native-build-osx-arm64.result == 'success') }}
-    runs-on: macos-26
-    permissions:
-      contents: read
-      actions: read
-    timeout-minutes: 15
-    env:
-      KE_NATIVE_TESTS: '1'
-      KE_GPU_TESTS: '1'
-      KE_GRAPHICS_BACKEND: metal-native
-      KE_METAL_TEST_PROVIDER: candidate
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          dotnet-version: '10.0.x'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: native-gpu-managed
-          path: ${{ runner.temp }}/gpu-artifacts
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.scope.outputs.native == 'true' && 'khaoz-native-stage-osx-arm64' || 'physics-retained-stage-osx-arm64' }}
-          path: ${{ runner.temp }}/native-stage
-      - name: 'Test: managed native render packet on Metal'
-        run: |
-          render="$RUNNER_TEMP/gpu-render"
-          results="$RUNNER_TEMP/gpu-results"
-          mkdir -p "$render" "$results"
-          tar -xf "$RUNNER_TEMP/gpu-artifacts/gpu-render.tar" -C "$render"
-          project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
-          dotnet msbuild "$project" -target:StageNativeAssets -property:TargetDir="$render/" \
-            -property:RuntimeIdentifier=osx-arm64 -property:KhaozNativeLibPath="$RUNNER_TEMP/native-stage/lib/osx-arm64" \
-            -property:StageImageCodecAbiFixture=false
-          dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
-            '/TestCaseFilter:(FullyQualifiedName~NativeSceneRendererTests.Metal|FullyQualifiedName~NativeSceneRendererTests.WarmMetal)&GpuCandidate=Required' \
-            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-packet.trx'
-          python3 -B native/scripts/check-required-tests.py "$results/render-packet.trx" --suite managed-metal-render-packet
-      - name: 'Test: native Metal renderer programs'
-        if: needs.scope.outputs.native == 'true'
-        run: |
-          results="$RUNNER_TEMP/gpu-results"
-          dotnet vstest "$RUNNER_TEMP/gpu-render/KhaozEngine.Render.Tests.dll" \
-            '/TestCaseFilter:FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms' \
-            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-programs-metal.trx'
-          python3 -B native/scripts/check-required-tests.py "$results/render-programs-metal.trx" --suite managed-gpu-render-programs
-      - name: 'Keep test results: native-metal-results'
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: native-metal-results
-          path: ${{ runner.temp }}/gpu-results/*.trx
-          if-no-files-found: ignore
-          retention-days: 7
-          overwrite: ${{ github.run_attempt > 1 }}
-
   native-lint:
     name: 'Test: native-lint'
     needs: scope
@@ -2532,7 +2546,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, windows-test-output, windows-tests, tooling, gpu-test-output, metal-test-output, metal-pr-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64]
+    needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, windows-test-output, windows-tests, tooling, gpu-test-output, metal-test-output, metal-pr-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64]
     if: ${{ always() && !inputs.tooling-only }}
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
@@ -2645,16 +2659,18 @@ jobs:
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
                 steps.carried-skips.outputs.jobs ||
                 inputs.native-library && steps.library-skips.outputs.jobs ||
-                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15} {16} {17} {18} {19}',
+                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15} {16} {17} {18} {19} {20} {21}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' || needs.scope.outputs.test-parts == '[]') && 'product-tests' || '',
                 (needs.scope.outputs.ready-build != 'true' || github.event.action == 'unlabeled') && 'product-test-output' || '',
                 (inputs.linux-only || needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' ||
                 needs.scope.outputs.windows-test-parts == '[]') && 'windows-test-output windows-tests' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-x64 water-arm64' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build-linux-x64 native-build-linux-arm64 native-build-osx-arm64 native-build-win-x64 native-managed-linux-x64 native-managed-linux-arm64 native-managed-osx-arm64 native-managed-win-x64 native-worlddata' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-x64' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' && needs.scope.outputs.arm64-tests == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build-linux-x64 native-build-linux-arm64 native-build-osx-arm64 native-build-win-x64 native-managed-linux-x64 native-managed-linux-arm64 native-managed-win-x64 native-worlddata' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' && needs.scope.outputs.candidate == 'false') && 'native-managed-osx-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-tidy native-sanitized native-pack native-smoke native-smoke-unsupported' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'gpu-test-output native-gpu-linux-x64 native-gpu-osx-arm64' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'gpu-test-output native-gpu-linux-x64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false' || needs.scope.outputs.native == 'false') && 'native-gpu-faults-linux-x64 native-gpu-sanitized-linux-x64' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr gpu-pr-metal' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr terrain-pr-macos' || '',
@@ -2663,7 +2679,7 @@ jobs:
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && !contains(fromJSON(needs.scope.outputs.pr-tooling-suites), 'renderer')) && 'tooling-pr-macos' || '',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' || needs.scope.outputs.full != 'true' && !contains(fromJSON(needs.scope.outputs.segments), 'tooling')) && 'tooling' || '',
                 (github.event_name == 'push' && needs.scope.outputs.pr-full != 'true') && 'base-checks' || '',
-                inputs.linux-only && 'water-arm64 native-gpu-osx-arm64 native-pack native-smoke native-smoke-unsupported native-build-osx-arm64 native-build-win-x64 native-managed-osx-arm64 native-managed-win-x64' || '',
+                inputs.linux-only && 'native-pack native-smoke native-smoke-unsupported native-build-osx-arm64 native-build-win-x64 native-managed-osx-arm64 native-managed-win-x64' || '',
                 contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) &&
                 needs.scope.outputs.pr-full != 'true' && (github.event_name != 'merge_group' ||
                 needs.scope.outputs.reuse == 'true' || needs.scope.outputs.pr-gpu != 'true') &&

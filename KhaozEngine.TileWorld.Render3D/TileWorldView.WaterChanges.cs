@@ -218,6 +218,7 @@ public sealed partial class TileWorldView
                 change.Mesh = null;
             }
             _publication.Commit(change);
+            _pickInputs.MarkRegionsStale();
         }
         if (_proof is not null) _published.AddRange(changes);
     }

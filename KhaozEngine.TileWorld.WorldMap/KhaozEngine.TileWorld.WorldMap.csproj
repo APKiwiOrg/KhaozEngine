@@ -4,6 +4,7 @@
     <Version>$(KhaozEngineVersion)</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Description>GPU-free north-up world map source for TileWorld documents. Ground, water, footprints and markers. Opt-in: in NO umbrella.</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.WorldMap/KhaozEngine.WorldMap.csproj" />

@@ -69,8 +69,15 @@ public sealed partial class TileMediumSampler
             using var semantic = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             semantic.AppendData(Encoding.UTF8.GetBytes(Ground.Fingerprint));
             semantic.AppendData(Encoding.UTF8.GetBytes($"tile-water-drawn-v2/{worldId.Length}/{worldId}/{Bits(document.TileSize)}\n"));
+            const int side = TileRegion.Size + 1;
+            Span<short> heights = stackalloc short[side * side];
             foreach (RegionCoord region in regions.OrderBy(r => r.Rz).ThenBy(r => r.Rx))
-                foreach (TileWaterBody body in TileWaterBodies.Collect(document, catalogs, region, Plane))
+            {
+                var bodies = TileWaterBodies.Collect(document, catalogs, region, Plane);
+                if (bodies.Count == 0) continue;
+                TileWorldRowReader.ReadCorners(document, new TileRect(region.OriginX, region.OriginZ, side, side),
+                    Plane, heights);
+                foreach (TileWaterBody body in bodies)
                 {
                     var tiles = body.Rects.SelectMany(rect => Enumerable.Range(rect.Z, rect.Height)
                         .SelectMany(z => Enumerable.Range(rect.X, rect.Width).Select(x => (X: x, Z: z))))
@@ -81,8 +88,9 @@ public sealed partial class TileMediumSampler
                     var domain = new MovementDomainKey(worldId, local);
                     foreach (var tile in tiles)
                     {
-                        float bed = MathF.Min(MathF.Min(document.CornerHeight(tile.X, tile.Z, Plane), document.CornerHeight(tile.X + 1, tile.Z, Plane)),
-                            MathF.Min(document.CornerHeight(tile.X, tile.Z + 1, Plane), document.CornerHeight(tile.X + 1, tile.Z + 1, Plane)));
+                        int corner = (tile.Z - region.OriginZ) * side + (tile.X - region.OriginX);
+                        float bed = Math.Min(Math.Min(heights[corner], heights[corner + 1]),
+                            Math.Min(heights[corner + side], heights[corner + side + 1])) * 0.01f;
                         bed = MathF.Min(bed, body.SurfaceY);
                         string face = FormattableString.Invariant($"{local}/column/{tile.X}/{tile.Z}");
                         var column = new TileWaterColumn(domain,
@@ -105,6 +113,7 @@ public sealed partial class TileMediumSampler
                         semantic.AppendData(Encoding.UTF8.GetBytes(FormattableString.Invariant($"{local}/{tile.X}/{tile.Z}/{Bits(bed)}/{Bits(body.SurfaceY)}\n")));
                     }
                 }
+            }
             Columns = columns.ToArray();
             PointIndex = new(Columns);
             Facts = TileWaterCaptureFacts.Verify(Columns);

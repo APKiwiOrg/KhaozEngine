@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
+using System.Threading;
 using KhaozEngine.Primitives;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Render3D;
@@ -165,6 +167,185 @@ public class TileObjectRaycastTests
         Assert.Equal(upstairs.Id, hits[0].ObjectId);
         Assert.Equal(0, TileObjectRaycast.Pick(doc, Catalogs, 2, origin, Vector3.UnitX, 160f, AcrossPlanes, hits));
         Assert.Equal(3, doc.Regions.Count);
+
+        doc.RemoveRegion(new RegionCoord(-1, -1));
+        Vector3 edge = origin with { Z = 0f };
+        Assert.Equal(1, TileObjectRaycast.Pick(doc, Catalogs, 0, edge, Vector3.UnitX, 160f, AcrossPlanes, hits));
+        Assert.Equal(new TileObjectHit(far.Id, "wall", 138f), hits[0]);
+    }
+
+    [Fact]
+    public void AnExistingBoundsSourceCanChangeItsAnswerBetweenPicks()
+    {
+        var doc = new TileWorldDocument();
+        doc.GetOrCreateRegion(default);
+        TileObject target = doc.AddObject("wall", 10, 10, 0, 0);
+        var hits = new List<TileObjectHit>();
+        var origin = new Vector3(10.5f, 5f, -10.5f);
+        float height = 1f;
+        bool Bounds(TileObjectArchetype archetype, out Vector3 min, out Vector3 max)
+        {
+            min = new Vector3(-0.5f, 0f, -0.5f);
+            max = new Vector3(0.5f, height, 0.5f);
+            return true;
+        }
+
+        Assert.Equal(1, TileObjectRaycast.Pick(doc, Catalogs, 0, origin, -Vector3.UnitY, 5f, Bounds, hits));
+        Assert.Equal(new TileObjectHit(target.Id, "wall", 4f), hits[0]);
+
+        height = 2f;
+        Assert.Equal(1, TileObjectRaycast.Pick(doc, Catalogs, 0, origin, -Vector3.UnitY, 5f, Bounds, hits));
+        Assert.Equal(new TileObjectHit(target.Id, "wall", 3f), hits[0]);
+    }
+
+    [Fact]
+    public void A_crowd_asks_once_for_each_archetype_and_keeps_the_box_and_the_turn_of_each_object()
+    {
+        const int Kinds = 20;
+        TileWorldCatalogs catalogs = TileWorldCatalogs.LoadJson($$"""
+            { "archetypes": [ {{string.Join(',', Enumerable.Range(0, Kinds).Select(i => $$"""
+                { "id": "kind_{{i}}", "name": "kind_{{i}}", "meshRef": "kind_{{i}}.glb" }
+                """))}} ] }
+            """, "crowd");
+        for (int i = 0; i < Kinds; i++) catalogs.Archetype($"kind_{i}")!.YawOffsetDegrees = i * 10.125f;
+
+        var doc = new TileWorldDocument();
+        doc.GetOrCreateRegion(default);
+        // One row stands on the ray and the other beside it, so that not every candidate is hit.
+        for (int i = 0; i < 80; i++)
+            doc.AddObject($"kind_{i * 7 % Kinds}", 4 + i % 40, i < 40 ? 10 : 14, 0, (i + 2) % 4);
+
+        var asked = new List<string>();
+        bool Bounds(TileObjectArchetype archetype, out Vector3 min, out Vector3 max)
+        {
+            asked.Add(archetype.Id);
+            int kind = int.Parse(archetype.Id["kind_".Length..]);
+            min = new Vector3(-0.2f - kind * 0.01f, 0f, -0.3f);
+            max = new Vector3(0.7f + kind * 0.01f, 1f + kind, 0.4f);
+            return kind != 7;
+        }
+        var origin = new Vector3(2f, 0.5f, -10.55f);
+        var expected = new List<(long Id, float Distance)>();
+        foreach (TileObject o in doc.AllObjects())
+        {
+            TileObjectArchetype archetype = catalogs.Archetype(o.ArchetypeId)!;
+            if (Bounds(archetype, out Vector3 min, out Vector3 max) &&
+                RayMath.IntersectObbY(origin, Vector3.UnitX, TileObjectProps.AnchorPosition(doc, archetype, o),
+                    TileObjectProps.YawRadians(archetype, o.Rotation), min, max, out float distance))
+                expected.Add((o.Id, distance));
+        }
+        expected.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+        Assert.Equal(38, expected.Count);
+
+        asked.Clear();
+        var hits = new List<TileObjectHit>();
+        TileObjectRaycast.Pick(doc, catalogs, 0, origin, Vector3.UnitX, 60f, Bounds, hits);
+        Assert.Equal(Enumerable.Range(0, Kinds).Select(i => $"kind_{i * 7 % Kinds}"), asked);
+        Assert.Equal(expected.Select(e => e.Id), hits.Select(h => h.ObjectId));
+        Assert.All(hits.Zip(expected), pair => Assert.Equal(pair.Second.Distance, pair.First.Distance, 4));
+
+        // A thread that never picked starts with less room than the crowd needs, and the first archetypes keep their cut.
+        TileObjectHit whole = hits.Find(h => h.ArchetypeId == "kind_2" && h.Distance < 10f);
+        Assert.InRange(whole.Distance, 8f, 8.75f);
+        var cut = new TileObjectCut(CutField(4f), new HashSet<string> { "kind_2" });
+        var first = new Thread(() => TileObjectRaycast.Pick(doc, catalogs, 0, origin, Vector3.UnitX, 60f, Bounds, hits, cut));
+        first.Start();
+        first.Join();
+        Assert.Equal(9f, hits.Find(h => h.ObjectId == whole.ObjectId).Distance);
+        Assert.Equal(expected.Count, hits.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_id_that_leads_elsewhere_spoils_no_pick(bool shared)
+    {
+        var doc = new TileWorldDocument();
+        doc.GetOrCreateRegion(default);
+        TileObject first = doc.AddObject("wall", 10, 10, 0, 0), second = doc.AddObject("wall", 14, 10, 0, 0);
+        if (shared)
+        {
+            var twin = new TileObject { Id = first.Id, ArchetypeId = "tree", X = 74, Z = 10 };
+            doc.GetOrCreateRegion(new(1, 0)).Objects.Add(twin);
+            doc.RebuildObjectIndex();
+            Assert.Same(twin, doc.FindObject(first.Id));
+        }
+        else
+        {
+            first.Id = 77;
+            Assert.Null(doc.FindObject(first.Id));
+        }
+        var asked = new List<string>();
+        bool Bounds(TileObjectArchetype archetype, out Vector3 min, out Vector3 max)
+        {
+            asked.Add(archetype.Id);
+            return TallBox(archetype, out min, out max);
+        }
+        var hits = new List<TileObjectHit>();
+
+        TileObjectRaycast.Pick(doc, Catalogs, 0, new Vector3(5f, 1f, -10.5f), Vector3.UnitX, 20f, Bounds, hits);
+
+        Assert.Equal(["wall"], asked);
+        Assert.Equal([(first.Id, "wall"), (second.Id, "wall")], hits.Select(h => (h.ObjectId, h.ArchetypeId)));
+        Assert.Equal(4f, hits[1].Distance - hits[0].Distance, 4);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the order of the cut set edits instead
+    public void A_pick_answers_for_the_world_before_its_bounds_source_or_cut_set_edits_it(bool inCut)
+    {
+        var doc = new TileWorldDocument();
+        doc.GetOrCreateRegion(default);
+        TileObject gone = doc.AddObject("wall", 10, 10, 0, 0), renamed = doc.AddObject("tree", 14, 10, 0, 0);
+        void Edit()
+        {
+            doc.RemoveObject(gone.Id);
+            renamed.ArchetypeId = "bush";
+        }
+        bool Box(TileObjectArchetype archetype, out Vector3 min, out Vector3 max)
+        {
+            if (!inCut) Edit();
+            return TallBox(archetype, out min, out max);
+        }
+        var opted = new SortedSet<string>(["none"], Comparer<string>.Create((left, right) =>
+        {
+            if (inCut) Edit();
+            return string.CompareOrdinal(left, right);
+        }));
+        var hits = new List<TileObjectHit>();
+        void Pick(TileObjectCut cut) =>
+            TileObjectRaycast.Pick(doc, Catalogs, 0, new Vector3(5f, 1f, -10.5f), Vector3.UnitX, 20f, Box, hits, cut);
+
+        Pick(new TileObjectCut(CutField(4f), opted));
+        Assert.Equal([(gone.Id, "wall"), (renamed.Id, "tree")], hits.Select(h => (h.ObjectId, h.ArchetypeId)));
+        Pick(default);
+        Assert.Equal([(renamed.Id, "bush")], hits.Select(h => (h.ObjectId, h.ArchetypeId)));
+    }
+
+    [Fact]
+    public void A_bounds_source_may_pick_while_it_is_asked()
+    {
+        var doc = new TileWorldDocument();
+        doc.GetOrCreateRegion(default);
+        TileObject wall = doc.AddObject("wall", 10, 10, 0, 0);
+        TileObject tree = doc.AddObject("tree", 10, 10, 0, 0);
+        TileObject bush = doc.AddObject("bush", 30, 10, 0, 0);
+        var inner = new List<TileObjectHit>();
+        bool Bounds(TileObjectArchetype archetype, out Vector3 min, out Vector3 max)
+        {
+            TileObjectRaycast.Pick(doc, Catalogs, 0, new Vector3(30.5f, 9f, -10.5f), -Vector3.UnitY, 10f, TallBox, inner);
+            return CutBoxes(archetype, out min, out max);
+        }
+        var hits = new List<TileObjectHit>();
+
+        // The second pick finds what the first one left on this thread.
+        for (int pick = 0; pick < 2; pick++)
+        {
+            TileObjectRaycast.Pick(doc, Catalogs, 0, new Vector3(10.5f, 9f, -10.5f), -Vector3.UnitY, 10f, Bounds, hits);
+            Assert.Equal([new(tree.Id, "tree", 6f), new(wall.Id, "wall", 7.25f)], hits);
+            Assert.Equal([new(bush.Id, "bush", 6f)], inner);
+        }
     }
 
     [Fact]

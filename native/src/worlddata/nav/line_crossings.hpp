@@ -3,6 +3,7 @@
 #include "map.hpp"
 
 #include <cmath>
+#include <limits>
 
 namespace khaoz::worlddata::nav {
 

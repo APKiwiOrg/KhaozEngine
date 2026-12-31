@@ -8,6 +8,8 @@
 namespace nav_test {
 
 [[nodiscard]] khaoz_nav_square_body described(const nav::body_identity& body);
+/// Every block of one square, read from its file through the C interface.
+[[nodiscard]] khaoz_worldstore_token read_blocks(const cut_pieces& pieces, nav::block_place square);
 
 /// A path world with every block of some pieces, made and asked through the C interface alone.
 class world_token {

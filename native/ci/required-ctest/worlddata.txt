@@ -40,6 +40,7 @@ worlddata.NavSearchPrices
 worlddata.NavSquareFile
 worlddata.NavWorld
 worlddata.NavWorldHandles
+worlddata.NavWorldLevels
 worlddata.NavWorldRest
 worlddata.NavWorldRoute
 worlddata.NavWorldUnload

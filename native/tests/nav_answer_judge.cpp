@@ -35,6 +35,33 @@ khaoz_nav_goal described(const nav::search_goal& goal, uint32_t first) {
 
 } // namespace
 
+khaoz_worldstore_token read_blocks(const cut_pieces& pieces, nav::block_place square) {
+    const auto identity = identity_of(pieces);
+    std::vector<khaoz_nav_square_body> bodies(identity.bodies.size());
+    std::ranges::transform(identity.bodies, bodies.begin(), [](const auto& body) { return described(body); });
+    const auto& [cell_size, origin_x, origin_z, edge] = identity.frame;
+    khaoz_nav_square_expected expected{};
+    expected.byte_size = sizeof(expected);
+    expected.abi_version = khaoz_native_abi_version();
+    expected.bodies = bodies.data();
+    expected.body_count = static_cast<uint32_t>(bodies.size());
+    expected.square_x = square.x;
+    expected.square_z = square.z;
+    expected.rules = identity.rules;
+    expected.cell_size = cell_size;
+    expected.origin_x = origin_x;
+    expected.origin_z = origin_z;
+    expected.edge = {edge.min_x, edge.min_z, edge.max_x, edge.max_z};
+    const auto& file = pieces.files.at(square);
+    std::vector<uint8_t> bytes(file.size());
+    std::ranges::transform(file, bytes.begin(), [](std::byte byte) { return std::to_integer<uint8_t>(byte); });
+    khaoz_worldstore_token blocks = 0;
+    khaoz_nav_refusal refusal{};
+    REQUIRE(khaoz_nav_square_read(bytes.data(), bytes.size(), &expected, 0xffff, &blocks, &refusal) == KHAOZ_OK);
+    REQUIRE(refusal.present == 0);
+    return blocks;
+}
+
 world_token::world_token(const cut_pieces& pieces) {
     const auto identity = identity_of(pieces);
     std::vector<khaoz_nav_square_body> bodies(identity.bodies.size());
@@ -42,28 +69,12 @@ world_token::world_token(const cut_pieces& pieces) {
     const auto& [cell_size, origin_x, origin_z, edge] = identity.frame;
     std::vector<khaoz_nav_world_square> squares;
     std::vector<khaoz_worldstore_token> blocks;
-    khaoz_nav_refusal refusal{};
     for (const auto& [place, file] : pieces.files) {
         squares.push_back({place.x, place.z});
-        khaoz_nav_square_expected expected{};
-        expected.byte_size = sizeof(expected);
-        expected.abi_version = khaoz_native_abi_version();
-        expected.bodies = bodies.data();
-        expected.body_count = static_cast<uint32_t>(bodies.size());
-        expected.square_x = place.x;
-        expected.square_z = place.z;
-        expected.rules = identity.rules;
-        expected.cell_size = cell_size;
-        expected.origin_x = origin_x;
-        expected.origin_z = origin_z;
-        expected.edge = {edge.min_x, edge.min_z, edge.max_x, edge.max_z};
-        std::vector<uint8_t> bytes(file.size());
-        std::ranges::transform(file, bytes.begin(), [](std::byte byte) { return std::to_integer<uint8_t>(byte); });
-        REQUIRE(khaoz_nav_square_read(bytes.data(), bytes.size(), &expected, 0xffff, &blocks.emplace_back(),
-                                      &refusal) == KHAOZ_OK);
-        REQUIRE(refusal.present == 0);
+        blocks.push_back(read_blocks(pieces, place));
     }
     khaoz_nav_world_desc desc{};
+    khaoz_nav_refusal refusal{};
     desc.byte_size = sizeof(desc);
     desc.abi_version = khaoz_native_abi_version();
     desc.bodies = bodies.data();

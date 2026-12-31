@@ -396,6 +396,8 @@ void add_indoor(const fp::FpScope& fp, const membership_cold_view& input, const 
         const auto key = patch_for_cell(surface.ground.id, cell);
         const auto acquired = view.patch(key);
         if (acquired.status != surface_patch_status::present && acquired.status != surface_patch_status::known_empty) {
+            if (view.has_no_patch_in_window(key, surface.ground.role))
+                continue;
             space_refusal reason{refusal_reason::patch_unavailable};
             reason.detail.patch(key)
                 .surface_id(surface.ground.id)

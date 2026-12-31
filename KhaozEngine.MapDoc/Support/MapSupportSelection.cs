@@ -95,10 +95,8 @@ internal static class MapSupportSelection
                     MapPatchKey key = MapPatchKey.ForCell(surface.Id, x, z);
                     if (!view.TryAcquiredPatch(key, out MapSurfacePatch? patch, out MapPatchStatus status))
                     {
-                        // A complete acquisition reads every patch that meets its scope, and the point lies inside the
-                        // scope. A floor captured through incident records or an empty neighbouring slot therefore holds
-                        // no cell here when its slot was never read. A recorded unavailable read still refuses.
-                        if (!view.HasRead(key)) continue;
+                        // A floor captured through incident records or an empty neighbouring slot may hold no cell here.
+                        if (view.HasNoPatchInWindow(key, surface.Role)) continue;
                         return Failure(MapSupportStatus.MissingGeometry, $"patch {key}: {status}");
                     }
                     if (patch is not null) cells.Add(new(key, MapLowerCellClassifier.SlotCell(x, z)));

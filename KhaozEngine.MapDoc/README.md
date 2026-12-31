@@ -1186,14 +1186,14 @@ view's acquired XZ extent, for example a marker past every patch of `CompleteVie
 Outside and returns MissingGeometry. Uncovered scope refuses, while covered ground that no authored space owns is
 Outside.
 
-The shared seat query acquires a 2 m scope around each point. A complete acquisition reads every patch that meets
-that scope, so a floor it captures only through records incident to another patch, or through an empty neighbouring
-slot, holds no cell at the point when its own slot was never read, and the query skips it. A recorded unavailable read
-still refuses with MissingGeometry. Support-bound markers and placements on sparse floors therefore seat on their
-named owner, and `MapPrefabResolver.Expand` and native resolution agree. `SeatSupportSlotTests` pins both cases.
-Completeness is relative to the acquisition's own filters. The seat query acquires every role with no space or height
-filter, so a skipped slot holds nothing at the point anywhere in the world. A caller that filters roles, spaces or
-height gets an answer scoped to that filter and must acquire the geometry its support search needs.
+The shared seat query acquires a 2 m scope around each point. A complete acquisition without a filter reads every patch
+that meets that scope, so a floor it captures only through records incident to another patch, or through an empty
+neighbouring slot, holds no cell at the point when its own slot was never read. The support query skips the floor there,
+and membership skips its indoor span. A recorded unavailable read still refuses with MissingGeometry. Support-bound
+markers and placements on sparse floors therefore seat on their named owner, and `MapPrefabResolver.Expand` and native
+resolution agree. The seat query acquires every role with no space or height filter. A caller that filters roles, spaces
+or height cannot tell an empty slot from a floor that its filter hides, so a point over such a slot refuses with
+MissingGeometry.
 
 ### Marker names, lookup and typed views
 

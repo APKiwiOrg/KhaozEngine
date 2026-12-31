@@ -1,7 +1,10 @@
+#include "common/fp_scope.hpp"
 #include "map_page_trace.hpp"
 #include "map_root_trace.hpp"
 #include "map_session_folder.hpp"
 #include "worlddata/map/effective_acquire.hpp"
+#include "worlddata/map/effective_annotation_geometry.hpp"
+#include "worlddata/map/effective_seats.hpp"
 #include "worlddata/map/membership_cold_query.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/surface_page_lookup.hpp"
@@ -314,6 +317,68 @@ void compare(std::string_view fixture, std::size_t expected) {
     }
 }
 
+std::string support_text(const support_result& answer) {
+    return std::to_string(static_cast<int>(answer.status())) + "," +
+           std::string(answer.face ? answer.face->owner : std::string_view("-")) + "," + float_bits(answer.world_y) +
+           "," + std::string(answer.space.value_or("-")) + "," + std::string(answer.witness.scoped_digest);
+}
+
+/// The window of a seat 2 m around its point, with the limit that the row names.
+struct seat_window {
+    static constexpr std::array ceilings{surface_role::ceiling, surface_role::paint_override};
+    static constexpr std::array<std::string_view, 1> region{"region"};
+    float_xz point;
+    space_scope scope{};
+
+    explicit seat_window(const std::vector<std::string>& row) {
+        const auto corner = split(row[3], ',');
+        REQUIRE(corner.size() == 2);
+        point = {std::bit_cast<float>(static_cast<std::uint32_t>(std::stoul(corner[0], nullptr, 16))),
+                 std::bit_cast<float>(static_cast<std::uint32_t>(std::stoul(corner[1], nullptr, 16)))};
+        scope.minimum = {point.x - 2, point.z - 2};
+        scope.maximum = {point.x + 2, point.z + 2};
+        scope.roles =
+            row[4] == "roles" ? std::span<const surface_role>(ceilings) : std::span<const surface_role>(roles);
+        if (row[4] == "-,10")
+            scope.max_y = 10.0F;
+        if (row[4] == "-10,-")
+            scope.min_y = -10.0F;
+        if (row[4] == region.front())
+            scope.space_ids = region;
+    }
+};
+
+std::string seat_answer(const khaoz::fp::FpScope& fp, const composed_source& source,
+                        const std::vector<std::string>& row) {
+    constexpr float reach = 60;
+    const seat_window window(row);
+    const std::array<std::string_view, 1> hashes{row[1]};
+    const auto acquired = acquire_effective(source, acquisition_request{window.scope, hashes});
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scoped_acquisition>>(acquired));
+    const auto& view = std::get<std::shared_ptr<const scoped_acquisition>>(acquired)->view();
+    const exact_point world{exact_annotation_value(window.point.x), {}, exact_annotation_value(window.point.z)};
+    const membership_frame_point place{{}, window.point.x, 0, window.point.z};
+    const membership_cold_view cold(view);
+    const auto member = query_cold_membership(cold, place, world).observation;
+    const auto named = select_support(cold, {place, "ground", {}, {}, 0, 0, {}}, true, world);
+    const auto highest = select_support(cold, {place, {}, "yard", {}, reach, reach, {}}, false, world);
+    std::string seated = "-";
+    if (row[4] == "-")
+        seated = support_text(sample_effective_support(fp, world, {"Space", {}, "yard", 0.0F, reach, reach},
+                                                       {source, hashes, window.scope.limits, "seat", false})
+                                  .result);
+    const patch_key_view slot{"ledge", 0, 0};
+    const auto reads = join_rows(view.reads, ' ', [](const space_patch_read& read) {
+        return key_text(read.key) + "=" + std::to_string(static_cast<int>(read.status));
+    });
+    return std::to_string(static_cast<int>(view.status)) + "|" + reads + "|" +
+           (view.has_no_patch_in_window(slot, static_cast<std::uint8_t>(surface_role::support_floor)) ? "1" : "0") +
+           "|" + std::to_string(static_cast<int>(member.status())) + "," + std::string(member.space.value_or("-")) +
+           "," + join_rows(member.domain_keys, '/', [](std::string_view key) { return std::string(key); }) + "," +
+           std::string(member.witness.scoped_digest) + "|" + support_text(named.result) + "|" +
+           support_text(highest.result) + "|" + seated;
+}
+
 } // namespace
 
 TEST_CASE("effective and composed windows reproduce managed facts and rooms" * doctest::test_suite("map_effective")) {
@@ -353,6 +418,22 @@ TEST_CASE("composed discovery windows match the managed float halo" * doctest::t
                                 local->min_y ? float_bits(*local->min_y) : "-",
                                 local->max_y ? float_bits(*local->max_y) : "-"};
         CHECK(join_rows(values, ',', [](const auto& text) { return text; }) == fields[2]);
+    }
+}
+
+TEST_CASE("seats beside a slot border match the managed support" * doctest::test_suite("map_effective")) {
+    const auto rows = lines_of("fixtures/map/effective-seats.tsv");
+    REQUIRE(rows.size() == 23);
+    const khaoz::fp::FpScope fp;
+    for (const auto& line : rows) {
+        const auto row = split(line, '\t');
+        REQUIRE(row.size() == 6);
+        CAPTURE(row[0]);
+        const auto context =
+            std::make_shared<context_rows>(std::vector<std::string>{row[0], "", row[1], row[2], "-", "-"});
+        const auto built = composed_source::build(context->geometry->lease(), context->input(), context);
+        REQUIRE(std::holds_alternative<composed_source>(built));
+        CHECK(seat_answer(fp, std::get<composed_source>(built), row) == row[5]);
     }
 }
 

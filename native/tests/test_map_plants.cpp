@@ -42,6 +42,9 @@ constexpr int clearance_cases = 120;
 
 /// The acquisition scope of a case, which the managed driver computes from its patches.
 void load_scope(std::ifstream& file, map::space_scope& scope) {
+    static constexpr std::array roles{map::surface_role::support_floor, map::surface_role::ceiling,
+                                      map::surface_role::paint_override};
+    scope.roles = roles;
     std::string row;
     REQUIRE(std::getline(file, row));
     if (row.ends_with('\r'))

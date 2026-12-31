@@ -416,7 +416,10 @@ public sealed class MapSpaceMembership
                     {
                         MapCellDemand cell = new(MapPatchKey.ForCell(surface.Id, x, z), MapLowerCellClassifier.SlotCell(x, z));
                         if (!_view.TryAcquiredPatch(cell.Patch, out MapSurfacePatch? patch, out MapPatchStatus status))
+                        {
+                            if (_view.HasNoPatchInWindow(cell.Patch, surface.Role)) continue;
                             return Failure(MapMembershipStatus.MissingGeometry, $"indoor span '{span.Id}' patch {cell.Patch}: {status}");
+                        }
                         if (patch is null) continue;
                         int lx = cell.SlotCell % 64 - patch.CellMinX, lz = cell.SlotCell / 64 - patch.CellMinZ;
                         if (lx < 0 || lx >= patch.Width || lz < 0 || lz >= patch.Depth ||

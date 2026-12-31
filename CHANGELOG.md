@@ -8,6 +8,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- An object, marker or spawn that takes its height from the ground finds it near the edge of a 64 by 64 cell square of
+  the map, also when a small indoor floor lies elsewhere in that square. The editor could show no view with such an
+  object in it. `MapSupportQuery` answers `MissingGeometry` where a height, space or role filter of its view may hide a
+  floor under the point. It used to answer without that floor.
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object of a map is a roof in every window as soon as the map or any of its buildings names it, also when that

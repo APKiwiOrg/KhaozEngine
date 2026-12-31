@@ -40,10 +40,32 @@ public sealed partial class TileWorldView
         return RoofRule.IsHidden(footprint, plane);
     }
 
-    internal bool HidesRoofsOn(int plane)
+    /// <summary>The roof rule of this moment. A warning about the interior waits for the next frame, so this runs no function of the game.</summary>
+    internal TileRoofVisibilityRule ReadRoofRule()
     {
-        EnsureInterior();
-        return RoofRule.AnyHiddenOn(plane);
+        FillInterior();
+        return RoofRule;
+    }
+
+    void EnsureInterior()
+    {
+        FillInterior();
+        if (!_interior.Truncated || _interiorTruncationLogged) return;
+        // Once per view: the observer standing in an over-flagged interior would otherwise log every frame they
+        // walk through it. Developer diagnostics, never shown to a player, so it is deliberately not localized.
+        _interiorTruncationLogged = true;
+        _options.Log?.Invoke($"tile world: the interior around tile ({_observer.X}, {_observer.Z}) on plane " +
+                             $"{_observer.Plane} is larger than {MaxInteriorTiles} tiles, so the roofs past that " +
+                             "stay visible. Check the Indoors flags there.");
+    }
+
+    // Refills the observer's interior when a move or an edit left it stale. Lazy rather than eager so a game
+    // that sets Observer every frame pays one flood fill per tile it actually walks onto.
+    void FillInterior()
+    {
+        if (!_interiorStale) return;
+        _interiorStale = false;
+        _interior.Rebuild(_doc, _observer, ObserverIndoors);
     }
 
     // Queues one region-plane's roofs: the visible ones through the ordinary prop path, the hidden ones as

@@ -50,14 +50,17 @@ public sealed partial class TileWorldView
     /// <param name="maxDistance">Farthest accepted hit in world metres, inclusive.</param>
     public TileHit? PickSurface(int plane, Vector3 origin, Vector3 direction, float maxDistance = 2000f)
     {
+        return CanPickSurface(plane, origin, direction, maxDistance)
+            ? TileNativePicker.Surface(_doc, _catalogs, plane, origin, direction, maxDistance, PickScene(plane))
+            : null;
+    }
+
+    internal bool CanPickSurface(int plane, Vector3 origin, Vector3 direction, float maxDistance)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
         float lengthSquared = direction.LengthSquared();
-        if (plane < 0 || plane >= _planes || !(maxDistance >= 0f)
-            || !(lengthSquared >= 1e-12f) || !float.IsFinite(lengthSquared)
-            || !IsFinite(origin)) return null;
-
-        return TileNativePicker.Surface(_doc, _catalogs, plane, origin, direction, maxDistance,
-            PickScene(plane));
+        return plane >= 0 && plane < _planes && maxDistance >= 0f
+            && lengthSquared >= 1e-12f && float.IsFinite(lengthSquared) && IsFinite(origin);
     }
 
     internal bool IsGameplayObject(TileObject o) => IsGameplayRegion(RegionCoord.Of(o.X, o.Z));

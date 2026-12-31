@@ -42,14 +42,15 @@ internal static unsafe class TileNativePicker
     internal static TileHit? Surface(TileWorldDocument doc, TileWorldCatalogs catalogs, int plane,
         Vector3 origin, Vector3 direction, float limit, Scene scene)
     {
-        var view = TileNativeWorld.Of(doc).AcquireQueries(catalogs);
-        try
-        {
-            var request = TileLiveHeightQueries.RayRequest(plane, origin, direction, limit);
-            var result = Query(view, request, scene, KHAOZ_TILES_PICK_SURFACE, default, default, default);
-            return result.surface.found != 0 ? TileLiveHeightQueries.Hit(result.surface) : null;
-        }
-        finally { view.Return(); }
+        var world = TileNativeWorld.Of(doc).AcquireQueries(catalogs);
+        try { return Surface(world, TileLiveHeightQueries.RayRequest(plane, origin, direction, limit), scene); }
+        finally { world.Return(); }
+    }
+
+    internal static TileHit? Surface(TileQueryView world, khaoz_tiles_ray_request request, Scene scene)
+    {
+        var result = Query(world, request, scene, KHAOZ_TILES_PICK_SURFACE, default, default, default);
+        return result.surface.found != 0 ? TileLiveHeightQueries.Hit(result.surface) : null;
     }
 
     internal static int Objects(TileWorldDocument document, TileWorldCatalogs catalogs, int plane,

@@ -133,7 +133,7 @@ public sealed partial class TileWorldView
         }
     }
 
-    TileNativePicker.Scene PickScene(int plane)
+    internal TileNativePicker.Scene PickScene(int plane)
     {
         PlaneInputs cached = _pickInputs.ForPlane(this, plane);
         return new(cached.Regions, cached.Water, _pickInputs.Cut(this), _pickInputs.Archetypes(this), _pickInputs.Units);

@@ -11,7 +11,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - An object, marker or spawn that takes its height from the ground finds it near the edge of a 64 by 64 cell square of
   the map, also when a small indoor floor lies elsewhere in that square. The editor could show no view with such an
   object in it. A surface source of your own that ends its search with `MapFindStatus.Incomplete` gives an incomplete
-  window, also when it names nothing that is unavailable. It used to give a complete one.
+  window, also when it names nothing that is unavailable. It used to give a complete one. A membership question in such
+  a window refuses, because a floor with a room may be missing. `MapMembershipResult.Finding` now also names the indoor
+  span and the patch when a patch that was not read refused the question.
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object of a map is a roof in every window as soon as the map or any of its buildings names it, also when that

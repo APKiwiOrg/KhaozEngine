@@ -55,7 +55,7 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
             }
             var slot = MapPatchKey.ForCell(Ledge, (long)MathF.Floor(seat.X), (long)seat.Z);
             bool absent = view.HasNoPatchInWindow(slot, MapSurfaceRole.SupportFloor);
-            string refused = Refused(member, view, slot);
+            string refused = Refused(member);
             found.Add((seat, member.Status, highest.Status, refused));
             var options = MapDocumentFile.CreateCompactOptions(MapDocRegistry.CreateDefault());
             Row(text, seat.Name, digest, JsonSerializer.Serialize(doc, options), $"{Bits(seat.X)},{Bits(seat.Z)}", seat.Limit,
@@ -77,11 +77,13 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
 
     /// <summary>A source of a game may stop its search without a list of what it did not reach. The window must not pass for complete.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_search_that_ends_early_leaves_the_window_incomplete(bool composed)
+    [InlineData(false, 0.75f)]
+    [InlineData(true, 0.75f)]
+    [InlineData(false, 32.25f)]
+    [InlineData(true, 32.25f)]
+    public void A_search_that_ends_early_leaves_the_window_incomplete(bool composed, float x)
     {
-        var seat = new Seat("ended-early", 0.75f, 32.25f, new("under", Span: Porch(-50, 300)));
+        var seat = new Seat("ended-early", x, 32.25f, new("under", Span: Porch(-50, 300)));
         var doc = Document(seat);
         string digest = new('a', 64);
         var world = new MapExactPoint(MapExactValue.FromSingle(seat.X), default, MapExactValue.FromSingle(seat.Z));
@@ -95,6 +97,8 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
             var member = new MapSpaceMembership(view).QueryExact(world);
             Assert.Equal(early ? MapMembershipStatus.MissingGeometry : MapMembershipStatus.Resolved, member.Status);
             Assert.Equal(!early, member.DomainKeys.Contains("porch"));
+            // Only the empty slot beside a border names the floor.
+            Assert.Equal(early && !composed && x < 2 ? Ledge : null, member.Finding?.SurfaceId);
         }
     }
 
@@ -125,13 +129,10 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
         }
     }
 
-    /// <summary>The span that a refused membership names, with the slot and the state of the patch, or a dash when it names none.</summary>
-    static string Refused(MapMembershipResult answer, MapScopedSurfaces view, MapPatchKey slot)
-    {
-        view.TryAcquiredPatch(slot, out _, out var state);
-        bool named = new[] { "porch", slot.ToString(), state.ToString() }.All(name => answer.Detail?.Contains(name, StringComparison.Ordinal) == true);
-        return named ? $"porch/{Key(slot)}={(int)state}" : "-";
-    }
+    /// <summary>The reason of a refused membership with its span, patch, cell and state, or a dash when it names no span.</summary>
+    static string Refused(MapMembershipResult answer) =>
+        answer.Finding is { RecordId: { } span, Patch: { } patch, SlotCell: { } cell, PatchStatus: { } state } finding
+            ? $"{(int)finding.Reason}/{span}/{Key(patch)}/{cell}={(int)state}" : "-";
 
     static string Support(MapSupportResult answer) => string.Join(',', (int)answer.Status, answer.Face?.OwnerId ?? "-", Bits(answer.WorldY),
         answer.SpaceId ?? "-", answer.Witness.ScopedDigest);
@@ -143,6 +144,7 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
         foreach (var (name, x, z) in borders)
             foreach (string place in new[] { "same", "neighbour", "under" })
                 yield return new($"{name}-{place}", x, z, new(place, Span: porch));
+        yield return new("inside-under", 32.25f, 32.25f, new("under", Span: porch));
         yield return new("west-of-the-first-slot", 0.75f - MapPatchKey.SlotCells, 32.25f, new("same", Span: porch));
         yield return new("only-floors", 0.75f, 32.25f, new("same", Span: porch), "floors");
         // The hidden floor would hold the point in its span, or carry it.

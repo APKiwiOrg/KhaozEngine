@@ -24,6 +24,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -350,14 +351,19 @@ struct seat_window {
     }
 };
 
-/// The span that a refused membership names, with the slot and the state of the patch, or a dash when it names none.
+/// The reason of a refused membership with its span, patch, cell and state, or a dash when it names no span.
 std::string refused_text(const membership_cold_observation& answer) {
     const auto& reason = answer.reason();
     if (!reason || !reason->detail.has(refusal_field::record_id))
         return "-";
+    REQUIRE(reason->detail.has(refusal_field::patch));
+    REQUIRE(reason->detail.has(refusal_field::slot_cell));
+    REQUIRE(reason->patch_status);
     const auto& key = reason->detail.patch();
-    return std::string(reason->detail.record_id().view()) + "/" +
-           key_text({key.surface_id.view(), key.slot_x, key.slot_z}) + "=" +
+    return std::to_string(static_cast<int>(reason->detail.reason)) + "/" +
+           std::string(reason->detail.record_id().view()) + "/" +
+           key_text({key.surface_id.view(), key.slot_x, key.slot_z}) + "/" +
+           std::to_string(reason->detail.slot_cell()) + "=" +
            std::to_string(static_cast<int>(filled(reason->patch_status)));
 }
 
@@ -475,7 +481,7 @@ TEST_CASE("composed discovery windows match the managed float halo" * doctest::t
 
 TEST_CASE("seats beside a slot border match the managed support" * doctest::test_suite("map_effective")) {
     const auto rows = lines_of("fixtures/map/effective-seats.tsv");
-    REQUIRE(rows.size() == 25);
+    REQUIRE(rows.size() == 26);
     const khaoz::fp::FpScope fp;
     for (const auto& line : rows) {
         const auto row = split(line, '\t');
@@ -491,30 +497,53 @@ TEST_CASE("seats beside a slot border match the managed support" * doctest::test
 
 TEST_CASE("a search that ends early leaves the window incomplete" * doctest::test_suite("map_effective")) {
     const auto rows = lines_of("fixtures/map/effective-seats.tsv");
-    const auto line = std::ranges::find_if(rows, [](const auto& text) { return text.starts_with("west-under\t"); });
-    REQUIRE(line != rows.end());
-    const auto row = split(*line, '\t');
-    const auto context = std::make_shared<context_rows>(std::vector<std::string>{row[0], "", row[1], row[2], "-", "-"});
-    const auto built = composed_source::build(context->geometry->lease(), context->input(), context);
-    REQUIRE(std::holds_alternative<composed_source>(built));
-    const auto& source = std::get<composed_source>(built);
-    const seat_window window(row);
-    const exact_point world{exact_annotation_value(window.point.x), {}, exact_annotation_value(window.point.z)};
-    for (const bool early : {false, true}) {
-        CAPTURE(early);
-        auto session = opened(source, window.scope);
-        if (early)
-            session = std::make_unique<search_that_ends_early>(std::move(session), patch_key_view{"ledge", 0, 0});
-        const auto acquired = scoped_acquisition::acquire(*session, {window.scope});
-        REQUIRE(std::holds_alternative<std::shared_ptr<const scoped_acquisition>>(acquired));
-        const auto& view = std::get<std::shared_ptr<const scoped_acquisition>>(acquired)->view();
-        CHECK(view.status == (early ? space_acquire_status::incomplete : space_acquire_status::complete));
-        CHECK(view.witness.complete == !early);
-        const membership_cold_view cold(view);
-        const auto member = query_cold_membership(cold, {{}, window.point.x, 0, window.point.z}, world).observation;
-        CHECK(member.status() == (early ? membership_status::missing_geometry : membership_status::resolved));
-        CHECK((std::ranges::find(member.domain_keys, "porch") != member.domain_keys.end()) == !early);
-        CHECK(refused_text(member) == (early ? "porch/" + hex("ledge") + ",0,0=2" : "-"));
+    // Only the empty slot beside a border names the floor.
+    const std::array<std::pair<std::string_view, refusal_reason>, 2> seats{
+        {{"west-under\t", refusal_reason::patch_unavailable},
+         {"inside-under\t", refusal_reason::acquisition_incomplete}}};
+    for (const auto& [name, reason] : seats) {
+        CAPTURE(name);
+        const auto line = std::ranges::find_if(rows, [&](const auto& text) { return text.starts_with(name); });
+        REQUIRE(line != rows.end());
+        const auto row = split(*line, '\t');
+        const auto context =
+            std::make_shared<context_rows>(std::vector<std::string>{row[0], "", row[1], row[2], "-", "-"});
+        const auto built = composed_source::build(context->geometry->lease(), context->input(), context);
+        REQUIRE(std::holds_alternative<composed_source>(built));
+        const auto& source = std::get<composed_source>(built);
+        const seat_window window(row);
+        const exact_point world{exact_annotation_value(window.point.x), {}, exact_annotation_value(window.point.z)};
+        for (const bool early : {false, true}) {
+            CAPTURE(early);
+            auto session = opened(source, window.scope);
+            if (early)
+                session = std::make_unique<search_that_ends_early>(std::move(session), patch_key_view{"ledge", 0, 0});
+            const auto acquired = scoped_acquisition::acquire(*session, {window.scope});
+            REQUIRE(std::holds_alternative<std::shared_ptr<const scoped_acquisition>>(acquired));
+            const auto& view = std::get<std::shared_ptr<const scoped_acquisition>>(acquired)->view();
+            CHECK(view.status == (early ? space_acquire_status::incomplete : space_acquire_status::complete));
+            CHECK(view.witness.complete == !early);
+            const membership_cold_view cold(view);
+            const auto member = query_cold_membership(cold, {{}, window.point.x, 0, window.point.z}, world).observation;
+            CHECK(member.status() == (early ? membership_status::missing_geometry : membership_status::resolved));
+            CHECK((std::ranges::find(member.domain_keys, "porch") != member.domain_keys.end()) == !early);
+            REQUIRE(member.reason().has_value() == early);
+            if (early)
+                CHECK(filled(member.reason()).detail.reason == reason);
+            CHECK(refused_text(member) ==
+                  (early && reason == refusal_reason::patch_unavailable
+                       ? std::to_string(static_cast<int>(reason)) + "/porch/" + hex("ledge") + ",0,0/2048=2"
+                       : "-"));
+            if (early && reason == refusal_reason::acquisition_incomplete) {
+                const std::array elsewhere{space_unavailable{"patch", {"ground", 9, 9}, surface_patch_status::missing}};
+                auto named = view;
+                named.unavailable = elsewhere;
+                const membership_cold_view known(named);
+                CHECK(
+                    query_cold_membership(known, {{}, window.point.x, 0, window.point.z}, world).observation.status() ==
+                    membership_status::resolved);
+            }
+        }
     }
 }
 

@@ -82,10 +82,10 @@ class pipeline_executable_profile {
         if (!feature_)
             return VK_ERROR_FEATURE_NOT_PRESENT;
         auto* head = static_cast<const VkBaseInStructure*>(desc.pNext);
-        vulkan::portability_subset_features portability;
+        vulkan::portability_subset_features portability_features;
         const bool portable = head != nullptr && head->sType == vulkan::portability_subset_features_type;
         if (portable) {
-            portability = *as<vulkan::portability_subset_features>(head);
+            portability_features = *as<vulkan::portability_subset_features>(head);
             head = head->pNext;
         }
         if (head == nullptr || head->sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES ||
@@ -102,9 +102,9 @@ class pipeline_executable_profile {
             return VK_ERROR_FEATURE_NOT_PRESENT;
         features13.pNext = nullptr;
         features12.pNext = &features13;
-        portability.pNext = &features12;
+        portability_features.pNext = &features12;
         auto filtered = desc;
-        filtered.pNext = portable ? static_cast<const void*>(&portability) : &features12;
+        filtered.pNext = portable ? static_cast<const void*>(&portability_features) : &features12;
         std::vector<const char*> native;
         std::ranges::copy_if(extensions, std::back_inserter(native), [](auto name) { return !extension(name); });
         filtered.enabledExtensionCount = static_cast<uint32_t>(native.size());

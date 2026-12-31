@@ -376,7 +376,7 @@ TEST_SUITE("nav_world") {
         REQUIRE(search.result().state == search_state::work_limit);
         const std::array<std::shared_ptr<const nav::block>, 1> put{after.pieces.blocks.at({1, 0})};
         newest = newest->with(put);
-        CHECK(newest->find({0, 0})->joined->facts == before.world->find({0, 0})->joined->facts);
+        CHECK(newest->find({0, 0})->joined->facts.get() == before.world->find({0, 0})->joined->facts.get());
         CHECK(ask(newest, request).found.status == search_status::partial);
         search.run();
         const auto found = search.result();

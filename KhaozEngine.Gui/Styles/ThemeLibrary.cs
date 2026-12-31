@@ -19,9 +19,14 @@ internal sealed class ThemeLibrary
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         if (!ThemeNames.IsThemeName(name))
             throw new ArgumentException("The name of a theme has small letters, figures and hyphens.", nameof(name));
-        if (!_folders.TryAdd(name, Path.GetFullPath(folder)))
-            throw new ArgumentException("A theme with this name is registered.", nameof(name));
+        string path = Path.GetFullPath(folder);
+        lock (_folders)
+            if (!_folders.TryAdd(name, path))
+                throw new ArgumentException("A theme with this name is registered.", nameof(name));
     }
 
-    internal bool TryFolder(string name, out string folder) => _folders.TryGetValue(name, out folder!);
+    internal bool TryFolder(string name, out string folder)
+    {
+        lock (_folders) return _folders.TryGetValue(name, out folder!);
+    }
 }

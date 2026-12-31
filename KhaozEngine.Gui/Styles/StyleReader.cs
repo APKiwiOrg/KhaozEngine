@@ -135,6 +135,9 @@ internal static class StyleReader
             case "change":
                 look.Change = Once(look.Change, node.Size(ThemeBounds.Milliseconds), node);
                 return true;
+            case "pulse":
+                look.Pulse = Once(look.Pulse, RawPulse.Read(node), node);
+                return true;
             default:
                 return false;
         }

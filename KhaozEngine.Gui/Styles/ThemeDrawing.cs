@@ -1,0 +1,205 @@
+using System;
+using System.Numerics;
+using KhaozEngine.Gpu;
+using KhaozEngine.Render2D.Internal;
+
+namespace KhaozEngine.Gui.Styles;
+
+internal readonly record struct ThemeBox(Vector4 Bounds, Vector4 Radii, Vector2 Move, StyleNumber Style, ThemeBlend Blend, bool Focus, bool Window);
+
+internal sealed class ThemeDrawing(CanvasRows rows)
+{
+    private const uint Snap = CanvasRows.Snap;
+    private readonly ThemeBoxPaint _paint = new(rows);
+    private readonly ThemePictureDrawing _pictures = new(rows);
+    private readonly ThemeWindowLights _lights = new(rows);
+    private ThemeStyles _styles = null!;
+    private ThemeAtlas _atlas = null!;
+    private float _factor;
+    private double _clock;
+    private bool _steady;
+
+    internal void BeginFrame(ThemeAssets assets, double milliseconds, bool steady) =>
+        BeginFrame(assets.Styles, assets.Atlas, assets.Factor, milliseconds, steady);
+
+    internal void BeginFrame(ThemeStyles styles, ThemeAtlas atlas, float factor, double milliseconds, bool steady)
+    {
+        if (!double.IsFinite(milliseconds) || milliseconds < 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
+        if (!float.IsFinite(factor) || factor <= 0) throw new ArgumentOutOfRangeException(nameof(factor));
+        _lights.BeginFrame();
+        _styles = styles;
+        _atlas = atlas;
+        _factor = factor;
+        _clock = milliseconds;
+        _steady = steady;
+    }
+
+    internal void BeginWindow(Vector4 bounds) => _lights.BeginWindow(Pixels(bounds));
+
+    internal void EndWindow() => _lights.EndWindow(_atlas, _pictures, _factor, _clock, _steady);
+
+    internal void BeginScroll(Vector4 bounds, ThemeCorners corners = default) =>
+        _lights.BeginScroll(Pixels(bounds), ThemeBoxPaint.Scaled(corners, _factor));
+
+    internal void EndScroll() => _lights.EndScroll();
+
+    internal ThemeBox BeginBox(Vector4 bounds, StyleNumber style, StyleState state, ref ThemeTransition transition,
+        bool focus = false, bool window = false) =>
+        BeginBox(bounds, style, transition.Advance(state, _styles.Look(style, state).Change, _clock), focus, window);
+
+    internal ThemeBox BeginBox(Vector4 bounds, StyleNumber style, StyleState state, bool focus = false, bool window = false) =>
+        BeginBox(bounds, style, ThemeBlend.At(state), focus, window);
+
+    private ThemeBox BeginBox(Vector4 bounds, StyleNumber style, ThemeBlend blend, bool focus, bool window)
+    {
+        ref readonly StyleLook from = ref _styles.Look(style, blend.From);
+        ref readonly StyleLook to = ref _styles.Look(style, blend.To);
+        Vector2 move = Vector2.Lerp(from.Move, to.Move, blend.Share);
+        Vector4 box = Pixels(bounds + new Vector4(move, 0, 0));
+        Vector4 radii = Vector4.Lerp(ThemeBoxPaint.Scaled(from.Radius, _factor),
+            ThemeBoxPaint.Scaled(to.Radius, _factor), blend.Share);
+        var drawing = new ThemeBox(box, radii, move, style, blend, focus, window);
+        if (box.Z > 0 && box.W > 0)
+            Back(drawing, from, to);
+        return drawing;
+    }
+
+    internal void EndBox(in ThemeBox draw)
+    {
+        if (draw.Bounds.Z <= 0 || draw.Bounds.W <= 0) return;
+        ref readonly StyleLook from = ref _styles.Look(draw.Style, draw.Blend.From);
+        ref readonly StyleLook to = ref _styles.Look(draw.Style, draw.Blend.To);
+        Front(draw, from, to);
+        if (!draw.Focus) return;
+
+        ref readonly StyleLook focus = ref _styles.Look(draw.Style, StyleState.Focus);
+        var overlay = draw with { Radii = ThemeBoxPaint.Scaled(focus.Radius, _factor), Blend = ThemeBlend.At(StyleState.Focus) };
+        Back(overlay, focus, focus);
+        Front(overlay, focus, focus);
+    }
+
+    internal void Box(Vector4 bounds, StyleNumber style, StyleState state, bool focus = false, bool window = false) =>
+        EndBox(BeginBox(bounds, style, state, focus, window));
+
+    internal void Box(Vector4 bounds, StyleNumber style, StyleState state, ref ThemeTransition transition,
+        bool focus = false, bool window = false) =>
+        EndBox(BeginBox(bounds, style, state, ref transition, focus, window));
+
+    internal void Content(in ThemeBox draw, IGpuTexture texture, Vector4 bounds, Vector4 uv, bool linear = false)
+    {
+        ThemeContent from = _styles.Look(draw.Style, draw.Blend.From).Content;
+        ThemeContent to = _styles.Look(draw.Style, draw.Blend.To).Content;
+        float share = draw.Blend.Share;
+        var content = new ThemeContent(Primitives.Color.FromVector4(ThemeBoxPaint.Tint(from.Tint, to.Tint, share)),
+            ThemeBoxPaint.Lerp(from.Grey, to.Grey, share), ThemeBoxPaint.Lerp(from.Bright, to.Bright, share),
+            ThemeBoxPaint.Lerp(from.Opacity, to.Opacity, share));
+        _pictures.Content(texture, Pixels(bounds + new Vector4(draw.Move, 0, 0)), uv, content, linear);
+    }
+
+    internal void Bar(Vector4 bounds, StyleNumber fill, StyleNumber front, StyleState state, float value, Vector2 frontSize)
+    {
+        if (!float.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
+        if (value <= 0) return;
+        if (value >= 1)
+        {
+            Box(bounds, fill, state);
+            return;
+        }
+
+        Vector4 full = Pixels(bounds);
+        float cut = MathF.Round(full.Z * value);
+        if (cut > 0)
+        {
+            rows.BeginClip(full with { Z = cut }, flags: Snap);
+            Box(bounds, fill, state);
+            rows.EndClip();
+        }
+        float x = (full.X + cut) / _factor - frontSize.X * 0.5f;
+        float y = bounds.Y + (bounds.W - frontSize.Y) * 0.5f;
+        Box(new(x, y, frontSize.X, frontSize.Y), front, state);
+    }
+
+    private void Back(in ThemeBox draw, in StyleLook from, in StyleLook to)
+    {
+        float share = draw.Blend.Share;
+        ThemeTable table = _styles.Table;
+        if (from.Shadow.Count + to.Shadow.Count != 0)
+            _paint.Shadows(table, draw.Bounds, draw.Radii, from.Shadow, to.Shadow, Strength(from), Strength(to), share, _factor, inner: false);
+        _paint.Fill(table, draw.Bounds, draw.Radii, from.Fill, to.Fill, share);
+        Pictures(draw, from.Picture, to.Picture, from.PictureMixesWith.Has(draw.Blend.To), fade: false);
+    }
+
+    private void Front(in ThemeBox draw, in StyleLook from, in StyleLook to)
+    {
+        float share = draw.Blend.Share;
+        if (from.Inner.Count + to.Inner.Count != 0)
+            _paint.Shadows(_styles.Table, draw.Bounds, draw.Radii, from.Inner, to.Inner, 1, 1, share, _factor, inner: true);
+        _paint.Borders(draw.Bounds, draw.Radii, from.Border, to.Border, share, _factor);
+        Pictures(draw, from.Cover, to.Cover, from.CoverMixesWith.Has(draw.Blend.To), fade: true);
+        if (from.Light.Count + to.Light.Count != 0)
+            Pictures(draw, from.Light, to.Light, from.LightMixesWith.Has(draw.Blend.To), fade: true, light: true,
+                fromStrength: Strength(from), toStrength: Strength(to));
+    }
+
+    private void Pictures(in ThemeBox draw, ThemeRun from, ThemeRun to, bool mixes, bool fade, bool light = false,
+        float fromStrength = 1, float toStrength = 1)
+    {
+        if (from.Count + to.Count == 0) return;
+        float share = draw.Blend.Share;
+        if (from == to && fromStrength == toStrength)
+        {
+            PictureRun(draw, to, toStrength, light);
+            return;
+        }
+        if (mixes)
+        {
+            ReadOnlySpan<PlacedPicture> first = _styles.Table.Pictures(from), second = _styles.Table.Pictures(to);
+            for (int i = 0; i < first.Length; i++)
+            {
+                float weightA = (1 - share) * first[i].Opacity * fromStrength;
+                float weightB = share * second[i].Opacity * toStrength;
+                float opacity = weightA + weightB;
+                if (opacity <= 0) continue;
+                if (weightA == 0) Picture(draw, second[i], opacity, light);
+                else if (weightB == 0) Picture(draw, first[i], opacity, light);
+                else Picture(draw, first[i], opacity, light, second[i].Picture, weightB / opacity);
+            }
+        }
+        else if (fade)
+        {
+            PictureRun(draw, from, (1 - share) * fromStrength, light);
+            PictureRun(draw, to, share * toStrength, light);
+        }
+        else
+        {
+            bool target = draw.Blend.Current == draw.Blend.To;
+            PictureRun(draw, target ? to : from, target ? toStrength : fromStrength, light);
+        }
+    }
+
+    private void PictureRun(in ThemeBox draw, ThemeRun run, float strength, bool light)
+    {
+        if (strength <= 0) return;
+        foreach (ref readonly PlacedPicture picture in _styles.Table.Pictures(run))
+            Picture(draw, picture, picture.Opacity * strength, light);
+    }
+
+    private void Picture(in ThemeBox draw, in PlacedPicture picture, float opacity, bool light, int second = -1, float share = 0)
+    {
+        if (opacity <= 0) return;
+        if (light)
+            _lights.Add(picture, draw.Bounds, opacity, second, share, draw.Window);
+        else
+            _pictures.Draw(_atlas, picture, draw.Bounds, _factor, _clock, _steady, opacity, 0, second, share);
+    }
+
+    private float Strength(in StyleLook look) => look.Pulse.Strength(_clock, _steady);
+
+    private Vector4 Pixels(Vector4 bounds)
+    {
+        Vector4 scaled = bounds * _factor;
+        float x = MathF.Round(scaled.X), y = MathF.Round(scaled.Y);
+        float width = MathF.Round(scaled.X + scaled.Z) - x, height = MathF.Round(scaled.Y + scaled.W) - y;
+        return new(x, y, scaled.Z > 0 ? Math.Max(1, width) : 0, scaled.W > 0 ? Math.Max(1, height) : 0);
+    }
+}

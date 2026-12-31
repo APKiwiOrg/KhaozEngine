@@ -14,6 +14,7 @@ internal readonly record struct ThemeBounds(double Minimum, double Maximum, bool
     internal static readonly ThemeBounds Share = new(0, 1);
     internal static readonly ThemeBounds Bright = new(-1, 1);
     internal static readonly ThemeBounds Milliseconds = new(0, LongestChange);
+    internal static readonly ThemeBounds PulseTime = new(800, LongestChange);
 
     /// <summary>An entry of sizes, wide enough for every field that takes its name.</summary>
     internal static readonly ThemeBounds Named = new(-LongestChange, LongestChange);

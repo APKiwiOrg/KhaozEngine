@@ -23,6 +23,8 @@ internal sealed class ThemeTable
     /// <summary>The look of a row of styles in a state. For focus these are only the layers of focus.</summary>
     internal ref readonly StyleLook Look(int styleRow, StyleState state) => ref _looks[styleRow * StyleStates.Count + (int)state];
 
+    internal int StyleCount => _looks.Length / StyleStates.Count;
+
     internal ref readonly TextLook Text(int textRow) => ref _texts[textRow];
 
     internal ReadOnlySpan<PlacedPicture> Pictures(ThemeRun run) => _pictures.AsSpan(run.Start, run.Count);

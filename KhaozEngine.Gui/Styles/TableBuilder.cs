@@ -97,6 +97,7 @@ internal sealed class TableBuilder
                 : new ThemeContent(Color.White, 0, 0, 1),
             Move = values.Pair(raw.Move),
             Change = values.Number(raw.Change, 0),
+            Pulse = raw.Pulse?.Resolve(values) ?? default,
         };
     }
 

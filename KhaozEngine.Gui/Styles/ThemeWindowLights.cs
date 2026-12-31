@@ -1,0 +1,81 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using KhaozEngine.Render2D.Internal;
+
+namespace KhaozEngine.Gui.Styles;
+
+internal sealed class ThemeWindowLights(CanvasRows rows)
+{
+    private const uint Snap = CanvasRows.Snap;
+    private const int NoClip = -1;
+    private const int MaxClipDepth = 32;
+
+    private readonly record struct Window(Vector4 Bounds, int Start, int Clip);
+    private readonly record struct Clip(Vector4 Bounds, Vector4 Radii, int Parent, int Depth);
+    private readonly record struct Light(PlacedPicture Picture, Vector4 Bounds, float Opacity, int Second, float Share, int Clip, bool Window);
+
+    private readonly List<Window> _windows = [];
+    private readonly List<Clip> _clips = [];
+    private readonly List<Light> _pending = [];
+    private int _clip = NoClip;
+
+    internal void BeginFrame()
+    {
+        if (_windows.Count != 0 || _clip != NoClip)
+            throw new InvalidOperationException("The previous frame still has an open window or scroll area.");
+        _clips.Clear();
+    }
+
+    internal void BeginWindow(Vector4 bounds) => _windows.Add(new(bounds, _pending.Count, _clip));
+
+    internal void BeginScroll(Vector4 bounds, Vector4 radii)
+    {
+        int depth = _clip == NoClip ? 1 : _clips[_clip].Depth + 1;
+        if (depth >= MaxClipDepth) throw new InvalidOperationException("The scroll clip limit has been reached.");
+        _clips.Add(new(bounds, radii, _clip, depth));
+        _clip = _clips.Count - 1;
+        rows.BeginClip(bounds, radii, Snap);
+    }
+
+    internal void EndScroll()
+    {
+        if (_clip == NoClip || _windows.Count != 0 && _clip == _windows[^1].Clip)
+            throw new InvalidOperationException("There is no scroll area to close in this window.");
+        _clip = _clips[_clip].Parent;
+        rows.EndClip();
+    }
+
+    internal void Add(in PlacedPicture picture, Vector4 bounds, float opacity, int second, float share, bool window)
+    {
+        if (_windows.Count == 0) throw new InvalidOperationException("Lights need an open window.");
+        _pending.Add(new(picture, bounds, opacity, second, share, _clip, window));
+    }
+
+    internal void EndWindow(ThemeAtlas atlas, ThemePictureDrawing pictures, float factor, double clock, bool steady)
+    {
+        if (_windows.Count == 0) throw new InvalidOperationException("There is no window to close.");
+        Window window = _windows[^1];
+        if (_clip != window.Clip) throw new InvalidOperationException("Close scroll areas before ending the window.");
+
+        Span<int> chain = stackalloc int[MaxClipDepth];
+        for (int i = window.Start; i < _pending.Count; i++)
+        {
+            Light light = _pending[i];
+            if (!light.Window) rows.BeginClip(window.Bounds, flags: Snap);
+            int count = 0;
+            for (int clip = light.Clip; clip != window.Clip; clip = _clips[clip].Parent)
+                chain[count++] = clip;
+            for (int j = count - 1; j >= 0; j--)
+            {
+                Clip clip = _clips[chain[j]];
+                rows.BeginClip(clip.Bounds, clip.Radii, Snap);
+            }
+            pictures.Draw(atlas, light.Picture, light.Bounds, factor, clock, steady, light.Opacity, CanvasRows.Additive, light.Second, light.Share);
+            for (int j = 0; j < count; j++) rows.EndClip();
+            if (!light.Window) rows.EndClip();
+        }
+        _pending.RemoveRange(window.Start, _pending.Count - window.Start);
+        _windows.RemoveAt(_windows.Count - 1);
+    }
+}

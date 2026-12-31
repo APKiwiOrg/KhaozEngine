@@ -18,7 +18,7 @@ internal static class ThemeReader
     }
 
     /// <summary>Resolves a theme whose files were read and laid over each other.</summary>
-    internal static Theme Build(ThemeDocument document, string name, bool findHiddenStates)
+    internal static Theme Build(ThemeDocument document, string name, bool findHiddenStates, List<ThemeFileStamp>? stamps = null)
     {
         var part = new ThemePlace(name);
         List<(string Name, RawStyle Entry, int Parent)> styles =
@@ -31,7 +31,7 @@ internal static class ThemeReader
         ImmutableArray<ThemeFont> fonts = [.. document.Fonts.Select(static font =>
             new ThemeFont(font.Key, font.Value.Folder.Find(font.Value.File.Value, ThemeLimit.FontBytes, font.Value.File.Place)))];
         int iconFont = IconFont(document, fontRows, part);
-        ThemePicture[] pictures = PictureLoader.Load(document.Pictures);
+        ThemePicture[] pictures = PictureLoader.Load(document.Pictures, stamps);
         var builder = new TableBuilder(styles, texts, pictures, Rows(document.Pictures.Keys), fontRows);
         ThemeTable first = builder.Build(ordinary);
         return new Theme(name, fonts, [.. pictures], iconFont, document.Icons, Rows(styles.Select(static style => style.Name)),

@@ -91,4 +91,16 @@ internal enum ThemeRefusal
     EdgeDirection,
     /// <summary>A placed picture reaches over a side where only a move is possible.</summary>
     OverNotPossible,
+    /// <summary>The low strength of a pulse is above its high strength.</summary>
+    PulseOrder,
+    /// <summary>A picture could not be decoded as the PNG that the reader admitted.</summary>
+    PictureDecode,
+    /// <summary>The decoded sides differ from the admitted file header.</summary>
+    PictureDimensionsChanged,
+    /// <summary>A picture or its mix group cannot fit within the atlas limits.</summary>
+    PictureAtlasCapacity,
+    /// <summary>An atlas texture could not be created or uploaded.</summary>
+    PictureUpload,
+    /// <summary>A file changed while its theme was prepared.</summary>
+    FileChanged,
 }

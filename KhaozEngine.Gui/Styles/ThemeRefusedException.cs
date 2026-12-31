@@ -5,8 +5,8 @@ namespace KhaozEngine.Gui.Styles;
 /// <summary>A theme was refused. The members name the rule and the place, the message is for a person.</summary>
 internal sealed class ThemeRefusedException : MalformedDataException
 {
-    private ThemeRefusedException(ThemeRefusal reason, string theme, string? file, ThemeSpot spot, string prose)
-        : base($"Theme {theme}, {file ?? ThemeLibrary.FileName}{(spot == default ? "" : $", {spot}")}: {prose}")
+    private ThemeRefusedException(ThemeRefusal reason, string theme, string? file, ThemeSpot spot, string prose, System.Exception? inner = null)
+        : base($"Theme {theme}, {file ?? ThemeLibrary.FileName}{(spot == default ? "" : $", {spot}")}: {prose}", inner)
     {
         Reason = reason;
         Theme = theme;
@@ -78,8 +78,8 @@ internal sealed class ThemeRefusedException : MalformedDataException
         new(reason, place.Theme, null, place.Spot(), $"{(alias is null ? "" : $"${alias} is {Number(found)}, and ")}{Number(found)} is not between {Number(minimum)} and {Number(maximum)}.")
         { Minimum = minimum, Maximum = maximum, Found = found };
 
-    internal static ThemeRefusedException OfFile(ThemePlace place, ThemeRefusal reason, string file, string prose) =>
-        new(reason, place.Theme, file, place.Spot(), prose);
+    internal static ThemeRefusedException OfFile(ThemePlace place, ThemeRefusal reason, string file, string prose, System.Exception? inner = null) =>
+        new(reason, place.Theme, file, place.Spot(), prose, inner);
 
     internal static ThemeRefusedException OfJson(ThemePlace place, long line, long column) =>
         new(ThemeRefusal.JsonForm, place.Theme, null, default, $"line {line}, byte {column} is not JSON.") { Line = line, Column = column };

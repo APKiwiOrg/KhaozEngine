@@ -2038,6 +2038,11 @@ REQUIRED = {
         ),
     },
     "managed-gpu-render-packet": {
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasPaintsPremultipliedPictureMixes",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeDrawsLightInsideAFadingWindow",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeDrawsTheLayersInOrder",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeFramesRetainTheirEndsAndRepeatPeriod",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeReloadKeepsItsLastGoodImage",
         "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",
         *(
             f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasPreservesBoxCoverageAndOrder(scale: {scale})"
@@ -2071,6 +2076,11 @@ REQUIRED = {
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
     },
     "managed-metal-render-packet": {
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasPaintsPremultipliedPictureMixes",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeDrawsLightInsideAFadingWindow",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeDrawsTheLayersInOrder",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeFramesRetainTheirEndsAndRepeatPeriod",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeReloadKeepsItsLastGoodImage",
         *(
             f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasPreservesBoxCoverageAndOrder(scale: {scale})"
             for scale in (1, 1.25, 1.5, 2)

@@ -1491,8 +1491,12 @@ The block of a picture has `name`, `at`, `over`, `move` and `opacity`:
   direction of the edge, and `over` makes it longer at its two ends only.
 
 The settings are `radius` and `pad` (one length or four), `gap`, `min` (width and height), `text` (a text style), `ink`,
-`content` (`tint`, `grey`, `bright` and `opacity` of the icon or picture that the widget draws), `move` (whole units) and
-`change` (milliseconds into the state). Without an `ink` anywhere the colour of the text style counts.
+`content` (`tint`, `grey`, `bright` and `opacity` of the icon or picture that the widget draws), `move` (whole units),
+`change` (milliseconds into the state) and `pulse`. Without an `ink` anywhere the colour of the text style counts.
+
+A `pulse` gives `low`, `high` and `time`. It varies the strength of the outer shadows and lights from high to low and
+back over one period. A period can use a named size, such as `"$warning.period"`. Set `"none"` to clear an inherited pulse.
+The program supplies one clock for all pulses. In steady mode, pulses stay at `high` and animated pictures use their first frame.
 
 A `border` with `sides` stays on these sides and has square corners, also when the style has a `radius`. The radius then
 shapes only the fill. Without `sides` the line goes round the box and follows the radius.
@@ -1511,6 +1515,17 @@ too, or take it away with `"none"`.
 layer are mixed pair by pair when both states have the same number of them, and each pair has the same size, margin,
 `parts`, `cut`, `middle`, `frames`, `at`, `over` and `move`. Only `opacity` may differ. When they cannot be mixed, a `picture`
 changes at once, and a `cover` or a `light` fades out while that of the new state fades in, also from and to `"none"`.
+
+The picture atlas is prepared on a worker for the current display factor. The engine opens PNGs through the theme's
+file reader, checks their decoded dimensions and resamples in premultiplied colour. The box inside a picture's
+margin, the cuts and repeated lengths land on device pixels. A group of pictures that can mix shares one texture.
+If a group cannot fit, or a file or texture fails, the currently drawing theme stays active and the refusal names a file.
+The program can check the modification time and length of the active theme files and their pictures to pick up edits.
+
+The canvas draws the shadow, fill and pictures before widget content, then the inner shadow, border, cover and
+focus layers. Additive lights draw at the end of the window. The window bounds and scroll clips limit lights inside
+the window. Its own light can extend beyond the window bounds. A window fade includes these lights when the window
+and its lights are recorded together in the same canvas layer.
 
 ### Text styles
 
@@ -1570,6 +1585,8 @@ These numbers are allowed, the ends included:
 | `opacity`, `grey` and the offsets of a gradient | 0 | 1 |
 | `bright` | -1 | 1 |
 | `change` | 0 | 10,000 |
+| `pulse.low` and `pulse.high` | 0 | 1 |
+| `pulse.time` in milliseconds | 800 | 10,000 |
 | `size` of a text | 1 | 512 |
 | `line` of a text | 0.5 | 4 |
 | `spacing` of a text | -64 | 64 |

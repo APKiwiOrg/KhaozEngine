@@ -23,9 +23,14 @@ internal sealed class ThemeStyles
     /// <summary>Starts with a theme. A development build passes a receiver for notices.</summary>
     /// <exception cref="ThemeRefusedException">The theme breaks a rule of the form.</exception>
     internal ThemeStyles(ThemeLibrary library, string theme, Action<ThemeNotice>? notices = null)
+        : this(ThemeReader.Read(library, theme, notices is not null), notices)
+    {
+    }
+
+    internal ThemeStyles(Theme theme, Action<ThemeNotice>? notices)
     {
         _notices = notices;
-        Theme = ThemeReader.Read(library, theme, notices is not null);
+        Theme = theme;
         _table = Theme.Ordinary;
         Style(Theme.RootStyle);
         Text(Theme.RootText);
@@ -52,11 +57,21 @@ internal sealed class ThemeStyles
     /// <exception cref="ThemeRefusedException">The theme breaks a rule of the form.</exception>
     internal void Load(ThemeLibrary library, string theme)
     {
-        Theme = ThemeReader.Read(library, theme, _notices is not null);
+        Replace(ThemeReader.Read(library, theme, _notices is not null));
+        ReportNotices();
+    }
+
+    internal void Replace(Theme theme)
+    {
+        Theme = theme;
         Compact = _compact;
         for (int i = 0; i < _styles.Count; i++) _styles.Rows[i] = Theme.StyleRow(_styles[i], out _);
         for (int i = 0; i < _texts.Count; i++) _texts.Rows[i] = Theme.TextRow(_texts[i], out _);
         for (int i = 0; i < _icons.Count; i++) _icons.Rows[i] = Theme.Letter(_icons[i]);
+    }
+
+    internal void ReportNotices()
+    {
         if (_notices is null) return;
         foreach (ThemeNotice notice in Theme.Notices) _notices(notice);
         for (int i = 0; i < _styles.Count; i++) NoticeStyle(_styles[i]);

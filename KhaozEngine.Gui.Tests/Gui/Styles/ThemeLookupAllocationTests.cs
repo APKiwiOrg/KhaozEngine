@@ -1,4 +1,5 @@
 using KhaozEngine.Gui.Styles;
+using KhaozEngine.Render2D.Internal;
 using Xunit;
 using static KhaozEngine.Tests.Gui.ThemeFixture;
 
@@ -7,6 +8,39 @@ namespace KhaozEngine.Tests.Gui;
 [Collection("AllocSensitive")]
 public sealed class ThemeLookupAllocationTests
 {
+    [Fact]
+    public void A_warm_box_frame_reuses_its_recording_storage()
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteSmall(Main, json =>
+        {
+            Set(json, "styles/box/rest/fill", "\"#444444\"");
+            Set(json, "styles/box/hover/fill", """{"from":"top","stops":[[0,"#112233"],[1,"#999999"]]}""");
+            Set(json, "styles/box/rest/shadow", """{"color":"#33333380","spread":2}""");
+            Set(json, "styles/box/rest/border", """{"color":"#ffffff","width":1,"sides":["top","left"]}""");
+            Set(json, "styles/box/change", "120");
+        });
+        var styles = new ThemeStyles(fixture.Library, Main);
+        StyleNumber box = styles.Style("box");
+        var rows = new CanvasRows();
+        var draw = new ThemeDrawing(rows);
+        using var atlas = new ThemeAtlas([], []);
+        void Frame()
+        {
+            var change = new ThemeTransition();
+            rows.Clear();
+            draw.BeginFrame(styles, atlas, 1, 0, steady: false);
+            draw.Box(new(1, 1, 50, 30), box, StyleState.Rest, ref change);
+            draw.Box(new(1, 1, 50, 30), box, StyleState.Hover, ref change);
+            draw.BeginFrame(styles, atlas, 1, 60, steady: false);
+            for (int i = 0; i < 20; i++)
+                draw.Box(new(i, 4, 50, 30), box, StyleState.Hover, ref change);
+        }
+        Frame();
+        AllocAssert.NoPerCallAllocation("Warm theme box frame", Frame);
+        Assert.True(rows.Written.Length > 20);
+    }
+
     [Fact]
     public void A_warm_look_up_makes_no_memory()
     {

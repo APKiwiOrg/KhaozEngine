@@ -75,6 +75,7 @@ internal readonly record struct StyleLook
 
     /// <summary>The milliseconds of the change into this state.</summary>
     internal float Change { get; init; }
+    internal ThemePulse Pulse { get; init; }
 
     /// <summary>The row of the text style in the same table.</summary>
     internal int TextRow { get; init; }

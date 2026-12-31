@@ -1,0 +1,136 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using KhaozEngine.Render2D;
+
+namespace KhaozEngine.Gui.Styles;
+
+internal readonly record struct ThemeAtlasImage(ThemePicture Picture, ThemePictureLayout Layout, int Page, Vector4[] Frames)
+{
+    internal Vector4 Frame(double milliseconds, bool steady)
+    {
+        if (steady || Frames.Length == 1) return Frames[0];
+        double period = 1000d * Frames.Length / Picture.Frames.PerSecond;
+        double cycle = milliseconds % period;
+        return Frames[Math.Min(Frames.Length - 1, (int)(cycle * Picture.Frames.PerSecond / 1000))];
+    }
+}
+
+internal readonly record struct ThemeAtlasPixels(ThemeFile Source, int Width, int Height, byte[] Pixels);
+
+internal sealed record ThemeAtlasData(ThemeAtlasImage[] Images, ThemeAtlasPixels[] Pages)
+{
+    internal const int MaxSide = 8192;
+    private const long MaxPixels = 128_000_000;
+    private const long DecodePeak = 384L << 20;
+
+    private readonly record struct Card(int Picture, int Frame, ThemeAtlasRect Rect);
+
+    internal static ThemeAtlasData Build(Theme theme, float factor, int maxSide = MaxSide)
+    {
+        if (!float.IsFinite(factor) || factor <= 0) throw new ArgumentOutOfRangeException(nameof(factor));
+        var images = new ThemeAtlasImage[theme.Pictures.Length];
+        var layouts = new ThemePictureLayout[images.Length];
+        var placements = new ThemeAtlasRect[images.Length][];
+        long total = 0;
+        for (int i = 0; i < images.Length; i++)
+        {
+            ThemePicture picture = theme.Pictures[i];
+            ThemePictureLayout layout = layouts[i] = ThemePictureLayout.Create(picture, factor);
+            if (layout.X.Pixels + 2 > maxSide || layout.Y.Pixels + 2 > maxSide) throw CannotFit(picture.File);
+            total += (layout.X.Pixels + 2L) * (layout.Y.Pixels + 2L) * picture.Frames.Count;
+            if (total > MaxPixels) throw CannotFit(picture.File);
+            placements[i] = new ThemeAtlasRect[picture.Frames.Count];
+        }
+
+        var pages = new List<ThemeAtlasPage>();
+        var sources = new List<ThemeFile>();
+        int[] pageOf = new int[images.Length];
+        foreach (Card[] group in Cards(theme, layouts))
+        {
+            ThemeAtlasRect[] sizes = Array.ConvertAll(group, static card => card.Rect);
+            var placed = new ThemeAtlasRect[sizes.Length];
+            int page = pages.FindIndex(page => page.TryPlace(sizes, placed));
+            if (page < 0)
+            {
+                ThemeFile first = theme.Pictures[group[0].Picture].File;
+                var fresh = new ThemeAtlasPage(maxSide);
+                if (!fresh.TryPlace(sizes, placed)) throw CannotFit(first);
+                page = pages.Count;
+                pages.Add(fresh);
+                sources.Add(first);
+            }
+            for (int i = 0; i < group.Length; i++)
+            {
+                Card card = group[i];
+                pageOf[card.Picture] = page;
+                placements[card.Picture][card.Frame] = placed[i];
+            }
+        }
+
+        total = 0;
+        for (int page = 0; page < pages.Count; page++)
+        {
+            total += (long)pages[page].Width * pages[page].Height;
+            if (total > MaxPixels) throw CannotFit(sources[page]);
+        }
+        var output = new ThemeAtlasPixels[pages.Count];
+        for (int i = 0; i < pages.Count; i++)
+        {
+            ThemeAtlasPage page = pages[i];
+            output[i] = new(sources[i], page.Width, page.Height, new byte[checked(page.Width * page.Height * 4)]);
+        }
+
+        for (int i = 0; i < images.Length; i++)
+        {
+            ThemePicture picture = theme.Pictures[i];
+            ThemeAtlasPixels page = output[pageOf[i]];
+            ImageRgba decoded = Decode(picture);
+            var frames = new Vector4[placements[i].Length];
+            for (int frame = 0; frame < frames.Length; frame++)
+            {
+                ThemeAtlasRect rect = placements[i][frame];
+                frames[frame] = rect.Uv(page.Width, page.Height);
+                ThemePictureResampler.Write(picture, layouts[i], decoded, frame, page.Pixels, page.Width, rect);
+            }
+            images[i] = new(picture, layouts[i], pageOf[i], frames);
+        }
+        return new(images, output);
+    }
+
+    private static IEnumerable<Card[]> Cards(Theme theme, ThemePictureLayout[] layouts) =>
+        new ThemeAtlasGroups(theme).Groups()
+            .Select(group => group.SelectMany(picture => Enumerable.Range(0, theme.Pictures[picture].Frames.Count)
+                .Select(frame => new Card(picture, frame, new(0, 0, layouts[picture].X.Pixels + 2, layouts[picture].Y.Pixels + 2))))
+                .OrderByDescending(card => Math.Max(card.Rect.Width, card.Rect.Height))
+                .ThenByDescending(card => card.Rect.Width * card.Rect.Height).ToArray())
+            .OrderByDescending(group => group.Sum(static card => (long)card.Rect.Width * card.Rect.Height));
+
+    private static ImageRgba Decode(ThemePicture picture)
+    {
+        byte[] encoded = picture.File.ReadAll();
+        if (!PngHeader.TryRead(encoded, out uint width, out uint height))
+            throw picture.File.Refused(ThemeRefusal.PictureDecode, "the file is no longer a PNG.");
+        if (width != picture.PixelWidth || height != picture.PixelHeight)
+            throw ChangedSides(picture.File);
+        ImageRgba decoded;
+        try
+        {
+            decoded = ImageRgba.DecodeBounded(encoded, DecodePeak, picture.PixelWidth * picture.PixelHeight);
+        }
+        catch (ImageDecodeRefusal error)
+        {
+            throw picture.File.Refused(ThemeRefusal.PictureDecode, "the PNG could not be decoded.", error);
+        }
+        if (decoded.Width != picture.PixelWidth || decoded.Height != picture.PixelHeight)
+            throw ChangedSides(picture.File);
+        return decoded;
+    }
+
+    private static ThemeRefusedException ChangedSides(ThemeFile file) =>
+        file.Refused(ThemeRefusal.PictureDimensionsChanged, "the PNG sides differ from the admitted header.");
+
+    private static ThemeRefusedException CannotFit(ThemeFile file) =>
+        file.Refused(ThemeRefusal.PictureAtlasCapacity, "the picture and its mix group must fit within the atlas limits.");
+}

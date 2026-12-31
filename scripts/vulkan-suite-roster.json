@@ -497,7 +497,12 @@
         "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.ManagedDrawUsesItsOwnScissorAfterFramebufferRebind",
         "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityFollowsItsDescription",
         "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityHashesItsProgram",
-        "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_Metal_device_compiles_no_library"
+        "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_Metal_device_compiles_no_library",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasPaintsPremultipliedPictureMixes",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeDrawsLightInsideAFadingWindow",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeDrawsTheLayersInOrder",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeFramesRetainTheirEndsAndRepeatPeriod",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeReloadKeepsItsLastGoodImage"
       ]
     },
     {
@@ -1299,6 +1304,11 @@
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasLayerPoolReusesAndReleasesResizedTargets",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasMatchesTheSpriteBatchContract",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasNamesTheRowWithAnInvalidTexture",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasPaintsPremultipliedPictureMixes",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeDrawsLightInsideAFadingWindow",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeDrawsTheLayersInOrder",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeFramesRetainTheirEndsAndRepeatPeriod",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeReloadKeepsItsLastGoodImage",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasPreservesBoxCoverageAndOrder",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasReusesManagedStorageAtWarmCounts",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasShapesMatchCpuReference",

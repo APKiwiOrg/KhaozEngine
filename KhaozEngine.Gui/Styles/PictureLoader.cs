@@ -10,7 +10,7 @@ internal static class PictureLoader
     // Two rounded numbers can add up to a little more than the picture that they divide.
     private const double PixelRounding = 0.001;
 
-    internal static ThemePicture[] Load(Dictionary<string, RawPicture> raws)
+    internal static ThemePicture[] Load(Dictionary<string, RawPicture> raws, List<ThemeFileStamp>? stamps = null)
     {
         var pictures = new ThemePicture[raws.Count];
         long pixels = 0;
@@ -18,6 +18,7 @@ internal static class PictureLoader
         foreach ((string name, RawPicture raw) in raws)
         {
             ThemeFile file = raw.Folder.Find(raw.File.Value, ThemeLimit.PictureBytes, raw.File.Place);
+            stamps?.Add(file.Stamp());
             (int width, int height) = ReadSides(file, raw);
             pixels += (long)width * height;
             if (pixels > ThemeLimits.PicturePixels) throw ThemeRefusedException.Past(raw.Place, ThemeLimit.PicturePixels, pixels, file.RelativePath);

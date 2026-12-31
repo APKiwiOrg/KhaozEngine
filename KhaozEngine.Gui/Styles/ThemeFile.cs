@@ -21,6 +21,22 @@ internal sealed class ThemeFile
     /// <summary>The path below the folder of the theme, with forward slashes.</summary>
     internal string RelativePath { get; }
 
+    internal ThemeRefusedException Refused(ThemeRefusal reason, string prose, Exception? inner = null) =>
+        ThemeRefusedException.OfFile(_place, reason, RelativePath, prose, inner);
+
+    internal ThemeFileStamp Stamp()
+    {
+        try
+        {
+            var info = new FileInfo(CheckWay());
+            return new(this, info.Length, info.LastWriteTimeUtc);
+        }
+        catch (Exception error) when (ThemeFolder.IsRefusedBySystem(error))
+        {
+            throw ThemeFolder.Unreadable(error, RelativePath, _place);
+        }
+    }
+
     /// <summary>Opens the file for reading. Its length is within the limit of its kind.</summary>
     internal FileStream Open()
     {
@@ -89,4 +105,9 @@ internal sealed class ThemeFile
         }
         return path;
     }
+}
+
+internal readonly record struct ThemeFileStamp(ThemeFile File, long Length, DateTime LastWrite)
+{
+    internal bool IsCurrent() => File.Stamp() == this;
 }

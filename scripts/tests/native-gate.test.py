@@ -36,16 +36,22 @@ from native_gate.steps import Step, StepFailed
 from native_gate.tree import GateError, Tree
 from side_by_side import SideBySide
 
+# A Git hook or shell can pass on its index or folder, and git -C would still write there.
+for name in subprocess.run(["git", "rev-parse", "--local-env-vars"], check=True, capture_output=True, text=True).stdout.split():
+    os.environ.pop(name, None)
+
 
 @functools.lru_cache(maxsize=None)
 def repository():
-    """The tracked files of this checkout, read by one Git process, because opening thousands takes minutes on a busy Mac."""
+    """This checkout with its new scripts, read by one Git process, because opening thousands of files takes minutes on a busy Mac."""
     folder = tempfile.TemporaryDirectory(prefix="native-gate-")
     unittest.addModuleCleanup(folder.cleanup)
     state = Path(folder.name)
     index = subprocess.run(["git", "-C", ROOT, "rev-parse", "--git-path", "index"], check=True, capture_output=True, text=True).stdout.strip()
     shutil.copyfile(ROOT / index, state / "index")
-    Tree(ROOT, state, refresh=False).git("add", "--update")
+    tree = Tree(ROOT, state, refresh=False)
+    tree.git("add", "--update")
+    tree.git("add", "native/scripts", "native/ci")
     return Tree(ROOT, state, refresh=False)
 
 

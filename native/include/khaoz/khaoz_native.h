@@ -19,6 +19,7 @@
 #include "khaoz_render.h"
 #include "khaoz_shapes.h"
 #include "khaoz_terrain.h"
+#include "khaoz_text.h"
 #include "khaoz_tiles.h"
 #include "khaoz_world.h"
 #include "khaoz_worldmath.h"

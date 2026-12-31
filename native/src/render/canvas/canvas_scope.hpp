@@ -37,6 +37,15 @@ class scope {
     [[nodiscard]] bool hidden() const noexcept { return current_.hidden; }
     [[nodiscard]] vector visible_extent(vector target) const noexcept;
 
+    // The bounds hold the whole clip when the index is zero.
+    struct device_area {
+        vector bounds;
+        uint32_t index;
+    };
+    [[nodiscard]] device_area device_clip(vector target) const noexcept {
+        return {visible_extent(target), current_.clip_is_rect ? 0 : current_.clip_index};
+    }
+
   private:
     struct level {
         transform mapping;

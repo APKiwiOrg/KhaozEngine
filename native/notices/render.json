@@ -9,6 +9,11 @@
       "third_party/fast_float/LICENSE-MIT"
     ]
   },
+  "stb": {
+    "all": [
+      "notices/render-stb.txt"
+    ]
+  },
   "yyjson": {
     "all": [
       "third_party/yyjson/LICENSE"

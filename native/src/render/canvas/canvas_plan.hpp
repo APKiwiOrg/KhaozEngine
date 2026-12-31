@@ -2,6 +2,7 @@
 
 #include "canvas_passes.hpp"
 #include "canvas_scope.hpp"
+#include "canvas_text.hpp"
 
 #include <compare>
 #include <span>
@@ -21,6 +22,7 @@ struct display_list {
     std::span<const khaoz_canvas_picture> pictures{};
     layer_size output{};
     uint32_t pixel_limit{16384};
+    text_tables text{};
 };
 
 static_assert(sizeof(view) == 16);
@@ -35,9 +37,11 @@ class plan {
 
     [[nodiscard]] std::span<const pass> targets() const noexcept { return passes_.targets(); }
     [[nodiscard]] std::span<const uint32_t> execution() const noexcept { return passes_.execution(); }
+    [[nodiscard]] text::letter_pages& letters() noexcept { return texts_.pages(); }
 
   private:
     passes passes_;
+    text_rows texts_;
     std::vector<clip> clips_;
     std::vector<uint32_t> picture_rows_;
     std::vector<uint32_t> fill_rows_;

@@ -125,6 +125,10 @@ Engine tests are the current canvas callers. Normal 2D drawing continues through
 `PrimitiveRenderer`. The [native canvas contract](../native/README.md#canvas-area) describes resource ownership and
 command list state.
 
+The internal `NativeFont` measures text and breaks it into lines in C++, with kerning, letter spacing, figures of equal
+width and an ellipsis. It needs no graphics card, and engine tests are its current callers. `SpriteFont` and
+`TextLayout` stay the public way. The [text area](../native/README.md#text-area) holds its rules.
+
 ## Visual image decoding
 
 `ImageRgba.Load` and `Decode` read JPEG, PNG, BMP, TGA, PSD, GIF and HDR into tightly packed, top-left,

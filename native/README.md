@@ -2768,6 +2768,7 @@ bottom right and bottom left. Array field indices in the table start at zero.
 | Triangles | One triangle per row. `bounds` holds positions A and B. `radii.xy` holds position C, and `radii.zw` holds UV A. `parameters` holds UV B and UV C. `color` is color A. `extra[0..7]` holds colors B and C. `data` can name a picture. |
 | Shadow | `bounds` and `radii` describe the original box. `parameters` gives x and y offset, spread and Gaussian sigma, all in author units. Flags choose inset or outer knockout. `color` is the shadow tint. |
 | Clip begin and end | The begin row takes `bounds` and `radii`. The shader intersects nested clips. |
+| Text | One line of text, one instance for each letter that shows. `bounds.xy` is its left end at the height of the ascent, as for `SpriteBatch.DrawString`. `color` is the ink. `data` names an entry of the text table. |
 | Transform begin and end | `extra[0..2]` and `extra[4..6]` on the begin row contain the two affine rows. Each row has x coefficient, y coefficient and translation. |
 | Layer begin and end | The begin row clips its content to `bounds`. `parameters[0]` is opacity from zero to one. `extra` carries the same affine fields as a transform. A nonzero `data` selects a picture whose alpha masks the composite. |
 
@@ -2795,10 +2796,45 @@ center and x and y radii for a radial fill. `tile` is x, y, width and height for
 `stop_count` offsets and RGBA quadruples in `offsets` and `colors` hold up to eight stops, in strictly increasing
 order from zero to one. Solid fills use one stop. Validation checks call tables even when their entries are unused.
 
+A 32-byte entry of the text table has the font token, the style of `khaoz_text_measure`, the first unit and the count of
+units of its piece in the UTF-16 text of the call. Several rows may name one entry. The row draws exactly what
+`khaoz_text_measure` measures with that style and breaks no line.
+
+Text at rest is drawn from the outline at its size in device pixels, after every group that moves or scales it. The
+baseline stands on a whole device pixel and each letter on the nearest quarter of a pixel across, so a texel is a pixel
+and nothing is filtered. A place halfway between two goes right and down, also from 1/256 of a pixel below it, so that
+rounding inside a layer cannot move a letter.
+
+Small letters also end on whole pixel rows, otherwise the top edge of a line of text is a row of gray at most sizes. A
+font has a line for the tops of its small letters, figures, capitals and ascenders and for the bottoms of its
+descenders. A letter is stretched or pressed between the baseline and the lines on which its own outline ends, and a
+round one still reaches a little over them. A height goes up to the next row from 0.375 of it, as in browsers. Two rows
+stay between the small letters and the lines above them, otherwise the dots of an umlaut melt into the letter. The
+baseline, the places across and all measures stay the same. A letter keeps its exact shape when an ascender has more
+than 32 rows, because one soft row is then too little of it to look soft. A font without an `x`, such as one of icons,
+is never fitted.
+
+`thicken` of the style makes text heavier without another font file. It says how many pixels wider each stroke gets in
+all, half of it on each side. The outline moves outwards before it is drawn, so openings get smaller, and no place, no
+width and no height of a letter changes. A letter that ends on a pixel row still does, and its bars grow to the inside.
+They gain up to a tenth less than upright strokes, because the letter keeps its height. The pixels are those of the
+size, so the groups around the text and the scale of the display stretch them as they stretch the letters, and text
+keeps its weight at every scale. A stroke gains at most a 24th of the size, because the openings of an `a` or an `e`
+fill up beyond that in small text. Browsers on macOS thicken text too, light text on dark by about 0.45 pixels at 13 to
+18 pixels and dark text on light by about 0.15.
+
+A letter is drawn once for each size, quarter and `thicken` and kept in pages of one byte a pixel, 1024 pixels wide and high. No
+place of a page is written twice. A page that was not used for 240 recordings goes back as a whole, and the frames that
+still show it hold its texture. The pool holds 16 pages. A recording that needs more gets them, and
+`letter_pages_over_limit` says how many. Letters outside the clip or the target take no room.
+
+A box, a picture and the letters of one page can share a draw, because the page is bound beside the picture.
+
 Validation finishes before recording commands. Float inputs must be finite and have magnitude at most 10,000,000.
 A refusal carries a structured reason and the first responsible row, or `KHAOZ_CANVAS_NO_ROW` for a packet or an
 unreferenced table entry. `NONFINITE` identifies NaN or infinity. `RANGE` identifies a finite value outside the
-input limit. `MARGIN` identifies invalid frame margins, and `NEGATIVE_SIZE` identifies an invalid extent.
+input limit. `FONT` identifies a font token that is not open or a letter that the font cannot draw, `TEXT` a piece
+outside the text of the call. `MARGIN` identifies invalid frame margins, and `NEGATIVE_SIZE` identifies an invalid extent.
 
 Isolated layers draw before their parents and the host draws last. Unturned layers use whole device pixels with
 the complete display scale. Their origins are even device pixels, preserving midpoint rounding when a snapped
@@ -2812,6 +2848,51 @@ one image for each frame in flight there.
 `layer_pool_bytes` reports the bytes of image storage held by the pool. Full-opacity unmasked translation groups draw
 directly. A successful nonempty call leaves the host framebuffer bound with a full viewport and scissor. Callers bind
 their graphics state again before continuing.
+
+### Text area
+
+The render domain's [text ABI](include/khaoz/khaoz_text.h) measures UTF-16 text and breaks it into lines. It needs no
+graphics card. Engine tests are the current callers. A font is a token made from the bytes of a TrueType file, which
+C++ copies. It never changes afterwards, so any thread may use it, and a call that is still running when the token is
+closed ends normally.
+
+[`stb_truetype.h`](third_party/README.md) reads the file. **It reads only font files that we ship ourselves, never one
+from a player or a server**, because it checks no offset that it finds there. Two guards stand in front of it.
+[`font_tables.cpp`](src/render/text/font_tables.cpp) refuses a file that was cut off: every table has to lie inside the
+file and be as long as the counts in it say. An assertion of stb ends the call with the reason `FONT_DATA` and never
+the process. Fonts with PostScript outlines (`.otf`) and collections of several fonts (`.ttc`) are refused as another
+format. We ship only `.ttf`, and stb reads the outlines of the first kind without knowing where their table ends. A file
+without known bounds does not get into the engine.
+
+| Rule | Meaning |
+| --- | --- |
+| Size | The size of the em square in pixels, as in a style sheet. Zero is allowed and has no width. `SpriteFont` counts from the ascent to the descent instead, and `NativeFont.EmSize` turns such a size into this one |
+| Character | A surrogate pair is one character. A character that the font lacks and half of a pair are drawn as `?`. A control character takes no room, and the letters beside it are neighbours |
+| Kerning | On unless `NO_KERNING` is set. It comes from the pair lookups of `GPOS`, and from the old `kern` table where `GPOS` moves nothing |
+| Spacing | Stands between two letters, not before the first or after the last one. It may be negative |
+| Equal figures | Each figure takes the advance of the widest one and stands in its middle. A pair that holds a figure does not kern |
+| Thicken | How many pixels wider each stroke gets in all, from 0 to 16. It changes no width. The Canvas area says how it is drawn |
+| Numbers | A size, a spacing or a width above 10 million, a `thicken` outside its range and a negative size are refused as `RANGE`, a number that is not finite as `NONFINITE` |
+
+`khaoz_text_break` follows `TextLayout.Wrap`. A line breaks at a run of spaces, at `\n` and at `\r\n`. The spaces at a
+break belong to no line. A longer run of spaces inside a line counts as one space unless `BREAK_KEEP_SPACES` is set. A
+word that is too wide keeps its own line, or is cut between two characters with `BREAK_LONG_WORDS`. Without kerning,
+each line and each width is the same as in C#, bit for bit, because both add the advances in the same order and
+precision. The one difference is a line narrower than a single character: C# then cuts a surrogate pair in half and C++
+does not.
+
+A line names a part of the text and carries the style flags that measure and draw it. Measure or draw it with those
+flags and it is exactly as wide as the line says. Its `x` is its place in the room for the chosen alignment.
+
+The call fills the lines that the caller has room for and returns in `next` where the following line starts, so a long
+text can be read in several calls. With `BREAK_ELLIPSIS` the room is the limit: the last line ends with an ellipsis
+when it leaves visible text out, and so does a word that is too wide. A font without the ellipsis character gets three
+full stops. Spaces before the ellipsis are left out.
+
+`render.Cpu.TextFont` reads the numbers of the shipped font from its tables itself and cuts the file off at many
+places. `render.Cpu.TextLines` holds the rules above. `render.Cpu.TextMemory` fails every allocation in turn while a
+font opens. They read the shipped font from `KHAOZ_REPOSITORY_ROOT`, by default the checkout that they were built from.
+`NativeTextBreakTests` compares lines and widths with the managed wrap over random texts.
 
 ### Producers area
 

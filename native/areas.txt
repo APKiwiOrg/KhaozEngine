@@ -15,6 +15,7 @@ producers render
 render render
 shapes physics
 terrain worlddata
+text render
 tiles worlddata
 world physics
 worldmath worlddata

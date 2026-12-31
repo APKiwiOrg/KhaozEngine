@@ -16,8 +16,13 @@ struct image_key {
     khaoz_gpu_handle mask{};
     uint32_t mask_sampler{};
     uint32_t layer{};
+    // One-based page of letters, bound as the mask.
+    uint32_t letters{};
 
     [[nodiscard]] bool pictured() const noexcept { return texture != 0 || layer != 0; }
+    [[nodiscard]] bool masked() const noexcept { return mask != 0 || letters != 0; }
+    // Takes the pictures of another row when both rows can share a draw.
+    [[nodiscard]] bool join(const image_key& next) noexcept;
     auto operator<=>(const image_key&) const = default;
 };
 

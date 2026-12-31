@@ -33,6 +33,8 @@ class layer_targets {
     void begin(images& bindings, const gpu::recording_lifetime_info& lifetime = {});
     [[nodiscard]] layer_target acquire(layer_size size, gfx::pixel_format format);
     [[nodiscard]] uint64_t bytes() const noexcept { return bytes_; }
+    // Counts the recordings, however many calls each one had.
+    [[nodiscard]] uint64_t recording() const noexcept { return epoch_; }
     void abandon() noexcept;
 
   private:

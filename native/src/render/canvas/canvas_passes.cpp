@@ -1,7 +1,14 @@
 #include "canvas_passes.hpp"
 
+#include <tuple>
+
 namespace khaoz::render::canvas {
 namespace {
+
+auto picture_of(image_key& key) { return std::tie(key.texture, key.sampler, key.repeat, key.layer); }
+auto picture_of(const image_key& key) { return std::tie(key.texture, key.sampler, key.repeat, key.layer); }
+auto mask_of(image_key& key) { return std::tie(key.mask, key.mask_sampler, key.letters); }
+auto mask_of(const image_key& key) { return std::tie(key.mask, key.mask_sampler, key.letters); }
 
 bool plain_row(const instance& item) noexcept {
     if (item.scope_meta[0] != 0 || !axis_aligned(item.inverse))
@@ -12,10 +19,23 @@ bool plain_row(const instance& item) noexcept {
         return false;
     constexpr uint32_t picture_effects = KHAOZ_CANVAS_PICTURE_PAINT | KHAOZ_CANVAS_PICTURE_PREMULTIPLIED;
     return (item.meta[0] == KHAOZ_CANVAS_PICTURE && (item.meta[1] & picture_effects) == 0) ||
+           item.meta[0] == KHAOZ_CANVAS_TEXT ||
            (item.meta[0] == KHAOZ_CANVAS_BOX && item.parameters[0] == 0 && item.meta[2] == 0);
 }
 
 } // namespace
+
+bool image_key::join(const image_key& next) noexcept {
+    if (pictured() && next.pictured() && picture_of(*this) != picture_of(next))
+        return false;
+    if (masked() && next.masked() && mask_of(*this) != mask_of(next))
+        return false;
+    if (next.pictured())
+        picture_of(*this) = picture_of(next);
+    if (next.masked())
+        mask_of(*this) = mask_of(next);
+    return true;
+}
 
 void passes::begin(layer_size host) {
     pending_.clear();
@@ -50,15 +70,12 @@ void passes::append(uint32_t target, const instance& item, image_key key, uint32
 
 void passes::batch(const draw& item, uint32_t first_run) {
     const auto first = static_cast<uint32_t>(instances_.size());
-    const auto image = item.image;
-    if (runs_.size() == first_run || (image.pictured() && runs_.back().image.pictured() && image != runs_.back().image))
-        runs_.push_back({image, first, 0, item.row});
-    auto& current = runs_.back();
-    if (!current.image.pictured() && image.pictured()) {
-        current.image = image;
-        current.first_image_row = item.row;
-    }
-    ++current.count;
+    const bool pictured = runs_.size() > first_run && runs_.back().image.pictured();
+    if (runs_.size() == first_run || !runs_.back().image.join(item.image))
+        runs_.push_back({item.image, first, 0, item.row});
+    else if (!pictured && item.image.pictured())
+        runs_.back().first_image_row = item.row;
+    ++runs_.back().count;
     instances_.push_back(item.item);
     instances_.back().scope_meta[1] = plain_row(item.item);
 }

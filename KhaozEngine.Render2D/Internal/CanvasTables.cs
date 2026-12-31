@@ -15,17 +15,44 @@ internal sealed class CanvasTables
     readonly Dictionary<(ulong, uint), uint> _imageIndices = new();
     khaoz_canvas_picture[] _pictures = [];
     khaoz_canvas_fill[] _fills = [];
+    khaoz_canvas_text[] _texts = [];
+    char[] _units = [];
     int _pictureCount;
     int _fillCount;
+    int _textCount;
+    int _unitCount;
 
     internal ReadOnlySpan<khaoz_canvas_picture> Pictures => _pictures.AsSpan(0, _pictureCount);
     internal ReadOnlySpan<khaoz_canvas_fill> Fills => _fills.AsSpan(0, _fillCount);
+    internal ReadOnlySpan<khaoz_canvas_text> Texts => _texts.AsSpan(0, _textCount);
+    internal ReadOnlySpan<char> Units => _units.AsSpan(0, _unitCount);
 
     internal void Clear()
     {
         _imageIndices.Clear();
         _pictureCount = 0;
         _fillCount = 0;
+        _textCount = 0;
+        _unitCount = 0;
+    }
+
+    /// <summary>Copies the text, so the caller may reuse its memory.</summary>
+    internal uint Text(NativeFont font, ReadOnlySpan<char> text, khaoz_text_style style)
+    {
+        if (_unitCount + text.Length > _units.Length)
+            Array.Resize(ref _units, Math.Max(checked(_unitCount + text.Length), Math.Max(256, _units.Length * 2)));
+        if (_textCount == _texts.Length)
+            Array.Resize(ref _texts, Math.Max(16, checked(_texts.Length * 2)));
+        text.CopyTo(_units.AsSpan(_unitCount));
+        _texts[_textCount++] = new()
+        {
+            font = font.Token,
+            style = style,
+            start = (uint)_unitCount,
+            unit_count = (uint)text.Length,
+        };
+        _unitCount += text.Length;
+        return (uint)_textCount;
     }
 
     internal uint Picture(IGpuTexture texture, bool linear)

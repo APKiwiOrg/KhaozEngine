@@ -222,6 +222,7 @@ endif()
 
 include(producers/producers.cmake)
 include(canvas/canvas.cmake)
+include(text/text.cmake)
 
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")

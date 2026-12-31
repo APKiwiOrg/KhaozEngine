@@ -68,6 +68,7 @@ public sealed partial class MoveToRangePlanningTests
         }
     }
 
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.WorkUnits)]
     [Fact]
     public void TwoStraightenedMoversShareOneWorkspaceAndKeepTheirOwnFallback()
     {

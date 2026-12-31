@@ -185,7 +185,7 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
         private static void Same(NavPath expected, NavPath actual, string label)
         {
             Assert.True(expected.Status == actual.Status, $"{label} Status {expected.Status} against {actual.Status}.");
-            Assert.True(WaypointBits.Copy(expected).SequenceEqual(WaypointBits.Copy(actual)),
+            Assert.True(WaypointBits.Same(WaypointBits.Copy(expected), WaypointBits.Copy(actual)),
                 $"{label} {string.Join(' ', expected.Waypoints)} against {string.Join(' ', actual.Waypoints)}.");
         }
 

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Navigation;
+using KhaozEngine.Tests.Movement.Fixtures;
 
 namespace KhaozEngine.Tests.Movement.GroundCorpus;
 
@@ -15,8 +16,11 @@ internal readonly record struct WaypointBits(int X, int Z, int Layer, NavWaypoin
         BitConverter.SingleToInt32Bits(w.Position.X), BitConverter.SingleToInt32Bits(w.Position.Y),
         w.Layer, w.Kind)).ToArray();
 
-    /// <summary>The route with its changes of level counted from its first waypoint, which is all that a path world
-    /// knows of the layers.</summary>
+    /// <summary>Whether two routes are one. A run over pieces has no layers to compare, only the changes of level.</summary>
+    internal static bool Same(WaypointBits[] a, WaypointBits[] b) => CutGroundMap.CutsEveryMap
+        ? Levels(a).SequenceEqual(Levels(b))
+        : a.SequenceEqual(b);
+
     internal static WaypointBits[] Levels(WaypointBits[] route)
     {
         int level = 0;

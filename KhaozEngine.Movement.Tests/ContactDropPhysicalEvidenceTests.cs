@@ -13,6 +13,7 @@ namespace KhaozEngine.Tests.Movement;
 public class ContactDropPhysicalEvidenceTests(ITestOutputHelper output)
 {
     // #1711. Area views retain the terrain policy through later source ownership installation and rebinding.
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Theory]
     [InlineData("source")]
     [InlineData("view")]

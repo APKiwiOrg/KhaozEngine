@@ -10,6 +10,7 @@ namespace KhaozEngine.Tests.Movement;
 
 public class ContactDropLaunchTests
 {
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Fact]
     public void LiveBlockerBeforeLaunchReturnsBlockedWithoutDeparting()
     {
@@ -50,6 +51,7 @@ public class ContactDropLaunchTests
             fixture.Context, new ContactDropPredictionBasis()));
     }
 
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Fact]
     public void RootedDropAlignmentDoesNotLatchGroundStall()
     {
@@ -68,6 +70,7 @@ public class ContactDropLaunchTests
         }
     }
 
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Theory]
     [InlineData("body")]
     [InlineData("one-bit")]

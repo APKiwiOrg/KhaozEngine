@@ -796,9 +796,10 @@ forces a FULL selective CI run.
 `Product CI` handles main pushes, pull requests into main, merge groups, the nightly schedule and manual
 validation. Its dependency map selects Release build roots and the corresponding headless, live SQL
 Server and water tests. The Linux job runs convention and doc-version guards even on a prose-only
-change. It shares its build with the selected tests. The Linux x64 and macOS ARM64 water jobs run on
+change. It shares its build with the selected tests. The Linux x64 and Linux ARM64 water jobs run on
 full runs and changes that reach the water inputs. A change to ignored prose omits both. The
-ARM64 differential uses the osx-arm64 native stage. Linux and ARM64 tests that need native physics
+ARM64 job uses the linux-arm64 native stage. It also runs the selected ones of the floating point projects
+MapDoc.Physics, Movement, TileWorld.Physics and WorldData. Linux and ARM64 tests that need native physics
 or world data use same-run artifacts or parts verified by Scope, which schedules a native build when retained parts
 are unavailable. The script and hook fixtures have a job of their own, `Test: tooling`, on full runs and
 changes that reach their inputs. `CI passed` reports the verdict. A full-scope merge group or

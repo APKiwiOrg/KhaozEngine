@@ -8326,7 +8326,8 @@ for long physics suites that need neither test-only fixtures nor the Render3D sh
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
 The Windows Render invocation also selects `WindowsVulkan=Required`.
-The staged Jolt canary must pass. The Linux Vulkan candidate
+The staged Jolt canary must pass, and the physics step also requires the test that reads the floating point
+controls of the platform. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
 candidate step and the macOS `Test: native Metal renderer programs` step require a passing real-bundle
 renderer warm-up. The build job requires the WorldData test project
@@ -8654,8 +8655,8 @@ The include guard and clang-tidy share source selection. A CMake-generated Clang
 translation unit is excluded only for a vendor-only target, with the expected source and output
 paths and validated forwarding options.
 `Test: native Metal renderer programs` runs the real-bundle warm-up on the Metal candidate inside
-`Test: native-gpu-osx-arm64`, on the Linux-built Render.Tests staged against the current osx-arm64 stage.
-It runs only when the native build ran, so the Metal job adds no macOS build of its own.
+`Test: native-managed-osx-arm64`, on the Linux-built Render.Tests staged against the current osx-arm64 stage.
+It runs only when the native build ran, and it adds no macOS build of its own.
 These jobs contribute to `CI passed`.
 
 The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest

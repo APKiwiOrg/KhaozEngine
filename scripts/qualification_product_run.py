@@ -41,13 +41,13 @@ def pinned_jobs(resolver, run, attempt):
     successful = [job for job in jobs if resolver["successful_job"](job)]
     names = {job["name"] for job in successful}
     build_jobs = set(resolver["RID_ARTIFACTS"])
-    required = {"Scope", "Linux x64 product", "Test: tooling", "Linux x64 water", "macOS ARM64 water",
+    required = {"Scope", "Linux x64 product", "Test: tooling", "Linux x64 water", "Linux ARM64 water",
                 "Test: native-lint", "Test: native-sanitized-linux-x64", "CI passed", "Build: GPU test output",
                 "Build: product test output", *(f"Test: product ({part})" for part in PLANNER["full_test_parts"]()),
                 "Build: Windows product test output",
                 *(f"Test: product Windows ({part})" for part in PLANNER["full_windows_test_parts"]()),
                 *(f"Test: native-tidy ({part})" for part in (1, 2, 3)),
-                "Test: native-gpu-linux-x64", "Test: native-gpu-sanitized-linux-x64", "Test: native-gpu-osx-arm64",
+                "Test: native-gpu-linux-x64", "Test: native-gpu-sanitized-linux-x64",
                 *(f"Test: native-gpu-faults-linux-x64 ({part})" for part in (1, 2, 3)),
                 "Test: native-smoke-unsupported",
                 *(f"Test: native-managed-{rid}" for rid in resolver["LIBRARIES"]),

@@ -27,7 +27,7 @@ internal readonly partial struct WidgetPaint
 
     internal static bool TryOpen(SpriteBatch batch, out WidgetPaint paint)
     {
-        if (ThemeWindow.TryOpen(batch, out ThemeFrame frame))
+        if (WindowTheme.TryOpen(batch, out ThemeFrame frame))
         {
             paint = new(batch, frame);
             return true;
@@ -40,8 +40,8 @@ internal readonly partial struct WidgetPaint
         !enabled ? StyleState.Disabled : pressed ? StyleState.Pressed : selected ?
         (hovered ? StyleState.SelectedHover : StyleState.Selected) : hovered ? StyleState.Hover : StyleState.Rest;
 
-    internal static ThemeWindow? FindTheme(SpriteFont? font, SpriteBatch? lastBatch = null) =>
-        (lastBatch?.FrameTheme ?? font?.Surface?.FrameTheme) as ThemeWindow;
+    internal static WindowTheme? FindTheme(SpriteFont? font, SpriteBatch? lastBatch = null) =>
+        (lastBatch?.FrameTheme ?? font?.Surface?.FrameTheme) as WindowTheme;
 
     internal static SpriteFont? PartFont(SpriteFont? font, SpriteBatch? lastBatch, string style)
     {
@@ -136,7 +136,7 @@ internal readonly partial struct WidgetPaint
 
     internal SpriteFont Font(SpriteFont? font, string style, bool equalFigures = false)
     {
-        ThemeWindow theme = (ThemeWindow)_batch.FrameTheme!;
+        WindowTheme theme = (WindowTheme)_batch.FrameTheme!;
         ThemePass pass = font?.CanvasSource is ThemeFontSource source ? source.Pass : ThemePass.Default;
         return theme.PartFont(style, pass, equalFigures);
     }

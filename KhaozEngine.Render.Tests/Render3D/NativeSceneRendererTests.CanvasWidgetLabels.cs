@@ -28,7 +28,7 @@ public sealed partial class NativeSceneRendererTests
         LocalizedText label = LocalizedText.Raw(word);
         using var surface = new CanvasBatchSurface(device, 360, 440);
         using SpriteFont legacy = surface.Core.LoadDefaultFont(10);
-        using var theme = new ThemeWindow(surface.Batch, folder.Library, "neutral");
+        using var theme = new WindowTheme(surface.Batch, folder.Library, "neutral");
         theme.BeginFrame(surface.Width, surface.Height, 1, 0, steady: true);
         SpriteFont caption = theme.PartFont(style, ThemePass.Default);
         SpriteFont numeric = theme.PartFont(style, ThemePass.Default, equalFigures: true);

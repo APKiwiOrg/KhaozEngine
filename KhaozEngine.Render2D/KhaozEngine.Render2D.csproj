@@ -36,6 +36,7 @@
     <InternalsVisibleTo Include="Renderer.Perf.Tooling.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Gui.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Gui" />
+    <InternalsVisibleTo Include="KhaozEngine.Game" />
     <InternalsVisibleTo Include="KhaozEngine.BugReports.Client" />
   </ItemGroup>
 </Project>

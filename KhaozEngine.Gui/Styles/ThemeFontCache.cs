@@ -33,7 +33,7 @@ internal readonly struct ThemePassScales
         throw new ArgumentOutOfRangeException(parameter, scale, "Pass scale must be finite and positive.");
 }
 
-internal sealed class ThemeFontCache(ThemeWindow owner, SpriteBatch batch)
+internal sealed class ThemeFontCache(WindowTheme owner, SpriteBatch batch)
 {
     private readonly Dictionary<(string, ThemePass), SpriteFont> _texts = [];
     private readonly Dictionary<(string, ThemePass, bool), SpriteFont> _parts = [];
@@ -61,7 +61,7 @@ internal sealed class ThemeFontCache(ThemeWindow owner, SpriteBatch batch)
     }
 }
 
-internal sealed class ThemeFontSource(ThemeWindow owner, ThemePass pass, TextNumber text, StyleNumber? part, bool equalFigures = false)
+internal sealed class ThemeFontSource(WindowTheme owner, ThemePass pass, TextNumber text, StyleNumber? part, bool equalFigures = false)
     : CanvasFontSource
 {
     private ThemeTable? _table;

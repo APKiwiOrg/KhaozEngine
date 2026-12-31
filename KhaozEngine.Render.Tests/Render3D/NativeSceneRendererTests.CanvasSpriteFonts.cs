@@ -38,7 +38,7 @@ public sealed partial class NativeSceneRendererTests
             """);
         using var surface = new CanvasBatchSurface(device, 288, 124);
         using SpriteFont legacy = surface.Core.LoadDefaultFont(10);
-        using var theme = new ThemeWindow(surface.Batch, folder.Library, "neutral");
+        using var theme = new WindowTheme(surface.Batch, folder.Library, "neutral");
         var narrow = new TextInput(new Rect(4, 4, 68, 27), legacy) { Text = "iiii", TextColor = new(1, 1, 1, 0.5f) };
         var wide = new TextInput(new Rect(4, 34, 68, 27), legacy) { Text = "AVWWWWWW" };
         narrow.Focus();

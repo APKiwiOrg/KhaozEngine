@@ -23,7 +23,7 @@ public sealed class ThemeWindowTests
             {"format":1,"extends":"plain","styles":{"panel.custom":{"parent":"box","rest":{"fill":"#2468ac"}}}}
             """)!);
         using var surface = new TreeViewDrawRig();
-        using var window = new ThemeWindow(surface.Batch, fixture.Library, Main);
+        using var window = new WindowTheme(surface.Batch, fixture.Library, Main);
         ThemeAssets assets = window.Assets;
         Theme theme = assets.Styles.Theme;
         Assert.Empty(theme.Pictures);
@@ -31,6 +31,24 @@ public sealed class ThemeWindowTests
         Assert.True(assets.Font(0).Metrics(16).ascent > 0);
         Assert.Equal(Hex("#2468ac"), Fill(assets, "panel.custom"));
         Assert.Throws<ArgumentException>(() => fixture.Library.Register(ThemeLibrary.Plain, fixture.Root));
+    }
+
+    [Fact]
+    public void Attached_theme_uses_player_settings_when_the_host_prepares_before_drawing()
+    {
+        using var surface = new TreeViewDrawRig();
+        using var theme = WindowTheme.Attach(surface.Batch, new ThemeLibrary(), ThemeLibrary.Plain);
+        var font = theme.Font("text");
+        float height = font.LineHeight;
+        theme.PlayerSize = 3;
+        theme.ReduceMotion = true;
+
+        surface.Batch.FrameTheme!.Prepare(1280, 720, 81, 2, 2, 1);
+
+        Assert.Same(font, theme.Font("text"));
+        Assert.Equal(height * 1.5f, font.LineHeight);
+        Assert.True(theme.Steady);
+        Assert.Equal(81, theme.Clock);
     }
 
     [Fact]
@@ -61,7 +79,7 @@ public sealed class ThemeWindowTests
         fixture.WriteRenderableFont();
         fixture.WriteFile("test.png", PngWriter.Encode(new byte[32], 4, 2));
         using var surface = new TreeViewDrawRig();
-        using var theme = new ThemeWindow(surface.Batch, fixture.Library, Main, development: false);
+        using var theme = new WindowTheme(surface.Batch, fixture.Library, Main, development: false);
         ThemeAssets assets = theme.Assets;
         ThemeAtlas old = assets.Atlas;
         File.Delete(Path.Combine(fixture.Folder(), "test.png"));
@@ -94,8 +112,8 @@ public sealed class ThemeWindowTests
             """)!);
         using var surface = new TreeViewDrawRig();
         using var other = new SpriteBatch(surface.Batch.Device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
-        using var first = new ThemeWindow(surface.Batch, fixture.Library, ThemeLibrary.Plain);
-        using var second = new ThemeWindow(other, fixture.Library, Main);
+        using var first = new WindowTheme(surface.Batch, fixture.Library, ThemeLibrary.Plain);
+        using var second = new WindowTheme(other, fixture.Library, Main);
         first.BeginFrame(1280, 720, 1, 1200, steady: false);
         second.BeginFrame(3840, 2160, 1, 2300, steady: true);
 
@@ -121,7 +139,7 @@ public sealed class ThemeWindowTests
         using var surface = new TreeViewDrawRig();
         using var sink = new Entries();
         using var log = new LogManager(new LoggerOptions { Sinks = { sink }, Synchronous = true });
-        using var theme = new ThemeWindow(surface.Batch, fixture.Library, Main, log.GetLogger("Theme"), development);
+        using var theme = new WindowTheme(surface.Batch, fixture.Library, Main, log.GetLogger("Theme"), development);
         theme.BeginFrame(1024, 768, 1, 0, steady: false);
         var previous = Fill(theme.Assets, "panel");
         SpriteFont font = theme.Font("text.label");
@@ -174,7 +192,7 @@ public sealed class ThemeWindowTests
         using var fixture = new ThemeFixture();
         fixture.WriteTheme(JsonNode.Parse("""{"format":1,"extends":"plain"}""")!);
         using var surface = new TreeViewDrawRig();
-        using var theme = new ThemeWindow(surface.Batch, fixture.Library, Main);
+        using var theme = new WindowTheme(surface.Batch, fixture.Library, Main);
         theme.BeginFrame(3840, 2160, 1, 0, steady: true);
         Assert.Empty(theme.Assets.Styles.Theme.Pictures);
 
@@ -192,7 +210,7 @@ public sealed class ThemeWindowTests
         Assert.Equal(8, theme.Assets.Atlas.Image(0).Layout.X.Pixels);
     }
 
-    private static void AwaitPreparation(ThemeWindow theme)
+    private static void AwaitPreparation(WindowTheme theme)
     {
         Assert.NotNull(theme.PendingPreparation);
         theme.PendingPreparation.GetAwaiter().GetResult();

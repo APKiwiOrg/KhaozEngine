@@ -10,7 +10,8 @@ using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Gui.Styles;
 
-internal sealed class ThemeWindow : IDisposable
+/// <summary>The live theme, fonts and layout settings for one window or drawing batch.</summary>
+public sealed class WindowTheme : IFrameTheme
 {
 #if DEBUG
     private const bool DevelopmentBuild = true;
@@ -31,7 +32,7 @@ internal sealed class ThemeWindow : IDisposable
     private double _clock, _nextFileCheck;
     private bool _steady, _started, _disposed;
 
-    internal ThemeWindow(SpriteBatch batch, ThemeLibrary library, string name, ILogger? log = null,
+    internal WindowTheme(SpriteBatch batch, ThemeLibrary library, string name, ILogger? log = null,
         bool development = DevelopmentBuild)
     {
         ArgumentNullException.ThrowIfNull(batch);
@@ -42,12 +43,45 @@ internal sealed class ThemeWindow : IDisposable
 
         _batch = batch;
         _library = library;
-        _log = log ?? Log.For<ThemeWindow>();
+        _log = log ?? Log.For<WindowTheme>();
         _development = development;
         var first = PreparedTheme.Read(library, name, 1, development, [], null, keepImages: true);
         Assets = new ThemeAssets(batch.Device, first, development ? ReportNotice : null);
         batch.FrameTheme = this;
     }
+
+    /// <summary>Attaches a registered theme to a window surface.</summary>
+    public static WindowTheme Attach(Render2DSurface surface, ThemeLibrary library, string name)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        return Attach(surface.Batch, library, name);
+    }
+
+    /// <summary>Attaches a registered theme to a sprite batch.</summary>
+    public static WindowTheme Attach(SpriteBatch batch, ThemeLibrary library, string name) => new(batch, library, name);
+
+    /// <summary>Multiplies the theme size chosen for the framebuffer.</summary>
+    public float PlayerSize
+    {
+        get => _playerSize;
+        set => _playerSize = float.IsFinite(value) && value > 0 ? value : throw new ArgumentOutOfRangeException(nameof(value));
+    }
+
+    /// <summary>Reduces motion in the theme.</summary>
+    public bool ReduceMotion { get; set; }
+
+    private float _playerSize = 1;
+
+    /// <summary>Prepares a frame in a custom loop before recording its commands.</summary>
+    public void BeginFrame(Frame frame, double milliseconds, float pixelsPerUnit = 1) =>
+        BeginFrame(frame.Width, frame.Height, milliseconds, pixelsPerUnit);
+
+    /// <summary>Prepares a frame on a custom target using its framebuffer size and pass scale.</summary>
+    public void BeginFrame(int width, int height, double milliseconds, float pixelsPerUnit = 1) =>
+        BeginFrame(width, height, PlayerSize, milliseconds, ReduceMotion, new(pixelsPerUnit));
+
+    void IFrameTheme.Prepare(int width, int height, double milliseconds, float defaultScale, float points, float design) =>
+        BeginFrame(width, height, PlayerSize, milliseconds, ReduceMotion, new(defaultScale, points, design));
 
     internal ThemeAssets Assets { get; }
     internal float Factor => Assets.DrawingFactor;
@@ -56,7 +90,10 @@ internal sealed class ThemeWindow : IDisposable
     internal ThemePassScales PassScales { get; private set; } = ThemePassScales.Identity;
     internal bool IsDisposed => _disposed;
 
-    internal SpriteFont Font(string style, ThemePass pass = ThemePass.Default) =>
+    /// <summary>Returns a borrowed font that follows theme and scale changes.</summary>
+    public SpriteFont Font(string textStyle) => Font(textStyle, ThemePass.Default);
+
+    internal SpriteFont Font(string style, ThemePass pass) =>
         (_fonts ??= new(this, _batch)).Text(style, pass);
 
     internal SpriteFont PartFont(string style, ThemePass pass, bool equalFigures = false) =>
@@ -123,7 +160,7 @@ internal sealed class ThemeWindow : IDisposable
 
     internal static bool TryOpen(SpriteBatch batch, out ThemeFrame frame)
     {
-        if (batch.FrameTheme is ThemeWindow { _started: true } theme &&
+        if (batch.FrameTheme is WindowTheme { _started: true } theme &&
             batch.OpenCanvas(out CanvasPassSpace space) is { } rows)
         {
             if (theme._paint is null)
@@ -138,6 +175,7 @@ internal sealed class ThemeWindow : IDisposable
         return false;
     }
 
+    /// <summary>Detaches the theme and releases its resources.</summary>
     public void Dispose()
     {
         if (_disposed) return;
@@ -152,6 +190,7 @@ internal sealed class ThemeFramePaint(CanvasRows rows)
     internal CanvasRows Rows { get; } = rows;
     internal ThemeDrawing Boxes { get; } = new(rows);
     internal ThemeTextDrawing Text { get; } = new(rows);
+    internal ThemeTextLayout DirectText { get; } = new();
     internal ThemeIconDrawing Icons { get; } = new(rows);
     internal ThemeParagraphDrawing Paragraphs { get; } = new(rows);
 }

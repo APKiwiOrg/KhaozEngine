@@ -14,6 +14,7 @@ namespace KhaozEngine.Windowing
     public sealed partial class AppWindow
     {
         bool _insideFrame;
+        internal event Action<Frame>? PreparingFrame;
 
         /// <summary>
         /// Opt in to renderer-owned swapchain initialization. Default false preserves the host's initial output
@@ -56,9 +57,14 @@ namespace KhaozEngine.Windowing
         /// </summary>
         public void Run(Action<Frame> onFrame, Action<Frame>? onPrepare)
         {
+            Action<Frame> prepare = frame =>
+            {
+                PreparingFrame?.Invoke(frame);
+                onPrepare?.Invoke(frame);
+            };
             if (UsesNativeWindow)
             {
-                RunNative(onFrame, onPrepare);
+                RunNative(onFrame, prepare);
                 return;
             }
 
@@ -78,7 +84,7 @@ namespace KhaozEngine.Windowing
                     var size = SilkWindow.Size;
                     var scale = WindowContentScale();
                     RunFrame(dt, BuildInput(), drawable.X, drawable.Y, size.X, size.Y, scale, scale,
-                        clock, onPrepare, record);
+                        clock, prepare, record);
                 }
                 catch (Exception failure) { frameFailure = ExceptionDispatchInfo.Capture(failure); }
             }

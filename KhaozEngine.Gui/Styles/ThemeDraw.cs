@@ -1,0 +1,75 @@
+using System;
+using KhaozEngine.App;
+using KhaozEngine.Primitives;
+using KhaozEngine.Render2D;
+
+namespace KhaozEngine.Gui.Styles;
+
+/// <summary>The visual state of a themed widget.</summary>
+public enum WidgetState
+{
+    /// <summary>The widget is idle.</summary>
+    Rest,
+    /// <summary>The pointer is over the widget.</summary>
+    Hover,
+    /// <summary>The widget is held down.</summary>
+    Pressed,
+    /// <summary>The widget is selected.</summary>
+    Selected,
+    /// <summary>The pointer is over a selected widget.</summary>
+    SelectedHover,
+    /// <summary>The widget is unavailable.</summary>
+    Disabled,
+}
+
+/// <summary>A caller-managed transition between two widget states.</summary>
+public readonly record struct WidgetBlend(WidgetState From, WidgetState To, float Share)
+{
+    internal ThemeBlend Resolve()
+    {
+        StyleState from = ThemeDraw.State(From);
+        StyleState to = ThemeDraw.State(To);
+        return new(from, to, Share > 0 ? to : from, float.IsFinite(Share) ? Math.Clamp(Share, 0, 1) : 0);
+    }
+}
+
+/// <summary>Draws themed parts within the current sprite batch pass.</summary>
+public static class ThemeDraw
+{
+    /// <summary>Draws a box in one state and reports whether a theme handled it.</summary>
+    public static bool Box(SpriteBatch batch, Rect bounds, string style, WidgetState state = WidgetState.Rest,
+        bool focused = false, float opacity = 1) =>
+        Box(batch, bounds, style, new WidgetBlend(state, state, 1), focused, opacity);
+
+    /// <summary>Draws a box with a caller-managed transition and reports whether a theme handled it.</summary>
+    public static bool Box(SpriteBatch batch, Rect bounds, string style, WidgetBlend blend, bool focused = false, float opacity = 1)
+    {
+        if (!WidgetPaint.TryOpen(batch, out var paint)) return false;
+        paint.DirectBox(bounds, style, blend.Resolve(), focused, opacity);
+        return true;
+    }
+
+    /// <summary>Draws localized text in the named text style and reports whether a theme handled it.</summary>
+    public static bool Text(SpriteBatch batch, Rect bounds, string textStyle, LocalizedText text, GuiAlign align = GuiAlign.Left,
+        Color? color = null)
+    {
+        if (!WidgetPaint.TryOpen(batch, out var paint)) return false;
+        paint.Text(bounds, textStyle, text.Resolve(), WidgetPaint.Anchor(align), color);
+        return true;
+    }
+
+    /// <summary>Draws a themed icon and reports whether it was available.</summary>
+    public static bool Icon(SpriteBatch batch, Rect bounds, string name, GuiAlign align = GuiAlign.Center, Color? color = null) =>
+        WidgetPaint.TryOpen(batch, out var paint) && paint.DirectIcon(bounds, name, align, color);
+
+    internal static StyleState State(WidgetState state) => state switch
+    {
+        WidgetState.Rest => StyleState.Rest,
+        WidgetState.Hover => StyleState.Hover,
+        WidgetState.Pressed => StyleState.Pressed,
+        WidgetState.Selected => StyleState.Selected,
+        WidgetState.SelectedHover => StyleState.SelectedHover,
+        WidgetState.Disabled => StyleState.Disabled,
+        _ => throw new ArgumentOutOfRangeException(nameof(state)),
+    };
+}

@@ -54,7 +54,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
     internal ThemeBox BeginBox(Vector4 bounds, StyleNumber style, StyleState state, bool focus = false, bool window = false) =>
         BeginBox(bounds, style, ThemeBlend.At(state), focus, window, 1);
 
-    private ThemeBox BeginBox(Vector4 bounds, StyleNumber style, ThemeBlend blend, bool focus, bool window, float opacity, Vector4? fill = null)
+    internal ThemeBox BeginBox(Vector4 bounds, StyleNumber style, ThemeBlend blend, bool focus, bool window, float opacity, Vector4? fill = null)
     {
         if (opacity <= 0) return default;
         ref readonly StyleLook from = ref _styles.Look(style, blend.From);

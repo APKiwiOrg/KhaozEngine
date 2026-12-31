@@ -19,7 +19,7 @@ public sealed class ThemeSpriteFontTests
              "texts":{"text.title":{"size":"$body","spacing":1,"thicken":0.5}}}
             """)!);
         using var surface = new TreeViewDrawRig();
-        using var theme = new ThemeWindow(surface.Batch, folder.Library, ThemeFixture.Main);
+        using var theme = new WindowTheme(surface.Batch, folder.Library, ThemeFixture.Main);
         SpriteFont font = theme.Font("text.title", ThemePass.Points);
 
         theme.BeginFrame(1920, 1080, 1, 0, steady: true);
@@ -43,7 +43,7 @@ public sealed class ThemeSpriteFontTests
     public void Borrowed_font_shares_its_theme_lifetime_and_refuses_coloured_runs()
     {
         using var surface = new TreeViewDrawRig();
-        using var theme = new ThemeWindow(surface.Batch, new ThemeLibrary(), ThemeLibrary.Plain);
+        using var theme = new WindowTheme(surface.Batch, new ThemeLibrary(), ThemeLibrary.Plain);
         SpriteFont font = theme.Font("text.number");
         font.Dispose();
         Assert.Equal(font.Measure("001").X, font.Measure("888").X);

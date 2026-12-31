@@ -91,7 +91,11 @@ namespace KhaozEngine.Render2D
         /// backend reports each survivor as a <c>VUID-vkDestroyDevice-device-05137</c> object leak
         /// (https://github.com/APKiwiOrg/KhaozEngine/issues/618).
         /// </summary>
-        public static byte[] Capture(int width, int height, Color clear, Action<Render2DContext> draw)
+        public static byte[] Capture(int width, int height, Color clear, Action<Render2DContext> draw) =>
+            Capture(width, height, clear, draw, null);
+
+        /// <summary>Captures one frame with an optional setup callback before the first command recording.</summary>
+        public static byte[] Capture(int width, int height, Color clear, Action<Render2DContext> draw, Action<Render2DContext>? prepare)
         {
             // NOTE: the context is intentionally NOT disposed here, as in the original inline CreateMetal path,
             // tearing down the Metal device after this 2D font/texture pass crashes in the backend. The device
@@ -116,6 +120,8 @@ namespace KhaozEngine.Render2D
             var context = new Render2DContext(core, width, height);
             try
             {
+                prepare?.Invoke(context);
+                core.Batch.FrameTheme?.Prepare(width, height, 0, 1, 1, 1);
                 using (GpuRecording.Open(gd, cl, "Render2DSnapshot.Capture"))
                 {
                     cl.SetFramebuffer(fb);

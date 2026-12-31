@@ -145,7 +145,7 @@ public sealed partial class NativeSceneRendererTests
         using var font = surface.Core.LoadDefaultFont(12);
         using var folder = new ThemeCanvasFolder();
         folder.Write(""" "styles":{"box":{"radius":0,"rest":{"fill":"#00ff00","border":"none"}},"button":{}} """);
-        using var theme = new ThemeWindow(surface.Batch, folder.Library, "neutral");
+        using var theme = new WindowTheme(surface.Batch, folder.Library, "neutral");
         var batch = surface.Batch;
         var invisible = new Button(new Rect(5, 5, 10, 10), default, font) { Opacity = 0 };
         var outside = new Panel(new Rect(31, 7, 10, 10));
@@ -210,7 +210,7 @@ public sealed partial class NativeSceneRendererTests
             }
             """);
         using var font = surface.Core.LoadDefaultFont(12);
-        using var theme = new ThemeWindow(surface.Batch, folder.Library, "neutral");
+        using var theme = new WindowTheme(surface.Batch, folder.Library, "neutral");
         var batch = surface.Batch;
         theme.BeginFrame(surface.Width, surface.Height, 1, 0, steady: true);
 

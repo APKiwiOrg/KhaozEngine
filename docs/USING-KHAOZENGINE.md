@@ -2168,6 +2168,25 @@ var mana = new ProgressBar(new Rect(hudX, hudY, 12, 120), manaFrac)
 { FillDirection = FillDirection.BottomToTop };                   // vertical, grows upward
 ```
 
+### Theme
+
+Attach the theme during startup. `GameApp` prepares it before `OnUpdate`, so layout uses the current frame's
+font metrics. Use `ThemeLibrary.Plain` for the built-in theme. See the [GUI package guide](../KhaozEngine.Gui/README.md#theme)
+for custom frame loops, theme files and drawing calls.
+
+```csharp
+using KhaozEngine.Gui.Styles;
+var library = new ThemeLibrary();
+library.Register("game", themeFolder);
+var theme = WindowTheme.Attach(surface, library, "game");
+theme.PlayerSize = savedUiSize;
+theme.ReduceMotion = reduceMotion;
+var font = theme.Font("text.label");
+// Inside a sprite batch pass
+if (!ThemeDraw.Box(batch, bounds, "button", WidgetState.Hover))
+    GuiDraw.Fill(batch, whitePixel, bounds, fallbackColor);
+```
+
 ### Non-modal titled windows (`PanelFrame` / `PanelFrameMetrics` / `WindowDrag`, 19.6.0)
 
 `PopupPanel` is a MODAL dialog: it paints a scrim and reserves the whole scrim rect on the `Pointer`. Use

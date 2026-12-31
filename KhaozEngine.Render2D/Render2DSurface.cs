@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Diagnostics;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D.Internal;
 using KhaozEngine.Windowing;
@@ -14,11 +15,20 @@ namespace KhaozEngine.Render2D
     public sealed class Render2DSurface : IDisposable
     {
         readonly Render2DCore _core;
+        readonly AppWindow? _automaticHost;
+        readonly long _clockStart = Stopwatch.GetTimestamp();
 
-        public Render2DSurface(AppWindow window)
+        public Render2DSurface(AppWindow window) : this(window, automaticPreparation: true) { }
+
+        internal Render2DSurface(AppWindow window, bool automaticPreparation)
         {
             // borrow the window's GPU device (it owns it); don't dispose it here.
             _core = new Render2DCore(window.GpuDevice, window.GpuDevice.SwapchainFramebuffer!.Outputs, ownsDevice: false);
+            if (automaticPreparation)
+            {
+                _automaticHost = window;
+                window.PreparingFrame += PrepareFrame;
+            }
         }
 
         /// <summary>WorldMapRenderFixture shares a headless core with its capture context, without a native window.</summary>
@@ -104,6 +114,19 @@ namespace KhaozEngine.Render2D
         public byte[] CaptureToRgba(int width, int height, Color clear, Action<SpriteBatch> draw) =>
             Render2DCore.RenderToRgba(_core.Gd, width, height, clear, draw);
 
-        public void Dispose() => _core.Dispose();
+        private void PrepareFrame(Frame frame) => PrepareFrame(frame, 1, frame.DpiScale, 1);
+
+        internal void PrepareFrame(Frame frame, float defaultScale, float points, float design)
+        {
+            if (!frame.RenderSuppressed)
+                Batch.FrameTheme?.Prepare(frame.Width, frame.Height, Stopwatch.GetElapsedTime(_clockStart).TotalMilliseconds,
+                    defaultScale, points, design);
+        }
+
+        public void Dispose()
+        {
+            if (_automaticHost is not null) _automaticHost.PreparingFrame -= PrepareFrame;
+            _core.Dispose();
+        }
     }
 }

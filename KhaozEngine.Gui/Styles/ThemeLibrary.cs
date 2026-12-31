@@ -5,16 +5,17 @@ using System.IO;
 namespace KhaozEngine.Gui.Styles;
 
 /// <summary>The themes that the program offers, each with a name and a folder.</summary>
-internal sealed class ThemeLibrary
+public sealed class ThemeLibrary
 {
     /// <summary>The name of the theme file in the folder of each theme.</summary>
     internal const string FileName = "theme.json";
-    internal const string Plain = "plain";
+    /// <summary>The built-in theme that requires no registered folder.</summary>
+    public const string Plain = "plain";
 
     private readonly Dictionary<string, string> _folders = new(StringComparer.Ordinal);
 
     /// <summary>Offers a theme. The folder itself belongs to the program and may be reached through a link.</summary>
-    internal void Register(string name, string folder)
+    public void Register(string name, string folder)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);

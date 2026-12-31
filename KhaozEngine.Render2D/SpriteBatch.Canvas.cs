@@ -15,7 +15,7 @@ public sealed partial class SpriteBatch
         NativeCanvas.Token(_gd) != 0 && NativeCanvas.Token(_cl) != 0 && NativeCanvas.Token(target) != 0;
 
     internal IGpuDevice Device => _gd;
-    internal IDisposable? FrameTheme { get; set; }
+    internal IFrameTheme? FrameTheme { get; set; }
 
     private (uint X, uint Y, uint Width, uint Height)? CanvasScissor =>
         _scissorStack.Count == 0 ? null : _scissorStack[^1];

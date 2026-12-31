@@ -1,0 +1,32 @@
+using System;
+using KhaozEngine.Primitives;
+
+namespace KhaozEngine.Gui.Styles;
+
+internal readonly partial struct WidgetPaint
+{
+    internal void DirectBox(Rect bounds, string style, ThemeBlend blend, bool focus, float opacity)
+    {
+        ThemeDrawing boxes = _frame.Paint.Boxes;
+        var part = boxes.BeginBox(_frame.Units(bounds), _frame.Assets.Styles.Style(style), blend,
+            focus, window: false, float.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 0);
+        boxes.EndBox(part);
+    }
+
+    internal void Text(Rect bounds, string style, string value, ThemeTextAnchor anchor, Color? color = null) =>
+        _frame.Paint.Text.Text(_frame.Assets, _frame.Assets.Styles.Text(style), value, _frame.Units(bounds),
+            _frame.Paint.DirectText, anchor, color, maxLines: 1);
+
+    internal bool DirectIcon(Rect bounds, string name, GuiAlign align, Color? color)
+    {
+        float side = MathF.Min(bounds.Width, bounds.Height);
+        float offset = align switch
+        {
+            GuiAlign.Left => 0,
+            GuiAlign.Right => bounds.Width - side,
+            _ => (bounds.Width - side) / 2,
+        };
+        Rect icon = new(bounds.X + offset, bounds.Y, side, bounds.Height);
+        return Icon(IconBox("text"), name, icon, color);
+    }
+}

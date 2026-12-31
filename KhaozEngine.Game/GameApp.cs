@@ -183,7 +183,7 @@ namespace KhaozEngine.Game
             _viewport = options.ViewportFactory?.Invoke(options)
                 ?? new DesignViewport(options.ResolvedDesignWidth, options.ResolvedDesignHeight, options.ScaleMode);
 
-            _surface2D = new Render2DSurface(_window);
+            _surface2D = new Render2DSurface(_window, automaticPreparation: false);
 
             // Turn-key diagnostics HUD (default ON, hidden until F1). Built here so every GameApp / GameApp3D game
             // gets the frame-cost overlay for free. SupportsPassTimings is a constant-returning virtual, safe to
@@ -599,6 +599,7 @@ namespace KhaozEngine.Game
 
             // Apply DPI and the requested user scale together before mapping this frame's UI input.
             _ui.Update(frame);
+            _surface2D.PrepareFrame(frame, _ui.EffectiveScale, _ui.EffectiveScale, _viewport.ScaleX);
 
             // Overlays read the raw frame first. One that holds leaves the game, its pointers and the HUD a frame
             // without interaction.

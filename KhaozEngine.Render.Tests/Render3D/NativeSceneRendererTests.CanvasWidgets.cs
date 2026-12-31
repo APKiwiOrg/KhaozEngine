@@ -50,7 +50,7 @@ public sealed partial class NativeSceneRendererTests
             """);
         using var surface = new CanvasBatchSurface(device, 56, 54);
         using var font = surface.Core.LoadDefaultFont(12);
-        using var theme = new ThemeWindow(surface.Batch, folder.Library, "neutral");
+        using var theme = new WindowTheme(surface.Batch, folder.Library, "neutral");
         var panel = new Panel(new Rect(3, 3, 24, 26)) { StyleName = "window" };
         var button = new Button(new Rect(12, 11, 24, 15), default, font) { StyleName = "button.test" };
         var label = new Label(new Rect(3, 32, 34, 20), new StringId("Hi"), font) { StyleName = "text.check" };
@@ -120,7 +120,7 @@ public sealed partial class NativeSceneRendererTests
             """);
         using var surface = new CanvasBatchSurface(device);
         using var font = surface.Core.LoadDefaultFont(12);
-        using var theme = new ThemeWindow(surface.Batch, folder.Library, "neutral");
+        using var theme = new WindowTheme(surface.Batch, folder.Library, "neutral");
         var target = new Button(new Rect(4, 4, 25, 18), default, font);
         var pointer = new Pointer();
 

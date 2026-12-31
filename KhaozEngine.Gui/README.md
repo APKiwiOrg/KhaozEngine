@@ -1403,14 +1403,37 @@ Rect marker = Layout.ResolveFractional(safe, 0.25f, 0.75f, 0, 0);
 `ResolveFractional` aligns the same fraction of the child with its parent. Fractions are finite values
 in [0, 1]. A zero-size child resolves a point. Its optional offsets move the result after anchoring.
 
-## Theme files
+## Theme
+
+Attach once during setup. The surface prepares the theme before frame recording. The surface also releases
+the theme when it disposes its batch. Dispose the theme earlier to detach it.
+
+```csharp
+using KhaozEngine.Gui.Styles;
+var library = new ThemeLibrary();
+library.Register("game", themeFolder);
+var theme = WindowTheme.Attach(surface, library, "game");
+theme.PlayerSize = savedUiSize;
+theme.ReduceMotion = reduceMotion;
+var font = theme.Font("text.label");
+// Inside a sprite batch pass
+if (!ThemeDraw.Box(batch, bounds, "button", WidgetState.Hover))
+    GuiDraw.Fill(batch, whitePixel, bounds, fallbackColor);
+```
+
+Use `ThemeLibrary.Plain` for the built-in style. `ThemeDraw.Text` takes `LocalizedText` and
+`ThemeDraw.Icon` uses the theme's named icons. `WidgetBlend` lets a game supply its own transition progress.
+A custom loop can call `WindowTheme.BeginFrame` before command recording, with its target dimensions, clock
+in milliseconds and pass scale. `GameApp` supplies the effective UI scale before `OnUpdate`. A headless
+`Render2DSnapshot.Capture` can attach in its setup callback.
+
+### Theme files
 
 The built-in `plain` theme is available without a folder. Both of its font names, `plain` and `strong`, use the
 engine's embedded default face. A registered theme on disk can extend it by name.
 
-An internal window theme belongs to one `SpriteBatch`, on a window or a headless target. Begin the theme frame
-in the preparation phase before recording commands, with the framebuffer size, player UI size, animation clock
-and steady setting. It selects the compact table and scales drawing immediately. An atlas for a new factor is
+A window theme belongs to one `SpriteBatch`. Frame preparation selects the compact table and applies
+the drawing scale immediately. An atlas for a new factor is
 prepared from the previously admitted pixels, and the old atlas supplies sampleable pixels until the new one
 is ready. Development frames check the registered files at most once per second and install a good replacement
 between recordings. A refused replacement leaves the theme running and logs the offending file and field.

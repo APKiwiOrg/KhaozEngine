@@ -2479,19 +2479,19 @@ right in all 39 variants of its shader. So the window-system probe and the other
 setting. Before the pin moves to another version without it, draw the frame with that version on an 8573C. The
 branch `feature/water-2337-drivers` has the program for it.
 
-The driver compiles shaders without optimising them, through `GALLIVM_PERF=nopt`. Mesa has no shader cache on
-Windows and refuses to build with one, up to 26.3.3 at least, so each test there compiles all its shaders again. The
-59,900 tests that two full runs share took 22,400 seconds without the optimiser (run `53012279606`) and 45,100 with it
-(run `52963765386`). A few tests that draw for a long time with few shaders take up to half longer. The Linux Vulkan
-leg has the cache and keeps the optimiser, so both kinds of code are tested. Take the setting out when a pinned Mesa
-brings the cache to Windows.
+The driver compiles shaders without optimising them, through `GALLIVM_PERF=nopt`. Mesa has no shader cache on disk
+for Windows and refuses to build with one, up to 26.3.3 at least, so each new device there compiles its shaders again.
+The 59,900 tests that two full runs share took 22,400 seconds without the optimiser (run `53012279606`) and 45,100 with
+it (run `52963765386`). Some tests became slower, such as long follow and shadow sweeps by 40 to 50%. The Linux Vulkan
+leg has the cache and keeps the optimiser, so optimised code is still tested there. Take the setting out when a pinned
+Mesa brings the cache to Windows.
 
 Three cases of `TemporalEntryIdentityGpuTests` are skipped by name on this driver. It compiles the two temporal
 entry points further apart than the software rule measured on Linux lavapipe allows, with equal values on both
-providers, with and without its optimiser. The skip is bound to the compiler version in the device name, so the cases
-run again when the pin moves. The roster approves these three cases with their arguments on Windows with that
-compiler, and nothing else. The Linux Vulkan leg runs them under that rule. The Metal leg compares them bit for bit.
-Lavapipe 25.3.3 fails the same three with the same values.
+providers. Without the optimiser the C++ provider still fails all three (run `53011796791`). The skip is bound to the
+compiler version in the device name, so the cases run again when the pin moves. The roster approves these three cases
+with their arguments on Windows with that compiler, and nothing else. The Linux Vulkan leg runs them under that rule.
+The Metal leg compares them bit for bit. Lavapipe 25.3.3 fails the same three with the same values.
 
 When a test fails on this leg, dispatch it with `vulkanImplementation=both` and a `renderTestFilter`. The two
 jobs run the managed and the C++ provider on the same driver. Equal values mean the driver, different values

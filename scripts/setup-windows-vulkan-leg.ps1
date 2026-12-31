@@ -60,7 +60,7 @@ if (-not $SkipTestHostStage) {
     python -B scripts/vulkan-suite-evidence.py stage $library --rid win-x64
 }
 if ($env:GITHUB_ENV) {
-    # Mesa has no shader cache on Windows, so each test compiles its shaders again, and optimising them costs more than it saves.
+    # Mesa has no shader cache on disk for Windows, so new devices compile again, and optimising costs more than it saves.
     # https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-25.2.5/meson.build#L969
     'KE_WINDOWS_VULKAN_TESTS=1', 'GALLIVM_PERF=nopt' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 }

@@ -649,7 +649,7 @@ that it tests. It takes the library from there, and without one most of its jobs
 `Confirm the library source` then waits for the native tests of that platform, up to 90 minutes after the GPU jobs, and
 only green ones count. See [Library of a GPU run started by hand](CROSS-PLATFORM.md#library-of-a-gpu-run-started-by-hand).
 
-The jobs of `windows-vulkan-native` take 48 to 126 minutes. Start that run together with the final gate and not after
+The jobs of `windows-vulkan-native` take 16 to 48 minutes. Start that run together with the final gate and not after
 it. A change of code that draws enters the merge queue once the run is finished and green.
 
 | Exit code | Meaning |

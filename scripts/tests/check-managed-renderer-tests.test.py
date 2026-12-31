@@ -63,6 +63,7 @@ class CheckManagedRendererTests(unittest.TestCase):
     def test_managed_names_in_shared_fixtures_and_across_whitespace_are_refused(self):
         for path, source in (
                 (PINNED, "var renderer = RendererKind \n    .Managed;"),
+                (PINNED, "[InlineData(RendererArm.Managed)]"),
                 ("test-shared/Fixture.cs", SOURCES[PINNED]),
                 ("KhaozEngine.Gpu.TestKit/Fixture.cs", SOURCES[PINNED])):
             with self.subTest(path=path):

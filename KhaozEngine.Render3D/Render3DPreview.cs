@@ -54,12 +54,11 @@ namespace KhaozEngine.Render3D
         /// <see cref="Capture"/> until <see cref="Resize"/> or <see cref="Dispose"/>.</summary>
         public Texture2D Texture => _texture;
 
-        /// <summary>Create a preview on the window's device using the renderer environment and engine default.</summary>
+        /// <summary>Create a preview on the window's device with the renderer that every scene gets.</summary>
         public Render3DPreview(AppWindow window, int width, int height, ShadowSettings? shadows = null)
             : this(window.GpuDevice, width, height, shadows) { }
 
-        /// <summary>Create a preview on the window's device with an explicit renderer choice.</summary>
-        public Render3DPreview(AppWindow window, int width, int height, ShadowSettings? shadows, RendererKind renderer)
+        internal Render3DPreview(AppWindow window, int width, int height, ShadowSettings? shadows, RendererKind renderer)
             : this(window.GpuDevice, width, height, shadows, renderer) { }
 
         internal Render3DPreview(IGpuDevice gd, int width, int height, ShadowSettings? shadows = null)
@@ -75,7 +74,7 @@ namespace KhaozEngine.Render3D
             {
                 Scene = new Scene3D(gd, _fb.Outputs, shadows, renderer: renderer);
             }
-            catch (Exception error) when (error is GpuCompiledShaderUnsupportedException or NativeRendererException or ArgumentOutOfRangeException)
+            catch (Exception error) when (error is GpuCompiledShaderUnsupportedException or NativeRendererException)
             {
                 _fb.Dispose();
                 _target.Dispose();

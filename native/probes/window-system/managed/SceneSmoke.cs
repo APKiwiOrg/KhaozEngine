@@ -2,6 +2,7 @@ using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Probes.WindowSystem;
+using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Windowing;
 
@@ -12,7 +13,8 @@ static class SceneSmoke
     internal static int Run(string kind, string path, RendererKind renderer)
     {
         var receipt = new SceneSmokeReceipt(renderer);
-        var options = WindowSceneGame.Options(renderer);
+        Environment.SetEnvironmentVariable("KE_RENDERER", renderer.ToString());
+        var options = WindowSceneGame.Options();
         options.GraphicsBackendPreference = GpuBackendKind.VulkanNative;
         string operation = "open";
         VulkanSceneGame? game = null;

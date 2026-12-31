@@ -2,6 +2,7 @@ using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.TestKit;
 using Xunit;
+using Xunit.Sdk;
 
 namespace KhaozEngine.Tests.Gpu
 {
@@ -24,7 +25,8 @@ namespace KhaozEngine.Tests.Gpu
     /// and it is about what the device can do rather than whether it exists.
     /// </para>
     /// </summary>
-    public sealed class GpuFactAttribute : FactAttribute
+    [TraitDiscoverer(GpuDeviceTraitDiscoverer.TypeName, GpuDeviceTraitDiscoverer.AssemblyName)]
+    public sealed class GpuFactAttribute : FactAttribute, ITraitAttribute
     {
         // The capability probe, separate from the device probe above and equally once-per-process: the backend name
         // and whether that backend signals a fence on GPU completion. Null when no device could be created, which

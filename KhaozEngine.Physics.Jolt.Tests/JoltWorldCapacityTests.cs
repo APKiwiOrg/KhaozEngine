@@ -13,8 +13,8 @@ public sealed class JoltWorldCapacityTests(ITestOutputHelper output)
     [Trait("Issue", "2102")]
     public void DefaultWorldInstallsHollowmereSizedStatics()
     {
-        // The measured Hollowmere installation uses 5,880 statics per world.
-        const int staticCount = 5_880;
+        // The measured Hollowmere installation uses 9,328 statics per world.
+        const int staticCount = 9_328;
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
         var box = new BoxShape(new Vector3(0.5f));
         StaticHandle last = default;

@@ -106,7 +106,10 @@ class GpuTestLibrary:
                    (COMPILE_MATCH, partial(self.compiles_alike, source, native)))
         search = dict(domains=domains, source=source, rid=rid, native=native)
         # Listed first, so a run that turns green during the search is in one of the two lists.
-        unfinished = self.unfinished()
+        try:
+            unfinished = self.unfinished()
+        except (self.resolver["StageUnavailable"], self.resolver["GitHubTransientFailure"]) as error:
+            unfinished = partial(self.unlisted, error)
         for candidates in (self.finished(), unfinished):
             for match, accepts in matches:
                 if found := candidates(destination, accepts, **search):
@@ -115,14 +118,23 @@ class GpuTestLibrary:
             f"No Product CI run has an available {rid} stage for {source['native_inputs']}, neither a green one nor one "
             "whose native build is ready.")
 
+    @staticmethod
+    def unlisted(error, *_, **__):
+        """Only a search without a finished green run needs the list that GitHub did not give."""
+        raise error
+
     def finished(self):
-        runs = self.resolver["successful_runs"]()
+        runs, trees = self.resolver["successful_runs"](), {}
 
         def candidates(destination, accepts, *, domains, source, rid, native):
             proof = destination.with_name("proof.json")
+            # The first look read the tree of a run from its log, which takes seconds. None is a run without a library.
+            left = [run for run in runs if run["databaseId"] not in trees
+                    or trees[run["databaseId"]] and accepts(trees[run["databaseId"]])]
             try:
-                self.resolver["hosted_stage"](destination, domains, source, rid=rid, native=native, candidates=runs,
-                                              physics_qualification=proof, allow_reused_objects=True, accepts=accepts)
+                self.resolver["hosted_stage"](destination, domains, source, rid=rid, native=native, candidates=left,
+                                              physics_qualification=proof, allow_reused_objects=True, accepts=accepts,
+                                              other_trees=trees)
             except self.resolver["StageUnavailable"]:
                 return None
             return json.loads(proof.read_text(encoding="utf-8")), None

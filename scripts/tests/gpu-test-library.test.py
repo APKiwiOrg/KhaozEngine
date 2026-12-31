@@ -164,6 +164,30 @@ class FindTests(Fixture):
         _, told = self.take(FIXTURE_UNFINISHED='{"in_progress": [42]}', FIXTURE_ENDS="true")
         self.assertEqual((42, False), (told["run"], told["open"]))
 
+    def test_a_green_run_needs_no_list_of_the_unfinished_ones(self):
+        self.publish(stage=self.stage)
+        lost = dict(FIXTURE_FAILED_ENDPOINT="run list", FIXTURE_FAILURES="Server Error (HTTP 502)|" * 4)
+        _, told = self.take(FIXTURE_RUNS="[42]", **lost)
+        self.assertEqual((42, False), (told["run"], told["open"]))
+        (self.hosted / "failures-run list").unlink()
+        self.take(code=26, FIXTURE_RUNS="[]", **lost)
+
+    def test_the_second_look_reads_no_run_again(self):
+        head, merge = self.merge_pull_request()
+        self.publish(commit=head, checkout=merge, event="pull_request", stage=self.stage)
+        # Without the tip of main no tree can be predicted, so only the log of the run tells what it built.
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        for name, code in (("src/fixture.hpp", 22), ("README.md", 0)):
+            with self.subTest(name):
+                self.git("switch", "--detach", "-q", merge)
+                self.commit_native(name, "second\n")
+                (self.hosted / "requests").write_text("")
+                self.take(code=code, FIXTURE_RUNS="[42]", FIXTURE_HEADS=json.dumps({"42": head}),
+                          FIXTURE_EVENTS='{"42": "pull_request"}')
+                requests = (self.hosted / "requests").read_text().splitlines()
+                # The second look goes on with a run only when its tree fits.
+                self.assertEqual(1 if code else 2, requests.count("actions/runs/42/attempts/1"))
+
     def test_an_exact_match_goes_first(self):
         self.publish(run_id=41, stage=self.stage)
         head = self.commit_native("README.md", "second\n")
@@ -233,14 +257,18 @@ class FindTests(Fixture):
         self.publish_unfinished(jobs={f"Test: native-managed-{RID}": "success", "Test: product (1)": "failure"})
         self.take(FIXTURE_UNFINISHED='{"in_progress": [42]}')
 
-    def test_a_pull_request_run_counts_only_where_its_head_is_known(self):
+    def merge_pull_request(self):
         self.git("commit", "--allow-empty", "-qm", "Head of the pull request")
         head = self.git("rev-parse", "HEAD")
         self.git("switch", "--detach", "-q", self.commit)
         self.git("commit", "--allow-empty", "-qm", "Newer base")
         self.git("merge", "-q", "--no-ff", "-m", "Merge pull request", head)
-        merge, self.stage = self.git("rev-parse", "HEAD"), self.temp / "merged stage"
+        self.stage = self.temp / "merged stage"
         fixtures["write_stage"](self.repo, self.stage)
+        return head, self.git("rev-parse", "HEAD")
+
+    def test_a_pull_request_run_counts_only_where_its_head_is_known(self):
+        head, merge = self.merge_pull_request()
         self.publish_unfinished(commit=head, checkout=merge, event="pull_request")
         run = dict(FIXTURE_UNFINISHED='{"in_progress": [42]}', FIXTURE_HEADS=json.dumps({"42": head}),
                    FIXTURE_EVENTS='{"42": "pull_request"}')

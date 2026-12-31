@@ -178,17 +178,21 @@ def listed_runs(status):
 
 
 def trusted_run(run, native=NATIVE):
-    if run["event"] in {"push", "schedule", "workflow_dispatch"}:
+    return trusted_head(run["event"], run.get("headSha", ""), native)
+
+
+@lru_cache(maxsize=None)
+def trusted_head(event, head, native):
+    if event in {"push", "schedule", "workflow_dispatch"}:
         return True
-    head = run.get("headSha", "")
-    if run["event"] not in {"pull_request", "merge_group"} or not re.fullmatch(r"[0-9a-f]{40}", head):
+    if event not in {"pull_request", "merge_group"} or not re.fullmatch(r"[0-9a-f]{40}", head):
         return False
 
     # A public pull request can change the workflow that produces its artifacts.
     git = git_command(native)
     if subprocess.run([*git, "merge-base", "--is-ancestor", head, "HEAD"], stderr=subprocess.DEVNULL).returncode == 0:
         return True
-    if run["event"] == "merge_group":
+    if event == "merge_group":
         return False
     origin = subprocess.run([*git, "config", "--get", "remote.origin.url"], capture_output=True, text=True)
     if origin.stdout.strip().removesuffix(".git") not in {f"https://github.com/{REPO}", f"git@github.com:{REPO}"}:
@@ -595,7 +599,7 @@ def check_stage(stage, domains, source):
 
 def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None,
                            pinned_jobs=None, authenticate_upload=None, allow_reused_objects=False, refused=None,
-                           whole_package=False, accepts=None):
+                           whole_package=False, accepts=None, other_trees=None):
     matches = accepts or exactly(native_inputs)
     builds = {job: name for job, name in RID_ARTIFACTS.items() if rid is None or name == f"khaoz-native-stage-{rid}"}
     jobs = attempt_jobs(run) if pinned_jobs is None else pinned_jobs
@@ -606,6 +610,8 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
 
     # A successful run without a package job built no library.
     if pinned_jobs is None and jobs is not None and all(job["name"] != PACKAGE_JOB for job in jobs):
+        if other_trees is not None:
+            other_trees[run["databaseId"]] = None
         return None
     pack_job = producer(jobs, PACKAGE_JOB)
     build_jobs = {name: producer(jobs, job) for job, name in builds.items()}
@@ -621,7 +627,8 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
         unread("The package job log does not name the checkout of the run")
         return None
     # A GPU test run asks twice about the same runs, so it reads the tree before it fetches a whole package.
-    if accepts and not accepts(checkout_identity(checkout, native)[0]["native_inputs"]):
+    if accepts and not accepts(tree := checkout_identity(checkout, native)[0]["native_inputs"]):
+        other_trees[run["databaseId"]] = tree
         return None
     package_artifact = logged_upload(pack_job, rows, PACKAGE_ARTIFACT)
     if authenticate_upload is not None:
@@ -695,7 +702,7 @@ def qualified_package(scratch, destination, rid, entry, origin):
 
 def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=None,
                  physics_qualification=None, gpu_package=None, gpu_product_run=None, gpu_run=None,
-                 allow_reused_objects=False, candidates=None, tree=None, refused=None, accepts=None):
+                 allow_reused_objects=False, candidates=None, tree=None, refused=None, accepts=None, other_trees=None):
     matches = accepts or exactly(source["native_inputs"])
     if gpu_product_run:
         run_id, branch = gpu_product_run
@@ -717,7 +724,7 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
                 match = immutable_stage_inputs(run, scratch, source["native_inputs"], rid=rid, native=native,
                                                provenance=provenance, allow_reused_objects=allow_reused_objects,
                                                refused=refused, whole_package=gpu_package is not None,
-                                               accepts=accepts)
+                                               accepts=accepts, other_trees=other_trees)
                 if match is None:
                     continue
                 inventory, origin = match

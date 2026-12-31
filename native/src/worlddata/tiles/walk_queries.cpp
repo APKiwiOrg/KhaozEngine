@@ -104,21 +104,19 @@ class standing_surfaces {
     mesh_frame frame_;
 };
 
-bool holds(const walk_anchor_window& window, const object_ref& object) noexcept {
-    return object.x >= window.west && object.x <= window.east && object.z >= window.south && object.z <= window.north;
+bool holds(const walk_anchor_window& window, const khaoz_tiles_object_slot& row) noexcept {
+    return row.x >= window.west && row.x <= window.east && row.z >= window.south && row.z <= window.north;
 }
 
 /// Raises the height to the highest surface that one region lists over the point.
 void raise(const fp::FpScope& scope, const product_view& view, const region_block& body,
            const walk_anchor_window& window, const height_request& request, height_result& highest,
            product_outcome& outcome) {
-    for (std::size_t slot = 0; slot < object_count(body); ++slot) {
-        const auto held = object_at(body, slot, outcome);
-        if (!held)
-            return;
-        const auto object = borrowed(held);
-        if (object.plane != request.plane || !holds(window, object))
+    const auto& rows = body.objects;
+    for (const auto& row : rows) {
+        if (row.plane != request.plane || !holds(window, row))
             continue;
+        const auto object = borrowed(object_handle(rows, static_cast<std::size_t>(&row - rows.begin())));
         const auto* archetype = walkable_archetype(view, object);
         if (!archetype)
             continue;

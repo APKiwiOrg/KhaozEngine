@@ -48,7 +48,7 @@ class Suites(GateCase):
         self.assertEqual({own for _, own in self.fixture.called("ctest", "caches")}, {True})
 
     def test_the_native_tests_that_need_a_driver_are_a_step_beside_the_others(self):
-        self.fixture.append(RENDER_CPP, "int more = 1;\n")
+        self.fixture.append(RENDER_CPP, "int beside = 1;\n")
         self.cache("timings.json", {name: 100 for name in NATIVE_TESTS})
         self.build()
         parts = [part for part in self.fixture.plan().parts if part.name.startswith("native-tests")]

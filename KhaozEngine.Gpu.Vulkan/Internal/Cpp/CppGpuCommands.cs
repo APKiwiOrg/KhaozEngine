@@ -14,18 +14,28 @@ internal sealed unsafe partial class CppGpuCommands(CppGpuDevice owner, ulong ha
 
     ulong INativeGpuToken.NativeToken => HandleOrZero;
 
-    void IGpuCommandListNativeRecording.AfterNativeRecording() => _bindings.Reset();
+    IGpuFramebuffer? _nativeRecordingFramebuffer;
+
+    IGpuFramebuffer? IGpuCommandListNativeRecording.FramebufferForNativeRecording => _nativeRecordingFramebuffer;
+
+    void IGpuCommandListNativeRecording.AfterNativeRecording() => ResetRenderState();
+
+    void ResetRenderState()
+    {
+        _bindings.Reset();
+        _nativeRecordingFramebuffer = null;
+    }
 
     public void Begin()
     {
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_commands_begin(Owner.Handle, Handle, &refusal), in refusal, nameof(Begin));
-        _bindings.Reset();
+        ResetRenderState();
     }
 
     public void End()
     {
-        _bindings.Reset();
+        ResetRenderState();
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_commands_end(Owner.Handle, Handle, &refusal), in refusal, nameof(End));
     }

@@ -20,6 +20,10 @@ namespace KhaozEngine.Render2D
     {
         readonly List<T> _items = new();
         readonly List<(object Key, int Start, int Count)> _ranges = new();
+        bool _breakRun;
+
+        internal int RunCount => _ranges.Count;
+        internal void BreakRun() => _breakRun = true;
 
         /// <summary>All accumulated items in submission order, backing every run's <c>(Start, Count)</c> slice.</summary>
         public IReadOnlyList<T> Items => _items;
@@ -33,8 +37,9 @@ namespace KhaozEngine.Render2D
         /// <summary>Append <paramref name="item"/>, starting a new run when <paramref name="key"/> differs from the open run.</summary>
         public void Add(object key, T item)
         {
-            if (_ranges.Count == 0 || !ReferenceEquals(_ranges[^1].Key, key))
+            if (_breakRun || _ranges.Count == 0 || !ReferenceEquals(_ranges[^1].Key, key))
                 _ranges.Add((key, _items.Count, 0));
+            _breakRun = false;
             _items.Add(item);
             var last = _ranges[^1];
             _ranges[^1] = (last.Key, last.Start, last.Count + 1);
@@ -45,6 +50,7 @@ namespace KhaozEngine.Render2D
         {
             _items.Clear();
             _ranges.Clear();
+            _breakRun = false;
         }
 
         // Opt-in texture-grouping scratch (see GroupKeysInFirstSeenOrder below). Only touched by callers that

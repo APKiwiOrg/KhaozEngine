@@ -25,7 +25,7 @@ internal sealed unsafe partial class CppMetalCommands(CppMetalDevice owner, ulon
 
     public void End()
     {
-        _bindings.Reset();
+        ResetRenderState();
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_commands_end(Owner.RequireHandle(), RequireHandle(nameof(End)), &refusal),
             in refusal, nameof(End), kind: "command list");

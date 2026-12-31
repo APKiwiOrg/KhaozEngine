@@ -2861,6 +2861,13 @@ one image for each frame in flight there.
 directly. A successful nonempty call leaves the host framebuffer bound with a full viewport and scissor. Callers bind
 their graphics state again before continuing.
 
+`SpriteBatch` can splice canvas groups between sprite runs on a native single-sample target with one color
+attachment. The target must preserve its attachments across passes so that an isolated layer can temporarily
+use another framebuffer. Canvas rows use the device-pixel basis of the active viewport, with the remaining
+affine map applied on the canvas. The sprite scissor surrounds the rows in framebuffer space and is restored
+before later sprite draws. Canvas groups preserve submission order, including in a pass that opted into
+sprite texture grouping. A sprite-only pass keeps its existing texture-grouping behavior.
+
 A box with `KHAOZ_CANVAS_BOX_MIX` uses `data` for its second fill index, `extra[4..7]` for its second
 plain color and `parameters[1]` for the share. An index of zero uses its plain color. The shader mixes
 the two premultiplied fills before applying box and clip coverage. Two textured fills in a box share

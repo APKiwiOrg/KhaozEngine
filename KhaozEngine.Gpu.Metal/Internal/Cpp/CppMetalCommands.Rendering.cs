@@ -15,6 +15,9 @@ internal sealed unsafe partial class CppMetalCommands
     bool _scissorEnabled;
     bool _scissorDirty;
     bool _restoreScissorOnFramebufferBind;
+    IGpuFramebuffer? _nativeRecordingFramebuffer;
+
+    IGpuFramebuffer? IGpuCommandListNativeRecording.FramebufferForNativeRecording => _nativeRecordingFramebuffer;
 
     void IGpuCommandListNativeRecording.AfterNativeRecording()
     {
@@ -27,6 +30,7 @@ internal sealed unsafe partial class CppMetalCommands
     {
         _bindings.Reset();
         _framebuffer = 0;
+        _nativeRecordingFramebuffer = null;
         _stores = default;
         _scissor = null;
         _scissorEnabled = false;
@@ -52,6 +56,7 @@ internal sealed unsafe partial class CppMetalCommands
         };
         khaoz_gpu_refusal refusal;
         CheckRender(khaoz_gpu_commands_set_framebuffer(device, list, id, &desc, &refusal), in refusal, command);
+        _nativeRecordingFramebuffer = stores == default ? fb : null;
         if (_framebuffer != id || _stores != stores)
         {
             _scissor = null;

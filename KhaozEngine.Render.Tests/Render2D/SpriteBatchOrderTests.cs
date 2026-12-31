@@ -225,6 +225,8 @@ namespace KhaozEngine.Tests.Render2D
         {
             using var h = new BatchHarness();
             h.Batch.Begin();
+            Assert.False(h.Batch.HasCanvas);
+            Assert.Null(h.Batch.OpenCanvas(out _));
             h.Batch.GroupByTexture = true;
             h.Batch.Draw(h.A, new Vector2(0, 0), Color.White);
             h.Batch.Draw(h.B, new Vector2(1, 0), Color.White);

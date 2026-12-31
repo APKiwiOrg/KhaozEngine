@@ -1,0 +1,92 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using KhaozEngine.Gpu;
+
+namespace KhaozEngine.Render2D.Internal;
+
+internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
+{
+    private readonly record struct Group(CanvasRows Rows, int BeforeRun);
+
+    private readonly List<Group> _groups = [];
+    private readonly CanvasRows _rows = new();
+    private NativeCanvas? _canvas;
+    private IGpuFramebuffer? _target;
+    private int _count, _beforeRun, _vertexCount, _start;
+    private bool _open, _transformed, _clipped;
+
+    internal bool HasPendingRows => _count != 0 || _open && _rows.Written.Length > _start;
+    internal int Count => _count;
+
+    internal CanvasRows Open(IGpuFramebuffer target, in CanvasPassSpace space, int beforeRun, int vertexCount,
+        (uint X, uint Y, uint Width, uint Height)? clip, out bool opened)
+    {
+        opened = !_open || _vertexCount != vertexCount;
+        if (!opened) return _rows;
+
+        Close();
+        _target = target;
+        _vertexCount = vertexCount;
+        _beforeRun = beforeRun;
+        _open = true;
+        _clipped = clip.HasValue;
+        _transformed = !space.Transform.IsIdentity;
+        if (clip is { } region)
+            _rows.BeginClip(new Vector4(region.X, region.Y, region.Width, region.Height));
+        if (_transformed) _rows.BeginTransform(space.Transform);
+        _start = _rows.Written.Length;
+        return _rows;
+    }
+
+    internal void Close()
+    {
+        if (!_open) return;
+        _open = false;
+        if (_rows.Written.Length == _start)
+        {
+            _rows.Clear();
+            return;
+        }
+
+        if (_transformed) _rows.EndTransform();
+        if (_clipped) _rows.EndClip();
+        if (_count == _groups.Count) _groups.Add(new(new CanvasRows(), _beforeRun));
+        Group group = _groups[_count];
+        _rows.Exchange(group.Rows);
+        _groups[_count++] = group with { BeforeRun = _beforeRun };
+    }
+
+    internal int BeforeRun(int index) => _groups[index].BeforeRun;
+
+    internal void Submit(int index, IGpuCommandList commands, IGpuCommandListNativeRecording state,
+        (uint X, uint Y, uint Width, uint Height)? clip)
+    {
+        IGpuFramebuffer target = _target!;
+        _canvas ??= new NativeCanvas(device);
+        try
+        {
+            _canvas.Record(commands, target, _groups[index].Rows);
+        }
+        finally
+        {
+            state.AfterNativeRecording();
+        }
+        commands.SetFramebuffer(target);
+        if (clip is { } region)
+            commands.SetScissorRect(0, region.X, region.Y, region.Width, region.Height);
+        else
+            commands.SetFullScissorRects();
+    }
+
+    internal void Reset()
+    {
+        _rows.Clear();
+        for (int index = 0; index < _count; index++) _groups[index].Rows.Clear();
+        _count = 0;
+        _open = false;
+        _target = null;
+    }
+
+    public void Dispose() => _canvas?.Dispose();
+}

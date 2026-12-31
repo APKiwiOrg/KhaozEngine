@@ -33,6 +33,7 @@ internal sealed unsafe partial class CppGpuCommands
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_set_framebuffer(owner, commands, targetHandle, &desc, &refusal);
         CheckRendering(status, in refusal, nameof(SetFramebuffer), context, "framebuffer");
+        _nativeRecordingFramebuffer = stores == default ? fb : null;
     }
 
     public void ClearColorTarget(uint index, Color rgba)

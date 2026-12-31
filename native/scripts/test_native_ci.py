@@ -28,7 +28,7 @@ WINDOWS_SCRIPT = SCRIPTS.parents[1] / "scripts/native-windows-ci.ps1"
 SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
 REQUIRED_TEST_GATE = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))
 # The required cases of each renderer suite. The number catches a test that is lost without notice.
-RENDERER_CASES = 1227
+RENDERER_CASES = 1230
 CHECK_RESULTS = REQUIRED_TEST_GATE["check_results"]
 RENDER_FAULT_SUITE = "managed-gpu-render-faults"
 RENDER_FAULT_PARTS = ("1", "2", "3")
@@ -89,6 +89,9 @@ def canvas_cases(backend):
         f"{scene}LayerClampsAdditiveColorLikeTheTarget",
         f"{scene}LayerPoolReusesAndReleasesResizedTargets",
         f"{scene}ReusesManagedStorageAtWarmCounts",
+        f"{scene}InterleavesSpriteRunsAndLayers",
+        f"{scene}BatchKeepsItsWarmStorage",
+        f"{scene}MatchesTheTransformedSpritePass",
         f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}CanvasPaintsPremultipliedPictureMixes",
         f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}ThemeDrawsLightInsideAFadingWindow",
         f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}ThemeDrawsTheLayersInOrder",

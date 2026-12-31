@@ -15,7 +15,14 @@ internal sealed partial class CanvasRows
 
     internal ReadOnlySpan<khaoz_canvas_row> Written => _rows.AsSpan(0, _count);
 
-    internal CanvasTables Tables { get; } = new();
+    internal CanvasTables Tables { get; private set; } = new();
+
+    internal void Exchange(CanvasRows other)
+    {
+        (_rows, other._rows) = (other._rows, _rows);
+        (_count, other._count) = (other._count, _count);
+        (Tables, other.Tables) = (other.Tables, Tables);
+    }
 
     internal void Clear()
     {

@@ -152,7 +152,10 @@ template <class Ground> void ground_route<Ground>::finish(route_state state) noe
     search_.reset();
     endpoint_.reset();
     straightening_.release();
-    if (Ground::whole_map || state != route_state::finished)
+    bool keeps_ground = false;
+    if constexpr (!Ground::whole_map)
+        keeps_ground = state == route_state::finished;
+    if (!keeps_ground)
         ground_ = {};
 }
 

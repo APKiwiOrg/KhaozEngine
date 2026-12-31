@@ -438,9 +438,9 @@ std::uint64_t kept_bytes(const converted_folder& result) noexcept {
 
 /// All rows of a map that name things that nobody has, each with its square.
 std::shared_ptr<const missing_names> missing_in(map_links* links, const rows& gathered) {
-    if (links == nullptr || links->missing.first.empty())
+    if (links == nullptr || links->missing.names.empty())
         return nullptr;
-    gathered.add_squares(links->missing.first);
+    gathered.add_squares(links->missing.names);
     return std::make_shared<const missing_names>(std::move(links->missing));
 }
 
@@ -451,18 +451,39 @@ void place_rows(rows& gathered, map_links* links) {
         gathered.route_patches();
         gathered.route_things();
     } catch (conversion::conversion_refused& error) {
-        if (error.detail.fault == convert_fault::missing_target)
+        if (error.detail.fault == convert_fault::missing_target) {
             error.detail.missing = missing_in(links, gathered);
+            if (links != nullptr)
+                error.detail.cause = links->refused;
+        }
         throw;
     }
     const auto missing = missing_in(links, gathered);
     if (!missing)
         return;
-    const auto& first = missing->first.front();
+    const auto& first = missing->names.front();
     auto answer = failure(convert_fault::missing_target, name_of(first.row), first.name, first.square);
     answer.target = check_target{name_of(first.target), std::string_view(first.target_name)};
     answer.missing = missing;
+    answer.cause = links->refused;
     throw conversion::conversion_refused(std::move(answer));
+}
+
+void add_objects(link_reader& reader, const rows& gathered) {
+    const auto text = [](const canonical_object& row, std::string_view member) {
+        const auto found = row.find(member);
+        return found && *found != "null" ? std::optional(canonical_decoded(*found)) : std::nullopt;
+    };
+    for (const auto& row : gathered.things) {
+        if (row.list != thing_list::placement)
+            continue;
+        const canonical_object object(row.text);
+        const canonical_object binding(object.find("supportBinding").value_or("{}"));
+        const auto id = canonical_decoded(object.at("id"));
+        const auto asset = text(object, "assetId");
+        const auto floor = text(binding, "surfaceId"), room = text(binding, "spaceId");
+        reader.add_object({id, asset, floor, room});
+    }
 }
 
 struct written_map {
@@ -492,7 +513,7 @@ written_map write_folder(const open_map& source, std::shared_ptr<const map_lease
         if (picture.form == root_form::manifest)
             read_surface_pages(readers, picture.folder);
         try {
-            links = reader.finish(models);
+            links = reader.finish(models, [&] { add_objects(reader, gathered); });
         } catch (const refusal_error& error) {
             not_captured = error.detail;
         }
@@ -513,7 +534,7 @@ written_map write_folder(const open_map& source, std::shared_ptr<const map_lease
     return {std::move(result), std::move(links)};
 }
 
-convert_failure check_refusal(const check_failure& error) noexcept {
+convert_failure check_refusal(const check_failure& error) {
     auto result =
         failure(error.source ? convert_fault::unreadable_source : convert_fault::self_check, {}, {}, error.square);
     result.kind = error.kind;
@@ -522,6 +543,7 @@ convert_failure check_refusal(const check_failure& error) noexcept {
     result.reason = error.reason;
     result.target = error.target;
     result.cause = error.cause;
+    result.gap = error.gap;
     return result;
 }
 

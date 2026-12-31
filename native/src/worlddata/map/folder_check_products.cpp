@@ -19,19 +19,6 @@ void add_pose(fact_values& values, const effective_transform& pose) {
 
 void add_vector(fact_values& values, const prefab_vector& vector) { values.add(vector.x).add(vector.y).add(vector.z); }
 
-/// Adds values whose order says nothing. Format 9 keeps the order of the file for them, and a save sorts them.
-template <typename Rows, typename Describe>
-void add_unordered(fact_values& values, const Rows& rows, const Describe& describe) {
-    std::vector<short_digest> digests;
-    digests.reserve(rows.size());
-    for (const auto& row : rows)
-        digests.push_back(describe(row).digest());
-    std::ranges::sort(digests);
-    values.add(digests.size());
-    for (const auto& digest : digests)
-        values.add(digest);
-}
-
 template <typename Rows> void add_texts(fact_values& values, const Rows& rows) {
     add_unordered(values, rows, [](std::string_view row) { return fact_values{}.add(row); });
 }

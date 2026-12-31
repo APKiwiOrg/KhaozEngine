@@ -5,6 +5,8 @@
 #include "folder_check_links.hpp"
 #include "folder_refusal.hpp"
 #include "map_expansion.hpp"
+#include "map_expansion_input.hpp"
+#include "map_tile_content.hpp"
 #include "open_map.hpp"
 #include "refusal_error.hpp"
 #include "root_digest.hpp"
@@ -12,6 +14,7 @@
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <memory>
 #include <string>
@@ -34,8 +37,7 @@ short_digest fact_values::digest() const {
     return result;
 }
 
-void fact_list::add(check_kind kind, std::initializer_list<std::string_view> name, const fact_values& values,
-                    bool approved) {
+std::string_view fact_list::joined(std::initializer_list<std::string_view> name) {
     std::size_t size = name.size() - 1;
     for (const auto part : name)
         size += part.size();
@@ -46,7 +48,7 @@ void fact_list::add(check_kind kind, std::initializer_list<std::string_view> nam
             *end++ = '\n';
         end = std::ranges::copy(part, end).out;
     }
-    rows_.push_back({kind, approved, values.digest(), {text, size}});
+    return {text, size};
 }
 
 void fact_list::sort() {
@@ -80,13 +82,19 @@ std::uint64_t expansion_bytes(const prefab_expansion_work& work) noexcept {
     const auto things =
         work.instances + work.children + work.patches + work.records + work.bindings + work.overrides + work.transfers;
     return 3072 * static_cast<std::uint64_t>(things) + 64 * static_cast<std::uint64_t>(work.reference_edges) +
-           8 * static_cast<std::uint64_t>(work.payload_bytes);
+           16 * static_cast<std::uint64_t>(work.geometry_elements) + 8 * static_cast<std::uint64_t>(work.payload_bytes);
 }
 
 /// The sorted facts that rows give or that the whole map adds up to.
 std::span<const fact> part_of(std::span<const fact> facts, bool products) noexcept {
     const auto split = std::ranges::lower_bound(facts, check_kind::object, {}, &fact::kind);
     return products ? std::span(split, facts.end()) : std::span(facts.begin(), split);
+}
+
+/// The sorted facts about squares and about the pages that list names.
+std::span<const fact> page_part_of(std::span<const fact> facts) noexcept {
+    const auto rows = part_of(facts, false);
+    return {std::ranges::lower_bound(rows, check_kind::number, {}, &fact::kind), rows.end()};
 }
 
 complete_map_expansion expanded(const complete_map_expansion_result& result) {
@@ -131,6 +139,19 @@ const fact* compare(std::span<const fact> old_facts, std::span<const fact> new_f
     const fact* first = nullptr;
     auto a = old_facts.begin(), b = new_facts.begin();
     while (a != old_facts.end() || b != new_facts.end()) {
+        if (a != old_facts.end() && a->choice) {
+            // One row of the new map answers for all of them.
+            const auto end = std::find_if(a, old_facts.end(), [&](const fact& row) { return place(row) != place(*a); });
+            const bool found = b != new_facts.end() && place(*b) == place(*a);
+            const bool same = found && std::ranges::find(a, end, b->digest, &fact::digest) != end;
+            auto& count = report.kinds[static_cast<std::size_t>(a->kind)];
+            ++(same ? count.equal : count.different);
+            if (!same && first == nullptr)
+                first = &*a;
+            b += found ? 1 : 0;
+            a = end;
+            continue;
+        }
         const bool only_old = b == new_facts.end() || (a != old_facts.end() && place(*a) < place(*b));
         const bool only_new = !only_old && (a == old_facts.end() || place(*b) < place(*a));
         const auto& shown = only_new ? *b : *a;
@@ -146,6 +167,27 @@ const fact* compare(std::span<const fact> old_facts, std::span<const fact> new_f
         b += only_old ? 0 : 1;
     }
     return first;
+}
+
+/// The first fact that is not the same as the check says it.
+std::optional<check_failure> failure_of(const fact* row, std::span<const written_file> files,
+                                        const check_report& report) {
+    if (row == nullptr)
+        return std::nullopt;
+    std::string name(row->name);
+    std::ranges::replace(name, '\n', ' ');
+    const auto more = row->name.substr(std::min(row->id().size() + 1, row->name.size()));
+    const std::array kinds{name_of(row->kind), more.substr(0, more.find('\n'))};
+    return check_failure{false,
+                         name_of(row->kind),
+                         std::string_view(name),
+                         check::square_of(files, row->id(), kinds),
+                         {},
+                         {},
+                         {},
+                         report,
+                         {},
+                         {}};
 }
 
 } // namespace
@@ -194,28 +236,16 @@ check_answer check_folder(std::shared_ptr<const map_lease> source, const map_lin
             moves = check::moves_of(*input);
             check::add_rows(old_facts, *input, {moves, false}, scope);
             check::add_old_rows(old_facts, *input);
+            check::add_old_squares(old_facts, *input, links, moves, scope, memory);
             add_products(old_facts, input, false);
             old_facts.sort();
         }))
         return *failure;
 
     check_report report;
-    const auto first_different = [&](bool products) -> std::optional<check_failure> {
-        const auto* row = compare(part_of(old_facts.rows(), products), part_of(new_facts.rows(), products), report);
-        if (row == nullptr)
-            return std::nullopt;
-        std::string name(row->name);
-        std::ranges::replace(name, '\n', ' ');
-        return check_failure{false,
-                             check_kind_names[static_cast<std::size_t>(row->kind)],
-                             std::string_view(name),
-                             check::square_of(files, row->id()),
-                             {},
-                             {},
-                             {},
-                             report,
-                             {},
-                             {}};
+    const auto first_different = [&](bool products) {
+        return failure_of(compare(part_of(old_facts.rows(), products), part_of(new_facts.rows(), products), report),
+                          files, report);
     };
     std::optional<check_failure> different;
     if (auto failure = opened(false, [&] {
@@ -258,19 +288,40 @@ check_answer check_folder_links(const open_map& source, std::span<const written_
     const fp::FpScope scope;
     conversion::conversion_memory memory(budget);
     std::unique_ptr<map_links> links;
+    fact_list old_facts(memory);
     if (auto failure = opened(true, [&] {
             link_reader reader(budget, memory, source);
+            const check::text_sizes sizes(files);
+            const budget_room room(budget, sizes.typed() + sizes.reading());
             const auto input = load_expansion_input(source.lease(), false);
             for (const auto& patch : input->lease.picture().root->patches())
                 reader.add_patch(patch);
             if (input->patches)
                 for (const auto& row : input->patches->rows)
                     reader.add_patch(*row.patch);
-            links = reader.finish(models);
+            links = reader.finish(models, [&] {
+                const auto add = [&](const map_tile_lists& lists) {
+                    if (!lists.placements)
+                        return;
+                    for (const auto& row : *lists.placements)
+                        if (row) {
+                            const auto binding = row->support_binding.value_or(map_tile_binding{});
+                            reader.add_object({lists.view(row->id).value_or(""), lists.view(row->asset_id),
+                                               lists.view(binding.surface_id), lists.view(binding.space_id)});
+                        }
+                };
+                if (input->whole)
+                    add(*input->whole);
+                for (const auto& tile : input->tiles)
+                    add(tile->lists);
+            });
+            if (links->missing.names.empty())
+                check::add_old_squares(old_facts, *input, *links, check::moves_of(*input), scope, memory);
+            old_facts.sort();
         }))
         return *failure;
-    if (!links->missing.first.empty()) {
-        const auto& row = links->missing.first.front();
+    if (!links->missing.names.empty()) {
+        const auto& row = links->missing.names.front();
         check_failure failure{true, name_of(row.row), std::string_view(row.name), row.square, {}, {}, {}, {}, {}, {}};
         failure.target = check_target{name_of(row.target), std::string_view(row.target_name)};
         return failure;
@@ -282,7 +333,12 @@ check_answer check_folder_links(const open_map& source, std::span<const written_
             fact_list facts(memory);
             check::folder_places places(memory);
             static_cast<void>(check::reopen(finished, facts, places, budget));
+            facts.sort();
+            const auto* row = compare(page_part_of(old_facts.rows()), page_part_of(facts.rows()), report);
             different = places.compare(*links, report);
+            // A thing in another square makes its page rows wrong as well, and those say less about the reason.
+            if (row != nullptr)
+                different = failure_of(row, files, report);
         }))
         return *failure;
     if (different)

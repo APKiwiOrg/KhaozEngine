@@ -66,16 +66,15 @@ square_place water_square(const fp::FpScope& scope, const water_body& body,
 
 square_place rows::position_of(const canonical_object& position, std::string_view kind,
                                std::string_view subject) const {
-    return square_at(single(scope, position.at("x")), single(scope, position.at("z")), kind, inside(subject));
+    return square_at(single(scope, position.at("x")), single(scope, position.at("z")), kind, subject);
 }
 
 square_place rows::moved_position(const canonical_object& position, std::string_view kind,
                                   std::string_view subject) const {
     const auto transform = pose(kind, canonical_decoded(subject));
     const auto coordinate = [&](std::string_view axis) { return double{single(scope, position.at(axis))}; };
-    const auto stands =
-        moved(scope, transform, {coordinate("x"), coordinate("y"), coordinate("z")}, kind, inside(subject));
-    return square_at(stands.x, stands.z, kind, inside(subject));
+    const auto stands = moved(scope, transform, {coordinate("x"), coordinate("y"), coordinate("z")}, kind, subject);
+    return square_at(stands.x, stands.z, kind, subject);
 }
 
 void rows::add_prefabs() {
@@ -211,12 +210,12 @@ void rows::add_areas() {
             for (const auto vertex : items(shape.at("points"))) {
                 std::array<std::string_view, 2> coordinates{};
                 if (canonical_cells(vertex, coordinates) != coordinates.size())
-                    refuse(convert_fault::unreadable_source, "area", inside(name));
+                    refuse(convert_fault::unreadable_source, "area", name);
                 x = std::min(x, static_cast<double>(single(scope, coordinates[0])));
                 z = std::min(z, static_cast<double>(single(scope, coordinates[1])));
             }
         }
-        put(thing_list::area, prefix(row, {"order", order++}), square_at(x, z, "area", inside(name)));
+        put(thing_list::area, prefix(row, {"order", order++}), square_at(x, z, "area", name));
     }
 }
 
@@ -286,15 +285,11 @@ void rows::route_things() {
     for (const auto row : items(transformations)) {
         const canonical_object transform(row);
         const auto kind = transform.at("kind"), owner = transform.at("ownerId");
-        const auto stands = find_home({kind, owner});
-        if (stands) {
-            put(thing_list::transform, transform_row(row), *stands);
-            continue;
-        }
+        auto square = find_home({kind, owner});
         // It moves nothing without its owner, so it lies where it would put it.
-        const canonical_object rests(transform.at("transform"));
-        put(thing_list::transform, transform_row(row),
-            square_at(single(scope, rests.at("x")), single(scope, rests.at("z")), "transform", inside(owner)));
+        if (const auto* rests = transform_of(inside(kind), canonical_decoded(owner)); rests != nullptr && !square)
+            square = square_at(rests->pose.x, rests->pose.z, "transform", owner);
+        put(thing_list::transform, transform_row(row), square.value_or(square_place{}));
     }
     add_areas();
     add_foliage();

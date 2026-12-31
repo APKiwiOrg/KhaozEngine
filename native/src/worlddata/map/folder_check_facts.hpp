@@ -2,9 +2,11 @@
 
 #include "folder_check.hpp"
 #include "folder_convert_memory.hpp"
+#include "folder_name_pages.hpp"
 #include "folder_pages.hpp"
 #include "surface_pages.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <concepts>
 #include <cstdint>
@@ -25,6 +27,8 @@ namespace khaoz::worlddata::map {
 
 struct complete_map_expansion;
 struct map_expansion_input;
+struct map_links;
+class map_root;
 
 namespace check {
 
@@ -61,6 +65,8 @@ class fact_values {
 struct fact {
     check_kind kind;
     bool approved;
+    /// The old map gives more than one answer under this name, and each of them is right.
+    bool choice;
     short_digest digest;
     /// The id of the thing, then what else names the fact, with a line break before each part.
     std::string_view name;
@@ -74,11 +80,19 @@ class fact_list {
     explicit fact_list(conversion::conversion_memory& memory) : names_(&memory), rows_(&memory) {}
 
     void add(check_kind kind, std::initializer_list<std::string_view> name, const fact_values& values,
-             bool approved = false);
+             bool approved = false) {
+        add({kind, approved, false, values.digest(), joined(name)});
+    }
+    void add_choice(check_kind kind, std::initializer_list<std::string_view> name, const fact_values& values) {
+        add({kind, false, true, values.digest(), joined(name)});
+    }
     void sort();
     [[nodiscard]] std::span<const fact> rows() const noexcept { return rows_; }
 
   private:
+    void add(const fact& row) { rows_.push_back(row); }
+    [[nodiscard]] std::string_view joined(std::initializer_list<std::string_view> name);
+
     std::pmr::monotonic_buffer_resource names_;
     std::pmr::vector<fact> rows_;
 };
@@ -97,10 +111,50 @@ struct fact_side {
     bool converted;
 };
 
+/// Adds values whose order says nothing. Format 9 keeps the order of the file for them, and a save sorts them.
+template <typename Rows, typename Describe>
+void add_unordered(fact_values& values, const Rows& rows, const Describe& describe) {
+    std::vector<short_digest> digests;
+    digests.reserve(rows.size());
+    for (const auto& row : rows)
+        digests.push_back(describe(row).digest());
+    std::ranges::sort(digests);
+    values.add(digests.size());
+    for (const auto& digest : digests)
+        values.add(digest);
+}
+
+/// The plants and the water by their types, because the text of both maps comes from one writer that no other fact
+/// looks behind.
+void add_types(fact_list& facts, const map_root& root);
+
+struct place_fact {
+    place_kind kind;
+    std::string_view id;
+    std::string_view name;
+    std::string_view role;
+    std::optional<std::string_view> archetype;
+    bool enabled;
+    std::optional<place_entry::point> at;
+    square_place square;
+};
+void add_place(fact_list& facts, const place_fact& place);
+struct layer_fact {
+    std::int64_t number;
+    std::int64_t first_x;
+    std::int64_t first_z;
+};
+void add_layer(fact_list& facts, std::string_view layer, const layer_fact& values);
+void add_buckets(fact_list& facts, std::int32_t buckets);
+
 /// The rows of a map as the types of format 9 write them.
 void add_rows(fact_list& facts, const map_expansion_input& input, const fact_side& side, const fp::FpScope& scope);
-/// The numbers and the plant chunks of a map of format 9.
+/// The plant chunks of a map of format 9.
 void add_old_rows(fact_list& facts, const map_expansion_input& input);
+/// The square of every row of a map of format 9 by the table of the format, and the rows of the pages that list names,
+/// numbers and places. It takes them from the types of format 9 and from the capture.
+void add_old_squares(fact_list& facts, const map_expansion_input& input, const map_links& links,
+                     const outline_moves& moves, const fp::FpScope& scope, conversion::conversion_memory& memory);
 /// What the whole map resolves to: every effective object, where it stands, on what, and under which roof.
 void add_products(fact_list& facts, const complete_map_expansion& expanded, const fact_side& side,
                   const fp::FpScope& scope);

@@ -225,7 +225,7 @@ TEST_CASE("the names of each small map that C# has written agree with its pages"
             ++refused;
             const auto links = names_of(*map_in(whole_map(views)), models, budget, memory);
             std::set<std::string> dead;
-            for (const auto& row : links->missing.first)
+            for (const auto& row : links->missing.names)
                 dead.insert("no " + std::string(name_of(row.target)) + " " + row.target_name);
             CHECK(dead == std::set<std::string>{std::string(cells.back())});
             continue;
@@ -294,7 +294,10 @@ TEST_CASE("the walls and models of the border map agree with its pages") {
         const auto own = floor.empty() ? deck : deck_with_beam(floor);
         const auto models = yard_models_with({{"assets/deck-support", own}});
         const auto listed = hash_of(changed(manifest, {hash_of(deck), hash_of(own)}));
-        const auto rows = changed(text, {hash_of(manifest), listed});
+        // The mask of the map stands beside its plants, and a conversion puts it to the stage that brings its floor.
+        const auto rows = changed(changed(text, {hash_of(manifest), listed}),
+                                  {"thing\t0\t-1\tplantMask\t{\"layer\":1,\"id\":\"far-mask\"",
+                                   "thing\t-1\t-1\tplantMask\t{\"layer\":1,\"id\":\"far-mask\""});
         const auto lines = split(rows, '\n');
         const auto map = map_in(whole_map(lines));
         const map_copy folder("yard");
@@ -542,9 +545,8 @@ TEST_CASE("all names without a target come at once, with their rows and squares"
     CHECK(failure->fault == convert_fault::missing_target);
     REQUIRE(failure->missing != nullptr);
     const auto& missing = *failure->missing;
-    REQUIRE(missing.first.size() == missing_names::shown);
-    CHECK(missing.more == many + 1 - missing_names::shown);
-    const auto& first = missing.first.front();
+    REQUIRE(missing.names.size() == many + 1);
+    const auto& first = missing.names.front();
     CHECK(first.row == check_kind::marker);
     CHECK(first.name == "lost-1000");
     CHECK(first.target == check_kind::record);
@@ -561,18 +563,68 @@ TEST_CASE("all names without a target come at once, with their rows and squares"
     CHECK(budget.used() == 0);
 }
 
+TEST_CASE("models and buildings that are not there come with all other names without a target") {
+    const auto storey = [](std::string_view id, std::string_view building) {
+        return R"({"payloadVersion":1,"id":")" + std::string(id) + R"(","name":"Top","instanceId":")" +
+               std::string(building) + "\"}";
+    };
+    const auto object = [](std::string_view id, std::string_view asset) {
+        return R"({"id":")" + std::string(id) + R"(","kind":"item","x":70,"z":-3,"y":0,"yaw":0,"scale":1,"tags":[],)" +
+               R"("assetId":")" + std::string(asset) + "\"}";
+    };
+    struct scenario {
+        bool models;
+        std::vector<std::string> names;
+    };
+    // Without its models format 9 stops before it has seen anything, and with them it knows every name.
+    for (const auto& row : {
+             scenario{true,
+                      {"instance tower: prefab no-tower", "marker lost: record nowhere",
+                       "placement left: asset no-model", "placement right: asset no-other",
+                       "storey low: instance nobody", "storey top: instance no-one"}},
+             scenario{false,
+                      {"marker lost: record nowhere", "storey low: instance nobody", "storey top: instance no-one"}},
+         }) {
+        CAPTURE(row.models);
+        auto text = with_rows(yard(), {"markers", marker("lost", "nowhere")});
+        text = with_rows(std::move(text), {"storeys", storey("low", "nobody") + "," + storey("top", "no-one")});
+        if (row.models) {
+            text = with_rows(std::move(text),
+                             {"placements", object("left", "no-model") + "," + object("right", "no-other")});
+            text = changed(std::move(text),
+                           {R"("id":"tower","resourceId":"tower")", R"("id":"tower","resourceId":"no-tower")"});
+        }
+        folder_budget budget;
+        const auto answer = convert_folder(*map_in(text), models_of("yard"), budget);
+        const auto* failure = std::get_if<convert_failure>(&answer);
+        REQUIRE(failure != nullptr);
+        CHECK(failure->fault == convert_fault::missing_target);
+        REQUIRE(failure->missing != nullptr);
+        std::vector<std::string> names;
+        for (const auto& name : failure->missing->names)
+            names.push_back(std::string(name_of(name.row)) + " " + name.name + ": " +
+                            std::string(name_of(name.target)) + " " + name.target_name);
+        std::ranges::sort(names);
+        CHECK(names == row.names);
+        CHECK(failure->missing->undecided == 0);
+        CHECK(budget.used() == 0);
+    }
+}
+
 TEST_CASE("rows that do nothing are carried over and counted") {
-    constexpr std::string_view numbers =
-        R"("transform":{"x":130,"y":1,"z":70,"yawRadians":0,"scale":1},"sourceDigest":")";
-    const auto transform = [&](std::string_view kind, std::string_view owner) {
-        return R"({"kind":")" + std::string(kind) + R"(","ownerId":")" + std::string(owner) + "\"," +
-               std::string(numbers) + std::string(64, 'a') + "\"}";
+    const auto transform = [&](std::string_view kind, std::string_view owner, std::string_view x = "130",
+                               std::string_view z = "70") {
+        return R"({"kind":")" + std::string(kind) + R"(","ownerId":")" + std::string(owner) + R"(","transform":{"x":)" +
+               std::string(x) + R"(,"y":1,"z":)" + std::string(z) + R"(,"yawRadians":0,"scale":1},"sourceDigest":")" +
+               std::string(64, 'a') + "\"}";
     };
     auto text = with_rows(yard(), {"placements",
                                    R"({"id":"stage","kind":"deck","x":-70,"z":-3,"y":0,"yaw":0,"scale":1,"tags":[],)"
                                    R"("assetId":"deck"})"});
-    text = with_rows(std::move(text), {"nativeResourceTransforms", transform("Light", "stage/glow-light/glow") + "," +
-                                                                       transform("Marker", "nobody")});
+    text =
+        with_rows(std::move(text), {"nativeResourceTransforms",
+                                    transform("Light", "stage/glow-light/glow") + "," + transform("Marker", "nobody") +
+                                        "," + transform("Marker", "nowhere", "63.99999999999999", "-1e-300")});
     text = with_rows(std::move(text),
                      {"attachments", R"({"placementId":"gone","resourceId":"glow-light","resourceSha256":")" +
                                          std::string(64, 'b') + R"(","kind":"Light","children":[],"retired":true})"});
@@ -589,7 +641,7 @@ TEST_CASE("rows that do nothing are carried over and counted") {
     }
     const auto& folder = std::get<converted_folder>(answer);
     CHECK(folder.resting.transforms_inside == 1);
-    CHECK(folder.resting.transforms_without_owner == 1);
+    CHECK(folder.resting.transforms_without_owner == 2);
     CHECK(folder.resting.transfers_without_building == 1);
     const auto square_of = [&](std::string_view row) {
         const auto file = std::ranges::find_if(folder.files, [&](const written_file& each) {
@@ -600,8 +652,38 @@ TEST_CASE("rows that do nothing are carried over and counted") {
     };
     CHECK(square_of(R"("ownerId":"stage/glow-light/glow")") == square_place{-2, -1});
     CHECK(square_of(R"("ownerId":"nobody")") == square_place{2, 1});
+    CHECK(square_of(R"("ownerId":"nowhere")") == square_place{0, -1});
     CHECK(square_of(R"({"attachment":{"placementId":"gone")") == square_place{0, 0});
     CHECK(square_of(R"({"transfer":{"instanceId":"gone")") == square_place{0, 0});
+}
+
+TEST_CASE("a transform that rests stands with the building that keeps its name, or at its own position") {
+    // Both numbers of the first one are on this side of a border, and binary32 would put them on the other one.
+    const auto row = [](std::string_view kind, std::string_view owner, std::string_view place) {
+        return R"({"kind":")" + std::string(kind) + R"(","ownerId":")" + std::string(owner) + R"(","transform":{)" +
+               std::string(place) + R"(,"yawRadians":0,"scale":1},"sourceDigest":")" + std::string(64, 'a') + "\"}";
+    };
+    const auto text = with_rows(
+        yard(), {"nativeResourceTransforms", row("Marker", "nowhere", R"("x":63.99999999999999,"y":1,"z":-1e-300)") +
+                                                 "," + row("Placement", "canopy/item", R"("x":300,"y":1,"z":300)")});
+    folder_budget budget;
+    const auto answer = convert_folder(*map_in(text), models_of("yard"), budget);
+    if (const auto* failure = std::get_if<convert_failure>(&answer)) {
+        CAPTURE(static_cast<int>(failure->fault));
+        CAPTURE(failure->kind.view());
+        CAPTURE(failure->name());
+        FAIL("the map did not convert");
+    }
+    const auto& folder = std::get<converted_folder>(answer);
+    CHECK(folder.resting.transforms_without_owner == 2);
+    for (const std::string_view owner : {"nowhere", "canopy/item"}) {
+        const auto named = R"("ownerId":")" + std::string(owner) + "\"";
+        const auto file = std::ranges::find_if(folder.files, [&](const written_file& each) {
+            return each.name.kind == folder_kind::things && each.text.find(named) != std::string::npos;
+        });
+        REQUIRE(file != folder.files.end());
+        CHECK(file->name.place == square_place{0, -1});
+    }
 }
 
 TEST_SUITE_END();

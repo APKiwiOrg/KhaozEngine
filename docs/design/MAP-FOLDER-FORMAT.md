@@ -99,7 +99,7 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 | `instance` | `MapPrefabInstance` | id | position |
 | `transfer` | `MapPrefabBindingTransfer` | instance, child kind, child key | its instance, else (0,0) |
 | `attachment` | `MapPrefabAttachmentTransfer` | placement, kind, resource | its placement, else (0,0) |
-| `transform` | `MapStandaloneResourceTransform` | kind, owner | its owner, else the object or the building that brings its owner, else its own position |
+| `transform` | `MapStandaloneResourceTransform` | kind, owner | its owner, else the object or the building that brings its owner or keeps its name, else its own position |
 | `light` | `MapLocalLightDoc` | id | its owner, else position, moved by its transform |
 | `marker` | `MapLocalMarkerDoc` | id | position, moved by its transform |
 | `spawn`, `playerSpawn` | `MapSpawn`, `MapPlayerSpawn` | id | x, z |
@@ -119,7 +119,7 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 - **A row names no other square.** A reference without an anchor (`MapPrefabReference`) stays as it is, and the reach page says where it leads.
 - A water row over 64 KiB is refused.
 - **A transform is in force when its owner has a row of its own in the same square.** When that row stands in another square, or in the `surfaces` of `map.json`, the answer is `missing_target`: a floor with a transform stands in `things`.
-- **Any other transform rests.** Nobody has its owner, the owner is removed, or it comes out of a building or a model, which place it themselves. Format 9 keeps such a row and moves nothing with it in a scene, though a full resolution moves the floor, the record or the light of a model with it and refuses it for the child of a standing building. Here it stays in its file, moves nothing and leads nowhere. It counts only in the digests of its square (section 7), like every other transform. A medium of `map.json` may have a transform too, which also moves nothing.
+- **Any other transform rests.** Nobody has its owner, the owner is removed, or it comes out of a building or a model, which place it themselves. Format 9 keeps such a row and moves nothing with it in a scene, though a full resolution moves the floor, the record or the light of a model with it and refuses it for the child of a standing building. Here it stays in its file, moves nothing and leads nowhere. The building of a removed child still keeps the name, so the row stays in the square of that building, and whoever puts the child back finds it there. It counts only in the digests of its square (section 7), like every other transform. A medium of `map.json` may have a transform too, which also moves nothing.
 - **A transfer whose building nobody has rests too.** Format 9 takes it everywhere. It leads nowhere, and its name and its number stay kept.
 - **The conversion carries rows that rest over as they are** and counts them. A map in which any other row names something that nobody has is refused, with all these names at once.
 - **An attachment needs its object beside it,** alive and in the same square, else it is `missing_target`. With `retired` it names nothing, and its object and its children may be gone.

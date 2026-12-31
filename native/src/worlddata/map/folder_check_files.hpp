@@ -62,7 +62,9 @@ struct reopened_map {
 [[nodiscard]] reopened_map reopen(finished_files& files, fact_list& facts, folder_places& places,
                                   folder_budget& budget);
 
-/// The square that the name pages give for a thing.
-[[nodiscard]] std::optional<square_place> square_of(std::span<const written_file> files, std::string_view id);
+/// The square that the name pages give for a thing. When things of several kinds have the name, the first of the given
+/// kinds counts, and else the first one on the page.
+[[nodiscard]] std::optional<square_place> square_of(std::span<const written_file> files, std::string_view id,
+                                                    std::span<const std::string_view> kinds);
 
 } // namespace khaoz::worlddata::map::check

@@ -76,6 +76,12 @@ bool safe_asset_path(std::string_view quoted_path) {
     }
 }
 
+/// A name as people read it, out of a row or as it is.
+std::string plain(std::string_view text) {
+    const bool quoted = text.size() > 1 && text.starts_with('"') && text.ends_with('"');
+    return quoted ? canonical_decoded(text) : std::string(text);
+}
+
 } // namespace
 
 convert_failure failure(convert_fault fault, std::string_view kind, std::string_view name,
@@ -84,13 +90,13 @@ convert_failure failure(convert_fault fault, std::string_view kind, std::string_
 }
 
 void refuse(convert_fault fault, std::string_view kind, std::string_view name, std::optional<square_place> square) {
-    throw conversion_refused(failure(fault, kind, name, square));
+    throw conversion_refused(failure(fault, plain(kind), plain(name), square));
 }
 
 void refuse_target(convert_fault fault, named row, named target, std::optional<square_place> square) {
-    auto detail = failure(fault, inside(row.kind), inside(row.name), square);
+    auto detail = failure(fault, plain(row.kind), plain(row.name), square);
     const auto kind = scene_kind(inside(target.kind));
-    detail.target = check_target{kind ? name_of(*kind) : inside(target.kind), inside(target.name)};
+    detail.target = check_target{kind ? name_of(*kind) : inside(target.kind), std::string_view(plain(target.name))};
     throw conversion_refused(std::move(detail));
 }
 
@@ -237,7 +243,7 @@ void rows::put(thing_list list, std::string_view row, square_place square) {
 
 void rows::add_home(std::string_view kind, std::string_view id, square_place square) {
     if (!homes_.emplace(name_key{kind, id}, square).second)
-        refuse(convert_fault::duplicate_name, inside(kind), inside(id), square);
+        refuse(convert_fault::duplicate_name, kind, id, square);
 }
 
 std::optional<square_place> rows::find_home(named owner) const {
@@ -268,10 +274,12 @@ square_place rows::home(named owner, named row) const {
 }
 
 void rows::add_squares(std::span<missing_name> names) const {
+    std::multimap<link_name, missing_name*, link_name_less> rows_of;
+    for (auto& row : names)
+        rows_of.emplace(link_name{row.row, row.name}, &row);
     const auto stands = [&](check_kind kind, std::string_view name, square_place square) {
-        for (auto& row : names)
-            if (row.row == kind && row.name == name)
-                row.square = square;
+        for (auto [row, end] = rows_of.equal_range({kind, name}); row != end; ++row)
+            row->second->square = square;
     };
     for (const auto& row : things) {
         const auto kind = kind_of_list(row.list);
@@ -313,9 +321,9 @@ void rows::route_tiles(const map_tile_lists& lists) {
             return;
         for (const auto& entity : *entities) {
             if (!entity)
-                refuse(convert_fault::unreadable_source, inside(kind), {});
+                refuse(convert_fault::unreadable_source, kind, {});
             const auto id = lists.view(entity->id).value_or("");
-            const auto square = square_at(entity->x, entity->z, inside(kind), id);
+            const auto square = square_at(entity->x, entity->z, kind, id);
             const auto row = keep(text_of(scope, [&](form_writer& out) { write_map_tile_row(out, lists, *entity); }));
             add_home(kind, field(row, "id"), square);
             put(list, row, square);
@@ -340,7 +348,7 @@ void rows::order_things() {
     if (duplicate != things.end()) {
         const auto name = thing_list_names[static_cast<std::size_t>(duplicate->list)];
         const auto id = canonical_object(duplicate->text).find("id").value_or(duplicate->order.names.front());
-        refuse(convert_fault::duplicate_name, name, inside(id), duplicate->square);
+        refuse(convert_fault::duplicate_name, name, id, duplicate->square);
     }
 }
 
@@ -442,7 +450,7 @@ std::string rows::settings() {
                                       const auto owners = settings_owners(fields);
                                       std::vector<form_writer::member> values{{"number", [&] { out.integer(number); }}};
                                       if (++number > 65535)
-                                          refuse(convert_fault::over_limit, "layer", inside(fields.at("id")));
+                                          refuse(convert_fault::over_limit, "layer", fields.at("id"));
                                       constexpr std::array<std::string_view, 3> moved{"exceptionMasks", "ownerSupports",
                                                                                       "chunks"};
                                       for (const auto& [name, value] : fields.members()) {

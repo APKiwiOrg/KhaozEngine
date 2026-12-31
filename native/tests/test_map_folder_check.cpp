@@ -139,6 +139,7 @@ struct difference {
     std::string_view name;
     std::vector<text_change> changes;
     std::optional<square_place> square{};
+    /// Plants and water are compared by their text and by their types.
     std::uint64_t count = 1;
     /// How many facts of other kinds differ, for a change that several rows have to take together.
     std::vector<std::pair<check_kind, std::uint64_t>> also{};
@@ -153,8 +154,8 @@ TEST_CASE("a row that both formats do not give alike is named with its kind and 
     constexpr square_place hut{0, -1}, corner{-1, -1};
     const std::vector<difference> rows{
         {settings, "displayName", {{R"("displayName":"")", R"("displayName":"Yard")"}}},
-        {medium, "bath/water", {{R"("wadeSpeedScale":1})", R"("wadeSpeedScale":0.5})"}}, hut},
-        {plant_layer, "moss", {{R"("seed":23)", R"("seed":24)"}}},
+        {medium, "bath/water", {{R"("wadeSpeedScale":1})", R"("wadeSpeedScale":0.5})"}}, hut, 2},
+        {plant_layer, "moss", {{R"("seed":23)", R"("seed":24)"}}, {}, 2},
         {area, "green", {{R"("tags":["safe"])", R"("tags":[])"}}},
         {area,
          "green",
@@ -163,7 +164,8 @@ TEST_CASE("a row that both formats do not give alike is named with its kind and 
           {R"("radius":4},"tags":[]}])",
            R"("radius":4},"tags":[]},{"name":"green","shape":{"type":"rect","minX":0,"minZ":-16,"maxX":16,"maxZ":0},"tags":["safe"]}])"}},
          {},
-         2},
+         2,
+         {{square, 4}}},
         {placement, "post", {{R"("x":-2,"z":-2,)", R"("x":-2.5,"z":-2,)"}}, corner},
         {settings,
          "numericIdHighWaterMark",
@@ -185,13 +187,15 @@ TEST_CASE("a row that both formats do not give alike is named with its kind and 
          {{R"("ownerLocalPose":{"x":0,"y":0)", R"("ownerLocalPose":{"x":0.25,"y":0)"}},
          hut},
         {light, "beacon", {{R"("radius":6)", R"("radius":7)"}}, hut},
-        {marker, "hearth", {{R"("name":"Hearth")", R"("name":"Fire")"}}, hut},
-        {spawn, "rat", {{R"("x":5.5,)", R"("x":5.75,)"}}, hut},
+        {marker, "hearth", {{R"("name":"Hearth")", R"("name":"Fire")"}}, hut, 1, {{place, 1}}},
+        {spawn, "rat", {{R"("x":5.5,)", R"("x":5.75,)"}}, hut, 1, {{place, 1}}},
         {player_spawn, "gate", {{R"("z":-1.5,"yaw":0)", R"("z":-1.5,"yaw":1)"}}, hut},
         {roof,
          "post",
          {{R"("id":"bath/roof"}])", R"("id":"bath/roof"},{"scope":"World","kind":"Placement","id":"post"}])"}},
-         corner},
+         corner,
+         1,
+         {{square, 1}}},
         {roof_link, "b/roof-link", {{R"("aboveY":3)", R"("aboveY":2.5)"}}, hut},
         {roof_group,
          "shared-huts",
@@ -201,14 +205,18 @@ TEST_CASE("a row that both formats do not give alike is named with its kind and 
         {surface,
          "spare",
          {{R"({"id":"cave-floor","frame")",
-           R"({"id":"spare","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"role":"Ceiling","presencePolicy":"Native","semanticSha256":"9e7765bd7f00f7cda3f1410c3c4143f4e0339bcc98f80ef395eed0b4af2c2a4e"},{"id":"cave-floor","frame")"}}},
-        {water, "bath/pool-water", {{R"("surfaceY":0.5)", R"("surfaceY":0.6)"}}, hut},
-        {plant_mask, "added moss", {{R"("kind":"Solid")", R"("kind":"Door")"}}},
+           R"({"id":"spare","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"role":"Ceiling","presencePolicy":"Native","semanticSha256":"9e7765bd7f00f7cda3f1410c3c4143f4e0339bcc98f80ef395eed0b4af2c2a4e"},{"id":"cave-floor","frame")"}},
+         {},
+         1,
+         {{square, 1}}},
+        {water, "bath/pool-water", {{R"("surfaceY":0.5)", R"("surfaceY":0.6)"}}, hut, 2},
+        {plant_mask, "added moss", {{R"("kind":"Solid")", R"("kind":"Door")"}}, {}, 2},
         {plant_owner,
          "post Placement World moss",
          {{R"("ownerSupports":[{"owner":{"scope":"World","kind":"Placement","id":"post"},"support":{"kind":"Surface","surfaceId":"ledge")",
            R"("ownerSupports":[{"owner":{"scope":"World","kind":"Placement","id":"post"},"support":{"kind":"Surface","surfaceId":"exterior")"}},
-         corner},
+         corner,
+         2},
         {plant_chunk, "moss 0,0", {{R"("density":"//)", R"("density":"/v)"}}},
         {patch, "cave-floor 0,0", {{R"("heights":"DP7//wz+)", R"("heights":"Df7//wz+)"}}},
         {record,
@@ -254,20 +262,25 @@ TEST_CASE("an agreed difference covers nothing else about the same thing") {
         check_kind kind;
         std::string_view name;
         text_change change;
-        /// The pin of an outline fits one place only, so another place differs in both.
-        std::uint64_t count = 1;
     };
     const std::array pinned{
         hidden{check_kind::surface, "ledge", {R"("upperOffsetUnits":300)", R"("upperOffsetUnits":290)"}},
         hidden{check_kind::transform,
                "beside-outline Record",
                {R"("ownerId":"beside-outline","transform":{"x":12.25)",
-                R"("ownerId":"beside-outline","transform":{"x":12.5)"},
-               2},
+                R"("ownerId":"beside-outline","transform":{"x":12.5)"}},
         hidden{check_kind::transform,
-               "beside-outline Record digest",
+               "beside-outline Record",
                {"19a450f9119bc800d5c3552b0e54186ea001857ddbb5be6ae0d7843dd70cb1d8",
                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+    };
+    // A digest that did not fit before is carried over byte for byte.
+    constexpr text_change stale{"19a450f9119bc800d5c3552b0e54186ea001857ddbb5be6ae0d7843dd70cb1d8",
+                                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"};
+    const std::array unpinned{
+        hidden{check_kind::transform,
+               "beside-outline Record",
+               {stale.to, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
     };
     const std::array plain{
         hidden{check_kind::record,
@@ -287,11 +300,12 @@ TEST_CASE("an agreed difference covers nothing else about the same thing") {
             CHECK(failure.kind.view() == check_kind_names.at(static_cast<std::size_t>(row.kind)));
             CHECK(failure.name.view() == row.name);
             const auto &now = failure.report.of(row.kind), &before = std::get<check_report>(same).of(row.kind);
-            CHECK(now.different == row.count);
-            CHECK(now.equal + now.approved == before.equal + before.approved - row.count);
+            CHECK(now.different == 1);
+            CHECK(now.equal + now.approved == before.equal + before.approved - 1);
         }
     };
     look(with({pin}), pinned);
+    look(with({pin, stale}), unpinned);
     look(yard(), plain);
 }
 
@@ -325,6 +339,74 @@ TEST_CASE("what a map resolves to differs in the things that a change reaches") 
     for (const auto& row : rows) {
         CAPTURE(row.text.to);
         CHECK(resolved_map(with({row.text})).beside(original) == row.names);
+    }
+}
+
+namespace {
+
+/// Changes a file and lets every page up to the start page name it as a save would.
+void edit(std::vector<written_file>& files, const folder_file& name, const text_change& change) {
+    const auto file = std::ranges::find(files, name, &written_file::name);
+    REQUIRE(file != files.end());
+    const auto before = reference(file->text);
+    file->text = changed(std::move(file->text), change);
+    if (name.kind == folder_kind::world)
+        return;
+    const auto after = reference(file->text);
+    const bool of_square = name.kind == folder_kind::things || name.kind == folder_kind::ground;
+    const folder_file region{folder_kind::region, of_square ? region_of(name.place) : name.place};
+    edit(files, of_square || name.kind == folder_kind::plants ? region : folder_file{folder_kind::world},
+         {before, after});
+}
+
+} // namespace
+
+TEST_CASE("a row in another square and a page that says something else are named") {
+    constexpr folder_file post_square{folder_kind::things, {-1, -1}}, hut_square{folder_kind::things, {0, -1}};
+    constexpr folder_file ids{folder_kind::ids}, numbers{folder_kind::numbers}, settings{folder_kind::settings};
+    constexpr folder_file places{folder_kind::places, {0, -1}};
+    struct edited {
+        std::string_view kind;
+        std::string_view name;
+        std::vector<std::pair<folder_file, text_change>> changes;
+    };
+    const auto files = files_of(yard());
+    const std::string_view post_rows = std::ranges::find(files, post_square, &written_file::name)->text;
+    const auto mask_at = post_rows.find(R"({"plantMask")");
+    REQUIRE(mask_at != std::string_view::npos);
+    const auto mask = post_rows.substr(mask_at, post_rows.find(R"({"end")") - mask_at);
+    const auto with_mask = std::string(mask) + R"({"end":true})";
+    // Both areas would have the same place among the others, and a reader that keeps the first one sees nothing.
+    constexpr std::string_view green = R"("maxX":16,"maxZ":0},"tags":["safe"]}})";
+    const auto two_areas = std::string(green) + "\n\n" +
+                           R"({"area":{"order":1,"name":"extra","shape":{"type":"disc","centerX":2,"centerZ":-20,)"
+                           R"("radius":1},"tags":[]}})";
+    const std::vector<edited> rows{
+        {"square", "added plantMask moss", {{post_square, {mask, ""}}, {hut_square, {R"({"end":true})", with_mask}}}},
+        {"square", "extra area 1", {{hut_square, {green, two_areas}}}},
+        {"plantLayer", "moss raster", {{settings, {R"("firstX": 0)", R"("firstX": 1)"}}}},
+        {"id", "a/deck placement", {{ids, {R"(["a/deck","placement",0,-1])", R"(["a/deck","placement",0,0])"}}}},
+        {"id",
+         "a/deck placement",
+         {{ids, {R"(["a/deck","placement",0,-1])", R"(["a/deck","placement",0,-1,"kept"])"}}}},
+        {"id", "a light", {{ids, {R"(["a","instance",0,-1])", "[\"a\",\"instance\",0,-1]\n[\"a\",\"light\",0,-1]"}}}},
+        {"number", "post 117", {{numbers, {R"("post",-1,-1])", R"("post",-1,0])"}}}},
+        {"number", "post 117", {{numbers, {R"("placement","post")", R"("light","post")"}}}},
+        {"place", "hearth marker", {{places, {R"(true,3.25,0,-4,)", R"(true,3.5,0,-4,)"}}}},
+        {"place", "hearth marker", {{places, {R"("Hearth","landmark")", R"("Hearth","entrance")"}}}},
+        {"place", "gate playerSpawn", {{places, {R"("gate","","",null,true)", R"("gate","","",null,false)"}}}},
+    };
+    const auto models = models_of("yard");
+    for (const auto& row : rows) {
+        CAPTURE(row.name);
+        auto damaged = files;
+        for (const auto& [file, change] : row.changes)
+            edit(damaged, file, change);
+        folder_budget budget;
+        const auto failure = refused(checked(yard(), damaged, models, budget));
+        CHECK_FALSE(failure.source);
+        CHECK(failure.kind.view() == row.kind);
+        CHECK(failure.name.view() == row.name);
     }
 }
 

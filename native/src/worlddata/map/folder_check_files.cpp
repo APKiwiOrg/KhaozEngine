@@ -69,12 +69,15 @@ class old_form {
 
     reopened_map read() {
         places_.add_settings(settings_);
+        settings_facts();
         if (start_.models)
             static_cast<void>(read_models_page(bytes_of_text(files_.text({folder_kind::models}, start_.models)),
                                                start_.map_id, budget_));
         for (const auto& page : start_.ids)
-            static_cast<void>(read_ids_page(bytes_of_text(files_.text({folder_kind::ids, {}, page.n}, page.file)),
-                                            page.n, start_.map_id, budget_));
+            names(read_ids_page(bytes_of_text(files_.text({folder_kind::ids, {}, page.n}, page.file)), page.n,
+                                start_.map_id, budget_),
+                  page.n);
+        add_buckets(facts_, start_.id_buckets);
         for (const auto& page : start_.numbers)
             numbers({folder_kind::numbers, {}, page.n}, page.file);
         for (const auto& region : start_.regions)
@@ -93,7 +96,88 @@ class old_form {
         const auto page = read_numbers_page(bytes_of_text(files_.text(name, file)), name, start_.map_id, budget_);
         for (const auto& row : page.numbers)
             facts_.add(check_kind::number, {canonical_decoded(row.id), std::to_string(row.number)},
-                       fact_values{}.add(row.kept));
+                       values_of(row.square).add(name_of(row.kind)).add(row.kept));
+    }
+    void names(const ids_page& page, std::int64_t n) {
+        for (const auto& row : page.ids) {
+            const auto id = canonical_decoded(row.id);
+            const auto where = id_buckets_of(id, start_.id_buckets);
+            facts_.add(check_kind::id, {id, name_of(row.kind)},
+                       values_of(row.square).add(row.kept).add(std::ranges::find(where, n) != where.end()));
+        }
+    }
+    void places(const places_page& page) {
+        const auto text = [](std::string_view quoted) { return canonical_decoded(quoted); };
+        for (const auto& row : page.places) {
+            const auto id = text(row.id), name = text(row.name), role = text(row.role);
+            const auto archetype = row.archetype ? std::optional(text(*row.archetype)) : std::nullopt;
+            add_place(facts_, {row.kind, id, name, role, archetype, row.enabled, row.at, row.square});
+        }
+    }
+    static fact_values values_of(square_place square) { return fact_values{}.add(square.x).add(square.z); }
+    static std::string_view name_of(thing_kind kind) { return thing_kind_names[static_cast<std::size_t>(kind)]; }
+
+    /// What stands in map.json and could stand in a square.
+    void settings_facts() {
+        const auto stands = [&](std::initializer_list<std::string_view> name) {
+            facts_.add(check_kind::square, name, fact_values{}.add("map.json"));
+        };
+        for (const auto row : settings_.surfaces())
+            stands({canonical_decoded(canonical_object(row).at("id")), "surface"});
+        const auto& members = settings_.members();
+        if (const auto water = members.find("water"))
+            for (const auto medium : canonical_items(canonical_object(*water).at("media")))
+                stands({canonical_decoded(canonical_object(medium).at("key")), "medium"});
+        for (const auto& layer : settings_.layers()) {
+            const canonical_object row(layer.row);
+            const auto id = canonical_decoded(layer.id);
+            const auto number = [&](std::string_view name) { return canonical_int64(row.at(name)).value_or(-1); };
+            stands({id, "plantLayer"});
+            add_layer(facts_, id, {layer.number, number("firstX"), number("firstZ")});
+            for (const auto owner : canonical_items(row.find("ownerSupports").value_or("[]"))) {
+                const canonical_object name(canonical_object(owner).at("owner"));
+                stands({canonical_decoded(name.at("id")), "plantOwner", canonical_inside(name.at("kind")), id});
+            }
+        }
+    }
+    /// Where a row stands, under the name that the old map gives it.
+    void row_square(thing_list list, const canonical_object& row, square_place square) {
+        const auto text = [](const canonical_object& from, std::string_view member) {
+            return canonical_decoded(from.at(member));
+        };
+        const auto stands = [&](std::initializer_list<std::string_view> name) {
+            facts_.add(check_kind::square, name, values_of(square));
+        };
+        const auto kind = thing_list_names[static_cast<std::size_t>(list)];
+        switch (list) {
+        case thing_list::area:
+            stands({text(row, "name"), kind, row.at("order")});
+            return;
+        case thing_list::transfer: {
+            const canonical_object child(canonical_object(row.at("binding")).at("child"));
+            stands({text(row, "instanceId"), kind, text(child, "kind"), text(child, "key")});
+            return;
+        }
+        case thing_list::attachment:
+            stands({text(row, "placementId"), kind, text(row, "kind"), text(row, "resourceId")});
+            return;
+        case thing_list::transform:
+            stands({text(row, "ownerId"), kind, text(row, "kind")});
+            return;
+        case thing_list::roof:
+            stands({text(row, "id"), kind, text(row, "kind")});
+            return;
+        case thing_list::plant_owner: {
+            const canonical_object owner(row.at("owner"));
+            stands({text(owner, "id"), kind, text(owner, "kind"), canonical_decoded(layer_of(row.at("layer")).id)});
+            return;
+        }
+        case thing_list::plant_mask:
+            stands({text(row, "id"), kind, canonical_decoded(layer_of(row.at("layer")).id)});
+            return;
+        default:
+            stands({text(row, "id"), kind});
+        }
     }
 
     void read_region(const region_entry& entry) {
@@ -102,8 +186,8 @@ class old_form {
             places_.add_reach(read_reach_page(bytes_of_text(files_.text({folder_kind::reach, place}, entry.reach)),
                                               place, start_.map_id, budget_));
         if (entry.places)
-            static_cast<void>(read_places_page(bytes_of_text(files_.text({folder_kind::places, place}, entry.places)),
-                                               place, start_.map_id, budget_));
+            places(read_places_page(bytes_of_text(files_.text({folder_kind::places, place}, entry.places)), place,
+                                    start_.map_id, budget_));
         if (entry.numbers)
             numbers({folder_kind::region_numbers, place}, *entry.numbers);
         if (!entry.region)
@@ -129,10 +213,12 @@ class old_form {
         for (std::size_t n = 0; n < thing_list_names.size(); ++n) {
             const auto list = static_cast<thing_list>(n);
             const bool of_layer = list == thing_list::plant_owner || list == thing_list::plant_mask;
-            for (const auto row : piece.of(list))
+            for (const auto row : piece.of(list)) {
                 places_.add_row(list, row, square,
                                 of_layer ? canonical_decoded(layer_of(canonical_object(row).at("layer")).id)
                                          : std::string());
+                row_square(list, canonical_object(row), square);
+            }
         }
         const auto add = [&](thing_list from, row_list& to) {
             for (const auto row : piece.of(from))
@@ -199,6 +285,10 @@ class old_form {
         for (const auto row : piece.patches) {
             auto patch = std::make_shared<const surface_patch>(row_form::read_patch(row));
             places_.add_patch(*patch, square);
+            const auto& key = patch->data().key;
+            facts_.add(check_kind::square,
+                       {key.surface_id, "patch", std::to_string(key.slot_x), std::to_string(key.slot_z)},
+                       values_of(square));
             const auto digest = surface_patch_digest(*patch);
             if (const auto* error = std::get_if<refusal>(&digest))
                 reject(*error);
@@ -213,6 +303,9 @@ class old_form {
             read_plants_piece(bytes_of_text(files_.text(name, file)), name.place, start_.map_id, layer, budget_);
         for (const auto& row : piece.chunks) {
             places_.add_chunk(canonical_decoded(layer.id), square_of_chunk(layer, row));
+            facts_.add(check_kind::square,
+                       {canonical_decoded(layer.id), "plantChunk", std::to_string(row.x), std::to_string(row.z)},
+                       values_of(name.place));
             const void* digest = row.sha256.data();
             facts_.add(check_kind::plant_chunk,
                        {canonical_decoded(layer.id), std::to_string(row.x).append(",").append(std::to_string(row.z))},
@@ -353,7 +446,9 @@ reopened_map reopen(finished_files& files, fact_list& facts, folder_places& plac
     return old_form(files, facts, places, budget).read();
 }
 
-std::optional<square_place> square_of(std::span<const written_file> files, std::string_view id) {
+std::optional<square_place> square_of(std::span<const written_file> files, std::string_view id,
+                                      std::span<const std::string_view> kinds) {
+    std::optional<square_place> first;
     for (const auto& file : files) {
         if (file.name.kind != folder_kind::ids)
             continue;
@@ -366,11 +461,15 @@ std::optional<square_place> square_of(std::span<const written_file> files, std::
             if (!line.starts_with('[') || canonical_cells(line, cells) < 4 || canonical_decoded(cells[0]) != id)
                 continue;
             const auto x = canonical_int64(cells[2]), z = canonical_int64(cells[3]);
-            if (x && z)
-                return square_place{static_cast<std::int32_t>(*x), static_cast<std::int32_t>(*z)};
+            if (!x || !z)
+                continue;
+            const square_place square{static_cast<std::int32_t>(*x), static_cast<std::int32_t>(*z)};
+            if (std::ranges::find(kinds, canonical_inside(cells[1])) != kinds.end())
+                return square;
+            first = first.value_or(square);
         }
     }
-    return std::nullopt;
+    return first;
 }
 
 } // namespace khaoz::worlddata::map::check

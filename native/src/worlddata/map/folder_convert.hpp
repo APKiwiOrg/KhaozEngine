@@ -50,6 +50,8 @@ struct convert_failure {
     std::optional<refusal_reason> reason{};
     /// What format 9 itself says about an old map that it does not read, with the limit when one was reached.
     std::shared_ptr<const refusal> cause{};
+    /// The row of a page that is not as the old map asks for it.
+    std::optional<link_gap> gap{};
     /// Every name in the map that nobody has, when one of them is the reason.
     std::shared_ptr<const missing_names> missing{};
 

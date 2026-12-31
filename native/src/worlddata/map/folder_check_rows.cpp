@@ -7,7 +7,7 @@
 #include "folder_plant_geometry.hpp"
 #include "foliage.hpp"
 #include "map_expansion_input.hpp"
-#include "map_tile_write.hpp"
+#include "map_tile_content.hpp"
 #include "patch_storage.hpp"
 #include "prefab_set.hpp"
 #include "refusal_error.hpp"
@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <utility>
 #include <variant>
 
@@ -77,9 +78,15 @@ class row_reader {
         const auto* poses = root_.resource_transforms();
         if (poses == nullptr || side.moves.empty())
             return;
+        std::map<std::string_view, const standalone_transform*> record_poses;
         for (const auto& row : poses->rows())
             if (row.kind == "Record")
-                record_poses_.try_emplace(row.owner_id, &row);
+                record_poses.try_emplace(row.owner_id, &row);
+        each_patch(input_, [&](const surface_patch& patch) {
+            for (const auto& record : patch.data().records)
+                if (const auto found = record_poses.find(record.id); found != record_poses.end())
+                    add_pin(record, patch.data().key, *found->second);
+        });
     }
 
     void read() {
@@ -90,6 +97,7 @@ class row_reader {
         surfaces();
         water();
         plants();
+        add_types(facts_, root_);
         areas();
         each_tile(input_, [&](const map_tile_lists& lists) {
             tile_rows(lists, lists.placements, check_kind::placement);
@@ -166,14 +174,15 @@ class row_reader {
                 values.add(captured.find("anchor").value_or("null")).add(captured.at("sourceDigest"));
                 continue;
             }
-            // Only the resolution can tell whether the new digest fits, and it does.
             const canonical_object anchor(captured.at("anchor"));
             const auto is = [&](const surface_page_key& key) {
                 return canonical_decoded(anchor.at("surfaceId")) == key.surface_id &&
                        canonical_inside(anchor.at("slotX")) == std::to_string(key.slot_x) &&
                        canonical_inside(anchor.at("slotZ")) == std::to_string(key.slot_z);
             };
-            values.add(is(side_.converted ? move->to : move->from));
+            const auto pin = canonical_decoded(captured.at("sourceDigest"));
+            values.add(is(side_.converted ? move->to : move->from))
+                .add(pin_of(canonical_decoded(captured.at("worldId"))).value_or(pin));
             moved = true;
         }
         facts_.add(check_kind::attachment,
@@ -202,9 +211,11 @@ class row_reader {
             const canonical_object fields(row);
             const auto kind = fields.at("kind"), owner = fields.at("ownerId");
             const bool moved = move_of({kind, owner}) != nullptr;
-            facts_.add(check_kind::transform, {canonical_decoded(owner), canonical_inside(kind)},
-                       fact_values{}.add(moved ? without(row, std::array<std::string_view, 1>{"sourceDigest"})
-                                               : std::string(row)),
+            const auto id = canonical_decoded(owner), pin = canonical_decoded(fields.at("sourceDigest"));
+            facts_.add(check_kind::transform, {id, canonical_inside(kind)},
+                       fact_values{}
+                           .add(without(row, std::array<std::string_view, 1>{"sourceDigest"}))
+                           .add(pin_of(id).value_or(pin)),
                        moved);
         }
     }
@@ -256,10 +267,35 @@ class row_reader {
         for (const auto& row : *rows) {
             if (!row)
                 reject(refusal(refusal_reason::prefab_state_unreadable));
-            const auto text =
-                conversion::text_of(scope_, [&](form_writer& out) { write_map_tile_row(out, lists, *row); });
-            facts_.add(kind, {lists.view(row->id).value_or("")}, fact_values{}.add(text));
+            facts_.add(kind, {lists.view(row->id).value_or("")}, tile_values(lists, *row));
         }
+    }
+    template <typename Row> static fact_values tile_values(const map_tile_lists& lists, const Row& row) {
+        fact_values values;
+        values.add(row.x).add(row.z).add(row.tags.has_value());
+        if (const auto& tags = row.tags)
+            for (const auto tag : *tags)
+                values.add(lists.view(tag));
+        own_values(values, lists, row);
+        return values;
+    }
+    /// The types themselves are compared, because both maps have the same writer.
+    static void own_values(fact_values& values, const map_tile_lists& lists, const map_tile_placement& row) {
+        values.add(lists.view(row.kind)).add(row.y).add(row.yaw).add(row.scale).add(row.numeric_id);
+        values.add(lists.view(row.asset_id)).add(lists.view(row.display_name)).add(row.support_binding.has_value());
+        if (const auto& binding = row.support_binding)
+            values.add(binding->kind)
+                .add(lists.view(binding->surface_id))
+                .add(lists.view(binding->space_id))
+                .add(binding->reference_y)
+                .add(binding->search_below)
+                .add(binding->search_above);
+    }
+    static void own_values(fact_values& values, const map_tile_lists& lists, const map_tile_spawn& row) {
+        values.add(lists.view(row.archetype_id)).add(row.enabled);
+    }
+    static void own_values(fact_values& values, const map_tile_lists&, const map_tile_player_spawn& row) {
+        values.add(row.yaw).add(row.enabled);
     }
 
     void patch(const surface_patch_view& data) {
@@ -273,18 +309,19 @@ class row_reader {
             const auto anchor = moved && !side_.converted ? move->second.to.view() : data.key;
             facts_.add(check_kind::record, {record.id},
                        fact_values{}.add(digest_text(value_of(surface_record_digest(anchor, record)))), moved);
-            if (moved)
-                pin(record, data.key);
         }
     }
 
-    /// Whether the transform of a moved outline holds the digest of the outline where it stands.
-    void pin(const topology_record& record, patch_key_view anchor) {
-        const auto found = record_poses_.find(record.id);
-        if (found != record_poses_.end())
-            facts_.add(check_kind::transform, {record.id, "Record", "digest"},
-                       fact_values{}.add(captured_record_digest(record, anchor, found->second->pose) ==
-                                         found->second->source_digest));
+    /// What the digest of a moved outline has to be in the new map: made again when it fits in the old one.
+    void add_pin(const topology_record& record, patch_key_view anchor, const standalone_transform& transform) {
+        const auto move = side_.moves.find(record.id);
+        if (!side_.converted && move != side_.moves.end() &&
+            captured_record_digest(record, anchor, transform.pose) == transform.source_digest)
+            pins_.emplace(record.id, captured_record_digest(record, move->second.to.view(), transform.pose));
+    }
+    [[nodiscard]] std::optional<std::string> pin_of(std::string_view record) const {
+        const auto found = pins_.find(record);
+        return found == pins_.end() ? std::nullopt : std::optional(found->second);
     }
 
     [[nodiscard]] const outline_move* move_of(const conversion::named& row) const {
@@ -299,7 +336,7 @@ class row_reader {
     const map_root& root_;
     const fact_side& side_;
     const fp::FpScope& scope_;
-    std::map<std::string_view, const standalone_transform*> record_poses_;
+    std::map<std::string, std::string, std::less<>> pins_;
 };
 
 } // namespace
@@ -323,30 +360,7 @@ void add_rows(fact_list& facts, const map_expansion_input& input, const fact_sid
 }
 
 void add_old_rows(fact_list& facts, const map_expansion_input& input) {
-    const auto& root = *input.lease.picture().root;
-    std::map<std::pair<std::int64_t, std::string>, bool> numbers;
-    const auto number = [&](std::optional<std::int64_t> value, std::string_view id, bool kept) {
-        if (!value)
-            return;
-        const auto [at, first] = numbers.try_emplace({*value, std::string(id)}, kept);
-        at->second = at->second && kept;
-    };
-    each_tile(input, [&](const map_tile_lists& lists) {
-        if (lists.placements)
-            for (const auto& row : *lists.placements)
-                if (row)
-                    number(row->numeric_id, lists.view(row->id).value_or(""), false);
-    });
-    if (const auto* set = root.prefabs()) {
-        for (const auto& instance : set->data().instances)
-            for (const auto& binding : instance.bindings.entries)
-                number(binding.numeric_id, binding.world_id, instance.removed || binding.removed);
-        for (const auto& transfer : set->data().transfers)
-            number(transfer.binding.numeric_id, transfer.binding.world_id, true);
-    }
-    for (const auto& [key, kept] : numbers)
-        facts.add(check_kind::number, {key.second, std::to_string(key.first)}, fact_values{}.add(kept));
-    if (const auto* plants = root.foliage())
+    if (const auto* plants = input.lease.picture().root->foliage())
         for (const auto& layer : plants->layers)
             for (const auto& chunk : layer.chunks)
                 facts.add(check_kind::plant_chunk,

@@ -194,6 +194,10 @@ void folder_places::add_reach(const reach_page& page) {
     for (const auto& row : page.backs)
         backs_.push_back({row.square, row.source_square, name(row.target_kind, row.target_id),
                           name(row.source_kind, row.source_id)});
+    for (const auto& row : page.plants)
+        plants_.push_back({row.layer, name(row.kind, row.id),
+                           row.mask_id ? std::optional(text(canonical_decoded(*row.mask_id))) : std::nullopt,
+                           row.square, row.home, row.bounds});
 }
 
 void folder_places::sort() {
@@ -409,6 +413,68 @@ std::optional<check_failure> folder_places::compare_boxes(const map_links& links
     return first;
 }
 
+std::optional<check_failure> folder_places::compare_plants(const map_links& links, check_report& report) {
+    const auto order = [](const cleared& a, const cleared& b) {
+        if (a.layer != b.layer)
+            return a.layer < b.layer;
+        if (const auto owner = link_order(a.owner, b.owner); owner != 0)
+            return owner < 0;
+        if (a.mask != b.mask)
+            return a.mask < b.mask;
+        return before(a.square, b.square);
+    };
+    std::pmr::vector<cleared> expected(plants_.get_allocator());
+    std::optional<check_failure> first;
+    auto& count = report.kinds[static_cast<std::size_t>(check_kind::plant_reach)];
+    const auto differs = [&](row_fault fault, const cleared& row) {
+        ++count.different;
+        if (!first)
+            first = failure_of({check_kind::plant_reach, fault, row.owner.kind, std::string(row.owner.id), std::nullopt,
+                                std::string(row.mask.value_or("")), row.square, row.home});
+    };
+    for (const auto& plants : links.plants) {
+        const auto home = links.homes.find(plants.owner);
+        const auto* stands = home == links.homes.end() ? nullptr : find(home->second);
+        if (stands == nullptr) {
+            differs(row_fault::lost_thing, {plants.layer, plants.owner, {}, {}, {}, plants.bounds});
+            continue;
+        }
+        const auto square = plants.mask ? plants.mask->home : stands->square;
+        const auto mask = plants.mask ? std::optional(plants.mask->id) : std::nullopt;
+        // Both ends of the rectangle count, as in a widened box.
+        const auto& bounds = plants.bounds;
+        const auto area = page_area_of(scene_box{bounds.min_x, 0, bounds.min_z, bounds.max_x, 0, bounds.max_z});
+        for (auto z = area.first.z; z <= area.last.z; ++z)
+            for (auto x = area.first.x; x <= area.last.x; ++x)
+                if (square_place{x, z} != square)
+                    expected.push_back({plants.layer, plants.owner, mask, {x, z}, square, bounds});
+    }
+    std::ranges::sort(expected, order);
+    std::ranges::sort(plants_, order);
+    const auto same = [](const cleared& a, const cleared& b) {
+        const auto edges = [](const foliage_bounds& box) {
+            return std::array{box.min_x, box.min_z, box.max_x, box.max_z};
+        };
+        return a.home == b.home && std::ranges::equal(edges(a.bounds), edges(b.bounds));
+    };
+    auto a = expected.begin(), b = plants_.begin();
+    while (a != expected.end() || b != plants_.end()) {
+        if (b == plants_.end() || (a != expected.end() && order(*a, *b))) {
+            differs(row_fault::missing, *a++);
+        } else if (a == expected.end() || order(*b, *a)) {
+            differs(row_fault::spare, *b++);
+        } else {
+            if (same(*a, *b))
+                ++count.equal;
+            else
+                differs(row_fault::other_box, *b);
+            ++a;
+            ++b;
+        }
+    }
+    return first;
+}
+
 std::optional<check_failure> folder_places::compare(const map_links& links, check_report& report) {
     sort();
     report.names = links.followed;
@@ -433,7 +499,8 @@ std::optional<check_failure> folder_places::compare(const map_links& links, chec
         first->target = links.unknown;
     }
     for (auto next : {compare_names(check_kind::link, names, names_, links, report),
-                      compare_names(check_kind::back_link, backs, backs_, links, report), compare_boxes(links, report)})
+                      compare_names(check_kind::back_link, backs, backs_, links, report), compare_boxes(links, report),
+                      compare_plants(links, report)})
         if (!first)
             first = std::move(next);
     if (first)

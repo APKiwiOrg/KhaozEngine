@@ -49,6 +49,12 @@ enum class check_kind : std::uint8_t {
     patch,
     record,
     number,
+    /// The square of a row, or that it stands in map.json.
+    square,
+    /// A row of a page of ids.
+    id,
+    /// A row of a page of places.
+    place,
     object,
     seat,
     floor,
@@ -56,14 +62,19 @@ enum class check_kind : std::uint8_t {
     paint,
     link,
     back_link,
-    box
+    box,
+    /// The rectangle of plants that an owner in another square clears.
+    plant_reach,
+    /// The model of an object or the file of a building, for a row that asks for one that is not there.
+    asset,
+    prefab
 };
-inline constexpr std::array<std::string_view, 33> check_kind_names{
-    "settings",   "medium",    "plantLayer", "area",     "placement", "instance",    "transfer",
-    "attachment", "transform", "light",      "marker",   "spawn",     "playerSpawn", "roof",
-    "roofLink",   "roofGroup", "storey",     "surface",  "water",     "plantOwner",  "plantMask",
-    "plantChunk", "patch",     "record",     "number",   "object",    "seat",        "floor",
-    "roofPlan",   "paint",     "link",       "backLink", "box"};
+inline constexpr std::array<std::string_view, 39> check_kind_names{
+    "settings",  "medium",  "plantLayer", "area",       "placement",   "instance",   "transfer", "attachment",
+    "transform", "light",   "marker",     "spawn",      "playerSpawn", "roof",       "roofLink", "roofGroup",
+    "storey",    "surface", "water",      "plantOwner", "plantMask",   "plantChunk", "patch",    "record",
+    "number",    "square",  "id",         "place",      "object",      "seat",       "floor",    "roofPlan",
+    "paint",     "link",    "backLink",   "box",        "plantReach",  "asset",      "prefab"};
 [[nodiscard]] constexpr std::string_view name_of(check_kind kind) noexcept {
     return check_kind_names[static_cast<std::size_t>(kind)];
 }
@@ -103,12 +114,15 @@ struct missing_count {
 
 /// All names of a map without a target. Those inside a building or an object are counted and not refused.
 struct missing_names {
+    /// How many a message shows.
     static constexpr std::size_t shown = 100;
 
     std::vector<missing_count> kinds;
-    std::vector<missing_name> first;
-    /// The refused ones after the first.
-    std::uint64_t more = 0;
+    /// Every refused one.
+    std::vector<missing_name> names;
+    /// Names of things that a model may bring, in a map that format 9 cannot capture. Nobody can tell here whether
+    /// they lead somewhere.
+    std::uint64_t undecided = 0;
 };
 
 /// Rows that do nothing in format 9. They are carried over and not counted as equal things.
@@ -202,15 +216,15 @@ using check_answer = std::variant<check_report, check_failure>;
 /// What a refusal of format 9 is about.
 [[nodiscard]] refusal_text check_subject(const refusal& error);
 
-/// Opens the finished files as one whole map with the code of a reader, resolves it and the old map, and compares both.
-/// It takes nothing from the converter but the files. The budget keeps no charge. Lack of memory and of room is thrown.
-/// The time grows with the square of the patches when the outlines of one floor share one room.
+/// Opens the finished files as one whole map with the code of a reader, resolves it and the old map, and compares
+/// both. It takes nothing from the converter but the files. The budget keeps no charge. Lack of memory and of room
+/// is thrown. The time grows with the square of the patches when the outlines of one floor share one room.
 [[nodiscard]] check_answer check_folder(std::shared_ptr<const map_lease> source, const map_links& links,
                                         std::span<const written_file> files,
                                         const std::shared_ptr<const verified_assets>& models, folder_budget& budget);
 
-/// The part of check_folder for the names and the boxes alone, without a resolution of either map. Both maps are in
-/// memory, and a failure carries its gap. A map with a name that nobody has is no source.
+/// The part of check_folder for the squares, the names and the boxes, without the rows themselves and without a
+/// resolution of either map. Both maps are in memory. A map with a name that nobody has is no source.
 [[nodiscard]] check_answer check_folder_links(const open_map& source, std::span<const written_file> files,
                                               const std::shared_ptr<const verified_assets>& models,
                                               folder_budget& budget);

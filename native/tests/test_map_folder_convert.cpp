@@ -244,7 +244,8 @@ TEST_CASE("two lights and two supports of one object stay apart by their resourc
 }
 
 TEST_CASE("the converter accounts for every member of a format 9 document") {
-    constexpr std::array<std::string_view, 20> converted{"formatVersion",
+    constexpr std::array<std::string_view, 21> converted{"formatVersion",
+                                                         "tileSize",
                                                          "id",
                                                          "displayName",
                                                          "bounds",
@@ -266,7 +267,7 @@ TEST_CASE("the converter accounts for every member of a format 9 document") {
                                                          "foliage"};
     constexpr std::array<std::string_view, 6> refused_when_present{
         "terrain", "scatterLayers", "companionLayers", "exclusions", "scatterOverrides", "terrainOverrides"};
-    constexpr std::array<std::string_view, 2> omitted{"$schema", "tileSize"};
+    constexpr std::array<std::string_view, 1> omitted{"$schema"};
     const auto members = members_of(type_named("MapDocument"));
     for (const auto& member : members) {
         CAPTURE(member.name);

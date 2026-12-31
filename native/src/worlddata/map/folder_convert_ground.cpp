@@ -128,7 +128,7 @@ void rows::classify_surfaces() {
         const auto quoted_id = fields.at("id");
         const auto frame = frames_.find(canonical_decoded(quoted_id));
         if (frame == frames_.end())
-            refuse(convert_fault::unreadable_source, "surface", inside(quoted_id));
+            refuse(convert_fault::unreadable_source, "surface", quoted_id);
         const floor_row row{surface, frame->first, quoted_id};
         if (const auto transform = pose("Surface", row.id)) {
             assign(row, square_at(transform->x, transform->z, "surface", row.id));

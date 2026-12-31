@@ -5,10 +5,14 @@
 #include "folder_check.hpp"
 #include "folder_convert_memory.hpp"
 #include "folder_rows.hpp"
+#include "refusal.hpp"
+#include "resource_pose.hpp"
 #include "scene_bounds.hpp"
+#include "scene_foliage_index.hpp"
 
 #include <compare>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -76,16 +80,44 @@ struct linked_box {
     std::variant<scene_box, exact_area> area;
 };
 
+/// The plants that an owner clears, as the capture of format 9 finds them.
+struct linked_plants {
+    /// The number of the layer, and 0 for an object in all of them together.
+    std::int32_t layer;
+    link_name owner;
+    foliage_bounds bounds;
+    /// The lower corner of a mask that has no owner in a square.
+    struct own_mask {
+        std::string_view id;
+        square_place home;
+    };
+    std::optional<own_mask> mask;
+};
+
+/// A marker as it stands after the changes of its building.
+struct linked_marker {
+    link_name row;
+    std::string_view id;
+    std::string_view name;
+    std::string_view role;
+    std::optional<std::string_view> archetype;
+    bool enabled;
+    posed_point at;
+};
+
 /// Every name in a map, as the walk that renames the parts of a building finds them.
 struct map_links {
     explicit map_links(conversion::conversion_memory& memory)
-        : texts(&memory), links(&memory), backs(&memory), boxes(&memory), homes(&memory) {}
+        : texts(&memory), links(&memory), backs(&memory), boxes(&memory), markers(&memory), plants(&memory),
+          homes(&memory) {}
 
     std::pmr::monotonic_buffer_resource texts;
     std::pmr::vector<map_link> links;
     /// The links that the owner edges of format 9 go back, and the roofs that a building lists.
     std::pmr::vector<link_back> backs;
     std::pmr::vector<linked_box> boxes;
+    std::pmr::vector<linked_marker> markers;
+    std::pmr::vector<linked_plants> plants;
     /// The row that has a thing: itself, or the building or the object that brings it.
     std::pmr::map<link_name, link_name, link_name_less> homes;
     /// The names that the capture of format 9 follows as well, and those that only one of the two knows.
@@ -93,6 +125,17 @@ struct map_links {
     std::optional<check_target> unknown{};
     missing_names missing;
     resting_rows resting;
+    /// Why format 9 does not capture the map, beside the names that nobody has. Then only the rows of the map itself
+    /// have been read, and nothing can be compared.
+    std::shared_ptr<const refusal> refused{};
+};
+
+/// An object of a map, as far as it names something.
+struct linked_object {
+    std::string_view id;
+    std::optional<std::string_view> asset;
+    std::optional<std::string_view> floor;
+    std::optional<std::string_view> room;
 };
 
 /// Collects the names of one map. The patches come from whoever reads them.
@@ -104,9 +147,12 @@ class link_reader {
     ~link_reader();
 
     void add_patch(const surface_patch& patch);
-    /// Captures the map as format 9 does and gives the names of everything in it. What the capture refuses is thrown as
-    /// refusal_error, unless names without a target are the reason.
-    [[nodiscard]] std::unique_ptr<map_links> finish(const std::shared_ptr<const verified_assets>& models);
+    void add_object(const linked_object& object);
+    /// Captures the map as format 9 does and gives the names of everything in it. When format 9 stops, the names that
+    /// nobody has come out of the rows themselves, and the caller is asked to add every object. Without such a name the
+    /// refusal of the capture is thrown as refusal_error.
+    [[nodiscard]] std::unique_ptr<map_links> finish(const std::shared_ptr<const verified_assets>& models,
+                                                    const std::function<void()>& add_objects = {});
 
   private:
     class work;

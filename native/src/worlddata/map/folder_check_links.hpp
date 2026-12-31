@@ -19,7 +19,8 @@ namespace khaoz::worlddata::map::check {
 class folder_places {
   public:
     explicit folder_places(conversion::conversion_memory& memory)
-        : texts_(&memory), homes_(&memory), used_(&memory), reached_(&memory), names_(&memory), backs_(&memory) {}
+        : texts_(&memory), homes_(&memory), used_(&memory), reached_(&memory), names_(&memory), backs_(&memory),
+          plants_(&memory) {}
 
     void add_settings(const folder_settings& settings);
     /// A row of a square, with the name of its plant layer when it has one.
@@ -63,6 +64,14 @@ class folder_places {
         /// In whole centimetres: the lower and the upper corner.
         std::array<std::int64_t, 4> box;
     };
+    struct cleared {
+        std::int32_t layer;
+        link_name owner;
+        std::optional<std::string_view> mask;
+        square_place square;
+        square_place home;
+        foliage_bounds bounds;
+    };
     using name_list = std::pmr::vector<page_name>;
 
     [[nodiscard]] std::string_view text(std::string_view value);
@@ -77,6 +86,7 @@ class folder_places {
     [[nodiscard]] std::optional<check_failure> compare_names(check_kind kind, name_list& expected, name_list& found,
                                                              const map_links& links, check_report& report) const;
     [[nodiscard]] std::optional<check_failure> compare_boxes(const map_links& links, check_report& report) const;
+    [[nodiscard]] std::optional<check_failure> compare_plants(const map_links& links, check_report& report);
 
     std::pmr::monotonic_buffer_resource texts_;
     std::pmr::vector<stand> homes_;
@@ -84,6 +94,7 @@ class folder_places {
     std::pmr::vector<reached> reached_;
     name_list names_;
     name_list backs_;
+    std::pmr::vector<cleared> plants_;
 };
 
 } // namespace khaoz::worlddata::map::check

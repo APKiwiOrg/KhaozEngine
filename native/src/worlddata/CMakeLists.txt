@@ -1115,8 +1115,11 @@ if(BUILD_TESTING)
         "${map_random_root}/map_random_contracts.cpp"
         "${map_random_root}/map_random_counts.cpp"
         "${map_random_root}/map_random_damage.cpp"
+        "${map_random_root}/map_random_extents.cpp"
         "${map_random_root}/map_random_ground.cpp"
+        "${map_random_root}/map_random_mutations.cpp"
         "${map_random_root}/map_random_pages.cpp"
+        "${map_random_root}/map_random_plants.cpp"
         "${map_random_root}/map_random_page_seats.cpp"
         "${map_random_root}/map_random_rows.cpp"
         "${map_random_root}/map_random_shapes.cpp"
@@ -1124,15 +1127,17 @@ if(BUILD_TESTING)
         "${map_random_root}/map_random_world.cpp"
         "${map_random_root}/test_map_random_seeds.cpp")
     set_property(SOURCE "${map_random_root}/map_random_ground.cpp" "${map_random_root}/map_random_contracts.cpp" "${map_random_root}/map_random_pages.cpp"
-        "${map_random_root}/map_random_rows.cpp" "${map_random_root}/map_random_window.cpp"
+        "${map_random_root}/map_random_rows.cpp" "${map_random_root}/map_random_window.cpp" "${map_random_root}/map_random_plants.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     foreach(shard RANGE 0 3)
         khaoz_add_doctest(worlddata.MapRandomPart${shard}Seeds 1 TARGET khaoz_native_map_seed_tests
             --test-suite=map_random_seeds "--test-case=map edits shard ${shard}")
         set_tests_properties(worlddata.MapRandomPart${shard}Seeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     endforeach()
-    khaoz_add_doctest(worlddata.MapRandomContracts 4 TARGET khaoz_native_map_seed_tests --test-suite=map_random_contracts)
+    khaoz_add_doctest(worlddata.MapRandomContracts 5 TARGET khaoz_native_map_seed_tests --test-suite=map_random_contracts)
     set_tests_properties(worlddata.MapRandomContracts PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.MapRandomExtents 2 TARGET khaoz_native_map_seed_tests --test-suite=map_random_extents)
+    set_tests_properties(worlddata.MapRandomExtents PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapPayloadSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_payload_seeds)
     khaoz_add_doctest(worlddata.MapPatchSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_patch_seeds)
     khaoz_add_doctest(worlddata.MapPageSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_page_seeds)

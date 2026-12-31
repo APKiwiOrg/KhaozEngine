@@ -3,12 +3,14 @@
 #include "worlddata/map/folder_page_set.hpp"
 #include "worlddata/map/folder_pages.hpp"
 #include "worlddata/map/folder_settings.hpp"
+#include "worlddata/map/foliage.hpp"
 
 #include <map>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 class form_writer;
@@ -18,11 +20,19 @@ class verified_assets;
 
 namespace map_random {
 
+struct plant_window_digests {
+    std::string settings;
+    std::string density;
+    std::string far_homes;
+    std::string rows;
+};
+
 class pages {
   public:
     pages(std::span<const khaoz::worlddata::map::written_file> files,
           const std::shared_ptr<const khaoz::worlddata::map::verified_assets>& models);
     [[nodiscard]] std::string window(khaoz::worlddata::map::square_place place) const;
+    [[nodiscard]] plant_window_digests plant_window(khaoz::worlddata::map::square_place place) const;
     [[nodiscard]] std::map<std::string, khaoz::worlddata::map::short_digest, std::less<>>
     incoming(khaoz::worlddata::map::square_place square) const;
     [[nodiscard]] std::optional<khaoz::worlddata::map::short_digest>
@@ -45,6 +55,11 @@ class pages {
         std::string_view quoted_id;
     };
     using rows = std::map<std::string, authored_row, std::less<>>;
+    struct density_chunk {
+        std::string layer;
+        khaoz::worlddata::map::foliage::coord chunk;
+        place home;
+    };
     class seat_selection;
     void index_pieces(std::span<const khaoz::worlddata::map::written_file> files);
     void write_seats(khaoz::worlddata::map::form_writer& out, const khaoz::worlddata::map::scene_generation& captured,
@@ -57,6 +72,7 @@ class pages {
     std::map<place, khaoz::worlddata::map::reach_page, square_order> reaches_;
     rows objects_;
     rows patches_;
+    std::vector<density_chunk> chunks_;
     std::shared_ptr<const khaoz::worlddata::map::scene_generation> scene_;
 };
 

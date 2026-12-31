@@ -57,3 +57,24 @@ search reaches.
 
 The witness keeps roof groups of native rooms in the windows their patches
 reach. Groups with owner edges enter through their named owners.
+
+The scheduled edits move and lift an authored floor, reshape ground beside
+a square edge and corner, and move, raise and reshape water. They also move
+plant owners, alter masks and clearance, edit roof links and cross-square
+lights, and add, change or remove placements, buildings and child overrides.
+Plant edits compare the native foliage window with the format 10 settings,
+the plant digests of readable density squares and the home squares of
+incoming plant rows, and the plant rows themselves. The test checks every
+square in the generated map, including the squares touched by either the
+old or the new mask. A pure plant edit leaves incoming and reach digests
+equal. A fixed case checks a far mask support change visible only in the
+home square's plant digest.
+
+Separate extent cases check a name index with more than 2,048 names and a
+place in the last addressable square.
+
+### What the maps do not make
+
+- Edits to storeys, areas, spawns or player spawns
+- Disc or ring water shapes
+- Openings or seams

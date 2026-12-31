@@ -28,6 +28,7 @@ class world {
     [[nodiscard]] std::size_t edit_count() const { return edit_count_; }
     [[nodiscard]] const std::vector<square>& squares() const { return squares_; }
     [[nodiscard]] map_edit edit();
+    [[nodiscard]] bool plant_edits() const noexcept { return seed_ % 8 == 3; }
 
   private:
     void add_buildings();
@@ -50,7 +51,10 @@ class world {
     random_bits random_;
     std::vector<square> squares_;
     std::vector<std::string> added_;
+    std::uint64_t seed_;
     std::size_t edit_count_;
+    std::size_t random_edits_ = 0;
+    std::size_t edits_applied_ = 0;
     int occupied_border_;
     bool beam_ = false;
     bool packed_ = true;

@@ -117,6 +117,8 @@ struct shard_report {
     std::size_t extra_things = 0;
     std::map<std::string, std::size_t, std::less<>> extra_thing_kinds;
     std::size_t stale_reach = 0;
+    std::size_t observed_plant_changes = 0;
+    std::size_t far_home_only = 0;
     std::size_t extra_reach = 0;
     std::size_t extra_changes = 0;
     std::size_t stale_changes = 0;
@@ -331,6 +333,8 @@ struct window_state {
     std::string new_digest;
     map_random::incoming_index incoming;
     std::optional<short_digest> reach;
+    std::string old_plants;
+    map_random::plant_window_digests new_plants;
 };
 
 std::string_view known_window_refusal(const map_random::window_refusal& refusal) {
@@ -364,14 +368,25 @@ edit_coverage compare_windows(const map_random::old_map& old, const map_random::
                               std::span<const map_random::square> squares, std::vector<window_state>& previous,
                               const map_random::shape_index& before_shapes, const map_random::shape_index& after_shapes,
                               std::span<const scene_box> occupied, test_position position, bool compare,
-                              shard_report& report) {
+                              bool plant_seed, const map_random::map_edit& edit, shard_report& report) {
     edit_coverage coverage;
     for (std::size_t index = 0; index < squares.size(); ++index) {
         position.square = squares[index];
         const square_place place{position.square.x, position.square.z};
-        window_state current{old_window(old, position.square, report), pages.window(place), pages.incoming(place),
-                             pages.reach_digest(place)};
+        window_state current{old_window(old, position.square, report),
+                             pages.window(place),
+                             pages.incoming(place),
+                             pages.reach_digest(place),
+                             {},
+                             {}};
+        if (plant_seed && current.old.complete) {
+            current.old_plants = old.plant_window(position.square);
+            current.new_plants = pages.plant_window(place);
+        }
         if (compare) {
+            if (edit.plant_edit && !edit.moves_plant_owner &&
+                (previous[index].incoming != current.incoming || previous[index].reach != current.reach))
+                report.remember({position, "a plant-only edit changed incoming or reach digests"});
             const auto changes = map_random::compare_reach(before_shapes, after_shapes, previous[index].incoming,
                                                            current.incoming, previous[index].reach != current.reach);
             report.stale_things += changes.stale_thing;
@@ -387,7 +402,25 @@ edit_coverage compare_windows(const map_random::old_map& old, const map_random::
                 report.remember({position, "the receiving square kept its reach digest after a shape change"});
         }
         if (compare && previous[index].old.complete && current.old.complete) {
-            const auto changed = previous[index].old.witness != current.old.witness;
+            const auto changed_plants = edit.plant_edit && previous[index].old_plants != current.old_plants;
+            const auto changed_scene = previous[index].old.witness != current.old.witness;
+            const auto changed = changed_plants || changed_scene;
+            if (changed_plants) {
+                ++report.observed_plant_changes;
+                const auto& prior = previous[index].new_plants;
+                const auto& next = current.new_plants;
+                const auto settings = prior.settings != next.settings;
+                const auto density = prior.density != next.density;
+                const auto homes = prior.far_homes != next.far_homes;
+                const auto rows = prior.rows != next.rows;
+                report.far_home_only += homes && !settings && !density && !rows;
+                std::cout << "plant delta " << format(position) << ' ' << position.operation << " settings=" << settings
+                          << " density=" << density << " farHomes=" << homes << " rows=" << rows << '\n';
+                REQUIRE_MESSAGE((settings || density || homes || rows),
+                                "KE_RANDOM_MAP_REPLAY="
+                                    << format(position)
+                                    << " format 9 plants changed with every format 10 plant component unchanged");
+            }
             auto& completed = report.completed[position.operation];
             ++completed.both_complete;
             if (changed)
@@ -402,7 +435,7 @@ edit_coverage compare_windows(const map_random::old_map& old, const map_random::
                 if (!visible)
                     ++report.ground_chain_stale;
             }
-            if (changed && !visible) {
+            if (changed_scene && !visible) {
                 ++report.stale_changes;
                 report.remember({position, "format 9 window changed with every format 10 dependency unchanged"});
             }
@@ -476,9 +509,9 @@ void check_damage(const map_random::world& world, std::span<const map_random::as
     const auto resting = damaged.expected == damage_answer::resting_transfer ||
                          damaged.expected == damage_answer::resting_transform ||
                          damaged.expected == damage_answer::retired_attachment;
-    const auto unchanged_limit =
-        resting && !damaged.legacy_control && !old_failure && !complete_window && caps.size() == places.size() &&
-        caps_already_present(map_random::old_map(world.document(), files, old.models()), caps);
+    const auto unchanged_limit = resting && !damaged.legacy_control && !old_failure && !complete_window &&
+                                 caps.size() == places.size() &&
+                                 caps_already_present(map_random::old_map(world.document(), files, old.models()), caps);
     folder_budget budget;
     const auto result = convert_folder(old.map(), old.models(), budget,
                                        resting ? convert_work::write_only : convert_work::write_and_check);
@@ -589,17 +622,18 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
             const auto scene = old.generation();
             REQUIRE(scene != nullptr);
             auto shapes = map_random::authored_shapes(map.rows(), *scene);
-            const auto changed_before = report.old_changes;
+            const auto changed_before = applied.plant_edit ? report.observed_plant_changes : report.old_changes;
             const auto occupied =
                 previous_scene ? map_random::edit_bounds(*previous_scene, *scene, applied) : std::vector<scene_box>{};
-            const auto coverage = compare_windows(old, pages, squares, previous, previous_shapes, shapes, occupied,
-                                                  position, position.edit != 0 && target, report);
+            const auto coverage =
+                compare_windows(old, pages, squares, previous, previous_shapes, shapes, occupied, position,
+                                position.edit != 0 && target, map.plant_edits(), applied, report);
             previous_shapes = std::move(shapes);
             previous_scene = scene;
             if (!only && applied.must_change) {
                 auto& counts = report.required_edits[applied.name];
                 ++counts.seen;
-                if (report.old_changes != changed_before)
+                if ((applied.plant_edit ? report.observed_plant_changes : report.old_changes) != changed_before)
                     ++counts.changed;
                 else if (!coverage.complete && !coverage.refused.empty()) {
                     ++counts.refused;
@@ -646,11 +680,12 @@ void print_report(const shard_report& report, std::uint64_t first, std::uint64_t
     std::cout << "map seeds " << first << "-" << last << " states=" << report.states << " elapsedMs=" << elapsed.count()
               << " documentsSha256=" << hex_text(report.documents.digest()) << " changedWindows=" << report.old_changes
               << " extraInvalidations=" << report.extra_changes << " windows=" << report.checked_windows
-              << " staleThingDigests=" << report.stale_things << " extraThingDigests=" << report.extra_things
-              << " staleReachDigests=" << report.stale_reach << " extraReachDigests=" << report.extra_reach
-              << " refusedWindows=" << report.refused_windows << " unpairedWindows=" << report.unpaired_windows
-              << " staleWindows=" << report.stale_changes << " groundChain=" << report.ground_chain
-              << " groundChainWithoutPageChange=" << report.ground_chain_stale
+              << " changedPlantWindows=" << report.observed_plant_changes
+              << " farPlantHomeOnly=" << report.far_home_only << " staleThingDigests=" << report.stale_things
+              << " extraThingDigests=" << report.extra_things << " staleReachDigests=" << report.stale_reach
+              << " extraReachDigests=" << report.extra_reach << " refusedWindows=" << report.refused_windows
+              << " unpairedWindows=" << report.unpaired_windows << " staleWindows=" << report.stale_changes
+              << " groundChain=" << report.ground_chain << " groundChainWithoutPageChange=" << report.ground_chain_stale
               << " roofExpansion=" << report.roof_expansion
               << " roofExpansionWithoutPageChange=" << report.roof_expansion_stale
               << " followedNames=" << report.followed_names << " failedSeeds=" << report.failed_seeds.size();

@@ -1,6 +1,7 @@
 #include "map_random_pages.hpp"
 
 #include "worlddata/map/folder_check_files.hpp"
+#include "worlddata/map/folder_pieces.hpp"
 #include "worlddata/map/normal_form.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/root_table.hpp"
@@ -154,6 +155,15 @@ pages::pages(std::span<const written_file> files, const std::shared_ptr<const ve
                              read_reach_page(bytes_of(file.text), file.name.place, start_.map_id, budget));
     }
     REQUIRE(settings_ != nullptr);
+    for (const auto& file : files) {
+        if (file.name.kind != folder_kind::plants)
+            continue;
+        const auto at = std::ranges::find(settings_->layers(), file.name.n, &settings_layer::number);
+        REQUIRE(at != settings_->layers().end());
+        const auto piece = read_plants_piece(bytes_of(file.text), file.name.place, start_.map_id, *at, budget);
+        for (const auto& chunk : piece.chunks)
+            chunks_.push_back({canonical_decoded(at->id), {chunk.x, chunk.z}, square_of_chunk(*at, chunk)});
+    }
 }
 
 const square_entry* pages::entry(place square) const {

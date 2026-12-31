@@ -8,6 +8,7 @@
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -176,6 +177,75 @@ row ground_strip(const row& sample) {
     digest_surface(surface, std::move(digests));
     document.get("surfaces").elements().push_back(std::move(surface));
     return document;
+}
+
+void sculpt_ground(row& document, bool corner) {
+    using khaoz::worlddata::decode_base64;
+    using khaoz::worlddata::encode_base64;
+    auto& patches = document.get("surfacePatches").elements();
+    const auto ours = std::ranges::find_if(patches, [](const auto& patch) {
+        const auto& key = patch.get("key");
+        return key.get("surfaceId").text() == "exterior" && key.get("slotX").text() == "0" &&
+               key.get("slotZ").text() == "0";
+    });
+    if (ours == patches.end())
+        throw std::logic_error("The ground edit needs the east exterior patch");
+    const auto typed = row_form::read_patch(ours->json());
+    const auto rectangle = typed.data().rectangle;
+    const auto x = corner ? 16 : 15;
+    const auto z = corner ? 0 : 4;
+    const auto width = static_cast<std::size_t>(rectangle.width);
+    const auto column = static_cast<std::size_t>(x - rectangle.min_x);
+    const auto line = static_cast<std::size_t>(z - rectangle.min_z);
+    const auto height = ((line + 1) * (width + 1) + column) * sizeof(std::int32_t);
+    const auto cell = (line * width + column) * sizeof(surface_cell);
+    std::vector<std::byte> heights, cells;
+    if (!decode_base64(ours->get("heights").text(), heights) || !decode_base64(ours->get("cells").text(), cells))
+        throw std::logic_error("The ground edit needs valid packed heights and cells");
+    constexpr std::array little_endian_height{std::byte{32}, std::byte{}, std::byte{}, std::byte{}};
+    for (std::size_t at = 0; at < little_endian_height.size(); ++at)
+        heights.at(height + at) = little_endian_height[at];
+    cells.at(cell + offsetof(surface_cell, flags)) ^= std::byte{1};
+    ours->set("heights", row::text(encode_base64(heights)));
+    ours->set("cells", row::text(encode_base64(cells)));
+
+    std::vector<patch_digest> digests;
+    for (const auto& patch : patches) {
+        if (patch.get("key").get("surfaceId").text() != "exterior")
+            continue;
+        const auto parsed = row_form::read_patch(patch.json());
+        const auto key = parsed.data().key;
+        digests.push_back({{std::string(key.surface_id), key.slot_x, key.slot_z},
+                           std::get<khaoz::worlddata::digest256>(surface_patch_digest(parsed))});
+    }
+    auto& surfaces = document.get("surfaces").elements();
+    const auto surface =
+        std::ranges::find_if(surfaces, [](const auto& row) { return row.get("id").text() == "exterior"; });
+    if (surface == surfaces.end())
+        throw std::logic_error("The ground edit needs the exterior surface");
+    digest_surface(*surface, std::move(digests));
+}
+
+void add_editable_floor(row& document) {
+    auto& surfaces = document.get("surfaces").elements();
+    const auto exterior =
+        std::ranges::find_if(surfaces, [](const auto& row) { return row.get("id").text() == "exterior"; });
+    if (exterior == surfaces.end())
+        throw std::logic_error("The floor fixture needs the exterior's frame");
+    auto floor = *exterior;
+    floor.set("id", row::text("editable-floor"));
+    auto piece = patch({0, 0, 13, 3, 2, 1}, row::read("{}"));
+    piece.get("records").elements().clear();
+    piece.get("key").set("surfaceId", row::text("editable-floor"));
+    const auto parsed = row_form::read_patch(piece.json());
+    digest_surface(floor,
+                   {{{"editable-floor", 0, 0}, std::get<khaoz::worlddata::digest256>(surface_patch_digest(parsed))}});
+    auto pose = row::read(R"({"kind":"Surface","ownerId":"editable-floor",
+        "transform":{"x":0,"y":-10,"z":0,"yawRadians":0,"scale":1}})");
+    pose.set("sourceDigest", floor.get("semanticSha256"));
+    surfaces.push_back(std::move(floor));
+    document.get("surfacePatches").elements().push_back(std::move(piece));
+    document.get("nativeResourceTransforms").elements().push_back(std::move(pose));
 }
 
 } // namespace map_random

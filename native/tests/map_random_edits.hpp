@@ -19,6 +19,8 @@ struct map_edit {
     std::string_view name;
     bool must_change = false;
     std::vector<edit_subject> subjects;
+    bool plant_edit = false;
+    bool moves_plant_owner = false;
 };
 
 enum class edit_kind : std::uint8_t {
@@ -42,6 +44,32 @@ enum class edit_kind : std::uint8_t {
     seat_east,
     seat_south,
     seat_north,
+    floor_horizontal,
+    floor_vertical,
+    ground_edge,
+    ground_corner,
+    pool_move,
+    pool_shape,
+    pool_add,
+    mask_add,
+    mask_owner,
+    mask_move,
+    mask_support,
+    clearance_change,
+    roof_change,
+    roof_add,
+    roof_remove,
+    lamp_add,
+    lamp_move,
+    lamp_owner,
+    placement_add,
+    placement_shape,
+    placement_remove,
+    annex_add,
+    child_add,
+    child_move,
+    child_remove,
+    annex_remove,
     count
 };
 
@@ -56,6 +84,8 @@ struct edit_definition {
     subject_spec primary;
     subject_spec second{};
     subject_spec third{};
+    bool plant_edit = false;
+    bool moves_plant_owner = false;
 };
 
 constexpr std::array edit_table{
@@ -83,6 +113,33 @@ constexpr std::array edit_table{
     edit_definition{"seat east of border", false, {"Prefab", "a"}, {"Placement", "crate"}, {"Marker", "hearth"}},
     edit_definition{"seat south of border", false, {"Prefab", "a"}, {"Placement", "crate"}, {"Marker", "hearth"}},
     edit_definition{"seat north of border", false, {"Prefab", "a"}, {"Placement", "crate"}, {"Marker", "hearth"}},
+    edit_definition{"move authored floor", true, {"Surface", "editable-floor"}},
+    edit_definition{"lift authored floor", true, {"Surface", "editable-floor"}},
+    edit_definition{"edit ground beside a square edge", true, {"Patch", "exterior/0/0"}},
+    edit_definition{"edit ground at a square corner", true, {"Patch", "exterior/0/0"}},
+    edit_definition{"move water across a square", true, {"WaterBody", "bath/pool-water"}},
+    edit_definition{"raise and reshape water", true, {"WaterBody", "bath/pool-water"}},
+    edit_definition{"add a second water body", true, {"WaterBody", "outer-pool"}},
+    edit_definition{"add cross-square plant mask", true, {"Placement", "plant-mask-owner"}, {}, {}, true},
+    edit_definition{
+        "move an object carrying a plant mask", true, {"Placement", "plant-mask-owner"}, {}, {}, true, true},
+    edit_definition{"alter a plant mask rectangle", true, {"Placement", "plant-mask-owner"}, {}, {}, true},
+    edit_definition{"change a distant plant mask support", true, {"Placement", "plant-mask-owner"}, {}, {}, true},
+    edit_definition{"change plant clearance", true, {"Placement", "plant-mask-owner"}, {}, {}, true},
+    edit_definition{"change an existing roof link", true, {"RoofLink", "bath/roof-link"}},
+    edit_definition{"add a roof link", true, {"RoofLink", "annex-link"}},
+    edit_definition{"remove a roof link", true, {"RoofLink", "annex-link"}},
+    edit_definition{"add a cross-square owned light", true, {"Light", "cross-square-lamp"}},
+    edit_definition{"move a cross-square light", true, {"Light", "cross-square-lamp"}},
+    edit_definition{"move the owner of a cross-square light", true, {"Placement", "lamp-stand"}},
+    edit_definition{"add an ordinary placement", true, {"Placement", "edit-stool"}},
+    edit_definition{"lift, scale and turn a placement", true, {"Placement", "edit-stool"}},
+    edit_definition{"delete an ordinary placement", true, {"Placement", "edit-stool"}},
+    edit_definition{"add an ordinary building", true, {"Prefab", "draft-annex"}},
+    edit_definition{"add a building child override", true, {"Prefab", "draft-annex"}},
+    edit_definition{"move a building child override", true, {"Prefab", "draft-annex"}},
+    edit_definition{"remove a building child override", true, {"Prefab", "draft-annex"}},
+    edit_definition{"delete an ordinary building", true, {"Prefab", "draft-annex"}},
 };
 
 static_assert(edit_table.size() == static_cast<std::size_t>(edit_kind::count));
@@ -95,7 +152,11 @@ inline map_edit describe(edit_kind kind, std::string_view selected = {}) {
     const auto id = definition.primary.id.empty() ? selected : definition.primary.id;
     if (id.empty())
         throw std::logic_error("Missing subject for fixture edit " + std::string(definition.name));
-    map_edit edit{definition.name, definition.must_change, {{definition.primary.kind, std::string(id)}}};
+    map_edit edit{definition.name,
+                  definition.must_change,
+                  {{definition.primary.kind, std::string(id)}},
+                  definition.plant_edit,
+                  definition.moves_plant_owner};
     for (const auto subject : {definition.second, definition.third})
         if (!subject.kind.empty())
             edit.subjects.push_back({subject.kind, std::string(subject.id)});

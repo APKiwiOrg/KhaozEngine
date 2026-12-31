@@ -1,6 +1,7 @@
 #include "map_random_world.hpp"
 
 #include "map_random_ground.hpp"
+#include "map_random_mutations.hpp"
 
 #include <algorithm>
 #include <array>
@@ -63,7 +64,8 @@ void reorder(row& document, random_bits& random) {
 } // namespace
 
 world::world(const row& sample, std::uint64_t seed, const prefab_variant* models)
-    : document_(sample), unpacked_(sample), random_(seed), edit_count_(5 + static_cast<std::size_t>(random_.below(16))),
+    : document_(sample), unpacked_(sample), random_(seed), seed_(seed),
+      edit_count_(5 + static_cast<std::size_t>(random_.below(16))),
       occupied_border_(seed == 0       ? -2
                        : seed % 5 == 0 ? static_cast<int>((seed / 5) % 4)
                                        : -1) {
@@ -87,6 +89,10 @@ world::world(const row& sample, std::uint64_t seed, const prefab_variant* models
     document_.get("playableBounds") = bounds;
     cover_exterior(document_, extent);
 
+    const auto planned = planned_edits(seed_);
+    random_edits_ = std::max(std::size_t{4}, edit_count_ - planned);
+    edit_count_ = random_edits_ + planned;
+
     put_building_in_place();
     add_buildings();
     if (far_roof_group)
@@ -101,6 +107,15 @@ world::world(const row& sample, std::uint64_t seed, const prefab_variant* models
         use_models(*models);
     reserve_transferred_names();
     add_plant_links();
+    if (seed % 8 == 0)
+        add_editable_floor(document_);
+    if (plant_edits()) {
+        auto placement = row::read(R"({"id":"plant-mask-owner","kind":"item",
+            "assetId":"item","x":1,"y":0,"z":-2,"yaw":0,"scale":1,"tags":[]})");
+        if (seed % 16 == 3)
+            placement.set("x", row::number(62.5));
+        document_.get("placements").elements().push_back(std::move(placement));
+    }
     document_.get("buildingIntent")
         .get("roofs")
         .elements()
@@ -331,6 +346,10 @@ std::string world::permuted_document(std::uint64_t seed) const {
 }
 
 map_edit world::edit() {
+    const auto step = edits_applied_++;
+    if (step >= random_edits_)
+        return planned_edit(document_, seed_, step - random_edits_);
+
     std::vector<unsigned> available{0, 1, 2, 4, 5, 6, 7, 11};
     if (can_remove_)
         available.push_back(3);

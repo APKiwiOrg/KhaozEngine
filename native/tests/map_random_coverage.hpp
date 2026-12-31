@@ -16,10 +16,11 @@ inline std::vector<khaoz::worlddata::map::scene_box> edit_bounds(const khaoz::wo
                                                                  const khaoz::worlddata::map::scene_generation& after,
                                                                  const map_edit& edit) {
     using namespace khaoz::worlddata::map;
-    std::set<scene_dependency_key, scene_key_less> keys;
+    std::set<scene_dependency_key, scene_key_less> keys, explicit_keys;
     for (const auto& edited : edit.subjects) {
         const scene_dependency_key subject{edited.kind, edited.id};
         keys.insert(subject);
+        explicit_keys.insert(subject);
         const auto owner_name = std::string(subject.kind) + ":" + std::string(subject.id);
         for (const auto* scene : {&before, &after})
             if (const auto owner = scene->contents().owners.find(owner_name); owner != scene->contents().owners.end())
@@ -35,7 +36,8 @@ inline std::vector<khaoz::worlddata::map::scene_box> edit_bounds(const khaoz::wo
                 bounds.push_back(*area);
         };
         for (const auto key : keys) {
-            if (key.kind == "RoofLink" || key.kind == "RoofGroup" || key.kind == "Storey")
+            if (!explicit_keys.contains(key) &&
+                (key.kind == "RoofLink" || key.kind == "RoofGroup" || key.kind == "Storey"))
                 continue;
             if (key.kind == "Surface")
                 if (const auto rows = scene->native().by_surface.find(key.id);

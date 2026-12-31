@@ -33,3 +33,8 @@ khaoz_status KHAOZ_CALL khaoz_producers_ground_cover(khaoz_worldstore_token, con
                                                      khaoz_producers_ground_cover_result*) {
     return KHAOZ_ERROR_UNSUPPORTED;
 }
+
+khaoz_status KHAOZ_CALL khaoz_producers_window_plants(uint64_t, const khaoz_producers_window_plants_desc*,
+                                                      khaoz_producers_window_plants_result*) {
+    return KHAOZ_ERROR_UNSUPPORTED;
+}

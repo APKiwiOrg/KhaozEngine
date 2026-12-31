@@ -9,8 +9,8 @@ extern "C" {
 #endif
 
 /* Producers make drawable data. Every door may run on any thread. */
-/* A refusal writes nothing, except that a short buffer writes the counts it needs. */
-/* A door that reads a leased world data version answers KHAOZ_ERROR_UNSUPPORTED in a library without the */
+/* A refusal writes only the counts a short buffer needs or a documented diagnostic. */
+/* A door that reads a leased world data version or prepared window answers KHAOZ_ERROR_UNSUPPORTED without the */
 /* worlddata domain. */
 /* No door does work that it throws away. A door with buffers checks them before it starts. A door whose result has a */
 /* token calculates once and keeps the rows: they stay readable and unchanged until khaoz_producers_release, also */
@@ -454,7 +454,9 @@ enum khaoz_producers_foliage_reason {
     KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_UNUSABLE = 4,
     KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_BOUNDS = 5,
     KHAOZ_PRODUCERS_FOLIAGE_REASON_WORLD_BOUNDS = 6,
-    KHAOZ_PRODUCERS_FOLIAGE_REASON_WORLD_HEIGHT = 7
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_WORLD_HEIGHT = 7,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_MODEL_MISSING = 8,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_INDEX = 9
 };
 
 typedef struct khaoz_producers_foliage_refusal {
@@ -470,7 +472,55 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_foliage_patches(const khaoz_pr
                                                                   khaoz_producers_foliage_result* result,
                                                                   khaoz_producers_foliage_refusal* refusal);
 
-/* Merged props read no world data either. */
+/* One binding per model number in the prepared window. */
+typedef struct khaoz_producers_window_plant_model {
+    /* Mesh table indices in the model's part order. */
+    const uint32_t* parts;
+    /* Interactor bend scale, maximum lean, wind scale and shiver. */
+    float motion[4];
+    uint32_t part_count;
+    uint32_t casts_shadows;
+} khaoz_producers_window_plant_model;
+
+typedef struct khaoz_producers_window_plants_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    uint32_t chunk;
+    float patch_size;
+    uint32_t model_count;
+    uint32_t model_stride;
+    uint32_t mesh_count;
+    uint32_t mesh_stride;
+    const khaoz_producers_window_plant_model* models;
+    const khaoz_producers_foliage_mesh* meshes;
+} khaoz_producers_window_plants_desc;
+
+typedef struct khaoz_producers_window_plant_refusal {
+    /* A khaoz_producers_foliage_reason and a zero-based row and part. */
+    uint32_t reason;
+    uint32_t row;
+    /* UINT32_MAX when the model itself is missing. */
+    uint32_t part;
+} khaoz_producers_window_plant_refusal;
+
+typedef struct khaoz_producers_window_plants_result {
+    khaoz_producers_token token;
+    const khaoz_producers_foliage_packed* packed;
+    const khaoz_producers_foliage_patch* patches;
+    int64_t anchor[3]; /* X, Y, Z in metres. */
+    uint32_t instance_count;
+    uint32_t patch_count;
+    khaoz_producers_window_plant_refusal refusal;
+    uint32_t reserved0;
+} khaoz_producers_window_plants_result;
+
+/* Packs one plant chunk relative to its anchor. Cells use the absolute roots and absent meshes are left out. */
+/* The result owns its rows even after the window ends. A refused row writes only result.refusal. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_window_plants(uint64_t window,
+                                                                const khaoz_producers_window_plants_desc* desc,
+                                                                khaoz_producers_window_plants_result* result);
+
+/* Merged props read no world data. */
 
 /* One copy of a source mesh: scaled, turned about positive Y and moved, in that order. */
 typedef struct khaoz_producers_prop_placement {

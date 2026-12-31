@@ -2747,15 +2747,15 @@ producer that reads the world does so through the C++ headers in `khaoz/worlddat
 that reads no world data works in every render library.
 
 Every door takes a sized, versioned descriptor or read context. All pointers, counts and strides are checked before
-use and no exception leaves a call. A door may run on any thread. A door that reads the world takes a lease token and
-its own share of the leased version, so the caller may release the lease once the call returns.
+use and no exception leaves a call. A door may run on any thread. A door that reads the world takes its own share
+from a lease token or a prepared window token for the duration of the call.
 
 No door does work that it throws away. The size of a result is known only when it is made, so a caller that brought
 the buffers would guess, and a wrong guess would cost the whole calculation again. Two kinds of door make rows:
 
 | Door | Result |
 | --- | --- |
-| `khaoz_producers_ground_cover`, `khaoz_producers_tile_ground`, `khaoz_producers_tile_interiors_meshes`, `khaoz_producers_tile_interiors`, `khaoz_producers_prop_cluster` | A `khaoz_producers_token`, the counts and pointers to the finished rows |
+| `khaoz_producers_ground_cover`, `khaoz_producers_tile_ground`, `khaoz_producers_tile_interiors_meshes`, `khaoz_producers_tile_interiors`, `khaoz_producers_prop_cluster`, `khaoz_producers_window_plants` | A `khaoz_producers_token`, the counts and pointers to the finished rows |
 | `khaoz_producers_terrain_chunk`, `khaoz_producers_foliage_patches` | Written into the caller's buffers, whose size follows from the descriptor and is checked before the work |
 
 `khaoz_producers_tile_interiors_generation` makes none and answers with a fixed size.
@@ -2763,8 +2763,8 @@ the buffers would guess, and a wrong guess would cost the whole calculation agai
 The rows of a token stay readable and unchanged until `khaoz_producers_release`, which every render library exports.
 Threads may hold any number of results side by side. A token holds the finished rows and never the lease or a version,
 so an old world does not stay in memory with it. `KHAOZ_OK` always comes with a token, also for a result without rows.
-The one exception is a call that only asks and makes no result. A refusal writes nothing and hands out no token, except
-that a short buffer writes the counts it needs. An ended or repeated token answers `KHAOZ_ERROR_STALE_HANDLE` and a
+The one exception is a call that only asks and makes no result. A refusal hands out no token and writes only the counts
+a short buffer needs or a documented diagnostic. An ended or repeated token answers `KHAOZ_ERROR_STALE_HANDLE` and a
 token of another area `KHAOZ_ERROR_WRONG_KIND`, as in [`worldstore_tokens.hpp`](src/abi/worldstore_tokens.hpp), whose
 table [`producer_results.cpp`](src/render/producers/producer_results.cpp) uses. In C# `NativeProducerResult` of
 `KhaozEngine.Render3D` ends the token with its scope. Its callers copy the rows once into the arrays they keep.
@@ -2785,6 +2785,15 @@ the most that a layout can need. The order of the instances, the packed bytes an
 code it replaced. The one exception is the patch bounds. .NET fuses the multiply and add of `Vector3.Transform` on
 processors that can and not on others, so the library computes both and keeps the box around them. A bound can
 therefore be a few units in the last place wider than the managed one and never narrower.
+
+`khaoz_producers_window_plants` shares one chunk of a prepared map window. Bindings are indexed by the window's model
+numbers. Each binding supplies mesh indices in part order, motion and the shadow policy. The producer reads the
+chunk's columns directly and uses the same layout and packing as `khaoz_producers_foliage_patches`. World translations
+are made relative to the chunk anchor in double precision and rounded once to float. Both world and anchor-local
+plants select cells in absolute metres. Absent meshes contribute no instances. A refused row reports the foliage
+reason, the chunk row and the model part. A missing model reports `UINT32_MAX` as the part. Stale and wrong-kind window
+tokens and out-of-range chunks return the status of `share_plant_chunk`. The finished streams and their anchor are
+independent of the window. Empty chunks and chunks whose parts are all absent still return a result token.
 
 `khaoz_producers_prop_cluster` reads no world data. It merges the placed props of one cluster into one world-space
 mesh, thins it when a cell is given and hands over what the upload copies: the vertices, their outline normals and the

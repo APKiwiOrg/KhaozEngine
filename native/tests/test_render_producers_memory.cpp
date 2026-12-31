@@ -3,12 +3,14 @@
 #include "producer_result_fixture.hpp"
 #include "producer_world_fixture.hpp"
 #include "tiles_cover_fixture.hpp"
+#include "window_plant_producer_fixture.hpp"
 
 #include <doctest/doctest.h>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 namespace {
 
@@ -73,6 +75,32 @@ khaoz_status merge_triangles(khaoz_producers_prop_cluster_result* result) {
 TEST_SUITE("RenderProducersMemory") {
     TEST_CASE("a call whose allocation fails hands out no token and keeps no memory") {
         SUBCASE("prop cluster") { fail_each_allocation_of<khaoz_producers_prop_cluster_result>(merge_triangles); }
+
+        SUBCASE("window plants") {
+            const test::window_plant_bindings bindings;
+            auto chunk = test::make_test_plant_chunk();
+            chunk->columns.transforms = {test::test_plant_at({0, 0, 0})};
+            chunk->columns.ranks = {0.5F};
+            chunk->columns.model_indices = {0};
+            chunk->models = {1};
+            test::test_plant_window window(std::move(chunk));
+            const auto desc = bindings.desc(0);
+            fail_each_allocation_of<khaoz_producers_window_plants_result>(
+                [&](auto* result) { return khaoz_producers_window_plants(window.token, &desc, result); });
+
+            using answer = test::producer_answer<khaoz_producers_window_plants_result>;
+            answer retained;
+            const auto token = window.token;
+            auto* const out = retained.out();
+            test::on_next_allocation([](void* context) { static_cast<test::test_plant_window*>(context)->release(); },
+                                     &window);
+            const auto status = khaoz_producers_window_plants(token, &desc, out);
+            test::on_next_allocation(nullptr, nullptr);
+            REQUIRE(status == KHAOZ_OK);
+            CHECK(window.token == 0);
+            CHECK(retained->instance_count == 2);
+            CHECK(khaoz_producers_window_plants(token, &desc, retained.out()) == KHAOZ_ERROR_STALE_HANDLE);
+        }
 
         auto layer = test::cover::grass_on();
         layer.spacing = 8.0F;

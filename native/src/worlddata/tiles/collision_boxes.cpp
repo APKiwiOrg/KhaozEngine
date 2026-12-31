@@ -83,7 +83,7 @@ vec3 rotate_collider_point(const vec3& point, const quat& turn) noexcept {
 double midpoint(const fp::FpScope&, float low, float high) noexcept { return (double{low} + double{high}) * 0.5; }
 double half_length(const fp::FpScope&, float low, float high) noexcept { return (double{high} - double{low}) * 0.5; }
 
-/// TileColliderBounds.HoldsBox. The declared bounds widen by one float, so a corner at the largest one becomes
+/// Whether physics can hold the box. The declared bounds widen by one float, so a corner at the largest one becomes
 /// infinite. An orientation of NaN fails at every corner.
 bool holds(const fp::FpScope&, const placed_box& box) noexcept {
     const auto positive = [](float length) { return length > 0.0F && std::isfinite(length); };

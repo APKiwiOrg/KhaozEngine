@@ -36,7 +36,7 @@ struct authored_rows {
     std::vector<sourced_deck> decks;
 };
 
-/// The authored boxes and walk decks of TileColliderBuilder for one region on one plane, without its fallback solids.
+/// The authored boxes and walk decks of one region on one plane, without the solids that list no boxes.
 /// The first failure leaves both lists empty.
 [[nodiscard]] authored_rows physics_rows(const fp::FpScope& scope, const version& snapshot, region_coord region,
                                          std::int32_t plane, float thickness, product_outcome& outcome);

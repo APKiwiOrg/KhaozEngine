@@ -5,6 +5,8 @@
 #include "folder_rows.hpp"
 #include "folder_settings.hpp"
 
+#include <array>
+#include <cstdint>
 #include <map>
 #include <memory_resource>
 #include <optional>
@@ -35,6 +37,8 @@ class folder_places {
         square_place square;
         /// For a row of map.json the floor or the layer whose squares use it.
         std::optional<link_name> used_with{};
+        /// The patch of a record, and a patch itself.
+        std::string_view patch{};
     };
     struct used_square {
         link_name by;
@@ -54,13 +58,22 @@ class folder_places {
         link_name thing;
         square_place square;
         square_place home;
+        /// The patch of the anchor, empty without one.
+        std::string_view patch;
+        /// In whole centimetres: the lower and the upper corner.
+        std::array<std::int64_t, 4> box;
     };
     using name_list = std::pmr::vector<page_name>;
 
     [[nodiscard]] std::string_view text(std::string_view value);
     [[nodiscard]] const stand* find(link_name thing) const;
     void sort();
-    void expect(const map_link& link, name_list& names, name_list& backs) const;
+    /// The first thing that only one of the two maps has.
+    [[nodiscard]] std::optional<check_failure> compare_things(const map_links& links, check_report& report) const;
+    [[nodiscard]] bool stands_in(link_name row, square_place square) const;
+    /// What the pages have to say about a name. False when one of the two rows is on no page.
+    [[nodiscard]] bool expect(const map_link& link, name_list& names, name_ways& ways) const;
+    [[nodiscard]] bool expect_back(const map_links& links, const link_back& back, name_list& backs) const;
     [[nodiscard]] std::optional<check_failure> compare_names(check_kind kind, name_list& expected, name_list& found,
                                                              const map_links& links, check_report& report) const;
     [[nodiscard]] std::optional<check_failure> compare_boxes(const map_links& links, check_report& report) const;

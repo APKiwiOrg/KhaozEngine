@@ -7498,16 +7498,25 @@ outline. Any other difference is `self_check` with the kind, the name and the sq
 format 9 does not open as a whole is `unreadable_source` with its `refusal_reason`.
 
 The names and boxes of the `reach` pages are compared too, in both directions: a row that is missing and a row that
-nothing in the map asks for are both a difference. `link_reader` finds the names with `walk_prefab_child`, the walk that
+nothing in the map asks for are both a difference. Every thing that has a name of its own has to stand in both maps, so
+an empty folder agrees with nothing. `check_report::ways` counts how a reader gets to each name, and its sum is the
+number of names. `link_reader` finds the names with `walk_prefab_child`, the walk that
 renames the parts of a building, and not with the code that makes the pages. A scene of format 9 is captured for the
 places, and `scene_observer` sees each thing with the names that the capture follows. The two lists have to hold the
 same names. `known_gaps` says which ones the capture leaves out, each with its reason. An anchor leads to a record only
 when its floor stands with the record: the record is a row of the map in that very patch, or one building or one model
-brings both. A box is compared by the squares that it touches, not by its numbers. The `plant` rows, `ids`, `places` and
-the digests of the pages are not compared.
+brings both. The links that have to lead back are the reverse owner edges of the capture, and the World roofs of a
+building, which only the pages follow back.
+
+Every member of an `in` row but its digest is compared: the thing, the patch of its anchor, both squares and the box. The
+area comes from the capture and from the points of the records, for a building and for an object over all their parts.
+What no transform moves has its exact corners, and everything else has the widened box of format 9. Rounded outward to
+whole centimetres it has to be the box of the row, and each square that it touches needs one row. The page and the
+capture add the same numbers, so there is no margin. The digests of the pages, the `plant` rows, `ids` and `places` are
+not compared.
 
 `check_folder_links` runs this part alone. Its failure has a `link_gap` with the kind of the row, both names, both
-squares and whether the row is missing or too much.
+squares and a `row_fault`: a thing that only one of the two maps has, a row that is missing or too much, or another box.
 
 A map in which rows name things that nobody has is refused with all these names at once: `convert_failure::missing` has
 the first hundred with their squares and how many there are of each kind. Such a name inside of a building or a model is
@@ -7542,9 +7551,10 @@ empty reached regions, and the named plant fan-out refusal.
 `worlddata.MapFolderCheck` holds the files of one map against sources with one other row for each kind, and damages files.
 `worlddata.MapFolderLinks` runs the link check over every small map of `folder-names.tsv` whose pages can be made. For
 each map that C# opens and the pages refuse, the list of names that nobody has must hold the refused name and no other.
-It also changes the names and boxes of one map, and each change has to be found with its squares and its direction.
+It also changes the names and boxes of one map and the members of its rows, and each change has to be found with its
+squares and its direction. The models of the border map leave a beam on a floor of the map, far away from their object.
 `worlddata.MapFolderConvertScene` captures made-up maps in format 9 and compares every plant rectangle to the last bit,
-for owners of every kind, and every link back between squares.
+for owners of every kind, and every link back between squares, which the link check sees as well.
 `worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes.
 `worlddata.MapFolderForms` checks the form and order of plant and back rows with one damaged row for each rule,
 the optional product grid, and the plant owner bindings stored in settings.

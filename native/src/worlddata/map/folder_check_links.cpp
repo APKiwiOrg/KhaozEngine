@@ -1,7 +1,7 @@
 #include "folder_check_links.hpp"
 
+#include "answer_errors.hpp"
 #include "canonical_text.hpp"
-#include "folder_back_entry.hpp"
 #include "scene_generation.hpp"
 #include "surface_patch.hpp"
 
@@ -32,19 +32,75 @@ check_kind kind_of(thing_kind kind) {
     const auto found = std::ranges::find(page_kinds, kind, &std::pair<thing_kind, check_kind>::first);
     return found == page_kinds.end() ? check_kind::settings : found->second;
 }
-std::optional<thing_kind> page_kind(check_kind kind) {
-    const auto found = std::ranges::find(page_kinds, kind, &std::pair<thing_kind, check_kind>::second);
-    return found == page_kinds.end() ? std::nullopt : std::optional(found->first);
-}
 
 bool before(square_place a, square_place b) { return place_order(a, b) < 0; }
 
-/// A page rounds a box outward to whole centimetres before it lists the squares.
-bool touches(const scene_box& box, square_place square) {
-    constexpr double margin = 0.02;
-    const double x = square.x * double{square_metres}, z = square.z * double{square_metres};
-    return box.min_x - margin <= x + square_metres && box.max_x + margin >= x &&
-           box.min_z - margin <= z + square_metres && box.max_z + margin >= z;
+/// What a page has to say about an area.
+struct page_area {
+    /// Both corners belong to it, and only squares of the world count. The first one can lie behind the last one.
+    square_place first;
+    square_place last;
+    /// In whole centimetres, rounded outward: the lower and the upper corner.
+    std::array<std::int64_t, 4> box;
+
+    [[nodiscard]] bool has(square_place square) const noexcept {
+        return square.x >= first.x && square.x <= last.x && square.z >= first.z && square.z <= last.z;
+    }
+    [[nodiscard]] std::uint64_t squares() const noexcept {
+        const auto side = [](std::int32_t low, std::int32_t high) {
+            return low > high ? 0 : static_cast<std::uint64_t>(high - low) + 1;
+        };
+        return side(first.x, last.x) * side(first.z, last.z);
+    }
+};
+
+template <typename Number> std::int32_t inside_world(Number square) {
+    return static_cast<std::int32_t>(std::clamp(square, Number{-32769}, Number{32768}));
+}
+square_place first_square(std::int32_t x, std::int32_t z) { return {std::max(x, -32768), std::max(z, -32768)}; }
+square_place last_square(std::int32_t x, std::int32_t z) { return {std::min(x, 32767), std::min(z, 32767)}; }
+
+/// The whole centimetres below a length. The product alone could round up to them.
+std::int64_t centimetres_below(double metres) {
+    const double product = metres * 100, lost = std::fma(metres, 100, -product), whole = std::floor(product);
+    return static_cast<std::int64_t>(whole) - (whole == product && lost < 0 ? 1 : 0);
+}
+std::int64_t centimetres_below(const exact_value& metres) {
+    exact_value hundred, all;
+    require(exact_value::make(100, 1, hundred));
+    require(metres.multiply(hundred, all));
+    return all.floor();
+}
+
+/// A widened box ends on both sides where it says.
+page_area page_area_of(const scene_box& box) {
+    const auto square = [](double metres) { return inside_world(std::floor(metres / square_metres)); };
+    return {first_square(square(box.min_x), square(box.min_z)),
+            last_square(square(box.max_x), square(box.max_z)),
+            {centimetres_below(box.min_x), centimetres_below(box.min_z), -centimetres_below(-box.max_x),
+             -centimetres_below(-box.max_z)}};
+}
+
+/// An exact area ends before its upper border. Without a width it is a line, and one on a border is in both squares.
+page_area page_area_of(const exact_area& area) {
+    const auto ends = [](const exact_value& low, const exact_value& high) {
+        exact_value from, to;
+        require(low.divide_by_positive(square_metres, from));
+        require(high.divide_by_positive(square_metres, to));
+        const bool line = low == high;
+        return std::pair(inside_world(line ? from.ceiling() - 1 : from.floor()),
+                         inside_world(line ? to.floor() : to.ceiling() - 1));
+    };
+    const auto above = [](const exact_value& metres) {
+        exact_value below;
+        require(metres.negate(below));
+        return -centimetres_below(below);
+    };
+    const auto x = ends(area.lower.x, area.upper.x), z = ends(area.lower.z, area.upper.z);
+    return {
+        first_square(x.first, z.first),
+        last_square(x.second, z.second),
+        {centimetres_below(area.lower.x), centimetres_below(area.lower.z), above(area.upper.x), above(area.upper.z)}};
 }
 
 /// The gap as the converter says it.
@@ -58,6 +114,9 @@ check_failure failure_of(link_gap gap) {
         result.target = check_target{name_of(*gap.target), std::string_view(gap.target_name)};
     result.gap = std::move(gap);
     return result;
+}
+check_failure failure_of(link_name thing, row_fault fault) {
+    return failure_of({thing.kind, fault, thing.kind, std::string(thing.id), std::nullopt, {}, {}, {}});
 }
 
 } // namespace
@@ -99,10 +158,11 @@ void folder_places::add_row(thing_list list, std::string_view row, square_place 
 
 void folder_places::add_patch(const surface_patch& patch, square_place square) {
     const auto& data = patch.data();
-    homes_.push_back({{check_kind::patch, text(scene_patch_id(data.key))}, square});
+    const auto own = text(scene_patch_id(data.key));
+    homes_.push_back({{check_kind::patch, own}, square, {}, own});
     used_.push_back({{check_kind::surface, text(data.key.surface_id)}, square});
     for (const auto& record : data.records)
-        homes_.push_back({{check_kind::record, text(record.id)}, square});
+        homes_.push_back({{check_kind::record, text(record.id)}, square, {}, own});
 }
 
 void folder_places::add_chunk(std::string_view layer, square_place square) {
@@ -114,16 +174,20 @@ void folder_places::add_reach(const reach_page& page) {
         return link_name{kind_of(kind), text(canonical_decoded(id))};
     };
     for (const auto& row : page.things) {
-        if (!row.patch) {
-            reached_.push_back({name(row.kind, row.id), row.square, row.owner});
-            continue;
+        reached entry{name(row.kind, row.id), row.square, row.owner, {}, row.box};
+        if (row.anchor != "null") {
+            std::array<std::string_view, 3> slot{};
+            static_cast<void>(canonical_cells(row.anchor, slot));
+            const auto patch_on = [&](std::string_view floor) {
+                return text(scene_patch_id({floor, canonical_int64(canonical_inside(slot[1])).value_or(0),
+                                            canonical_int64(canonical_inside(slot[2])).value_or(0)}));
+            };
+            entry.patch = patch_on(canonical_decoded(slot[0]));
+            // A patch has the name of its floor, so its own name comes from there and not from the anchor.
+            if (row.patch)
+                entry.thing = {check_kind::patch, patch_on(entry.thing.id)};
         }
-        std::array<std::string_view, 3> slot{};
-        static_cast<void>(canonical_cells(row.anchor, slot));
-        const auto floor = canonical_decoded(slot[0]);
-        const patch_key_view key{floor, canonical_int64(canonical_inside(slot[1])).value_or(0),
-                                 canonical_int64(canonical_inside(slot[2])).value_or(0)};
-        reached_.push_back({{check_kind::patch, text(scene_patch_id(key))}, row.square, row.owner});
+        reached_.push_back(entry);
     }
     for (const auto& row : page.names)
         names_.push_back({row.square, row.owner, name(row.kind, row.id), {}});
@@ -152,29 +216,81 @@ const folder_places::stand* folder_places::find(link_name thing) const {
     return found != homes_.end() && found->thing == thing ? &*found : nullptr;
 }
 
-void folder_places::expect(const map_link& link, name_list& names, name_list& backs) const {
-    const auto* home = link.home ? find(*link.home) : nullptr;
+std::optional<check_failure> folder_places::compare_things(const map_links& links, check_report& report) const {
+    constexpr std::array things{check_kind::medium,  check_kind::placement, check_kind::instance,   check_kind::light,
+                                check_kind::marker,  check_kind::roof_link, check_kind::roof_group, check_kind::storey,
+                                check_kind::surface, check_kind::water,     check_kind::patch,      check_kind::record};
+    std::optional<check_failure> first;
+    const auto differs = [&](link_name thing, row_fault fault) {
+        ++report.kinds[static_cast<std::size_t>(thing.kind)].different;
+        if (!first)
+            first = failure_of(thing, fault);
+    };
+    for (const auto& [thing, row] : links.homes)
+        if (thing == row && find(row) == nullptr)
+            differs(row, row_fault::lost_thing);
+    for (const auto& row : homes_)
+        if (std::ranges::find(things, row.thing.kind) != things.end() && !links.homes.contains(row.thing))
+            differs(row.thing, row_fault::new_thing);
+    return first;
+}
+
+bool folder_places::stands_in(link_name row, square_place square) const {
+    const auto* place = find(row);
+    if (place == nullptr)
+        return false;
+    if (!place->used_with)
+        return place->square == square;
+    return std::ranges::binary_search(used_, used_square{*place->used_with, square},
+                                      [](const used_square& a, const used_square& b) {
+                                          const auto order = link_order(a.by, b.by);
+                                          return order != 0 ? order < 0 : before(a.square, b.square);
+                                      });
+}
+
+bool folder_places::expect(const map_link& link, name_list& names, name_ways& ways) const {
     const auto* row = find(link.row);
-    if (home == nullptr || home->used_with || row == nullptr)
-        return;
+    if (row == nullptr)
+        return false;
+    if (!link.home) {
+        ++ways.nowhere;
+        return true;
+    }
+    const auto* home = find(*link.home);
+    if (home == nullptr)
+        return false;
+    if (home->used_with) {
+        ++ways.in_settings;
+        return true;
+    }
+    bool far = false;
     const auto one = [&](square_place square) {
         if (square == home->square)
             return;
+        far = true;
         if (!link.led)
             names.push_back({square, home->square, link.target, {}});
-        const auto source = page_kind(link.holder.kind), target = page_kind(link.target.kind);
-        const bool stands_alone = link.home == link.target &&
-                                  (link.target.kind == check_kind::record || link.target.kind == check_kind::surface);
-        if (source && target && !stands_alone && can_link_back({*source, *target}) &&
-            (link.holder.kind != check_kind::surface || link.row.kind == check_kind::instance))
-            backs.push_back({home->square, square, link.target, link.holder});
     };
-    if (!row->used_with) {
+    if (row->used_with)
+        for (const auto& use : std::ranges::equal_range(used_, *row->used_with, link_name_less{}, &used_square::by))
+            one(use.square);
+    else
         one(row->square);
-        return;
-    }
-    for (const auto& use : std::ranges::equal_range(used_, *row->used_with, link_name_less{}, &used_square::by))
-        one(use.square);
+    ++(!far ? ways.in_the_square : link.led ? ways.by_anchor : ways.by_row);
+    return true;
+}
+
+bool folder_places::expect_back(const map_links& links, const link_back& back, name_list& backs) const {
+    const auto square_of = [&](link_name thing) -> const stand* {
+        const auto home = links.homes.find(thing);
+        return home == links.homes.end() ? nullptr : find(home->second);
+    };
+    const auto *source = square_of(back.source), *target = square_of(back.target);
+    if (source == nullptr || target == nullptr)
+        return false;
+    if (source->square != target->square)
+        backs.push_back({target->square, source->square, back.target, back.source});
+    return true;
 }
 
 std::optional<check_failure> folder_places::compare_names(check_kind kind, name_list& expected, name_list& found,
@@ -209,7 +325,14 @@ std::optional<check_failure> folder_places::compare_names(check_kind kind, name_
         const auto& row = lost ? *a++ : *b++;
         if (first)
             continue;
-        link_gap gap{kind, lost, {}, {}, row.target.kind, std::string(row.target.id), row.square, row.home};
+        link_gap gap{kind,
+                     lost ? row_fault::missing : row_fault::spare,
+                     {},
+                     {},
+                     row.target.kind,
+                     std::string(row.target.id),
+                     row.square,
+                     row.home};
         const auto held_by = [&](link_name holder) {
             gap.holder = holder.kind;
             gap.holder_name = holder.id;
@@ -218,8 +341,7 @@ std::optional<check_failure> folder_places::compare_names(check_kind kind, name_
             held_by(row.source);
         else if (lost)
             for (const auto& link : links.links)
-                if (const auto* place = find(link.row);
-                    link.target == row.target && !link.led && place != nullptr && place->square == row.square)
+                if (link.target == row.target && !link.led && stands_in(link.row, row.square))
                     held_by(link.holder);
         first = failure_of(std::move(gap));
     }
@@ -231,51 +353,58 @@ std::optional<check_failure> folder_places::compare_boxes(const map_links& links
                                   check_kind::water,     check_kind::patch,    check_kind::record};
     auto& count = report.kinds[static_cast<std::size_t>(check_kind::box)];
     std::optional<check_failure> first;
-    const auto gap = [](link_name thing, square_place square, square_place home, bool missing) {
-        return failure_of(
-            {check_kind::box, missing, thing.kind, std::string(thing.id), std::nullopt, {}, square, home});
-    };
-    // A line on a border may count on one side or on both, so only what lies clearly inside a square is asked for.
-    const auto squares = [](double low, double high) {
-        constexpr double margin = 0.001;
-        const auto at = [](double metres) {
-            return static_cast<std::int32_t>(std::clamp(std::floor(metres / square_metres), -32768.0, 32767.0));
-        };
-        return low + 2 * margin < high ? std::pair(at(low + margin), at(high - margin))
-                                       : std::pair(at((low + high) / 2), at((low + high) / 2));
-    };
-    // A page has one box for a thing with all its parts.
-    std::pmr::map<link_name, scene_box, link_name_less> whole(reached_.get_allocator());
-    for (const auto& [thing, box] : links.boxes) {
-        const auto* home = find(thing);
-        if (home == nullptr || std::ranges::find(with_row, thing.kind) == with_row.end())
-            continue;
-        if (const auto [known, added] = whole.try_emplace(thing, box); !added)
-            known->second = scene_union(known->second, box);
-        const auto [west, east] = squares(box.min_x, box.max_x);
-        const auto [south, north] = squares(box.min_z, box.max_z);
-        for (auto z = south; z <= north; ++z)
-            for (auto x = west; x <= east; ++x) {
-                const square_place square{x, z};
-                if (square == home->square)
-                    continue;
-                const reached wanted{thing, square, home->square};
-                const bool there = std::ranges::binary_search(reached_, wanted, [](const reached& a, const reached& b) {
-                    const auto order = link_order(a.thing, b.thing);
-                    return order != 0 ? order < 0 : before(a.square, b.square);
-                });
-                ++(there ? count.equal : count.different);
-                if (!there && !first)
-                    first = gap(thing, square, home->square, true);
-            }
-    }
-    for (const auto& row : reached_) {
-        if (const auto box = whole.find(row.thing); box != whole.end() && touches(box->second, row.square))
-            continue;
+    const auto differs = [&](row_fault fault, link_name thing, square_place square, square_place home) {
         ++count.different;
-        if (first)
+        if (!first)
+            first =
+                failure_of({check_kind::box, fault, thing.kind, std::string(thing.id), std::nullopt, {}, square, home});
+    };
+    // A page has one box for a thing with all its parts. Only a thing without parts has an exact one.
+    std::pmr::map<link_name, scene_box, link_name_less> whole(reached_.get_allocator());
+    std::pmr::map<link_name, page_area, link_name_less> areas(reached_.get_allocator());
+    for (const auto& [thing, area] : links.boxes) {
+        if (std::ranges::find(with_row, thing.kind) == with_row.end() || find(thing) == nullptr)
             continue;
-        first = gap(row.thing, row.square, row.home, false);
+        if (const auto* exact = std::get_if<exact_area>(&area))
+            areas.emplace(thing, page_area_of(*exact));
+        else if (const auto [known, added] = whole.try_emplace(thing, std::get<scene_box>(area)); !added)
+            known->second = scene_union(known->second, std::get<scene_box>(area));
+    }
+    for (const auto& [thing, box] : whole)
+        areas.emplace(thing, page_area_of(box));
+
+    std::pmr::vector<reached> right(reached_.get_allocator());
+    for (const auto& row : reached_) {
+        const auto* stands = find(row.thing);
+        const auto area = areas.find(row.thing);
+        const bool twice = !right.empty() && right.back().thing == row.thing && right.back().square == row.square;
+        if (stands == nullptr || area == areas.end() || twice || row.home != stands->square ||
+            row.square == stands->square || row.patch != stands->patch || !area->second.has(row.square)) {
+            differs(row_fault::spare, row.thing, row.square, row.home);
+            continue;
+        }
+        right.push_back(row);
+        if (row.box == area->second.box)
+            ++count.equal;
+        else
+            differs(row_fault::other_box, row.thing, row.square, row.home);
+    }
+    for (const auto& [thing, area] : areas) {
+        const auto home = find(thing)->square;
+        const auto rows = std::ranges::equal_range(right, thing, link_name_less{}, &reached::thing);
+        const auto asked = area.squares() - (area.has(home) ? 1 : 0);
+        if (rows.size() == asked)
+            continue;
+        // The rows are in the order of their squares, so the first gap among them is the first one that is missing.
+        auto next = rows.begin();
+        auto square = area.first;
+        while (square == home || (next != rows.end() && next->square == square)) {
+            next += square == home ? 0 : 1;
+            square = square.x == area.last.x ? square_place{area.first.x, square.z + 1}
+                                             : square_place{square.x + 1, square.z};
+        }
+        differs(row_fault::missing, thing, square, home);
+        count.different += asked - rows.size() - 1;
     }
     return first;
 }
@@ -284,12 +413,22 @@ std::optional<check_failure> folder_places::compare(const map_links& links, chec
     sort();
     report.names = links.followed;
     name_list names(names_.get_allocator()), backs(names_.get_allocator());
+    auto first = compare_things(links, report);
+    // A row without a place on a page holds names that nobody can follow, also when it is no thing of its own.
+    const auto lost = [&](check_kind kind, link_name row) {
+        ++report.kinds[static_cast<std::size_t>(kind)].different;
+        if (!first)
+            first = failure_of(row, row_fault::lost_thing);
+    };
     for (const auto& link : links.links) {
         ++report.links[static_cast<std::size_t>(link.target.kind)];
-        expect(link, names, backs);
+        if (!expect(link, names, report.ways))
+            lost(check_kind::link, link.row);
     }
-    std::optional<check_failure> first;
-    if (links.unknown) {
+    for (const auto& back : links.backs)
+        if (!expect_back(links, back, backs))
+            lost(check_kind::back_link, back.source);
+    if (!first && links.unknown) {
         first = check_failure{false, "name", links.unknown->kind, {}, {}, {}, {}, {}, {}, {}};
         first->target = links.unknown;
     }

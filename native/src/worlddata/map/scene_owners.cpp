@@ -2,6 +2,7 @@
 
 #include "map_text.hpp"
 #include "refusal_error.hpp"
+#include "scene_observer.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -94,7 +95,7 @@ void scene_owners::add_owned(scene_owner& owner, std::string_view id, scene_depe
     owner.resources.push_back(owned);
 }
 
-void scene_owners::complete_edges() {
+void scene_owners::complete_edges(const scene_observer& observer) {
     std::set<std::pair<std::string_view, std::string_view>> seen;
     const auto add_edge = [&](std::string_view from, std::string_view to) {
         if (seen.emplace(from, to).second)
@@ -115,8 +116,11 @@ void scene_owners::complete_edges() {
                 continue;
             add_edge(*origin, *destination);
             if (key.kind == "RoofLink" || key.kind == "RoofGroup" || key.kind == "Light" ||
-                (key.kind == "Surface" && (source.instance || !source.attachments.empty())))
+                (key.kind == "Surface" && (source.instance || !source.attachments.empty()))) {
                 add_edge(*destination, *origin);
+                if (observer.back != nullptr)
+                    observer.back(observer.context, {key, dependency});
+            }
         }
     }
     for (const auto key : encounter) {

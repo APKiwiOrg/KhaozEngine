@@ -91,12 +91,18 @@ class linked_map {
         const auto models = models_of("yard");
         links_ = names_of(*map, models, budget_, memory_);
         const auto files = written(*map, models, budget_);
+        for (const auto& file : files)
+            if (file.name.kind == folder_kind::reach)
+                pages_.push_back(read_reach_page(folder_bytes_of(file.text), file.name.place, R"("yard")", budget_));
         check::finished_files finished(files, budget_);
         check::fact_list facts(memory_);
         static_cast<void>(check::reopen(finished, facts, places_, budget_));
     }
 
     [[nodiscard]] map_links& links() noexcept { return *links_; }
+    [[nodiscard]] check::folder_places& places() noexcept { return places_; }
+    [[nodiscard]] folder_budget& budget() noexcept { return budget_; }
+    [[nodiscard]] std::span<const reach_page> pages() const noexcept { return pages_; }
     [[nodiscard]] std::optional<check_failure> compared(check_report& report) {
         return places_.compare(*links_, report);
     }
@@ -105,6 +111,7 @@ class linked_map {
     folder_budget budget_;
     conversion::conversion_memory memory_{budget_};
     std::unique_ptr<map_links> links_;
+    std::vector<reach_page> pages_;
     check::folder_places places_{memory_};
 };
 
@@ -120,6 +127,8 @@ std::string whole_map(std::span<const std::string_view> lines) {
             text = cells[1];
         else if (cells.front() == "patch")
             add(patches, cells[3]);
+        else if (cells.front() != "thing")
+            continue;
         else if (cells[4].starts_with(layer))
             add(lists[cells[3]], "{" + std::string(cells[4].substr(layer.size())));
         else
@@ -231,6 +240,7 @@ TEST_CASE("the names of each small map that C# has written agree with its pages"
         const auto links = names_of(*map_in(whole_map(views)), models, budget, memory);
         check_report report;
         const auto failure = places.compare(*links, report);
+        CHECK(report.ways.sum() == links->links.size());
         const auto wrong = failure.value_or(check_failure{});
         CAPTURE(wrong.kind.view());
         CAPTURE(wrong.name.view());
@@ -245,7 +255,9 @@ TEST_CASE("the names of each small map that C# has written agree with its pages"
 }
 
 TEST_CASE("the pages say every name of a map that crosses a square, and no other one") {
-    linked_map map(far_hut());
+    // The post reaches over squares on all sides of its own, so some of its rows have others all around them.
+    linked_map map(changed(far_hut(), {R"("id":"post","kind":"item","x":-2,"z":-2,"y":0,"yaw":0,"scale":1,)",
+                                       R"("id":"post","kind":"item","x":-2,"z":-2,"y":0,"yaw":0,"scale":900,)"}));
     check_report report;
     const auto failure = map.compared(report);
     CAPTURE(failure.value_or(check_failure{}).kind.view());
@@ -270,6 +282,85 @@ std::string far_pond(std::string_view room, std::string_view floor, std::string_
                       std::string(room) + R"(","anchor":{"surfaceId":")" + std::string(floor) + R"(","slotX":")" +
                       std::string(slot) + R"(","slotZ":"0"}}]})";
     return with_rows(yard(), {"bodies", body});
+}
+
+TEST_CASE("the walls and models of the border map agree with its pages") {
+    const auto text = read_bytes("fixtures/map/folder-border.tsv");
+    const auto deck = read_bytes("fixtures/map/maps/yard/assets/deck-support");
+    const auto manifest = read_bytes("fixtures/map/maps/yard/assets/manifest");
+    // The model of a deck may leave a beam on a floor of the map, far away from the deck.
+    for (const std::string_view floor : {"", "pier", "raft"}) {
+        CAPTURE(floor);
+        const auto own = floor.empty() ? deck : deck_with_beam(floor);
+        const auto models = yard_models_with({{"assets/deck-support", own}});
+        const auto listed = hash_of(changed(manifest, {hash_of(deck), hash_of(own)}));
+        const auto rows = changed(text, {hash_of(manifest), listed});
+        const auto lines = split(rows, '\n');
+        const auto map = map_in(whole_map(lines));
+        const map_copy folder("yard");
+        write_rows(folder, lines);
+        const auto pages = pages_of(folder.path(""), models);
+        REQUIRE(std::holds_alternative<std::vector<written_file>>(pages));
+        folder_budget budget;
+        const auto answer =
+            check_folder_links(*map, whole_folder(folder, std::get<std::vector<written_file>>(pages)), models, budget);
+        if (const auto* wrong = std::get_if<check_failure>(&answer)) {
+            CAPTURE(wrong->kind.view());
+            CAPTURE(wrong->name.view());
+            CAPTURE(wrong->target.value_or(check_target{}).name.view());
+            CAPTURE(wrong->gap.has_value() ? static_cast<int>(wrong->gap->fault) : -1);
+            FAIL_CHECK("the pages do not agree");
+            continue;
+        }
+        CHECK(std::get<check_report>(answer).of(check_kind::box).equal > 20);
+    }
+}
+
+TEST_CASE("a thing that only one of the two maps has is no agreement") {
+    linked_map map(far_hut());
+    conversion::conversion_memory memory(map.budget());
+    check::folder_places nothing(memory);
+    check_report empty;
+    const auto lost = nothing.compare(map.links(), empty).value_or(check_failure{});
+    CHECK(lost.gap.value_or(link_gap{}).fault == row_fault::lost_thing);
+    CHECK(empty.sum().equal == 0);
+
+    map.places().add_row(thing_list::marker, R"({"id":"nobody"})", {0, 0});
+    check_report more;
+    const auto added = map.compared(more).value_or(check_failure{});
+    CHECK(added.gap.value_or(link_gap{}).fault == row_fault::new_thing);
+    CHECK(added.name.view() == "marker nobody");
+}
+
+TEST_CASE("each member of a row in a reach page counts, and each row once") {
+    struct wrong_row {
+        std::string_view id;
+        void (*change)(reach_entry& row);
+    };
+    for (const auto& row : {
+             wrong_row{R"("b/roof")", [](reach_entry& entry) { entry.owner.x += 5; }},
+             wrong_row{R"("b/roof")", [](reach_entry& entry) { entry.square.z -= 9; }},
+             wrong_row{R"("exterior-domain")", [](reach_entry& entry) { entry.anchor = R"(["ledge","0","0"])"; }},
+             wrong_row{R"("exterior")", [](reach_entry& entry) { entry.anchor = R"(["ledge","0","0"])"; }},
+             wrong_row{R"("exterior")", [](reach_entry& entry) { entry.id = R"("ledge")"; }},
+             wrong_row{R"("b/roof")", [](reach_entry&) {}},
+         }) {
+        CAPTURE(row.id);
+        linked_map map(far_hut());
+        reach_page one;
+        for (const auto& page : map.pages())
+            for (const auto& entry : page.things)
+                if (entry.id == row.id && one.things.empty())
+                    one.things.push_back(entry);
+        REQUIRE_FALSE(one.things.empty());
+        row.change(one.things.front());
+        map.places().add_reach(one);
+        check_report report;
+        const auto failure = map.compared(report).value_or(check_failure{});
+        CHECK(failure.kind.view() == "box");
+        CHECK(failure.gap.value_or(link_gap{}).fault == row_fault::spare);
+        CHECK(report.of(check_kind::box).different == 1);
+    }
 }
 
 TEST_CASE("the floors of a plant layer and the room of a storey count behind a border") {
@@ -323,7 +414,7 @@ TEST_CASE("an anchor leads to a room only when its floor stands where the room s
         const auto answer = check_folder_links(*map, files, models, budget);
         const auto wrong = std::holds_alternative<check_failure>(answer) ? std::get<check_failure>(answer).gap
                                                                          : std::optional<link_gap>();
-        CAPTURE(wrong.has_value() && wrong->missing);
+        CAPTURE(wrong.has_value() && wrong->fault == row_fault::missing);
         CAPTURE(wrong ? wrong->target_name : std::string());
         CHECK(std::holds_alternative<check_report>(answer));
         const auto says = std::ranges::any_of(files, [&](const written_file& file) {
@@ -341,7 +432,7 @@ TEST_CASE("a page that does not lead to a name, or a name that is new, makes the
         std::string_view name;
         check_target target;
         void (*change)(linked_map& map);
-        bool missing = true;
+        row_fault fault = row_fault::missing;
         square_place square{0, -1};
         square_place other_square{3, 2};
     };
@@ -354,7 +445,7 @@ TEST_CASE("a page that does not lead to a name, or a name that is new, makes the
                       if (link.target == link_name{record, "a/room"})
                           link.home.reset();
               },
-              false},
+              row_fault::spare},
         wrong{"link",
               "placement post",
               {"record", "a/room"},
@@ -362,25 +453,27 @@ TEST_CASE("a page that does not lead to a name, or a name that is new, makes the
                   const link_name post{placement, "post"};
                   map.links().links.push_back({post, post, {record, "a/room"}, link_name{instance, "a"}, false});
               },
-              true,
+              row_fault::missing,
               {-1, -1}},
         wrong{"backLink",
               "roofLink canopy",
               {"record", "a/room"},
               [](linked_map& map) {
-                  const link_name stands{placement, "post"}, thing{roof_link, "canopy"};
-                  map.links().links.push_back({stands, thing, {record, "a/room"}, link_name{instance, "a"}, true});
+                  const link_name thing{roof_link, "canopy"};
+                  map.links().homes.insert_or_assign(thing, link_name{placement, "post"});
+                  map.links().backs.push_back({thing, {record, "a/room"}});
               },
-              true,
+              row_fault::missing,
               {3, 2},
               {-1, -1}},
-        wrong{"box",
-              "placement post",
-              {},
-              [](linked_map& map) { map.links().boxes.push_back({{placement, "post"}, {-3, 0, -3, 65, 1, 3}}); },
-              true,
-              {0, -1},
-              {-1, -1}},
+        wrong{
+            "box",
+            "placement post",
+            {},
+            [](linked_map& map) { map.links().boxes.push_back({{placement, "post"}, scene_box{-3, 0, -3, 65, 1, 3}}); },
+            row_fault::missing,
+            {0, -1},
+            {-1, -1}},
         wrong{"box",
               "placement b/roof",
               {},
@@ -388,7 +481,18 @@ TEST_CASE("a page that does not lead to a name, or a name that is new, makes the
                   std::erase_if(map.links().boxes,
                                 [](const linked_box& box) { return box.row == link_name{placement, "b/roof"}; });
               },
-              false,
+              row_fault::spare,
+              {0, 0},
+              {0, -1}},
+        wrong{"box",
+              "placement b/roof",
+              {},
+              [](linked_map& map) {
+                  for (auto& [row, area] : map.links().boxes)
+                      if (row == link_name{placement, "b/roof"})
+                          std::get<scene_box>(area).max_x += 0.01;
+              },
+              row_fault::other_box,
               {0, 0},
               {0, -1}},
         wrong{"name",
@@ -414,7 +518,7 @@ TEST_CASE("a page that does not lead to a name, or a name that is new, makes the
         if (const auto& gap = wrong_page.gap) {
             CAPTURE(gap->square.x);
             CAPTURE(gap->square.z);
-            CHECK(gap->missing == row.missing);
+            CHECK(gap->fault == row.fault);
             CHECK(gap->square == row.square);
             CHECK(gap->other_square == row.other_square);
         }

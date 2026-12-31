@@ -1,5 +1,6 @@
 #include "map_loose_pieces.hpp"
 
+#include "worlddata/map/folder_check.hpp"
 #include "worlddata/map/folder_convert.hpp"
 #include "worlddata/map/folder_pages.hpp"
 #include "worlddata/map/open_map.hpp"
@@ -223,6 +224,7 @@ reach_rows compared(const std::string& text, convert_work work) {
         FAIL("the map did not convert");
     }
     const auto& folder = std::get<converted_folder>(answer);
+    CHECK(std::holds_alternative<check_report>(check_folder_links(map, folder.files, models, budget)));
     const auto captured = scene_generation::capture(map, models);
     REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
     const auto expected = captured_rows(*std::get<std::shared_ptr<const scene_generation>>(captured), folder).rows();
@@ -334,7 +336,7 @@ std::string with_links() {
     map = with_rows(std::move(map), {"roofGroups", R"({"id":"towers","rooms":[)" + world("Record", "a/room") + "," +
                                                        world("Record", "tower/room") + "]}"});
     map = with_rows(std::move(map), {"roofs", world("Placement", "tower/roof")});
-    // The paint of the first hut lies on the floor of the tower now.
+    // The paint of the first hut lies on the floor of the tower now, and belongs to its room.
     const auto hut = canonical_line(read_bytes("fixtures/map/maps/yard/assets/hut"));
     for (const auto child : canonical_items(value_of(hut, "children")))
         if (value_of(child, "key") == R"({"kind":"Surface","key":"paint"})") {
@@ -342,6 +344,17 @@ std::string with_links() {
             constexpr std::string_view old_floor = R"("exterior")";
             for (auto at = paint.find(old_floor); at != std::string::npos; at = paint.find(old_floor, at))
                 paint.replace(at, old_floor.size(), R"("tower/floor")");
+            paint = changed(
+                std::move(paint),
+                {R"("indoorSpan":null)",
+                 R"("indoorSpan":{"id":"cellar","parentSpace":{"id":"tower/room","anchor":{"surfaceId":"tower/floor",)"
+                 R"("slotX":"0","slotZ":"0"}},"lowerOffsetUnits":1,"upperOffsetUnits":2,"domainTags":["cellar"]})"});
+            std::string named = R"({"path":"/surface/indoorSpan/parentSpace/anchor/surfaceId","target":)" +
+                                world("Surface", "tower/floor") +
+                                R"(},{"path":"/surface/indoorSpan/parentSpace/id","target":)" +
+                                world("Record", "tower/room") + "},";
+            constexpr std::string_view last = R"({"path":"/surface/paintTargetSurfaceId")";
+            paint = changed(std::move(paint), {last, named.append(last)});
             return with_rows(
                 std::move(map),
                 {"overrides", R"({"type":"Replace","child":{"kind":"Surface","key":"paint"},"value":)" + paint + "}"});
@@ -372,7 +385,8 @@ TEST_CASE("links back between squares are those that format 9 follows") {
     const auto made = compared(with_links(), convert_work::write_only);
     for (const std::string_view link :
          {" record a/room from roofLink across ", " roofGroup towers from roofLink across ",
-          " record tower/room from roofGroup towers ", " surface tower/floor from surface a/paint "}) {
+          " record tower/room from roofGroup towers ", " surface tower/floor from surface a/paint ",
+          " record tower/room from surface a/paint "}) {
         CAPTURE(link);
         CHECK(std::ranges::any_of(made.backs,
                                   [&](const std::string& row) { return row.find(link) != std::string::npos; }));

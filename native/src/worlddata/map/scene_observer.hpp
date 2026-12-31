@@ -21,13 +21,20 @@ struct observed_thing {
     const std::optional<scene_box>& box;
 };
 
+/// Whoever has the target leads back to whoever has the source, which names it.
+struct observed_back {
+    scene_dependency_key source;
+    scene_dependency_key target;
+};
+
 /// Sees every owned thing while a map is captured. It must not throw.
 struct scene_observer {
     void* context = nullptr;
     void (*thing)(void*, const observed_thing&) noexcept = nullptr;
     /// The roofs of one standing building after its own changes.
     void (*roofs)(void*, std::string_view instance, std::span<const prefab_reference>) noexcept = nullptr;
-    /// Every thing has been seen. Only the place of the lights is still to come.
+    void (*back)(void*, const observed_back&) noexcept = nullptr;
+    /// Every thing has been seen. Only the place of the lights and the links back are still to come.
     void (*all_seen)(void*) noexcept = nullptr;
 };
 

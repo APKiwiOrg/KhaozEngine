@@ -1,6 +1,7 @@
 #pragma once
 
 #include "canonical_text.hpp"
+#include "exact_value.hpp"
 #include "folder_check.hpp"
 #include "folder_convert_memory.hpp"
 #include "folder_rows.hpp"
@@ -15,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace khaoz::worlddata::map {
@@ -56,19 +58,33 @@ struct map_link {
     bool led;
 };
 
-/// The place of a thing that its row has to be found by.
+/// A name that has to lead back to whoever holds it.
+struct link_back {
+    link_name source;
+    link_name target;
+};
+
+/// The corners of something that no transform has moved.
+struct exact_area {
+    exact_xz lower;
+    exact_xz upper;
+};
+
+/// The area of a thing or of a part of it, widened by format 9 or as it is. The format text says which one counts.
 struct linked_box {
     link_name row;
-    scene_box box;
+    std::variant<scene_box, exact_area> area;
 };
 
 /// Every name in a map, as the walk that renames the parts of a building finds them.
 struct map_links {
     explicit map_links(conversion::conversion_memory& memory)
-        : texts(&memory), links(&memory), boxes(&memory), homes(&memory) {}
+        : texts(&memory), links(&memory), backs(&memory), boxes(&memory), homes(&memory) {}
 
     std::pmr::monotonic_buffer_resource texts;
     std::pmr::vector<map_link> links;
+    /// The links that the owner edges of format 9 go back, and the roofs that a building lists.
+    std::pmr::vector<link_back> backs;
     std::pmr::vector<linked_box> boxes;
     /// The row that has a thing: itself, or the building or the object that brings it.
     std::pmr::map<link_name, link_name, link_name_less> homes;

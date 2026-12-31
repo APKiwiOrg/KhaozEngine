@@ -119,6 +119,23 @@ struct resting_rows {
     std::uint64_t transfers_without_building = 0;
 };
 
+/// What a reader of the pages does to follow each name. Every name is in one of these numbers.
+struct name_ways {
+    std::uint64_t in_the_square = 0;
+    /// A `ref` row leads there.
+    std::uint64_t by_row = 0;
+    /// The floor of the anchor leads there.
+    std::uint64_t by_anchor = 0;
+    /// What it means stands in `map.json`.
+    std::uint64_t in_settings = 0;
+    /// Nobody has it, and format 9 opens the map all the same.
+    std::uint64_t nowhere = 0;
+
+    [[nodiscard]] std::uint64_t sum() const noexcept {
+        return in_the_square + by_row + by_anchor + in_settings + nowhere;
+    }
+};
+
 /// How many facts of each kind both formats give.
 struct check_report {
     std::array<check_count, check_kind_names.size()> kinds{};
@@ -127,6 +144,7 @@ struct check_report {
     /// The same names, held against those that the capture of format 9 follows. Approved is a name that it does not
     /// follow and has a reason for.
     check_count names{};
+    name_ways ways{};
 
     [[nodiscard]] const check_count& of(check_kind kind) const noexcept {
         return kinds[static_cast<std::size_t>(kind)];
@@ -134,11 +152,22 @@ struct check_report {
     [[nodiscard]] check_count sum() const noexcept;
 };
 
-/// A row of a page that is missing, or one that nothing in the map asks for.
+enum class row_fault : std::uint8_t {
+    /// One of the two maps has the thing itself and the other one has not. Such a gap has no squares.
+    lost_thing,
+    new_thing,
+    missing,
+    /// Nothing in the map asks for the row, or it leads to another square or patch than the thing has.
+    spare,
+    /// The right row with another box than the format text gives the thing, by whole centimetres.
+    other_box
+};
+
+/// A row of a page that is not as the map asks for it.
 struct link_gap {
-    /// `link`, `back_link` or `box`.
+    /// `link`, `back_link` or `box`, or the kind of the thing itself.
     check_kind row;
-    bool missing;
+    row_fault fault;
     /// Who holds the name, or the thing that has the box. A `link` row that is too much does not say it.
     std::optional<check_kind> holder;
     std::string holder_name;

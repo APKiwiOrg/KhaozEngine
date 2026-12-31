@@ -355,7 +355,7 @@ void scene_owner_capture::add_globals() {
     if (observer_.all_seen != nullptr)
         observer_.all_seen(observer_.context);
     patch_lights();
-    output_.complete_edges();
+    output_.complete_edges(observer_);
 }
 
 void scene_owner_capture::patch_lights() {

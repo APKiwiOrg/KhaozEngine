@@ -1,12 +1,16 @@
 #include "folder_links.hpp"
 
+#include "answer_errors.hpp"
 #include "building_intent.hpp"
 #include "foliage.hpp"
+#include "ground_lattice.hpp"
+#include "int128.hpp"
 #include "map_text.hpp"
 #include "open_map.hpp"
 #include "prefab_set.hpp"
 #include "prefab_walk.hpp"
 #include "refusal_error.hpp"
+#include "scene_capture_checks.hpp"
 #include "scene_generation.hpp"
 #include "surface_patch.hpp"
 #include "water_block.hpp"
@@ -93,11 +97,19 @@ struct found_name {
     std::optional<patch_key_view> anchor;
 };
 
-/// A record with points on floors that may have a pose of their own.
-struct shape_point {
-    std::string_view floor;
-    lattice_address address;
+/// The points of a thing that lie on one floor. A thing with cells of its own is its own floor.
+struct shape_part {
+    link_name floor;
+    std::size_t first;
+    std::size_t count;
 };
+
+std::int64_t cell_at(std::int64_t slot, std::int64_t inside) {
+    const auto cell = signed_product(slot, slot_cells_per_side) + int128{inside};
+    if (!fits_int64(cell))
+        throw not_exact(exact_status::overflow);
+    return low_int64(cell);
+}
 
 } // namespace
 
@@ -157,13 +169,22 @@ class link_reader::work {
           result_(std::make_unique<map_links>(memory)) {
         if (const auto* transforms = root_.resource_transforms())
             for (const auto& row : transforms->rows())
-                if (row.kind == "Surface" || row.kind == "Record")
-                    (row.kind == "Surface" ? floor_poses_ : record_poses_).emplace(row.owner_id, row.pose);
+                poses_.emplace(link_name{kind_of(row.kind), row.owner_id}, row.pose);
+        for (const auto& surface : lease_.picture().surfaces)
+            add_cells_of(name({check_kind::surface, surface.ground.id}), surface.ground.frame.lattice);
     }
 
     void add_patch(const surface_patch& patch) {
         const auto& data = patch.data();
         const link_name row{check_kind::patch, text(scene_patch_id(data.key))};
+        result_->homes.emplace(row, row);
+        const auto& cells = data.rectangle;
+        const auto& slot = data.key;
+        add_corners({check_kind::surface, text(slot.surface_id)},
+                    {cell_at(slot.slot_x, cells.min_x), cell_at(slot.slot_z, cells.min_z),
+                     cell_at(slot.slot_x, std::int64_t{cells.min_x} + cells.width),
+                     cell_at(slot.slot_z, std::int64_t{cells.min_z} + cells.depth)});
+        keep_shape(row, row);
         const auto refused = walk_ground_patch(
             patch, {this, [](void* context, const topology_record* record, const prefab_occurrence& name) noexcept {
                         return static_cast<work*>(context)->ground_name(record, name);
@@ -191,7 +212,7 @@ class link_reader::work {
             rethrow();
             follow(followed_);
             add_links(thing, thing);
-            add_shape(thing, record);
+            add_shape(thing, thing, record);
         }
         ground_.clear();
     }
@@ -212,6 +233,9 @@ class link_reader::work {
             [](void* context, std::string_view instance, std::span<const prefab_reference> roofs) noexcept {
                 static_cast<work*>(context)->guarded(&work::add_roofs, instance, roofs);
             },
+            [](void* context, const observed_back& back) noexcept {
+                static_cast<work*>(context)->guarded(&work::add_back, back);
+            },
             [](void* context) noexcept { static_cast<work*>(context)->seen_ = true; }};
         const auto captured = scene_generation::capture(source_, models, limits, observer);
         rethrow();
@@ -227,24 +251,45 @@ class link_reader::work {
         }
         const auto& generation = *std::get<std::shared_ptr<const scene_generation>>(captured);
         const budget_room room(budget_, real_bytes * static_cast<std::uint64_t>(generation.work().retained_bytes));
-        add_boxes(generation.contents());
+        add_lights(generation.contents());
+        add_areas();
         return std::move(result_);
     }
 
   private:
     struct floor {
-        ground_frame frame;
-        effective_transform pose;
+        lattice_frame frame;
+        std::optional<effective_transform> pose;
     };
     /// Format 9 takes no chain that stands in another patch than its anchor says.
     struct named_chain {
         std::string_view id;
         patch_key_view anchor;
     };
+    /// The points of a thing as format 9 widens them, and as they are.
+    struct extent {
+        std::optional<scene_box> wide;
+        std::optional<exact_area> exact;
+        bool moved = false;
+
+        void add(const extent& other) {
+            moved = moved || other.moved;
+            if (other.wide)
+                wide = wide ? scene_union(*wide, *other.wide) : *other.wide;
+            if (other.exact && !exact)
+                exact = other.exact;
+            else if (other.exact)
+                exact = {
+                    {std::min(exact->lower.x, other.exact->lower.x), std::min(exact->lower.z, other.exact->lower.z)},
+                    {std::max(exact->upper.x, other.exact->upper.x), std::max(exact->upper.z, other.exact->upper.z)}};
+        }
+    };
     struct shape {
         link_name row;
-        std::span<const shape_point> points;
+        std::span<const shape_part> parts;
+        std::span<const lattice_address> points;
         std::array<named_chain, 2> chains;
+        extent area;
     };
 
     [[noreturn]] static void refuse(const scene_capture_failure& failed) {
@@ -396,27 +441,36 @@ class link_reader::work {
         if (const auto* record = std::get_if<prefab_record_child>(&child.value)) {
             patches_.emplace(own.id, key(record->anchor));
             for (const auto& content : record->envelope.data().records)
-                add_shape(row, content, own.id);
+                add_shape(own, row, content);
         } else if (const auto* surface = std::get_if<prefab_surface_child>(&child.value)) {
             const auto& from = surface->surface.frame;
-            floors_.emplace(own.id, floor{{{from.cell_unit, from.height_unit,
-                                            from.row_direction == "NegativeZ" ? row_direction::negative_z
-                                                                              : row_direction::positive_z},
-                                           0},
-                                          thing.pose});
+            floors_.emplace(
+                own, floor{{from.cell_unit, from.height_unit,
+                            from.row_direction == "NegativeZ" ? row_direction::negative_z : row_direction::positive_z},
+                           thing.pose});
         }
         if (child.key.kind == "Light")
             lights_.emplace_back(own.id, row);
-        else if (thing.box)
+        else if (thing.box && row.kind != check_kind::water)
             result_->boxes.push_back({row, *thing.box});
         walk(child);
         follow(thing.followed);
         add_links(row, own);
     }
     void add_roofs(std::string_view instance, std::span<const prefab_reference> roofs) {
+        const auto own = name({check_kind::instance, instance});
         for (const auto& roof : roofs)
-            if (roof.scope == "World")
-                add_link(name({check_kind::instance, instance}), {kind_of(roof.kind), roof.id});
+            if (roof.scope == "World") {
+                const auto target = name({kind_of(roof.kind), roof.id});
+                add_link(own, target);
+                // Format 9 has all roofs of a map at hand. A page has to say it, so that an object is known as a roof
+                // without its building.
+                result_->backs.push_back({own, target});
+            }
+    }
+    void add_back(const observed_back& back) {
+        const auto& [source, target] = back;
+        result_->backs.push_back({name({kind_of(source.kind), source.id}), name({kind_of(target.kind), target.id})});
     }
 
     // The rows of the map that no walk and no capture has.
@@ -424,14 +478,20 @@ class link_reader::work {
     void add_rows() {
         for (const auto& surface : lease_.picture().surfaces)
             add_floor(surface);
-        if (const auto* water = root_.water())
+        if (const auto* water = root_.water()) {
             for (const auto& medium : water->media())
                 has(check_kind::medium, medium.key);
+            for (const auto& body : water->bodies())
+                add_domain(name({check_kind::water, body.id}), body.domain);
+        }
         if (const auto* set = root_.prefabs())
             add_prefabs(set->data());
         if (const auto* block = root_.building_intent()) {
-            for (const auto& storey : block->data().storeys)
-                has(check_kind::storey, storey.id);
+            for (const auto& storey : block->data().storeys) {
+                const auto own = has(check_kind::storey, storey.id);
+                if (storey.instance_id)
+                    add_link(own, {check_kind::instance, *storey.instance_id});
+            }
             for (const auto& roof : block->data().roofs)
                 add_link(name(check_kind::roof, {roof.kind, roof.id}), {kind_of(roof.kind), roof.id});
         }
@@ -449,10 +509,6 @@ class link_reader::work {
     }
     void add_floor(const map_surface& surface) {
         const auto own = has(check_kind::surface, surface.ground.id);
-        const auto moved = floor_poses_.find(own.id);
-        floors_.emplace(own.id,
-                        floor{surface.ground.frame,
-                              moved == floor_poses_.end() ? effective_transform{0, 0, 0, 0, 1} : moved->second});
         prefab_surface_child content;
         content.surface.id = own.id;
         if (const auto& paint = surface.row->paint_target_surface_id)
@@ -575,30 +631,49 @@ class link_reader::work {
             result_->missing.kinds.push_back({std::get<0>(kinds), std::get<1>(kinds), std::get<2>(kinds), number});
     }
 
-    void add_cells(std::pmr::vector<shape_point>& points, patch_key_view patch, std::span<const std::int32_t> cells) {
+    void add_cells_of(link_name thing, const lattice_frame& frame) {
+        const auto moved = poses_.find(thing);
+        floors_.emplace(thing, floor{frame, moved == poses_.end() ? std::nullopt : std::optional(moved->second)});
+    }
+    void add_point(link_name floor, lattice_address address) {
+        if (parts_.empty() || parts_.back().floor != floor)
+            parts_.push_back({floor, points_.size(), 0});
+        points_.push_back(address);
+        ++parts_.back().count;
+    }
+    void add_corners(link_name floor, const lattice_rect& cells) {
+        for (const auto x : {cells.min_x, cells.max_x})
+            for (const auto z : {cells.min_z, cells.max_z})
+                add_point(floor, {x, z, 1});
+    }
+    void add_cells(patch_key_view patch, std::span<const std::int32_t> cells) {
         if (cells.empty())
             return;
-        std::int64_t min_x = slot_cells_per_side, min_z = min_x, max_x = 0, max_z = 0;
-        for (const auto cell : cells) {
-            const std::int64_t x = cell % slot_cells_per_side, z = cell / slot_cells_per_side;
-            min_x = std::min(min_x, x);
-            min_z = std::min(min_z, z);
-            max_x = std::max(max_x, x + 1);
-            max_z = std::max(max_z, z + 1);
+        lattice_rect box{slot_cells_per_side, slot_cells_per_side, 0, 0};
+        for (const std::int64_t cell : cells) {
+            const auto x = cell % slot_cells_per_side, z = cell / slot_cells_per_side;
+            box = {std::min(box.min_x, x), std::min(box.min_z, z), std::max(box.max_x, x + 1),
+                   std::max(box.max_z, z + 1)};
         }
-        const auto floor = text(patch.surface_id);
-        for (const auto x : {min_x, max_x})
-            for (const auto z : {min_z, max_z})
-                points.push_back(
-                    {floor, {patch.slot_x * slot_cells_per_side + x, patch.slot_z * slot_cells_per_side + z, 1}});
+        add_corners({check_kind::surface, text(patch.surface_id)},
+                    {cell_at(patch.slot_x, box.min_x), cell_at(patch.slot_z, box.min_z),
+                     cell_at(patch.slot_x, box.max_x), cell_at(patch.slot_z, box.max_z)});
+    }
+    void add_domain(link_name thing, const water_domain& domain) {
+        add_cells_of(thing, domain.frame);
+        for (const auto& rect : domain.rects)
+            add_corners(thing, {rect.min_x, rect.min_z, rect.max_x, rect.max_z});
+        for (const auto& ring : domain.rings)
+            for (const auto& address : ring)
+                add_point(thing, address);
+        keep_shape(thing, thing);
     }
 
-    void add_shape(link_name row, const topology_record& record, std::string_view id = {}) {
-        std::pmr::vector<shape_point> points(&memory_);
+    void add_shape(link_name thing, link_name row, const topology_record& record) {
         std::array<named_chain, 2> chains{};
         const auto named = [&](const record_ref& chain) { return named_chain{text(chain.id), key(chain.anchor)}; };
         const auto add = [&](const lattice_vertex& vertex) {
-            points.push_back({text(vertex.surface_id), vertex.address});
+            add_point({check_kind::surface, text(vertex.surface_id)}, vertex.address);
         };
         if (const auto* chain = std::get_if<boundary_chain>(&record.value)) {
             for (const auto& point : chain->vertices)
@@ -615,61 +690,72 @@ class link_reader::work {
                 add(vertex);
             chains = {named(portal->band_bottom), portal->band_top ? named(*portal->band_top) : named_chain{}};
         } else if (const auto* outline = std::get_if<space_footprint>(&record.value)) {
-            add_cells(points, outline->lattice, outline->slot_cells);
+            add_cells(outline->lattice, outline->slot_cells);
         } else if (const auto* opening = std::get_if<horizontal_opening>(&record.value)) {
-            add_cells(points, opening->patch, opening->slot_cells);
-        } else if (const auto* prism = std::get_if<prism_domain>(&record.value); prism && id.empty()) {
+            add_cells(opening->patch, opening->slot_cells);
+        } else if (const auto* prism = std::get_if<prism_domain>(&record.value); prism && thing == row) {
             // The capture gives the room of a building its box, and the ground has nobody else for it.
-            const auto moved = record_poses_.find(row.id);
-            const auto domain = scene_domain(
-                prism->footprint, moved == record_poses_.end() ? effective_transform{0, 0, 0, 0, 1} : moved->second);
-            if (const auto* box = std::get_if<scene_box>(&domain))
-                result_->boxes.push_back({row, *box});
+            add_domain(thing, prism->footprint);
             return;
         } else {
             return;
         }
-        auto* const kept = std::pmr::polymorphic_allocator<shape_point>(&result_->texts).allocate(points.size() + 1);
-        std::uninitialized_copy(points.begin(), points.end(), kept);
-        shapes_.emplace(id.empty() ? row.id : text(id), shape{row, {kept, points.size()}, chains});
+        keep_shape(thing, row, chains);
+    }
+    void keep_shape(link_name thing, link_name row, const std::array<named_chain, 2>& chains = {}) {
+        const auto kept = [&]<typename T>(std::pmr::vector<T>& values) {
+            auto* const room = std::pmr::polymorphic_allocator<T>(&shape_memory_).allocate(values.size() + 1);
+            std::uninitialized_copy(values.begin(), values.end(), room);
+            const std::span<const T> all(room, values.size());
+            values.clear();
+            return all;
+        };
+        shapes_.emplace(thing, shape{row, kept(parts_), kept(points_), chains, {}});
     }
 
-    [[nodiscard]] std::optional<scene_box> box_of(std::span<const shape_point> points) const {
-        std::optional<scene_box> box;
-        for (const auto& point : points) {
-            const auto floor = floors_.find(point.floor);
+    /// The area of the points of a thing alone. Only what stands in the map by itself has an exact one.
+    [[nodiscard]] extent area_of(link_name thing, const shape& shape) const {
+        constexpr effective_transform still{0, 0, 0, 0, 1};
+        extent area;
+        for (const auto& part : shape.parts) {
+            const auto floor = floors_.find(part.floor);
             if (floor == floors_.end())
                 continue;
-            const water_ring ring(&point.address, 1);
-            const auto spot = scene_domain({floor->second.frame.lattice, {}, {&ring, 1}}, floor->second.pose);
-            if (const auto* place = std::get_if<scene_box>(&spot))
-                box = box ? scene_union(*box, *place) : *place;
+            const auto& [frame, pose] = floor->second;
+            const water_ring points = shape.points.subspan(part.first, part.count);
+            extent next{
+                scene_value(scene_domain({frame, {}, {&points, 1}}, pose.value_or(still))), {}, pose.has_value()};
+            if (thing == shape.row && !pose)
+                for (const auto& address : points) {
+                    exact_xz point{};
+                    require(frame_world({frame, 0}, address, point));
+                    next.add({{}, exact_area{point, point}, false});
+                }
+            area.add(next);
         }
-        return box;
+        return area;
     }
-    [[nodiscard]] bool stands_at(const named_chain& chain) const {
-        const auto patch = patches_.find(chain.id);
-        return patch != patches_.end() && patch->second == chain.anchor;
-    }
-    void add_boxes(const scene_owners& contents) {
+    void add_lights(const scene_owners& contents) {
         for (const auto& [id, row] : lights_)
             if (const auto light = contents.rows.find({"Light", id}); light != contents.rows.end())
                 result_->boxes.push_back({row, light->second.bounds});
-        for (const auto& [id, shape] : shapes_) {
-            // The box of an object covers its model, not the points of the records in it.
-            if (shape.row.kind == check_kind::placement)
-                continue;
-            auto box = box_of(shape.points);
-            for (const auto& chain : shape.chains)
-                if (const auto found = shapes_.find(chain.id); found != shapes_.end() && stands_at(chain))
-                    if (const auto other = box_of(found->second.points))
-                        box = box ? scene_union(*box, *other) : *other;
-            if (box)
-                result_->boxes.push_back({shape.row, *box});
+    }
+    void add_areas() {
+        for (auto& [thing, shape] : shapes_)
+            shape.area = area_of(thing, shape);
+        for (const auto& [thing, shape] : shapes_) {
+            auto area = shape.area;
+            for (const auto& chain : shape.chains) {
+                const auto found = shapes_.find(link_name{check_kind::record, chain.id});
+                const auto patch = patches_.find(chain.id);
+                if (found != shapes_.end() && patch != patches_.end() && patch->second == chain.anchor)
+                    area.add(found->second.area);
+            }
+            if (thing == shape.row && !area.moved && area.exact)
+                result_->boxes.push_back({shape.row, *area.exact});
+            else if (area.wide)
+                result_->boxes.push_back({shape.row, *area.wide});
         }
-        for (const auto& [key, row] : contents.rows)
-            if (key.kind == "Patch")
-                result_->boxes.push_back({name({check_kind::patch, key.id}), row.bounds});
     }
 
     folder_budget& budget_;
@@ -688,10 +774,12 @@ class link_reader::work {
     std::pmr::set<std::string_view, ordinal_less> texts_{&memory_};
     std::pmr::set<link_name, link_name_less> kept_{&memory_};
     std::pmr::map<std::string_view, patch_key_view, ordinal_less> patches_{&memory_};
-    std::pmr::map<std::string_view, effective_transform, ordinal_less> floor_poses_{&memory_};
-    std::pmr::map<std::string_view, effective_transform, ordinal_less> record_poses_{&memory_};
-    std::pmr::map<std::string_view, floor, ordinal_less> floors_{&memory_};
-    std::pmr::map<std::string_view, shape, ordinal_less> shapes_{&memory_};
+    std::pmr::map<link_name, effective_transform, link_name_less> poses_{&memory_};
+    std::pmr::map<link_name, floor, link_name_less> floors_{&memory_};
+    std::pmr::monotonic_buffer_resource shape_memory_{&memory_};
+    std::pmr::map<link_name, shape, link_name_less> shapes_{&memory_};
+    std::pmr::vector<shape_part> parts_{&memory_};
+    std::pmr::vector<lattice_address> points_{&memory_};
     std::pmr::vector<std::pair<std::string_view, link_name>> lights_{&memory_};
     std::pmr::vector<std::optional<patch_key_view>> anchors_{&memory_};
 };

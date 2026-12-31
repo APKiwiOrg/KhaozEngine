@@ -2043,7 +2043,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderConvertPlants 5 --test-suite=map_folder_convert_plants)
     khaoz_add_doctest(worlddata.MapFolderCheck 5 --test-suite=map_folder_check)
     khaoz_add_doctest(worlddata.MapFolderConvertScene 2 --test-suite=map_folder_convert_scene)
-    khaoz_add_doctest(worlddata.MapFolderLinks 7 --test-suite=map_folder_links)
+    khaoz_add_doctest(worlddata.MapFolderLinks 10 --test-suite=map_folder_links)
     set_tests_properties(worlddata.MapFolderConvertPlants worlddata.MapFolderCheck worlddata.MapFolderConvertScene worlddata.MapFolderLinks PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_sources(khaoz_native_map_seed_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_seeds.cpp")
     khaoz_add_doctest(worlddata.MapFolderConvertSeeds 1 TARGET khaoz_native_map_seed_tests

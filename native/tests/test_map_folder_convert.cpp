@@ -1,3 +1,4 @@
+#include "map_folder_checks.hpp"
 #include "map_loose_pieces.hpp"
 
 #include "worlddata/map/folder_convert.hpp"
@@ -188,6 +189,83 @@ TEST_CASE("the converter accounts for every member of a format 9 document") {
               1);
     }
     CHECK(members.size() == converted.size() + refused_when_present.size() + omitted.size());
+}
+
+TEST_CASE("a patchless indoor floor follows its moved parent patch in either surface order") {
+    auto source = canonical_line(read_bytes("fixtures/map/maps/yard/whole.json"));
+    const auto add_rows = [](const std::string& text, const canonical_member& rows) {
+        const canonical_object document(text);
+        const auto list = document.at(rows.name);
+        std::string updated(list.substr(0, list.size() - 1));
+        if (list != "[]")
+            updated.append(",");
+        updated.append(rows.value).append("]");
+        return changed(text, {list, updated});
+    };
+    constexpr std::string_view frame =
+        R"({"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},)"
+        R"("rowDirection":"NegativeZ","datum":"WorldY0"})";
+    const auto parent = std::string(R"({"id":"perch-parent","frame":)")
+                            .append(frame)
+                            .append(R"(,"role":"SupportFloor","presencePolicy":"Native","semanticSha256":""})");
+    const auto child =
+        std::string(R"({"id":"perch-child","frame":)")
+            .append(frame)
+            .append(
+                R"(,"role":"SupportFloor","presencePolicy":"Native","indoorSpan":{"id":"span","parentSpace":{"id":"perch-room",)"
+                R"("anchor":{"surfaceId":"perch-parent","slotX":"0","slotZ":"0"}},"lowerOffsetUnits":0,)"
+                R"("upperOffsetUnits":300,"domainTags":[]},"semanticSha256":""})");
+    source = add_rows(
+        source,
+        {"surfacePatches",
+         R"({"key":{"surfaceId":"perch-parent","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,)"
+         R"("heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=",)"
+         R"("cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"space","id":"perch-room","kind":1,)"
+         R"("parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]}]})"});
+    source = add_rows(
+        source,
+        {"nativeResourceTransforms",
+         R"({"kind":"Surface","ownerId":"perch-parent","transform":{"x":64,"y":0,"z":0,"yawRadians":0,"scale":1},)"
+         R"("sourceDigest":"016d5db9d457f64bd4bce27c36bcea2e112e564d1f4fcde4788967d305614024"})"});
+
+    const auto models = models_of("yard");
+    const auto convert = [&](std::string_view text) {
+        const auto input = open_map::from_memory(text);
+        if (const auto* error = std::get_if<refusal>(&input)) {
+            CAPTURE(static_cast<int>(error->reason));
+            CAPTURE(error->field_path().view());
+            CAPTURE(error->subject_kind().view());
+            FAIL("could not open the old floor test map");
+        }
+        folder_budget budget;
+        return convert_folder(*std::get<std::unique_ptr<open_map>>(input), models, budget);
+    };
+    for (const auto& ordering :
+         {std::string(parent).append(",").append(child), std::string(child).append(",").append(parent)}) {
+        const auto result = convert(add_rows(source, {"surfaces", ordering}));
+        if (const auto* failed = std::get_if<convert_failure>(&result)) {
+            CAPTURE(static_cast<int>(failed->fault));
+            CAPTURE(failed->kind.view());
+            CAPTURE(failed->name());
+            const auto detail = failed->writer ? describe(*failed->writer) : "conversion refused";
+            FAIL(detail);
+        }
+        const auto& converted = std::get<converted_folder>(result);
+        const auto found = std::ranges::find_if(converted.files, [](const written_file& file) {
+            return file.name.kind == folder_kind::things &&
+                   file.text.find(R"({"surface":{"id":"perch-child")") != std::string::npos;
+        });
+        REQUIRE(found != converted.files.end());
+        const square_place expected{1, 0};
+        CHECK(found->name.place == expected);
+    }
+
+    const auto corrupt_child = changed(child, {R"("slotX":"0")", R"("slotX":"1")"});
+    const auto refusal = convert(add_rows(source, {"surfaces", std::string(parent).append(",").append(corrupt_child)}));
+    const auto* error = std::get_if<convert_failure>(&refusal);
+    REQUIRE(error != nullptr);
+    CHECK(error->fault == convert_fault::missing_target);
+    CHECK(error->name() == "perch-child");
 }
 
 TEST_SUITE_END();

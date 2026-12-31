@@ -131,7 +131,6 @@ class rows {
     void add_foliage();
 
     [[nodiscard]] square_place slot_square(patch_key_view key) const;
-    [[nodiscard]] square_place slot_square(std::string_view key) const;
     [[nodiscard]] square_place patch_square(patch_key_view key) const;
     [[nodiscard]] square_place position_of(const canonical_object& position, std::string_view kind,
                                            std::string_view subject) const;

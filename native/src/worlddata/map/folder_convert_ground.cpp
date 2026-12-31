@@ -65,11 +65,6 @@ square_place rows::slot_square(patch_key_view key) const {
                      key.surface_id);
 }
 
-square_place rows::slot_square(std::string_view key) const {
-    std::string surface;
-    return slot_square(key_from(key, surface));
-}
-
 square_place rows::patch_square(patch_key_view key) const {
     const auto special = floors_.find(key.surface_id);
     return special == floors_.end() ? slot_square(key) : special->second;
@@ -113,27 +108,53 @@ void rows::add_patch(const surface_patch& patch, const surface_index_entry* inde
 }
 
 void rows::classify_surfaces() {
+    struct floor_row {
+        std::string_view text;
+        std::string_view id;
+        std::string_view quoted_id;
+    };
+    std::pmr::vector<floor_row> deferred(&memory);
+    const auto assign = [&](const floor_row& row, square_place square) {
+        floors_.emplace(row.id, square);
+        add_home(R"("Surface")", row.quoted_id, square);
+        put(thing_list::surface, omit(row.text, std::array<std::string_view, 1>{"semanticSha256"}), square);
+    };
+
     for (const auto surface : items(root_member("surfaces"))) {
-        const canonical_object row(surface);
-        const auto quoted_id = row.at("id");
-        const auto id = canonical_decoded(quoted_id);
-        auto transform = pose("Surface", id);
-        const auto span = row.find("indoorSpan");
-        if (!transform && !span)
-            continue;
-        const auto where = [&] {
-            if (transform)
-                return square_at(transform->x, transform->z, "surface", id);
-            const auto first =
-                std::ranges::lower_bound(patches_, std::string_view(id), ordinal_less{},
-                                         [](const patch_row& patch) { return std::string_view(patch.key.surface_id); });
-            if (first != patches_.end() && first->key.surface_id == id)
-                return slot_square(first->key.view());
-            return slot_square(field(field(*span, "parentSpace"), "anchor"));
-        }();
-        floors_.emplace(frames_.find(id)->first, where);
-        add_home(R"("Surface")", quoted_id, where);
-        put(thing_list::surface, omit(surface, std::array<std::string_view, 1>{"semanticSha256"}), where);
+        const canonical_object fields(surface);
+        const auto quoted_id = fields.at("id");
+        const auto frame = frames_.find(canonical_decoded(quoted_id));
+        if (frame == frames_.end())
+            refuse(convert_fault::unreadable_source, "surface", inside(quoted_id));
+        const floor_row row{surface, frame->first, quoted_id};
+        if (const auto transform = pose("Surface", row.id)) {
+            assign(row, square_at(transform->x, transform->z, "surface", row.id));
+        } else if (fields.find("indoorSpan")) {
+            const auto first = std::ranges::lower_bound(patches_, row.id, ordinal_less{}, [](const patch_row& patch) {
+                return std::string_view(patch.key.surface_id);
+            });
+            if (first != patches_.end() && first->key.surface_id == row.id)
+                assign(row, slot_square(first->key.view()));
+            else
+                deferred.push_back(row);
+        }
+    }
+
+    for (const auto& row : deferred) {
+        const canonical_object indoor(field(row.text, "indoorSpan"));
+        const auto parent = indoor.find("parentSpace");
+        if (!parent || *parent == "null")
+            refuse(convert_fault::missing_target, "surface", row.id);
+        const auto anchor = canonical_object(*parent).find("anchor");
+        if (!anchor || *anchor == "null")
+            refuse(convert_fault::missing_target, "surface", row.id);
+        std::string surface;
+        const auto key = key_from(*anchor, surface);
+        const auto found = std::ranges::lower_bound(patches_, key, surface_detail::key_less{},
+                                                    [](const patch_row& patch) { return patch.key.view(); });
+        if (found == patches_.end() || found->key.view() != key)
+            refuse(convert_fault::missing_target, "surface", row.id);
+        assign(row, patch_square(found->key.view()));
     }
 }
 

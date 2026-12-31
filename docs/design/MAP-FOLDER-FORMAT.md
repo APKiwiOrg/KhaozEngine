@@ -102,7 +102,7 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 | `roofLink` | `MapRoofLinkDoc` | id | its roof |
 | `roofGroup` | `MapRoofGroupDoc` | id | its first room, else (0,0) |
 | `storey` | `MapStoreyDoc` | id | first prism that names it (patch order, then record id), else its instance, else (0,0) |
-| `surface` | `MapSurfaceRef` with an indoor span or a transform, without `semanticSha256` | id | position of its transform, else the slot of its first patch, else the anchor patch of the parent room |
+| `surface` | `MapSurfaceRef` with an indoor span or a transform, without `semanticSha256` | id | position of its transform, else the slot of its first patch in patch-key order, else the square that owns the anchor patch of the parent room |
 | `water` | `MapWaterBody`, `MapWaterJson.WriteBody` | id | lower corner of its box, moved by its transform |
 | `plantOwner` | `layer` number, then `MapFoliageOwnerSupport` | layer, scope, kind, id | its owner |
 | `plantMask` | `layer` number, then `MapFoliageMask` | layer, id | its owner |

@@ -7,6 +7,7 @@ using System.Text;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.Tests.WorldData.MapScenes;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
@@ -19,18 +20,20 @@ public sealed class MapSceneGenerationTraceTests
     public void Published_generation_matches_in_both_storage_forms()
     {
         var output = new StringBuilder();
-        foreach (string scene in new[] { "cave", "river", "rooms", "shore", "stacked" })
-        foreach (string form in new[] { "whole", "tiled" })
+        // The map, its own building and a distant one name the door of the last map a roof.
+        foreach (string scene in new[] { "cave", "river", "rooms", "shore", "stacked", "roof-thrice" })
+        foreach (string form in scene == "roof-thrice" ? new[] { "whole" } : ["whole", "tiled"])
         {
             string folder = Path.Combine(Fixture, "maps", scene);
+            string file = scene == "roof-thrice" ? Path.Combine(Fixture, "placement-cell-roof-thrice.json") : Path.Combine(folder, "whole.json");
             using var source = form == "whole"
                 ? MapDocumentSource.FromDocument(MapDocumentFile.ReadTextContents(
-                    File.ReadAllText(Path.Combine(folder, "whole.json")), new(), "scene generation"))
+                    File.ReadAllText(file), new(), "scene generation"))
                 : MapDocumentSource.OpenTiled(Path.Combine(folder, "tiled"));
-            var assets = MapAssetClosure.Load(source.Manifest.NativeAssets, new MapDirectoryAssetSource(folder));
+            var assets = MapAssetClosure.Load(source.Manifest.NativeAssets, scene == "roof-thrice" ? new MapScenesUnionAssets(Fixture) : new MapDirectoryAssetSource(folder));
             var result = MapSceneSource.Capture(source, assets);
             Append(output, scene, form, "default", 0, result);
-            if (result.Status != MapSceneSourceStatus.Ready || scene != "shore")
+            if (result.Status != MapSceneSourceStatus.Ready || scene is not ("shore" or "roof-thrice"))
                 continue;
             var limits = new MapSceneLimits();
             foreach (var (name, value, choose) in Limits(limits, result.Work, source.Tiles.Entries.Count))
@@ -61,7 +64,7 @@ public sealed class MapSceneGenerationTraceTests
         Row(output, "S", scene, form, limit, Number(allowance), result.Status.ToString(), result.Source?.SourceGeneration ?? "-",
             Number(work.TileReads), Number(work.MetadataRows), Number(work.Memberships), Number(work.ScannedBytes), Number(work.RetainedBytes),
             result.Capacity?.LimitName ?? "-", result.Capacity?.Requested.ToString(CultureInfo.InvariantCulture) ?? "-",
-            result.Capacity?.Allowance.ToString(CultureInfo.InvariantCulture) ?? "-");
+            result.Capacity?.Allowance.ToString(CultureInfo.InvariantCulture) ?? "-", Number(work.RoofNameBytes));
         if (result.Source is not { } source || limit != "default")
             return;
         var data = source.Data;

@@ -1,5 +1,7 @@
 #include "path_world.hpp"
+#include "nav_retirement.hpp"
 #include "piece_refusal.hpp"
+#include "relied_blocks.hpp"
 #include "square_file.hpp"
 
 #include <algorithm>
@@ -14,7 +16,8 @@ constexpr uint32_t no_block = std::numeric_limits<uint32_t>::max();
 constexpr int32_t farthest_column = farthest_square * square_side;
 
 [[noreturn]] void refuse_block(uint32_t reason, block_place place) {
-    refuse_piece(reason, {KHAOZ_NAV_PIECE_BLOCKS, 0, place.x * block_side, place.z * block_side});
+    refuse_piece(reason, {KHAOZ_NAV_PIECE_BLOCKS, 0, static_cast<int32_t>(static_cast<uint32_t>(place.x) * block_side),
+                          static_cast<int32_t>(static_cast<uint32_t>(place.z) * block_side)});
 }
 
 bool same_frame(const column_frame& a, const column_frame& b) noexcept {
@@ -52,6 +55,8 @@ void check_squares(std::span<const block_place> squares) {
     }
 }
 
+auto square_order(block_place place) noexcept { return std::pair(square_of(place), place); }
+
 bool leads_into(const joined_block& block, std::span<const block_place> changed) noexcept {
     return std::ranges::any_of(block.leads_to,
                                [&](block_place place) { return std::ranges::binary_search(changed, place); });
@@ -59,7 +64,7 @@ bool leads_into(const joined_block& block, std::span<const block_place> changed)
 
 } // namespace
 
-std::shared_ptr<const path_world> path_world::create(world_identity identity) {
+std::shared_ptr<const path_world> path_world::create(world_identity identity, std::weak_ptr<nav_retirement> queue) {
     const auto& [cell_size, origin_x, origin_z, edge] = identity.frame;
     const std::array numbers{cell_size, origin_x, origin_z, edge.min_x, edge.min_z, edge.max_x, edge.max_z};
     if (!std::ranges::all_of(numbers, [](float number) { return std::isfinite(number); }) || !(cell_size > 0.0F))
@@ -69,7 +74,7 @@ std::shared_ptr<const path_world> path_world::create(world_identity identity) {
     check_squares(identity.squares);
     const auto x = columns_along({edge.min_x, edge.max_x, origin_x, cell_size});
     const auto z = columns_along({edge.min_z, edge.max_z, origin_z, cell_size});
-    const std::shared_ptr<path_world> world(new path_world);
+    const auto world = retire_nav(new path_world, [queue = std::move(queue)] { return queue.lock(); });
     auto& grid = world->grid_.grid;
     grid.width = x.count;
     grid.height = z.count;
@@ -80,42 +85,94 @@ std::shared_ptr<const path_world> path_world::create(world_identity identity) {
     grid.box_yaw_cosine = 1.0;
     world->extent_ = {edge.min_x, edge.min_z, edge.max_x, edge.max_z, cell_size};
     world->first_ = {x.first, z.first};
-    world->areas_.resize(identity.bodies.size());
+    world->rim_reach_ = 1 + footprint_reach(identity.bodies, cell_size).value_or(0) / block_side;
     world->identity_ = std::make_shared<const world_identity>(std::move(identity));
     world->index_blocks();
     return world;
 }
 
-std::shared_ptr<const path_world> path_world::with(std::span<const std::shared_ptr<const block>> put) const {
-    const std::shared_ptr<path_world> next(new path_world(*this));
-    std::vector<block_place> changed;
-    changed.reserve(put.size());
-    next->blocks_.reserve(blocks_.size() + put.size());
+std::shared_ptr<const path_world> path_world::with(std::span<const std::shared_ptr<const block>> put,
+                                                   std::span<const block_place> remove,
+                                                   std::weak_ptr<nav_retirement> queue) const {
+    const auto edited_world = retire_nav(new path_world, [queue = std::move(queue)] { return queue.lock(); });
+    edited_world->identity_ = identity_;
+    edited_world->grid_ = grid_;
+    edited_world->extent_ = extent_;
+    edited_world->first_ = first_;
+    edited_world->rim_reach_ = rim_reach_;
+    edited_world->generation_ = generation_ + 1;
+
+    std::vector<block_place> edited(remove.begin(), remove.end());
+    edited.reserve(edited.size() + put.size());
+    for (const auto& added : put)
+        edited.push_back(added->place());
+    std::ranges::sort(edited);
+    if (const auto twice = std::ranges::adjacent_find(edited); twice != edited.end())
+        refuse_block(KHAOZ_NAV_PIECE_REASON_ORDER, *twice);
+    for (const auto place : remove)
+        if (!stored(place))
+            refuse_block(KHAOZ_NAV_PIECE_REASON_REACH, place);
+
+    edited_world->blocks_.reserve(blocks_.size() - remove.size() + put.size());
+    for (const auto& row : blocks_)
+        if (!std::ranges::binary_search(edited, row.place))
+            edited_world->blocks_.push_back(
+                {row.place, row.facts->bodies().data(), row.facts, row.joined, row.since, row.rim});
     for (const auto& added : put) {
         const auto place = added->place();
-        check_block(*added);
-        changed.push_back(place);
-        const loaded_block row{place, added->bodies().data(), nullptr};
-        if (const auto* old = find(place))
-            next->blocks_[static_cast<std::size_t>(old - blocks_.data())] = row;
-        else
-            next->blocks_.push_back(row);
+        const auto* old = stored(place);
+        if (old && old->facts->source().hash == added->source().hash) {
+            edited_world->blocks_.push_back(
+                {place, old->facts->bodies().data(), old->facts, old->joined, old->since, old->rim});
+        } else {
+            check_block(*added);
+            edited_world->blocks_.push_back({place, added->bodies().data(), added, nullptr, edited_world->generation_});
+        }
+    }
+    std::ranges::sort(edited_world->blocks_, {}, [](const loaded_block& row) { return square_order(row.place); });
+    edited_world->index_blocks();
+    edited_world->check_revisions();
+
+    std::vector<block_place> changed(remove.begin(), remove.end());
+    for (const auto& row : edited_world->blocks_) {
+        const auto* old = find(row.place);
+        if (row.bodies ? !old || old->facts != row.facts : old != nullptr)
+            changed.push_back(row.place);
     }
     std::ranges::sort(changed);
-    if (const auto twice = std::ranges::adjacent_find(changed); twice != changed.end())
-        refuse_block(KHAOZ_NAV_PIECE_REASON_ORDER, *twice);
-    next->index_blocks();
-    for (const auto& added : put) {
-        auto& row = next->blocks_[static_cast<std::size_t>(next->find(added->place()) - next->blocks_.data())];
-        row.joined = std::make_shared<const joined_block>(join_block(*next, added));
+    edited_world->find_rim(changed);
+    for (auto& row : edited_world->blocks_) {
+        if (!row.bodies)
+            row.joined.reset();
+        else if (!row.joined || leads_into(*row.joined, changed))
+            row.joined = std::make_shared<const joined_block>(join_block(*edited_world, *row.facts));
     }
-    // What another block found holds unless it leads into one that is new.
-    for (auto& row : next->blocks_)
-        if (!std::ranges::binary_search(changed, row.place) && leads_into(*row.joined, changed))
-            row.joined = std::make_shared<const joined_block>(join_block(*next, row.joined->facts));
-    for (uint32_t body = 0; body < next->areas_.size(); ++body)
-        next->areas_[body].build(*next, body);
-    return next;
+    return edited_world;
+}
+
+uint8_t path_world::rim_of(block_place place) const noexcept {
+    const auto sign = [](int distance) { return static_cast<int>(distance > 0) - static_cast<int>(distance < 0); };
+    unsigned rim = 0;
+    for (int z = -rim_reach_; z <= rim_reach_; ++z)
+        for (int x = -rim_reach_; x <= rim_reach_; ++x)
+            if (const block_place beside{place.x + x, place.z + z}; beside != place && !find(beside) && exists(beside))
+                rim |= 1U << direction_to({sign(x), sign(z)});
+    return static_cast<uint8_t>(rim);
+}
+
+void path_world::find_rim(std::span<const block_place> changed) {
+    std::vector<block_place> around;
+    for (const auto [x, z] : changed)
+        for (int dz = -rim_reach_; dz <= rim_reach_; ++dz)
+            for (int dx = -rim_reach_; dx <= rim_reach_; ++dx)
+                around.push_back({x + dx, z + dz});
+    std::ranges::sort(around);
+    const auto twice = std::ranges::unique(around);
+    around.erase(twice.begin(), twice.end());
+    for (const auto place : around)
+        if (const auto* row = stored(place))
+            blocks_[static_cast<std::size_t>(row - blocks_.data())].rim = rim_of(place);
+    has_rim_ = std::ranges::any_of(blocks_, [](const loaded_block& row) { return row.bodies && row.rim != 0; });
 }
 
 void path_world::check_block(const block& added) const {
@@ -178,6 +235,11 @@ std::size_t path_world::first_slot(block_place place) const noexcept {
 }
 
 const loaded_block* path_world::find(block_place place) const noexcept {
+    const auto* row = stored(place);
+    return row && row->bodies ? row : nullptr;
+}
+
+const loaded_block* path_world::stored(block_place place) const noexcept {
     for (auto slot = first_slot(place);; slot = (slot + 1) & (table_.size() - 1)) {
         const auto index = table_[slot];
         if (index == no_block)
@@ -207,11 +269,7 @@ goal_box path_world::region(khaoz_nav_vector anchor, float extent) const noexcep
 }
 
 std::size_t path_world::storage_bytes() const noexcept {
-    std::size_t bytes =
-        sizeof(*this) + blocks_.capacity() * sizeof(loaded_block) + table_.capacity() * sizeof(uint32_t);
-    for (const auto& areas : areas_)
-        bytes += areas.storage_bytes();
-    return bytes;
+    return sizeof(*this) + blocks_.capacity() * sizeof(loaded_block) + table_.capacity() * sizeof(uint32_t);
 }
 
 } // namespace khaoz::worlddata::nav

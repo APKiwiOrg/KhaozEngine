@@ -50,6 +50,10 @@ template <class Ground> class straightening {
     [[nodiscard]] std::span<const raw_waypoint> route() const noexcept { return straightened_ ? out_ : raw_; }
     [[nodiscard]] bool straightened() const noexcept { return straightened_; }
     void release() noexcept;
+    void take_list() noexcept {
+        if (guard_)
+            guard_->take_list();
+    }
     [[nodiscard]] std::size_t storage_bytes() const noexcept;
 
   private:

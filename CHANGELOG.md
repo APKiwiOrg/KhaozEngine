@@ -10,6 +10,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
+- An object of a map is a roof in every window as soon as the map or any of its buildings names it, also when that
+  building lies outside the window. `map_validate` reports the map as invalid when such an object is animated, does
+  not exist or could not be checked. `map_save` and the editor save as before and warn, and the editor says why it
+  cannot show a view.
 - `MapScene3DSink` lends the plant rows of a map to the upload without a copy. Callers of `SceneFoliageSource` see no
   change.
 - Ground navigation asks a native search for every run-time question: `GroundNavigation.Planner`,
@@ -413,6 +417,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Links of one cell are tried by kind and then by the place and height of their target, no longer by layer number.
     That decides between routes of one price. No recorded route changed.
   - `khaoz_nav_read_columns` answers `KHAOZ_ERROR_UNSUPPORTED` when a rectangle holds more than 4,294,967,295 surfaces.
+- Native ABI 67 lets the blocks of a ground path world come, change and go. `khaoz_nav_world_change` adds, replaces
+  and removes blocks in one publication and takes the place of `khaoz_nav_world_put`.
+  - `khaoz_nav_world_budget_create`, `_counts`, `_drain` and `_release` limit the old blocks that searches, routes and
+    drops still use, across the worlds of a server.
+  - `khaoz_nav_world_path` asks a question that can stop at a missing block and go on later. It can keep the blocks of
+    its route. `khaoz_nav_route_step` is asked before each step. It says whether the route still holds, and lets its
+    blocks go when one of them changed or the budget called them in. `khaoz_nav_route_release` ends the route.
+    `khaoz_nav_drop_hold` keeps one or two blocks for a body in the air until `khaoz_nav_drop_release`.
+  - `khaoz_nav_world_find_starts`, `khaoz_nav_world_check_segments`, `khaoz_nav_world_list_cells` and
+    `khaoz_nav_world_read_columns` name the block that an answer lacks.
+  - No public managed type uses them yet.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted

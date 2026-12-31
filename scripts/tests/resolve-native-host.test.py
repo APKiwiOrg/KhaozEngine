@@ -26,7 +26,9 @@ UPLOAD = fixtures["UPLOAD"]
 LOCAL_INCREMENTAL = ("--allow-local-build", "--allow-reused-objects")
 
 
-class ResolveHostTests(unittest.TestCase):
+class ResolverFixture(unittest.TestCase):
+    """A repository with a native tree, its published stages and a fake GitHub that serves them."""
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -84,9 +86,16 @@ if failures:
 if args[:2] == ['run', 'list']:
     heads = json.loads(os.environ.get('FIXTURE_HEADS', '{{}}'))
     events = json.loads(os.environ.get('FIXTURE_EVENTS', '{{}}'))
+    status = args[args.index('--status') + 1]
+    unfinished = json.loads(os.environ.get('FIXTURE_UNFINISHED', '{{}}'))
+    runs = json.loads(os.environ.get('FIXTURE_RUNS', '[42]')) if status == 'success' else unfinished.get(status, [])
+    if os.environ.get('FIXTURE_ENDS'):
+        ended = host / 'ended'
+        if ended.exists():
+            runs = sum(unfinished.values(), []) if status == 'success' else []
+        ended.touch()
     print(json.dumps([dict(databaseId=run, createdAt='2026-12-03T00:00:00Z', event=events.get(str(run), 'push'),
-                           headSha=heads.get(str(run), os.environ['FIXTURE_COMMIT'])) for run in
-                      json.loads(os.environ.get('FIXTURE_RUNS', '[42]'))]
+                           headSha=heads.get(str(run), os.environ['FIXTURE_COMMIT'])) for run in runs]
                      if os.environ.get('FIXTURE_HOSTED') == 'true' else []))
 elif args[:1] == ['api']:
     if '--include' in args:
@@ -240,6 +249,29 @@ sys.exit(main())
             path.chmod(0o755)
         self.env.update(CXX=str(self.binary / "c++"))
 
+    def commit_native(self, name, text):
+        (self.repo / "native" / name).write_text(text)
+        self.git("add", f"native/{name}")
+        self.git("commit", "-qm", f"Change native {name}")
+        return self.git("rev-parse", "HEAD")
+
+    def add_package(self, job, stage, name):
+        """Put a package of this stage with its receipt into the uploaded artifact, and log the new digest."""
+        archive = self.hosted / f"actions_artifacts_{job + 100}_zip"
+        log = self.hosted / f"actions_jobs_{job}_logs"
+        package = self.temp / "packing.nupkg"
+        with ZipFile(package, "w") as content:
+            for rid, library in LIBRARIES.items():
+                content.write(stage / library_path(rid), f"runtimes/{rid}/native/{library}")
+        before = sha256(archive)
+        with ZipFile(archive, "a") as artifact:
+            artifact.write(package, f"feed/{name}")
+            artifact.writestr("receipt.json", json.dumps(dict(
+                archive=name, sha256=sha256(package), source=read_inventory(stage)[RID]["source"])))
+        log.write_text(log.read_text().replace(before, sha256(archive)))
+
+
+class ResolveHostTests(ResolverFixture):
     def test_explicit_stage_wins_over_cached_stage(self):
         cache = self.temp / "cache/khaozengine/native-stage" / self.source
         shutil.copytree(self.stage, cache)
@@ -294,7 +326,8 @@ sys.exit(main())
         runner = self.temp / "metal-runner"
         runner.mkdir()
         result = subprocess.run(["bash", "-e", "-c", command], cwd=self.repo, capture_output=True, text=True,
-                                env={**self.env, "FIXTURE_HOSTED": "true", "RUNNER_TEMP": str(runner)})
+                                env={**self.env, "FIXTURE_HOSTED": "true", "RUNNER_TEMP": str(runner),
+                                     "EARLY_LIBRARY": "false"})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((runner / "metal-suite-native/libkhaoz_native.dylib").is_file())
 
@@ -322,21 +355,6 @@ sys.exit(main())
                 self.resolve(*suite, "--gpu-suite-package", str(package), hosted_only=True, code=22 if reused else 0,
                              FIXTURE_HOSTED="true", FIXTURE_COMMIT=commit)
                 self.assertEqual([not reused] * 2, [qualification.exists(), package.exists()])
-
-    def add_package(self, job, stage, name):
-        """Put a package of this stage with its receipt into the uploaded artifact, and log the new digest."""
-        archive = self.hosted / f"actions_artifacts_{job + 100}_zip"
-        log = self.hosted / f"actions_jobs_{job}_logs"
-        package = self.temp / "packing.nupkg"
-        with ZipFile(package, "w") as content:
-            for rid, library in LIBRARIES.items():
-                content.write(stage / library_path(rid), f"runtimes/{rid}/native/{library}")
-        before = sha256(archive)
-        with ZipFile(archive, "a") as artifact:
-            artifact.write(package, f"feed/{name}")
-            artifact.writestr("receipt.json", json.dumps(dict(
-                archive=name, sha256=sha256(package), source=read_inventory(stage)[RID]["source"])))
-        log.write_text(log.read_text().replace(before, sha256(archive)))
 
     def test_a_miss_names_a_ref_that_can_be_dispatched(self):
         self.git("switch", "-qc", "feature/local")
@@ -368,12 +386,6 @@ sys.exit(main())
         self.assertEqual(path, self.resolve())
         self.assertEqual((path / "libkhaoz_native.so").read_bytes(), (self.stage / library_path(RID)).read_bytes())
         self.assertFalse((self.temp / "cache/khaozengine/native-host").exists())
-
-    def commit_native(self, name, text):
-        (self.repo / "native" / name).write_text(text)
-        self.git("add", f"native/{name}")
-        self.git("commit", "-qm", f"Change native {name}")
-        return self.git("rev-parse", "HEAD")
 
     def merge_pull_request_head(self):
         head = self.commit_native("input.txt", "Pull request native inputs")

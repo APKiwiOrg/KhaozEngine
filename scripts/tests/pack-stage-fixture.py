@@ -17,6 +17,9 @@ from test_native_pack import fixture, shipping_domains as read_domains
 CHECKOUT = "Run actions/checkout@" + "a" * 40
 SETUP = "Run actions/setup-dotnet@" + "b" * 40
 UPLOAD = "Run actions/upload-artifact@" + "c" * 40
+CACHE = "Run actions/cache/restore@" + "d" * 40
+# What the runner image of a native build job logs as its Git.
+BUILD_GIT = {"osx-arm64": "/opt/homebrew/bin/git", "win-x64": r'"C:\Program Files\Git\bin\git.exe"'}
 
 
 # The domains of a checkout come from a process of their own, and a test writes many stages of one checkout.
@@ -43,8 +46,8 @@ def copy_validation(repo):
     resolver = ROOT / "scripts/resolve-native-stage.py"
     if resolver.exists():
         shutil.copy2(resolver, repo / "scripts")
-        shutil.copy2(ROOT / "scripts/github_checkout_log.py", repo / "scripts")
-        shutil.copy2(ROOT / "scripts/gpu_suite_stage.py", repo / "scripts")
+        for name in ("github_checkout_log.py", "gpu_suite_stage.py", "gpu_test_library.py", "native_compile_inputs.py"):
+            shutil.copy2(ROOT / "scripts" / name, repo / "scripts")
 
 
 def write_stage(repo, stage, fault=""):
@@ -112,8 +115,10 @@ def publish_stage(host, run_id, stage, commit, *, checkout=None, event="push", b
              **{f"Test: native-worlddata-{rid}": (None, rid) for rid in ("linux-x64", "linux-arm64", "win-x64")}}
     jobs = []
     for job_id, (job, (name, rid)) in enumerate(names.items(), start=100 + (42 - run_id) * 10):
-        steps = [dict(number=i, name=step, status="completed", conclusion="success")
-                 for i, step in enumerate((CHECKOUT, SETUP, UPLOAD), start=2)]
+        builds = job.startswith("Build: ")
+        layout = (("Set up job", "Start fetching desktop test packages", CHECKOUT, "Restore recipe build tool archives", UPLOAD)
+                  if builds else ("Set up job", CHECKOUT, SETUP, UPLOAD))
+        steps = [dict(number=i, name=step, status="completed", conclusion="success") for i, step in enumerate(layout, start=1)]
         jobs.append(dict(id=job_id, name=job, run_id=run_id, run_attempt=1, head_sha=commit,
                          status="completed", conclusion="success", steps=steps))
         if name is None:
@@ -131,7 +136,8 @@ def publish_stage(host, run_id, stage, commit, *, checkout=None, event="push", b
                             zip_file.write(asset, asset.relative_to(stage))
         rows = [
             f"##[group]{CHECKOUT}", "Syncing repository: APKiwiOrg/KhaozEngine",
-            "[command]/usr/bin/git log -1 --format=%H", checkout or commit, f"##[group]{SETUP}",
+            f"[command]{BUILD_GIT.get(rid, '/usr/bin/git')} log -1 --format=%H", checkout or commit,
+            f"##[group]{CACHE if builds else SETUP}",
             f"##[group]{UPLOAD}", f"  name: {name}", "##[endgroup]",
             f"SHA256 digest of uploaded artifact is {sha256(archive)}",
             f"Artifact {name} has been successfully uploaded! Final size is "

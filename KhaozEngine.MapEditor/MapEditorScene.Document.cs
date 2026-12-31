@@ -34,6 +34,7 @@ public partial class MapEditorScene
     {
         _window = null;
         _windowAnchor = null;
+        _roofNotice = [];
         if (string.IsNullOrWhiteSpace(_options.DocumentPath) ||
             MapDocumentFile.DetectForm(_options.DocumentPath) == MapDocumentForm.None)
         {
@@ -73,6 +74,7 @@ public partial class MapEditorScene
                 MapDocumentFile.SaveAuto(_document.Doc, _options.DocumentPath, _document.Registry);
             _document.MarkSaved();
             _statusText = "Saved " + _options.DocumentPath;
+            _roofNotice = RoofNotice();
             return true;
         }
         catch (MapDocumentException ex)

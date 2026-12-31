@@ -23,6 +23,8 @@ internal sealed record MapEffectiveResolutionInput(IReadOnlyList<MapPlacement> P
 {
     /// <summary>Digests of the patch objects in <see cref="Surfaces"/>, only when the input's builder owns them alone.</summary>
     internal MapPatchDigests? PatchDigests { get; init; }
+    /// <summary>The roofs of the whole map for a scene that holds a part of it. A whole document answers for itself.</summary>
+    internal Scene.MapSceneRoofs? MapRoofs { get; init; }
     internal static MapEffectiveResolutionInput FromDocument(MapDocument document, string rootDigest = "") => new(document.Placements,
         document.Prefabs, document.BuildingIntent, document.NativeResourceTransforms, document.Surfaces, document.Water,
         rootDigest);
@@ -311,15 +313,20 @@ internal static class MapEffectiveResolutionKernel
         var markers = MapMarkerResolution.Resolve(MapMarkerExpansion.Capture(authored, assets), source,
             assets.Roots.Select(a => a.Sha256).ToArray(), queryLimits);
         var livePlacementIds = placements.Select(p => p.PlacementId).ToHashSet(StringComparer.Ordinal);
-        var inactivePlacementIds = (authored.Prefabs?.Instances ?? []).SelectMany(instance => instance.Bindings.Entries
-            .Where(binding => binding.Child.Kind == MapPrefabChildKind.Placement && (instance.Removed || binding.Removed)).Select(binding => binding.WorldId))
-            .Concat((authored.Prefabs?.Transfers ?? []).Where(t => t.Retired && t.Binding.Child.Kind == MapPrefabChildKind.Placement).Select(t => t.Binding.WorldId))
-            .ToHashSet(StringComparer.Ordinal);
+        IEnumerable<MapPrefabReference> SelectedRoofs()
+        {
+            // The first row of an object stays, so a row that names it in the wrong scope is still refused.
+            if (authored.MapRoofs is { } map)
+                return roofs.Where(r => r.Scope != MapPrefabReferenceScope.World || map.IsMissing(r.Id)).Concat(placements.Where(p => map.IsRoof(p.PlacementId))
+                    .Select(p => new MapPrefabReference(MapPrefabReferenceScope.World, MapPrefabChildKind.Placement, p.PlacementId)));
+            // Retained inventory references can name a removed reservation. A live transferred producer still wins.
+            var gone = Scene.MapSceneRoofs.Gone(authored.Prefabs).ToHashSet(StringComparer.Ordinal);
+            return roofs.Where(r => r.Scope != MapPrefabReferenceScope.World || !gone.Contains(r.Id) || livePlacementIds.Contains(r.Id));
+        }
         var intent = new MapBuildingIntent(1, originalIntent.RoofLinks.Concat(children.OfType<MapPrefabRoofChild>().Select(c => c.Value)).ToArray(),
             originalIntent.RoofGroups.Concat(children.OfType<MapPrefabRoofGroupChild>().Select(c => c.Value)).ToArray(), lights, markers.Intent)
         {
-            // Retained inventory references can name a removed reservation. A live transferred producer still wins.
-            Roofs = roofs.Where(r => r.Scope != MapPrefabReferenceScope.World || !inactivePlacementIds.Contains(r.Id) || livePlacementIds.Contains(r.Id)).ToArray(),
+            Roofs = SelectedRoofs().ToArray(),
             Storeys = Storeys(),
         };
         using var captureDiagnostics = admission?.AcquisitionDiagnostics?.Enter(Scene.MapAcquisitionStage.ProductCapture);

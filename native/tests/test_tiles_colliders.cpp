@@ -40,7 +40,7 @@ catalog_archetype solid(const char* key, float height) {
 }
 
 test::product_input collider_world() {
-    constexpr std::int32_t side = region_edge;
+    constexpr std::size_t side = region_edge;
     auto body = level({0, 0}, 100,
                       {placed(1, "wall", {4, 4, 0}), placed(2, "low", {8, 8, 0}), placed(2, "high", {8, 8, 0}),
                        placed(3, "deck", {12, 12, 0})});

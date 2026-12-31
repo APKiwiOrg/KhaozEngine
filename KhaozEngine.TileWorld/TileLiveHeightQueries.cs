@@ -45,7 +45,9 @@ internal static unsafe class TileLiveHeightQueries
         var point = new khaoz_tiles_height_point { world_x = worldX, world_z = worldZ };
         khaoz_tiles_product_outcome outcome;
         khaoz_tiles_height_result height;
-        int status = khaoz_tiles_query_heights(view.Pointer, plane, &point, 1, &height, (uint)kind, &outcome);
+        int status = kind == KHAOZ_TILES_HEIGHT_WALK
+            ? khaoz_tiles_query_walk_height(view.Pointer, plane, point, &height, &outcome)
+            : khaoz_tiles_query_heights(view.Pointer, plane, &point, 1, &height, (uint)kind, &outcome);
         Check(status, in outcome);
         return height;
     }

@@ -59,6 +59,35 @@ public sealed class TileNativeWorldCatalogTests
     }
 
     [NativeFact]
+    public void ALaterCatalogRefreshKeepsTheSampleWithItsOriginalIdentity()
+    {
+        var document = new TileWorldDocument();
+        document.GetOrCreateRegion(default);
+        document.AddObject("deck", 5, 5, 0, 0);
+        var world = TileNativeWorld.Of(document);
+        var original = WalkCatalog(1);
+        var equivalent = WalkCatalog(1);
+        try
+        {
+            var version = world.Ask(original);
+            var observed = version.CatalogSelection;
+            Assert.Same(original, observed.Catalogs);
+
+            original.Archetype("deck")!.WalkSurfaces![0]!.Height = 2;
+            long refreshedStamp = TileCatalogWrites.Count;
+            Assert.Same(version, world.Ask(equivalent));
+            Assert.Same(equivalent, version.CatalogSelection.Catalogs);
+            Assert.Equal(refreshedStamp, version.CatalogSelection.Stamp);
+            Assert.True(observed.Stamp < refreshedStamp);
+
+            var view = world.AcquireQueries(original);
+            try { Assert.Equal(2f, WalkHeight(view)); }
+            finally { view.Return(); }
+        }
+        finally { world.End(); }
+    }
+
+    [NativeFact]
     public void MergingCatalogsWithoutASetterStillChangesTheSelection()
     {
         var first = TileWorldCatalogs.LoadJson("""
@@ -99,13 +128,13 @@ public sealed class TileNativeWorldCatalogTests
             var original = world.Publish(selected);
             using var held = original.Hold();
             Assert.Same(original, world.Ask(selected));
-            long oldSample = original.CatalogsAt;
+            long oldSample = original.CatalogSelection.Stamp;
             other.Material(3)!.Name = "Unrelated edit";
             long sampled = TileCatalogWrites.Count;
             Assert.True(sampled > oldSample);
 
             Assert.Same(original, world.Ask(selected));
-            Assert.Equal(sampled, original.CatalogsAt);
+            Assert.Equal(sampled, original.CatalogSelection.Stamp);
 
             if (entry == "box")
                 selected.Archetype("crate")!.CollisionBoxes![0].MaxY = 1.5f;

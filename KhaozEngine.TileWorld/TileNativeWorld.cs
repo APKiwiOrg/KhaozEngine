@@ -44,8 +44,7 @@ internal sealed unsafe partial class TileNativeWorld
     {
         var version = Newest;
         if (version is not null && version.At == _document.Now &&
-            (catalogs is null || (ReferenceEquals(version.CatalogsOf, catalogs) &&
-                version.CatalogsAt == TileCatalogWrites.Count)) &&
+            (catalogs is null || version.CatalogSelection.Matches(catalogs, TileCatalogWrites.Count)) &&
             version.QueryView is { } view && view.TryRetain())
             return view;
         return AcquireCurrentQueries(catalogs);
@@ -80,10 +79,7 @@ internal sealed unsafe partial class TileNativeWorld
         if (previous is not null && previous.At == _document.Now && !replace)
         {
             if (catalogs is not null)
-            {
-                previous.CatalogsOf = catalogs;
-                previous.CatalogsAt = sampled;
-            }
+                previous.RememberCatalogSelection(catalogs, sampled);
             version = previous;
             return true;
         }
@@ -99,15 +95,16 @@ internal sealed unsafe partial class TileNativeWorld
             }
             image = new(staged);
         }
-        version = HandOver(_writer ??= new TileNativeWriter(), previous, image, replace, catalogs ?? previous?.CatalogsOf,
-            catalogs is null ? previous?.CatalogsAt ?? 0 : sampled);
+        var selection = previous?.CatalogSelection;
+        version = HandOver(_writer ??= new TileNativeWriter(), previous, image, replace, catalogs ?? selection?.Catalogs,
+            catalogs is null ? selection?.Stamp ?? 0 : sampled);
         return true;
     }
 
     private static bool EqualCatalogs(TileVersion? version, TileWorldCatalogs selection, long sampled)
     {
         if (version?.Catalogs is not { } image) return false;
-        return (version.CatalogsOf == selection && version.CatalogsAt == sampled) || image.MatchesValues(selection);
+        return version.CatalogSelection.Matches(selection, sampled) || image.MatchesValues(selection);
     }
 
     private TileVersion HandOver(TileNativeWriter writer, TileVersion? previous, TileCatalogImage? image,

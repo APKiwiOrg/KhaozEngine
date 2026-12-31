@@ -533,7 +533,8 @@ sliced plan can be ready on another call, because its work units differ.
   takes them for closed ground and walks as far as the loaded map allows.
 - A goal that is a function of the caller is asked again when a block of its square is replaced before the route is
   found, also when the search has not come there yet. An answer that found no way stays, although a block that was
-  missing in the square came in the meantime. The mover plans again after its cooldown.
+  missing in the square came in the meantime, or one under the start was replaced before the search read it. The mover
+  plans again after its cooldown.
 - `GroundPursuit` plans within its call. It ends with `NoPath` and `GroundPursuitDetail.MapNotLoaded` where a block is
   missing, and with `GroundPursuitDetail.MapChanged` when the map changed around each of its tries. After `MapChanged`
   a game asks again on the next tick.

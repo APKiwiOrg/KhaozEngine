@@ -19,7 +19,7 @@ public sealed class GroundPiecesStallTests
     [Theory]
     [InlineData(0f)]
     [InlineData(0.000005f)]
-    public void AMoverOnAWaypointWaitsForALongChangeWithoutStalling(float besideIt)
+    public void AMoverOnAWaypointOnlyStallsOnceALongChangeIsOver(float besideIt)
     {
         using var pieces = new PathWorldLoader(Whole, InOneSquare).LoadAll();
         using var context = Ground();
@@ -33,9 +33,14 @@ public sealed class GroundPiecesStallTests
                 Assert.Equal(RangeMoveStatus.Following, Tick(mover, waypoint, context).Status);
 
         RangeSteering after = Tick(mover, waypoint, context);
-        mover.Reset();
         Assert.Equal(RangeMoveStatus.Following, after.Status);
         Assert.NotEqual(Vector2.Zero, after.WorldDirection);
+
+        RangeMoveStatus held = after.Status;
+        for (int tick = 0; tick < MoreTicksThanTheLimit && held != RangeMoveStatus.Blocked; tick++)
+            held = Tick(mover, waypoint, context).Status;
+        mover.Reset();
+        Assert.Equal(RangeMoveStatus.Blocked, held);
     }
 
     [Fact]

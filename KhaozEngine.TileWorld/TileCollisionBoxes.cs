@@ -29,10 +29,9 @@ internal readonly record struct TilePlacedCollisionBox(Vector3 Centre, Vector3 H
 internal readonly struct TileLoadedCorners
 {
     readonly int _minX, _maxX, _minZ, _maxZ;
-    readonly float _tileSize;
 
-    TileLoadedCorners(int minX, int maxX, int minZ, int maxZ, float tileSize) =>
-        (_minX, _maxX, _minZ, _maxZ, _tileSize) = (minX, maxX, minZ, maxZ, tileSize);
+    TileLoadedCorners(int minX, int maxX, int minZ, int maxZ) =>
+        (_minX, _maxX, _minZ, _maxZ) = (minX, maxX, minZ, maxZ);
 
     /// <summary>The corners of every loaded region, from the first region's south-west corner to the last one's far
     /// edge inclusive: the rectangle the floor sampler bounds, taken from the region indices in wide arithmetic and
@@ -50,29 +49,15 @@ internal readonly struct TileLoadedCorners
             maxZ = Math.Max(maxZ, region.Rz);
         }
         return minX > maxX
-            ? new TileLoadedCorners(0, 0, 0, 0, document.TileSize)
+            ? new TileLoadedCorners(0, 0, 0, 0)
             : new TileLoadedCorners(Corner(minX * TileRegion.Size), Corner((maxX + 1) * TileRegion.Size),
-                Corner(minZ * TileRegion.Size), Corner((maxZ + 1) * TileRegion.Size), document.TileSize);
+                Corner(minZ * TileRegion.Size), Corner((maxZ + 1) * TileRegion.Size));
     }
 
     static int Corner(long corner) => (int)Math.Clamp(corner, int.MinValue, int.MaxValue);
 
     internal khaoz_tiles_corner_range NativeBounds() =>
         new() { x0 = _minX, x1 = _maxX, z0 = _minZ, z1 = _maxZ };
-
-    /// <summary>The lattice corners under a plan rect in world metres, inclusive, clamped to these corners. World z runs
-    /// against tile z, so the rect's lowest world z is its highest tile z.</summary>
-    internal void Under(double minX, double maxX, double minZ, double maxZ, out int x0, out int x1, out int z0, out int z1)
-    {
-        x0 = Clamp(Math.Floor(TileWorldSpace.TileX(minX, _tileSize)), _minX, _maxX);
-        x1 = Clamp(Math.Ceiling(TileWorldSpace.TileX(maxX, _tileSize)), _minX, _maxX);
-        z0 = Clamp(Math.Floor(TileWorldSpace.TileZ(maxZ, _tileSize)), _minZ, _maxZ);
-        z1 = Clamp(Math.Ceiling(TileWorldSpace.TileZ(minZ, _tileSize)), _minZ, _maxZ);
-    }
-
-    // Clamped before the conversion, because a cast past the int range is not defined to saturate. A NaN takes the
-    // minimum rather than an undefined cast.
-    static int Clamp(double corner, int min, int max) => !(corner > min) ? min : !(corner < max) ? max : (int)corner;
 }
 
 /// <summary>
@@ -132,141 +117,10 @@ internal static class TileCollisionBoxes
         return TileLiveHeightQueries.PlaceBox(document, corners.NativeBounds(), request, out placed);
     }
 
-    internal static bool LegacyTryPlace(TileWorldDocument document, TileLoadedCorners corners, TileObjectArchetype archetype,
-        TileObject o, TileCollisionBox? box, out TilePlacedCollisionBox placed)
-    {
-        placed = default;
-        if (box is null) return false;
-        float minX = box.MinX, maxX = box.MaxX, minY = box.MinY, maxY = box.MaxY, minZ = box.MinZ, maxZ = box.MaxZ;
-        float boxYaw = box.YawDegrees;
-        // A NaN fails every comparison, so it places nothing, like an inverted bound.
-        if (!(minX < maxX && minY < maxY && minZ < maxZ) || !float.IsFinite(boxYaw)) return false;
-
-        TileObjectPlacement.AnchorPlanar(document.TileSize, archetype, o, out float anchorX, out float anchorZ);
-        TileObjectPlacement.PlanarBasis(archetype, o.Rotation, out float cos, out float sin);
-        float standing = document.LegacyHeightAt(anchorX, anchorZ, o.Plane);
-
-        // Every sum and difference is taken in double, so finite bounds whose float sum or difference overflows still
-        // give the midpoint and the half extent a float holds. IEEE double arithmetic is the same on every
-        // architecture, so a quarter-turned box stays exact. Only the final values become floats, and they are checked.
-        double localX = ((double)minX + maxX) * 0.5, localZ = ((double)minZ + maxZ) * 0.5;
-        double halfX = ((double)maxX - minX) * 0.5, halfZ = ((double)maxZ - minZ) * 0.5;
-        // Local to world through the object's basis, the inverse of the walk surface query's ToLocal.
-        double centreX = anchorX + localX * cos + localZ * sin;
-        double centreZ = anchorZ + localZ * cos - localX * sin;
-
-        // The double sum decides the exact quarter turn from the authored values themselves. The float one is the angle
-        // the trigonometry takes otherwise, summed in the order YawRadians sums the object's own turn. A sum that leaves
-        // the float range has no orientation and fails the final check.
-        double turnDegrees =
-            o.Rotation * (double)TileObjectPlacement.DegreesPerRotation + archetype.YawOffsetDegrees + boxYaw;
-        float turn = o.Rotation * TileObjectPlacement.DegreesPerRotation + archetype.YawOffsetDegrees + boxYaw;
-        float yawRadians = -turn * (MathF.PI / 180f);
-        TileObjectPlacement.PlanarBasis(turnDegrees, yawRadians, out float boxCos, out float boxSin);
-        bool quarterTurn = (boxCos == 0f && MathF.Abs(boxSin) == 1f) || (boxSin == 0f && MathF.Abs(boxCos) == 1f);
-
-        double top = (double)standing + maxY;
-        double bottom = (double)standing + minY;
-        if (minY <= 0f)
-        {
-            // The plan bounds of the turned box, exact on a quarter turn where the basis is exact.
-            double spanX = Math.Abs(boxCos) * halfX + Math.Abs(boxSin) * halfZ;
-            double spanZ = Math.Abs(boxSin) * halfX + Math.Abs(boxCos) * halfZ;
-            corners.Under(centreX - spanX, centreX + spanX, centreZ - spanZ, centreZ + spanZ,
-                out int x0, out int x1, out int z0, out int z1);
-            // Metres as the document's own CornerHeight converts them.
-            bottom = Math.Min(bottom, LegacyLowestCornerCm(document, o.Plane, x0, x1, z0, z1, out _) * 0.01f);
-        }
-
-        if (quarterTurn && boxSin != 0f) (halfX, halfZ) = (halfZ, halfX);
-        var centre = new Vector3((float)centreX, (float)((bottom + top) * 0.5), (float)centreZ);
-        var halfExtents = new Vector3((float)halfX, (float)((top - bottom) * 0.5), (float)halfZ);
-        Quaternion orientation = quarterTurn
-            ? Quaternion.Identity
-            : TileObjectPlacement.YawOrientation(yawRadians);
-        float bottomAt = (float)bottom, topAt = (float)top;
-        if (!TileColliderBounds.HoldsBox(centre, halfExtents, bottomAt, topAt, orientation)) return false;
-
-        placed = new TilePlacedCollisionBox(centre, halfExtents, bottomAt, topAt, orientation, quarterTurn ? 0f : turn);
-        return true;
-    }
-
-    /// <summary>
-    /// The lowest lattice corner from (<paramref name="x0"/>, <paramref name="z0"/>) to (<paramref name="x1"/>,
-    /// <paramref name="z1"/>) inclusive, in centimetres, each corner read as <see cref="TileWorldDocument.CornerHeightCm"/>
-    /// reads it, but found from the loaded regions alone, so the work is the loaded terrain under the range and never
-    /// the range's area. <see cref="short.MaxValue"/> for an empty range.
-    /// <para>A corner a loaded region owns is read with that region. A corner of a missing region reads a loaded
-    /// neighbour's edge only when that neighbour lies west, south or south-west of it and the corner sits on the missing
-    /// region's first column or row, which puts it on the east or north seam of that loaded region, so the seams are
-    /// read too, each corner once. Every other corner of a missing region reads the base height, which therefore counts
-    /// once exactly when the range holds more corners than the owned and seam corners found in it.</para>
-    /// <para><paramref name="cornersRead"/> is how many corners were read, which never exceeds the owned and seam
-    /// corners of the loaded regions the range reaches.</para>
-    /// <para>It holds over the whole int corner domain. Region edges, loops and the range's size are taken in wide
-    /// arithmetic, since the domain's last region column and row end on <see cref="int.MaxValue"/> and a range across
-    /// the domain is 2^32 corners on a side. The document reads a missing corner's west and south neighbours with
-    /// wrapping int arithmetic, so a seam wraps the same way: the last region column's east seam is the domain's first
-    /// column, and the last row's north seam its first row. A region the document admits but whose origin leaves the
-    /// int domain wraps onto another region's corners, which the document never reads through it, so it supplies
-    /// none.</para>
-    /// </summary>
+    /// <summary>The lowest lattice corner of an inclusive range, as <see cref="TileWorldDocument.CornerHeightCm"/> reads
+    /// each, and how many corners the loaded regions supplied. An empty range answers <see cref="short.MaxValue"/>.</summary>
     internal static short LowestCornerCm(TileWorldDocument document, int plane, int x0, int x1, int z0, int z1,
         out long cornersRead) =>
         TileLiveHeightQueries.LowestCorner(document, new() { plane = plane, x0 = x0, x1 = x1, z0 = z0, z1 = z1 },
             out cornersRead);
-
-    internal static short LegacyLowestCornerCm(TileWorldDocument document, int plane, int x0, int x1, int z0, int z1,
-        out long cornersRead)
-    {
-        cornersRead = 0;
-        if (x0 > x1 || z0 > z1) return short.MaxValue;
-        const int size = TileRegion.Size;
-        short lowest = short.MaxValue;
-        long owned = 0, read = 0;
-        HashSet<(int X, int Z)>? seams = null;
-        foreach (RegionCoord region in document.Regions.Keys)
-        {
-            if (RegionCoord.Of(region.OriginX, region.OriginZ) != region) continue;
-            long ox = region.OriginX, oz = region.OriginZ;
-            long ax = Math.Max(x0, ox), bx = Math.Min(x1, ox + size - 1);
-            long az = Math.Max(z0, oz), bz = Math.Min(z1, oz + size - 1);
-            if (ax <= bx && az <= bz)
-            {
-                for (long z = az; z <= bz; z++)
-                    for (long x = ax; x <= bx; x++)
-                        lowest = Math.Min(lowest, document.LegacyCornerHeightCm((int)x, (int)z, plane));
-                long count = (bx - ax + 1) * (bz - az + 1);
-                owned += count;
-                read += count;
-            }
-            // The east seam column beside the region's own rows, the north seam row above its own columns, and the
-            // corner north-east of it.
-            int east = unchecked((int)(ox + size)), north = unchecked((int)(oz + size));
-            bool eastInRange = east >= x0 && east <= x1, northInRange = north >= z0 && north <= z1;
-            if (eastInRange)
-                for (long z = az; z <= bz; z++)
-                    ReadSeamCorner(document, plane, east, (int)z, ref seams, ref lowest, ref read);
-            if (northInRange)
-                for (long x = ax; x <= bx; x++)
-                    ReadSeamCorner(document, plane, (int)x, north, ref seams, ref lowest, ref read);
-            if (eastInRange && northInRange) ReadSeamCorner(document, plane, east, north, ref seams, ref lowest, ref read);
-        }
-        Int128 total = (Int128)((long)x1 - x0 + 1) * ((long)z1 - z0 + 1);
-        if (total > owned + (seams?.Count ?? 0)) lowest = Math.Min(lowest, document.UnsuppliedCornerHeightCm(plane));
-        cornersRead = read;
-        return lowest;
-    }
-
-    // A seam corner that a loaded region owns is read with that region. One in a missing region edge-reads, so it is
-    // read here, once, however many seams it lies on.
-    static void ReadSeamCorner(TileWorldDocument document, int plane, int x, int z, ref HashSet<(int X, int Z)>? seams,
-        ref short lowest, ref long read)
-    {
-        if (document.GetRegion(RegionCoord.Of(x, z)) is not null) return;
-        seams ??= new HashSet<(int X, int Z)>(TileFileKeyHash.Instance);
-        if (!seams.Add((x, z))) return;
-        lowest = Math.Min(lowest, document.LegacyCornerHeightCm(x, z, plane));
-        read++;
-    }
 }

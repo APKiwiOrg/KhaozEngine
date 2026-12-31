@@ -104,25 +104,6 @@ internal static unsafe class TileLiveHeightQueries
         finally { view.Return(); }
     }
 
-    internal static void ReadLattice(TileWorldDocument document, int plane, ReadOnlySpan<khaoz_tiles_height_point> points,
-        Span<khaoz_tiles_height_result> heights)
-    {
-        if (heights.Length < points.Length) throw new ArgumentException("Too few height answers.", nameof(heights));
-        var view = TileNativeWorld.Of(document).AcquireQueries();
-        try
-        {
-            khaoz_tiles_product_outcome outcome;
-            fixed (khaoz_tiles_height_point* source = points)
-            fixed (khaoz_tiles_height_result* destination = heights)
-            {
-                int status = khaoz_tiles_query_heights(view.Pointer, plane, source, (uint)points.Length, destination,
-                    (uint)KHAOZ_TILES_HEIGHT_LATTICE, &outcome);
-                Check(status, in outcome);
-            }
-        }
-        finally { view.Return(); }
-    }
-
     internal static void ReadCorners(TileWorldDocument document, TileRect rectangle, int plane, Span<short> heights)
     {
         var view = TileNativeWorld.Of(document).AcquireQueries();

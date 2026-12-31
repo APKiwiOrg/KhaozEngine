@@ -579,9 +579,10 @@ filled, since an empty one can double the time of a step. One that a stopped run
 
 The native tests are three steps, so each has a shader cache of its own. `native tests on Vulkan` takes the cases with
 the label `gpu-driver`, which open no window. `native tests of worlddata` takes the domain that needs most of the time,
-as Product CI does, and `native tests` takes all others. The steps can run side by side, and one that fails does not stop
-the others. In each CTest runs four cases side by side. Those that open a window or a Metal device,
-also through MoltenVK, hold one lock, so one of them runs at a time (see [`native/README.md`](../native/README.md)).
+and `native tests` takes all others. Every roster asks for two ABI cases, so both of these steps run them. The steps can
+run side by side, and one that fails does not stop the others. In each CTest runs four cases side by side. Those that
+open a window or a Metal device, also through MoltenVK, hold one lock, so one of them runs at a time in a step (see
+[`native/README.md`](../native/README.md)).
 
 The renderer faults start with the filters of Product CI from
 [`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py). The gate can split each filter further

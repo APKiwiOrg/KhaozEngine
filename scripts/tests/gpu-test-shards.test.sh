@@ -159,7 +159,7 @@ text = open(workflow).read()
 call = text.split("  workflow_call:\n", 1)[1].split("\n  schedule:", 1)[0]
 assert "      legs:\n" in call and "        default: all\n" in call, "the call input defaults to every leg"
 step = text.split("      - id: pick\n", 1)[1].split("\n  metal-test-output:", 1)[0]
-assert "          WANT: ${{ inputs.legs || 'all' }}\n" in step, "the picker reads the call input"
+assert "          WANT: ${{ inputs.legs || " in step, "the picker reads the call input first"
 script = textwrap.dedent(step.split("        run: |\n", 1)[1])
 open(picked, "w").close()
 subprocess.run(["bash", "-c", script], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -188,9 +188,9 @@ check "a pull request runs the same three legs" \
   '3 metal-native,vulkan-native,windows-vulkan-native none none ["osx-arm64","linux-x64","win-x64"]' "$(called_legs all pull_request)"
 check "a dispatch can pick the Windows Vulkan leg alone" \
   '10 windows-vulkan-native windows-vulkan-native windows-vulkan-native ["win-x64"]' "$(called_legs windows-vulkan-native workflow_dispatch)"
-check "the schedule shards every leg and adds the native renderer jobs" \
-  '57 managed-vulkan-native,metal-native,vulkan-native,windows-vulkan-native managed-vulkan-native,metal-native,vulkan-native,windows-vulkan-native metal-native,vulkan-native,windows-vulkan-native,managed-vulkan-native ["osx-arm64","linux-x64","win-x64"]' \
-  "$(called_legs all schedule)"
+check "the Linux schedule selection keeps both full suites and the native renderer jobs" \
+  '34 managed-vulkan-native,vulkan-native managed-vulkan-native,vulkan-native vulkan-native,managed-vulkan-native ["linux-x64"]' \
+  "$(called_legs linux schedule)"
 check "a dispatch can pick the managed renderer row alone" \
   '13 managed-vulkan-native managed-vulkan-native managed-vulkan-native ["linux-x64"]' "$(called_legs managed-vulkan-native workflow_dispatch)"
 

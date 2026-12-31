@@ -398,14 +398,16 @@ and names the endpoint and wait. A verified-stage miss gives the Product CI disp
 ## Decision 6: GPU selection and landing coverage
 
 Changes reaching `map-editor`, `render`, `tile-edit` or `world-map-gui` select GPU validation.
-The weekly GPU schedule and explicit dispatch run all four full suites. The
-[nightly Mac run](../CROSS-PLATFORM.md#nightly-mac-run) runs the full suite of `metal-native`.
+The weekly GPU schedule runs the two Linux Vulkan full suites. The
+[nightly Mac run](../CROSS-PLATFORM.md#nightly-mac-run) runs the full suite of `metal-native` and the
+[nightly Windows run](../CROSS-PLATFORM.md#nightly-windows-run) runs the full suite of `windows-vulkan-native`.
+An explicit dispatch runs all four full suites by default.
 
-| Leg | Pull request | Merge group | Selected push | Weekly and dispatch |
+| Leg | Pull request | Merge group | Selected push | Scheduled full suite and dispatch |
 | --- | --- | --- | --- | --- |
-| `metal-native` | golden subset | the tests that need a Mac, three shards | full suite, one job | full suite, four shards, also at night |
+| `metal-native` | golden subset | the tests that need a Mac, three shards | full suite, one job | full suite, four shards, nightly or on dispatch |
 | `vulkan-native` | golden subset | golden subset | golden subset | full suite and sync validation |
-| `windows-vulkan-native` | golden subset | golden subset | golden subset | full suite |
+| `windows-vulkan-native` | golden subset | golden subset | golden subset | full suite, ten shards, nightly or on dispatch |
 | `windows-latest / FXC shader validation` | yes | yes | yes | yes |
 | `direct3d11-native` | no | no | no | full suite |
 
@@ -463,8 +465,8 @@ for a project whose change alone starts no Metal job, because the landing would 
 of Catalog has none for that reason. Catalog ships no code for macOS. Only the test uses a file flag of macOS, and the
 nightly run covers it.
 
-A fault that only managed code on a Mac shows, in a test outside the set, is found by the nightly run on a Mac. That run,
-the weekly schedule and a dispatch keep the whole solution, `rest` included. A selected push without queue coverage does too.
+A fault that only managed code on a Mac shows, in a test outside the set, is found by the nightly run on a Mac. That run
+and a dispatch keep the whole solution, `rest` included. A selected push without queue coverage does too.
 
 ### A landing names every test that no job runs
 

@@ -378,10 +378,9 @@ fallback full scope, a newer failed attempt, a retained-stage miss or any lookup
 in full. The rules are in
 [Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
 
-`Nightly Mac` runs the complete Metal suite and the headless renderer tooling suite on a Mac at 21:10 UTC, when `main` has
-changed since its last green run. A red run opens an issue with the label `nightly-mac-red` that names the red jobs and
-the commits since that green run, and the next green run closes it. See
-[Nightly Mac run](CROSS-PLATFORM.md#nightly-mac-run).
+`Nightly Mac` runs the complete Metal and headless renderer tooling suites at 21:10 UTC. `Nightly Windows` runs the
+complete Windows Vulkan suite at 21:25 UTC. Each runs its tests when main has changed since its last green result.
+Red, cancelled or missing nights are recorded in that platform's issue. See [Nightly results](CROSS-PLATFORM.md#nightly-results).
 
 Product CI runs the managed native tests in `Test: native-managed-<rid>` against the shipping stage
 and fixture archive uploaded by `Build: native-<rid>`. Each RID has its own build and managed test job

@@ -3,9 +3,25 @@
 #include "folder_os.hpp"
 #include "folder_write.hpp"
 
+#include <utility>
+
 namespace khaoz::worlddata::files {
 
+void release_lock(const opened_file& file) noexcept;
+
+/// Frees its lock before its file closes, since a child process started meanwhile keeps a copy of the open file.
 struct lease_file {
+    lease_file(opened_file file, bool locked) noexcept : handle(std::move(file)), exclusive(locked) {}
+    lease_file(lease_file&& other) noexcept
+        : handle(std::move(other.handle)), exclusive(std::exchange(other.exclusive, false)) {}
+    lease_file(const lease_file&) = delete;
+    lease_file& operator=(const lease_file&) = delete;
+    lease_file& operator=(lease_file&&) = delete;
+    ~lease_file() {
+        if (exclusive)
+            release_lock(handle);
+    }
+
     opened_file handle;
     bool exclusive;
 };

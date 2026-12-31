@@ -40,6 +40,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
             T old = this[index];
             if (ReferenceEquals(old, value)) return;
             ThrowIfCalling();
+            Keeper?.BeforeWrite();
             Keeper?.BeforeRelease(old);
             Keeper?.Take(new ReadOnlySpan<T>(in value));
             _items[index] = value;
@@ -67,6 +68,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         if (added.Length == 0) return;
         ThrowIfCalling();
         MakeRoom(added.Length);
+        Keeper?.BeforeWrite();
         if (fresh) Keeper?.TakeFresh(added);
         else Keeper?.Take(added);
         added.CopyTo(_items.AsSpan(_count));
@@ -81,6 +83,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         if ((uint)index > (uint)_count) throw new ArgumentOutOfRangeException(nameof(index));
         ThrowIfCalling();
         MakeRoom(1);
+        Keeper?.BeforeWrite();
         Keeper?.Take(new ReadOnlySpan<T>(in item));
         Array.Copy(_items, index, _items, index + 1, _count - index);
         _items[index] = item;
@@ -102,6 +105,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     {
         T old = this[index];
         ThrowIfCalling();
+        Keeper?.BeforeWrite();
         Keeper?.BeforeRelease(old);
         _count--;
         Array.Copy(_items, index + 1, _items, index, _count - index);
@@ -115,18 +119,18 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     {
         ArgumentNullException.ThrowIfNull(match);
         List<int>? hits = null;
-        bool nested = _calling;
-        _calling = true;
+        bool nested = EnterCall();
         try
         {
             for (int i = 0; i < _count; i++)
                 if (match(_items[i])) (hits ??= []).Add(i);
         }
-        finally { _calling = nested; }
+        finally { LeaveCall(nested); }
         if (hits is null) return 0;
         ThrowIfCalling();
 
         T[] gone = new T[hits.Count];
+        Keeper?.BeforeWrite();
         for (int i = 0; i < hits.Count; i++)
         {
             gone[i] = _items[hits[i]];
@@ -152,7 +156,10 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         if (count == 0) return;
         ThrowIfCalling();
         if (Keeper is { } keeper)
+        {
+            keeper.BeforeWrite();
             foreach (T item in Items) keeper.BeforeRelease(item);
+        }
         _count = 0;
         for (int i = 0; i < count; i++)
         {
@@ -215,10 +222,9 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     {
         if (_count < 2) return;
         T[] order = ToArray();
-        bool nested = _calling;
-        _calling = true;
+        bool nested = EnterCall();
         try { Array.Sort(order, comparer); }
-        finally { _calling = nested; }
+        finally { LeaveCall(nested); }
         Reorder(order);
     }
 
@@ -301,9 +307,8 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     // What the caller hands to AddRange, read to its end before anything changes.
     private T[] Collect(IEnumerable<T> items)
     {
-        bool nested = _calling;
+        bool nested = EnterCall();
         int version = _version;
-        _calling = true;
         try
         {
             if (items is ICollection<T> collection)
@@ -323,7 +328,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         }
         finally
         {
-            _calling = nested;
+            LeaveCall(nested);
             _version = version;
         }
     }
@@ -334,6 +339,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
         while (first < order.Length && ReferenceEquals(order[first], _items[first])) first++;
         if (first == order.Length) return;
         ThrowIfCalling();
+        Keeper?.BeforeWrite();
         order.CopyTo(_items, 0);
         Commit(first, _count);
     }
@@ -345,6 +351,20 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     }
 
     internal bool IsCalling => _calling;
+
+    private bool EnterCall()
+    {
+        bool nested = _calling;
+        _calling = true;
+        if (!nested) Keeper?.Calling(true);
+        return nested;
+    }
+
+    private void LeaveCall(bool nested)
+    {
+        _calling = nested;
+        if (!nested) Keeper?.Calling(false);
+    }
 
     internal void ThrowIfCalling()
     {
@@ -425,6 +445,11 @@ internal interface ITileListKeeper<T> where T : class
     void Take(ReadOnlySpan<T> items) { }
 
     void TakeFresh(ReadOnlySpan<T> items) => Take(items);
+
+    void BeforeWrite() { }
+
+    /// <summary>The list starts or ends running code of the caller.</summary>
+    void Calling(bool entered) { }
 
     /// <summary>Reserves what a running step needs before an item can leave.</summary>
     void BeforeRelease(T item) { }

@@ -5,7 +5,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld;
 
-public sealed class TileCollisionDraftTests
+public sealed class TileCollisionRebakeTests
 {
     [Theory]
     [InlineData("allocate")]
@@ -20,7 +20,7 @@ public sealed class TileCollisionDraftTests
         var catalogs = TileWorldCatalogs.Greybox();
         RegionCoord home = default, other = new(1, 0);
         map.EnsureRegion(home);
-        TileCollisionMapHold.Hold(map, true);
+        map.Hold(true);
         Action write = entryPoint switch
         {
             "allocate" => () => map.EnsureRegion(other),
@@ -35,7 +35,7 @@ public sealed class TileCollisionDraftTests
         Assert.Equal(TileWorldRefusal.StepRunning, refusal.Reason);
         Assert.Equal(home, Assert.Single(map.Regions));
         Assert.Equal(TileCollisionFlags.None, map.Get(4, 4, 0));
-        TileCollisionMapHold.Hold(map, false);
+        map.Hold(false);
         write();
     }
 
@@ -49,23 +49,81 @@ public sealed class TileCollisionDraftTests
         doc.SetSettings(4, 4, 0, TileSettings.Blocked);
         doc.DeleteRegion(stale);
 
-        using var mirror = map.StartNativeMirror();
-        using var old = TileMapMirror.Read(map);
-        var draft = new TileCollisionDraft(map, [(new(4, 4, 1, 1), 0), (stale.Rect, 1)]);
-        Assert.Throws<ArgumentOutOfRangeException>(() => draft.Rebake(doc, catalogs));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            TileBakeAdapter.Stage(doc, catalogs, map, [(new(4, 4, 1, 1), 0), (stale.Rect, 1)])?.Dispose());
 
         Assert.Equal(TileCollisionFlags.None, map.Get(4, 4, 0));
         Assert.Contains(stale, map.Regions);
-        using var current = TileMapMirror.Read(map);
-        Assert.True(current.SharesPublicationForTests(old));
     }
 
     [Theory]
-    [InlineData("same regions", true)]
-    [InlineData("changed regions", false)]
-    [InlineData("object outside its region", false)]
+    [InlineData("a negative side", 1)]
+    [InlineData("a negative side of a turned object", 1)]
+    [InlineData("a side as long as an int", int.MaxValue)]
+    [InlineData("an area at the end of an int", 1)]
+    public void A_rebake_whose_tiles_do_not_fit_names_the_growth_and_keeps_the_flag_of_a_game(string cause, int growth)
+    {
+        TileWorldDocument doc = TileWorldTestData.FlatWorld(1, new RegionCoord(-1, 0));
+        var catalogs = TileWorldTestData.EditingCatalogs();
+        bool turned = cause == "a negative side of a turned object";
+        doc.AddObject("tree", -50, 10, 0, turned ? 1 : 0);
+        var map = TileCollisionBaker.Bake(doc, catalogs);
+        map.Or(-10, 10, 0, TileCollisionFlags.ProjectileBlocked);
+        TileObjectArchetype tree = catalogs.Archetype("tree")!;
+        if (cause == "a negative side") tree.SizeX = int.MinValue;
+        if (turned) tree.SizeZ = int.MinValue;
+        if (cause == "a side as long as an int") tree.SizeX = int.MaxValue;
+        TileRect dirty = new(cause == "an area at the end of an int" ? int.MinValue : -10, 10, 1, 1);
+
+        var refusal = Assert.Throws<ArgumentOutOfRangeException>(() => TileCollisionBaker.Rebake(map, doc, catalogs, dirty, 0));
+
+        Assert.Equal(("n", (object)growth), (refusal.ParamName, refusal.ActualValue));
+        Assert.Equal(TileCollisionFlags.ProjectileBlocked, map.Get(-10, 10, 0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_walk_keeps_the_regions_it_began_with_while_a_writer_changes_them(bool byRebake)
+    {
+        RegionCoord dropped = default, kept = new(1, 0), added = new(2, 0);
+        var catalogs = TileWorldTestData.EditingCatalogs();
+        var map = TileCollisionBaker.Bake(TileWorldTestData.FlatWorld(1, dropped, kept), catalogs);
+        var regions = map.Regions;
+        using var walk = regions.GetEnumerator();
+        Assert.True(walk.MoveNext());
+
+        if (byRebake)
+        {
+            using var edit = TileBakeAdapter.Stage(TileWorldTestData.FlatWorld(1, kept, added), catalogs, map,
+                [(dropped.Rect, 0), (added.Rect, 0)])!;
+            Assert.Equal([dropped, kept], regions);
+            edit.Exchange();
+            Assert.Equal([added, kept], regions);
+            edit.Exchange();
+            Assert.Equal([dropped, kept], regions);
+            Assert.Equal(TileCollisionFlags.None, map.Get(4, 4, 0));
+            Assert.Equal(TileCollisionFlags.Blocked, map.Get(added.OriginX, 4, 0));
+        }
+        else
+        {
+            map.RemoveRegion(dropped);
+            map.EnsureRegion(added);
+            Assert.Equal([added, kept], regions);
+            Assert.Equal(2, regions.Count);
+        }
+
+        Assert.True(walk.MoveNext());
+        Assert.Equal(kept, walk.Current);
+        Assert.False(walk.MoveNext());
+    }
+
+    [Theory]
+    [InlineData("same regions")]
+    [InlineData("changed regions")]
+    [InlineData("object outside its region")]
     [Trait("Issue", "2445")]
-    public void Install_matches_a_live_rebake_across_planes_and_preserves_flags_between_areas(string world, bool joinsAreas)
+    public void Many_areas_together_match_one_rebake_after_the_other_and_keep_the_flags_between_them(string world)
     {
         bool changeStorage = world == "changed regions";
         RegionCoord home = default, stale = new(-1, 0), added = new(1, 0), outside = new(2, 0), beyond = new(3, 0);
@@ -94,20 +152,19 @@ public sealed class TileCollisionDraftTests
             .. Enumerable.Range(0, 128).Select(i => (new TileRect(8 + i % 48, 22 + i / 48, 1, 1), 0)),
         ];
 
-        bool joined = TileCollisionUnion.TryRebake(new(map), doc, catalogs, areas);
-        var draft = new TileCollisionDraft(map, areas);
-        draft.Rebake(doc, catalogs);
-        draft.Reserve();
+        using var edit = TileBakeAdapter.Stage(doc, catalogs, map, areas);
         Assert.Equal(occupied, map.Regions.ToArray());
-        draft.Install();
+        edit!.Exchange();
         foreach (var (rect, plane) in areas) TileCollisionBaker.Rebake(expected, doc, catalogs, rect, plane);
 
         Assert.True(map.Get(135, 14, 1).HasFlag(TileCollisionFlags.ProjectileBlocked));
         Assert.Equal(expected.Regions.ToArray(), map.Regions.ToArray());
         foreach (var region in expected.Regions)
-            for (int plane = 0; plane < expected.PlaneCount; plane++)
-                Assert.Equal(expected.Planes(region)![plane], map.Planes(region)![plane]);
-        Assert.Equal(joinsAreas, joined);
+        {
+            using var expectedFlags = new TileCollisionFlagsView(expected.Block(region));
+            using var actualFlags = new TileCollisionFlagsView(map.Block(region));
+            Assert.Equal(expectedFlags.Values.ToArray(), actualFlags.Values.ToArray());
+        }
     }
 
     [Theory]
@@ -126,11 +183,9 @@ public sealed class TileCollisionDraftTests
         (TileRect Rect, int Plane)[] areas = [(new(61, 10, 1, 1), 0), (new(75, 10, 1, 1), 0)];
         if (addBeforeReapplying) Array.Reverse(areas);
 
-        var draft = new TileCollisionDraft(map,
+        using var edit = TileBakeAdapter.Stage(doc, catalogs, map,
             [.. areas, .. Enumerable.Range(0, 64).Select(i => (new TileRect(8 + i % 32, 22 + i / 32, 1, 1), 0))]);
-        draft.Rebake(doc, catalogs);
-        draft.Reserve();
-        draft.Install();
+        edit!.Exchange();
 
         Assert.True(map.HasRegion(new(1, 0)));
         Assert.Equal(TileCollisionFlags.Blocked, map.Get(62, 10, 0));
@@ -148,29 +203,11 @@ public sealed class TileCollisionDraftTests
         (TileRect Rect, int Plane)[] areas =
             [(new(65, 65, 1, 1), 0), .. Enumerable.Range(0, 128).Select(i => (new TileRect(8 + i % 48, 22 + i / 48, 1, 1), 0))];
 
-        Assert.True(TileCollisionUnion.TryRebake(map, doc, catalogs, areas));
+        // The bake already holds the object, so there is an edit only when the areas lose it.
+        using var edit = TileBakeAdapter.Stage(doc, catalogs, map, areas);
+        edit?.Exchange();
 
         Assert.Equal(TileCollisionFlags.Blocked, map.Get(64, 64, 0));
         Assert.Equal(TileCollisionFlags.None, map.Get(65, 65, 0));
-    }
-
-    [Fact]
-    public void The_first_mirror_read_can_come_between_reservation_and_installation()
-    {
-        TileWorldDocument doc = TileWorldTestData.FlatWorld(1);
-        var catalogs = TileWorldCatalogs.Greybox();
-        var map = TileCollisionBaker.Bake(doc, catalogs);
-        doc.SetSettings(4, 4, 0, TileSettings.Blocked);
-        var draft = new TileCollisionDraft(map, [(new(4, 4, 1, 1), 0)]);
-        draft.Rebake(doc, catalogs);
-        draft.Reserve();
-        using var mirror = map.StartNativeMirror();
-        using var before = TileMapMirror.Read(map);
-        draft.Install();
-        using var after = TileMapMirror.Read(map);
-
-        Assert.NotEqual(before.Generation, after.Generation);
-        Assert.Equal(TileCollisionFlags.None, before.Copy().Get(4, 4, 0));
-        Assert.Equal(TileCollisionFlags.Blocked, after.Copy().Get(4, 4, 0));
     }
 }

@@ -9,6 +9,8 @@ khaoz_tiles_copy_catalog
 khaoz_tiles_copy_manifest
 khaoz_tiles_describe_cell
 khaoz_tiles_find_path
+khaoz_tiles_find_paths
+khaoz_tiles_find_reach
 khaoz_tiles_finish_catalog
 khaoz_tiles_hash_bytes
 khaoz_tiles_is_drawable
@@ -19,6 +21,10 @@ khaoz_tiles_block_release
 khaoz_tiles_block_usage
 khaoz_tiles_load_catalog_source
 khaoz_tiles_lowest_corner
+khaoz_tiles_map_can_move
+khaoz_tiles_map_create
+khaoz_tiles_map_release
+khaoz_tiles_map_set_regions
 khaoz_tiles_patch_collision_map
 khaoz_tiles_place_box
 khaoz_tiles_place_object
@@ -65,6 +71,10 @@ khaoz_tiles_hash_region_blocks
 khaoz_tiles_load_file_region
 khaoz_tiles_read_region_file
 khaoz_tiles_share_region
+khaoz_tiles_map_bake
+khaoz_tiles_map_rebake
+khaoz_tiles_map_exchange_bake
+khaoz_tiles_map_release_bake
 khaoz_tiles_open_prefab
 khaoz_tiles_open_catalog
 khaoz_tiles_resolve_content_path

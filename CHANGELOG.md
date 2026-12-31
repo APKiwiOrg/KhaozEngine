@@ -91,7 +91,32 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   over 600 steps, out of four rounds, on an Apple M2 Max, before and after:
   - A held jump into a sheer face 2.35 to 0.40 ms on a box and 1.46 to 0.23 ms on a mesh
   - Walking between a floor and a 20 degree ramp 5.11 to 0.88 ms on a box and 3.31 to 0.50 ms on a mesh
-- `TileCollisionBaker.Rebake` no longer clears the rect before it refuses a plane that the document lacks.
+- The collision of a tile world is decided in C++ alone. `TileCollisionMap`, `TileCollision`, `TilePathfinder`,
+  `TileReach`, `TileInteractionReach` and `TileCollisionBaker` keep their names, parameters and answers and call
+  `khaoz_native`. So a process that only asks a collision map loads that library too. A new `TileEditingDocument` and a bake
+  need it even for a world without regions. An empty `TileCollisionMap` and its `Get` do not.
+- **Breaking.** `TileCollisionBaker.Bake` and `Rebake` refuse a region with another plane count than its document with
+  `RegionPlaneCountMismatch`, and `Rebake` refuses a map with another plane count with `CollisionPlaneCountMismatch`. Set
+  `PlaneCount` before you add regions, and bake a new map after you change it.
+- A refused `TileCollisionBaker.Rebake` leaves the map as it was.
+- Several threads may read a `TileCollisionMap` while one writes it. A walk of `TileCollisionMap.Regions` keeps the regions
+  it began with and no longer throws when a region is added or removed. Call `HasRegion` before you use one of them, and
+  to ask for a single region, because `Regions.Contains` walks all of them now.
+- A collision bake takes a version of the document. Several threads may still bake one document, but not while another one
+  writes or saves it. A baked document keeps a native version of itself, about 6 MB at 4,096 regions with one plane.
+- **Breaking.** A changed foliage layer no longer lists every loaded region in `TileEditingDocument.PendingRebuilds`. It is
+  one entry over the tiles that its raster covers, with the id of the layer in `TileDirtyRect.FoliageLayerId`, or two entries
+  when the layer changed its plane. Collision is not rebaked for it. A listener that grew plants again for every area reads
+  `FoliageLayerId` and grows only that layer. A listener that hands each rect to `TileWorldView.MarkDirty` needs no change.
+  An edit that changes a layer more than once still gives one entry for it on each plane, over all of its rasters.
+- **Breaking.** A walk of `TileWorldSource.KnownRegions` or `Markers` keeps the keys it began with, also when a region is
+  deleted on the way. The deleted ones were left out before. Ask `IsKnown` or `FindMarker` before you use such a key.
+- An edit, its undo, a dirty check and a marker lookup of a tile world cost the same however many regions are loaded. One
+  painted tile walked all of them before. The first edit of a document still does, and so does a change of its plane count,
+  tile size or plane height.
+- A save of a tile world frees its lock when it ends, also when the process started a child while the save ran.
+- **Breaking.** A tile world whose `tileSize` is infinite is refused when it is read. Such a file could be written by hand
+  only.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.
@@ -366,6 +391,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Native ABI 63 adds the `nav` area to the `worlddata` domain. `khaoz_nav_map_create` and `khaoz_nav_search_create` hold
   a map and a search, `khaoz_nav_find_paths` answers many path questions in one call, and `khaoz_nav_check_segments`,
   `khaoz_nav_find_starts`, `khaoz_nav_list_cells` and `khaoz_nav_read_columns` answer what a mover asks beside them.
+- Native ABI 65 adds live collision maps whose memory a caller lends, with `khaoz_tiles_map_create`,
+  `khaoz_tiles_map_release`, `khaoz_tiles_map_set_regions`, `khaoz_tiles_map_can_move`, `khaoz_tiles_map_bake`,
+  `khaoz_tiles_map_rebake`, `khaoz_tiles_map_exchange_bake` and `khaoz_tiles_map_release_bake`. It also adds
+  `khaoz_tiles_find_paths` and `khaoz_tiles_find_reach`, which search such a map.
 - Native ABI 64 lets the producers calculate once. `khaoz_producers_ground_cover`, `khaoz_producers_tile_ground`,
   `khaoz_producers_tile_interiors_meshes`, `khaoz_producers_tile_interiors` and `khaoz_producers_prop_cluster` take no
   buffers any more. They return a token with pointers to the finished rows, which `khaoz_producers_release` ends.
@@ -390,7 +419,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The `tiles` ABI also answers what TileWorld derives from a published world: corner, bilinear and drawn heights,
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
   placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
-  each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
+  each answer against the managed or the frozen one across edits, saves and reloads. The public methods for collision,
+  moves, paths and reach call it, the others stay managed.
 - **Breaking.** A map file has a largest size. A one-file map, a `map.json` and a tile file can have 128 MiB each. A
   one-file map and a `map.json` can have 4,194,304 objects and lists, and a tile file 1,048,576 placements, spawns,
   player spawns and sculpt tiles together. A one-file map or a `map.json` of an older format version can have 48 MiB.
@@ -898,7 +928,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 63 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 65 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

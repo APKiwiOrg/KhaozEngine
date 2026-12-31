@@ -292,6 +292,31 @@ class NativeAbiGuardTests(unittest.TestCase):
             result = self.run_guard("--source")
             self.assertEqual(result.returncode, 1, result.stderr)
 
+    def test_every_token_kind_has_a_number_of_its_own(self):
+        with (self.root / "native/areas.txt").open("a", newline="\n") as areas:
+            areas.write("worldstore test_domain\n")
+        with (self.headers / "khaoz_native.h").open("a", newline="\n") as umbrella:
+            umbrella.write('#include "khaoz_worldstore.h"\n')
+        for path in (self.headers / "khaoz_worldstore.h", self.exports / "worldstore.txt",
+                     self.interop / "KhaozNative.Worldstore.g.cs"):
+            write_lf(path, "")
+        world = "native/src/abi/worldstore_tokens.hpp"
+        for path in (world, "native/src/physics/world/handle_table.hpp"):
+            (self.root / path).parent.mkdir(parents=True)
+            write_lf(self.root / path, (ROOT / path).read_text(encoding="utf-8"))
+        self.assert_passed(self.run_guard("--source"))
+        source = (ROOT / world).read_text(encoding="utf-8")
+        opening = "enum class token_kind : uint64_t {\n"
+        for member, reason in (("copied = 0x5700008000000000ULL", "copied share 0x5700008000000000"),
+                               ("in_physics = 0x5740004000000000ULL", "physics kind constraint"),
+                               ("counting = 0x5740008000000001ULL", "bits 0 to 35"),
+                               ("implied", "a number of its own")):
+            with self.subTest(member):
+                write_lf(self.root / world, source.replace(opening, f"{opening}    {member},\n"))
+                result = self.run_guard("--source")
+                self.assert_rejected(result, "token-kind")
+                self.assertIn(reason, result.stderr)
+
     def test_linked_exports_match_selected_domains(self):
         system = platform.system()
         arch = "arm64" if platform.machine() in {"aarch64", "arm64"} else "x64"

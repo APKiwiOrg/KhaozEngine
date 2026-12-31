@@ -21,6 +21,8 @@ internal sealed class ThemeFile
     /// <summary>The path below the folder of the theme, with forward slashes.</summary>
     internal string RelativePath { get; }
 
+    internal bool HasSamePath(ThemeFile other) => _root == other._root && RelativePath == other.RelativePath;
+
     internal ThemeRefusedException Refused(ThemeRefusal reason, string prose, Exception? inner = null) =>
         ThemeRefusedException.OfFile(_place, reason, RelativePath, prose, inner);
 

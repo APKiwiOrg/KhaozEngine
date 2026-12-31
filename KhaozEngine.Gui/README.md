@@ -1539,6 +1539,10 @@ outside a window draws its lights at the end of the box. Window bounds and scrol
 Its own light can extend beyond the window bounds. A window fade includes these lights when the window and its lights
 are recorded together in the same canvas layer. A partial bar cuts only the right edge of the fill and its light.
 
+The preparation worker opens the font files along with the theme. A changed font is detected the same way as a changed
+picture. The live theme stays in use if a font cannot open. A factor change or theme reload keeps faces for unchanged
+files, so their existing canvas glyph pages can be reused.
+
 ### Text styles
 
 An entry of `texts` has `parent`, `font`, `size`, `line` (times the size), `spacing`, `thicken`, `color`, `outline` (`width` and

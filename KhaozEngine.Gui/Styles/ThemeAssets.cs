@@ -2,28 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render2D.Internal;
 
 namespace KhaozEngine.Gui.Styles;
-
-internal sealed record PreparedTheme(Theme Theme, float Factor, ThemeAtlasData Atlas, ThemeFileStamp[] Stamps)
-{
-    internal static Task<PreparedTheme> PrepareAsync(ThemeLibrary library, string name, float factor, bool notices = false) =>
-        Task.Run(() => Read(library, name, factor, notices));
-
-    internal static PreparedTheme Read(ThemeLibrary library, string name, float factor, bool notices)
-        => Read(library, name, factor, notices, []);
-
-    internal static PreparedTheme Read(ThemeLibrary library, string name, float factor, bool notices, List<ThemeFileStamp> stamps)
-    {
-        ThemeDocument document = ThemeStack.Read(library, name, stamps);
-        Theme theme = ThemeReader.Build(document, name, notices, stamps);
-        ThemeAtlasData data = ThemeAtlasData.Build(theme, factor);
-        foreach (ThemeFileStamp file in stamps)
-            if (!file.IsCurrent())
-                throw file.File.Refused(ThemeRefusal.FileChanged, "the file changed while the theme was prepared.");
-        return new(theme, factor, data, [.. stamps]);
-    }
-}
 
 internal sealed class ThemeAssets : IDisposable
 {
@@ -37,29 +18,36 @@ internal sealed class ThemeAssets : IDisposable
     private Preparation? _candidate;
     private Queued? _queued;
     private ThemeFileStamp[] _stamps;
+    private ThemeFonts _fonts;
     private bool _disposed;
 
     internal ThemeAssets(IGpuDevice device, PreparedTheme first, Action<ThemeNotice>? notices = null)
     {
         _device = device;
         _notices = notices is not null;
-        _stamps = first.Stamps;
-        Factor = first.Factor;
-        Atlas = ThemeAtlas.Upload(device, first.Atlas);
-        try
+        using (first)
         {
-            Styles = new ThemeStyles(first.Theme, notices);
-        }
-        catch
-        {
-            Atlas.Dispose();
-            throw;
+            _stamps = first.Stamps;
+            Factor = first.Factor;
+            Atlas = ThemeAtlas.Upload(device, first.Atlas);
+            try
+            {
+                Styles = new ThemeStyles(first.Theme, notices);
+                _fonts = first.TakeFonts();
+            }
+            catch
+            {
+                Atlas.Dispose();
+                throw;
+            }
         }
     }
 
     internal ThemeStyles Styles { get; }
     internal ThemeAtlas Atlas { get; private set; }
     internal float Factor { get; private set; }
+
+    internal NativeFont Font(int index) => _fonts[index];
 
     /// <summary>Prepares a theme, or queues it to start when ApplyReady consumes the active preparation.</summary>
     internal Task Queue(ThemeLibrary library, string name, float factor)
@@ -82,8 +70,13 @@ internal sealed class ThemeAssets : IDisposable
     private Task Schedule(Request request, ThemeFileStamp[]? previous)
     {
         var stamps = new List<ThemeFileStamp>();
-        Task<PreparedTheme?> task = Task.Run<PreparedTheme?>(() => previous is null || Changed(previous)
-            ? PreparedTheme.Read(request.Library, request.Name, request.Factor, _notices, stamps) : null);
+        ThemeFonts previousFonts = _fonts.Retain();
+        Task<PreparedTheme?> task = Task.Run<PreparedTheme?>(() =>
+        {
+            using (previousFonts)
+                return previous is null || Changed(previous)
+                    ? PreparedTheme.Read(request.Library, request.Name, request.Factor, _notices, stamps, previousFonts) : null;
+        });
         _candidate = new(task, stamps, previous is not null);
         return task;
     }
@@ -94,25 +87,39 @@ internal sealed class ThemeAssets : IDisposable
         RequireDeviceThread();
         if (_candidate is not { Task.IsCompleted: true } ready) return false;
         _candidate = null;
-        if (_queued is { } queued)
+        try
         {
-            _queued = null;
-            queued.Start.SetResult(Schedule(queued.Request, null));
+            if (ready.IsFileCheck && ready.Stamps.Count > 0)
+                _stamps = [.. ready.Stamps];
+            using PreparedTheme? candidate = ready.Task.GetAwaiter().GetResult();
+            if (candidate is null) return false;
+            Apply(candidate);
+        }
+        finally
+        {
+            if (_queued is { } queued)
+            {
+                _queued = null;
+                queued.Start.SetResult(Schedule(queued.Request, null));
+            }
         }
 
-        if (ready.IsFileCheck && ready.Stamps.Count > 0)
-            _stamps = [.. ready.Stamps];
-        if (ready.Task.GetAwaiter().GetResult() is not { } candidate) return false;
+        Styles.ReportNotices();
+        return true;
+    }
 
+    private void Apply(PreparedTheme candidate)
+    {
         ThemeAtlas next = ThemeAtlas.Upload(_device, candidate.Atlas);
-        ThemeAtlas old = Atlas;
+        ThemeAtlas oldAtlas = Atlas;
+        ThemeFonts oldFonts = _fonts;
         Atlas = next;
+        _fonts = candidate.TakeFonts();
         _stamps = candidate.Stamps;
         Factor = candidate.Factor;
         Styles.Replace(candidate.Theme);
-        old.Dispose();
-        Styles.ReportNotices();
-        return true;
+        oldAtlas.Dispose();
+        oldFonts.Dispose();
     }
 
     private static bool Changed(ThemeFileStamp[] stamps)
@@ -128,11 +135,16 @@ internal sealed class ThemeAssets : IDisposable
         RequireDeviceThread();
         _disposed = true;
         if (_candidate is { Task: var pending })
-            _ = pending.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            _ = pending.ContinueWith(static task =>
+            {
+                if (task.IsCompletedSuccessfully) task.Result?.Dispose();
+                else _ = task.Exception;
+            }, TaskContinuationOptions.ExecuteSynchronously);
         _candidate = null;
         _queued?.Start.SetCanceled();
         _queued = null;
         Atlas.Dispose();
+        _fonts.Dispose();
     }
 
     private void RequireDeviceThread()

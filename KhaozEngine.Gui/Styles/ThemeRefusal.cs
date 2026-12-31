@@ -103,4 +103,6 @@ internal enum ThemeRefusal
     PictureUpload,
     /// <summary>A file changed while its theme was prepared.</summary>
     FileChanged,
+    /// <summary>The native renderer could not open the font.</summary>
+    FontDecode,
 }

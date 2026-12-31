@@ -179,6 +179,7 @@ public sealed class ThemeRecordingTests
                 Set(json, "styles/box/hover", hover);
                 Set(json, "styles/box/change", "100");
             });
+            _fixture.WriteRenderableFont();
             Assets = new ThemeAssets(_device, PreparedTheme.Read(_fixture.Library, Main, 1, notices: false));
             Draw = new ThemeDrawing(Rows);
             Style = Assets.Styles.Style("box");

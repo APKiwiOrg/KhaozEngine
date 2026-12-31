@@ -60,6 +60,9 @@ internal sealed class ThemeFixture : IDisposable
         WriteTheme(json, theme);
     }
 
+    internal void WriteRenderableFont(string theme = Main) =>
+        WriteFile("plain.ttf", KhaozEngine.Render2D.DefaultFont.Bytes, theme);
+
     internal string Folder(string theme = Main) => Path.Combine(Root, theme);
 
     internal void Offer(string theme)

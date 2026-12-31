@@ -125,12 +125,14 @@ public sealed class ThemeAtlasTests
     [Theory]
     [InlineData("theme.json")]
     [InlineData("test.png")]
+    [InlineData("plain.ttf")]
     public void A_theme_edit_invalidates_the_stamp_of_the_changed_file(string file)
     {
         using var fixture = new ThemeFixture();
         fixture.WriteSmall(Main, json => Set(json, "pictures/swatch", """{"file":"test.png","density":1}"""));
         fixture.WriteFile("test.png", PngWriter.Encode(new byte[4], 1, 1));
-        PreparedTheme prepared = PreparedTheme.Read(fixture.Library, Main, 1, notices: false);
+        fixture.WriteRenderableFont();
+        using PreparedTheme prepared = PreparedTheme.Read(fixture.Library, Main, 1, notices: false);
         ThemeFileStamp stamp = Assert.Single(prepared.Stamps, entry => entry.File.RelativePath == file);
         Assert.True(stamp.IsCurrent());
         string path = Path.Combine(fixture.Folder(), file);

@@ -304,7 +304,7 @@ public sealed partial class NativeSceneRendererTests
 
         internal void Write(string contents)
         {
-            System.IO.File.WriteAllText(File("font.ttf"), "font");
+            System.IO.File.WriteAllBytes(File("font.ttf"), KhaozEngine.Render2D.DefaultFont.Bytes);
             System.IO.File.WriteAllText(File("theme.json"), $$$"""
                 {"format":1,"fonts":{"plain":{"file":"font.ttf"}},
                 "texts":{"text":{"font":"plain","size":16,"line":1,"color":"#ffffff"}},

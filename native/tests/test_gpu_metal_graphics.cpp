@@ -532,7 +532,7 @@ fragment float4 shade(texture2d<float> color [[texture(5)]]) { return color.read
         elements[0].dynamic_offset = 1;
         auto layout_desc = record<khaoz_gpu_resource_layout_desc>();
         layout_desc.elements = elements.data();
-        layout_desc.element_count = elements.size();
+        layout_desc.element_count = static_cast<uint32_t>(elements.size());
         khaoz_gpu_handle layout{};
         ok(khaoz_gpu_resource_layout_create(owner, &layout_desc, &layout, nullptr));
 
@@ -572,7 +572,7 @@ fragment float4 shade(texture2d<float> color [[texture(5)]]) { return color.read
         auto set_desc = record<khaoz_gpu_resource_set_desc>();
         set_desc.layout = layout;
         set_desc.bindings = bindings.data();
-        set_desc.binding_count = bindings.size();
+        set_desc.binding_count = static_cast<uint32_t>(bindings.size());
         khaoz_gpu_handle set{};
         ok(khaoz_gpu_resource_set_create(owner, &set_desc, &set, nullptr));
 

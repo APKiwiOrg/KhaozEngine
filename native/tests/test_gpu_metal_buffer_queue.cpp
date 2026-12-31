@@ -34,7 +34,7 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_commands_end(owner, first, nullptr));
         ok(khaoz_gpu_resource_destroy(owner, source, nullptr));
         ok(khaoz_gpu_submit(owner, second, nullptr, 0, nullptr));
-        ok(khaoz_gpu_submit(owner, first, fences.data(), fences.size(), nullptr));
+        ok(khaoz_gpu_submit(owner, first, fences.data(), static_cast<uint32_t>(fences.size()), nullptr));
         device.wait();
 
         for (const auto fence : fences) {
@@ -110,16 +110,19 @@ TEST_SUITE("GpuMetal") {
             first.back() = second.back() = initial.back();
         }
 
-        ok(khaoz_gpu_buffer_update(owner, uniform, 0, initial.data(), initial.size(), nullptr));
+        ok(khaoz_gpu_buffer_update(owner, uniform, 0, initial.data(), static_cast<uint32_t>(initial.size()), nullptr));
         const auto vertex = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_VERTEX));
         ok(khaoz_gpu_commands_begin(owner, commands, nullptr));
-        ok(khaoz_gpu_commands_update_buffer(owner, commands, vertex, 0, initial.data(), initial.size(), nullptr));
+        ok(khaoz_gpu_commands_update_buffer(owner, commands, vertex, 0, initial.data(),
+                                            static_cast<uint32_t>(initial.size()), nullptr));
         auto data = first;
         ok(khaoz_gpu_commands_update_buffer(owner, commands, uniform, offset, data.data() + offset, length, nullptr));
-        ok(khaoz_gpu_commands_copy_buffer(owner, commands, uniform, 0, staging, 0, first.size(), nullptr));
+        ok(khaoz_gpu_commands_copy_buffer(owner, commands, uniform, 0, staging, 0, static_cast<uint32_t>(first.size()),
+                                          nullptr));
         data = second;
         ok(khaoz_gpu_commands_update_buffer(owner, commands, uniform, offset, data.data() + offset, length, nullptr));
-        ok(khaoz_gpu_commands_copy_buffer(owner, commands, uniform, 0, staging, first.size(), second.size(), nullptr));
+        ok(khaoz_gpu_commands_copy_buffer(owner, commands, uniform, 0, staging, static_cast<uint32_t>(first.size()),
+                                          static_cast<uint32_t>(second.size()), nullptr));
         data.fill(0xff);
         ok(khaoz_gpu_commands_end(owner, commands, nullptr));
         ok(khaoz_gpu_submit(owner, commands, &fence, 1, nullptr));

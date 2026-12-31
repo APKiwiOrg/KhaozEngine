@@ -2617,6 +2617,27 @@ parallel detailed console output cannot attribute totals to an assembly. That jo
 the checks list, and its job summary carries the per-assembly totals summed across the shards. The software
 legs' push path, a bake dispatch and a `renderTestFilter` dispatch stay one job per leg under their old names.
 
+**Refreshing shard timings**
+
+1. Pick a recent full run or landing and the comparable runs listed in the shard planner's header.
+   Download each part that runs a render slice, including Metal's `projects-1`, with
+   `gh run download RUN_ID -n shard-trx-BACKEND-SHARD -D RUN_ID/SHARD`. For Metal, use `metal-native`
+   as the artifact backend for either plan and record the ordinary-project and window test steps separately.
+   Read the job and step times with `gh run view RUN_ID --json jobs`.
+2. Join each TRX result to its test definition by `testId`. Sum the durations of executed
+   `KhaozEngine.Render.Tests` rows by fully qualified method name, including all the rows of each theory.
+   For Vulkan, sum the proposed slice's methods. For Metal, sum methods in each class, assign
+   parallel classes in their start order to the first available of three workers, then add the serial
+   collections. Add the job time outside that render test host, including setup, any build, the ordinary
+   tests on `projects-1` and the separate window contracts on `render-2`.
+3. Move a costly method or class rule from the longest slice to a lighter one. Add an explicit rule for a
+   method currently in the catch-all. Recalculate with the first matching rule taking precedence and compare
+   the longest job across runs. Keep the catch-all last.
+4. Run `python3 -B scripts/gpu-test-shards.py check-render BACKEND LISTING` on a fresh Render.Tests
+   `dotnet test --list-tests` listing. Use `metal-landing` for the landing plan. The tooling fixture
+   `scripts/tests/gpu-test-shards.test.sh` checks that every listed method is assigned exactly once and
+   that the guard rejects overlaps and gaps.
+
 The suite each leg runs is split by trigger, from measured hosted-runner cost
 (`KE_GPU_TESTS=1`, `fail-fast: false`).
 

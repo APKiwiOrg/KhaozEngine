@@ -147,8 +147,9 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   `FrozenTileWaterUlp`, a hash-pinned test-side copy that never follows the production helper. See the
   [analyzer README](../KhaozEngine.CodeHealth.Analyzers/README.md#subnormal-float-constants) for what the rule
   flags and cannot see.
-- A GPU test draws with the default renderer, which is what games get. It names `RendererKind.Managed` or sets
-  `KE_RENDERER=managed` only when it reads managed objects, is one arm of a paired row or tests the choice, and
+- A GPU test and a golden bake draw with the default renderer, which is what games get. The choice stays internal,
+  because the managed renderer goes: no public member selects or reports it. A test names `RendererKind.Managed` or
+  sets `KE_RENDERER=managed` only when it reads managed objects, is one arm of a paired row or tests the choice, and
   `scripts/managed-renderer-tests.txt` lists it with its group, number and reason. A row that is red on the native
   renderer is a renderer defect, never a reason to pin it. `scripts/check-managed-renderer-tests.py` fails CI on a
   mention that is not listed, a stale file or a count above the number found. Adding a file or increasing its count
@@ -168,6 +169,9 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   A changed theory row value requires a test run to detect. A listed test must not stand behind `#if`. The same script refuses a test of a native category
   whose attribute skips by operating system alone, because the native suites refuse a skipped case on that system.
   Use `[WindowsNativeFact]` or a discoverer that collects the test only where it runs.
+- The rows of a theory are known before the run. Leave `DisableDiscoveryEnumeration` out and use data that xUnit can
+  serialize. Otherwise the test list has one entry and the run many results, and the full GPU suites refuse that,
+  because a missing row would go unnoticed. `scripts/ci-product-trx.py` finds such a test in the pull request.
 - A test that needs private state uses an internal `<Thing>ForTests` seam beside the type, never reflection.
   A seam returns the narrowest thing the test reads: a value, a count, an identity predicate or token, a
   snapshot copy or a genuine read-only view. It never returns a live mutable collection behind an
@@ -315,18 +319,27 @@ In this repository:
 - Rule 12's category is excluded by every default filter (`product-ci.yml`, `ci.yml`,
   `cross-platform-gpu.yml`). Run it on demand with the cross-platform-gpu `renderTestFilter` input set to
   `Category=Diagnostic`. Issue #491 is the precedent: a wall-clock bound that flaked on a loaded shared runner.
+- Rule 13 also covers a bounded wait for work beside the test. Start such work, and whatever releases it, with
+  `DedicatedThread.Run` from `test-shared`, never with `Task.Run`. On a busy runner the thread pool has no free
+  thread, so the work starts too late and a correct product turns the test red. See
+  [Work beside a test](../test-shared/README.md#work-beside-a-test).
 - Rule 14's reference is `tools/Renderer.Perf.Tooling.Tests`, outside `KhaozEngine.slnx`. It runs on the free
   `tooling-validation.yml` workflow when its own inputs change, never in the engine full suite. `tools/Items.Benchmark.Tests`,
   `tools/NavCapture.Research.Tests` and `tools/PhysicsTrace.Tests` follow the same pattern. Which project a tooling family lives in is the owner's
   decision, family by family, and moving one means out of the engine's default CI run, never deletion.
-- Rule 6's shared helpers include `test-shared` (allocation measurement, serialized reporting) and each area
-  test project's fixtures. Process-global state still needs a `DisableParallelization` collection (see
-  above).
+- Rule 6's shared helpers include `test-shared` (allocation measurement, serialized reporting, work on a thread of
+  its own) and each area test project's fixtures. Process-global state still needs a `DisableParallelization`
+  collection (see above).
 - A test that no job of a landing runs turns `CI passed` red. A full pull request run also checks for gaps
   against the last full landing. Let a job run the test, or put it into `scripts/tests-without-a-run.json`
   with the reason and where it runs instead. A job that runs tests uploads its result files in a step named
   `Keep test results: ARCHIVE`. See
   [the check](design/CI-SELECTIVE-TESTS.md#a-landing-names-every-test-that-no-job-runs).
+- A landing runs an ordinary test on a Mac only when it draws or has the trait `MacLanding`. Shipped code for macOS needs
+  `[Trait("MacLanding", "KhaozEngine.Project")]` on the test class that covers it, or a convention check is red. Keep the
+  marked tests short, since the whole set has two minutes. A new attribute for tests that draw gives the trait
+  `GpuDevice=Required`, as `GpuFact` does. See
+  [the set](design/CI-SELECTIVE-TESTS.md#the-tests-of-a-landing-that-need-a-mac).
 
 Mark headless physics conformance cases that must run on every shipping native RID with
 `[Trait("Category", "NativePhysics")]`, and build their worlds through `test-shared/PhysicsBackendWorlds.cs`,
@@ -367,11 +380,15 @@ checks, then enqueue again.
 
 A merge group whose tree and base match a same-repository PR run that passed every route the group
 selects reuses that run. `Test: secrets` scans history on every Product CI run, including a reused tree, except a label removal that carries the prior verdict for the same head.
-The full Metal suite and the macOS renderer tooling row run when their routes are selected. Foliage
+The Metal shards of a landing run when the GPU route is selected. Foliage
 and Windows console skip their test jobs on reuse. A fork PR, a held route the group selects, a
 fallback full scope, a newer failed attempt, a retained-stage miss or any lookup failure runs the group
 in full. The rules are in
 [Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
+
+`Nightly Mac` runs the complete Metal and headless renderer tooling suites at 21:10 UTC. `Nightly Windows` runs the
+complete Windows Vulkan suite at 21:25 UTC. Each runs its tests when main has changed since its last green result.
+Red, cancelled or missing nights are recorded in that platform's issue. See [Nightly results](CROSS-PLATFORM.md#nightly-results).
 
 Product CI runs the managed native tests in `Test: native-managed-<rid>` against the shipping stage
 and fixture archive uploaded by `Build: native-<rid>`. Each RID has its own build and managed test job
@@ -403,15 +420,17 @@ The Release wrapper stages a verified host `khaoz_native` library before buildin
 require the `physics` domain. Test projects that reach Terrain, TileWorld or MapDoc through project
 references also require `worlddata`. Test projects that reach Render3D require `render` for CPU operations
 such as preparing rigid meshes. The `render` domain depends on `gpu`. Use the wrapper or set
-`KhaozNativeLibPath` to a verified host library directory for a direct build. A qualified local fallback
-builds the required domains and only the library, not the native test programs.
+`KhaozNativeLibPath` to a verified host library directory for a direct build. See
+[local stages](../native/README.md#native-backed-managed-tests) for how the wrapper finds or builds the library.
 The wrapper fails when it cannot stage a required library. Library-only staging keeps the managed
 image comparator for ordinary source tests.
 
 The [shared Metal test build](CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) sets
 `KhaozNativeStageLater=true` to compile the reduced Release solution while the native build runs.
-It compiles under the hosted Mac checkout path to preserve `CallerFilePath` fixture lookup. Each Mac
-restores its shard solution and selects and stages the verified `osx-arm64` library under the
+It compiles under the hosted Mac checkout path to preserve `CallerFilePath` fixture lookup. Each shard
+of a reused landing fetches the archive from the vouching PR run, checks its tree record and compiles
+locally if the archive is unavailable or its tree cannot be verified. Each Mac restores its shard
+solution and selects and stages the verified `osx-arm64` library under the
 [native stage rules for test builds](../native/README.md#verified-staging-and-packaging).
 `dotnet test --no-build` still checks the output library and required domains before starting VSTest.
 
@@ -438,6 +457,16 @@ from the required Product CI run.
 With `--tooling` it starts only `Test: tooling`, which runs the whole script manifest and gives no Product CI
 verdict. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
 
+Use `python3 -B scripts/linux-check.py --windows native` for an MSVC compile or native CTest failure.
+Use `python3 -B scripts/linux-check.py --windows managed` for a managed Windows failure. The latter
+builds and runs the Windows product parts selected by the branch diff. Both use hosted Windows
+runners, with an Ubuntu scope job for the managed check.
+
+The hosted full managed checks took about 12 to 14 minutes with a retained native stage. The
+native check took about 28 minutes with its two CTest jobs running in parallel.
+[Managed check timing](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/52880785964)
+and [native check timing](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/52876294049).
+
 ### Hosted timing
 
 Time code with the `Hosted timing` workflow, because a number from a shared desktop is noise. Start it by hand:
@@ -450,6 +479,9 @@ It builds the engine, the shipping native library and the program of that ref in
 to five jobs (`repeats`) on standard Linux or Windows machines (`systems`). Each job may take 45 minutes. Output,
 processor name and load stand in the run summary and in the artifact `timing` for seven days. `native-target` also
 builds one CMake program. The program finds it in the folder `TIMING_NATIVE` and leaves files in `TIMING_OUTPUT`.
+
+A number depends on what the process ran before it. Warm up before comparing code, also time each case as the first one
+of a new process, and say which of the two a number is.
 
 It measures and never judges. A job fails when the program does, so a program never fails because of a time, and no
 gate reads a run. The timing program stays on its branch and never lands. Compare both sides inside one job, because
@@ -541,10 +573,15 @@ several classes takes more than 150 seconds, so a busy machine does not change t
 A complete test result supplies class times even when a test failed.
 
 On macOS every step that draws uses a Metal shader cache folder that no other running step has, of any worktree. Metal
-can truncate a file that another process has mapped, and that process then can die in `MTLCompilerFSCache`. CTest runs
-its cases there one after the other. The folders are `khaozengine-gate-<number>` below `getconf DARWIN_USER_CACHE_DIR`.
-A step takes the lowest free one, so they stay filled, since an empty one can double the time of a step. One that a
-stopped run left is free again after a day.
+can truncate a file that another process has mapped, and that process then can die in `MTLCompilerFSCache`. The folders
+are `khaozengine-gate-<number>` below `getconf DARWIN_USER_CACHE_DIR`. A step takes the lowest free one, so they stay
+filled, since an empty one can double the time of a step. One that a stopped run left is free again after a day.
+
+The native tests are three steps, so each has a shader cache of its own. `native tests on Vulkan` takes the cases with
+the label `gpu-driver`, which open no window. `native tests of worlddata` takes the domain that needs most of the time,
+as Product CI does, and `native tests` takes all others. The steps can run side by side, and one that fails does not stop
+the others. In each CTest runs four cases side by side. Those that open a window or a Metal device,
+also through MoltenVK, hold one lock, so one of them runs at a time (see [`native/README.md`](../native/README.md)).
 
 The renderer faults start with the filters of Product CI from
 [`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py). The gate can split each filter further
@@ -556,6 +593,9 @@ Product CI has to pass before a merge as well, so a final run leaves it the ordi
 the other projects, the remaining script tests and the lint of the other sources. The verdict names each with its job,
 which runs it where the change reaches it. Builds for other hosts, sanitizers, packing and windowed tests run in
 hosted CI alone, so no run of the gate takes the focus of the desktop.
+
+For a stack of pull requests one final run on the top is enough, when the top holds the lower heads and is compared with
+the same main.
 
 Working and final runs select managed script tests from the tooling validation projects outside the solution.
 For a changed file under `scripts/`, the gate starts with C# files that name it and follows the types they declare
@@ -594,9 +634,16 @@ shaders or the C# renderer the verdict of a final run therefore ends with the co
 window tests of the Metal leg run in the merge queue and not in a pull request. After a change of the windows, their
 presentation on Metal or the close of a device the verdict names a Metal run with the ordinary renderer for them as
 well, because `renderer=native` skips them. After any other native change it names no run, since the landing runs the full
-Metal suite, windows included. Start the runs by hand once the whole Product CI run of the commit is
-green, because they take its native build and most of their jobs fail at once without it. Start one after the other,
-since a new run on a branch cancels the last one.
+Metal suite, windows included. A new run on a branch cancels the last one, so a second run at the same time needs a
+second branch at the same commit.
+
+Start a GPU run by hand as soon as `Build: native-<rid>` is green in the Product CI run of the commit, for each platform
+that it tests. It takes the library from there, and without one most of its jobs fail at once. Its job
+`Confirm the library source` then waits for the native tests of that platform, up to 90 minutes after the GPU jobs, and
+only green ones count. See [Library of a GPU run started by hand](CROSS-PLATFORM.md#library-of-a-gpu-run-started-by-hand).
+
+The jobs of `windows-vulkan-native` take 48 to 126 minutes. Start that run together with the final gate and not after
+it. A change of code that draws enters the merge queue once the run is finished and green.
 
 | Exit code | Meaning |
 |---|---|
@@ -634,6 +681,8 @@ source that something moved, renamed or put back since its last build. A CI envi
 
 - Logs are in `native/out/gate/runs/<run>/<part>/`, one for each step, with test results beside them. The verdict names
   the log of each failed step, `summary.json` holds the whole result, and the last ten runs are kept.
+  A red part also prints each failed step and up to 50 failed tests with the first line of their message. With `build-slot`
+  that stands in the part's log under `~/.local/state/build-slot/logs/`, which outlives the worktree by some days.
 - `--list` prints the steps a run would take, why and for about how long, and runs nothing. `--no-receipts` runs every
   chosen step.
 - Delete `native/out/gate/` when a receipt or the gate's own Git index looks wrong. It also holds the record of the
@@ -769,17 +818,19 @@ and packs, executes the three SQL Server jobs and never publishes. A tag push re
 pre-tag gate when `scripts/ci-prior-gate.sh` finds a successful manual run of `ci` at the tag's exact
 commit. It restores, builds, packs and publishes, skips the full test, determinism and SQL Server
 jobs, and cites the reused run's URL. Without such a run, or on lookup doubt, the tag runs the whole
-manual path and publishes. See [CI selection and release design](design/CI-SELECTIVE-TESTS.md).
+manual path. In both cases it publishes only with a green complete Metal suite at the tag's commit. See
+[CI selection and release design](design/CI-SELECTIVE-TESTS.md).
 
 `python3 -B scripts/check_conventions.py` runs every convention check of the repository side by side, in one to two
 minutes on a busy Mac. It waits for all of them and shows each red one with its output. `CHECKS` in that file is the one list.
 `Test: conventions` of Product CI and the `ci` workflow run the script, and the native gate makes a step of each entry, so
 a new check is one new entry. The script runs the whole-tree guards with `--tree`, the lists of managed renderer tests,
-Vulkan skips and required test names, and the document versions. It also fails when the baseline of the prose or the file
-size check is gone, because those two pass without one. Through build-slot it is one job of kind `lint`.
+Vulkan skips and required test names, the Mac tests of a landing, and the document versions. It also fails when the
+baseline of the prose or the file size check is gone, because those two pass without one. Through build-slot it is one
+job of kind `lint`.
 
-Run by hand, the check of the managed renderer tests sees tracked files only, so add a new test with `git add -N`
-first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
+Run by hand, the checks of the managed renderer tests and of the Mac tests see tracked files only, so add a new file with
+`git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
 file by its content in the index, or by its working copy when `git diff` lists it, because opening every file takes
 minutes on a machine that scans each open. They skip an untracked file until it is added.
 `scripts/check-doc-versions.sh` reads projects from disk, so an untracked project already needs its documentation. A
@@ -950,6 +1001,19 @@ default inputs runs the full suite on every backend. Tag that same commit. The t
 `prior-gate` job logs the reused run's URL, which the release report cites as the test evidence beside
 the tag run itself. A tag run that logs no reuse ran the full suite again, which is correct but means
 the gate dispatch was missing, red or at another commit.
+
+The tag run publishes nothing unless the complete Metal suite is green at exactly the tagged commit. Its `metal-gate`
+job reads the job `macos-26 / metal-native / full suite` of the `cross-platform-gpu` dispatches and the
+[nightly Mac runs](CROSS-PLATFORM.md#nightly-mac-run) at that commit. The newest result decides, and no answer from
+GitHub means no release. That job is red when `Confirm the library source` is not green, so its name alone is enough.
+The `ci` dispatch before the tag reports the same state and never fails for it. After a refusal
+start the suite on the tag, wait until it is green and rerun the failed job of the tag run:
+
+```sh
+gh workflow run cross-platform-gpu.yml --ref vX.Y.Z -f legs=metal-native
+gh run rerun <tag run> --failed
+```
+
 Locally run only the whole-tree guards and `scripts/pack-local-feed.sh`. Do not repeat the full suite
 on the dev Mac. A push to `main` cancels an in-flight `ci` dispatch because both share the `ci`
 concurrency group for `main`, and the release lock prevents that push. The `cross-platform-gpu`
@@ -960,6 +1024,10 @@ open issue that tracks it as intermittent. Those tests and the code they exercis
 the previous release tag. Every other test and leg of the gate passes. The release report records the
 issue, the failing run and that comparison. Any other failure blocks the release, and a waiver never
 covers a test that is new or whose code changed in the release.
+
+In the Metal suite the tag run also needs a green result after such a flake. Rerun the failed jobs of that run with
+`gh run rerun <run> --failed`, and the newest attempt counts. The native stage of a run is kept for one day. After that
+start a new run. A flake that fails in every attempt blocks the release until it is fixed.
 
 ## Documentation governance
 

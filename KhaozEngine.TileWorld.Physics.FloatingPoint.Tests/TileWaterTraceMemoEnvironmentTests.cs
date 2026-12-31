@@ -8,6 +8,7 @@ namespace KhaozEngine.Tests.TileWorld.Physics;
 
 [Collection("AllocSensitive")]
 [Trait("Category", "WaterKernelContract")]
+[Trait("MacLanding", "KhaozEngine.Physics")]
 public class TileWaterTraceMemoEnvironmentTests(ITestOutputHelper output)
 {
     [Theory]

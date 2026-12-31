@@ -2,20 +2,22 @@
 
 import unittest
 
-from native_gate_fixture import CHECKS, HERE, METAL, ON_NATIVE, RENDER_CPP, RENDER_TESTS, VULKAN_TESTS, WHOLE_TREE, GateCase, lint, without
+from native_gate_fixture import CHECKS, HERE, METAL, ON_NATIVE, RENDER_CPP, RENDER_TESTS, VULKAN_TESTS, WHOLE_TREE, GateCase, cases, lint, without
+from native_gate.timings import remember
 
 
 class Failures(GateCase):
     def test_a_fault_in_each_kind_of_step_is_named(self):
         fixture = self.fixture
-        for name in ("check-native-build-flags", "check-native-fp-scope", "check-native-abi --source", "check-native-abi --binary",
-                     "bindings"):
+        for name in ("check-native-build-flags", "check-native-fp-scope", "check-checkpoint-reads", "check-native-abi --source",
+                     "check-native-abi --binary", "bindings"):
             fixture.append("native/include/khaoz/khaoz_render.h", f"// FAULT {name}\n")
         fixture.append("native/tests/test_render.cpp", "int TEST_FAULT = 1;\n")
         fixture.append(RENDER_CPP, "// TIDY_FAULT FORMAT_FAULT\n")
         fixture.append("docs/notes.md", "trailing \nFAULT doc versions\n")
         for name in ("P.One.A", "R.One.A"):
             fixture.replace(f"KhaozEngine.{'Plain' if name[0] == 'P' else 'Render'}.Tests/Tests.cs", f"{name} ", f"{name} outcome=Failed ")
+        fixture.append("KhaozEngine.Plain.Tests/Tests.cs", cases("P.Three.A", "P.Four.A", "P.Five.A", outcome="Failed"))
         fixture.replace("KhaozEngine.Physics.Tests/Tests.cs", "W.Native.A ", "W.Native.A host=aborts ")
         fixture.replace("KhaozEngine.Physics.Tests/Tests.cs", "W.One.A ", "W.One.A host=errors ")
         fixture.write("KhaozEngine.Tests/Tests.cs", "class Empty { }\n")
@@ -32,16 +34,19 @@ class Failures(GateCase):
             "Vulkan renderer 2", "Vulkan renderer faults 1", "Vulkan candidate", "Vulkan candidate waits"}
         self.assertEqual(run.states("failed") | run.states("not run"), failed, run.output)
         for name, reason in {"Tests ordinary": "no test ran", "Physics.Tests native": "stopped before the run was complete",
-                             "Physics.Tests ordinary": "although no test failed", "Plain.Tests ordinary": "1 of 2 tests failed"}.items():
+                             "Physics.Tests ordinary": "although no test failed", "Plain.Tests ordinary": "4 of 5 tests failed"}.items():
             self.assertIn(reason, run.steps[name]["reason"])
         for name in failed:
             self.assertIn(name, run.output)
+        for name in ("P.One.A", "P.Three.A", "P.Four.A", "P.Five.A"):
+            self.assertIn(f"{name}: golden 'one' regressed", run.output)
         self.assertEqual(self.listed(*HERE).keys(), failed | {"managed build 1"}, "a failed step left a receipt")
 
-    def test_a_driver_case_that_is_gone_fails_the_native_tests(self):
+    def test_a_driver_case_that_is_gone_fails_the_native_tests_on_vulkan_alone(self):
         self.fixture.append("native/tests/test_render.cpp", "int NO_DEVICE_TEST = 1;\n")
         run = self.fixture.gate(*HERE, *without("native-tests"))
-        self.assertEqual(run.states("failed"), {"native tests"}, run.output)
+        self.assertEqual(run.states("failed"), {"native tests on Vulkan"}, run.output)
+        self.assertLessEqual({"native tests", "native tests of worlddata"}, run.states("passed"))
 
     def test_a_failed_build_stops_what_needs_it(self):
         self.fixture.append("native/src/gpu/gpu.cpp", "#error\n")
@@ -84,6 +89,9 @@ class Failures(GateCase):
         run = self.fixture.gate(*HERE, jobs=True, FIXTURE_LOST="guards-1")
         self.assertEqual((run.code, run.states("not run")), (1, CHECKS.keys() - run.states("unchanged")), run.output)
         self.fixture.write("scripts/check-doc-versions.sh", "kill -9 $PPID\n")
+        # The longest step starts first, so the part dies before a step of it has a result.
+        with self.fixture.inside():
+            remember({"timings.json": {"doc versions": 50}})
         run = self.fixture.gate(*HERE, process=True)
         self.assertEqual(run.code, 1)
         self.assertIn("guards-1 as a whole", run.states("failed"), run.output)

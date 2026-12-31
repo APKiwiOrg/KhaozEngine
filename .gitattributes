@@ -37,6 +37,8 @@ KhaozEngine.Render.Tests/Gpu/TemporalDetailResultTestSource.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalDetailUpdateGpuTests.cs text eol=lf
 KhaozEngine.Render.Tests/Render3D/PointShadowFilterShaderTests.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/WaterPipelineEmissionTests.cs text eol=lf
+# The material text in this file becomes an asset whose hash goes into the expected rows of a map trace.
+KhaozEngine.Render.Tests/MapDoc/NativeRenderAssetFixtures.cs text eol=lf
 # Renderer approvals bind the same exact UTF-8 bytes on every hosted checkout.
 tools/Renderer.Perf.Tests/authorized/*.json text eol=lf
 # The answers and files of the frozen engine are compared byte for byte.

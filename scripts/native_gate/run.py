@@ -91,8 +91,8 @@ class Summary:
         if self.code == INCLUDES_OPEN and gate.receipts.enabled:
             print("Run --final again once that job is green. It takes the steps that passed here from their receipts")
         if gate.options.final and self.plan.notes.by_hand:
-            print("A hosted GPU run started by hand needs the entire Product CI run for the same commit to pass because the managed "
-                  "jobs have no build of their own and the native jobs otherwise build with the runner's GCC 13.")
+            print("Start a hosted GPU run once Build: native-<rid> of its platform is green in the Product CI run of this commit, "
+                  "because its jobs have no native build of their own. Its last job waits for the native tests of that run.")
         if not gate.options.final:
             print("A working run chooses its steps by folders and names, so it can miss a test. --final decides")
 
@@ -215,14 +215,16 @@ def _run(gate, runner, summary):
     _remember(gate, summary)
 
 
-def _build_native(gate, runner, summary):
+def _build_native(gate, runner, summary, *, target=None):
     """Build first, since the dependency log and the library decide what the other steps have to do."""
     part = native_part(gate)
     step, = part.steps
     if receipt := step.receipt():
         summary.unchanged(part.name, step, receipt)
         return True
-    plan = _write_plan(gate, [part])
+    if target:
+        part = native_part(gate, target)
+    plan = _write_plan(gate, [part], receipts=target is None)
     seconds = 0
     for _ in range(MOST_SLICES):
         (gate.run / "results" / f"{part.name}.json").unlink(missing_ok=True)
@@ -236,10 +238,11 @@ def _build_native(gate, runner, summary):
     return summary.code == PASSED
 
 
-def _write_plan(gate, parts):
+def _write_plan(gate, parts, *, receipts=True):
     path = gate.run / "plan.json"
     # The branch or commit named by --base can move on while the parts run.
-    write_json(path, {"options": {**vars(gate.options), "base": gate.fork}, "run": gate.run.name, "built": gate.built,
+    options = {**vars(gate.options), "base": gate.fork, "receipts": receipts and gate.options.receipts}
+    write_json(path, {"options": options, "run": gate.run.name, "built": gate.built,
                       "parts": {part.name: part.describe() for part in parts}})
     return path
 
@@ -257,7 +260,7 @@ def _collect(gate, part, summary):
     for step in part.steps:
         result = results.get(step.name) or missing
         summary.add(part.name, step.name, {**result, "state": "failed"} if result["state"] == "unfinished" else result)
-    if results and not finished:
+    if finished is False:
         summary.interrupted_parts.add(part.name)
         summary.fail(part.name, f"{part.name} as a whole", CUT_SHORT)
 

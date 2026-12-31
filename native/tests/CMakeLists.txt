@@ -15,20 +15,14 @@ add_executable(khaoz_native_tests doctest_main.cpp test_abi_guard.cpp $<$<PLATFO
 set_target_properties(khaoz_native_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 target_include_directories(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_native_tests PRIVATE khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
-function(khaoz_add_doctest name expected_cases)
-    cmake_parse_arguments(PARSE_ARGV 2 test "" "TARGET;PORTABLE" "")
-    if(NOT DEFINED test_TARGET)
-        set(test_TARGET khaoz_native_tests)
-    endif()
-    set(options "--khaoz-expect-cases=${expected_cases}" ${test_UNPARSED_ARGUMENTS})
-    add_test(NAME "${name}" COMMAND ${test_TARGET} ${options})
-    if(DEFINED test_PORTABLE)
-        string(JOIN " " arguments ${options})
-        file(APPEND "${test_PORTABLE}" "add_test(${name} ./${test_TARGET} ${arguments})\n")
-    endif()
-endfunction()
+include("${PROJECT_SOURCE_DIR}/cmake/Doctest.cmake")
 
 khaoz_add_doctest(khaoz_native_abi nonempty --test-suite=abi)
+if(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    khaoz_add_doctest(abi.GuardClearsTheUpperRegisterHalves 1 --test-suite=abi_registers)
+    # A processor without AVX skips, which the required tests refuse on a hosted job.
+    set_tests_properties(abi.GuardClearsTheUpperRegisterHalves PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 khaoz_add_doctest(doctest.RefusesEmptySelection nonempty --test-suite=abi --test-case=khaoz-missing-case)
 set_tests_properties(doctest.RefusesEmptySelection PROPERTIES WILL_FAIL TRUE)
 
@@ -38,7 +32,7 @@ add_library(khaoz_native_abi_layout_fixture SHARED abi_layout_fixture.c render_l
 add_library(khaoz_native_missing_export_fixture SHARED missing_export_fixture.c)
 add_library(khaoz_native_missing_abi_fixture SHARED missing_abi_fixture.c)
 add_library(khaoz_native_diagnostics_fixture SHARED diagnostics_fixture.cpp
-    ../src/abi/abi_version.cpp ../src/abi/last_error.cpp)
+    ../src/abi/abi_version.cpp ../src/abi/last_error.cpp ../src/abi/upper_halves.cpp)
 target_include_directories(khaoz_native_diagnostics_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_native_diagnostics_fixture PRIVATE Threads::Threads)
 

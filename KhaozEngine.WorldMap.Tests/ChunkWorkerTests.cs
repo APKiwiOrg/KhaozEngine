@@ -113,12 +113,12 @@ public sealed class ChunkWorkerTests
             Assert.True(SpinWait.SpinUntil(() => cache.IsCurrent(new(0, 0)), Timeout));
             var elapsed = Stopwatch.StartNew();
 
-            disposeTask = Task.Run(worker.Dispose);
+            disposeTask = DedicatedThread.Run(worker.Dispose);
             Assert.True(disposeTask.Wait(TimeSpan.FromSeconds(5)));
             disposeTask.GetAwaiter().GetResult();
 
             Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(5));
-            var secondDisposeTask = Task.Run(worker.Dispose);
+            var secondDisposeTask = DedicatedThread.Run(worker.Dispose);
             Assert.True(secondDisposeTask.Wait(TimeSpan.FromSeconds(5)));
             secondDisposeTask.GetAwaiter().GetResult();
             cache.Request(new(1, 0), 1f);
@@ -168,7 +168,7 @@ public sealed class ChunkWorkerTests
             cache.Invalidate(new(3.5f, 3.5f, 1f, 1f));
             releaseSample.Set();
             Assert.True(callback.Wait(Timeout));
-            disposal = Task.Run(() =>
+            disposal = DedicatedThread.Run(() =>
             {
                 Volatile.Write(ref disposeThread, Thread.CurrentThread);
                 worker.Dispose();
@@ -194,7 +194,7 @@ public sealed class ChunkWorkerTests
 #pragma warning disable xUnit1031 // Cleanup must bound worker disposal even when the test has already failed.
     static void DisposeWorkerBounded(WorldMapChunkWorker worker)
     {
-        Task disposeTask = Task.Run(worker.Dispose);
+        Task disposeTask = DedicatedThread.Run(worker.Dispose);
         Assert.True(disposeTask.Wait(TimeSpan.FromSeconds(5)));
         disposeTask.GetAwaiter().GetResult();
     }

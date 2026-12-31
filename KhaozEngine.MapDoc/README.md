@@ -5,6 +5,9 @@ The KhaozEngine zone/map document format: one JSON file per zone capturing what 
 runtime builders that hand games back the exact objects they already consume. Human-diffable,
 git-committed in the game repo. GPU-free.
 
+This package reads and writes format 9. [Map format 10](../docs/design/MAP-FOLDER-FORMAT.md), a folder with one small
+file for each square, is read by the native code only.
+
 ## Consuming the document model
 
 Native format-9 documents and GPU-free prefab, interior and foliage preparation arrive through
@@ -313,6 +316,10 @@ is written. Missing or unloaded owner metadata refuses capture rather than certi
 `MapScopedScene` only when every selected resource and dependency is available within the captured allowances.
 `Surfaces` contains detached selected surface payloads and `SurfaceView` carries the acquired physical query witness.
 Placements, exact transforms, paint regions, water, building intent and foliage remain separate channels.
+A scene lists each of its placements as a roof that the map or any standing building of the map names, also when that
+building is outside of the window, so a placement has one role in every window. Removed buildings name nothing. Capture
+counts 64 bytes and the length of each name in `MapSceneWork.RoofNameBytes`, and no limit refuses them. Rooms, roof
+links and roof groups still come only from the buildings that the window selects.
 `MapEffectiveAnnotations.Lights(scene)` and `Markers(scene)` read the captured annotations.
 The complete prefab, world and foliage builders still require complete documents.
 

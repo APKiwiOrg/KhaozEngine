@@ -61,8 +61,7 @@ public sealed partial class MapRenderPlan : IDisposable
         try
         {
             admission.ReserveBytes(1024);
-            var routing = MapPlacementRouting.Create(scene, policy.Placements, policy.AnimatedAssets).Routing
-                ?? throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "Native render routing refused caller policy.");
+            var routing = MapPlacementRouting.Require(scene, policy.Placements, policy.AnimatedAssets, "Native render routing refused caller policy.");
             cells ??= MapPlacementCellInventory.Capture(scene, routing);
             var context = captured ?? CaptureFoliage(source, scene.Scope);
             terrain = NativeMapTerrain.Prepare(scene, input, policy.TerrainMaterials);

@@ -73,7 +73,13 @@ public sealed class MapPlacementPolicy
 }
 
 public enum MapPlacementRoute { Ordinary, Cluster, Animated }
-public sealed record MapPlacementRoutingResult(MapSceneStatus Status, MapPlacementRouting? Routing);
+public sealed record MapPlacementRoutingResult(MapSceneStatus Status, MapPlacementRouting? Routing)
+{
+    /// <summary>The roof with an animated asset that refused the scene, or null for every other answer.</summary>
+    public string? RoofPlacementId { get; init; }
+    /// <summary>The animated asset of <see cref="RoofPlacementId"/>.</summary>
+    public string? RoofAssetId { get; init; }
+}
 
 /// <summary>The caller-derived immutable partition shared by rigid and animated preparation. Animated roofs are refused.</summary>
 public sealed class MapPlacementRouting
@@ -118,10 +124,18 @@ public sealed class MapPlacementRouting
         {
             string asset = placement.AssetId;
             var route = clustered.Contains(asset) ? MapPlacementRoute.Cluster : animated.Contains(asset) ? MapPlacementRoute.Animated : MapPlacementRoute.Ordinary;
-            if (roofs.Contains(placement.PlacementId) && route == MapPlacementRoute.Animated) return new(MapSceneStatus.Invalid, null);
+            if (roofs.Contains(placement.PlacementId) && route == MapPlacementRoute.Animated)
+                return new(MapSceneStatus.Invalid, null) { RoofPlacementId = placement.PlacementId, RoofAssetId = asset };
             entries.Add(placement.PlacementId, route);
         }
         return new(MapSceneStatus.CompleteForScope, new(scene, policy, animated, entries));
+    }
+    internal static MapPlacementRouting Require(MapScopedScene scene, MapPlacementPolicy policy, IReadOnlySet<string> animatedAssetIds, string refusal)
+    {
+        var result = Create(scene, policy, animatedAssetIds);
+        return result.Routing ?? throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid,
+            result.RoofPlacementId is { } roof ? $"{refusal} The roof '{roof}' has the animated asset '{result.RoofAssetId}'." : refusal)
+        { RoofPlacementId = result.RoofPlacementId, RoofAssetId = result.RoofAssetId };
     }
     internal void Validate(MapScopedScene scene, MapPlacementPolicy? policy = null)
     {
@@ -149,8 +163,8 @@ public sealed class MapPlacementRouting
             return count;
         }
     }
-    internal MapPlacementRouting ForScene(MapScopedScene scene) => Create(scene, _policy, _animated).Routing
-        ?? throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "Canonical cluster cell routing refused caller policy.");
+    internal MapPlacementRouting ForScene(MapScopedScene scene) =>
+        Require(scene, _policy, _animated, "Canonical cluster cell routing refused caller policy.");
     static string Witness(MapScopedScene scene) => MapPlacementDigest.Hash(w =>
     {
         var witness = scene.Witness;

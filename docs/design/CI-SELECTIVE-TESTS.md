@@ -201,6 +201,15 @@ not the secret scan, not `CI passed` and not `Runner's own compiler`. Without `C
 Linux check run it gives no verdict that a merge group can reuse. It has its own concurrency group, so it does
 not cancel a Linux check of the same branch.
 
+The same launcher accepts `--windows managed` for the selected managed Windows test parts and
+`--windows native` for an MSVC build and CTest, including world data. The native check always builds
+the branch's sources. Its job summary lists compiler errors with file and line. The managed check
+uses the same branch scope matcher and Windows build and test steps as Product CI. It uses a retained
+Windows library from the same native tree when available and builds one on a miss.
+Both native test jobs use Product CI's Windows native action, including its pinned tools,
+compile flag checks and CTest selection. The world data job uses Product CI's timeout for
+that build and suite.
+
 ## Decision 5: product and release validation
 
 The job `Linux x64 product` of `product-ci.yml` builds one Release solution, or takes the output of the compile
@@ -222,9 +231,26 @@ the wait for its neighbours. The planner gives the heaviest assembly to the ligh
 equal weights by project path. This keeps long assemblies from accumulating on one runner. The shared
 `product-build` action sets up and builds Release for these jobs and guards the package graph and Debug
 outputs. Each test part keeps solution-level parallelism and verifies a TRX for every selected
-assembly. The filter excludes LiveSocket, Diagnostic and tests that require a native GPU fixture.
+assembly. It lists the assemblies with the minutes that each ran, the longest first, and like `Linux x64 product`
+it prints its processor. Both are a report and set no limit. The filter excludes LiveSocket, Diagnostic and tests that require a native GPU fixture.
 
-Set the weights with `scripts/ci-test-weights.py`, never by hand from one run. The hosted runners differ by up to a
+The Windows product parts use the same selected test projects and packing algorithm. Every managed
+test project needs a Windows part or a `windowsExclusion` entry with its reason and execution lane.
+`windowsSeconds` overrides Linux weights where measured Windows costs differ. The Windows planner
+uses up to three parts with a 20-minute job limit, including setup, unpacking and tests. The third
+part gives the full suite more time on slower runners. Move an excluded project into Product CI
+when Nightly Windows finds a fault that passes on Linux.
+
+`Build: Windows product test output` compiles the selected roots once on Windows alongside native
+staging. The build runs for managed-only changes too. The Windows checkout keeps source paths used
+by `CallerFilePath` fixtures and builds Windows apphosts. Each part takes its verified Release
+archive from that job and stages the current or retained Windows native library if needed. It uses
+the common product filters and leaves `Native` and `NativePhysics` to the managed native jobs when
+those jobs cover the project in the same run. The Jolt provider suite runs in the Windows managed
+native job with its staged library and fixtures.
+Each Windows part runs at most two test projects at a time to limit contention on the runner.
+
+Set the Linux weights with `scripts/ci-test-weights.py`, never by hand from one run. The hosted runners differ by up to a
 factor of two, so a part that takes long says as much about its machine as about its tests. The tool reads the test
 results of several runs and solves the cost of each project and the slowness of each machine together. It can only do
 that when the runs split the projects in different ways, for example a full landing beside pull requests with a smaller
@@ -303,7 +329,9 @@ stage and managed fixtures. `Package: native` needs all four builds. Linux and W
 physics suites in one matrix, `Test: native-physics-<rid>`, after the builds for its rows pass.
 macOS runs those suites in its managed job after the stage is available, including when managed tests
 fail, to keep one hosted Mac for both. The build archives CTest reports in `native-results-<rid>`
-and the world data job in `native-worlddata-results-<rid>`.
+and the world data job in `native-worlddata-results-<rid>`. The archive of the build also holds
+`shipping-objects.txt`, the SHA-256 and path of each object that it compiled for the library, so that
+two builds can be compared without the identifiers and time stamps that a linker adds.
 The managed and physics jobs keep their TRX reports in `native-managed-results-<rid>` and
 `native-physics-results-<rid>`. The shipping recipe lives under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
@@ -395,13 +423,16 @@ and names the endpoint and wait. A verified-stage miss gives the Product CI disp
 ## Decision 6: GPU selection and landing coverage
 
 Changes reaching `map-editor`, `render`, `tile-edit` or `world-map-gui` select GPU validation.
-The weekly GPU schedule and explicit dispatch run all four full suites.
+The weekly GPU schedule runs the two Linux Vulkan full suites. The
+[nightly Mac run](../CROSS-PLATFORM.md#nightly-mac-run) runs the full suite of `metal-native` and the
+[nightly Windows run](../CROSS-PLATFORM.md#nightly-windows-run) runs the full suite of `windows-vulkan-native`.
+An explicit dispatch runs all four full suites by default.
 
-| Leg | Pull request | Merge group | Selected push | Weekly and dispatch |
+| Leg | Pull request | Merge group | Selected push | Scheduled full suite and dispatch |
 | --- | --- | --- | --- | --- |
-| `metal-native` | golden subset | full suite, four shards | full suite, one job | full suite |
+| `metal-native` | golden subset | the tests that need a Mac, three shards | full suite, one job | full suite, four shards, nightly or on dispatch |
 | `vulkan-native` | golden subset | golden subset | golden subset | full suite and sync validation |
-| `windows-vulkan-native` | golden subset | golden subset | golden subset | full suite |
+| `windows-vulkan-native` | golden subset | golden subset | golden subset | full suite, ten shards, with headless C++ Vulkan provider contracts in `rest` |
 | `windows-latest / FXC shader validation` | yes | yes | yes | yes |
 | `direct3d11-native` | no | no | no | full suite |
 
@@ -410,9 +441,10 @@ because Vulkan is the backend a Windows game opens. The FXC check of the shaders
 device. It has its own job beside the first Windows leg of a run, so neither waits for the other, and the full
 Windows suites leave its tests out. `CI passed` needs both GPU calls, so every selected job is
 required. The calls partition the leg table by Metal membership. Each merge-group shard is required by the Metal `full suite`
-summary. In a full merge group, `Build: Metal test output` runs on Linux alongside native staging and
-supplies the managed Release archives for all four Metal shards. `CI passed` requires that build whenever
-the group selects it. The macOS jobs restore their shard solutions and stage the verified host library.
+summary. A GPU-selected pull request runs `Build: Metal test output` on Linux for the three landing shards.
+Only `CI passed` waits for it. A full merge group runs `Build: Metal landing test output` on Linux alongside
+native staging to supply its own archives. The macOS jobs restore their shard solutions and stage the
+verified host library.
 The Linux checkout matches the macOS checkout path so test fixture lookup through `CallerFilePath` works.
 See the [GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) for test filters.
 
@@ -420,8 +452,47 @@ GitHub Actions runs data for 165 runs from 2026-12-07 18:00 through 2026-12-09 0
 median 168 macOS runner minutes and 6.5 macOS jobs per passing Product CI pull request. The Metal job
 used 81 minutes, including a 69-minute test step. The renderer tooling macOS job used 36 minutes,
 including 30 minutes for its headless step. Keeping the full suites for landing saves capacity in the
-five-slot macOS pool. Sharding Metal in the merge queue reduces the estimated landing critical path
-from about 145 minutes to 108 minutes. See [#1910](https://github.com/APKiwiOrg/KhaozEngine/issues/1910).
+five-slot macOS pool. See [#1910](https://github.com/APKiwiOrg/KhaozEngine/issues/1910).
+
+### The tests of a landing that need a Mac
+
+A merge group runs on Metal what only a Mac can show, and leaves out the ordinary tests, which passed on Linux in the
+pull request. In merge group `52763819474` those were 36,855 of the 58,754 tests that passed on Metal. In
+the 75 failed Product CI runs between 6 and 31 December 2026 no ordinary test was red on the Mac alone. The three shards
+have the plan `metal-landing` in [`gpu-test-shards.py`](../../scripts/gpu-test-shards.py). It takes
+
+- `KhaozEngine.Render.Tests` whole,
+- every test in another project that draws. `GpuFact`, `GpuTheory` and `WorldMapGpuFact` give the trait
+  `GpuDevice=Required`, so a new test is chosen without an edit, also in a project that never had one,
+- every class or assembly with the trait `MacLanding`. Its value is the shipped project whose macOS code or macOS results
+  the tests cover, so the source says why a test is in the set.
+
+| Shipped code | Tests with `MacLanding` | Measured seconds |
+| --- | --- | --- |
+| App data paths, pasteboard, icon, browser, session and streams of Platform, Updates, Diagnostics, Determinism | `KhaozEngine.Foundation.Tests`, whole | 48 |
+| Gestures and windows of Windowing | `KhaozEngine.Windowing.Tests`, whole | 1 |
+| Floating point controls of Determinism | `KhaozEngine.FloatingPoint.Tests`, whole | 2 |
+| Floating point controls of Physics | `TileWaterTraceMemoEnvironmentTests` | less than 1 |
+| Crash reports and start failures of Game | `GameAppCrashReportTests`, `StartupFailureMessageTests`, `StartupFailureProcessTests` | 11 |
+| Directory sync of MapDoc | `MapTiledDurabilityTests` | 10 |
+| File rules in the saves of TileWorld | `VersionedSaveDeletionTests`, `VersionedSaveRefusalTests`, `VersionedPrefabAndHashTests` | 1 |
+| Foliage and terrain results that have to be equal on every system | `FoliagePlatformPinsTests`, `ContactTerrainGoldenTests` | 1 |
+
+The seconds are the summed test durations of that merge group. The set stays under two minutes. A test that the managed
+native job of the Mac runs in every pull request that can change its code stays out, such as `SavedWorldJudgeTests`.
+A change of `KhaozEngine.TileWorld` always selects that job.
+
+The convention check `mac tests of a landing` turns red for a shipped file that asks for macOS or loads a library of
+macOS while no test of the set names its project. Give the class that covers it the trait
+`[Trait("MacLanding", "KhaozEngine.Project")]`. `RENDER_COVERS` in
+[`check-mac-tests.py`](../../scripts/check-mac-tests.py) names the projects that `Render.Tests` covers.
+The check reads names of projects, so it does not see whether a test reaches the new branch. It also refuses the trait
+for a project whose change alone starts no Metal job, because the landing would not run the test. `FileSystemPackStoreTests`
+of Catalog has none for that reason. Catalog ships no code for macOS. Only the test uses a file flag of macOS, and the
+nightly run covers it.
+
+A fault that only managed code on a Mac shows, in a test outside the set, is found by the nightly run on a Mac. That run
+and a dispatch keep the whole solution, `rest` included. A selected push without queue coverage does too.
 
 ### A landing names every test that no job runs
 
@@ -440,10 +511,14 @@ instead.
   says which of them the entry means.
 - **A missing result file.** A job that runs tests uploads its TRX or CTest files in a step named
   `Keep test results: ARCHIVE`. The check asks the run for these steps, so it knows each archive it must have, and a
-  rerun of a job replaces its archive. The product parts keep separate `product-ci-linux-x64-N` archives.
+  rerun of a job replaces its archive. The product parts keep separate `product-ci-linux-x64-N` and
+  `product-ci-win-x64-N` archives.
   A request that fails, breaks off or brings damaged data is repeated after 5, 15
   and 45 seconds, or as late as GitHub asks for with a rate limit. If a file is still missing then, or GitHub still
   shows a job as open, the message says that, and blames no test.
+- **A Windows project with no passing test.** A full landing needs a passed result from a Windows
+  product part for every project assigned to those parts. Linux and native-only Windows passes leave
+  this requirement open.
 
 Only a landing in which every suite ran is judged. A short landing is judged together with the pull request run that it
 reuses, if that run has the full-pass marker. Any other landing prints the names and stays green, also when a result
@@ -453,8 +528,9 @@ brought in, and the message says so.
 The pull request's `CI passed` also looks for unlisted tests with no run. It compares a full PR run with the newest
 successful Product CI merge group carrying a full-pass marker. A test that passed in that landing is covered. For any
 other test, a landing job must have results for its project and have passed tests that other jobs skipped for the same
-reason. The job must have no skips for that reason. A new GPU fact can meet this rule when the Metal `rest` shard runs
-its project, even though the PR runs only a subset of the GPU suite. A test that no job of that landing ran and that
+reason. The job must have no skips for that reason. A test that skips for `KE_GPU_TESTS` meets the rule in every project
+whose source has a test that draws, even when the last landing drew nothing there, because a landing finds these projects
+in the source. A test that no job of that landing ran and that
 the PR takes off the list produces a warning when it meets the rule, because the PR may have removed the condition
 that kept it from running, and only the landing can show that. An unknown project produces a warning too. An entry of
 the list whose test ran in the PR fails the check, because a landing runs the same jobs and refuses it. The check
@@ -513,11 +589,15 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
   reuse, because the PR run that saw the same diff may have stayed partial.
 - Every route the group selects (GPU, terrain, tooling or nav) must have run its required calls in that
   attempt, with a passing job and no failed one. GPU requires both `GPU` and `GPU Metal`. Terrain also
-  requires `Terrain format macOS` when the GPU route is absent. The tooling proof checks the
-  non-macOS call because the landing itself runs the selected macOS renderer row with the headless suite. A hold label skips the wrapper, so a held PR run
+  requires `Terrain format macOS` when the GPU route is absent. Tooling also requires
+  `Tooling validation macOS` when the group selects the renderer suite. A hold label skips the wrapper, so a held PR run
   cannot vouch for a route its hold skipped. Product CI requires `Linux x64 product` and every
   `Test: product (N)` part selected by the group to pass in that attempt. `Build: product test output` must
   have passed or been skipped, because the PR run and the group can differ in whether they build the library.
+  A selected Windows part also needs its successful `Test: product Windows (N)` job and
+  `Build: Windows product test output` in that attempt.
+  A failed `Build: Metal test output` also rules out reuse. Older workflows can vouch even if that job was
+  skipped or absent.
   A label-removal run reruns only the lanes it releases and carries the rest from another tree.
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
@@ -525,11 +605,11 @@ Product CI's Scope looks the run up before planning. When one vouches and the ro
 tooling, both water jobs, native build, managed native tests and physics, lint, package, smoke, GPU test
 output, native GPU jobs and terrain calls are reused.
 A selected GPU route runs only `GPU Metal`, which calls `cross-platform-gpu.yml` with
-`legs: metal-native` and runs the Metal full suite in its four shards on the retained `osx-arm64` stage that
-Scope resolves for the tree. Each shard compiles on its Mac so the reused group can start Metal as soon as
-Scope finishes. A selected renderer suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`
-set to `["macos-26"]`, which runs the macOS headless suite and device gates. The other suites and rows
-are reused. A stage miss runs the group in full. In reuse mode `CI passed` requires Scope and the
+`legs: metal-native` and runs the three Metal shards of a landing on the retained `osx-arm64` stage that
+Scope resolves for the tree. Each shard downloads its managed archive from `group-reuse-run` and uses it
+only when its tree record matches the landing checkout. An unavailable archive or tree record sends that
+shard through its local build. Every tooling suite is reused, the device tests of the renderer suite on a Mac
+included. A native stage miss runs the group in full. In reuse mode `CI passed` requires Scope and the
 jobs Scope names in `group-reuse-required`, and accepts a skip of every other job it needs, because
 the vouching PR run already validated those jobs on the same tree. It reads that list from its own
 `needs`, so a job added to Product CI later is covered. A hand-kept list would fail a reused group in
@@ -643,6 +723,29 @@ this decision. The cost is one short serial job before `build-test-pack` on tags
 with a stubbed `gh` (match, no match, failed, cancelled and in-progress runs, other event, commit,
 workflow or repository, API error, pagination gap, malformed responses, report-only and usage errors).
 
+### A tag needs a green complete Metal suite
+
+A landing can leave the tests that passed on Linux off the Mac, so a green landing does not show that a release works
+there. The job `metal-gate` of `ci.yml` therefore asks for the complete Metal suite at the exact commit, through
+`scripts/release-metal-gate.py`. `build-test-pack` starts on a `v*` tag only after it passed, so a refusal costs seconds and
+publishes nothing. A dispatch of `ci` on the tag publishes too and is held to the same rule. Away from a `v*` tag the job
+reports the state and passes.
+
+- It reads the job `macos-26 / metal-native / full suite` and not the run, because a red Vulkan leg says nothing about
+  the Mac. That job needs `Confirm the library source`, so it is not green while the library of the run is unconfirmed.
+- Dispatches of `cross-platform-gpu` and nightly Mac runs count. Only a run with the part `rest` holds the complete set. A
+  dispatch that plans the jobs of a merge group can lack it and then does not count, nor does a bake or a filtered run,
+  which has no `full suite` job.
+- The newest result decides, so a red run after a green one refuses and a rerun of the failed jobs can turn it green. A
+  rerun that has no result yet refuses, because it took back the result of its run. A first attempt that still works
+  changes nothing when another run has a result.
+- A run that was cancelled before its first job is a red result too. A later green suite replaces it.
+- An API error, a list that is cut off or a run of another repository refuses.
+
+The refusal names the command that starts a suite on the tag. It has no switch to publish without one. A dispatch with
+`tier` set to `capture` runs the same tests without the debug layer and counts as well, because GitHub does not say with
+which inputs a run started. Covered by `scripts/tests/release-metal-gate.test.py` with a stand-in for `gh`.
+
 ## Held pull requests
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Their PR runs
@@ -654,10 +757,10 @@ The ordinary Product CI jobs run normally.
 M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches `cross-platform-gpu`
 separately. This label skips only Product CI's GPU calls. Merge groups, dispatches and scheduled runs
 use their usual coverage. A held PR run cannot vouch for a route its hold skipped, so a group that selects that route runs in full. Landing and milestone gates carry neither label and run every selected lane.
-The Metal leg covers the terrain golden whenever both lanes are selected. A merge group's full Metal
-suite also covers the macOS foliage fixtures. When Product CI calls it, the Metal leg keeps the
+The Metal leg covers the terrain golden whenever both lanes are selected. A merge group's Metal shards
+also cover the macOS foliage fixtures. When Product CI calls it, the Metal leg keeps the
 contract of the macOS rows it replaces. Its TRX must show exactly one passing terrain golden row and,
-on a full suite, at least one row of each foliage fixture class, with none skipped. Sharded runs add
+on a sharded or full suite, at least one row of each foliage fixture class, with none skipped. Sharded runs add
 the rows up in the summary job. See the
 [native correctness workflows](../CROSS-PLATFORM.md#other-native-correctness-workflows).
 
@@ -688,10 +791,7 @@ Windows Vulkan golden, Showcase and size jobs share one authenticated feed. The 
 publish inventories from every headless RID. The [Gate 3 collector](../CROSS-PLATFORM.md#gate-3-receipt)
 runs locally to keep physical evidence private. Its fixtures run in the full Product CI tooling step.
 The full PR verdict allows the skipped setup and dispatch-only caller jobs by display name through
-`FULL_PR_NON_TEST_SKIPS`. This includes the Metal window fixture build, which a current-stage GPU
-call skips because the native macOS build already uploads the pair. Dispatches and retained-stage
-calls build the pair when they select the Cocoa window contracts. Route inputs and receipts are documented
-in the cross-platform guide for
+`FULL_PR_NON_TEST_SKIPS`. Route inputs and receipts are documented in the cross-platform guide for
 the [headless routes](../CROSS-PLATFORM.md#dedicated-hosted-headless-qualification) and the
 [packed desktop cells](../CROSS-PLATFORM.md#packed-desktop-gpu-cells).
 
@@ -740,8 +840,9 @@ root without calling that setup script. `tooling-validation.yml` owns hosted tes
 tooling suite. Its five-minute `select` job accepts the suites selected by Product CI for pull
 requests, merge groups and untested pushes. The selector watches changed paths, including sources
 linked by `RendererPerfShared.props`. A base commit that is missing from the checkout selects every
-tooling suite. The macOS pull request renderer row runs the device gates. Its headless step runs
-at landing or on explicit renderer validation, including the benchmark prerequisite call. General
+tooling suite. On a Mac, pull requests and merge groups run only the device tests of the renderer suite, because the
+tests of its headless step are the same ones that pass on Linux and Windows. The headless step runs there at night, on a
+dispatch and in the benchmark prerequisite call. General
 scripts and hooks select Product CI's tooling
 stage. Changes to the tooling workflow itself select every tooling suite. Manual dispatch and the
 reusable prerequisite validate the requested suite. A new commit on a pull request supersedes older

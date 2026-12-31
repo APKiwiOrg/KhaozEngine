@@ -10,6 +10,10 @@ from native_binary_identity import check_binary_identity
 from native_stage import abi_version, LIBRARIES, sha256
 
 
+# How the library of a GPU run that somebody started by hand can match its checkout.
+EXACT_MATCH, COMPILE_MATCH = "same native tree", "same compile inputs"
+
+
 def host_library(host, rid):
     return host / "runtimes" / rid / "native" / LIBRARIES[rid]
 
@@ -32,7 +36,8 @@ def qualification(rid, inventory, consumer, producer):
             "producer_source": inventory["source"], "producer": producer}
 
 
-def check_qualification(record, source, library, rid):
+def check_qualification(record, source, library, rid, accepts=None):
+    """Bind a library to its checkout. Only a record that names its compile match may ask `accepts` about another tree."""
     if record["rid"] != rid:
         raise ValueError("NATIVE_RID_MISMATCH")
     if record["abi"] != abi_version():
@@ -42,7 +47,9 @@ def check_qualification(record, source, library, rid):
             or any(type(producer[field]) is not int or producer[field] < 1 for field in ("run", "attempt"))):
         raise ValueError("NATIVE_PRODUCER_MISMATCH")
     origin = record["producer_source"]
-    if (record["consumer_source"] != source or origin["native_inputs"] != source["native_inputs"]
+    same_inputs = origin["native_inputs"] == source["native_inputs"] or (
+        accepts is not None and record.get("native_match") == COMPILE_MATCH and accepts(origin["native_inputs"]))
+    if (record["consumer_source"] != source or not same_inputs
             or set(origin) != set(source) or any(not re.fullmatch(r"[0-9a-f]{40}", value) for value in origin.values())):
         raise ValueError("NATIVE_SOURCE_MISMATCH")
     check_binary_identity(rid, library)

@@ -209,7 +209,8 @@ public sealed partial class MapEditSession
             else
                 MapDocumentFile.SaveAuto(_doc!, _path!, _registry);
             _dirty = false;
-            return new SaveResult(_path!, true);
+            var saved = new SaveResult(_path!, true);
+            return NativeDocumentService.IsNative(_doc!) ? WithRoofWarningsLocked(saved) : saved;
         }
     }
 
@@ -441,7 +442,7 @@ public sealed partial class MapEditSession
     /// loaded tile in a partial document. When <paramref name="verifyWholeWorld"/> is true, a tiled source also
     /// runs <see cref="MapDocumentFile.VerifyTiled"/> against every tile on disk without widening or mutating
     /// the loaded window. A native document also runs fresh complete closure validation, reported as closure
-    /// findings and a false <see cref="ValidateResult.Valid"/> instead of an exception.</summary>
+    /// findings and a false <see cref="ValidateResult.Valid"/> instead of an exception, and the check of its roof names.</summary>
     public ValidateResult Validate(bool verifyWholeWorld = false)
     {
         lock (_lock)
@@ -480,7 +481,7 @@ public sealed partial class MapEditSession
                 };
             }
 
-            if (NativeDocumentService.IsNative(_doc!)) result = WithClosureLocked(result);
+            if (NativeDocumentService.IsNative(_doc!)) result = WithRoofsLocked(WithClosureLocked(result, out var verified), verified);
             if (!verifyWholeWorld) return result;
 
             if (_doc!.Tiles?.SourceDirectory is not { } directory)
@@ -575,11 +576,12 @@ public sealed partial class MapEditSession
     /// <summary>Whether a document is currently open.</summary>
     public bool HasDocument { get { lock (_lock) return _doc is not null; } }
 
-    ValidateResult WithClosureLocked(ValidateResult result)
+    ValidateResult WithClosureLocked(ValidateResult result, out MapAssetClosure? verified)
     {
+        verified = null;
         try
         {
-            NativeDocumentService.Verify(_doc!, _storagePath!, _storageForm, _path!);
+            verified = NativeDocumentService.Verify(_doc!, _storagePath!, _storageForm, _path!).AssetClosure;
             return result with { ClosureChecked = true, ClosureValid = true };
         }
         catch (MapDocumentException ex)

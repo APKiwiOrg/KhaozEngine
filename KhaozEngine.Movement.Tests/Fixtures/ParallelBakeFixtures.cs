@@ -165,7 +165,7 @@ internal sealed class SmallStairScene : IDisposable
         Xunit.Assert.True(View.Raycast(new(0.15f, 2, 0.15f), -Vector3.UnitY, 4, out _));
         Xunit.Assert.True(Physics.Raycast(new(-0.15f, 2, 0.15f), -Vector3.UnitY, 4, out _));
         IPhysicsWorldQueryView probe = Physics.CreateQueryViewExcludingStatics([]);
-        Xunit.Assert.True(Task.Run(probe.Dispose).Wait(TimeSpan.FromSeconds(30)), "A writer could not enter the world.");
+        Xunit.Assert.True(DedicatedThread.Run(probe.Dispose).Wait(TimeSpan.FromSeconds(30)), "A writer could not enter the world.");
     }
 
     public void Dispose()

@@ -156,22 +156,6 @@ template <class Ground> void basic_search<Ground>::refuse(search_state reason) n
 }
 
 template <class Ground>
-bool basic_search<Ground>::take_list(const selection& selected)
-    requires(!Ground::whole_map)
-{
-    const auto& old = ground_.selected();
-    if (!old.owner || &old.owner->identity() != &selected.owner->identity() || old.body != selected.body ||
-        old.areas != selected.areas || (old.owner != selected.owner && !old.reads->compatible(*selected.owner))) {
-        refuse(search_state::changed);
-        return false;
-    }
-    if (old.owner != selected.owner)
-        old.reads->take_list(*selected.owner);
-    rebind_list({selected.owner, selected.body, selected.areas, old.reads});
-    return true;
-}
-
-template <class Ground>
 void basic_search<Ground>::rebind_list(const selection& selected) noexcept
     requires(!Ground::whole_map)
 {

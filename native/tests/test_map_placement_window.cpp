@@ -1,6 +1,5 @@
 #include "map_placement_trace_scene.hpp"
 #include "worlddata/map/filled.hpp"
-#include "worlddata/map/placement_window.hpp"
 
 #include <doctest/doctest.h>
 
@@ -9,6 +8,7 @@
 #include <bit>
 #include <cstdint>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <ostream>
 #include <sstream>
@@ -21,30 +21,52 @@ namespace {
 namespace map = khaoz::worlddata::map;
 namespace trace = map_prefab_inventory_trace;
 
-std::string serialized(const map::placement_window_result& result) {
-    constexpr std::array<std::string_view, 10> states{
-        "CompleteForScope", "WholeWorldComplete", "Incomplete", "Missing",    "Corrupt", "Stale",
-        "CapacityExceeded", "NotRepresentable",   "Invalid",    "OutOfMemory"};
+std::string refused(const map::window_failure& failure) {
+    constexpr std::array<std::string_view, 6> steps{"scene",      "plant_inputs", "placement_cells",
+                                                    "placements", "plant_rows",   "window_roofs"};
+    // The managed preparation has one answer for the last three.
+    constexpr std::array<std::string_view, 12> states{
+        "CompleteForScope", "Incomplete", "Missing",     "Corrupt", "Stale",   "CapacityExceeded",
+        "NotRepresentable", "Invalid",    "OutOfMemory", "Invalid", "Invalid", "Invalid"};
     std::ostringstream text;
-    text << states.at(static_cast<std::size_t>(result.status)) << '\t';
-    if (!result.product) {
-        if (result.capacity) {
-            const auto& detail = *result.capacity;
-            text << detail.budget().view() << ',' << detail.actual_count() << ',' << detail.limit();
-        } else {
-            text << '-';
-        }
-        text << "\t-\t-\t-\t-\t-\t";
-        if (result.detail && !result.detail->layer_id().view().empty() && !result.detail->asset_id().view().empty())
-            text << result.detail->layer_id().view() << ',' << result.detail->asset_id().view();
-        else
-            text << '-';
-        return text.str();
+    text << steps.at(static_cast<std::size_t>(failure.step)) << '\t'
+         << states.at(static_cast<std::size_t>(failure.status)) << '\t';
+    if (failure.capacity) {
+        const auto& detail = *failure.capacity;
+        text << detail.budget().view() << ',' << detail.actual_count() << ',' << detail.limit();
+    } else {
+        text << '-';
     }
-    text << "-\t";
-    const auto rows = std::span(result.product->rows);
+    text << "\t-\t-\t-\t-\t-\t";
+    if (failure.detail && !failure.detail->layer_id().view().empty() && !failure.detail->asset_id().view().empty())
+        text << failure.detail->layer_id().view() << ',' << failure.detail->asset_id().view();
+    else if (failure.detail && !failure.detail->placement_id().view().empty())
+        text << failure.detail->placement_id().view() << ',' << failure.detail->asset_id().view();
+    else
+        text << '-';
+    text << "\t-";
+    return text.str();
+}
+
+std::string planted(const map::window_plant_rows* plants) {
+    std::string text;
+    if (plants != nullptr)
+        for (const auto& chunk : plants->chunks) {
+            if (!text.empty())
+                text.push_back(',');
+            text.append(plants->layers[chunk->key.layer]).append("/").append(std::to_string(chunk->key.chunk.x));
+            text.append("/").append(std::to_string(chunk->key.chunk.z)).append(":");
+            text.append(std::to_string(chunk->columns.xs.size())).append(":").append(chunk->digest, 0, 16);
+        }
+    return text.empty() ? "-" : text;
+}
+
+std::string serialized(const map::window_placement_rows& product, const map::window_plant_rows* plants) {
+    std::ostringstream text;
+    text << "-\tCompleteForScope\t-\t";
+    const auto rows = std::span(product.rows);
     bool first_cell = true;
-    for (const auto& cell : result.product->cells) {
+    for (const auto& cell : product.cells) {
         if (!first_cell)
             text << ';';
         first_cell = false;
@@ -83,10 +105,10 @@ std::string serialized(const map::placement_window_result& result) {
     if (first_roof)
         text << '-';
     text << '\t';
-    if (result.product->cells.empty())
+    if (product.cells.empty())
         text << '-';
-    for (const auto& cell : result.product->cells) {
-        if (&cell != result.product->cells.data())
+    for (const auto& cell : product.cells) {
+        if (&cell != product.cells.data())
             text << ';';
         const auto& domain = cell.domain;
         text << domain.anchor.x << ',' << domain.anchor.y << ',' << domain.anchor.z << ','
@@ -105,7 +127,7 @@ std::string serialized(const map::placement_window_result& result) {
         else
             text << '-';
     }
-    text << "\t-";
+    text << "\t-\t" << planted(plants);
     return text.str();
 }
 
@@ -121,35 +143,44 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
     std::optional<std::array<khaoz::worlddata::digest256, 2>> cell_stamps;
     std::optional<std::array<khaoz::worlddata::digest256, 2>> two_layer_stamps;
     std::optional<khaoz::worlddata::digest256> roof_door;
+    std::map<std::string, khaoz::worlddata::digest256> roof_cells;
+    int shared_roof_cells = 0;
     while (std::getline(input, line)) {
-        const auto fields = trace::columns<9>(line, '\t');
+        const auto fields = trace::columns<18>(line, '\t');
         CAPTURE(fields[0]);
         CAPTURE(fields[1]);
         CAPTURE(fields[2]);
-        const auto managed_peak = map_placement_trace::trace_number(fields[4]);
-        const bool saturate = fields[2].ends_with("-budget");
-        map::scene_acquisition_limits limits;
-        limits.prepared_faces = static_cast<std::int32_t>(map_placement_trace::trace_number(fields[3]));
-        limits.demand.prepared_bytes = static_cast<std::int64_t>(managed_peak);
-        map::scene_acquisition_admission admission(limits);
-        auto captured =
-            map_placement_trace::capture_window(fields[0], fields[1] == "border", saturate ? nullptr : &admission);
-        auto workspace = admission.begin();
-        if (saturate)
-            workspace.reserve(managed_peak);
-        const auto result = map::prepare_placement_window(*captured.document, captured.window,
-                                                          map_placement_trace::routing(fields[2]), &admission);
-        CHECK(serialized(result) == fields[8]);
-        const auto counts = admission.counts();
-        CHECK(counts.peak_bytes <= managed_peak);
+        CAPTURE(fields[3]);
+        const auto source =
+            map_placement_trace::open_window(fields[0], fields[1] == "border", map_placement_trace::sliced(fields[1]));
+        int reads = 0;
+        source.document->observe_file({&reads, [](void* count) { ++*static_cast<int*>(count); }});
+        const map_placement_trace::window_choice choice(fields);
+        map::window_preparation window(*source.document, source.generation, source.scope, choice.limits,
+                                       choice.products);
+        const auto state = map_placement_trace::finish(window);
+        const auto* product = choice.placements->rows();
+        CHECK((product != nullptr) == (state == map::window_state::whole));
+        if (product == nullptr) {
+            CHECK(choice.plants->rows() == nullptr);
+            CHECK(map_placement_trace::held(window) == 0);
+        }
+        const auto answer =
+            product ? serialized(*product, choice.plants->rows()) : refused(map::filled(window.failure()));
+        CHECK(answer == line.substr(static_cast<std::size_t>(fields[8].data() - line.data())));
+        // However many acquisitions a window makes. A map of one file has no manifest to compare.
+        const bool pinned = source.document->lease().picture().form == map::root_form::manifest;
+        if (product != nullptr)
+            CHECK(reads == (pinned ? 2 : 0));
+        const auto counts = window.admitted();
+        CHECK(counts.peak_bytes <= map_placement_trace::trace_number(fields[4]));
         CHECK(counts.patch_scopes == static_cast<std::int32_t>(map_placement_trace::trace_number(fields[5])));
         CHECK(counts.prepared_faces == map_placement_trace::trace_number(fields[6]));
         CHECK(counts.selected_resources == map_placement_trace::trace_number(fields[7]));
-        CHECK(counts.transient_bytes == (saturate ? managed_peak : 0));
         if (fields[0] == "shore" && fields[2] == "cluster") {
-            REQUIRE(result.product);
-            REQUIRE(result.product->cells.size() == 2);
-            const std::array stamps{result.product->cells[0].stamp, result.product->cells[1].stamp};
+            REQUIRE(product != nullptr);
+            REQUIRE(product->cells.size() == 2);
+            const std::array stamps{product->cells[0].stamp, product->cells[1].stamp};
             if (cell_stamps)
                 CHECK(*cell_stamps == stamps);
             else
@@ -157,24 +188,41 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
             ++overlapping_windows;
         }
         if (fields[0] == "shore-union") {
-            REQUIRE(result.product);
-            const auto& rows = result.product->rows;
+            REQUIRE(product != nullptr);
+            const auto& rows = product->rows;
             const auto door = std::ranges::find(rows, "door", &map::placement_render_row::id);
             REQUIRE(door != rows.end());
-            CHECK_FALSE(door->roof_index);
-            if (fields[2] == "cluster") {
-                CHECK(door->roof);
+            CHECK(door->roof);
+            CHECK(door->roof_index == 0);
+        }
+        // The same door in two maps. In one of them a building far away calls it a roof.
+        if (fields[2] == "ordinary" && (fields[0] == "roof-lost" || fields[0] == "roof-removed")) {
+            REQUIRE(product != nullptr);
+            const auto door = std::ranges::find(product->rows, "door", &map::placement_render_row::id);
+            REQUIRE(door != product->rows.end());
+            CHECK(door->roof == (fields[0] == "roof-lost"));
+            if (door->roof) {
+                if (roof_door)
+                    CHECK(door->stamp == *roof_door);
                 roof_door = door->stamp;
             } else {
                 REQUIRE(roof_door);
-                CHECK_FALSE(door->roof);
                 CHECK(door->stamp != map::filled(roof_door));
             }
         }
-        if (fields[2] == "cluster-two") {
-            REQUIRE(result.product);
-            REQUIRE(result.product->cells.size() == 2);
-            const std::array stamps{result.product->cells[0].stamp, result.product->cells[1].stamp};
+        // The same cell from a window with the building that names its roof and from one without.
+        if (product != nullptr && fields[0].starts_with("roof-"))
+            for (const auto& cell : product->cells) {
+                std::ostringstream key;
+                key << fields[0] << ' ' << cell.key.layer << ' ' << cell.key.x << ' ' << cell.key.cohort;
+                const auto [seen, fresh] = roof_cells.try_emplace(key.str(), cell.stamp);
+                CHECK(seen->second == cell.stamp);
+                shared_roof_cells += !fresh && cell.key.cohort == 1;
+            }
+        if (fields[2] == "cluster-two" && !fields[0].starts_with("roof-")) {
+            REQUIRE(product != nullptr);
+            REQUIRE(product->cells.size() == 2);
+            const std::array stamps{product->cells[0].stamp, product->cells[1].stamp};
             if (fields[0] == "shore-two-layers")
                 two_layer_stamps = stamps;
             else {
@@ -187,5 +235,6 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
         ++count;
     }
     CHECK(overlapping_windows > 1);
-    CHECK(count == 19);
+    CHECK(shared_roof_cells == 2);
+    CHECK(count == 99);
 }

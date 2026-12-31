@@ -266,10 +266,10 @@ inline std::vector<plant_place> plants_over(const row_source& from, tiles::regio
                 const terrain::cover_address address{x, z, layer.seed};
                 const auto candidate = terrain::make_cover_candidate(from.scope, address, layer.spacing);
                 const tiles::planar_point at{candidate.world_x, candidate.world_z};
-                if (area.holds(at) &&
-                    terrain::cover_channel(from.scope, address, density_channel) <
-                        sample_cover(from.scope, from.view, {layer, objects.on(layer.plane), true}, at, outcome)
-                            .density)
+                if (area.holds(at) && terrain::cover_channel(from.scope, address, density_channel) <
+                                          tiles::cover_sampler(from.scope, from.view)
+                                              .sample({layer, objects.on(layer.plane), true}, at, outcome)
+                                              .density)
                     found.push_back({index, at.x, at.z});
             }
         ++index;

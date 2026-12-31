@@ -188,12 +188,12 @@ public sealed partial class NativeScreenEffectsFaultTests
     }
 
     [NativeRendererFaultTheory]
-    [InlineData(RendererKind.Managed)]
-    [InlineData(RendererKind.Native)]
-    public void OnlyManagedDrainsTheDeviceForAnOcean(RendererKind renderer)
+    [InlineData(RendererArm.Managed)]
+    [InlineData(RendererArm.Native)]
+    public void OnlyManagedDrainsTheDeviceForAnOcean(RendererArm renderer)
     {
         using var gpu = OpenForOneRenderer();
-        using var rig = new Rig(gpu, 48, renderer);
+        using var rig = new Rig(gpu, 48, (RendererKind)renderer);
         var draw = Seas(rig.Scene);
         for (int step = 0; step < 3; step++) rig.Record(_ => draw(new(0), step));
         const int Stretch = 4;
@@ -204,7 +204,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             rig.Record(_ => draw(seas[step / Stretch], 3 + step));
             var after = rig.QueueWork();
             int since = step % Stretch;
-            Assert.Equal(renderer == RendererKind.Managed && since == 0 ? 1 : 0, after.Drains - before.Drains);
+            Assert.Equal(renderer == RendererArm.Managed && since == 0 ? 1 : 0, after.Drains - before.Drains);
             // Uploads and the barrier that retires a replaced spectrum are lists of their own that nothing waits for.
             if (since >= 2) Assert.Equal(1u, after.Submissions - before.Submissions);
         }

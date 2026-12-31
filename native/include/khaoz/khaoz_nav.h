@@ -356,7 +356,7 @@ enum khaoz_nav_piece_reason {
     KHAOZ_NAV_PIECE_REASON_DIGEST = 17,   /* a block that does not have the digest that the file names */
     KHAOZ_NAV_PIECE_REASON_RELIED = 18,   /* a block relied on that the file leaves out, or one that it need not name */
     KHAOZ_NAV_PIECE_REASON_REVISION = 19, /* loaded blocks of one square would come from different files */
-    KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS = 20 /* the caller can retry when old block holds release */
+    KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS = 20 /* old blocks in use fill the budget, or new holds came during every count */
 };
 
 enum khaoz_nav_piece_section {
@@ -490,7 +490,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_read_columns(khaoz_worldstore_
 typedef struct khaoz_nav_old_blocks {
     uint64_t bytes, blocks;
     uint64_t searches, routes, drops; /* holds with at least one old block */
-    uint64_t waiting_changes;         /* cumulative attempts that exceeded the limit */
+    uint64_t waiting_changes;         /* cumulative attempts that ended with KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS */
     uint64_t deferred_bytes;          /* waits to be freed, outside the held-block limit. A block that only a waiting */
                                       /* list still keeps is not in it */
 } khaoz_nav_old_blocks;
@@ -528,7 +528,9 @@ typedef struct khaoz_nav_world_desc {
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_create(const khaoz_nav_world_desc* desc,
                                                          khaoz_worldstore_token* world, khaoz_nav_refusal* refusal);
 /* Adds, replaces and removes blocks in one publication. Call from the loader thread. Readers can keep using their */
-/* earlier lists. A removal must name a resident place. A refusal leaves the published list as it was. */
+/* earlier lists. A removal must name a resident place. A refusal leaves the published list as it was. After */
+/* KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS call again with the same blocks, at the latest when old holds have ended. The */
+/* oldest searches and routes can have been asked to let go. Those answer CHANGED and zero, although the list stayed. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_change(khaoz_worldstore_token world,
                                                          const khaoz_worldstore_token* blocks, uint32_t count,
                                                          const khaoz_nav_block_place* remove, uint32_t remove_count,
@@ -579,52 +581,20 @@ typedef struct khaoz_nav_world_answer {
 /* Starts or resumes one path world question. Resume uses this same call and repeats the input with the same */
 /* body, areas and world. The caller may change the work limit and route buffer, request a hold and turn on */
 /* close_missing. For MISSING_BLOCK, load the named block or turn on close_missing, then resume. A route is */
-/* delivered once every block is there that the body touches on it, so it is current on its first step. */
+/* delivered once every block is there that the body touches on it. A change can end its hold before the first step. */
 /* For CHANGED, the next resume starts the same question again. A BLOCK_LIMIT ends the question. To retry it */
 /* with a larger limit, start a new question with resume set to zero. A ROUTE_ROOM retry checks the blocks again. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_path(const khaoz_nav_world_question* question,
                                                        khaoz_nav_world_answer* answer);
-/* Before the mover's step, checks the blocks touched by the body's walking footprint and airborne endpoints. */
-/* A zero releases the hold. Plan again before using that route. */
+/* Before each step of the mover, also the first, checks the blocks touched by the body's walking footprint and */
+/* airborne endpoints. A zero releases the hold: a block changed, or the budget asked for the old ones. Plan again */
+/* before using that route. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_step(khaoz_worldstore_token route, uint8_t* newest);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_release(khaoz_worldstore_token route);
 /* Holds one or two blocks of a route separately for the duration of a drop. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_drop_hold(khaoz_worldstore_token route, const khaoz_nav_block_place* places,
                                                       uint32_t count, khaoz_worldstore_token* drop);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_drop_release(khaoz_worldstore_token drop);
-
-/* A body that follows a route, and the leg that it is on by the stands of the waypoints at both ends. */
-typedef struct khaoz_nav_leg_body {
-    khaoz_nav_stand from;        /* on the way to the first waypoint its rank is KHAOZ_NAV_NO_RANK */
-    float begin_x, begin_z;      /* where that way began. Not read beside a rank */
-    khaoz_nav_waypoint_stand to; /* the level of a leg is the one where it ends */
-    khaoz_nav_vector feet;
-} khaoz_nav_leg_body;
-
-/* Whether each body is on the level of its leg. This is meant for a body that something carries, or that has come */
-/* down where it lands. In the air within a step of a level it can get YES. */
-/* The level is followed by the layers of the bake, from a waypoint along the leg and then to the side to the feet. */
-/* YES takes one of three ways to the side, the straight one or one around a corner. In the column of the feet the */
-/* stand with the nearest height decides, as in khaoz_nav_find_rests, but one above them never counts when the body */
-/* fits under it. Where the level has no stand there, beside a wall for example, its last height on that way counts */
-/* when the feet are within the body's step of it and no other stand is nearer. Behind a hole no stand belongs to */
-/* the level any more. Areas do not affect it. */
-/* A view answers from the newest list, and the ranks of a route only hold there while the route is current. Ask */
-/* khaoz_nav_route_step first, and again when a change may have come before the answer is used. */
-/* BLOCK says that no way gives YES and that one needs a block that exists and is not loaded. A block that the */
-/* world does not have counts as empty. Over the blocks of a current route, feet within the body's radius of a */
-/* walking leg never get BLOCK. Other feet can. */
-/* While a body falls, pass its drop in place of the view. Then the one or two blocks that the drop holds answer, */
-/* whatever the newest list has in their place, and every other block that exists counts as not loaded. */
-/* A from rank beyond KHAOZ_NAV_NO_RANK is KHAOZ_ERROR_INVALID_ARGUMENT. No row is written then. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_check_levels(khaoz_worldstore_token view,
-                                                               const khaoz_nav_leg_body* bodies, uint32_t count,
-                                                               khaoz_nav_world_verdict* on_level);
-/* The stand under each body: the one whose height at rest is nearest to the feet, the lower one of two, as in */
-/* khaoz_nav_find_rests. NO with KHAOZ_NAV_NO_RANK where the column has none. It takes a view or a drop too. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_stands_under(khaoz_worldstore_token view,
-                                                               const khaoz_nav_vector* feet, uint32_t count,
-                                                               khaoz_nav_stand* stands, khaoz_nav_world_verdict* found);
 
 /* Where a body rests on its way between the centres of a path world, for a mover without shapes. */
 typedef struct khaoz_nav_rest_point {

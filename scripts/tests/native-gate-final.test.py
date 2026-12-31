@@ -31,7 +31,8 @@ class Final(GateCase):
 
     def test_names_what_it_leaves_to_product_ci(self):
         others = len(EVERY_SOURCE - MAC_SOURCES - RENDERED)
-        for line in (r"the tests of 5 managed projects, .*: Test: product", r"the compile of \d+ projects .*: Linux x64 product",
+        for line in (r"the tests of 5 managed projects, .*: Test: product", r"1 projects outside the solution, .*: Probe \(no workflow\)",
+                     r"the compile of \d+ projects .*: Linux x64 product",
                      "the tests of the repository's scripts: .*Test: native-lint", f"lint of {others} other sources: Test: native-tidy",
                      r"platform\.CocoaDeferredWarp.*: Build: native", "MetalWindowCaptureGpuTests: the Metal leg of the merge queue, a pull request has none"):
             self.assertRegex("\n".join(self.first.summary["left to Product CI"]), line)
@@ -65,7 +66,7 @@ class Final(GateCase):
     def test_prints_the_hosted_gpu_run_that_is_still_to_start(self):
         self.assertRegex(self.first.output, "gh workflow run cross-platform-gpu.yml --ref main -f legs=vulkan-native")
         self.assertIn("native-gate: passed, 1 known failures, but the change still needs a full hosted GPU run", self.first.output)
-        self.assertIn("the entire Product CI run for the same commit to pass", self.first.output)
+        self.assertIn("Build: native-<rid>", self.first.output)
 
     def test_checks_a_commit_and_no_other_state_of_the_tree(self):
         self.fixture.append(RENDER_CPP, "int another = 1;\n")

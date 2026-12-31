@@ -173,8 +173,6 @@ class map_ground {
     [[nodiscard]] std::size_t small_area(uint32_t area) const noexcept {
         return owner().topology->members(area).size();
     }
-    /// How many columns a walk looks at. Here the cells of each area are listed.
-    [[nodiscard]] static constexpr uint64_t columns_of(uint32_t /*area*/) noexcept { return 0; }
     [[nodiscard]] area_walk walk(uint32_t area) const noexcept { return area_walk(owner().topology->members(area)); }
 
     // One cell.

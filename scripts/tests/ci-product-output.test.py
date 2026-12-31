@@ -171,6 +171,14 @@ class StepTests(unittest.TestCase):
     def holding(self, steps, key, text):
         return [index for index, step in enumerate(steps) if text in step.get(key, '')]
 
+    def test_a_job_that_tests_names_its_processor_once(self):
+        for output, prints in (('', 1), ('take', 1), ('pack', 0)):
+            with self.subTest(output=output):
+                _, steps = self.steps(output)
+                self.assertEqual(prints, len(self.holding(steps, 'run', 'print-processor-facts.sh')))
+        for job in ('linux', 'product-tests'):
+            self.assertFalse(self.holding(WORKFLOW[job]['steps'], 'run', 'print-processor-facts.sh'), job)
+
     def test_a_job_that_takes_an_output_stages_it_and_compiles_nothing(self):
         for shader_build in ('true', 'false'):
             with self.subTest(shader_build=shader_build):
@@ -288,11 +296,13 @@ except qualification.FeedRefusal as refusal:
     def test_a_merge_group_vouches_for_exactly_the_parts_the_weights_give(self):
         event = self.copy / 'event.json'
         event.write_text('{}')
+        windows = self.ask('import json, runpy; print(json.dumps(runpy.run_path("scripts/ci-product-build.py")["full_windows_test_parts"]()))')
         for parts, accepted in (([1, 2], True), ([1], False), ([1, 2, 3], False)):
             with self.subTest(parts=parts):
                 result = subprocess.run(
                     [sys.executable, '-B', 'scripts/ci-prior-pr-verdict.py', '--merge-group', str(event), '--scope-full', 'true',
-                     '--scope-reason', 'Full run: build/x.targets changes shared files', '--product-test-parts', json.dumps(parts), '9'],
+                     '--scope-reason', 'Full run: build/x.targets changes shared files', '--product-test-parts', json.dumps(parts),
+                     '--windows-test-parts', json.dumps(windows), '9'],
                     cwd=self.copy, env={**os.environ, 'GITHUB_REPOSITORY': 'example/engine'}, capture_output=True, text=True)
                 # The empty event stops an accepted list at the lookup, which ends with 3.
                 self.assertEqual(3 if accepted else 2, result.returncode, result.stderr)

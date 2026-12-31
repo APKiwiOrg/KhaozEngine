@@ -2,7 +2,8 @@
 #
 # Emits the SessionStart additionalContext payload (Claude Code and Codex share it).
 #
-# Injects two things every session needs before it decides what its task is:
+# Warns when Git's own maintenance is blocked, and injects two things every session needs before it decides
+# what its task is:
 #   1. concurrent work (worktrees + current branch), so a new chat sees what else is in flight
 #   2. the discovered-work ledger: the open backlog count, straight from scripts/ledger.sh
 #
@@ -24,6 +25,13 @@ set -uo pipefail
 
 worktrees=$(git worktree list 2>/dev/null)
 branch=$(git status -sb 2>/dev/null | head -1)
+# Git skips its automatic maintenance without a word while this file is there, also when its owner is long gone.
+lock=$(git rev-parse --git-path objects/maintenance.lock 2>/dev/null)
+upkeep=""
+if [ -n "$(find "$lock" -mmin +720 2>/dev/null)" ]; then
+  upkeep="GIT HAS NOT TIDIED UP since $(date -r "$lock" +%Y-%m-%d), so walks through the history become slow. $lock is left over."
+  upkeep="$upkeep Delete it when no git maintenance, gc or repack runs."$'\n\n'
+fi
 
 # Refresh the mirror only if it is old, and cap the wait: session start is a hot path and the
 # network may be gone. A failed or skipped refresh is fine; status below reports the mirror's
@@ -37,8 +45,8 @@ else
   ledger="(no scripts/ledger.sh in this repo)"
 fi
 
-ctx=$(printf 'git worktrees:\n%s\n\nbranch:\n%s\n\ndiscovered-work ledger (GitHub Issues):\n%s' \
-  "$worktrees" "$branch" "$ledger")
+ctx=$(printf '%sgit worktrees:\n%s\n\nbranch:\n%s\n\ndiscovered-work ledger (GitHub Issues):\n%s' \
+  "$upkeep" "$worktrees" "$branch" "$ledger")
 
 if command -v jq >/dev/null 2>&1; then
   printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":%s}}' \

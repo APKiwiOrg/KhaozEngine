@@ -6,8 +6,10 @@ import json
 from pathlib import Path
 
 from gpu_suite_stage import check_qualification, stage_hosts
+from gpu_test_library import accepted_inputs
 from metal_suite_receipt import PROVIDERS, candidate_filter, receipt
 from native_source import pack_source_identity
+from vulkan_suite_results import census_errors
 
 RID = "osx-arm64"
 
@@ -38,9 +40,13 @@ def main():
         print(candidate_filter(args.selection))
         return 0
 
+    def check_library():
+        source = pack_source_identity()
+        check_qualification(qualified, source, args.library, RID, accepted_inputs(source))
+
     qualified = json.loads(args.qualification.read_text()) if args.qualification else None
     if args.command in ("select", "stage"):
-        check_qualification(qualified, pack_source_identity(), args.library, RID)
+        check_library()
         if args.command == "select":
             print(args.library.resolve().parent)
         else:
@@ -50,13 +56,15 @@ def main():
     if bool(args.qualification) != bool(args.library) or (args.provider == "candidate") != bool(args.qualification):
         parser.error("The candidate requires a qualified library and stage record")
     if qualified:
-        check_qualification(qualified, pack_source_identity(), args.library, RID)
+        check_library()
     result = receipt(args.provider, args.directory, args.results, args.discovery, args.tier, args.scope, qualified)
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(f"Metal {args.provider} {args.tier}: {result['outcomes']}, expected {result['expected']}")
     print(f"Failure owners: {dict(Counter(row['owner'] for row in result['case_failures']))}")
     for problem in result["problems"]:
         print(f"::error::{problem}")
+    for error in census_errors(result["census"]):
+        print(error)
     return bool(result["problems"])
 
 

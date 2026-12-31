@@ -85,7 +85,7 @@ def ctest(name, skipped):
 
 
 class JudgementTests(unittest.TestCase):
-    def landing(self, runs, entries=(), names=(RUNS, SKIPS.partition("(")[0]), project=None):
+    def landing(self, runs, entries=(), names=(RUNS, SKIPS.partition("(")[0]), project=None, windows_projects=()):
         """Judge runs of the form name -> (full, {archive: content or None})."""
         output = StringIO()
         with tempfile.TemporaryDirectory() as scratch, redirect_stdout(output), \
@@ -93,7 +93,7 @@ class JudgementTests(unittest.TestCase):
             folders = [Path(scratch) / run for run in runs]
             for folder, (full, archives) in zip(folders, runs.values()):
                 folder.mkdir()
-                kept = {name: "job " + name for name in archives}
+                kept = {name: name if name.startswith("Test: product Windows") else "job " + name for name in archives}
                 (folder / "run.json").write_text(json.dumps(dict(run=folder.name, full=full, kept=kept)))
                 for name, content in archives.items():
                     if content:
@@ -103,8 +103,20 @@ class JudgementTests(unittest.TestCase):
                 first = next(iter(next(iter(runs.values()))[1]))
                 (folders[0] / first / RULE.NAMES).write_text("".join(f"{PROJECT}\t{name}\n" for name in names))
             status = RULE.check(folders, [dict(test=name, reason="reason", runs="by hand", **(dict(project=project) if project else {}))
-                                          for name in entries])
+                                          for name in entries], windows_projects=windows_projects)
         return status, output.getvalue()
+
+    def test_a_full_landing_needs_a_passing_windows_result_for_the_project(self):
+        passing = trx(**{RUNS: None})
+        options = dict(names=(RUNS,), windows_projects=(PROJECT,))
+        part = "Test: product Windows (1)"
+        for full, windows, expected in ((True, None, 1), (True, passing, 0), (False, None, 0)):
+            with self.subTest(full=full, archive=windows is not None):
+                archives = {"linux": passing, part: windows} if windows is not None else {"linux": passing}
+                status, report = self.landing({"queue": (full, archives)}, **options)
+                self.assertEqual(expected, status)
+                if expected:
+                    self.assertIn(PROJECT, report)
 
     def test_a_full_landing_is_red_for_each_kind_of_gap(self):
         both = {RUNS: None, SKIPS: "needs a window"}
@@ -191,6 +203,19 @@ class PullRequestJudgementTests(unittest.TestCase):
                  "Metal rest": trx("KhaozEngine.TileEdit.Tests", **{self.EXISTING_GPU_FACT: None})}
         status, output = self.compare(pr, queue)
         self.assertEqual(0, status, output)
+
+    def test_the_first_gpu_fact_of_a_project_runs_in_the_next_landing(self):
+        # The last landing drew nothing in the project. The next one finds the attribute in the source.
+        for project, expected in (("KhaozEngine.MapEditor.Tests", 0), ("KhaozEngine.Gui.Tests", 1)):
+            with self.subTest(project):
+                pr = {"Linux x64 product": trx(project, **{RUNS: None, self.GPU_FACT: self.GPU_REASON})}
+                queue = {"Linux x64 product": trx(project, **{RUNS: None}),
+                         "Linux x64 render": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON}),
+                         "Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
+                status, output = self.compare(pr, queue)
+                self.assertEqual(expected, status, output)
+                queue.pop("Metal render-1")
+                self.assertEqual(1, self.compare(pr, queue)[0], "a landing without a Metal job draws nothing")
 
     def test_a_new_tile_edit_native_fact_needs_a_job_for_its_project(self):
         project = "KhaozEngine.TileEdit.Tests"
@@ -394,7 +419,8 @@ class DownloadTests(unittest.TestCase):
             command = ["script", "landing", str(folder), "--run", "7", "--full", full, *(["--reused", reused] if reused else [])]
             roster = folder.with_name("roster.json")
             roster.write_text(json.dumps(dict(groups=[], tests=[])))
-            with patch.object(sys, "argv", command), patch.object(RULE, "ROSTER", roster):
+            with patch.object(sys, "argv", command), patch.object(RULE, "ROSTER", roster), \
+                    patch.object(RULE, "windows_test_projects", return_value=[]):
                 return RULE.main()
 
         return self.ask(action, {f"runs/{run}/{key}": listing(key, *rows) for run in (7, 8) for key, rows in
@@ -621,6 +647,8 @@ class LoggerTests(unittest.TestCase):
                         self.assertIn(f"TestResults/native-renderer-{matrix['backend']}.trx", files)
                         continue
                     self.assertIn("TestResults/*.trx", files)
+                    if matrix.get("windowsVulkanContracts"):
+                        self.assertIn("TestResults/windows-vulkan-contracts/*.trx", files)
                     self.assertIn("--logger trx", row.resolve(suite["env"]["KE_TEST_LOGGER_ARGS"]))
 
 
@@ -665,14 +693,14 @@ class RepositoryTests(unittest.TestCase):
         workflow = WORKFLOWS["product-ci.yml"]
         rids = ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")
         for job, kind, expected in (
-                *((f"native-build-{rid}", "native", "ctest*.xml") for rid in rids),
-                *((f"native-managed-{rid}", "native-managed", "native-results") for rid in rids),
-                ("native-worlddata", "native-worlddata", "ctest*.xml"),
-                ("native-physics", "native-physics", "native-results")):
+                *((f"native-build-{rid}", "native", ["ctest*.xml", "shipping-objects.txt"]) for rid in rids),
+                *((f"native-managed-{rid}", "native-managed", ["native-results"]) for rid in rids),
+                ("native-worlddata", "native-worlddata", ["ctest*.xml"]),
+                ("native-physics", "native-physics", ["native-results"])):
             with self.subTest(job=job):
                 keep, = (step for step in workflow["jobs"][job]["steps"] if step.get("name", "").startswith(RULE.KEEP))
                 self.assertEqual(f"{kind}-results-${{{{ matrix.rid }}}}", keep["with"]["name"])
-                self.assertEqual(expected, keep["with"]["path"].rsplit("/", 1)[1])
+                self.assertEqual(expected, [path.rsplit("/", 1)[1] for path in keep["with"]["path"].splitlines()])
 
     def test_pr_and_landing_censuses_run_before_the_full_marker(self):
         workflow = WORKFLOWS["product-ci.yml"]

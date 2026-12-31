@@ -19,6 +19,8 @@ CHECKS = {
     "managed renderer tests": (*PYTHON, "scripts/check-managed-renderer-tests.py"),
     "vulkan skips": (*PYTHON, "scripts/check-vulkan-skips.py"),
     "required test names": (*PYTHON, "scripts/check-required-test-names.py"),
+    "mac tests of a landing": (*PYTHON, "scripts/check-mac-tests.py"),
+    "Windows test inventory": (*PYTHON, "scripts/check-windows-test-inventory.py"),
     "doc versions": ("bash", "scripts/check-doc-versions.sh"),
 }
 

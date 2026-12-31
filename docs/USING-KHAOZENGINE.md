@@ -745,34 +745,29 @@ size draws no 3D. Override
 
 **3D renderer selection.** The native renderer draws 3D by default. It needs a native token from the GPU device,
 which the C++ Vulkan and Metal backends carry. A device without one, such as a test double, draws with
-the managed renderer and logs that once per process. `GameAppOptions.Renderer`, or a `RendererKind` passed to
-`Render3DSurface`, takes precedence over `KE_RENDERER=managed|native`. The environment values are case-insensitive and
-unrecognized values are logged once and ignored. A device without a native token refuses an explicit `Native`
-request. `GameApp3D.CreatePreview` uses the app's renderer. Standalone previews without an explicit renderer and
-snapshots use the environment and the default. See the
+the managed renderer and logs that once per process. The variable `KE_RENDERER=managed|native` overrides that. Its
+values are case-insensitive and unrecognized values are logged once and ignored. A device without a native token
+refuses `KE_RENDERER=native`. See the
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
 
 #### Moving to the native renderer
 
-A game that names no renderer draws with the native one after it repins. To go back, set
-`GameAppOptions.Renderer = RendererKind.Managed` or `KE_RENDERER=managed`. The option covers `GameApp3D`, its surface
-and `CreatePreview`. A `Render3DSurface` or `Render3DPreview` the game builds itself takes the renderer as a
-constructor argument. `Render3DSnapshot` captures have no argument, so only the variable reaches them. Check these
-differences before repinning:
+A game draws with the native renderer after it repins. To go back, set `KE_RENDERER=managed`. It covers every scene
+that is created while it is set: `GameApp3D`, surfaces, previews and `Render3DSnapshot` captures. A game that needs it
+in code sets the variable before it creates its app or device. No API selects or reports the renderer, because the
+managed one and this variable are temporary and go together. Check these differences before repinning:
 
 - A `Render3DSnapshot` capture of one frame draws two on the native renderer, so the draw callback runs twice.
-- A golden bake is refused on the native renderer with `GoldenBakeRequiresManaged`. Set `KE_RENDERER=managed` for it.
+- A golden bake draws with the native renderer, like every other capture. It needs no variable of its own.
 - A refused frame throws `NativeRendererException` with its `Reason`. A game that does not catch it ends.
 - A lost device refuses no frame. The native scene skips its 3D draw, its frame results read empty and unloads stay
   quiet, while creating or loading an asset refuses with `DeviceUnavailable`.
-- Begin, prepare and record frames, upload assets (including `LoadSurfaceMaps`), release resources, unload assets
-  and dispose the native scene on the thread that created it. A call refused with `WrongThread` can be repeated
-  on that thread.
+- Begin, prepare and record frames, upload assets (including `LoadSurfaceMaps`), read assets back, release resources,
+  unload assets and dispose the native scene on the thread that created it. A call refused with `WrongThread` can be
+  repeated on that thread.
 - If a GPU device supplies a native token but starting the native renderer fails, the scene constructor throws.
-  To use the managed renderer, select it before recreating the scene. The constructor has no automatic fallback
+  To use the managed renderer, set the variable before recreating the scene. The constructor has no automatic fallback
   for a failed native startup.
-- `DebugReadSplatAlbedoMip` requires the managed renderer. On a native scene it throws
-  `NativeRendererException` with reason `SplatAlbedoReadbackRequiresManaged`.
 - A custom host calls `PrepareFrame(width, height)` before it opens the frame command list. The call without a size
   prepares nothing natively, and the draw is then refused with `FrameNotPrepared`. After native 3D recording, bind the
   window framebuffer again before recording later passes on the list. `GameApp3D` does both.
@@ -5029,7 +5024,8 @@ Shared work adds nothing to `MaxPatchScopes`, `MaxPreparedFaces` or `MapFoliageC
 A compile that stays within them goes on to completion or to a later refusal, which can name another limit.
 Hidden roofs keep shadows and sky blocking while colour and camera blocking are disabled.
 
-A host supplies `IMapNativeRenderHost`, closure/source/proofs, policy and lighting. Native JSON transports
+A host supplies `IMapNativeRenderHost`, closure/source/proofs, policy and lighting. A host that knows its policy
+without preparing the map also implements `ResolvePolicy`, which by default calls `Resolve`. Native JSON transports
 closed request/result DTOs with checked signed-16-bit frames and explicit focus. Omitted View focus uses
 the eye, TopDown uses the shared support rule. Warm-up starts after readiness, with defaults of 16 frames
 and 1024 settle operations. A capped Preview cannot claim complete scope or whole-world coverage.
@@ -12182,7 +12178,11 @@ The engine's [PhysicsTrace tool](../tools/PhysicsTrace/) can save a checkpoint b
 into a fresh Jolt world at `run --restore-tick <tick>`. The checkpoint carries the installed topology,
 origin, completed tick and solver state. Native schema 10 also carries the installation frame and bounded rebase
 state. Restore requires the same native build identity and schema because it includes solver-specific state.
-Rebuilding with the same checkpoint source inputs, compiler, target, flags and configuration preserves the identity.
+The identity covers the physics, Jolt and core ABI sources, their headers, their effective compiler commands, the
+compiler and SDK settings, and the configuration. Restore reports `PhysicsCheckpointFailure.WrongBuild` if the
+checkpoint has another build identity. Development and shipping builds have separate identities because the
+dev preset uses additional precompiled headers. Saved checkpoints survive changes elsewhere in the engine as
+long as the identity inputs stay the same.
 For a replay on another RID or build, retain the portable ordered input recipe and compare canonical trace
 fields with `compare`. The checkpoint entry points
 are internal to the adapter and its tooling. [Native checkpoint and trace details](../native/README.md#checkpoint-area)
@@ -17428,7 +17428,12 @@ tile of a windowed document against the tile schema. `SchemaScope` reports `docu
 saved directory, including native surface byte/semantic integrity, references and incident bookkeeping.
 This is not geometry or navigation certification. `WholeWorldChecked`, `WholeWorldValid`, and `WholeWorldErrors` describe that separate
 on-disk check, which does not replace validation of unsaved loaded edits. A failed requested whole-world
-check makes the overall `Valid` result false.
+check makes the overall `Valid` result false. For a native document `RoofErrors` names every roof reference that hits
+nothing or, with the game's render policy, an object with an animated asset. `MapDocumentValidator` cannot know what is
+animated, so `RoofCheck` says `Checked`, `NoRenderPolicy` or `Failed` and `RoofsUnchecked` why. `Failed` makes `Valid`
+false too. `map_save` refuses a reference that hits nothing before it writes. An animated roof or a check that failed
+only warns, there and in the editor. `MapRoofCheck.Find(document, assets, animatedAssetIds)` is the same check for a
+document and its verified closure.
 
 **Native marker consumers.** `map_open(path, manifestPaths?, markerOptionsJson?)` accepts caller role vocabulary and
 the Surface owner used to read unadopted legacy spawns. `map_summary.markers` reports the effective marker total,
@@ -21794,12 +21799,10 @@ The scene's output blit belongs to post. The window's presentation happens later
 
 To measure scene GPU execution in a headless capture, call `Render3DSnapshot.CaptureWithGpuTime`,
 `Render3DSnapshot.CaptureSequenceWithGpuTime` or `TileWorldSnapshot.CapturePerspectiveSequenceWithGpuTime`.
-The capture result's
-`Renderer` comes from `Scene3D.LastFrameRenderer`. Its nullable `GpuTimeMs` comes from a two-entry timestamp
-batch on devices that can mark the end of the list. The snapshot reads the batch after the existing pixel
-readback completes. Warm-up frames run without timing. An unsupported device or an unavailable batch yields
-`null`. For nonblocking measurements in a live loop, use the GPU timestamp-pool API and retained completion
-fences.
+The capture result's nullable `GpuTimeMs` comes from a two-entry timestamp batch on devices that can mark the end
+of the list. The snapshot reads the batch after the existing pixel readback completes. Warm-up frames run without
+timing. An unsupported device or an unavailable batch yields `null`. For nonblocking measurements in a live loop, use
+the GPU timestamp-pool API and retained completion fences.
 
 `ModelMs` includes underwater caustic planning and recording, opaque light-cluster construction, model and terrain
 instanced draws, and blob shadows with their depth resolve. Later depth and color resolves and ground decals belong to
@@ -22907,7 +22910,7 @@ not a switch, and there is nowhere to flip it today.
 
 The exception is what you now get for calling one of these mid-frame, on every backend: `Scene3D.LoadTexture`
 with mips, `Scene3D.LoadSplatMaterial`, `Scene3D.LoadTileGroundMaterial` with mips, `Scene3D.DebugReadShadowMap`,
-`Scene3D.DebugReadSplatAlbedoMip` on the managed renderer, any
+`Scene3D.DebugReadSplatAlbedoMip`, any
 `GpuReadback` entry point, `Render2DSurface.CaptureToTexture` / `CaptureToRgba`, `Render3DPreview.Capture`,
 `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a device with GPU completion fences (its retire barrier
 submits). Move the call into the pre-record phase. A one-level `LoadTexture` or `LoadTileGroundMaterial`
@@ -27398,9 +27401,8 @@ GoldenResult result = GoldenImage.Check(
     captureBackend: capture.Backend);
 ```
 
-Set `KE_UPDATE_GOLDENS=1` to write the canonical golden instead of comparing. Set `KE_RENDERER=managed` as well
-when baking a 3D capture. Only the exact value `1` enables a write. Every other value follows the normal compare or
-missing-golden path. A read, parse or write failure returns
+Set `KE_UPDATE_GOLDENS=1` to write the canonical golden instead of comparing. Only the exact value `1` enables a
+write. Every other value follows the normal compare or missing-golden path. A read, parse or write failure returns
 `Pass = false`, leaves `SkipReason` null, and includes the path plus the concrete failure in `Detail`.
 
 ### Localization coverage (`KhaozEngine.Localization.TestKit`)

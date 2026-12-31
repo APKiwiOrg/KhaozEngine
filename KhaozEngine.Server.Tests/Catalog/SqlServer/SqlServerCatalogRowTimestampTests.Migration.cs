@@ -277,8 +277,8 @@ public sealed partial class SqlServerCatalogRowTimestampTests
             await using var held = (SqlTransaction)await holder.BeginTransactionAsync();
             await SqlServerCatalogSchemaValidation.TakeSchemaLockAsync(holder, held, CancellationToken.None);
 
-            first = Task.Run(() => OpenAsync(database, clock));
-            second = Task.Run(() => OpenAsync(database, clock));
+            first = DedicatedThread.Run(() => OpenAsync(database, clock));
+            second = DedicatedThread.Run(() => OpenAsync(database, clock));
             bothWaited = await WaitForSchemaLockWaitersAsync(database, 2);
             await held.RollbackAsync();
         }

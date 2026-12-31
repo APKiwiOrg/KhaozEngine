@@ -17,8 +17,7 @@ template <class Ground> class basic_search {
     basic_search& operator=(const basic_search&) = delete;
 
     void begin(const selection& selected, const search_request& request);
-    [[nodiscard]] bool take_list(const selection& selected)
-        requires(!Ground::whole_map);
+    /// Goes on over a newer list in which nothing that it read has changed.
     void rebind_list(const selection& selected) noexcept
         requires(!Ground::whole_map);
     /// Spends from a quota of which the caller's earlier stages have already used spent_before.

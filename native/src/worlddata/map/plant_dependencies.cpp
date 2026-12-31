@@ -25,9 +25,25 @@ std::string policy_part(const foliage::layer& layer) {
                                   bits(layer.sampling.normal_boundary_height));
 }
 
-std::string raster_part(const foliage::layer& layer) {
-    return dependency_parts::join("raster", bits(layer.origin_x), bits(layer.origin_z), bits(layer.cell_size),
-                                  layer.width, layer.depth);
+/// In format 10 a batch depends only on the samples that it can read, so a raster can grow elsewhere.
+std::string raster_part(const fp::FpScope& scope, const foliage::layer& layer, foliage::coord chunk) {
+    const auto place =
+        dependency_parts::join("raster", bits(layer.origin_x), bits(layer.origin_z), bits(layer.cell_size));
+    if (layer.number == 0)
+        return dependency_parts::join(place, layer.width, layer.depth);
+    const auto read = plant_density_samples(scope, layer, chunk);
+    if (!read)
+        return dependency_parts::join(place, "off");
+    return dependency_parts::join(place, read->minimum.x, read->minimum.z, read->maximum.x, read->maximum.z);
+}
+
+/// The members with which every batch digest of a chunk starts.
+void write_batch_head(form_writer& out, const foliage::layer& layer, foliage::coord chunk) {
+    out.text(layer.number == 0 ? "kemap/foliage-batch/2" : "kemap/foliage-batch/3");
+    out.text(layer.id);
+    out.integer(chunk.x);
+    out.integer(chunk.z);
+    out.integer(1);
 }
 
 std::string binding_part(const foliage::binding& binding) {
@@ -160,7 +176,7 @@ void describe_plant_support(plant_dependency_parts& into, const fp::FpScope& sco
                             std::span<const foliage_paint_target> paint) {
     const auto& layer = *chunk.layer;
     into.add(policy_part(layer));
-    into.add(raster_part(layer));
+    into.add(raster_part(scope, layer, chunk.chunk));
     into.add(binding_part(layer.support));
     if (const auto keys = plant_density_dependencies(scope, layer, chunk.chunk))
         for (auto z = keys->minimum.z; z <= keys->maximum.z; ++z)
@@ -200,22 +216,23 @@ void describe_plant_support(plant_dependency_parts& into, const fp::FpScope& sco
     }
 }
 
+std::string plant_off_raster_digest(const fp::FpScope& scope, const foliage::layer& layer, foliage::coord chunk) {
+    return digest(scope, [&](form_writer& out) {
+        out.array([&] {
+            write_batch_head(out, layer, chunk);
+            out.text("off-raster");
+            out.text(policy_part(layer));
+            out.text(raster_part(scope, layer, chunk));
+        });
+    });
+}
+
 std::string plant_dependency_digest(const fp::FpScope& scope, const plant_chunk_view& chunk, const asset_graph& assets,
-                                    plant_dependency_parts& dependencies, bool off_raster) {
+                                    plant_dependency_parts& dependencies) {
     const auto& layer = *chunk.layer;
     return digest(scope, [&](form_writer& out) {
         out.array([&] {
-            out.text("kemap/foliage-batch/2");
-            out.text(layer.id);
-            out.integer(chunk.chunk.x);
-            out.integer(chunk.chunk.z);
-            out.integer(1);
-            if (off_raster) {
-                out.text("off-raster");
-                out.text(policy_part(layer));
-                out.text(raster_part(layer));
-                return;
-            }
+            write_batch_head(out, layer, chunk.chunk);
             dependencies.write(out);
             out.integer(layer.seed);
             for (float value : {layer.spacing, layer.scale_min, layer.scale_max, layer.root_offset})

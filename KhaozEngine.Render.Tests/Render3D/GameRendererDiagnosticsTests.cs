@@ -14,47 +14,19 @@ namespace KhaozEngine.Tests.Render3D;
 public sealed class GameRendererDiagnosticsTests
 {
     [Fact]
-    public void AppPreviewUsesTheAppRendererWhileAnIndependentPreviewUsesTheEnvironment()
+    public void TheVariableKeepsAnAppAndItsPreviewsManagedOnANativeDevice()
     {
         string? previous = Environment.GetEnvironmentVariable("KE_RENDERER");
         try
         {
-            Environment.SetEnvironmentVariable("KE_RENDERER", "native");
-            using var app = new TestApp(Options());
-            using var preview = app.OpenPreview();
-            preview.Capture(static _ => { });
-            Assert.Equal(RendererKind.Managed, preview.Scene.LastFrameRenderer);
-
-            var refusal = Assert.Throws<NativeRendererException>(app.OpenIndependentPreview);
-            Assert.Equal(NativeRendererRefusal.ProviderNotNative, refusal.Reason);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("KE_RENDERER", previous);
-            ClearAppNotes();
-        }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void EachWayBackKeepsAnAppAndItsPreviewsManagedOnANativeDevice(bool byVariable)
-    {
-        string? previous = Environment.GetEnvironmentVariable("KE_RENDERER");
-        try
-        {
-            Environment.SetEnvironmentVariable("KE_RENDERER", byVariable ? "managed" : null);
+            Environment.SetEnvironmentVariable("KE_RENDERER", "managed");
             var options = Options();
-            options.Renderer = byVariable ? null : RendererKind.Managed;
             options.WindowFactory = _ => Window(new TokenWindowDevice());
             using var app = new TestApp(options);
             using var preview = app.OpenPreview();
 
             Assert.Equal(RendererKind.Managed, app.SurfaceRenderer);
             Assert.Equal(RendererKind.Managed, preview.Scene.SelectedRenderer);
-            if (!byVariable) return;
-            using var independent = app.OpenIndependentPreview();
-            Assert.Equal(RendererKind.Managed, independent.Scene.SelectedRenderer);
         }
         finally
         {
@@ -66,8 +38,10 @@ public sealed class GameRendererDiagnosticsTests
     [Fact]
     public void CrashReportContainsTheSelectedRendererAndRefusedFeature()
     {
+        string? previous = Environment.GetEnvironmentVariable("KE_RENDERER");
         try
         {
+            Environment.SetEnvironmentVariable("KE_RENDERER", null);
             new TestApp(Options()).Dispose();
             var refusal = new NativeRendererException(NativeRendererRefusal.FeatureUnported, "Cannot record the requested frame.")
             {
@@ -96,33 +70,28 @@ public sealed class GameRendererDiagnosticsTests
             Assert.Contains($"{nameof(refusal.ProgramVariant)}={refusal.ProgramVariant}", report);
             Assert.Contains($"{nameof(refusal.NativeReasonCode)}={refusal.NativeReasonCode}", report);
 
-            var options = Options();
-            options.Renderer = RendererKind.Native;
+            Environment.SetEnvironmentVariable("KE_RENDERER", "native");
             var startup = Assert.Throws<NativeRendererException>(() =>
             {
-                using var unexpected = new TestApp(options);
+                using var unexpected = new TestApp(Options());
             });
             Assert.Equal(NativeRendererRefusal.ProviderNotNative, startup.Reason);
             string surfaceReport = CrashReport.Format("game", "Unhandled exception", startup, null, DateTimeOffset.UnixEpoch);
 
+            Environment.SetEnvironmentVariable("KE_RENDERER", null);
             new TestApp(Options()).Dispose();
-            options.Renderer = (RendererKind)int.MaxValue;
-            var invalid = Assert.Throws<ArgumentOutOfRangeException>(() => new TestApp(options));
-            Assert.Equal("Renderer", invalid.ParamName);
-            string optionsReport = CrashReport.Format("game", "Unhandled exception", invalid, null, DateTimeOffset.UnixEpoch);
-
-            new TestApp(Options()).Dispose();
-            options = Options();
+            var options = Options();
             var windowFailure = new InvalidOperationException("The fake window could not open.");
             options.WindowFactory = _ => throw windowFailure;
             var opening = Assert.Throws<InvalidOperationException>(() => new TestApp(options));
             Assert.Same(windowFailure, opening);
             string windowReport = CrashReport.Format("game", "Unhandled exception", opening, null, DateTimeOffset.UnixEpoch);
 
-            Assert.All(new[] { surfaceReport, optionsReport, windowReport }, failed => Assert.DoesNotContain("renderer:", failed));
+            Assert.All(new[] { surfaceReport, windowReport }, failed => Assert.DoesNotContain("renderer:", failed));
         }
         finally
         {
+            Environment.SetEnvironmentVariable("KE_RENDERER", previous);
             ClearAppNotes();
         }
     }
@@ -136,7 +105,6 @@ public sealed class GameRendererDiagnosticsTests
     static GameAppOptions Options()
     {
         var options = GameAppOptions.For("Renderer contract", 48, 32);
-        options.Renderer = RendererKind.Managed;
         options.WindowFactory = _ => Window(new WindowDevice());
         options.DisableDiagnosticsOverlay = true;
         options.SuppressCrashReportFile = true;
@@ -150,8 +118,7 @@ public sealed class GameRendererDiagnosticsTests
     sealed class TestApp(GameAppOptions options) : GameApp3D(options)
     {
         internal RendererKind SurfaceRenderer => Scene.SelectedRenderer;
-        internal Render3DPreview OpenPreview() => CreatePreview(48, 32);
-        internal Render3DPreview OpenIndependentPreview() => new(Window, 48, 32);
+        internal Render3DPreview OpenPreview() => new(Window, 48, 32);
     }
 
     sealed class TokenWindowDevice : WindowDevice, INativeGpuToken

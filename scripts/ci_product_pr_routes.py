@@ -28,8 +28,8 @@ DESKTOP_PACKED_WINDOW_JOBS = {
 GPU_CALLS = ('GPU', 'GPU Metal')
 GPU_NON_TEST_SKIPS = (
     'Build: Linux x64 native stage', 'Build: macOS ARM64 native stage',
-    'Build: Windows x64 native stage', 'Build: Metal window fixture', 'Build: Metal test output',
-    'Verify native stage for the Metal candidate',
+    'Build: Windows x64 native stage', 'Build: Metal test output',
+    'Verify native stage for the Metal candidate', 'Confirm the library source',
     'Vulkan sync workflow', 'vulkan-window-system-probe', 'metal-window-system-probe',
     'vulkan-headless-linux-arm64', 'vulkan-headless-windows', 'metal-packed-macos-15',
     'desktop-packed',
@@ -47,7 +47,9 @@ def full_non_test_skips(event):
     skips = ['Terrain format / Scope', 'terrain-pr-macos', 'Terrain format macOS',
              *(f'Tooling validation macOS / {suite}' for suite in ('items', 'nav', 'coverage', 'physics-trace'))]
     if event != 'merge_group':
-        skips += ['metal-test-output', 'Build: Metal test output']
+        skips += ['metal-test-output', 'Build: Metal landing test output']
+    if event != 'pull_request':
+        skips += ['metal-pr-test-output', 'Build: Metal test output']
     if event == 'push':
         skips += ['base-checks', 'Test: against the base']
     for rid in ('linux-x64', 'linux-arm64'):
@@ -113,13 +115,11 @@ def group_reuse(plan, vouch):
     if plan['reuse'] or vouch.get('routes') != routes:
         return plan
     metal = plan['pr_routes']['gpu']
-    tooling = 'renderer' in plan['pr_tooling_suites']
-    required = ['test-secrets', 'base-checks', *(['gpu-pr-metal'] if metal else []), *(['tooling-pr-macos'] if tooling else [])]
+    required = ['test-secrets', 'base-checks', *(['gpu-pr-metal'] if metal else [])]
     return {**plan, 'native': False, 'candidate': False, 'physics_rids': [], 'native_test_rids': [],
             'world_data_tests': [], 'pr_physics_rids': ['osx-arm64'] if metal else [],
-            'pr_tooling_rids': ['osx-arm64'] if tooling else [],
-            'group_reuse': {key: vouch[key] for key in ('url', 'attempt', 'tree')} | dict(
-                metal=metal, tooling=tooling, required=required)}
+            'pr_tooling_rids': [],
+            'group_reuse': {key: vouch[key] for key in ('url', 'attempt', 'tree')} | dict(metal=metal, required=required)}
 
 
 if __name__ == '__main__':

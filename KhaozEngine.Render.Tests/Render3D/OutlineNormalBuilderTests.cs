@@ -147,17 +147,20 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(Vector3.UnitX, actual[1][2]);
         }
 
-        [Theory]
-        [MemberData(nameof(RepositoryModels), DisableDiscoveryEnumeration = true)]
-        public void Repository_model_positions_match_the_portable_reference_bit_for_bit(string path)
+        // One fact for all models: the Windows suite refuses a theory whose rows are not known at discovery.
+        [Fact]
+        public void Repository_model_positions_match_the_portable_reference_bit_for_bit()
         {
-            IReadOnlyList<GltfMeshPart> parts = GltfLoader.LoadMaterialPartGeometry(
-                Path.Combine(SourceSweep.RepositoryRoot(), path));
-            Assert.NotEmpty(parts);
-            Vector3[][] actual = OutlineNormalBuilder.Build(parts);
-            Vector3[][] expected = OutlineNormalReference.Build(parts);
-            for (int i = 0; i < parts.Count; ++i)
-                AssertBits(expected[i], actual[i], $"{path} part {i}");
+            Assert.All(RepositoryModels(), path =>
+            {
+                IReadOnlyList<GltfMeshPart> parts = GltfLoader.LoadMaterialPartGeometry(
+                    Path.Combine(SourceSweep.RepositoryRoot(), path));
+                Assert.NotEmpty(parts);
+                Vector3[][] actual = OutlineNormalBuilder.Build(parts);
+                Vector3[][] expected = OutlineNormalReference.Build(parts);
+                for (int i = 0; i < parts.Count; ++i)
+                    AssertBits(expected[i], actual[i], $"{path} part {i}");
+            });
         }
 
         [Fact]
@@ -170,13 +173,13 @@ namespace KhaozEngine.Tests.Render3D
                 .Where(path => Path.GetExtension(path) is ".glb" or ".gltf")
                 .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
             Assert.NotEmpty(shipped);
-            Assert.Equal(shipped, RepositoryModels().Select(row => (string)row[0]).Order(StringComparer.Ordinal));
+            Assert.Equal(shipped, RepositoryModels().Order(StringComparer.Ordinal));
         }
 
-        public static IEnumerable<object[]> RepositoryModels() =>
+        static IEnumerable<string> RepositoryModels() =>
             File.ReadLines(Path.Combine(SourceSweep.RepositoryRoot(), "native", "tests", "fixtures", "gltf", "repository-models.txt"))
                 .Where(line => line.StartsWith("model ", StringComparison.Ordinal))
-                .Select(line => new object[] { line[6..] });
+                .Select(line => line[6..]);
 
         static void AssertBits(Vector3[] expected, Vector3[] actual, string? context = null) =>
             Assert.True(MemoryMarshal.AsBytes(expected.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(actual.AsSpan())), context);

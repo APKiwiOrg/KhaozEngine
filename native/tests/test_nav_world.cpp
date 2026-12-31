@@ -90,6 +90,30 @@ khaoz_nav_refusal refusal_of(const nav::path_world& world,
     return {};
 }
 
+/// A search that goes on over newer lists, as a route question lets it.
+class listed_search {
+  public:
+    listed_search(std::shared_ptr<const nav::path_world> list, const nav::search_request& question) {
+        reads_.begin(question.block_limit, question.close_missing);
+        search_.begin({std::move(list), 0, 0, &reads_}, question);
+    }
+    /// False when a block that it read is another one there or gone.
+    [[nodiscard]] bool take_list(std::shared_ptr<const nav::path_world> next) {
+        if (!reads_.compatible(*next))
+            return false;
+        reads_.take_list(*next);
+        search_.rebind_list({std::move(next), 0, 0, &reads_});
+        return true;
+    }
+    uint64_t run(uint64_t quota = 0, nav::search_work* work = nullptr) { return search_.run(quota, work); }
+    [[nodiscard]] nav::search_result result() const noexcept { return search_.result(); }
+
+  private:
+    nav::block_reads reads_;
+    nav::world_workspace workspace_;
+    nav::world_search search_{workspace_};
+};
+
 } // namespace
 
 TEST_SUITE("nav_world") {
@@ -200,22 +224,20 @@ TEST_SUITE("nav_world") {
                     CAPTURE(first_block.x);
                     CAPTURE(first_block.z);
 
-                    nav::world_workspace workspace;
-                    nav::world_search search(workspace);
-                    search.begin({incomplete, 0, 0}, question);
+                    listed_search search(incomplete, question);
                     search.run();
                     REQUIRE(search.result().state == search_state::missing_block);
                     CHECK(std::ranges::find(missing, search.result().missing) != missing.end());
 
                     const std::array added{loaded.pieces.blocks.at(first_block)};
                     const auto one_missing = incomplete->with(added);
-                    REQUIRE(search.take_list({one_missing, 0, 0}));
+                    REQUIRE(search.take_list(one_missing));
                     search.run();
                     REQUIRE(search.result().state == search_state::missing_block);
                     CHECK(search.result().missing == last_block[0]);
                     check_closed(one_missing, last_block, question);
 
-                    REQUIRE(search.take_list({loaded.world, 0, 0}));
+                    REQUIRE(search.take_list(loaded.world));
                     search.run();
                     const auto finished = search.result();
                     REQUIRE(finished.status == search_status::complete);
@@ -802,9 +824,7 @@ TEST_SUITE("nav_world") {
         const auto expected = ask(loaded.world, request);
         const std::array remove{block_place{1, 0}};
         const auto sparse = loaded.world->with({}, remove);
-        nav::world_workspace workspace;
-        nav::world_search search(workspace);
-        search.begin({sparse, 0, 0}, request);
+        listed_search search(sparse, request);
         search.run();
         REQUIRE(search.result().state == search_state::missing_block);
         CHECK(search.result().missing == remove[0]);
@@ -812,7 +832,7 @@ TEST_SUITE("nav_world") {
         CHECK(expanded_before > 0);
         const std::array put{loaded.pieces.blocks.at({1, 0})};
         const auto next = sparse->with(put);
-        REQUIRE(search.take_list({next, 0, 0}));
+        REQUIRE(search.take_list(next));
         CHECK(search.result().expanded == expanded_before);
         search.run();
         const auto found = search.result();
@@ -828,17 +848,14 @@ TEST_SUITE("nav_world") {
         flat.fill(0, 0.0F);
         const loaded_world loaded(flat);
         const auto request = loaded.question({0, 2, 2}, {0, 52, 2});
-        nav::world_workspace workspace;
-        nav::world_search search(workspace);
-        search.begin({loaded.world, 0, 0}, request);
+        listed_search search(loaded.world, request);
         search.run(80);
         REQUIRE(search.result().state == search_state::work_limit);
         const std::array remove_far{block_place{4, 0}};
         const auto less = loaded.world->with({}, remove_far);
-        REQUIRE(search.take_list({less, 0, 0}));
+        REQUIRE(search.take_list(less));
         const std::array remove_read{block_place{0, 0}};
-        CHECK_FALSE(search.take_list({less->with({}, remove_read), 0, 0}));
-        CHECK(search.result().state == search_state::changed);
+        CHECK_FALSE(search.take_list(less->with({}, remove_read)));
     }
 
     TEST_CASE("a link across a block border checks its landing height as well as its rank") {
@@ -991,10 +1008,8 @@ TEST_SUITE("nav_world") {
         for (const auto phase : {nav::search_phase::certificate_label, nav::search_phase::area}) {
             CAPTURE(static_cast<int>(phase));
             auto incomplete = loaded.world->with({}, absent);
-            nav::world_workspace workspace;
-            nav::world_search search(workspace);
             nav::search_work work{};
-            search.begin({incomplete, 0, 0}, question);
+            listed_search search(incomplete, question);
             const auto label = static_cast<std::size_t>(nav::search_phase::certificate_label);
             uint64_t spent = 0;
             const auto at_proof = [&] {
@@ -1006,7 +1021,7 @@ TEST_SUITE("nav_world") {
                 spent += search.run(1, &work);
             REQUIRE(at_proof());
             REQUIRE(search.result().state == search_state::work_limit);
-            REQUIRE(search.take_list({loaded.world, 0, 0}));
+            REQUIRE(search.take_list(loaded.world));
             incomplete.reset();
             spent += search.run(0, &work);
             CHECK(search.result().certified);

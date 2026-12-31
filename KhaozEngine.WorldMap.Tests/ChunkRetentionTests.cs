@@ -60,7 +60,7 @@ public sealed class ChunkRetentionTests
             entered.Set();
             if (!release.Wait(Timeout)) throw new TimeoutException("Build was not released.");
         };
-        Task<bool> building = Task.Run(cache.BuildNext);
+        Task<bool> building = DedicatedThread.Run(cache.BuildNext);
         try
         {
             Assert.True(entered.Wait(Timeout));
@@ -102,7 +102,7 @@ public sealed class ChunkRetentionTests
             entered.Set();
             if (!release.Wait(Timeout)) throw new TimeoutException("Build was not released.");
         };
-        Task<bool> building = Task.Run(cache.BuildNext);
+        Task<bool> building = DedicatedThread.Run(cache.BuildNext);
         try
         {
             Assert.True(entered.Wait(Timeout));

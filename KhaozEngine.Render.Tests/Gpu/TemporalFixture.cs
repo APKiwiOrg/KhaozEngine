@@ -4,6 +4,7 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -27,7 +28,7 @@ public sealed class TemporalFixture : IDisposable
 
     /// <summary>A fixture presenting at <paramref name="displayWidth"/> x <paramref name="displayHeight"/>.
     /// <paramref name="setup"/> runs once after the defaults. Temporal rendering stays off unless it asks.</summary>
-    public TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup = null, RendererKind? renderer = null)
+    internal TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup = null, RendererKind? renderer = null)
         : this(displayWidth, displayHeight, setup, null, renderer: renderer) { }
 
     // An injected device is borrowed. The caller keeps it alive until this fixture finishes disposing.
@@ -76,6 +77,9 @@ public sealed class TemporalFixture : IDisposable
 
     internal void StopRecordingSteps() => Recorder = null;
 
+    /// <summary>Whether a frame nobody reads drains the device too. If not, its time is the submission alone.</summary>
+    internal bool WaitsForUnreadFrames { get; set; } = true;
+
     /// <summary>Wall time of the last frame's Submit and drain, in milliseconds: the GPU work plus its submission.</summary>
     public double LastSubmitMilliseconds { get; private set; }
 
@@ -86,21 +90,23 @@ public sealed class TemporalFixture : IDisposable
     public byte[] Frame(Action<Scene3D, int> draw)
     {
         Render(draw);
-        RendererSelection.RequireManagedForGoldenBake(Scene.LastFrameRenderer);
-        return GpuReadback.ToRgba(Device, _targetTexture, DisplayWidth, DisplayHeight);
+        byte[] picture = GpuReadback.ToRgba(Device, _targetTexture, DisplayWidth, DisplayHeight);
+        // A lost device drops its work and still reads back, so only its diagnostics tell a failed frame.
+        Assert.Null(Device.Diagnostics.DeviceLossReason);
+        return picture;
     }
 
     /// <summary><see cref="Frame"/> without the readback, <paramref name="count"/> times.</summary>
     public void Frames(int count, Action<Scene3D, int> draw)
     {
-        for (int i = 0; i < count; i++) Render(draw);
+        for (int i = 0; i < count; i++) Render(draw, wait: WaitsForUnreadFrames);
     }
 
     internal void ProfileFrame(Action<Scene3D, int> draw, GpuFrameSubmission submission,
         Action<IGpuCommandList> begin, Action<IGpuCommandList> end) => Render(draw, submission, begin, end);
 
     void Render(Action<Scene3D, int> draw, GpuFrameSubmission? submission = null,
-        Action<IGpuCommandList>? begin = null, Action<IGpuCommandList>? end = null)
+        Action<IGpuCommandList>? begin = null, Action<IGpuCommandList>? end = null, bool wait = true)
     {
         MetalSuiteObservation.ObserveDeviceUse(_ownedGpu?.GpuDevice ?? Device);
         int n = _frame++ - _skippedPhases;
@@ -124,7 +130,7 @@ public sealed class TemporalFixture : IDisposable
         long submitted = Stopwatch.GetTimestamp();
         if (submission is null) Device.Submit(_commands);
         else submission.Submit(_commands);
-        Device.WaitForIdle();
+        if (wait) Device.WaitForIdle();
         LastSubmitMilliseconds = Stopwatch.GetElapsedTime(submitted).TotalMilliseconds;
         // The frame boundary a game reaches every frame. A backend runs the destroys it deferred there (Vulkan
         // holds every disposed image and its memory until then), so a fixture that never reached it grew device
@@ -161,6 +167,18 @@ public sealed class TemporalFixture : IDisposable
     {
         SkipFrames(count);
         _skippedPhases += count;
+    }
+
+    /// <summary>The length of the preset's jitter sequence. A render size held down by the cap has a longer one.</summary>
+    internal int JitterPeriod => TemporalJitter.PhaseCount(TemporalSettings.DisplayOverInternal(Scene.Post.Temporal.Upscale));
+
+    /// <summary>Start again without history. Only for scenes without water, shadows and screen transitions, which outlive a cut.</summary>
+    internal void Restart()
+    {
+        Assert.Equal(ShadowMode.Off, Scene.Post.Quality.Shadows.Mode);
+        Scene.CameraCut();
+        SkipFrames(TemporalJitter.Phase(-_frame, JitterPeriod));
+        _skippedPhases = _frame;
     }
 
     /// <summary>Change the display size: drain, then rebuild <see cref="Target"/> at the same format.</summary>

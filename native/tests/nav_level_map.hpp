@@ -21,7 +21,7 @@ struct level_place {
 /// Levels of walkable heights over one capture, made into a baked map.
 struct level_map {
     float cell{0.25F};
-    double step{0.4};
+    static constexpr float step = 0.4F;
     double radius{0.2};
 
     int width, height;
@@ -70,7 +70,6 @@ struct level_map {
     [[nodiscard]] level_map window(nav::direction from, nav::direction size) const {
         level_map part(size.x, size.z, levels.size());
         part.cell = cell;
-        part.step = step;
         part.radius = radius;
         part.first = {first.x + from.x, first.z + from.z};
         const auto inside = [&](int x, int z) { return x >= 0 && x < size.x && z >= 0 && z < size.z; };
@@ -149,8 +148,7 @@ struct level_map {
             const int z = from.z + nav::directions[to].z;
             if (x < 0 || z < 0 || x >= width || z >= height)
                 continue;
-            if (const float there = at({from.level, x, z});
-                !std::isnan(there) && std::abs(there - here) <= static_cast<float>(step))
+            if (const float there = at({from.level, x, z}); !std::isnan(there) && std::abs(there - here) <= step)
                 bits |= 1U << to;
         }
         return static_cast<uint8_t>(bits);
@@ -201,7 +199,7 @@ struct level_map {
         input.layers = layers.data();
         input.links = renamed.data();
         input.columns = rows.columns;
-        input.body = {radius, 1.8, 0.5, step, 0, 0, 0, {}};
+        input.body = {radius, 1.8, 0.5, 0.4, 0, 0, 0, {}};
         input.layer_count = static_cast<uint32_t>(layers.size());
         input.link_count = static_cast<uint32_t>(renamed.size());
         khaoz_worldstore_token map = 0;

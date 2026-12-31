@@ -21,14 +21,19 @@ namespace KhaozEngine.Tests.Gpu
     {
         readonly TemporalHistoryDetail _detail;
         readonly TemporalHistoryVariants<TemporalFollowCameraRuns> _variants;
+        readonly TemporalSharedScenes? _scenes;
 
         public TemporalFollowCameraRuns() : this(TemporalHistoryDetail.Display) { }
 
-        TemporalFollowCameraRuns(TemporalHistoryDetail detail, TemporalHistoryVariants<TemporalFollowCameraRuns>? variants = null)
+        internal TemporalFollowCameraRuns(TemporalSharedScenes scenes) : this(TemporalHistoryDetail.Display, scenes: scenes) { }
+
+        TemporalFollowCameraRuns(TemporalHistoryDetail detail, TemporalHistoryVariants<TemporalFollowCameraRuns>? variants = null,
+            TemporalSharedScenes? scenes = null)
         {
             _detail = detail;
+            _scenes = scenes;
             _variants = variants ?? new TemporalHistoryVariants<TemporalFollowCameraRuns>(this, detail,
-                (mode, pool) => new(mode, pool));
+                (mode, pool) => new(mode, pool, scenes));
         }
 
         internal TemporalFollowCameraRuns For(TemporalHistoryDetail detail) => _variants.For(detail);
@@ -49,88 +54,66 @@ namespace KhaozEngine.Tests.Gpu
 
         const ulong Key = 61;
 
-        readonly Dictionary<(TemporalUpscale, float, int, int), CrossingTrail> _runs = new();
-        readonly Dictionary<(TemporalUpscale, float, int, int), CrossingTrail> _beyond = new();
-        readonly Dictionary<(TemporalUpscale, float, int), (byte[] Wall, byte[][] Floors)> _walls = new();
+        readonly Dictionary<(TemporalUpscale, float, int, int, bool), (CrossingTrail Near, CrossingTrail Past)> _runs = new();
+        readonly Dictionary<(TemporalUpscale, float, int), (Walk Path, FollowWalk Pictures)> _walks = new();
 
         /// <summary>Wall time spent rendering and measuring so far, in seconds.</summary>
         internal double Seconds { get; private set; }
 
         /// <summary>The walk at <paramref name="pixelsPerFrame"/> display pixels a frame at
         /// <paramref name="preset"/>, after <paramref name="hold"/> still frames, its jitter sequence started
-        /// <paramref name="phase"/> phases on (<see cref="TemporalFixture.SkipPhases"/>).</summary>
-        internal CrossingTrail Run(TemporalUpscale preset, float pixelsPerFrame, int hold = StillFrames, int phase = 0)
+        /// <paramref name="phase"/> phases on (<see cref="TemporalFixture.SkipPhases"/>). With <paramref name="over"/>
+        /// a walk within its bound may lack floors that change no count, so only its counts are complete.</summary>
+        internal CrossingTrail Run(TemporalUpscale preset, float pixelsPerFrame, int hold = StillFrames, int phase = 0,
+            FollowBoundTest? over = null) => Trails(preset, pixelsPerFrame, hold, phase, over).Near;
+
+        (CrossingTrail Near, CrossingTrail Past) Trails(TemporalUpscale preset, float pixelsPerFrame, int hold, int phase,
+            FollowBoundTest? over)
         {
-            var key = (preset, pixelsPerFrame, hold, phase);
-            if (_runs.TryGetValue(key, out CrossingTrail? cached)) return cached;
+            var key = (preset, pixelsPerFrame, hold, phase, over is null);
+            if (_runs.TryGetValue(key, out var cached)) return cached;
             long started = Stopwatch.GetTimestamp();
-            var walk = new Walk(pixelsPerFrame, hold);
-            var (wall, floors) = Walls(walk, preset, phase);
-            byte[] frame;
+            var (walk, pictures) = Pictures(preset, pixelsPerFrame, hold);
+            byte[] wall = pictures.Bare(phase), frame = pictures.Box(phase);
             int last = walk.Last;
-            using (var fx = new TemporalFixture(W, H, s => { walk.Setup(s, preset); Detail(s); }))
-            {
-                fx.SkipPhases(phase);
-                fx.Frames(last, walk.Draw);
-                frame = fx.Frame(walk.Draw);
-            }
             var footprints = new PixelRect[TemporalGhostingRuns.TrailFrames];
             footprints[0] = walk.Covered(last);
             for (int k = 1; k < footprints.Length; k++) footprints[k] = walk.Covered(last - k);
-            string held = (hold == StillFrames ? "" : $", after {hold} still frames")
-                + (phase == 0 ? "" : $", from jitter phase {phase}");
-            CrossingTrail trail = TemporalNarrowCrossingRuns.Measure(
-                $"follow camera at {pixelsPerFrame} px a frame, {preset}{held}", frame, wall, floors, footprints,
-                Stopwatch.GetElapsedTime(started).TotalSeconds);
             var beyond = (PixelRect[])footprints.Clone();
             int spill = SpillPixels(preset);
             beyond[0] = footprints[0] with { X0 = footprints[0].X0 - spill };
-            _beyond[key] = TemporalNarrowCrossingRuns.Measure(
-                $"follow camera at {pixelsPerFrame} px a frame, {preset}{held}, past {spill} px", frame, wall, floors,
-                beyond, 0);
-            Seconds += trail.Seconds;
-            return _runs[key] = trail;
+            string held = (hold == StillFrames ? "" : $", after {hold} still frames")
+                + (phase == 0 ? "" : $", from jitter phase {phase}");
+            string name = $"follow camera at {pixelsPerFrame} px a frame, {preset}{held}";
+            var trails = pictures.Measure(wall, phase, floors => (
+                TemporalNarrowCrossingRuns.Measure(name, frame, wall, floors, footprints,
+                    Stopwatch.GetElapsedTime(started).TotalSeconds),
+                TemporalNarrowCrossingRuns.Measure($"{name}, past {spill} px", frame, wall, floors, beyond, 0)), over);
+            Seconds += trails.Near.Seconds;
+            return _runs[key] = trails;
         }
 
         /// <summary>The walk's trail past the reconstruction's reach from the box's edge: only the wall pixels more
         /// than <see cref="SpillPixels"/> from the box now, where the reconstruction cannot spread the box's texel and
         /// only a history kept from it can leave its colour. The reach is counted from there.</summary>
         internal CrossingTrail BeyondSpill(TemporalUpscale preset, float pixelsPerFrame, int hold = StillFrames,
-            int phase = 0)
-        {
-            Run(preset, pixelsPerFrame, hold, phase);
-            return _beyond[(preset, pixelsPerFrame, hold, phase)];
-        }
+            int phase = 0, FollowBoundTest? over = null) => Trails(preset, pixelsPerFrame, hold, phase, over).Past;
 
         /// <summary><see cref="ReconstructionRadius"/> in display pixels at <paramref name="preset"/>.</summary>
         internal static int SpillPixels(TemporalUpscale preset) =>
             (int)MathF.Ceiling(ReconstructionRadius * TemporalSettings.DisplayOverInternal(preset));
 
-        // The converged bare wall at the measured frame on the same camera path, and each age's floor: the bare wall
-        // from the frame a pixel of that age was uncovered, with no history before it. Floors[k] is age k's. Only the
-        // first phase's are kept: another phase's serve one walk.
-        (byte[] Wall, byte[][] Floors) Walls(Walk walk, TemporalUpscale preset, int phase)
+        /// <summary>The pictures of the walk, the same object for the same walk, which is what keeps a shared scene.</summary>
+        internal FollowWalk PicturesOf(TemporalUpscale preset, float pixelsPerFrame) =>
+            Pictures(preset, pixelsPerFrame, StillFrames).Pictures;
+
+        (Walk Path, FollowWalk Pictures) Pictures(TemporalUpscale preset, float pixelsPerFrame, int hold)
         {
-            var key = (preset, walk.Speed, walk.Still);
-            if (phase == 0 && _walls.TryGetValue(key, out var cached)) return cached;
-            Action<Scene3D> setup = s => { walk.Setup(s, preset); Detail(s); };
-            byte[] wall;
-            using (var fx = new TemporalFixture(W, H, setup))
-            {
-                fx.SkipPhases(phase);
-                fx.Frames(walk.Last, walk.Background);
-                wall = fx.Frame(walk.Background);
-            }
-            var floors = new byte[TemporalGhostingRuns.TrailFrames][];
-            for (int age = TemporalGhostingRuns.FirstAge; age < floors.Length; age++)
-            {
-                using var fx = new TemporalFixture(W, H, setup);
-                fx.SkipPhases(phase);
-                fx.SkipFrames(walk.Last - age + 1);
-                fx.Frames(age - 1, walk.Background);
-                floors[age] = fx.Frame(walk.Background);
-            }
-            return phase == 0 ? _walls[key] = (wall, floors) : (wall, floors);
+            var key = (preset, pixelsPerFrame, hold);
+            if (_walks.TryGetValue(key, out var cached)) return cached;
+            var walk = new Walk(pixelsPerFrame, hold);
+            return _walks[key] = (walk, new FollowWalk(_scenes, _detail, walk.Last,
+                s => { walk.Setup(s, preset); Detail(s); }, walk.Background, walk.Draw));
         }
 
         // The walk: the box and the camera move right together from frame Still on, and Last is measured. Every setup

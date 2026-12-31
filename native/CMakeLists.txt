@@ -49,11 +49,15 @@ if(MSVC)
     target_compile_options(khaoz_native_warnings INTERFACE /W4 /WX "$<$<COMPILE_LANGUAGE:CXX>:/permissive->")
 else()
     target_compile_options(khaoz_native_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
-    if(CMAKE_C_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         # MSVC refuses a local that hides another one or a parameter at /W4.
-        # It refuses a 64 bit value in 32 bits too. Clang keeps silent about constants, which native/.clang-tidy finds.
-        target_compile_options(khaoz_native_warnings INTERFACE -Wshadow -Wshorten-64-to-32)
+        target_compile_options(khaoz_native_warnings INTERFACE -Wshadow)
     endif()
+    # MSVC refuses a 64 bit value in 32 bits too. Clang keeps silent about constants, which native/.clang-tidy finds.
+    foreach(language C CXX OBJC OBJCXX)
+        target_compile_options(khaoz_native_warnings INTERFACE
+            "$<$<COMPILE_LANG_AND_ID:${language},Clang,AppleClang>:-Wshorten-64-to-32>")
+    endforeach()
 endif()
 
 find_package(Threads REQUIRED)

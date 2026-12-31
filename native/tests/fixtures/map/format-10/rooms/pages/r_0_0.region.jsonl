@@ -1,0 +1,3 @@
+{"formatVersion":10,"map":"rooms","page":"region","x":0,"z":0}
+{"square":{"x":0,"z":0,"things":["fb0670959b59a376b4cb91cd60d1891d9ebd31a31869144a127d635994a16511",1548],"ground":["71552dc06bd56bf31af5ebb1ed57762d564d89f7ee6de49dc322c2e0300ee4a7",1078],"digests":{"ground":"6067c80921fa9c8abca80f66867d19a3","solid":"1a55465981efb48a70b40ce9a196d337","rooms":"f1f0ac29c107535d552b3407b2eb03a7","looks":"570b2ba40df441dc49716d87926e082f","paint":"a404b529fc8b449fd37469e0b03ef706","game":"462aca27fe2d343a9053a49b0e8282a0"},"reach":"0c3a839312853ad69cc0d865804c98ab"}}
+{"end":true}

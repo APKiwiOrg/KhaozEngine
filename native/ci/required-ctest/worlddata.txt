@@ -28,6 +28,8 @@ worlddata.MapPages
 worlddata.NavMap
 worlddata.NavCorpus
 worlddata.NavGrids
+worlddata.NavPieces
+worlddata.NavPiecesCorpus
 worlddata.NavQueries
 worlddata.NavRoute
 worlddata.NavRouteCorpus
@@ -35,6 +37,11 @@ worlddata.NavSearch
 worlddata.NavSearchAllocations
 worlddata.NavSearchCorpus
 worlddata.NavSearchPrices
+worlddata.NavSquareFile
+worlddata.NavWorld
+worlddata.NavWorldHandles
+worlddata.NavWorldRest
+worlddata.NavWorldRoute
 worlddata.MapJsonSpans
 worlddata.MapRoot
 worlddata.MapFoliage
@@ -242,7 +249,11 @@ worlddata.MapScenePlantChunkSeeds
 worlddata.MapScenePlantWindowSeeds
 worlddata.MapScenePlantWindow
 worlddata.MapPlantChunkSummary
+worlddata.MapPlantRowBounds
+worlddata.MapFlatArrayDigest
 worlddata.MapScenePlantWindowAllocations
+worlddata.MapPreparedWindow
+worlddata.MapPreparedWindowAllocations
 worlddata.MapScenePlantChunkAllocations
 worlddata.MapSceneAcquisition
 worlddata.MapSceneSharedAdmission
@@ -259,3 +270,11 @@ worlddata.MapTerrainWindow
 worlddata.MapTerrainWindowAllocations
 worlddata.MapRoomDoors
 worlddata.TilesTextHash
+worlddata.MapFolderDigests
+worlddata.MapFolderRead
+worlddata.MapFolderDamage
+worlddata.MapFolderSquares
+worlddata.MapFolderWriting
+worlddata.MapFolderPages
+worlddata.MapFolderDense
+worlddata.MapFolderMemory

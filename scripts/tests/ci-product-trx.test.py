@@ -83,6 +83,24 @@ class ProductTrxTests(unittest.TestCase):
             validate([self.result], {'Engine.Tests'}, require_all=True)
         self.assertIn('Engine.Tests', self.printed.getvalue())
 
+    def test_refuses_a_theory_whose_rows_only_the_run_knows(self):
+        def suite(*results):
+            tests = ''.join(f'<UnitTest id="{test}" storage="bin/release/engine.tests.dll">'
+                            f'<TestMethod className="Engine.Theory" name="{test}" /></UnitTest>' for test in ('Rows', 'Late'))
+            self.result.write_text(
+                '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">'
+                f'<Results>{"".join(f"""<UnitTestResult testId="{test}" />""" for test in results)}</Results>'
+                f'<TestDefinitions>{tests}</TestDefinitions><ResultSummary>'
+                f'<Counters total="{len(results)}" executed="{len(results)}" passed="{len(results)}" failed="0" />'
+                '</ResultSummary></TestRun>')
+            validate([self.result], {'Engine.Tests'}, require_all=True)
+
+        suite('Rows', 'Late')
+        with self.assertRaises(ValueError) as refused:
+            suite('Rows', 'Late', 'Late', 'Late')
+        self.assertIn('Engine.Theory.Late has 3', str(refused.exception))
+        self.assertNotIn('Engine.Theory.Rows', str(refused.exception))
+
 
 if __name__ == '__main__':
     unittest.main()

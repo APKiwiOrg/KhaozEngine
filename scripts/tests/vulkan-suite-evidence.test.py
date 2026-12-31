@@ -328,6 +328,21 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual([], self.receipt()["problems"])
         self.inventory[-1] = theory
         self.assertIn("TEST_CENSUS_MISMATCH", self.receipt()["problems"])
+        self.row(theory + "(value: 4)", "Passed", method=theory)
+        result = self.receipt()
+        self.assertIn("TEST_CENSUS_MISMATCH", result["problems"])
+        line, = EVIDENCE["census_errors"](result["census"])
+        for part in ("::error ", self.ASSEMBLY, theory, "1 listed", "2 results"):
+            self.assertIn(part, line)
+
+    def test_the_census_message_stays_short_and_a_clean_census_has_none(self):
+        clean = {"missing": [], "unexpected": [], "non_unique_executions": []}
+        self.assertEqual([], EVIDENCE["census_errors"](clean))
+        many = [(self.ASSEMBLY, f"Example.Test{number:02}", "", "") for number in range(14)]
+        lines = EVIDENCE["census_errors"]({**clean, "missing": many}, shown=10)
+        self.assertEqual(11, len(lines))
+        self.assertIn("4 more", lines[-1])
+        self.assertIn("2 execution ids", EVIDENCE["census_errors"]({**clean, "non_unique_executions": ["", "a"]})[0])
 
     def test_same_prefix_theory_replacement_is_rejected(self):
         method = "KhaozEngine.Tests.Catalog.Authoring.BundleTests.ASchemaFieldTheSchemaRefusesNamesItsRuleAndField"

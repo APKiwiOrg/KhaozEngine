@@ -5,6 +5,9 @@ The KhaozEngine zone/map document format: one JSON file per zone capturing what 
 runtime builders that hand games back the exact objects they already consume. Human-diffable,
 git-committed in the game repo. GPU-free.
 
+This package reads and writes format 9. [Map format 10](../docs/design/MAP-FOLDER-FORMAT.md), a folder with one small
+file for each square, is read by the native code only.
+
 ## Consuming the document model
 
 Native format-9 documents and GPU-free prefab, interior and foliage preparation arrive through

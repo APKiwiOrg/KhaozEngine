@@ -59,6 +59,9 @@ struct plant_chunk_summary_result {
 
 inline constexpr std::size_t plant_range_rows = 128;
 
+/// The whole metres at or below the lowest translation on each axis, or none past the range of the anchor.
+[[nodiscard]] std::optional<plant_anchor> plant_rows_anchor(std::span<const tiles::world_matrix> rows) noexcept;
+
 /// What NativeMapFoliage.Group and MapFoliageRenderHandoff derive from the rows of one generated chunk.
 [[nodiscard]] plant_chunk_summary_result summarize_plant_chunk(const plant_columns& columns, std::string_view layer,
                                                                foliage::coord key,

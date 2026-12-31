@@ -296,11 +296,13 @@ except qualification.FeedRefusal as refusal:
     def test_a_merge_group_vouches_for_exactly_the_parts_the_weights_give(self):
         event = self.copy / 'event.json'
         event.write_text('{}')
+        windows = self.ask('import json, runpy; print(json.dumps(runpy.run_path("scripts/ci-product-build.py")["full_windows_test_parts"]()))')
         for parts, accepted in (([1, 2], True), ([1], False), ([1, 2, 3], False)):
             with self.subTest(parts=parts):
                 result = subprocess.run(
                     [sys.executable, '-B', 'scripts/ci-prior-pr-verdict.py', '--merge-group', str(event), '--scope-full', 'true',
-                     '--scope-reason', 'Full run: build/x.targets changes shared files', '--product-test-parts', json.dumps(parts), '9'],
+                     '--scope-reason', 'Full run: build/x.targets changes shared files', '--product-test-parts', json.dumps(parts),
+                     '--windows-test-parts', json.dumps(windows), '9'],
                     cwd=self.copy, env={**os.environ, 'GITHUB_REPOSITORY': 'example/engine'}, capture_output=True, text=True)
                 # The empty event stops an accepted list at the lookup, which ends with 3.
                 self.assertEqual(3 if accepted else 2, result.returncode, result.stderr)

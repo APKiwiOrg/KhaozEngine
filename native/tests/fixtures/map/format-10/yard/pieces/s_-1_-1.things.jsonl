@@ -1,0 +1,9 @@
+{"formatVersion":10,"map":"yard","piece":"things","x":-1,"z":-1}
+
+{"area":{"order":1,"name":"pond","shape":{"type":"disc","centerX":-2,"centerZ":-20,"radius":4},"tags":[]}}
+
+{"placement":{"id":"post","kind":"item","x":-2,"z":-2,"y":0,"yaw":0,"scale":1,"tags":[],"numericId":"117","assetId":"item"}}
+
+{"surface":{"id":"ledge","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"LegacyTileWorld","indoorSpan":{"id":"porch","parentSpace":{"id":"exterior","anchor":{"surfaceId":"exterior","slotX":"0","slotZ":"0"}},"lowerOffsetUnits":0,"upperOffsetUnits":300,"domainTags":["porch"]}}}
+
+{"end":true}

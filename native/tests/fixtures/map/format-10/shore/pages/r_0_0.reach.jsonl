@@ -1,0 +1,5 @@
+{"formatVersion":10,"map":"shore","page":"reach","x":0,"z":0}
+["in",0,0,"record","shore-room-domain",["floor","0","0"],0,-1,100,-200,400,200,"1d1de4fb9d9a6f6e07db1b516e84677b"]
+["in",0,0,"water","river",null,-1,-1,-400,-400,400,400,"4a13c3a366f5bb3e71061afc60476fbd"]
+["ref",0,0,"record","shore-room",0,-1]
+{"end":true}

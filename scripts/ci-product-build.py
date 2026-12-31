@@ -24,6 +24,8 @@ PHYSICS_CANARY = 'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.
 SHADER_BUILD = 'tools/KhaozEngine.ShaderBuild/KhaozEngine.ShaderBuild.csproj'
 SECONDS_PER_TEST_PART = 1200
 MAX_TEST_PARTS = 5
+WINDOWS_SECONDS_PER_TEST_PART = SECONDS_PER_TEST_PART * 2 // 3
+MAX_WINDOWS_TEST_PARTS = 3
 PHYSICS_ABI_SCOPE_AREAS = ('core', 'checkpoint', 'dynamics', 'shapes', 'world', 'worldmath', 'worldstore')
 PHYSICS_RUNTIME_GLOBS = {
     'native/src/abi/**', 'native/src/physics/**', 'native/include/khaoz/khaoz_native.h',
@@ -66,9 +68,9 @@ def audit_inventory(manifest, canonical, outside, read_project):
         folder = posixpath.dirname(project)
         graph[project] = {posixpath.normpath(posixpath.join(folder, item.attrib['Include'].replace('\\', '/')))
                           for item in document.iter('ProjectReference') if 'Include' in item.attrib}
-        if project in canonical and (
-            any(item.attrib.get('Include') == 'Microsoft.NET.Test.Sdk' for item in document.iter('PackageReference'))
-            or any(item.text == 'true' for item in document.iter('IsTestProject'))
+        if (
+            any(item.attrib.get('Include', '').casefold() == 'microsoft.net.test.sdk' for item in document.iter('PackageReference'))
+            or any((item.text or '').strip().casefold() == 'true' for item in document.iter('IsTestProject'))
         ):
             tests.add(project)
     for project, dependencies in graph.items():
@@ -89,9 +91,25 @@ def audit_inventory(manifest, canonical, outside, read_project):
         expected_count = len(OVERLAYS.get(segment, ())) if expected_role in ('overlay', 'tooling') else 1
         if entry.get('role') != expected_role or len(roots) != expected_count:
             raise ValueError(f'{segment} must have role {expected_role} and {expected_count} roots')
-        if 'seconds' in entry and (expected_role != 'test' or type(entry['seconds']) is not int or entry['seconds'] < 1):
-            raise ValueError(f'{segment}: seconds must be a positive whole number on a test segment')
-    for role, expected in (('test', tests), ('compile', outside | (canonical - closure(graph, tests)))):
+        for key, eligible in (('seconds', expected_role == 'test'), ('windowsSeconds', len(roots) == 1 and roots[0] in tests)):
+            if key in entry and (not eligible or type(entry[key]) is not int or entry[key] < 1):
+                raise ValueError(f'{segment}: {key} must be a positive whole number on a test segment')
+        if 'windowsExclusion' in entry:
+            if len(roots) != 1 or roots[0] not in tests or expected_role not in ('test', 'compile'):
+                raise ValueError(f'{segment}: Windows exclusion must name an existing managed test project')
+            exclusion = entry['windowsExclusion']
+            if not isinstance(exclusion, dict) or any(
+                not isinstance(exclusion.get(key), str) or not exclusion[key].strip()
+                for key in ('reason', 'runs')
+            ):
+                raise ValueError(f'{roots[0]}: Windows exclusion needs a reason and where the tests run')
+    windows_inventory = {entry['roots'][0] for entry in manifest.values() if entry['role'] == 'test'
+                         or entry['role'] == 'compile' and 'windowsExclusion' in entry}
+    if missing := tests - windows_inventory:
+        raise ValueError(f'Managed test projects missing Windows coverage: {sorted(missing)}. '
+                         'Add a test segment or list a Windows exclusion with a reason and where the tests run.')
+    solution_tests = canonical & tests
+    for role, expected in (('test', solution_tests), ('compile', outside | (canonical - closure(graph, solution_tests)))):
         actual = [entry['roots'][0] for entry in manifest.values() if entry['role'] == role]
         if len(set(actual)) != len(actual):
             raise ValueError(f'Duplicate {role} roots: {sorted(root for root in set(actual) if actual.count(root) > 1)}')
@@ -237,11 +255,9 @@ def read_repository():
     return Repository(manifest, graph, canonical, outside, registered_native_projects(graph), world_data['test_projects'])
 
 
-def partition_tests(tests, manifest):
-    weights = {entry['roots'][0]: entry.get('seconds', 30)
-               for entry in manifest.values() if entry['role'] == 'test'}
+def partition_tests(tests, weights, seconds_per_part, max_parts):
     seconds = sum(weights[root] for root in tests)
-    count = min(MAX_TEST_PARTS, len(tests), (seconds + SECONDS_PER_TEST_PART - 1) // SECONDS_PER_TEST_PART)
+    count = min(max_parts, len(tests), (seconds + seconds_per_part - 1) // seconds_per_part)
     parts = [[] for _ in range(count)]
     loads = [0] * count
     for root in sorted(tests, key=lambda path: (-weights[path], path)):
@@ -255,11 +271,32 @@ def part_numbers(parts):
     return list(range(1, len(parts) + 1))
 
 
+def test_weights(manifest, *, windows=False):
+    return {entry['roots'][0]: entry.get('windowsSeconds' if windows else 'seconds', entry.get('seconds', 30))
+            for entry in manifest.values() if entry['role'] == 'test'
+            and not (windows and 'windowsExclusion' in entry)}
+
+
+def windows_test_parts(tests, manifest):
+    weights = test_weights(manifest, windows=True)
+    return partition_tests(set(tests) & weights.keys(), weights, WINDOWS_SECONDS_PER_TEST_PART, MAX_WINDOWS_TEST_PARTS)
+
+
+def full_windows_test_projects():
+    manifest = json.loads((ROOT / '.github/ci-projects.json').read_text())
+    return sorted(test_weights(manifest, windows=True))
+
+
+def full_windows_test_parts():
+    manifest = json.loads((ROOT / '.github/ci-projects.json').read_text())
+    return part_numbers(windows_test_parts(test_weights(manifest, windows=True), manifest))
+
+
 def full_test_parts():
     """The numbers of the test parts of a run that selects every test project."""
     manifest = json.loads((ROOT / '.github/ci-projects.json').read_text())
-    tests = [entry['roots'][0] for entry in manifest.values() if entry['role'] == 'test']
-    return part_numbers(partition_tests(tests, manifest))
+    weights = test_weights(manifest)
+    return part_numbers(partition_tests(weights, weights, SECONDS_PER_TEST_PART, MAX_TEST_PARTS))
 
 
 def product_outputs(full, tests, outside, overlays, manifest):
@@ -315,7 +352,13 @@ def plan(args, repository):
     if args.include_candidate_gate and physics_rids:
         build = sorted(set(build) | {PHYSICS_CANARY})
         tests = sorted(set(tests) | {PHYSICS_CANARY})
-    parts = partition_tests(tests, manifest)
+    parts = partition_tests(tests, test_weights(manifest), SECONDS_PER_TEST_PART, MAX_TEST_PARTS)
+    windows_parts = windows_test_parts(tests, manifest)
+    windows_roots = [root for part in windows_parts for root in part]
+    windows_world_data = bool(test_projects([ROOT / root for root in windows_roots]))
+    windows_stage = (windows_world_data or uses_physics(graph, windows_roots)
+                     or bool(set(windows_roots) & native_projects)
+                     or bool(test_projects([ROOT / root for root in windows_roots], render=True)))
     outputs = product_outputs(full, tests, outside.intersection(build), overlays, manifest)
     if args.test_part:
         index, total = args.test_part
@@ -333,6 +376,18 @@ def plan(args, repository):
         write_solution(args.solutions / 'tests.slnx', tests)
         write_solution(args.solutions / 'output.slnx', outputs)
         write_solution(args.solutions / 'water.slnx', [*manifest['water-kernel']['roots'], PHYSICS_CANARY])
+        selected_windows = set(windows_roots)
+        if windows_part := getattr(args, 'windows_test_part', None):
+            index, total = windows_part
+            if total != len(windows_parts) or index > total:
+                raise ValueError(f'Expected one of {len(windows_parts)} Windows test parts, got part {index} of {total}')
+            selected_windows = set(windows_parts[index - 1])
+            covered = selected_windows & native_projects if args.windows_native_covered else set()
+            for name, roots in (('windows-default', selected_windows - covered), ('windows-covered', covered)):
+                if roots:
+                    write_solution(args.solutions / f'{name}.slnx', roots)
+        write_solution(args.solutions / 'windows-build.slnx', selected_windows)
+        windows_roots = sorted(selected_windows)
     routes, reasons, pr_rids, ordinary, pr_full, pr_full_skips, pr_suites = {}, {}, [], True, False, (), []
     tooling_rids = []
     if not reuse and (args.pr_event_file or args.scope_event == 'push'):
@@ -345,6 +400,9 @@ def plan(args, repository):
         if pr_full:
             pr_full_skips = route_planner['full_non_test_skips'](args.scope_event)
     return {'build_roots': build, 'test_roots': tests, 'test_parts': part_numbers(parts),
+            'windows_test_parts': part_numbers(windows_parts), 'windows_test_roots': windows_roots,
+            'windows_test_part_roots': [sorted(part) for part in windows_parts],
+            'windows_stage': windows_stage, 'windows_world_data': windows_world_data,
             'test_part_roots': [sorted(part) for part in parts], 'output_roots': outputs,
             'shader_build': bool(args.test_part) and SHADER_BUILD in closure(graph, tests),
             'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
@@ -361,8 +419,13 @@ def argument_parser():
     parser.add_argument('full', choices=('true', 'false'))
     parser.add_argument('segments', help='JSON array emitted by ci-scope')
     parser.add_argument('--solutions', type=Path, help='Write solutions into this directory')
-    parser.add_argument('--test-part', type=test_part, metavar='INDEX/TOTAL',
-                        help='Build and test only this part of the selected test roots')
+    parts = parser.add_mutually_exclusive_group()
+    parts.add_argument('--test-part', type=test_part, metavar='INDEX/TOTAL',
+                       help='Build and test only this part of the selected test roots')
+    parts.add_argument('--windows-test-part', type=test_part, metavar='INDEX/TOTAL',
+                       help='Write the Windows Release build and test solutions for this part')
+    parser.add_argument('--windows-native-covered', action='store_true',
+                        help='Omit native traits in projects covered by separate managed native Windows jobs')
     parser.add_argument('--include-candidate-gate', action='store_true',
                         help='Include extra build roots for the Product CI Vulkan candidate gate')
     parser.add_argument('--native-base', default='', help='Pull request or merge group base for native stage reuse')

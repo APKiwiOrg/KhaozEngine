@@ -28,6 +28,8 @@ bool same_frame(const khaoz_nav_layer& a, const khaoz_nav_layer& b) noexcept {
 
 } // namespace
 
+walking_price walking_prices(float cell_size) noexcept { return {cell_size, cell_size * root_two}; }
+
 double world_distance(ground_point from, ground_point to) noexcept {
     const double dx = static_cast<double>(from.x) - to.x;
     const double dz = static_cast<double>(from.z) - to.z;
@@ -40,7 +42,7 @@ void search_bound::build(const map& owner) {
     const auto& frame = owner.layers.front().grid;
     prices_.reserve(owner.layers.size());
     for (const auto& grid : owner.layers) {
-        prices_.push_back({grid.grid.cell_size, grid.grid.cell_size * root_two});
+        prices_.push_back(walking_prices(grid.grid.cell_size));
         shared_frame_ &= same_frame(grid.grid, frame);
     }
     if (shared_frame_) {
@@ -84,14 +86,7 @@ void search_bound::bound_walking(const layer& grid, walking_price price) noexcep
 }
 
 double search_bound::steps(node from, node to) const noexcept {
-    const auto [orthogonal, diagonal] = prices_.front();
-    const int dx = std::abs(from.x - to.x);
-    const int dz = std::abs(from.z - to.z);
-    const int diagonals = std::min(dx, dz);
-    double span = std::abs(dx - dz) * static_cast<double>(orthogonal);
-    if (diagonals != 0)
-        span += diagonals * static_cast<double>(diagonal);
-    return span;
+    return walked_span(prices_.front(), from.x - to.x, from.z - to.z);
 }
 
 double search_bound::priority(node from, node to) const noexcept {

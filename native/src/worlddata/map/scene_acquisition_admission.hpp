@@ -3,12 +3,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 
 namespace khaoz::worlddata::map {
 
 struct patch_key_view;
+struct refusal;
 
 struct scene_acquisition_limits;
 class map_root;
@@ -20,6 +22,7 @@ struct scene_foliage_discovery_work {
     std::uint64_t chunks{};
     std::uint64_t placements{};
     std::uint64_t patches{};
+    std::uint64_t paint_targets{};
 };
 
 struct scene_admission_counts {
@@ -102,7 +105,11 @@ class scene_acquisition_admission {
         friend class scene_acquisition_admission;
         explicit workspace(std::shared_ptr<state> control) : control_(std::move(control)) {}
 
-        void charge(std::uint64_t bytes, std::uint64_t faces);
+        struct demand {
+            std::uint64_t bytes;
+            std::uint64_t faces;
+        };
+        void charge(demand more);
         std::shared_ptr<state> control_;
         std::uint64_t held_ = 0;
     };
@@ -112,8 +119,18 @@ class scene_acquisition_admission {
     scene_acquisition_admission& operator=(const scene_acquisition_admission&) = delete;
 
     void before_scope();
+    struct plant_chunk_work {
+        std::int32_t scopes;
+        std::uint64_t faces;
+    };
+    /// Counts scopes that were left when the chunk began, and faces that the ledger may refuse, which stay uncounted.
+    [[nodiscard]] std::optional<refusal> count_work(plant_chunk_work done) noexcept;
     void before_resource(std::string_view kind, std::string_view id);
+    /// Keeps the counts without the names. Nothing may be selected after it.
+    void forget_names() noexcept;
     void before_patch(patch_key_view key);
+    /// Counts a target once over all acquisitions.
+    void before_paint_target(std::string_view id);
     /// Refuses source bytes over the context ceiling. record_source counts them once they are admitted.
     void require_source(std::uint64_t bytes) const;
     void record_source(std::uint64_t bytes);

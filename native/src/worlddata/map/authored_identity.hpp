@@ -31,6 +31,9 @@ using pinned_authored_identity_result = std::variant<std::string, no_digest, map
                                                         std::span<const authored_patch_fact> patches,
                                                         std::string_view closure,
                                                         const authored_options& options) noexcept;
+/// The identity of a map in format 10, whose world digest covers its settings and everything in its squares.
+[[nodiscard]] map_hash_result project_world_identity(std::string_view world_digest, std::string_view closure,
+                                                     const authored_options& options) noexcept;
 [[nodiscard]] std::optional<refusal> validate_authored_identity(const map_root& root,
                                                                 const authored_options& options) noexcept;
 [[nodiscard]] authored_identity_result hash_map_document_identity(const map_root& root, std::string_view closure,

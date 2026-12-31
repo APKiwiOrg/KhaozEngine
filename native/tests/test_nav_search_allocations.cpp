@@ -1,6 +1,8 @@
 #include "counted_allocations.hpp"
+#include "nav_answer_judge.hpp"
 #include "nav_grid_fixture.hpp"
 #include "nav_search_fixture.hpp"
+#include "nav_world_fixture.hpp"
 
 using namespace khaoz::worlddata::nav;
 
@@ -131,5 +133,50 @@ TEST_SUITE("nav_search_allocations") {
         const auto after = khaoz::test::scalar_allocations();
         CHECK(status == KHAOZ_OK);
         CHECK(after == before);
+    }
+
+    TEST_CASE("over blocks a second equal batch allocates nothing, and neither do starts, lines and heights") {
+        nav_test::level_map map(80, 12);
+        map.fill(0, 0.0F);
+        for (int z = 0; z < 9; ++z)
+            map.at({0, 62, z}) = nav_test::gap;
+        const nav_test::loaded_world loaded(map);
+        const nav_test::world_token world(loaded.pieces);
+        const nav_test::search_token search;
+        const std::array ends{loaded.feet({0, 2, 2}), loaded.feet({0, 76, 3})};
+        auto entire = nav_test::point_question(world.value(), search.value, ends[0], ends[1]);
+        entire.radius = static_cast<float>(loaded.held.whole.bodies[0]->owner->body.radius);
+        auto sliced = entire;
+        sliced.work_limit = 500;
+        auto resumed = entire;
+        resumed.resume = 1;
+        const std::array questions{entire, sliced, resumed};
+        std::array<khaoz_nav_answer, 3> answers{};
+        std::array<khaoz_nav_waypoint, 256> waypoints{};
+        std::array<khaoz_nav_waypoint_stand, 256> stands{};
+        auto batch = nav_test::batch_of(questions.data(), answers.data(), 3, waypoints.data(), 256);
+        REQUIRE(khaoz_nav_find_paths_on_stands(&batch, stands.data()) == KHAOZ_OK);
+        REQUIRE(answers[0].status == KHAOZ_NAV_STATUS_COMPLETE);
+        REQUIRE(answers[0].straightened == 1);
+        REQUIRE(answers[1].state == KHAOZ_NAV_STATE_WORK_LIMIT);
+        REQUIRE(answers[2].state == KHAOZ_NAV_STATE_READY);
+
+        std::array<khaoz_nav_cell, 2> cells{};
+        std::array<uint8_t, 2> verdicts{};
+        const khaoz_nav_segment line{ends[0], ends[1]};
+        const std::array points{khaoz_nav_rest_point{ends[0].x + 0.05F, ends[0].z, {2, 2, 0}},
+                                khaoz_nav_rest_point{ends[1].x, ends[1].z + 0.05F, {76, 3, 0}}};
+        std::array<khaoz_nav_rest, 2> rests{};
+        const auto before = khaoz::test::scalar_allocations();
+        const std::array statuses{
+            khaoz_nav_find_paths_on_stands(&batch, stands.data()),
+            khaoz_nav_find_starts(world.value(), ends.data(), 2, 0.0F, 0.0F, cells.data(), verdicts.data()),
+            khaoz_nav_check_segments(world.value(), KHAOZ_NAV_SEGMENT_WALK, &line, 1, verdicts.data()),
+            khaoz_nav_rest_heights(world.value(), points.data(), 2, rests.data()),
+            khaoz_nav_find_rests(world.value(), ends.data(), 2, rests.data(), verdicts.data())};
+        const auto after = khaoz::test::scalar_allocations();
+        CHECK(std::ranges::count(statuses, KHAOZ_OK) == 5);
+        CHECK(after == before);
+        CHECK(rests[1].state == KHAOZ_NAV_REST_FOUND);
     }
 }

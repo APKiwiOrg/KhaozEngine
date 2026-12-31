@@ -1,5 +1,7 @@
+#include "worlddata/nav/column_total.hpp"
+
 #include "nav_test_fixture.hpp"
-#include "worlddata/nav/segment.hpp"
+#include "worlddata/nav/map_ground.hpp"
 
 #include <array>
 #include <barrier>
@@ -63,6 +65,15 @@ bool allowed(khaoz_worldstore_token token, khaoz_nav_segment segment, uint32_t r
 } // namespace
 
 TEST_SUITE("nav_queries") {
+
+    TEST_CASE("the column query refuses a total past the output count limit") {
+        khaoz::worlddata::nav::column_total total;
+        constexpr auto limit = std::numeric_limits<uint32_t>::max();
+        total.add(limit);
+        CHECK(total.count() == limit);
+        total.add(1);
+        CHECK_FALSE(total.count().has_value());
+    }
 
     TEST_CASE("map rejects a malformed descriptor or graph before returning a token") {
         fixture data;
@@ -131,8 +142,8 @@ TEST_SUITE("nav_queries") {
         const khaoz_nav_vector b{1.5F, 0, 0.5F};
         CHECK(allowed(token.value, {a, b}, KHAOZ_NAV_SEGMENT_WALK));
         CHECK_FALSE(allowed(token.value, {b, a}, KHAOZ_NAV_SEGMENT_WALK));
-        const auto view = token.hold();
-        segment_request request(*view, {a, b}, true);
+        const map_ground ground(*token.hold());
+        segment_request request(ground, {a, b}, true);
         CHECK(request.advance(2) == 3);
         CHECK(request.next() == operation::footprint_row);
         CHECK(request.advance(7) == 3);
@@ -334,8 +345,11 @@ TEST_SUITE("nav_queries") {
         REQUIRE(page);
         const auto first = page->links_at(0);
         REQUIRE(first.size() == 3);
-        CHECK(first[0].kind == KHAOZ_NAV_LINK_DROP);
+        CHECK(first[0].kind == KHAOZ_NAV_LINK_STAIR);
+        CHECK(first[0].to_x == 2);
         CHECK(first[1].kind == KHAOZ_NAV_LINK_STAIR);
+        CHECK(first[1].to_x == 3);
+        CHECK(first[2].kind == KHAOZ_NAV_LINK_DROP);
         CHECK(shell.hold()->refuses_link(*page, 0));
         CHECK_FALSE(shell.hold()->refuses_link(*page, 1));
         CHECK(shell.hold()->refuses_link(*page, 2));

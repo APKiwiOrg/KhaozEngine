@@ -63,4 +63,25 @@ public sealed class GroundPiecesRouteLifetimeTests
         Assert.Null(pieces.Navigation.Space);
         Assert.Null(pieces.Navigation.WholeSpace);
     }
+
+    [Fact]
+    public void TheLastLegChecksItsOwnStartWhenTheFirstLegWouldCrossMissingGround()
+    {
+        using var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(128, 128, Tuning.CapsuleRadius),
+            InOneSquare);
+        pieces.Load(new(1, 0), new(1, 1), new(0, 1));
+        Vector3 start = new(75.5f, 0, 50.5f), end = new(61.5f, 0, 64.5f), feet = new(63.5f, 0, 64.5f);
+        NavPath path = pieces.Navigation.Planner.FindPath(start, end, Tuning.CapsuleRadius, PathQueryBudget.Default);
+        try
+        {
+            Assert.Equal(NavPathStatus.Complete, path.Status);
+            Assert.True(path.Waypoints.Count > 1);
+            Assert.Equal(NavLevelAnswer.Yes, pieces.Navigation.Map.Routes.OnLevel(
+                path, path.Waypoints.Count - 1, new(start.X, start.Z), feet));
+        }
+        finally
+        {
+            path.LetGo();
+        }
+    }
 }

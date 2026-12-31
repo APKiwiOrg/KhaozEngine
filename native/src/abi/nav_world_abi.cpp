@@ -29,6 +29,14 @@ std::shared_ptr<world_budget> default_budget() {
     return budget;
 }
 
+/// The budget of a token, or the shared one for zero.
+khaoz_status acquire_budget(khaoz_worldstore_token token, std::shared_ptr<world_budget>& held) {
+    if (token != 0)
+        return budgets.acquire(token, held);
+    held = default_budget();
+    return KHAOZ_OK;
+}
+
 khaoz_status collect(const khaoz_worldstore_token* tokens, uint32_t count, held_blocks& blocks) {
     for (const auto token : std::span(tokens, count)) {
         std::shared_ptr<const held_blocks> held;
@@ -115,9 +123,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_create(const khaoz_nav_world_desc* desc,
         if (const auto status = collect(desc->blocks, desc->block_count, blocks); status != KHAOZ_OK)
             return status;
         std::shared_ptr<world_budget> budget;
-        if (desc->budget == 0)
-            budget = default_budget();
-        else if (const auto status = budgets.acquire(desc->budget, budget); status != KHAOZ_OK)
+        if (const auto status = acquire_budget(desc->budget, budget); status != KHAOZ_OK)
             return status;
         return refusing(*refusal, [&] {
             auto made = path_world::create(identity_of(*desc), budget->retirement());
@@ -239,7 +245,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_budget_counts(khaoz_worldstore_token bud
         if (!valid_span(counts, 1))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         std::shared_ptr<world_budget> held;
-        if (const auto status = budgets.acquire(budget, held); status != KHAOZ_OK)
+        if (const auto status = acquire_budget(budget, held); status != KHAOZ_OK)
             return status;
         const auto found = held->counts();
         *counts = {found.bytes, found.blocks,          found.searches,      found.routes,
@@ -251,9 +257,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_budget_counts(khaoz_worldstore_token bud
 khaoz_status KHAOZ_CALL khaoz_nav_world_budget_drain(khaoz_worldstore_token budget) {
     return khaoz::abi::guard([&]() -> khaoz_status {
         std::shared_ptr<world_budget> held;
-        if (budget == 0)
-            held = default_budget();
-        else if (const auto status = budgets.acquire(budget, held); status != KHAOZ_OK)
+        if (const auto status = acquire_budget(budget, held); status != KHAOZ_OK)
             return status;
         held->drain();
         return KHAOZ_OK;

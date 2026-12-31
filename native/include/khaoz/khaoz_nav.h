@@ -159,7 +159,8 @@ enum khaoz_nav_status { KHAOZ_NAV_STATUS_COMPLETE = 0, KHAOZ_NAV_STATUS_PARTIAL 
 enum khaoz_nav_reason {
     KHAOZ_NAV_REASON_NONE = 0,
     KHAOZ_NAV_REASON_SEARCH = 1,            /* the token names no live search */
-    KHAOZ_NAV_REASON_SEARCH_BUSY = 2,       /* another call is using the search */
+    KHAOZ_NAV_REASON_SEARCH_BUSY = 2,       /* another call is using the search, or the loader takes an old list */
+                                            /* from it. Repeat the call */
     KHAOZ_NAV_REASON_NOTHING_TO_RESUME = 3, /* the search holds no question */
     KHAOZ_NAV_REASON_VIEW = 4,              /* the token names no live view */
     KHAOZ_NAV_REASON_MAP = 5,               /* columns over layers of different frames, or straighten without columns */
@@ -490,16 +491,20 @@ typedef struct khaoz_nav_old_blocks {
     uint64_t bytes, blocks;
     uint64_t searches, routes, drops; /* holds with at least one old block */
     uint64_t waiting_changes;         /* cumulative attempts that exceeded the limit */
-    uint64_t deferred_bytes;          /* queued allocations, outside the held-block limit */
+    uint64_t deferred_bytes;          /* waits to be freed, outside the held-block limit. A block that only a waiting */
+                                      /* list still keeps is not in it */
 } khaoz_nav_old_blocks;
 
 /* Worlds that use the same budget share its byte limit. Zero bytes allows no old blocks. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_create(uint64_t bytes, khaoz_worldstore_token* budget);
-/* Call it beside the loader and not in the tick, because it waits for a change that is being counted. */
+/* Zero uses the default budget. Call it beside the loader and not in the tick, because it waits for a change that is */
+/* being counted. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_counts(khaoz_worldstore_token budget,
                                                                 khaoz_nav_old_blocks* counts);
 /* Frees pending storage on the loader, outside publication locks. Zero uses the default budget. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_drain(khaoz_worldstore_token budget);
+/* Release the budget last and on the loader's thread, after its worlds, searches, routes and drops. Its last holder */
+/* frees everything that still waits. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_release(khaoz_worldstore_token budget);
 
 typedef struct khaoz_nav_world_desc {

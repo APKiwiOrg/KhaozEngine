@@ -658,6 +658,8 @@ TEST_SUITE("nav_world_handles") {
 
     TEST_CASE("the loader drains deferred navigation storage outside the block budget") {
         queue_navigation_storage({}, true);
+        khaoz_nav_old_blocks shared{};
+        CHECK(khaoz_nav_world_budget_counts(0, &shared) == KHAOZ_OK);
     }
 
     TEST_CASE("a retained route beside a block loses currency when its footprint loses that block") {

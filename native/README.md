@@ -3304,7 +3304,7 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
 | `khaoz_nav_route_step` | Checks the retained route against the current blocks. A changed route releases its blocks |
 | `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
-| `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal |
+| `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal, for the default budget when passed zero |
 | `khaoz_nav_world_budget_drain` | Frees queued storage on the loader, using the default budget when passed zero |
 
 A retained route covers the blocks touched by the body's radius along its walking legs and at airborne endpoints.

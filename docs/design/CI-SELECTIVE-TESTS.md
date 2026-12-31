@@ -237,8 +237,9 @@ it prints its processor. Both are a report and set no limit. The filter excludes
 The Windows product parts use the same selected test projects and packing algorithm. Every managed
 test project needs a Windows part or a `windowsExclusion` entry with its reason and execution lane.
 `windowsSeconds` overrides Linux weights where measured Windows costs differ. The Windows planner
-uses up to two parts with a 20-minute job limit, including setup, unpacking and tests. Move an excluded project into
-Product CI when Nightly Windows finds a fault that passes on Linux.
+uses up to three parts with a 20-minute job limit, including setup, unpacking and tests. The third
+part gives the full suite more time on slower runners. Move an excluded project into Product CI
+when Nightly Windows finds a fault that passes on Linux.
 
 `Build: Windows product test output` compiles the selected roots once on Windows alongside native
 staging. The build runs for managed-only changes too. The Windows checkout keeps source paths used

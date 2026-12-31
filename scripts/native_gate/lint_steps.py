@@ -2,10 +2,10 @@
 
 import re
 
-from .steps import Step
+from .steps import Step, python
 from .tree import is_compiled
 
-TIDY = "native/scripts/clang-tidy.sh"
+TIDY = "native/scripts/clang-tidy.py"
 # Words in the path or the text of a source that only a Mac compiles, or compiles in part.
 MAC_PATH, MAC_TEXT = re.compile(r"\.mm?$|metal|cocoa"), re.compile(r"\b(?:__APPLE__|__emutls_\w+|metal_stdlib)\b")
 
@@ -56,6 +56,6 @@ class Tidy(Step):
 
     def perform(self, log):
         gate = self.gate
-        self.call(log, "sh", TIDY, "-p", gate.build.folder / "lint", gate.root / self.details["source"],
+        self.call(log, *python(TIDY), "-p", gate.build.folder / "lint", gate.root / self.details["source"],
                   environment={"CLANG_TIDY": gate.tools.clang_tidy()[0]})
         return {}

@@ -401,10 +401,22 @@ TEST_SUITE("nav_world_handles") {
         khaoz_worldstore_token world = 0;
         khaoz_nav_refusal refusal{};
         REQUIRE(khaoz_nav_world_create(&desc, &world, &refusal) == KHAOZ_OK);
+        // Both ends lie in blocks of their own, so the second limit is only met by the search between them.
+        const nav_test::world_token whole(loaded.pieces);
+        for (const auto held : {world, whole.value()})
+            for (const bool straighten : {false, true}) {
+                CAPTURE(straighten);
+                stream_question limited(held, loaded);
+                limited.input.question.straighten = static_cast<uint8_t>(straighten);
+                for (const uint32_t limit : {1U, 2U}) {
+                    limited.input.block_limit = limit;
+                    CHECK(limited.ask().answer.state == KHAOZ_NAV_STATE_BLOCK_LIMIT);
+                }
+                limited.input.block_limit = 3;
+                CHECK(limited.ask().answer.state ==
+                      (held == world ? KHAOZ_NAV_STATE_MISSING_BLOCK : KHAOZ_NAV_STATE_READY));
+            }
         stream_question path(world, loaded);
-        path.input.block_limit = 1;
-        CHECK(path.ask().answer.state == KHAOZ_NAV_STATE_BLOCK_LIMIT);
-        path.input.block_limit = 0;
         REQUIRE(path.ask().answer.state == KHAOZ_NAV_STATE_MISSING_BLOCK);
         path.input.question.resume = 1;
         path.input.close_missing = 1;

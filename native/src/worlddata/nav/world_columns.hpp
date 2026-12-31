@@ -80,16 +80,21 @@ class world_columns {
         return enter(block_of(x, z)) ? block_ : nullptr;
     }
 
-    [[nodiscard]] bool waits() const noexcept { return lacking_.has_value() || limited(); }
+    /// Whether a block was lacking or one too many, which a search asks after every operation.
+    [[nodiscard]] bool waits() const noexcept { return stopped_; }
     [[nodiscard]] bool limited() const noexcept { return reads_ && reads_->limited(); }
     [[nodiscard]] bool require(const loaded_block* found, int x, int z) const noexcept {
         return found ? observe(*found) : absent(block_of(x, z));
     }
     [[nodiscard]] std::optional<block_place> lacking() const noexcept { return lacking_; }
-    void ask_again() const noexcept { lacking_.reset(); }
+    void ask_again() const noexcept {
+        lacking_.reset();
+        stopped_ = limited();
+    }
     void miss(block_place place) const noexcept {
         if (!lacking_)
             lacking_ = place;
+        stopped_ = true;
     }
 
   private:
@@ -109,6 +114,7 @@ class world_columns {
     mutable const loaded_block* block_{};
     mutable const surface_columns* read_{};
     mutable std::optional<block_place> lacking_;
+    mutable bool stopped_{};
 };
 
 extern template class footprint_request<world_columns>;

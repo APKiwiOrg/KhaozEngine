@@ -109,15 +109,15 @@ template <class Ground> uint64_t basic_search<Ground>::run(uint64_t quota, searc
         if (work && index < counted_phases)
             (*work)[index] += units;
         if constexpr (!Ground::whole_map) {
+            if (!waits())
+                continue;
             if (ground_.limited()) {
                 refuse(search_state::block_limit);
-                break;
-            }
-            if (const auto missing = ground_.lacking()) {
+            } else {
                 answer_.state = search_state::missing_block;
-                answer_.missing = *missing;
-                break;
+                answer_.missing = ground_.lacking().value_or(block_place{});
             }
+            break;
         }
     }
     return spent - spent_before;

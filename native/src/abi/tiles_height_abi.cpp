@@ -209,6 +209,11 @@ khaoz_status KHAOZ_CALL khaoz_tiles_query_body_height(const void* view, std::int
                                                       float* height, khaoz_tiles_product_outcome* outcome) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
+        if (const auto* source = static_cast<const held_tile_queries*>(view);
+            source && with_walk != 0 && !source->has_catalog()) {
+            static_cast<void>(clear_product_records(std::array{output_range(source)}, {}, height, outcome));
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        }
         return answer_held_query(view, height, outcome, [&](const held_tile_queries& held, product_outcome& failure) {
             const auto reader = held.read();
             const height_request request{point.world_x, point.world_z, plane};

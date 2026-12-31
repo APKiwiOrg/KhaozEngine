@@ -2,6 +2,7 @@
 
 #include "building_intent.hpp"
 #include "folder_page_sources.hpp"
+#include "folder_pages.hpp"
 #include "normal_form.hpp"
 #include "scene_capture_checks.hpp"
 
@@ -46,6 +47,7 @@ bool can_link_back(back_kinds link) noexcept {
                link.target == thing_kind::roof_group;
     case thing_kind::roof_group:
         return link.target == thing_kind::record;
+    case thing_kind::instance:
     case thing_kind::light:
         return link.target == thing_kind::placement;
     case thing_kind::surface:

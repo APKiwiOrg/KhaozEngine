@@ -46,6 +46,7 @@ class row_form {
     struct layer_text {
         std::int64_t number;
         std::string text;
+        std::string_view owner_supports;
     };
     /// What stands around the rows of one list in the block of format 9 that holds them.
     struct envelope {

@@ -1,7 +1,7 @@
 #pragma once
 
+#include "folder_back_entry.hpp"
 #include "folder_convert_memory.hpp"
-#include "folder_pages.hpp"
 #include "scene_dependencies.hpp"
 
 #include <map>
@@ -20,24 +20,6 @@ namespace khaoz::worlddata::map {
 
 struct square_pieces;
 class row_form;
-
-/// A dependency that format 9 follows back. Ids are the quoted text of the page.
-struct back_entry {
-    square_place square;
-    square_place source_square;
-    thing_kind target_kind;
-    thing_kind source_kind;
-    std::string_view target_id;
-    std::string_view source_id;
-};
-
-[[nodiscard]] bool page_before(const back_entry& a, const back_entry& b);
-struct back_kinds {
-    thing_kind source;
-    thing_kind target;
-};
-
-[[nodiscard]] bool can_link_back(back_kinds link) noexcept;
 
 /// Collects the resources of each scene owner and the dependencies that have a reverse edge.
 class folder_back_links {

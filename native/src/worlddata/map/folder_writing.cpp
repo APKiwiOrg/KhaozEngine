@@ -1,5 +1,7 @@
 #include "folder_writing.hpp"
 
+#include "folder_reach_forms.hpp"
+
 #include "folder_digests.hpp"
 #include "folder_lines.hpp"
 #include "folder_refusal.hpp"
@@ -230,10 +232,40 @@ std::string write_region(square_place region, std::string_view map_id, const reg
 
 std::string write_reach(square_place region, std::string_view map_id, std::span<const reach_entry> things,
                         std::span<const name_entry> names, folder_budget& budget) {
+    return write_reach(region, map_id, things, names, {}, {}, budget);
+}
+
+std::string write_reach(square_place region, std::string_view map_id, std::span<const reach_entry> things,
+                        std::span<const name_entry> names, std::span<const plant_entry> plants,
+                        std::span<const back_entry> backs, folder_budget& budget) {
     file_writer file({folder_kind::reach, region}, map_id, budget);
-    const auto add_names = [&](const auto& stays_before) {
-        for (; !names.empty() && stays_before(names.front().square); names = names.subspan(1)) {
-            const auto& name = names.front();
+    const fp::FpScope scope;
+    const auto next = [&] {
+        std::optional<square_place> square;
+        const auto consider = [&](const auto& list) {
+            if (!list.empty() && (!square || place_order(list.front().square, *square) < 0))
+                square = list.front().square;
+        };
+        consider(things);
+        consider(names);
+        consider(plants);
+        consider(backs);
+        return square;
+    };
+    while (const auto square = next()) {
+        const auto write_square = [&](auto& rows, const auto& write) {
+            for (; !rows.empty() && rows.front().square == *square; rows = rows.subspan(1))
+                write(rows.front());
+        };
+        write_square(things, [&](const reach_entry& thing) {
+            row_text row('[');
+            row.quoted("in").place(thing.square).quoted(thing.patch ? "patch" : kind_name(thing.kind)).raw(thing.id);
+            row.raw(thing.anchor).place(thing.owner);
+            for (const auto edge : thing.box)
+                row.whole(edge);
+            file.add({row.hash(thing.digest).close(']')});
+        });
+        write_square(names, [&](const name_entry& name) {
             file.add({row_text('[')
                           .quoted("ref")
                           .place(name.square)
@@ -241,19 +273,24 @@ std::string write_reach(square_place region, std::string_view map_id, std::span<
                           .raw(name.id)
                           .place(name.owner)
                           .close(']')});
-        }
-    };
-    // The names of a square stand behind its things.
-    for (const auto& thing : things) {
-        add_names([&](square_place square) { return place_order(square, thing.square) < 0; });
-        row_text row('[');
-        row.quoted("in").place(thing.square).quoted(thing.patch ? "patch" : kind_name(thing.kind)).raw(thing.id);
-        row.raw(thing.anchor).place(thing.owner);
-        for (const auto edge : thing.box)
-            row.whole(edge);
-        file.add({row.hash(thing.digest).close(']')});
+        });
+        write_square(plants, [&](const plant_entry& row) {
+            const auto size = row.id.size() + row.mask_id.value_or("").size() + 256;
+            const budget_room room(budget, 2 * size);
+            std::string text;
+            text.reserve(size);
+            append_plant_reach(scope, text, row);
+            file.add({text});
+        });
+        write_square(backs, [&](const back_entry& row) {
+            const auto size = row.target_id.size() + row.source_id.size() + 128;
+            const budget_room room(budget, 2 * size);
+            std::string text;
+            text.reserve(size);
+            append_back_reach(scope, text, row);
+            file.add({text});
+        });
     }
-    add_names([](square_place) { return true; });
     return file.finish();
 }
 

@@ -208,7 +208,9 @@ row_form::row_form(const canonical_object& settings) {
         foliage_ = open_object(set, std::array<std::string_view, 1>{"layers"});
         for (const auto row : canonical_items(set.at("layers"))) {
             const canonical_object layer(row);
-            layers_.push_back({canonical_int64(layer.at("number")).value_or(0), open_object(layer, own_layer_members)});
+            constexpr std::array<std::string_view, 4> removed{"number", "firstX", "firstZ", "ownerSupports"};
+            layers_.push_back({canonical_int64(layer.at("number")).value_or(0), open_object(layer, removed),
+                               layer.find("ownerSupports").value_or("[]")});
         }
     }
 }
@@ -384,12 +386,20 @@ bool row_form::settings(const canonical_object& settings, folder_budget& budget)
             for (const auto row : canonical_items(canonical_object(*foliage).at("layers")))
                 if (!layer_members_in_place(canonical_object(row)))
                     return false;
-        for (const auto& layer : form.layers_)
-            if (!same_block(read_foliage,
-                            form.foliage_ + R"(,"layers":[)" + layer.text +
-                                R"(,"exceptionMasks":[],"ownerSupports":[],"chunks":[]}]})",
-                            budget))
+        for (const auto& layer : form.layers_) {
+            const auto size = form.foliage_.size() + layer.text.size() + layer.owner_supports.size() + 64;
+            const budget_room text_room(budget, 2 * size);
+            std::string layer_form;
+            layer_form.reserve(size);
+            layer_form.append(form.foliage_)
+                .append(R"(,"layers":[)")
+                .append(layer.text)
+                .append(R"(,"exceptionMasks":[],"ownerSupports":)")
+                .append(layer.owner_supports)
+                .append(R"(,"chunks":[]}]})");
+            if (!same_block(read_foliage, layer_form, budget))
                 return false;
+        }
     }
     return true;
 }

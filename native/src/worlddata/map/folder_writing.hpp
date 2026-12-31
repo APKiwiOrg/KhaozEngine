@@ -31,6 +31,9 @@ namespace khaoz::worlddata::map {
 /// Both lists are sorted by square.
 [[nodiscard]] std::string write_reach(square_place region, std::string_view map_id, std::span<const reach_entry> things,
                                       std::span<const name_entry> names, folder_budget& budget);
+[[nodiscard]] std::string write_reach(square_place region, std::string_view map_id, std::span<const reach_entry> things,
+                                      std::span<const name_entry> names, std::span<const plant_entry> plants,
+                                      std::span<const back_entry> backs, folder_budget& budget);
 [[nodiscard]] std::string write_places(square_place region, std::string_view map_id,
                                        std::span<const place_entry> places, folder_budget& budget);
 [[nodiscard]] std::string write_ids(std::int64_t n, std::string_view map_id, std::span<const id_entry> ids,

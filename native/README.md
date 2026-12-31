@@ -7262,6 +7262,7 @@ logging to print a specific underlying render stream.
 | `folder_names`, `folder_source` | makes the name of a file from numbers, opens it without a link and gives its bytes out only after length and hash are right |
 | `folder_lines`, `folder_cells` | the one canonical form of a line, checked without taking memory for it |
 | `folder_pages`, `folder_name_pages`, `folder_settings` | the start page and all other pages, and `map.json` |
+| `folder_reach_forms` | the canonical binary64 plant rectangles and reverse references in a reach page |
 | `folder_numbers` | which square has given a number |
 | `map_folder` | opens a map, gives its pages and finds a name or a number |
 | `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
@@ -7329,6 +7330,8 @@ every file byte for byte and checks the digest of each patch untouched by footpr
 every format 9 document member. `worlddata.MapFolderConvertSeeds` compares all files of 12 seeded
 maps with the independent format writer, including a number above 2^43 on its legacy number page.
 `worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes.
+`worlddata.MapFolderForms` checks the form and order of plant and back rows, the optional
+product grid, and the plant owner bindings stored in settings.
 `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
 its marker must keep its place. `worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects

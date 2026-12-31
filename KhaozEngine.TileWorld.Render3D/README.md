@@ -558,8 +558,9 @@ Cut branches cannot shorten the boom, including when its origin starts inside th
   override.
 - **Result.** The nearer of the terrain and object distances, capped at the requested length.
 - **Cost.** One surface pick, two when the pivot touches the ground, and up to two object picks per call, and the
-  camera calls once per computed eye. The probe keeps its arrays, so it allocates no managed
-  memory once they and the model bounds cache have warmed. Object candidates walk resident region lists
+  camera calls once per computed eye. The probe keeps its arrays, so a call allocates no
+  managed memory once they and the model bounds cache have warmed. Only a call from inside the bounds source or
+  `blocks` makes arrays of its own. Object candidates walk resident region lists
   without iterator allocations. Not thread-safe, like the view it reads.
 
 ### Camera inside fade (`TileWorldView.CameraFade`)

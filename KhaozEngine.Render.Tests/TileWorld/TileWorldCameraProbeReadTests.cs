@@ -66,12 +66,24 @@ public class TileWorldCameraProbeReadTests
         doc.AddObject("wall", 14, 10, 0, 0);
         doc.AddObject("roof_flat", 12, 10, 1, 0);
         doc.AddObject("roof_flat", 13, 10, 1, 0);
-        using TileWorldView view = View(doc, new RecordingTileWorldScene(), new TileWorldViewOptions { Log = _ => RemoveAll(doc) });
+        int warned = 0;
+        using TileWorldView view = View(doc, new RecordingTileWorldScene(), new TileWorldViewOptions
+        {
+            Log = _ =>
+            {
+                warned++;
+                RemoveAll(doc);
+            },
+        });
         view.Observer = new TileCoord(0, 10, 0);
         var probe = new TileWorldCameraProbe(view, Post, _ => true);
 
         Assert.Equal(WallReach, probe.Reach(Pivot, Vector3.UnitX, Length, Radius), 1e-4f);
-        Assert.True(view.InteriorTruncated);
+        Assert.Equal(0, warned);
+        // Outdoors before anybody asks about the interior.
+        view.Observer = new TileCoord(0, 9, 0);
+        Assert.False(view.InteriorTruncated);
+        Assert.Equal(1, warned);
         Assert.Equal(Length, probe.Reach(Pivot, Vector3.UnitX, Length, Radius));
     }
 

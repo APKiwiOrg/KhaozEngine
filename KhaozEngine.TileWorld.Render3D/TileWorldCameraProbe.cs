@@ -25,7 +25,8 @@ namespace KhaozEngine.TileWorld.Render3D;
 /// rejects never stops the boom, and neither does a roof <see cref="TileWorldView.IsRoofHidden"/> reports hidden,
 /// because an invisible ceiling must never stop a camera.</para>
 /// <para>The authored archetype decides, as in object picking, not a look override. Keeps its arrays, so a warmed
-/// call allocates no managed memory. Not thread-safe, like the view it reads.</para>
+/// call allocates no managed memory. Only a call from inside the bounds source or the filter makes arrays of its own.
+/// Not thread-safe, like the view it reads.</para>
 /// </remarks>
 public sealed class TileWorldCameraProbe : ICameraBoomProbe
 {

@@ -38,7 +38,9 @@ static_assert(sizeof(khaoz_canvas_row) == 128);
 static_assert(sizeof(instance) == 224);
 static_assert(sizeof(khaoz_canvas_fill) == 208);
 
-[[nodiscard]] bool finite(float coordinate) noexcept;
+[[nodiscard]] bool bounded(float coordinate) noexcept;
+void require_coordinates(std::span<const float> values, uint32_t index);
+void require_sampler(uint32_t sampler, uint32_t index);
 [[nodiscard]] bool make_primitive(const khaoz_canvas_row& row, uint32_t index, instance& output);
 void fit_frame_margins(instance& output, point size) noexcept;
 void snap_primitive(instance& output, const transform& mapping, const transform& inverse) noexcept;

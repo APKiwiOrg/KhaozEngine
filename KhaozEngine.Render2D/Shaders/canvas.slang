@@ -230,12 +230,13 @@ float2 shapeCoverage(CanvasInstance item, float2 devicePoint, float2 p, float4 i
     bool coverTriangle = item.meta.x == Triangles;
     bool hasBorder = item.meta.x == Box && item.parameters.x > 0;
     bool hasInterior = hasBorder && all(innerBounds.zw > innerBounds.xy);
-    bool unitAxes = all(item.inverseX.xy == float2(1, 0)) && all(item.inverseY.xy == float2(0, 1));
-    if (clipClass > 0 && unitAxes)
+    float2 pixelSize = abs(float2(item.inverseX.x, item.inverseY.y));
+    bool axisAligned = item.inverseX.y == 0 && item.inverseY.x == 0;
+    if (clipClass > 0 && axisAligned && (item.meta.x != Arc || all(pixelSize == 1)))
     {
         float outer = coverTriangle ? 1
-            : (item.meta.x == Arc ? arcCoverage(item.bounds.xy, item.parameters, p) : roundedCoverage(item.bounds, item.radii, p));
-        float inner = hasInterior ? roundedCoverage(innerBounds, innerRadii, p) : 0;
+            : (item.meta.x == Arc ? arcCoverage(item.bounds.xy, item.parameters, p) : roundedCoverage(item.bounds, item.radii, p, pixelSize));
+        float inner = hasInterior ? roundedCoverage(innerBounds, innerRadii, p, pixelSize) : 0;
         return float2(outer, min(inner, outer));
     }
 

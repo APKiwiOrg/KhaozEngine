@@ -7,8 +7,8 @@ namespace {
 
 vector read_vector(const float* v) noexcept { return {v[0], v[1], v[2], v[3]}; }
 
-bool finite_transform(const transform& mapping) {
-    return std::ranges::all_of(mapping.x, finite) && std::ranges::all_of(mapping.y, finite);
+bool bounded_transform(const transform& mapping) {
+    return std::ranges::all_of(mapping.x, bounded) && std::ranges::all_of(mapping.y, bounded);
 }
 
 } // namespace
@@ -103,14 +103,13 @@ vector scope::visible_extent(vector target) const noexcept {
 }
 
 void scope::push_transform(const khaoz_canvas_row& row, uint32_t index) {
+    require_coordinates(row.extra, index);
     const transform mapping{read_vector(row.extra), read_vector(row.extra + 4)};
-    if (!finite_transform(mapping))
-        throw input_failure{KHAOZ_CANVAS_REASON_NONFINITE, index};
     push({.kind = row.kind, .row = index});
     if (current_.hidden)
         return;
     const auto combined = mapping.then(current_.mapping);
-    if (!finite_transform(combined))
+    if (!bounded_transform(combined))
         throw input_failure{KHAOZ_CANVAS_REASON_TRANSFORM, index};
     const auto inverse = combined.inverse();
     if (!inverse) {

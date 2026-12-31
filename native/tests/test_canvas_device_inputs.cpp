@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <span>
+#include <thread>
 
 namespace {
 
@@ -36,6 +37,76 @@ struct owned_canvas {
 } // namespace
 
 TEST_SUITE("CanvasDeviceInputs") {
+    TEST_CASE("A canvas packet reports its descriptor, owner or graphics refusal") {
+        headless host;
+        {
+            const gfx::device gpu{gfx::device_handle{host.id}};
+            const owned_canvas canvas(gpu.borrow());
+            const auto commands = gpu.create_commands();
+            const gfx::recorder record{gpu.borrow(), commands.borrow()};
+            const auto target =
+                gpu.create_texture({4, 3, gfx::pixel_format::rgba8_unorm, gfx::texture_usage::render_target});
+            const auto output = gpu.create_framebuffer(std::array{target.borrow()});
+            khaoz_canvas_record_desc packet{};
+            packet.size = sizeof(packet);
+            packet.version = KHAOZ_CANVAS_DESCRIPTOR_VERSION;
+            packet.commands = commands.borrow().id();
+            packet.framebuffer = output.borrow().id();
+            packet.width = 4;
+            packet.height = 3;
+            khaoz_canvas_result result{};
+            khaoz_canvas_refusal refusal{};
+
+            CHECK(khaoz_canvas_record(canvas.token, &packet, &result, &refusal) != KHAOZ_OK);
+            CHECK(refusal.reason == KHAOZ_CANVAS_REASON_GPU);
+            CHECK(refusal.gpu.reason == KHAOZ_GPU_REASON_NOT_RECORDING);
+            CHECK(refusal.row == KHAOZ_CANVAS_NO_ROW);
+
+            record.begin();
+            ok(khaoz_canvas_record(canvas.token, &packet, &result, &refusal));
+            const auto check_packet = [&](khaoz_canvas_token token, const khaoz_canvas_record_desc& input,
+                                          khaoz_canvas_reason reason) {
+                CHECK(khaoz_canvas_record(token, &input, &result, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+                CHECK(refusal.reason == reason);
+                CHECK(refusal.row == KHAOZ_CANVAS_NO_ROW);
+                CHECK(refusal.canvas == token);
+            };
+            check_packet(0, packet, KHAOZ_CANVAS_REASON_TOKEN);
+            auto invalid = packet;
+            invalid.version = 0;
+            check_packet(canvas.token, invalid, KHAOZ_CANVAS_REASON_DESCRIPTOR);
+            invalid = packet;
+            invalid.row_count = KHAOZ_CANVAS_MAX_ROWS + 1;
+            check_packet(canvas.token, invalid, KHAOZ_CANVAS_REASON_COUNT);
+            invalid = packet;
+            invalid.width = 0;
+            check_packet(canvas.token, invalid, KHAOZ_CANVAS_REASON_TARGET);
+
+            khaoz_status wrong_thread{};
+            khaoz_canvas_refusal thread_refusal{};
+            std::thread worker([&] {
+                khaoz_canvas_result unused{};
+                wrong_thread = khaoz_canvas_record(canvas.token, &packet, &unused, &thread_refusal);
+            });
+            worker.join();
+            CHECK(wrong_thread == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(thread_refusal.reason == KHAOZ_CANVAS_REASON_THREAD);
+            CHECK(thread_refusal.row == KHAOZ_CANVAS_NO_ROW);
+            CHECK(thread_refusal.canvas == canvas.token);
+
+            khaoz_canvas_row box{};
+            box.kind = KHAOZ_CANVAS_BOX;
+            box.bounds[2] = box.bounds[3] = 1;
+            auto draw = packet;
+            draw.rows = &box;
+            draw.row_count = 1;
+            check_packet(canvas.token, draw, KHAOZ_CANVAS_REASON_PROGRAM);
+            ok(khaoz_canvas_record(canvas.token, &packet, &result, &refusal));
+            record.end();
+        }
+        host.verify_and_close();
+    }
+
     TEST_CASE("Dead and foreign canvas textures name the input row before encoding") {
         headless host;
         headless other;

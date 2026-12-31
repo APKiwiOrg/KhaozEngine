@@ -306,24 +306,63 @@ TEST_SUITE("CanvasPlan") {
         }
     }
 
-    TEST_CASE("A refused box identifies its first bad row and rule") {
+    TEST_CASE("A refused row identifies its first bad field category and source row") {
         const auto good = box({1, 2, 3, 4});
         const auto infinity = std::numeric_limits<float>::infinity();
-        const std::array cases{std::pair{khaoz_canvas_row{}, KHAOZ_CANVAS_REASON_KIND},
-                               std::pair{box({1, infinity, 3, 4}), KHAOZ_CANVAS_REASON_NONFINITE},
-                               std::pair{box({1, 2, -3, 4}), KHAOZ_CANVAS_REASON_NEGATIVE_SIZE}};
+        auto flagged = good;
+        flagged.flags = 4;
+        auto layer = good;
+        layer.kind = KHAOZ_CANVAS_LAYER_BEGIN;
+        layer.parameters[0] = 2;
+        auto frame = good;
+        frame.kind = KHAOZ_CANVAS_FRAME;
+        frame.data = 1;
+        frame.extra[0] = -1;
+        auto picture = good;
+        picture.kind = KHAOZ_CANVAS_PICTURE;
+        picture.data = 1;
+        const std::array pictures{khaoz_canvas_picture{7, 2, 0}};
+        const std::array valid_pictures{khaoz_canvas_picture{7, KHAOZ_CANVAS_POINT, 0}};
+        auto painted = good;
+        painted.fill = 1;
+        khaoz_canvas_fill fill{};
+        fill.kind = KHAOZ_CANVAS_FILL_RADIAL;
+        fill.stop_count = 1;
+        const std::array fills{fill};
+        khaoz_canvas_row scaled{};
+        scaled.kind = KHAOZ_CANVAS_TRANSFORM_BEGIN;
+        scaled.extra[0] = scaled.extra[5] = 2;
+        auto overgrown = scaled;
+        overgrown.extra[0] = coordinate_limit;
+        struct refusal_case {
+            khaoz_canvas_row row;
+            khaoz_canvas_reason reason;
+            std::span<const khaoz_canvas_picture> pictures{};
+            std::span<const khaoz_canvas_fill> fills{};
+        };
+        const std::array cases{refusal_case{{}, KHAOZ_CANVAS_REASON_KIND},
+                               refusal_case{box({1, infinity, 3, 4}), KHAOZ_CANVAS_REASON_NONFINITE},
+                               refusal_case{box({1, 2, -3, 4}), KHAOZ_CANVAS_REASON_NEGATIVE_SIZE},
+                               refusal_case{box({2 * coordinate_limit, 2, 3, 4}), KHAOZ_CANVAS_REASON_RANGE},
+                               refusal_case{flagged, KHAOZ_CANVAS_REASON_FLAGS},
+                               refusal_case{layer, KHAOZ_CANVAS_REASON_OPACITY},
+                               refusal_case{frame, KHAOZ_CANVAS_REASON_MARGIN, valid_pictures},
+                               refusal_case{picture, KHAOZ_CANVAS_REASON_SAMPLER, pictures},
+                               refusal_case{painted, KHAOZ_CANVAS_REASON_FILL, {}, fills},
+                               refusal_case{overgrown, KHAOZ_CANVAS_REASON_TRANSFORM}};
         plan display;
         const std::array passing{good, good};
         display.read({passing});
         REQUIRE(display.instances().size() == 2);
-        for (const auto& [row, reason] : cases) {
+        for (const auto& item : cases) {
+            CAPTURE(item.reason);
             try {
-                const std::array failing{good, row};
-                display.read({failing});
+                const std::array failing{item.reason == KHAOZ_CANVAS_REASON_TRANSFORM ? scaled : good, item.row};
+                display.read({failing, item.fills, item.pictures});
                 FAIL_CHECK("Invalid canvas input was accepted");
             } catch (const input_failure& failure) {
                 CHECK(failure.row == 1);
-                CHECK(failure.reason == reason);
+                CHECK(failure.reason == item.reason);
             }
         }
     }

@@ -15,6 +15,7 @@ public sealed partial class NativeSceneRendererTests
 {
     [NativeTheory]
     [InlineData("corners")]
+    [InlineData("rounded-fractional-edges")]
     [InlineData("samplers")]
     [InlineData("frames")]
     [InlineData("arc")]
@@ -42,6 +43,7 @@ public sealed partial class NativeSceneRendererTests
 
     [MetalCandidateTheory]
     [InlineData("corners")]
+    [InlineData("rounded-fractional-edges")]
     [InlineData("samplers")]
     [InlineData("frames")]
     [InlineData("arc")]
@@ -91,6 +93,11 @@ public sealed partial class NativeSceneRendererTests
         }
         device.Submit(commands);
         var actual = GpuReadback.ToRgba(device, target, CanvasWidth, CanvasHeight);
+        float maxDifference = 0;
+        var worstExpected = Vector4.Zero;
+        var worstActual = Vector4.Zero;
+        int worstX = 0;
+        int worstY = 0;
         for (int y = 0; y < CanvasHeight; y++)
         for (int x = 0; x < CanvasWidth; x++)
         {
@@ -98,11 +105,28 @@ public sealed partial class NativeSceneRendererTests
             int offset = (y * CanvasWidth + x) * 4;
             Vector4 pixel = new(actual[offset], actual[offset + 1], actual[offset + 2], actual[offset + 3]);
             // Allow a sampling row of edge coverage plus byte rounding against the denser CPU reference.
-            bool onCoverageGrid = shape is "arc" or "corners" or "clips" or "transforms" or "arc-modes" or "picture-corners"
-                || shape.StartsWith("shadow-", StringComparison.Ordinal);
-            float tolerance = onCoverageGrid ? 18f : 2f;
-            Assert.True(Vector4.Abs(sample - pixel).MaxChannel() <= tolerance,
-                $"{shape} at ({x}, {y}), expected {sample}, got {pixel}.");
+            float difference = Vector4.Abs(sample - pixel).MaxChannel();
+            if (difference > maxDifference)
+            {
+                maxDifference = difference;
+                worstExpected = sample;
+                worstActual = pixel;
+                worstX = x;
+                worstY = y;
+            }
         }
+
+        // Leave headroom above the worst differences measured against the CPU sampling grid on M2 Max Metal.
+        float tolerance = shape switch
+        {
+            "corners" or "rounded-fractional-edges" or "picture-corners" or "clips" => 7f,
+            "arc" or "arc-modes" or "transforms" => 10f,
+            "shadow-outer" => 4f,
+            "shadow-cutout" => 8f,
+            "shadow-inset" => 15f,
+            _ => 2f,
+        };
+        Assert.True(maxDifference <= tolerance,
+            $"{shape} at ({worstX}, {worstY}), expected {worstExpected}, got {worstActual}, difference {maxDifference}, tolerance {tolerance}.");
     }
 }

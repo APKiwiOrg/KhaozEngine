@@ -41,8 +41,7 @@ image_key layers::mask_binding(mask_reference requested) const {
     if (mask > pictures_.size())
         throw input_failure{KHAOZ_CANVAS_REASON_TABLE, source_row};
     const auto& picture = pictures_[mask - 1];
-    if (picture.sampler != KHAOZ_CANVAS_POINT && picture.sampler != KHAOZ_CANVAS_LINEAR)
-        throw input_failure{KHAOZ_CANVAS_REASON_SAMPLER, source_row};
+    require_sampler(picture.sampler, source_row);
     auto& first = picture_rows_[mask - 1];
     if (first == KHAOZ_CANVAS_NO_ROW)
         first = source_row;
@@ -54,9 +53,9 @@ void layers::open(const khaoz_canvas_row& row, uint32_t index) {
         throw input_failure{KHAOZ_CANVAS_REASON_NESTING, index};
     if (row.flags != 0)
         throw input_failure{KHAOZ_CANVAS_REASON_FLAGS, index};
-    if (!std::ranges::all_of(row.bounds, finite) || !std::ranges::all_of(row.extra, finite) ||
-        !finite(row.parameters[0]))
-        throw input_failure{KHAOZ_CANVAS_REASON_NONFINITE, index};
+    require_coordinates(row.bounds, index);
+    require_coordinates(row.extra, index);
+    require_coordinates(std::span{row.parameters, 1}, index);
     if (row.bounds[2] < 0 || row.bounds[3] < 0)
         throw input_failure{KHAOZ_CANVAS_REASON_NEGATIVE_SIZE, index};
     const float opacity = row.parameters[0];

@@ -80,7 +80,23 @@ void check_frame(const instance& output, uint32_t index) {
 
 } // namespace
 
-bool finite(float coordinate) noexcept { return std::isfinite(coordinate) && std::abs(coordinate) <= coordinate_limit; }
+bool bounded(float coordinate) noexcept {
+    return std::isfinite(coordinate) && std::abs(coordinate) <= coordinate_limit;
+}
+
+void require_coordinates(std::span<const float> values, uint32_t index) {
+    for (const auto value : values) {
+        if (!std::isfinite(value))
+            throw input_failure{KHAOZ_CANVAS_REASON_NONFINITE, index};
+        if (std::abs(value) > coordinate_limit)
+            throw input_failure{KHAOZ_CANVAS_REASON_RANGE, index};
+    }
+}
+
+void require_sampler(uint32_t sampler, uint32_t index) {
+    if (sampler != KHAOZ_CANVAS_POINT && sampler != KHAOZ_CANVAS_LINEAR)
+        throw input_failure{KHAOZ_CANVAS_REASON_SAMPLER, index};
+}
 
 void fit_frame_margins(instance& output, point size) noexcept {
     auto& edges = output.extra[1];
@@ -113,10 +129,11 @@ void snap_primitive(instance& output, const transform& mapping, const transform&
 }
 
 bool make_primitive(const khaoz_canvas_row& row, uint32_t index, instance& output) {
-    if (!std::ranges::all_of(row.bounds, finite) || !std::ranges::all_of(row.color, finite) ||
-        !std::ranges::all_of(row.radii, finite) || !std::ranges::all_of(row.parameters, finite) ||
-        !std::ranges::all_of(row.extra, finite))
-        throw input_failure{KHAOZ_CANVAS_REASON_NONFINITE, index};
+    require_coordinates(row.bounds, index);
+    require_coordinates(row.color, index);
+    require_coordinates(row.radii, index);
+    require_coordinates(row.parameters, index);
+    require_coordinates(row.extra, index);
 
     output = {.bounds = copy(row.bounds),
               .geometry = {},
@@ -154,9 +171,11 @@ void require_fill(const khaoz_canvas_fill& fill, uint32_t index) {
     if (fill.kind > KHAOZ_CANVAS_FILL_RADIAL || fill.stop_count == 0 || fill.stop_count > 8 ||
         (fill.kind == KHAOZ_CANVAS_FILL_SOLID && fill.stop_count != 1))
         throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};
-    if (!std::ranges::all_of(fill.geometry, finite) || !std::ranges::all_of(fill.tile, finite) ||
-        !std::ranges::all_of(std::span{fill.colors, size_t{4} * fill.stop_count}, finite))
-        throw input_failure{KHAOZ_CANVAS_REASON_NONFINITE, index};
+    require_coordinates(fill.geometry, index);
+    require_coordinates(fill.tile, index);
+    require_coordinates(std::span{fill.colors, size_t{4} * fill.stop_count}, index);
+    const auto offsets = std::span{fill.offsets, fill.stop_count};
+    require_coordinates(offsets, index);
     const auto axis_x = fill.geometry[2];
     const auto axis_y = fill.geometry[3];
     if ((fill.kind == KHAOZ_CANVAS_FILL_LINEAR && axis_x == 0 && axis_y == 0) ||
@@ -165,9 +184,7 @@ void require_fill(const khaoz_canvas_fill& fill, uint32_t index) {
         throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};
 
     float prior = -1;
-    for (const float stop : std::span{fill.offsets, fill.stop_count}) {
-        if (!finite(stop))
-            throw input_failure{KHAOZ_CANVAS_REASON_NONFINITE, index};
+    for (const float stop : offsets) {
         if (stop <= prior || stop < 0 || stop > 1)
             throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};
         prior = stop;

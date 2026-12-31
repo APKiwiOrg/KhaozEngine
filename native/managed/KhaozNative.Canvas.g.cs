@@ -66,6 +66,7 @@ internal enum khaoz_canvas_reason
     KHAOZ_CANVAS_REASON_TRANSFORM,
     KHAOZ_CANVAS_REASON_OPACITY,
     KHAOZ_CANVAS_REASON_MARGIN,
+    KHAOZ_CANVAS_REASON_RANGE,
 }
 
 internal partial struct khaoz_canvas_picture

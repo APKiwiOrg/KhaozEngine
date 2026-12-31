@@ -25,7 +25,7 @@ std::optional<transform> transform::inverse() const noexcept {
     const auto offset = inverse.apply({-x[2], -y[2]});
     inverse.x[2] = offset[0];
     inverse.y[2] = offset[1];
-    if (!std::ranges::all_of(inverse.x, finite) || !std::ranges::all_of(inverse.y, finite))
+    if (!std::ranges::all_of(inverse.x, bounded) || !std::ranges::all_of(inverse.y, bounded))
         return std::nullopt;
     return inverse;
 }

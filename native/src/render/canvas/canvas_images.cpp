@@ -28,8 +28,7 @@ images::images(gfx::device device)
 }
 
 void images::require_live(const khaoz_canvas_picture& picture, uint32_t row) const {
-    if (picture.sampler != KHAOZ_CANVAS_POINT && picture.sampler != KHAOZ_CANVAS_LINEAR)
-        throw input_failure{KHAOZ_CANVAS_REASON_SAMPLER, row};
+    require_sampler(picture.sampler, row);
     try {
         static_cast<void>(gpu::registry().inspect(device_.borrow().id(), picture.texture, KHAOZ_GPU_KIND_TEXTURE));
     } catch (const gpu::refusal_error&) {

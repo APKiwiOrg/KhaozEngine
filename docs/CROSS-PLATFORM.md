@@ -725,6 +725,7 @@ The tooling call builds its own library on a miss.
 
 [`nightly-windows.yml`](../.github/workflows/nightly-windows.yml) runs at 21:25 UTC and by hand. It calls
 `windows-vulkan-native` for `rest`, all nine render parts, and the eight focused native renderer parts with their receipt.
+The `rest` shard also runs the headless `KhaozEngine.Gpu.Vulkan.Tests` provider contracts.
 It uses the verified Windows Product CI library and no Mac runner. It starts in the quiet CI window near the Mac run,
 with about 100 minutes of tests in the longest Windows part before landing traffic picks up.
 
@@ -733,6 +734,7 @@ with about 100 minutes of tests in the longest Windows part before landing traff
 `Scope` skips testing when the last green run on main tested the same commit. An unreadable answer means the tests run.
 `Report` opens or updates the issue labelled `nightly-mac-red` or `nightly-windows-red` with the failed or stopped jobs
 and commits since the last green run. A cancellation is red when the night had work, and a green run closes its issue.
+The Windows report reads the provider receipt for test cases that failed or gave no result.
 Reports and issue writes apply only to main. The two workflows and their GPU calls have separate concurrency groups from
 the weekly run, standalone dispatches and landings. Both issue reporters share a queue to serialize writes.
 
@@ -2399,11 +2401,11 @@ feature and producer to a parity family and owner. The receipt counts both and l
 with no match as unattributed. Attribution leaves test and validation outcomes intact.
 
 Comparison discovery and execution omit `VulkanFixture=Required` cases. Their separate fixture
-jobs retain those tests. Only the full candidate dispatch runs the additional fixture-free native contracts. Their discovery
-and results have a separate receipt. A `renderTestFilter` dispatch omits those contracts.
+jobs retain those tests. The Linux candidate runs the additional fixture-free native contracts as part of the full dispatch.
+Their discovery and results have a separate receipt.
 
-For diagnosis, a dispatch may set `renderTestFilter` to a vstest filter. That targets only
-`KhaozEngine.Render.Tests` on the selected native legs while retaining their compiler and validation steps.
+For diagnosis, a dispatch may set `renderTestFilter` to a vstest filter for `KhaozEngine.Render.Tests` on the
+selected native legs while retaining their compiler and validation steps.
 Filtered dispatches retain detailed output from passing tests on every leg in the
 `filtered-render-measurements-<backend>` artifact, with the provider suffix on Vulkan comparisons, so per-device figures remain available on Windows too.
 Leave it empty for release verification and the standard full-suite policy. The filter is passed through
@@ -2461,14 +2463,19 @@ discovered case must have run. The roster lists required rows by the Linux shard
 which Windows shard runs each of them. The artifacts are `vulkan-suite-windows-vulkan-native-<shard>`. The golden
 subset and a bake write none. There the setup installs the pinned driver and library without the audit loader.
 
-The leg's managed shards arm no validation layer and install none. The Linux leg runs the same suite on the same
+The `rest` shard builds `KhaozEngine.Gpu.Vulkan.Tests` with its Release inputs and runs its headless contracts afterward.
+It installs the same validation layer as the Windows native renderer parts and enables `strict` only for the provider contracts.
+The contracts leave out the native GPU and window fixtures and the two startup theories that mix fixture-dependent and fixture-free cases.
+The `windows-vulkan-contracts-<attempt>` artifact has the discovery inventory and provider receipt. The shard's test
+results artifact includes the provider TRX. A failed case, an empty suite or a discovery row without a result fails the shard.
+
+The ordinary test suite on this leg runs with validation off. The Linux leg runs the same suite on the same
 backend under `strict` every week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
 against 98 without it (run `51439446144`), and the longest shard already takes about 100 minutes.
 
-The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. It never writes them, so
-a bake dispatch leaves it out. A default run leaves the native candidate contracts and the renderer rows to the other
-legs and to the [headless Windows route](#dedicated-hosted-headless-qualification). This leg runs the renderer rows
-on the Windows nightly run and when a dispatch sets `renderer=native` or `both`.
+The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. A bake dispatch leaves the Windows leg out.
+The Windows nightly run and dispatches with `renderer=native` or `both` also run the renderer rows. The
+[headless Windows route](#dedicated-hosted-headless-qualification) runs the paired source qualification separately.
 
 #### Managed renderer row
 

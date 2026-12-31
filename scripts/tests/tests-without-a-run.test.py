@@ -647,6 +647,8 @@ class LoggerTests(unittest.TestCase):
                         self.assertIn(f"TestResults/native-renderer-{matrix['backend']}.trx", files)
                         continue
                     self.assertIn("TestResults/*.trx", files)
+                    if matrix.get("windowsVulkanContracts"):
+                        self.assertIn("TestResults/windows-vulkan-contracts/*.trx", files)
                     self.assertIn("--logger trx", row.resolve(suite["env"]["KE_TEST_LOGGER_ARGS"]))
 
 

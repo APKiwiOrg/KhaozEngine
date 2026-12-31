@@ -632,6 +632,7 @@ def cmd_expand(_args):
                     row, shard=shard, primary="1" if shard == shards(plan)[0] else "",
                     metalOutput=("render" if shard.startswith("render-") else shard) if metal and provider == "stock" else "",
                     nativeContracts=vulkan and provider == "candidate" and shard == REST,
+                    windowsVulkanContracts=windows_vulkan and provider != "control" and shard == REST,
                     metalWindowContracts=window_contracts and shard == "render-2")))
     if renderer != "ordinary" and not native_renderers:
         fail("Select a Vulkan or Metal leg to run native renderer tests")

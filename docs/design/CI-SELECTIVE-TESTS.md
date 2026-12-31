@@ -432,7 +432,7 @@ An explicit dispatch runs all four full suites by default.
 | --- | --- | --- | --- | --- |
 | `metal-native` | golden subset | the tests that need a Mac, three shards | full suite, one job | full suite, four shards, nightly or on dispatch |
 | `vulkan-native` | golden subset | golden subset | golden subset | full suite and sync validation |
-| `windows-vulkan-native` | golden subset | golden subset | golden subset | full suite, ten shards, nightly or on dispatch |
+| `windows-vulkan-native` | golden subset | golden subset | golden subset | full suite, ten shards, with headless C++ Vulkan provider contracts in `rest` |
 | `windows-latest / FXC shader validation` | yes | yes | yes | yes |
 | `direct3d11-native` | no | no | no | full suite |
 

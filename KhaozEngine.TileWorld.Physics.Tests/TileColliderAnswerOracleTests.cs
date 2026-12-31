@@ -5,6 +5,7 @@ using static KhaozEngine.Tests.TileWorld.Physics.TileWorldPhysicsTestData;
 
 namespace KhaozEngine.Tests.TileWorld.Physics;
 
+[Collection("AllocSensitive")]
 public sealed class TileColliderAnswerOracleTests
 {
     [Theory]
@@ -24,10 +25,15 @@ public sealed class TileColliderAnswerOracleTests
         string bounds, string hash, string fingerprint, string contentId)
     {
         var document = signedEdges ? TileColliderAnswerOracle.SignedEdgeWorld() : TileColliderAnswerOracle.SeamedWorld();
-        var built = TileWorldColliders.Build(document, Catalogs());
+        var catalogs = Catalogs();
+        var expected = new[] { geometry, bounds, hash, fingerprint, contentId };
+        var built = TileWorldColliders.Build(document, catalogs);
 
         Assert.Equal(count, built.Colliders.Count);
-        Assert.Equal(new[] { geometry, bounds, hash, fingerprint, contentId },
-            TileColliderAnswerOracle.Capture(document, built));
+        Assert.Equal(expected, TileColliderAnswerOracle.Capture(built));
+
+        var collected = TileWorldColliders.Build(document, catalogs);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        Assert.Equal(expected, TileColliderAnswerOracle.Capture(collected));
     }
 }

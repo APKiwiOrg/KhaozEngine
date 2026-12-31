@@ -42,11 +42,6 @@ public sealed partial class TileMediumSampler : IMovementWaterField
     readonly float _tileSize;
     readonly Dictionary<(int X, int Z), float> _surfaceByTile = new();
 
-    internal TileMediumSampler(TileWorldDocument document, TileWorldCatalogs catalogs, RegionCoord[] regions)
-        : this(document, catalogs, regions, TileMovementSnapshot.ContentWorldId(document, regions))
-    {
-    }
-
     internal TileMediumSampler(TileWorldDocument document, TileWorldCatalogs catalogs, RegionCoord[] regions, string worldId,
         TileMovementSnapshot? captured = null)
     {

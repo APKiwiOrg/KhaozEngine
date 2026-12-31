@@ -1,12 +1,6 @@
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Numerics;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using KhaozEngine.Physics;
 using KhaozEngine.Locomotion;
 
@@ -112,7 +106,7 @@ public sealed partial class TileWorldColliders
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(catalogs);
         RequireTileSize(document.TileSize);
-        return BuildNative(document, catalogs, options, null);
+        return BuildCore(document, catalogs, options, null);
     }
 
     /// <summary>Builds a captured ordinary movement world under the installer's authoritative world identity.</summary>
@@ -123,10 +117,10 @@ public sealed partial class TileWorldColliders
         ArgumentNullException.ThrowIfNull(catalogs);
         RequireTileSize(document.TileSize);
         if (string.IsNullOrWhiteSpace(worldId)) throw new ArgumentException("A movement world identity is required.", nameof(worldId));
-        return BuildNative(document, catalogs, options, worldId);
+        return BuildCore(document, catalogs, options, worldId);
     }
 
-    static TileWorldColliders BuildNative(TileWorldDocument document, TileWorldCatalogs catalogs,
+    static TileWorldColliders BuildCore(TileWorldDocument document, TileWorldCatalogs catalogs,
         TileColliderOptions? options, string? capturedWorldId)
     {
         options ??= new TileColliderOptions();
@@ -169,36 +163,6 @@ public sealed partial class TileWorldColliders
         GC.KeepAlive(rows.Rows);
         return built;
     }
-    internal static TileWorldColliders BuildManagedReference(TileWorldDocument document, TileWorldCatalogs catalogs)
-        => BuildCore(document, catalogs, TileMovementSnapshot.ContentWorldId(document, document.Regions.Keys.ToArray()), null);
-
-    static TileWorldColliders BuildCore(TileWorldDocument document, TileWorldCatalogs catalogs,
-        string worldId, TileColliderOptions? options)
-    {
-        options ??= new TileColliderOptions();
-        RequirePositive(options.WallThickness, nameof(TileColliderOptions.WallThickness));
-        RequirePositive(options.WalkSurfaceThickness, nameof(TileColliderOptions.WalkSurfaceThickness));
-        if (options.BlockedHeight is { } blockedHeight)
-            RequirePositive(blockedHeight, nameof(TileColliderOptions.BlockedHeight));
-
-        RegionCoord[] regions = document.Regions.Keys.OrderBy(c => c.Rz).ThenBy(c => c.Rx).ToArray();
-        TileObject[] placed = TileColliderBuilder.PlacedObjects(document, regions);
-        var colliders = new List<TileCollider>();
-        var provenance = new List<TileColliderProvenance>();
-        TileColliderBuilder.AddGround(document, regions, colliders, provenance);
-        TileColliderBuilder.AddWalls(document, catalogs, placed, options.WallThickness, colliders, provenance);
-        TileColliderBuilder.AddBlocked(document, regions, options.BlockedHeight ?? document.PlaneHeight, colliders, provenance);
-        TileColliderBuilder.AddObjects(document, catalogs, placed, colliders, provenance);
-        TileColliderBuilder.AddWalkSurfaces(document, catalogs, placed, options.WalkSurfaceThickness, colliders, provenance);
-
-        TileCollider[] ordered = colliders.ToArray();
-        var captured = new TileMovementSnapshot(document, regions);
-        var medium = new TileMediumSampler(document, catalogs, regions, worldId, captured);
-        TileColliderProvenance[] owners = provenance.ToArray();
-        return new TileWorldColliders(ordered, HashOf(ordered), new TileGroundSampler(document, regions), medium,
-            owners, worldId, captured, DescribeExtent(document, regions, owners, captured, medium));
-    }
-
     /// <summary>
     /// Adds every collider to a physics world as a static, in <see cref="Colliders"/> order. The colliders are in
     /// absolute document coordinates and the world speaks relative to its <see cref="IPhysicsWorld.Origin"/>, so each
@@ -255,65 +219,5 @@ public sealed partial class TileWorldColliders
         if (!(float.IsFinite(tileSize) && tileSize > 0f))
             throw new TileWorldException(TileWorldRefusal.ManifestTileSizeInvalid, "Tile size must be finite and positive.")
             { Field = "tileSize", TileSize = tileSize };
-    }
-
-    static byte[] HashOf(TileCollider[] colliders)
-    {
-        const int headerBytes = 7;
-        const int vectorBytes = 3 * sizeof(float);
-        const int poseBytes = 7 * sizeof(float);
-        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using var fallback = new MemoryStream();
-        Span<byte> record = stackalloc byte[headerBytes + vectorBytes + poseBytes];
-        Span<byte> pose = record[(headerBytes + vectorBytes)..];
-        BinaryPrimitives.WriteUInt32LittleEndian(record[1..], PropCollisionFormat.Magic);
-        record[5] = PropCollisionFormat.Version;
-        bool packedMesh = BitConverter.IsLittleEndian && Unsafe.SizeOf<Vector3>() == vectorBytes;
-        foreach (TileCollider collider in colliders)
-        {
-            record[0] = (byte)collider.Kind;
-            WritePose(pose, collider.Pose);
-            if (collider.Shape is BoxShape box)
-            {
-                record[6] = PropCollisionFormat.KindBox;
-                BinaryPrimitives.WriteSingleLittleEndian(record[7..], box.HalfExtents.X);
-                BinaryPrimitives.WriteSingleLittleEndian(record[11..], box.HalfExtents.Y);
-                BinaryPrimitives.WriteSingleLittleEndian(record[15..], box.HalfExtents.Z);
-                sha.AppendData(record);
-                continue;
-            }
-
-            if (packedMesh && collider.Shape is TriangleMeshShape mesh)
-            {
-                record[6] = PropCollisionFormat.KindTriangleMesh;
-                Span<byte> count = record.Slice(headerBytes, sizeof(int));
-                BinaryPrimitives.WriteInt32LittleEndian(count, mesh.Vertices.Length);
-                sha.AppendData(record[..(headerBytes + sizeof(int))]);
-                sha.AppendData(MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()));
-                BinaryPrimitives.WriteInt32LittleEndian(count, mesh.Indices.Length);
-                sha.AppendData(count);
-                sha.AppendData(MemoryMarshal.AsBytes(mesh.Indices.AsSpan()));
-            }
-            else
-            {
-                sha.AppendData(record[..1]);
-                fallback.SetLength(0);
-                PropCollisionFormat.Write(collider.Shape, fallback);
-                sha.AppendData(fallback.GetBuffer(), 0, (int)fallback.Length);
-            }
-            sha.AppendData(pose);
-        }
-        return sha.GetHashAndReset();
-    }
-
-    static void WritePose(Span<byte> bytes, Pose pose)
-    {
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[0..], pose.Position.X);
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[4..], pose.Position.Y);
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[8..], pose.Position.Z);
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[12..], pose.Orientation.X);
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[16..], pose.Orientation.Y);
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[20..], pose.Orientation.Z);
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[24..], pose.Orientation.W);
     }
 }

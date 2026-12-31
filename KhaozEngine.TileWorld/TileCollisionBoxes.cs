@@ -8,7 +8,7 @@ namespace KhaozEngine.TileWorld;
 /// <summary>One authored collision box placed in the world, in absolute document metres: the box tile world physics
 /// builds and the tile editor draws and reports. Checked before it is handed out: every value is a finite float, every
 /// half extent is above 0, <see cref="Bottom"/> is below <see cref="Top"/>, <see cref="Orientation"/> is a unit
-/// quaternion, and the bounds physics declares for the box (<see cref="TileColliderBounds"/>) are finite. The
+/// quaternion, and the widened bounds physics declares for the box are finite. The
 /// orientation is the identity for a box whose whole turn is a quarter turn, with the half extents already along the
 /// world axes, and a yaw about +Y otherwise, with <see cref="YawDegrees"/> the turn clockwise seen from above.</summary>
 internal readonly record struct TilePlacedCollisionBox(Vector3 Centre, Vector3 HalfExtents, float Bottom, float Top,

@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Numerics;
 using System.Security.Cryptography;
 using KhaozEngine.Physics;
@@ -53,7 +52,7 @@ internal static class TileColliderAnswerOracle
         return document;
     }
 
-    internal static string[] Capture(TileWorldDocument document, TileWorldColliders built)
+    internal static string[] Capture(TileWorldColliders built)
     {
         using var shapes = new MemoryStream();
         using var bounds = new MemoryStream();
@@ -70,7 +69,7 @@ internal static class TileColliderAnswerOracle
             poses.Write(collider.Pose.Orientation.Z);
             poses.Write(collider.Pose.Orientation.W);
 
-            TileColliderProvenance provenance = TileColliderProvenance.Capture("", collider);
+            TileColliderProvenance provenance = FrozenTileColliderProvenance.Capture("", collider);
             Write(extents, provenance.AbsoluteMinimum);
             Write(extents, provenance.AbsoluteMaximum);
         }
@@ -79,10 +78,8 @@ internal static class TileColliderAnswerOracle
         extents.Write(built.MovementExtent.AnalyticMinimumY!.Value);
         extents.Write(built.MovementExtent.AnalyticMaximumY!.Value);
 
-        var regions = document.Regions.Keys.OrderBy(r => r.Rz).ThenBy(r => r.Rx).ToArray();
-        var snapshot = new TileMovementSnapshot(document, regions);
-        return [ Digest(shapes), Digest(bounds), Convert.ToHexString(built.Hash),
-            snapshot.Ground.Fingerprint, built.MovementWorldId ];
+        return [Digest(shapes), Digest(bounds), Convert.ToHexString(built.Hash),
+            built.Medium.CaptureTraceForTests().Ground.Fingerprint, built.MovementWorldId];
     }
 
     static string Digest(MemoryStream bytes) =>

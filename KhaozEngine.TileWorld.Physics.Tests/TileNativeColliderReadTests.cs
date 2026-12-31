@@ -23,16 +23,7 @@ public sealed class TileNativeColliderReadTests
     {
         var document = signedEdges ? TileColliderAnswerOracle.SignedEdgeWorld() : TileColliderAnswerOracle.SeamedWorld();
         var catalogs = Catalogs();
-        var original = TileWorldColliders.BuildManagedReference(document, catalogs);
-        var candidate = TileWorldColliders.Build(document, catalogs);
-
-        Assert.Equal(original.Colliders.Count, candidate.Colliders.Count);
-        var expected = TileColliderAnswerOracle.Capture(document, original);
-        Assert.Equal(expected, TileColliderAnswerOracle.Capture(document, candidate));
-
-        var collected = TileWorldColliders.Build(document, catalogs);
-        CollectMeshes();
-        Assert.Equal(expected, TileColliderAnswerOracle.Capture(document, collected));
+        var built = TileWorldColliders.Build(document, catalogs);
 
         var regions = document.Regions.Keys.OrderBy(r => r.Rz).ThenBy(r => r.Rx).ToArray();
         var options = new TileColliderOptions();
@@ -40,20 +31,20 @@ public sealed class TileNativeColliderReadTests
         var ground = TileNativeColliderRows.Capture(hold, regions.Length, contentId: true);
         var rows = TileNativeColliderRows.Read(hold, regions.Length, options.WallThickness, document.PlaneHeight,
             options.WalkSurfaceThickness).Rows;
-        var snapshot = new TileMovementSnapshot(document, regions);
+        var snapshot = new FrozenTileMovementGround(document, regions);
 
         Assert.NotEmpty(ground.Cells);
-        Assert.Equal(snapshot.Ground.Fingerprint, ground.Fingerprint);
-        Assert.Equal(original.MovementWorldId, ground.ContentId);
-        Assert.Equal(original.Colliders.Count, rows.Length);
+        Assert.Equal(snapshot.CellCount, ground.Cells.Count);
+        Assert.Equal(built.MovementWorldId, ground.ContentId);
+        Assert.Equal(built.Colliders.Count, rows.Length);
         for (int i = 0; i < rows.Length; i++)
         {
-            var bounds = TileColliderProvenance.Capture("", original.Colliders[i]);
+            var bounds = FrozenTileColliderProvenance.Capture("", built.Colliders[i]);
             Assert.Equal(Bits(bounds.AbsoluteMinimum), Bits(rows[i].Minimum));
             Assert.Equal(Bits(bounds.AbsoluteMaximum), Bits(rows[i].Maximum));
         }
         foreach (var (tile, triangles) in ground.Cells)
-            Assert.Equal(snapshot.Ground.Triangles(tile.X, tile.Z).ToArray(), triangles);
+            Assert.Equal(snapshot.Triangles(tile.X, tile.Z).ToArray(), triangles);
     }
 
     static (int X, int Y, int Z) Bits(Vector3 value) =>
@@ -77,15 +68,14 @@ public sealed class TileNativeColliderReadTests
         var document = SlopedWorldWith("unmeasured", 1, 1);
         var placed = Assert.Single(document.AllObjects());
         var catalogs = Catalogs();
-        var control = Assert.Throws<TileWorldException>(() => TileWorldColliders.BuildManagedReference(document, catalogs));
         var candidate = Assert.Throws<TileWorldException>(
             () => TileWorldColliders.Build(document, catalogs));
 
         Assert.Equal(TileWorldRefusal.ColliderCollisionHeightMissing, candidate.Reason);
-        Assert.Equal(control.ArchetypeId, candidate.ArchetypeId);
-        Assert.Equal(control.CollisionKind, candidate.CollisionKind);
+        Assert.Equal(placed.ArchetypeId, candidate.ArchetypeId);
+        Assert.Equal(TileCollisionKind.Solid, candidate.CollisionKind);
         Assert.Equal(placed.Id, candidate.ObjectId);
-        Assert.Equal(control.Tile, candidate.Tile);
+        Assert.Equal(new TileCoord(placed.X, placed.Z, placed.Plane), candidate.Tile);
 
         catalogs.Archetype("unmeasured")!.CollisionHeight = 1f;
         Assert.Contains(TileWorldColliders.Build(document, catalogs).Colliders,

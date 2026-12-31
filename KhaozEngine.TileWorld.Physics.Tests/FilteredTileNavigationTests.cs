@@ -261,7 +261,7 @@ public class FilteredTileNavigationTests
                     _manualHandles.Add(handle);
                     string owner = collider.Kind == TileColliderKind.Ground ? "ground/0/0/0"
                         : FormattableString.Invariant($"blocked/0/5/{(int)-collider.Pose.Position.Z}");
-                    var row = TileColliderProvenance.Capture(owner, collider);
+                    var row = FrozenTileColliderProvenance.Capture(owner, collider);
                     builder.Add(handle, 0, int.MaxValue, new(WorldId, owner), row.AbsoluteMinimum, row.AbsoluteMaximum);
                     if (collider.Kind == TileColliderKind.Ground) builder.Exclude(handle);
                 }

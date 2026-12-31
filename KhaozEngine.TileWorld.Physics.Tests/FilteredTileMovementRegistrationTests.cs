@@ -220,7 +220,7 @@ public class FilteredTileMovementRegistrationTests
         string[] owners = [.. regions.OrderBy(r => r.Rz).ThenBy(r => r.Rx).Select(r => $"ground/{r.Rx}/{r.Rz}/0"),
             $"placed/{corner.Id}", $"placed/{corner.Id}", "blocked/0/9/-9", $"placed/{deck.Id}", $"placed/{deck.Id}"];
         Assert.Equal(owners.Length, colliders.Colliders.Count);
-        var rows = colliders.Colliders.Select((c, i) => TileColliderProvenance.Capture(owners[i], c)).ToArray();
+        var rows = colliders.Colliders.Select((c, i) => FrozenTileColliderProvenance.Capture(owners[i], c)).ToArray();
         return (colliders, rows);
     }
 

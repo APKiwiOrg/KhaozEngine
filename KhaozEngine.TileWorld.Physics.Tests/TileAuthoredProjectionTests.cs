@@ -77,10 +77,9 @@ public sealed class TileAuthoredProjectionTests
     {
         var colliders = new List<TileCollider>();
         var owners = new List<TileColliderProvenance>();
-        var placed = TileColliderBuilder.PlacedObjects(document, regions);
-        var boxed = placed.Where(o => catalogs.Archetype(o.ArchetypeId) is { } archetype && TileCollisionBoxes.Describes(archetype)).ToArray();
-        TileColliderBuilder.AddObjects(document, catalogs, boxed, colliders, owners);
-        TileColliderBuilder.AddWalkSurfaces(document, catalogs, placed, thickness, colliders, owners);
+        var placed = FrozenAuthoredColliderProjection.PlacedObjects(document, regions);
+        FrozenAuthoredColliderProjection.AddAuthoredBoxes(document, catalogs, placed, colliders, owners);
+        FrozenAuthoredColliderProjection.AddWalkSurfaces(document, catalogs, placed, thickness, colliders, owners);
         Assert.Equal(colliders.Count, owners.Count);
         return [.. colliders.Zip(owners, (collider, owner) =>
         {

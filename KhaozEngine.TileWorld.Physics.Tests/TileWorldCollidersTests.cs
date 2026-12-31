@@ -480,7 +480,7 @@ public class TileWorldCollidersTests
             document.SetUnderlay(-2, -1, 0, 0);
             document.SetSettings(-4, -2, 0, TileSettings.NoDraw);
         }
-        var captured = new CapturedTileGround(document, document.Regions.Keys.ToArray());
+        var captured = TileMovementSnapshot.Capture(document, document.Regions.Keys.ToArray()).Ground;
         Assert.Equal(expected, captured.Fingerprint);
     }
 

@@ -25,7 +25,7 @@ SHADER_BUILD = 'tools/KhaozEngine.ShaderBuild/KhaozEngine.ShaderBuild.csproj'
 SECONDS_PER_TEST_PART = 1200
 MAX_TEST_PARTS = 5
 WINDOWS_SECONDS_PER_TEST_PART = SECONDS_PER_TEST_PART * 2 // 3
-MAX_WINDOWS_TEST_PARTS = 3
+MAX_WINDOWS_TEST_PARTS = 2
 PHYSICS_ABI_SCOPE_AREAS = ('core', 'checkpoint', 'dynamics', 'shapes', 'world', 'worldmath', 'worldstore')
 PHYSICS_RUNTIME_GLOBS = {
     'native/src/abi/**', 'native/src/physics/**', 'native/include/khaoz/khaoz_native.h',

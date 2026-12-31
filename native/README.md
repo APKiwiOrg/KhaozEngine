@@ -3350,7 +3350,8 @@ already acquired that handle finish.
 
 **Lines.** A footprint counts its columns from the edge, as in a whole map, so every rounding is the same. A line follows
 its level from column to column by the notes and arrives on the stand of its end or not at all. It crosses a diagonal
-by the raw step, where a route also asks the two cells beside it.
+by the raw step, where a route also asks the two cells beside it. If either of those cells lies in an unavailable
+block, the route follows the question's usual rule for missing blocks.
 
 **Heights between the centres.** `khaoz_nav_rest_heights` tells at which height a body rests at a point, for a mover
 that walks on the path map alone. It takes the stand where the body is or was last. The point can lie in the next column,

@@ -51,6 +51,16 @@ std::optional<node> world_ground::snapped(khaoz_nav_vector point, int32_t rank, 
     return allowed(cell) ? std::optional(cell) : std::nullopt;
 }
 
+uint8_t world_ground::loaded_corner(stand_place at, node cell, unsigned exits) const noexcept {
+    const int dx = at.x == 0 ? -1 : 1;
+    const int dz = at.z == 0 ? -1 : 1;
+    const auto corner = 1u << direction_to({dx, dz});
+    if ((exits & corner) != 0 &&
+        (!columns_.loaded_at(cell.x + dx, cell.z) || !columns_.loaded_at(cell.x, cell.z + dz)))
+        exits &= ~corner;
+    return static_cast<uint8_t>(exits);
+}
+
 bool world_ground::allowed(node cell) const noexcept { return has(cell) && (view_.areas == 0 || !refused(cell)); }
 
 bool world_ground::refused(node cell) const noexcept {

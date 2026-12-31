@@ -174,12 +174,15 @@ class world_ground {
             exits &= ~unsigned{at.body->refused(at.surface, view_.areas).exits};
         if (exits == 0)
             return 0;
-        // A step says that its layer goes on there, and its footprint covers the one at its end. So only the cells
-        // beside a diagonal are asked.
-        return open_exits(exits, true, [&](unsigned to) {
+        exits = open_exits(exits, true, [&](unsigned to) {
             const auto rank = at.body->same_layer(at.surface, at.at, to);
             return rank != no_rank && (view_.areas == 0 || !refused(beside(cell, to, rank)));
         });
+        // When a diagonal crosses only one border, opening its target also checks the companion's block.
+        if (exits > orthogonal_exits && static_cast<unsigned>(at.at.x - 1) >= block_side - 2 &&
+            static_cast<unsigned>(at.at.z - 1) >= block_side - 2)
+            return loaded_corner(at.at, cell, exits);
+        return static_cast<uint8_t>(exits);
     }
     [[nodiscard]] static node neighbour(const stand& at, node cell, std::size_t to) noexcept {
         return beside(cell, to, at.noted ? at.body->same_layer(at.surface, at.at, to) : at.at.rank);
@@ -197,6 +200,7 @@ class world_ground {
     }
 
   private:
+    [[nodiscard]] uint8_t loaded_corner(stand_place at, node cell, unsigned exits) const noexcept;
     [[nodiscard]] static node beside(node cell, std::size_t to, uint8_t rank) noexcept {
         return {rank, cell.x + directions[to].x, cell.z + directions[to].z};
     }

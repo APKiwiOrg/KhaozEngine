@@ -169,6 +169,66 @@ TEST_SUITE("nav_world") {
         }
     }
 
+    TEST_CASE("a diagonal needs the loaded blocks of both companion columns") {
+        level_map map(12, 12);
+        map.fill(0, 0.0F);
+        const direction first{58, 58};
+        const loaded_world loaded(map, first);
+        const auto check_closed = [&](const auto& list, std::span<const block_place> missing, nav::search_request request) {
+            auto closed_map = map;
+            for (int z = 0; z < map.height; ++z)
+                for (int x = 0; x < map.width; ++x)
+                    if (std::ranges::find(missing, nav::block_of(x + first.x, z + first.z)) != missing.end())
+                        closed_map.at({0, x, z}) = nav_test::gap;
+            const nav_test::held_map reference(closed_map, first);
+            nav_test::world_judge judge(reference.whole, list);
+            request.close_missing = true;
+            CHECK_FALSE(judge.compare(request).route);
+            CHECK(judge.blocks().used_closed);
+        };
+        for (const int x : {0, 1})
+            for (const int z : {0, 1}) {
+                CAPTURE(x);
+                CAPTURE(z);
+                const std::array missing{block_place{1 - x, z}, block_place{x, 1 - z}};
+                const auto question = loaded.question({0, x == 0 ? 3 : 8, z == 0 ? 3 : 8},
+                                                      {0, x == 0 ? 8 : 3, z == 0 ? 8 : 3});
+                const auto incomplete = loaded.world->with({}, missing);
+                check_closed(incomplete, missing, question);
+                const auto expected = ask(loaded.world, question);
+                REQUIRE(expected.found.status == search_status::complete);
+                for (const int arrives_first : {0, 1}) {
+                    const auto first_block = missing[static_cast<std::size_t>(arrives_first)];
+                    const std::array last_block{missing[static_cast<std::size_t>(1 - arrives_first)]};
+                    CAPTURE(first_block.x);
+                    CAPTURE(first_block.z);
+
+                    nav::world_workspace workspace;
+                    nav::world_search search(workspace);
+                    search.begin({incomplete, 0, 0}, question);
+                    search.run();
+                    REQUIRE(search.result().state == search_state::missing_block);
+                    CHECK(std::ranges::find(missing, search.result().missing) != missing.end());
+
+                    const std::array added{loaded.pieces.blocks.at(first_block)};
+                    const auto one_missing = incomplete->with(added);
+                    REQUIRE(search.take_list({one_missing, 0, 0}));
+                    search.run();
+                    REQUIRE(search.result().state == search_state::missing_block);
+                    CHECK(search.result().missing == last_block[0]);
+                    check_closed(one_missing, last_block, question);
+
+                    REQUIRE(search.take_list({loaded.world, 0, 0}));
+                    search.run();
+                    const auto finished = search.result();
+                    REQUIRE(finished.status == search_status::complete);
+                    CHECK(finished.price == expected.found.price);
+                    CHECK(std::ranges::equal(finished.route, expected.route, {}, &nav::raw_waypoint::cell,
+                                             &nav::raw_waypoint::cell));
+                }
+            }
+    }
+
     TEST_CASE("areas that only a third block joins are one, and a goal beyond them is refused without a search") {
         // Two strips that meet in the block in the middle, and an island.
         level_map map(200, 12);

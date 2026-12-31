@@ -418,9 +418,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `khaoz_nav_world_budget_create`, `_counts`, `_drain` and `_release` limit the old blocks that searches, routes and
     drops still use, across the worlds of a server.
   - `khaoz_nav_world_path` asks a question that can stop at a missing block and go on later. It can keep the blocks of
-    its route. `khaoz_nav_route_step` then says whether they are still the newest ones and lets them go when they are
-    not, and `khaoz_nav_route_release` ends the route. `khaoz_nav_drop_hold` keeps one or two blocks for a body in the
-    air until `khaoz_nav_drop_release`.
+    its route. `khaoz_nav_route_step` is asked before each step. It says whether the route still holds, and lets its
+    blocks go when one of them changed or the budget called them in. `khaoz_nav_route_release` ends the route.
+    `khaoz_nav_drop_hold` keeps one or two blocks for a body in the air until `khaoz_nav_drop_release`.
   - `khaoz_nav_world_find_starts`, `khaoz_nav_world_check_segments`, `khaoz_nav_world_list_cells` and
     `khaoz_nav_world_read_columns` name the block that an answer lacks.
   - No public managed type uses them yet.

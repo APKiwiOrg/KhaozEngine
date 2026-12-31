@@ -3341,14 +3341,16 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_change` | One update with additions, replacements and removals |
 | `khaoz_nav_world_view` | A view of the live world for a body and its excluded areas |
 | `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
-| `khaoz_nav_route_step` | Checks the retained route against the current blocks. A changed route releases its blocks |
+| `khaoz_nav_route_step` | Checks the retained route before each step. A route that changed or that the budget called in releases its blocks |
 | `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
 | `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal, for the default budget when passed zero |
 | `khaoz_nav_world_budget_drain` | Frees queued storage on the loader, using the default budget when passed zero |
 
 A retained route covers the blocks touched by the body's radius along its walking legs and at airborne endpoints.
-Those are the same blocks that a question asks for before it delivers the route, so a delivered route is current on
-its first step.
+Those are the same blocks that a question asks for before it delivers the route. Ask `khaoz_nav_route_step` before each
+step all the same, also before the first: a change in between can have replaced a block, and one that the budget refused
+can have asked old searches and routes to let go. Then the search answers `CHANGED` and the route zero, although the
+published list is still the same.
 
 Each view and hold has its own release call. A view of a path world also works with the start, segment, cell and
 column calls. The ordinary path batch can use it for a one-off question. Use `khaoz_nav_world_path` for a question that

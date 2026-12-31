@@ -46,11 +46,22 @@ internal sealed class PiecesWalk(MoveToRange mover, MoveState body, MoveTuning t
         return walked;
     }
 
-    /// <summary>Records compare floats by value, and both signs of zero steer alike.</summary>
+    /// <summary>Checks the status and preserves both signs of zero when comparing movement.</summary>
     internal static void Same(List<WalkTick> expected, List<WalkTick> actual)
     {
         for (int tick = 0; tick < Math.Min(expected.Count, actual.Count); tick++)
-            Assert.True(expected[tick] == actual[tick], $"Tick {tick}: {expected[tick]} against {actual[tick]}");
+        {
+            WalkTick a = expected[tick], b = actual[tick];
+            Assert.True(a.Status == b.Status
+                && Bits(a.Direction) == Bits(b.Direction)
+                && Bits(a.Velocity) == Bits(b.Velocity)
+                && Bits(new(a.Position.X, a.Position.Z)) == Bits(new(b.Position.X, b.Position.Z))
+                && BitConverter.SingleToInt32Bits(a.Position.Y) == BitConverter.SingleToInt32Bits(b.Position.Y),
+                $"Tick {tick}: {a} against {b}");
+        }
         Assert.Equal(expected.Count, actual.Count);
+
+        static (int X, int Y) Bits(Vector2 v)
+            => (BitConverter.SingleToInt32Bits(v.X), BitConverter.SingleToInt32Bits(v.Y));
     }
 }

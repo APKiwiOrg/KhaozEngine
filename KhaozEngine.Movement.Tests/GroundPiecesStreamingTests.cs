@@ -262,7 +262,7 @@ public sealed class GroundPiecesStreamingTests
     }
 
     [Fact]
-    public void WalkingStandingAndLoadingLeaveNothingInCSharp()
+    public void WalkingAndStandingTicksAllocateNothingInCSharp()
     {
         using PathWorldLoader pieces = Field().LoadAll();
         using GroundMoveContext context = PiecesField.Ground();
@@ -284,10 +284,18 @@ public sealed class GroundPiecesStreamingTests
 
         Assert.Equal(RangeMoveStatus.InRange, status);
         Assert.Equal(0, bytes);
+    }
+
+    [Fact]
+    public void PublishingMoreBlocksInOneChangeAllocatesTheSameManagedBytes()
+    {
+        using PathWorldLoader pieces = Field().LoadAll();
         pieces.Unload([.. pieces.Blocks]);
         pieces.Load(pieces.Blocks[0]);
         long one = pieces.LastChangeBytes;
+
         pieces.Load([.. pieces.Blocks.Skip(1)]);
+
         Assert.Equal(one, pieces.LastChangeBytes);
     }
 }

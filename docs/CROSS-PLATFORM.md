@@ -2661,10 +2661,12 @@ legs' push path, a bake dispatch and a `renderTestFilter` dispatch stay one job 
    Read the job and step times with `gh run view RUN_ID --json jobs`.
 2. Join each TRX result to its test definition by `testId`. Sum the durations of executed
    `KhaozEngine.Render.Tests` rows by fully qualified method name, including all the rows of each theory.
-   For Vulkan, sum the proposed slice's methods. For Metal, sum methods in each class, assign
-   parallel classes in their start order to the first available of three workers, then add the serial
-   collections. Add the job time outside that render test host, including setup, any build, the ordinary
-   tests on `projects-1` and the separate window contracts on `render-2`.
+   For Vulkan, sum the proposed slice's methods and add the job time outside the render test host. For
+   Metal, sum methods in each class, assign parallel classes in their start order to the first available of
+   three workers, then add the serial collections. Replay the current slices the same way first. The measured
+   job time less that replay holds setup, any build, the ordinary tests on `projects-1`, the window contracts
+   on `render-2` and the error of the replay, so it can be negative. Add it to the replay of the new slices.
+   Hosted machines differ by up to a third, so read the result as a range.
 3. Move a costly method or class rule from the longest slice to a lighter one. Add an explicit rule for a
    method currently in the catch-all. Recalculate with the first matching rule taking precedence and compare
    the longest job across runs. Keep the catch-all last.

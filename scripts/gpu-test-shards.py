@@ -42,9 +42,10 @@ assembly ran on two shards or twice on one, Render.Tests ran outside its slices,
 plan ran nowhere. `check-mac-tests.py` refuses shipped macOS code that no test of a landing covers.
 
 THE BALANCE uses per-test TRX durations and the setup, build and test steps of the hosted jobs.
-  * metal-landing uses landing 52964054231 and seven earlier landings with the new follow-phase
-    and follow-camera timings substituted. Replay three parallel classes, then the serial
-    collections. Include the larger project job and the window contracts on render-2.
+  * metal-landing uses landing 52964054231 and, with its follow-phase and follow-camera timings put in,
+    landings 52645638432, 52654213453, 52672753526, 52709983437, 52752826603, 52763819474 and 52795305417.
+    Replay three parallel classes, then the serial collections. Include the larger project job and the
+    window contracts on render-2.
   * metal-native uses the same replay with the full-suite costs from nightly 52890002687 and
     landings 52752826603, 52763819474 and 52795305417. MapEditor runs alone before the other
     projects. Rest can set the full-suite time.

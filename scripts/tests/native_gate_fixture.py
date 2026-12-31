@@ -106,6 +106,8 @@ def check_results(root, suite):
 if __name__ == "__main__":
     names = {case.get("name") for case in ET.parse(sys.argv[1]).iter("testcase")}
     suite, own = sys.argv[sys.argv.index("--suite") + 1], {"worlddata.Tiles"}
+    if "--without-tests" in sys.argv and sys.argv[sys.argv.index("--without-tests") + 1:][:1] != ["worlddata"]:
+        sys.exit("--without-tests takes worlddata")
     required = set(REQUIRED[suite])
     if suite == "ctest":
         required |= {"abi.AbiHeaderIsC11", "khaoz_native_abi"}

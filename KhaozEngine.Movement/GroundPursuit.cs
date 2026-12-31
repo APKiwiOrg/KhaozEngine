@@ -153,7 +153,7 @@ public sealed class GroundPursuit
     // A route that is refused lets its blocks go here.
     private GroundPursuitDetail TryPlan(Vector3 feet, NavGoalRegion goal, float radius, out GroundPursuitRoute? route)
     {
-        int asked = _map.Revision;
+        long asked = _map.Revision;
         NavPath path = _planner.FindPath(feet, goal, radius, _budget);
         GroundPursuitDetail detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out route);
         if (!path.IsCurrent) detail = GroundPursuitDetail.MapChanged;

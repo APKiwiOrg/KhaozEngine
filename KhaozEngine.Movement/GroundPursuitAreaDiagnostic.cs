@@ -7,7 +7,7 @@ namespace KhaozEngine.Movement;
 internal static class GroundPursuitAreaDiagnostic
 {
     /// <summary>Names the reason of a refusal, which counts when the map is still the one it was asked on.</summary>
-    internal static GroundPursuitDetail Classify(GroundNavigation? navigation, int asked, Vector3 feet, NavGoalRegion goal,
+    internal static GroundPursuitDetail Classify(GroundNavigation? navigation, long asked, Vector3 feet, NavGoalRegion goal,
         float radius, PathQueryBudget budget, GroundPursuitDetail detail)
     {
         if (detail is GroundPursuitDetail.MapNotLoaded or GroundPursuitDetail.MapChanged ||

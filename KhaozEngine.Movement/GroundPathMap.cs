@@ -116,7 +116,7 @@ internal sealed class GroundPathMap : GroundMap
         (int X, int Z) own = World.Frame.ColumnOf(centre.X, centre.Z);
         for (int tries = 0; ; tries++)
         {
-            int before = World.Revision.Now;
+            long before = World.Revision.Now;
             khaoz_nav_cell[] cells = RentCells(centre, halfExtent, own, out int count, out NavBlockPlace? missing,
                 out bool atOnce);
             try

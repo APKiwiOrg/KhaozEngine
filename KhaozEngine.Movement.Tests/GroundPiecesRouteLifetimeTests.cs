@@ -141,6 +141,16 @@ public sealed class GroundPiecesRouteLifetimeTests
     }
 
     [Fact]
+    public void ARevisionDoesNotComeBackAfterFourBillionCounts()
+    {
+        const long rounds = 1L << 32;
+        var revision = new NavMapRevision(rounds);
+
+        Assert.False(revision.IsStill(0));
+        Assert.True(revision.IsStill(rounds));
+    }
+
+    [Fact]
     public void APathWorldExposesNoWholeMapTopology()
     {
         using var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(8, 8, Tuning.CapsuleRadius), InOneSquare);

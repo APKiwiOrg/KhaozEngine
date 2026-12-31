@@ -11,7 +11,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     private const int MostStarts = 4;
 
     private bool _started;
-    private int _revision;
+    private long _revision;
     private NavBlockPlace? _lacking;
 
     internal GroundPathMap Map => map;

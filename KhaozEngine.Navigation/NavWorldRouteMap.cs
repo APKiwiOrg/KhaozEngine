@@ -11,9 +11,9 @@ internal sealed unsafe class NavWorldRouteMap(NavPathWorld world, NavNativeHandl
 {
     internal override bool IsSameAs(NavRouteMap other) => ReferenceEquals(this, other);
 
-    internal override int Revision => world.Revision.Now;
+    internal override long Revision => world.Revision.Now;
 
-    internal override bool IsStill(int revision) => world.Revision.IsStill(revision);
+    internal override bool IsStill(long revision) => world.Revision.IsStill(revision);
 
     internal override NavRouteAnswer OnLevel(NavPath path, int index, Vector2 begin, Vector3 feet)
     {

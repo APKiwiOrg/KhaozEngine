@@ -82,7 +82,7 @@ public sealed class GroundPiecesPursuitTests
     public void TheReasonOfARefusalOnlyCountsOnTheMapOfTheRefusal(bool changes, GroundPursuitDetail reason)
     {
         using var pieces = new PathWorldLoader(Low, InOneSquare).LoadAll();
-        int asked = pieces.World.Revision.Now;
+        long asked = pieces.World.Revision.Now;
         if (changes) pieces.Edit(new(0, 0));
 
         Assert.Equal(reason, GroundPursuitAreaDiagnostic.Classify(pieces.Navigation.ExcludingAreas(1), asked,

@@ -43,7 +43,7 @@ internal sealed class NavPathStands
 {
     private readonly NavPathWorld _world;
     private NavNativeHandle? _hold;
-    private int _askedAt = -1;
+    private long _askedAt = -1;
 
     internal NavPathStands(NavPathWorld world, khaoz_nav_waypoint_stand[] rows, NavNativeHandle hold)
     {
@@ -66,7 +66,7 @@ internal sealed class NavPathStands
     {
         for (int tries = 0; tries < 2; tries++)
         {
-            int before = _world.Revision.Now;
+            long before = _world.Revision.Now;
             if (!NavMapRevision.IsSettled(before)) continue;
             if (!IsCurrentAt(before)) return false;
             question.Ask();
@@ -76,7 +76,7 @@ internal sealed class NavPathStands
         return false;
     }
 
-    private bool IsCurrentAt(int revision)
+    private bool IsCurrentAt(long revision)
     {
         if (_hold is not { } hold) return false;
         // A change that runs may still publish new blocks or sweep routes.

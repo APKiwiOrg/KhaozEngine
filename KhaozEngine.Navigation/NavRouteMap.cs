@@ -19,10 +19,10 @@ internal abstract class NavRouteMap
     internal abstract bool IsSameAs(NavRouteMap other);
 
     /// <summary>Names the map as it is now, for <see cref="IsStill"/>.</summary>
-    internal virtual int Revision => 0;
+    internal virtual long Revision => 0;
 
     /// <summary>Whether no change ran since a revision was read.</summary>
-    internal virtual bool IsStill(int revision) => true;
+    internal virtual bool IsStill(long revision) => true;
 
     /// <summary>Whether the feet are on the level where the leg to a waypoint ends. The leg to the first one begins
     /// at <paramref name="begin"/>.</summary>

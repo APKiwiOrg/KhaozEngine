@@ -1966,9 +1966,10 @@ endif()
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/folder_convert.cpp map/folder_convert_rows.cpp map/folder_convert_ground.cpp map/folder_convert_things.cpp
     map/folder_convert_outlines.cpp
+    map/folder_check.cpp map/folder_check_files.cpp map/folder_check_products.cpp map/folder_check_rows.cpp
     map/folder_back_links.cpp map/folder_plant_geometry.cpp map/folder_plant_links.cpp
     map/folder_reach_forms.cpp map/folder_reach_sources.cpp)
-set_property(SOURCE map/folder_convert.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+set_property(SOURCE map/folder_convert.cpp map/folder_check.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/canonical_text.cpp map/folder_answers.cpp map/folder_areas.cpp map/folder_buildings.cpp map/folder_homes.cpp map/folder_page_set.cpp map/folder_page_sources.cpp map/folder_reach.cpp map/folder_refusal.cpp
     map/folder_digests.cpp map/folder_lines.cpp map/folder_name_pages.cpp map/folder_names.cpp map/folder_pages.cpp map/folder_pieces.cpp map/folder_row_form.cpp map/folder_settings.cpp
@@ -1983,11 +1984,12 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_writing.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_outlines.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_check.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_refusals.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_forms.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_plant_pages.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_plants.cpp")
-    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp"
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_check.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapFolderDigests 6 --test-suite=map_folder_digests)
     khaoz_add_doctest(worlddata.MapFolderRead 11 --test-suite=map_folder_read)
@@ -1999,7 +2001,8 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapFolderForms worlddata.MapFolderPlantPages PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapFolderConvert 11 --test-suite=map_folder_convert)
     khaoz_add_doctest(worlddata.MapFolderConvertPlants 5 --test-suite=map_folder_convert_plants)
-    set_tests_properties(worlddata.MapFolderConvertPlants PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.MapFolderCheck 4 --test-suite=map_folder_check)
+    set_tests_properties(worlddata.MapFolderConvertPlants worlddata.MapFolderCheck PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_sources(khaoz_native_map_seed_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_seeds.cpp")
     khaoz_add_doctest(worlddata.MapFolderConvertSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_folder_convert_seeds)

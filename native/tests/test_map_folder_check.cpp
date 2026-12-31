@@ -1,0 +1,313 @@
+#include "map_loose_pieces.hpp"
+
+#include "worlddata/map/folder_check.hpp"
+#include "worlddata/map/folder_check_facts.hpp"
+#include "worlddata/map/folder_convert.hpp"
+#include "worlddata/map/map_expansion.hpp"
+#include "worlddata/map/map_expansion_input.hpp"
+#include "worlddata/map/open_map.hpp"
+
+#include "common/fp_scope.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <ostream>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace {
+
+using namespace khaoz::worlddata::map;
+using namespace khaoz::worlddata::map::test_folder;
+
+/// Yard with a mask and a support of the same object beside its plants.
+std::string yard() {
+    constexpr text_change mask{
+        R"("exceptionMasks":[])",
+        R"("exceptionMasks":[{"id":"added","owner":{"scope":"World","kind":"Placement","id":"post"},)"
+        R"("support":{"kind":"Surface","surfaceId":"ledge"},"kind":"Solid",)"
+        R"("footprint":{"minX":-1,"minZ":-1,"maxX":1,"maxZ":1}}])"};
+    constexpr text_change owner{R"("ownerSupports":[])",
+                                R"("ownerSupports":[{"owner":{"scope":"World","kind":"Placement","id":"post"},)"
+                                R"("support":{"kind":"Surface","surfaceId":"ledge"}}])"};
+    return changed(changed(canonical_line(read_bytes("fixtures/map/maps/yard/whole.json")), mask), owner);
+}
+
+std::string with(const std::vector<text_change>& changes) {
+    auto text = yard();
+    for (const auto& change : changes)
+        text = changed(std::move(text), change);
+    return text;
+}
+
+std::shared_ptr<const map_lease> lease_of(std::string_view text) {
+    const auto opened = open_map::from_memory(text);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    return std::make_shared<const map_lease>(std::get<std::unique_ptr<open_map>>(opened)->lease());
+}
+
+std::vector<written_file> files_of(std::string_view text) {
+    const auto opened = open_map::from_memory(text);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    folder_budget budget;
+    auto answer = convert_folder(*std::get<std::unique_ptr<open_map>>(opened), models_of("yard"), budget);
+    REQUIRE(std::holds_alternative<converted_folder>(answer));
+    return std::get<converted_folder>(std::move(answer)).files;
+}
+
+std::vector<written_file>::iterator first_of(std::vector<written_file>& files, folder_kind kind) {
+    const auto found = std::ranges::find(files, kind, [](const written_file& file) { return file.name.kind; });
+    REQUIRE(found != files.end());
+    return found;
+}
+
+check_failure refused(const check_answer& answer) {
+    const auto* failure = std::get_if<check_failure>(&answer);
+    REQUIRE(failure != nullptr);
+    return *failure;
+}
+
+/// What a whole map resolves to, as the check reads it.
+class resolved_map {
+  public:
+    explicit resolved_map(std::string_view text) {
+        const auto input = load_expansion_input(map_lease::of(lease_of(text)), false);
+        complete_map_expansion_options options;
+        options.keep_enumeration = true;
+        const auto expanded = expand_map_input(input, models_of("yard"), options);
+        REQUIRE(std::holds_alternative<complete_map_expansion>(expanded));
+        const khaoz::fp::FpScope scope;
+        check::add_products(facts_, std::get<complete_map_expansion>(expanded), {check::moves_of(*input), false},
+                            scope);
+        facts_.sort();
+    }
+
+    /// The kinds and names of the facts that only one of the two maps has with this content.
+    [[nodiscard]] std::vector<std::string> beside(const resolved_map& other) const {
+        std::vector<std::string> names;
+        const auto add = [&](std::span<const check::fact> mine, std::span<const check::fact> theirs) {
+            for (const auto& row : mine)
+                if (std::ranges::none_of(theirs, [&](const check::fact& there) {
+                        return there.kind == row.kind && there.name == row.name && there.digest == row.digest;
+                    }))
+                    names.push_back(std::string(check_kind_names.at(static_cast<std::size_t>(row.kind))) + " " +
+                                    std::string(row.name));
+        };
+        add(facts_.rows(), other.facts_.rows());
+        add(other.facts_.rows(), facts_.rows());
+        for (auto& name : names)
+            std::ranges::replace(name, '\n', ' ');
+        std::ranges::sort(names);
+        names.erase(std::ranges::unique(names).begin(), names.end());
+        return names;
+    }
+
+  private:
+    folder_budget budget_;
+    conversion::conversion_memory memory_{budget_};
+    check::fact_list facts_{memory_};
+};
+
+struct difference {
+    check_kind kind;
+    std::string_view name;
+    std::vector<text_change> changes;
+    std::optional<square_place> square{};
+    std::uint64_t count = 1;
+    /// How many facts of other kinds differ, for a change that several rows have to take together.
+    std::vector<std::pair<check_kind, std::uint64_t>> also{};
+};
+
+} // namespace
+
+TEST_SUITE_BEGIN("map_folder_check");
+
+TEST_CASE("a row that both formats do not give alike is named with its kind and its square") {
+    using enum check_kind;
+    constexpr square_place hut{0, -1}, corner{-1, -1};
+    const std::vector<difference> rows{
+        {settings, "displayName", {{R"("displayName":"")", R"("displayName":"Yard")"}}},
+        {medium, "bath/water", {{R"("wadeSpeedScale":1})", R"("wadeSpeedScale":0.5})"}}, hut},
+        {plant_layer, "moss", {{R"("seed":23)", R"("seed":24)"}}},
+        {area, "green", {{R"("tags":["safe"])", R"("tags":[])"}}},
+        {area,
+         "green",
+         {{R"("regions":[{"name":"green","shape":{"type":"rect","minX":0,"minZ":-16,"maxX":16,"maxZ":0},"tags":["safe"]},)",
+           R"("regions":[)"},
+          {R"("radius":4},"tags":[]}])",
+           R"("radius":4},"tags":[]},{"name":"green","shape":{"type":"rect","minX":0,"minZ":-16,"maxX":16,"maxZ":0},"tags":["safe"]}])"}},
+         {},
+         2},
+        {placement, "post", {{R"("x":-2,"z":-2,)", R"("x":-2.5,"z":-2,)"}}, corner},
+        {settings,
+         "numericIdHighWaterMark",
+         {{R"("numericId":"116")", R"("numericId":"118")"},
+          {R"("numericIdHighWaterMark":"117")", R"("numericIdHighWaterMark":"118")"}},
+         {},
+         1,
+         {{placement, 1}, {number, 2}}},
+        {instance,
+         "a",
+         {{R"("id":"extra-furniture","kind":"item","x":2.5)", R"("id":"extra-furniture","kind":"item","x":2.25)"}},
+         hut},
+        {transform,
+         "bath/lamp Light",
+         {{R"("ownerId":"bath/lamp","transform":{"x":2.25)", R"("ownerId":"bath/lamp","transform":{"x":2.5)"}},
+         hut},
+        {attachment,
+         "b/deck Light glow-light",
+         {{R"("ownerLocalPose":{"x":0,"y":0)", R"("ownerLocalPose":{"x":0.25,"y":0)"}},
+         hut},
+        {light, "beacon", {{R"("radius":6)", R"("radius":7)"}}, hut},
+        {marker, "hearth", {{R"("name":"Hearth")", R"("name":"Fire")"}}, hut},
+        {spawn, "rat", {{R"("x":5.5,)", R"("x":5.75,)"}}, hut},
+        {player_spawn, "gate", {{R"("z":-1.5,"yaw":0)", R"("z":-1.5,"yaw":1)"}}, hut},
+        {roof,
+         "post",
+         {{R"("id":"bath/roof"}])", R"("id":"bath/roof"},{"scope":"World","kind":"Placement","id":"post"}])"}},
+         corner},
+        {roof_link, "b/roof-link", {{R"("aboveY":3)", R"("aboveY":2.5)"}}, hut},
+        {roof_group,
+         "shared-huts",
+         {{R"("rooms":[{"scope":"World","kind":"Record","id":"a/room"},)", R"("rooms":[)"}},
+         hut},
+        {storey, "village-storey", {{R"("name":"Village")", R"("name":"Town")"}}, square_place{0, 0}},
+        {surface,
+         "spare",
+         {{R"({"id":"cave-floor","frame")",
+           R"({"id":"spare","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"role":"Ceiling","presencePolicy":"Native","semanticSha256":"9e7765bd7f00f7cda3f1410c3c4143f4e0339bcc98f80ef395eed0b4af2c2a4e"},{"id":"cave-floor","frame")"}}},
+        {water, "bath/pool-water", {{R"("surfaceY":0.5)", R"("surfaceY":0.6)"}}, hut},
+        {plant_mask, "added moss", {{R"("kind":"Solid")", R"("kind":"Door")"}}},
+        {plant_owner,
+         "post Placement World moss",
+         {{R"("ownerSupports":[{"owner":{"scope":"World","kind":"Placement","id":"post"},"support":{"kind":"Surface","surfaceId":"ledge")",
+           R"("ownerSupports":[{"owner":{"scope":"World","kind":"Placement","id":"post"},"support":{"kind":"Surface","surfaceId":"exterior")"}},
+         corner},
+        {plant_chunk, "moss 0,0", {{R"("density":"//)", R"("density":"/v)"}}},
+        {patch, "cave-floor 0,0", {{R"("heights":"DP7//wz+)", R"("heights":"Df7//wz+)"}}},
+        {record,
+         "village-cave",
+         {{R"("domainTags":[],"walls":[{"record":{"id":"village-cave-east")",
+           R"("domainTags":["damp"],"walls":[{"record":{"id":"village-cave-east")"}},
+         hut},
+    };
+    const auto files = files_of(yard());
+    const auto models = models_of("yard");
+    for (const auto& row : rows) {
+        CAPTURE(row.name);
+        folder_budget budget;
+        const auto failure = refused(check_folder(lease_of(with(row.changes)), files, models, budget));
+        CAPTURE(static_cast<int>(failure.reason.value_or(refusal_reason{})));
+        CAPTURE(failure.kind.view());
+        CAPTURE(failure.name.view());
+        CHECK_FALSE(failure.source);
+        CHECK(failure.kind.view() == check_kind_names.at(static_cast<std::size_t>(row.kind)));
+        CHECK(failure.name.view() == row.name);
+        CHECK(failure.square == row.square);
+        CHECK(failure.report.of(row.kind).different == row.count);
+        auto all = row.count;
+        for (const auto& [kind, count] : row.also) {
+            CAPTURE(static_cast<int>(kind));
+            CHECK(failure.report.of(kind).different == count);
+            all += count;
+        }
+        CHECK(failure.report.sum().different == all);
+        CHECK(budget.used() == 0);
+    }
+}
+
+TEST_CASE("what a map resolves to differs in the things that a change reaches") {
+    struct change {
+        text_change text;
+        std::vector<std::string> names;
+    };
+    const std::vector<change> rows{
+        {{R"("x":-2,"z":-2,)", R"("x":-2.5,"z":-2,)"},
+         {"object post Placement", "object post Placement pose", "seat post"}},
+        {{R"("id":"crate","kind":"item","x":3,)", R"("id":"crate","kind":"item","x":3.25,)"},
+         {"object crate Placement", "object crate Placement pose", "seat crate"}},
+        {{R"("id":"hearth","name":"Hearth","position":{"x":3.25)",
+          R"("id":"hearth","name":"Hearth","position":{"x":3)"},
+         {"seat hearth Marker"}},
+        {{R"("id":"beacon","owner":null,"position":{"x":30)", R"("id":"beacon","owner":null,"position":{"x":31)"},
+         {"seat beacon Light"}},
+        {{R"("surfaceY":0.5)", R"("surfaceY":0.6)"}, {"seat bath/pool-water WaterBody"}},
+        {{R"("aboveY":3)", R"("aboveY":2.5)"}, {"roofPlan b/roof-link RoofLink"}},
+        {{R"("rooms":[{"scope":"World","kind":"Record","id":"a/room"},)", R"("rooms":[)"},
+         {"roofPlan shared-huts RoofGroup"}},
+        {{R"("upperOffsetUnits":300)", R"("upperOffsetUnits":290)"}, {"floor ledge"}},
+        {{R"("ownerId":"b/room-portal","transform":{"x":12.25)", R"("ownerId":"b/room-portal","transform":{"x":12.5)"},
+         {"floor b/room-portal Record", "object b/room-portal Record pose"}},
+        {{R"("ownerId":"b/lower","transform":{"x":12.25)", R"("ownerId":"b/lower","transform":{"x":12.5)"},
+         {"object b/lower Storey pose"}},
+        {{R"("presence":"BwAAAAAAAAA=")", R"("presence":"AwAAAAAAAAA=")"}, {"paint exterior"}},
+    };
+    const resolved_map original(yard());
+    for (const auto& row : rows) {
+        CAPTURE(row.text.to);
+        CHECK(resolved_map(with({row.text})).beside(original) == row.names);
+    }
+}
+
+TEST_CASE("a finished folder that does not open as a whole is refused with the file") {
+    struct damage {
+        folder_fault fault;
+        std::string_view file;
+        void (*change)(std::vector<written_file>& files);
+    };
+    const std::array rows{
+        damage{folder_fault::missing, "world.jsonl",
+               [](std::vector<written_file>& files) { files.erase(first_of(files, folder_kind::world)); }},
+        damage{folder_fault::missing, "pieces/s_-1_-1.things.jsonl",
+               [](std::vector<written_file>& files) { files.erase(first_of(files, folder_kind::things)); }},
+        damage{folder_fault::wrong_length, "pieces/s_0_-4.ground.jsonl",
+               [](std::vector<written_file>& files) { first_of(files, folder_kind::ground)->text.push_back('\n'); }},
+        damage{folder_fault::wrong_hash, "map.json",
+               [](std::vector<written_file>& files) { first_of(files, folder_kind::settings)->text.back() = ' '; }},
+        damage{folder_fault::other_owner, "pieces/s_9_9.things.jsonl",
+               [](std::vector<written_file>& files) {
+                   auto lost = *first_of(files, folder_kind::things);
+                   lost.name.place = {9, 9};
+                   files.push_back(std::move(lost));
+               }},
+    };
+    const auto files = files_of(yard());
+    const auto source = lease_of(yard());
+    const auto models = models_of("yard");
+    for (const auto& row : rows) {
+        CAPTURE(row.file);
+        auto damaged = files;
+        row.change(damaged);
+        folder_budget budget;
+        const auto failure = refused(check_folder(source, damaged, models, budget));
+        CHECK_FALSE(failure.source);
+        CHECK(failure.kind.view() == "file");
+        CHECK(failure.name.view() == row.file);
+        CHECK(failure.file.value_or(folder_failure{}).fault == row.fault);
+        CHECK(budget.used() == 0);
+    }
+}
+
+TEST_CASE("a map that format 9 does not open is no source and gives its reason") {
+    constexpr text_change off_the_floor{R"("supportBinding":{"kind":"Space","spaceId":"a/room")",
+                                        R"("supportBinding":{"kind":"Space","spaceId":"bath/pool")"};
+    const auto source = lease_of(with({off_the_floor}));
+    folder_budget budget;
+    const auto failure = refused(check_folder(source, files_of(yard()), models_of("yard"), budget));
+    CHECK(failure.source);
+    CHECK(failure.name.view() == "crate");
+    CHECK(failure.reason == refusal_reason::support_unresolved);
+    CHECK(failure.report.sum() == check_count{});
+}
+
+TEST_SUITE_END();

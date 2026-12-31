@@ -7268,6 +7268,7 @@ logging to print a specific underlying render stream.
 | `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
 | `folder_convert` | converts an open format 9 map with its checked models into all format 10 files in memory |
+| `folder_check` | opens finished files as one whole map and compares it with the format 9 map that they come from |
 | `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
 | `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the owners of lights, and what a building brings after its own changes |
 | `folder_areas`, `folder_reach` | the squares and the box in centimetres that a thing touches, and the rows of all that reaches into another square |
@@ -7318,6 +7319,25 @@ restore the caller's used-byte count.
 A successful conversion reports every footprint that changed patches, with its id and both patch
 keys. The length of the list is the number of relocated footprints.
 
+`convert_folder` gives its files only after `check_folder` has compared them with the old map. The check takes nothing
+from the converter but the files. It reads every page and every piece from the start page on, refuses a file that no
+page names, and puts the rows into a map of format 9 again. Then `expand_map_input` resolves the old and the new map as
+a whole, one after the other. The check compares the rows that people wrote, the numbers with their names and marks, the
+digest of every patch, record and plant chunk, and what each map adds up to: every object with its pose, its seat, its
+attachments and its roof, and every floor, room and painted region. Lists that format 9 keeps in the order of the file
+and a save sorts are compared without their order.
+
+`converted_folder::checked` counts the facts of each kind that are equal, that differ in an agreed way and that differ.
+Agreed are the digest over the whole map that a floor held in format 9, and the new anchor and digest of a moved
+outline. Any other difference is `self_check` with the kind, the name and the square of the first one. An old map that
+format 9 does not open as a whole is `unreadable_source` with its `refusal_reason`. What a window takes from the `reach`,
+`ids` and `places` pages is not compared.
+
+The check runs without the limits of a whole expansion, which guard a player. Its time grows with the patches. A floor
+of many patches with outlines of one space is the exception: a seat walks all outlines that touch each other, as in
+format 9, so the time grows with the objects times these patches. Its memory is charged from the length of the files,
+the number of their list elements and `count_map_expansion`, and the old map is gone before the new one is opened.
+
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.
 
@@ -7332,6 +7352,7 @@ every format 9 document member. `worlddata.MapFolderConvertSeeds` compares all f
 maps with the independent format writer, including a number above 2^43 on its legacy number page.
 `worlddata.MapFolderConvertPlants` checks settings-surface masks, the authored product grid,
 empty reached regions, and the named plant fan-out refusal.
+`worlddata.MapFolderCheck` holds the files of one map against sources with one other row for each kind, and damages files.
 `worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes.
 `worlddata.MapFolderForms` checks the form and order of plant and back rows, the optional
 product grid, and the plant owner bindings stored in settings.

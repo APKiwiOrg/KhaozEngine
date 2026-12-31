@@ -66,6 +66,9 @@ template <typename Write> std::string text_of(const fp::FpScope& scope, const Wr
     return text;
 }
 
+/// A member of the map with the type that format 9 gives it, or its default text when the map does not have it.
+[[nodiscard]] std::string typed_member(const fp::FpScope& scope, const map_root& root, std::string_view name);
+
 struct row_order {
     std::int64_t number = 0;
     std::array<std::string_view, 3> names{"\"\"", "\"\"", "\"\""};

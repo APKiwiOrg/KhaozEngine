@@ -56,6 +56,16 @@ std::string captured_descriptor_digest(prefab_child descriptor, const effective_
     return take_prefab_digest(effective_world_frame_digest(body, pose));
 }
 
+std::string captured_record_digest(const topology_record& record, patch_key_view anchor,
+                                   const effective_transform& pose) {
+    prefab_child child{{"Record", record.id},
+                       prefab_record_child{retain_remapped_record(record), anchor},
+                       identity_pose,
+                       {},
+                       "Record"};
+    return captured_descriptor_digest(std::move(child), pose);
+}
+
 prefab_surface effective_prefab_surface(const root_surface& row, bool copy_tags) {
     if (!row.id || !row.frame)
         reject(refusal(reason::prefab_state_unreadable));

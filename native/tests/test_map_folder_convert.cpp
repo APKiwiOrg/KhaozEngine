@@ -126,7 +126,14 @@ converted_folder check_public_map(std::string_view name) {
     const auto whole = open_map::from_file((source / "whole.json").string());
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(whole));
     const auto snapshot = std::get<std::unique_ptr<open_map>>(whole)->lease();
-    compare_untouched_patches(*snapshot.picture().root, result.files);
+    const auto& root = *snapshot.picture().root;
+    compare_untouched_patches(root, result.files);
+    // A floor held a digest over the whole map in format 9, and a moved outline has a new anchor.
+    CHECK(result.checked.of(check_kind::surface).approved == root.surfaces().size());
+    CHECK(result.checked.of(check_kind::record).approved == result.moved_footprints.size());
+    CHECK(result.checked.sum().approved == root.surfaces().size() + result.moved_footprints.size());
+    CHECK(result.checked.sum().different == 0);
+    CHECK(result.checked.of(check_kind::patch).equal == root.patches().size());
     return result;
 }
 
@@ -143,6 +150,11 @@ TEST_CASE("yard gives every format 10 file and reports its relocated outline") {
     const surface_page_key current{"ledge", -1, 0};
     CHECK(moved.from == previous);
     CHECK(moved.to == current);
+    for (const auto kind :
+         {check_kind::object, check_kind::seat, check_kind::floor, check_kind::roof_plan, check_kind::paint}) {
+        CAPTURE(static_cast<int>(kind));
+        CHECK(result.checked.of(kind).equal > 0);
+    }
 }
 
 TEST_CASE("stacked gives every file and reports no relocated outlines") {
@@ -258,6 +270,8 @@ TEST_CASE("a patchless indoor floor follows its moved parent patch in either sur
         REQUIRE(found != converted.files.end());
         const square_place expected{1, 0};
         CHECK(found->name.place == expected);
+        // Both floors come without a digest, so nothing about them is only agreed.
+        CHECK(converted.checked.of(check_kind::surface).equal == 2);
     }
 
     const auto corrupt_child = changed(child, {R"("slotX":"0")", R"("slotX":"1")"});

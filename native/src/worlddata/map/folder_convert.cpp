@@ -400,39 +400,65 @@ class converted_files {
     std::vector<written_file> files_;
 };
 
+std::uint64_t kept_bytes(const converted_folder& result) noexcept {
+    auto kept =
+        result.files.capacity() * sizeof(written_file) + result.moved_footprints.capacity() * sizeof(footprint_move);
+    for (const auto& file : result.files)
+        kept += file.text.capacity() + 1;
+    for (const auto& moved : result.moved_footprints)
+        kept += moved.id.capacity() + moved.from.surface_id.capacity() + moved.to.surface_id.capacity() + 3;
+    return kept;
+}
+
+converted_folder write_folder(std::shared_ptr<const map_lease> lease,
+                              const std::shared_ptr<const verified_assets>& models, folder_budget& budget) {
+    budget_scope charge_scope(budget);
+    const fp::FpScope scope;
+    const budget_room fixed_work(budget, std::uint64_t{64} * 1024);
+    const auto& picture = lease->picture();
+    rows gathered(scope, budget, *picture.root);
+    check_height_field(gathered);
+    gathered.check_settings();
+    read_tiles(gathered, picture);
+    for (const auto& patch : picture.root->patches())
+        gathered.add_patch(patch);
+    if (picture.form == root_form::manifest)
+        read_surface_pages(gathered, picture.folder);
+    gathered.route_patches();
+    gathered.route_things();
+    auto text = gathered.settings();
+    converted_files files(gathered, text);
+    read_density(gathered, std::move(lease), files.settings());
+    auto made = files.finish(models);
+    converted_folder result{std::move(made.files), std::move(gathered.moved_footprints), gathered.stale_pins(),
+                            made.largest_fanout, made.largest_rule_work};
+    charge_scope.keep(kept_bytes(result));
+    return result;
+}
+
+convert_failure check_refusal(const check_failure& error) noexcept {
+    auto result =
+        failure(error.source ? convert_fault::unreadable_source : convert_fault::self_check, {}, {}, error.square);
+    result.kind = error.kind;
+    result.subject = error.name;
+    result.writer = error.file;
+    result.reason = error.reason;
+    return result;
+}
+
 } // namespace
 
-convert_answer convert_folder(const open_map& source, std::shared_ptr<const verified_assets> models,
+convert_answer convert_folder(const open_map& source, const std::shared_ptr<const verified_assets>& models,
                               folder_budget& budget) noexcept {
     budget_scope charge_scope(budget);
     try {
-        const fp::FpScope scope;
-        const budget_room fixed_work(budget, std::uint64_t{64} * 1024);
-        auto lease = std::make_shared<const map_lease>(source.lease());
-        const auto& picture = lease->picture();
-        rows gathered(scope, budget, *picture.root);
-        check_height_field(gathered);
-        gathered.check_settings();
-        read_tiles(gathered, picture);
-        for (const auto& patch : picture.root->patches())
-            gathered.add_patch(patch);
-        if (picture.form == root_form::manifest)
-            read_surface_pages(gathered, picture.folder);
-        gathered.route_patches();
-        gathered.route_things();
-        auto text = gathered.settings();
-        converted_files files(gathered, text);
-        read_density(gathered, std::move(lease), files.settings());
-        auto made = files.finish(std::move(models));
-        converted_folder result{std::move(made.files), std::move(gathered.moved_footprints), gathered.stale_pins(),
-                                made.largest_fanout, made.largest_rule_work};
-        auto kept = result.files.capacity() * sizeof(written_file) +
-                    result.moved_footprints.capacity() * sizeof(footprint_move);
-        for (const auto& file : result.files)
-            kept += file.text.capacity() + 1;
-        for (const auto& moved : result.moved_footprints)
-            kept += moved.id.capacity() + moved.from.surface_id.capacity() + moved.to.surface_id.capacity() + 3;
-        charge_scope.keep(kept);
+        const auto lease = std::make_shared<const map_lease>(source.lease());
+        auto result = write_folder(lease, models, budget);
+        const auto checked = check_folder(lease, result.files, models, budget);
+        if (const auto* error = std::get_if<check_failure>(&checked))
+            return check_refusal(*error);
+        result.checked = std::get<check_report>(checked);
+        charge_scope.keep(kept_bytes(result));
         return result;
     } catch (const conversion::conversion_refused& error) {
         return error.detail;

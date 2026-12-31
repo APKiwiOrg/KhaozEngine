@@ -116,6 +116,9 @@ TEST_CASE("conversion refusals identify the source row") {
                        {},
                        {},
                        true},
+             rejection{"yard", R"("supportBinding":{"kind":"Space","spaceId":"a/room")",
+                       R"("supportBinding":{"kind":"Space","spaceId":"bath/pool")", convert_fault::unreadable_source,
+                       "crate"},
          })
         check_rejection(case_);
 }

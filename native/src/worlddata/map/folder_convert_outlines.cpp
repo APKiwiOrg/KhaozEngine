@@ -2,7 +2,6 @@
 
 #include "effective_attachments.hpp"
 #include "folder_convert_rows.hpp"
-#include "prefab_reference_edit.hpp"
 #include "prefab_value_codec.hpp"
 
 #include <algorithm>
@@ -14,12 +13,6 @@ namespace khaoz::worlddata::map::conversion {
 namespace {
 
 constexpr std::size_t pin_chars = 64;
-
-std::string pin_of(const topology_record& record, patch_key_view anchor, const effective_transform& pose) {
-    prefab_child child{
-        {"Record", record.id}, prefab_record_child{retain_remapped_record(record), anchor}, {{}, 0, 1}, {}, "Record"};
-    return captured_descriptor_digest(std::move(child), pose);
-}
 
 } // namespace
 
@@ -35,8 +28,8 @@ void moved_outlines::add(const topology_record& record, patch_key_view from, con
         // The digest writes the record once for each pin, and a cell takes at most five characters.
         const budget_room work(budget_, 32'768 + 32 * outline.slot_cells.size());
         try {
-            row.old_pin = pin_of(record, from, transform->pose);
-            row.new_pin = pin_of(record, to, transform->pose);
+            row.old_pin = captured_record_digest(record, from, transform->pose);
+            row.new_pin = captured_record_digest(record, to, transform->pose);
         } catch (const refusal_error& error) {
             unreadable(error.detail, "footprint", record.id);
         }

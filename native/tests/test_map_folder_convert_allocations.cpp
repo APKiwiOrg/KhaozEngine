@@ -43,6 +43,9 @@ TEST_CASE("conversion accounts for the complete temporary and returned products"
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
     const auto models = models_of("yard");
     const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    // An open map keeps a small block for each tile and patch that was read once.
+    folder_budget warm;
+    REQUIRE_FALSE(fault_of(convert_folder(map, models, warm)).has_value());
     folder_budget full;
     const auto live = counted::live_bytes();
     counted::reset_peak_bytes();
@@ -80,7 +83,11 @@ TEST_CASE("conversion reports each failed allocation and keeps no product") {
                                       const auto fault = fault_of(result);
                                       if (fault && fault != convert_fault::out_of_memory) {
                                           counted::cancel_allocation_failure();
+                                          const auto& failure = std::get<convert_failure>(result);
                                           CAPTURE(static_cast<int>(*fault));
+                                          CAPTURE(failure.kind.view());
+                                          CAPTURE(failure.name());
+                                          CAPTURE(static_cast<int>(failure.reason.value_or(refusal_reason{})));
                                           FAIL("conversion changed the answer for a failed allocation");
                                       }
                                       const auto remaining = budget.used();

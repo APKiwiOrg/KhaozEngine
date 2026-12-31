@@ -149,17 +149,22 @@ std::string_view rows::keep(std::string text) {
     return texts_.emplace_back(std::move(text));
 }
 
-std::string_view rows::root_member(std::string_view name) {
+std::string typed_member(const fp::FpScope& scope, const map_root& root, std::string_view name) {
     const auto members = members_of(type_named("MapDocument"));
     const auto info = std::ranges::find(members, name, &table_member::name);
     if (info == members.end())
         return {};
     const auto found = root.member(name);
     if (!found || found->kind() == json_kind::null)
-        return info->fallback;
-    const budget_room work(budget, row_form::typed_bytes(static_cast<std::size_t>(found->compact_size())));
+        return std::string(info->fallback);
     value_reading reading{scope, {}};
-    return keep(text_of(scope, [&](form_writer& out) { write_value(info->value, *found, out, reading); }));
+    return text_of(scope, [&](form_writer& out) { write_value(info->value, *found, out, reading); });
+}
+
+std::string_view rows::root_member(std::string_view name) {
+    const auto found = root.member(name);
+    const budget_room work(budget, row_form::typed_bytes(found ? static_cast<std::size_t>(found->compact_size()) : 0));
+    return keep(typed_member(scope, root, name));
 }
 
 std::string_view rows::block(std::string_view name, const root_block* value) {

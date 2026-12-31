@@ -1,5 +1,6 @@
 #pragma once
 
+#include "folder_check.hpp"
 #include "folder_page_set.hpp"
 #include "refusal.hpp"
 #include "surface_pages.hpp"
@@ -32,7 +33,9 @@ enum class convert_fault : std::uint8_t {
     over_budget,
     out_of_memory,
     plant_fanout,
-    plant_rule_work
+    plant_rule_work,
+    /// The finished map does not open as a whole, or it is not the map that went in.
+    self_check
 };
 
 /// The thing that a refused row names.
@@ -48,6 +51,8 @@ struct convert_failure {
     std::optional<square_place> square{};
     std::optional<folder_failure> writer{};
     std::optional<convert_target> target{};
+    /// Why a whole map does not open, the old one or the new one.
+    std::optional<refusal_reason> reason{};
 
     [[nodiscard]] std::string_view name() const noexcept { return subject.view(); }
 };
@@ -65,12 +70,16 @@ struct converted_folder {
     std::uint64_t stale_pins = 0;
     std::optional<plant_fanout> largest_fanout{};
     std::optional<plant_rule_work> largest_rule_work{};
+    /// What the finished map was compared by with the old one.
+    check_report checked{};
 };
 
 using convert_answer = std::variant<converted_folder, convert_failure>;
 
-/// Converts one pinned format 9 map, with its checked assets, into all files of format 10 in memory.
-[[nodiscard]] convert_answer convert_folder(const open_map& source, std::shared_ptr<const verified_assets> models,
+/// Converts one pinned format 9 map, with its checked assets, into all files of format 10 in memory. It gives them only
+/// after the finished map opened as a whole and resolved to the same things as the old one.
+[[nodiscard]] convert_answer convert_folder(const open_map& source,
+                                            const std::shared_ptr<const verified_assets>& models,
                                             folder_budget& budget) noexcept;
 
 } // namespace khaoz::worlddata::map

@@ -8472,7 +8472,8 @@ platforms is refused by the stage lookup, and so by later runs, the local feed a
 The native build, world data and sanitizer jobs run CTest cases side by side, four at a time and three on the Mac, as
 many as the runner has processors. The `gpu.Metal.`, `render.Metal.` and Cocoa cases hold one CTest lock, so only one
 of them runs at a time, beside any others. Metal truncates the files of its shader cache while another process has
-them mapped, and windows share the window server and the pasteboard. `khaoz_add_doctest` in
+them mapped, and windows share the window server and the pasteboard. On a Mac the `gpu.Device.`, `gpu.Wait.` and
+`render.Device.` cases hold it too, because MoltenVK compiles their shaders with Metal. `khaoz_add_doctest` in
 [`Doctest.cmake`](cmake/Doctest.cmake) sets the lock by the name, and a case registered with `add_test` calls
 `khaoz_lock_mac_display`. So a new case that opens a Metal device or a Cocoa window needs one of these names. Give a
 folder that a case writes a random name, never a fixed one or one from the clock. Page heap does not stand in the way

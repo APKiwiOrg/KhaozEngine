@@ -570,8 +570,8 @@ A complete test result supplies class times even when a test failed.
 
 On macOS every step that draws uses a Metal shader cache folder that no other running step has, of any worktree. Metal
 can truncate a file that another process has mapped, and that process then can die in `MTLCompilerFSCache`. CTest runs
-four native cases side by side. Those that open a Metal device or a window hold one lock, so one of them runs at a time
-(see [`native/README.md`](../native/README.md)). The folders are `khaozengine-gate-<number>` below
+four native cases side by side. Those that open a window or a Metal device, also through MoltenVK, hold one lock, so one
+of them runs at a time (see [`native/README.md`](../native/README.md)). The folders are `khaozengine-gate-<number>` below
 `getconf DARWIN_USER_CACHE_DIR`. A step takes the lowest free one, so they stay filled, since an empty one can double the
 time of a step. One that a stopped run left is free again after a day.
 

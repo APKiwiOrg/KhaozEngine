@@ -1,5 +1,6 @@
 #include "nav_world_calls.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdlib>
@@ -36,6 +37,8 @@ class navigation_library {
         location_.resize(size);
         REQUIRE(GetEnvironmentVariableW(variable, location_.data(), size) == size - 1);
         location_.pop_back();
+        // GetModuleHandle asks for backslashes.
+        std::ranges::replace(location_, L'/', L'\\');
         handle_ = LoadLibraryW(location_.c_str());
 #else
         const auto* location = std::getenv("KHAOZ_NAV_TEST_LIBRARY");

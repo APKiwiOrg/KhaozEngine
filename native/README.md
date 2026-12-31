@@ -7564,9 +7564,11 @@ these two.
 `folder_squares::load` reads a window: its squares, then the squares of everything that reaches into them, then the
 squares of the names that these use, as the reach pages say. `load_plants` reads the plants that can stand in it. The
 state of a square is `not_loaded`, `empty`, `loaded` or `damaged`. A damaged square keeps its failure, and its neighbours
-load without it. A square that found no memory is still `not_loaded`. After a window the numbers of all squares that
-were read are checked together: each has one name, at most one thing that lives, and comes from the old mark or from the
-mark of its square. No square is opened just for that, so a number of a square that nobody has read is accepted.
+load without it. A square that found no memory is still `not_loaded`, and so is one that a save has replaced since the
+map was opened: `newer_revision` ends a load at once, also when it has met damage before. After a window the numbers of
+all squares that were read are checked together: each has one name, at most one thing that lives, and comes from the old
+mark or from the mark of its square. No square is opened just for that, so a number of a square that nobody has read is
+accepted.
 
 A row is checked by the readers and writers that format 9 has for its type. It is read and written again, and other bytes
 are `malformed`. So a value that format 9 refuses is refused here too. Rows are read in parts of 64 KiB, and each

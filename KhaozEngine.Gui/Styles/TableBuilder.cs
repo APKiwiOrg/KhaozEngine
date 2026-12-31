@@ -9,6 +9,7 @@ internal sealed class TableBuilder
 {
     private readonly RawLook[] _looks;
     private readonly RawText[] _texts;
+    private readonly bool[] _equalFigures;
     private readonly Dictionary<string, int> _textRows = new(StringComparer.Ordinal);
     private readonly ThemePicture[] _pictures;
     private readonly Dictionary<string, int> _pictureRows, _fontRows;
@@ -20,14 +21,20 @@ internal sealed class TableBuilder
         _pictureRows = pictureRows;
         _fontRows = fontRows;
         _texts = FallBack(texts);
-        for (int i = 0; i < texts.Count; i++) _textRows.Add(texts[i].Name, i);
+        _equalFigures = new bool[texts.Count];
+        for (int i = 0; i < texts.Count; i++)
+        {
+            (string name, _, int parent) = texts[i];
+            _textRows.Add(name, i);
+            _equalFigures[i] = name == "text.number" || parent >= 0 && _equalFigures[parent];
+        }
         _looks = FallBack(styles);
     }
 
     internal ThemeTable Build(ThemeValues values)
     {
         var texts = new TextLook[_texts.Length];
-        for (int i = 0; i < texts.Length; i++) texts[i] = Text(_texts[i], values);
+        for (int i = 0; i < texts.Length; i++) texts[i] = Text(_texts[i], values) with { EqualFigures = _equalFigures[i] };
         var layers = new LayerWriter(values, _pictures, _pictureRows);
         var looks = new StyleLook[_looks.Length];
         for (int i = 0; i < looks.Length; i++) looks[i] = Look(i, values, layers, texts);

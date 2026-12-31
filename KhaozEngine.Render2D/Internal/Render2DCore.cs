@@ -35,19 +35,28 @@ namespace KhaozEngine.Render2D.Internal
         }
 
         public SpriteFont LoadFont(string ttfPath, float pixelHeight, int oversample = 1) =>
-            SpriteFont.Build(Gd, File.ReadAllBytes(ttfPath), pixelHeight, oversample);
+            LoadFont(File.ReadAllBytes(ttfPath), pixelHeight, oversample);
 
-        public SpriteFont LoadFont(byte[] ttf, float pixelHeight, int oversample = 1) =>
-            SpriteFont.Build(Gd, ttf, pixelHeight, oversample);
+        public SpriteFont LoadFont(byte[] ttf, float pixelHeight, int oversample = 1)
+        {
+            SpriteFont font = SpriteFont.Build(Gd, ttf, pixelHeight, oversample);
+            font.Surface = Batch;
+            return font;
+        }
 
         public SpriteFont LoadDefaultFont(float pixelHeight, int oversample = 1) =>
-            SpriteFont.Build(Gd, DefaultFont.Bytes, pixelHeight, oversample);
+            LoadFont(DefaultFont.Bytes, pixelHeight, oversample);
 
         // A DpiFont bakes at the live device-pixel scale and re-bakes only when it changes; the baker closes over
         // this core's device so each (re)bake lands on the same GPU as the batch it will draw through. cacheSlots > 1
         // keeps several scales baked at once (for one face drawn at several scales in a pass, e.g. the boot screen).
         public DpiFont CreateDpiFont(byte[] ttf, float pixelHeight, int cacheSlots = 1) =>
-            new DpiFont(pixelHeight, density => SpriteFont.Build(Gd, ttf, pixelHeight, density), cacheSlots);
+            new DpiFont(pixelHeight, density =>
+            {
+                SpriteFont font = SpriteFont.Build(Gd, ttf, pixelHeight, density);
+                font.Surface = Batch;
+                return font;
+            }, cacheSlots) { Surface = Batch };
 
         public DpiFont CreateDpiFont(string ttfPath, float pixelHeight, int cacheSlots = 1) =>
             CreateDpiFont(File.ReadAllBytes(ttfPath), pixelHeight, cacheSlots);

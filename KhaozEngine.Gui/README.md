@@ -1419,6 +1419,15 @@ theme from their batch. They default to the styles `text`, `box` and `button` an
 Button reuses its pointer state and the theme frame's clock for its transition. A batch without an active native
 theme uses the regular sprite drawing path.
 
+A theme font is a borrowed `SpriteFont` for a text style. Its metrics follow reloads, player size and compact
+layout. Measure it before drawing or in Update. The theme factor gives pixels per theme unit. The frame's pass
+scale gives pixels per caller unit and defaults to 1. The font reports the native pixel metrics divided by its
+pass scale. Bind the font for the pixel, point or design pass where its measurements are used. A drawing scale
+multiplies the entire layout. The batch applies its viewport, transform and scissor to the resulting text.
+`DrawString` and `DrawStringOutlined` accept these fonts in a native canvas pass. `DrawStringRuns` refuses
+them because splitting the text at colour boundaries would lose pair kerning. The `text.number` style and its
+descendants use equal figures.
+
 A theme file describes colours, sizes, fonts, pictures and styles as JSON. The engine reads it into flat tables that
 the drawing uses by index. The reader is internal.
 

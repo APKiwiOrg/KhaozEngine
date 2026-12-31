@@ -16,6 +16,8 @@ public sealed partial class SpriteBatch
         Vector2 position, float scale = 1f, float opacity = 1f)
     {
         ArgumentNullException.ThrowIfNull(font);
+        if (font.CanvasSource is not null)
+            throw new NotSupportedException("DrawStringRuns cannot preserve kerning across themed colour runs.");
         font = font.Resolve();
         float k = font.RenderScale * scale;
         (float penX, float baseline) = SnapTextOrigin(position.X, position.Y + font.Ascent * scale);

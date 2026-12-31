@@ -14,8 +14,10 @@ internal readonly record struct CanvasTextFormat(float Size, float Spacing, floa
     internal const float EmLimit = KHAOZ_CANVAS_MAX_TEXT_EM;
     internal const float EdgeLimit = KHAOZ_CANVAS_MAX_TEXT_EDGE;
 
+    internal bool EqualFigures { get; init; }
+
     internal khaoz_text_style Native(uint flags = 0) =>
-        new() { size = Size, spacing = Spacing, thicken = Thicken, flags = flags };
+        new() { size = Size, spacing = Spacing, thicken = Thicken, flags = flags | (EqualFigures ? (uint)KHAOZ_TEXT_EQUAL_FIGURES : 0) };
 }
 
 /// <summary>Keeps break results in the native canvas format across recordings.</summary>
@@ -29,7 +31,7 @@ internal sealed class CanvasTextLines
     internal float Width(int line) => _lines[line].width;
 
     internal void Break(NativeFont face, CanvasTextFormat format, string text, float width, int maxLines,
-        bool wraps, bool dots)
+        bool wraps, bool dots, bool keepSpaces = false)
     {
         Count = 0;
         Widest = 0;
@@ -37,6 +39,7 @@ internal sealed class CanvasTextLines
         maxLines = Math.Min(maxLines, text.Length + 1);
         khaoz_text_style style = format.Native();
         khaoz_text_break_options options = wraps ? KHAOZ_TEXT_BREAK_LONG_WORDS : KHAOZ_TEXT_BREAK_NO_WRAP;
+        if (keepSpaces) options |= KHAOZ_TEXT_BREAK_KEEP_SPACES;
         uint next = 0;
 
         while (next != KHAOZ_TEXT_END && Count < maxLines)

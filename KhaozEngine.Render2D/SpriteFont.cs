@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using StbTrueTypeSharp;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render2D.Internal;
 
 namespace KhaozEngine.Render2D
 {
@@ -49,16 +50,25 @@ namespace KhaozEngine.Render2D
         readonly Dictionary<char, GlyphInfo> _glyphs = new();
         readonly Func<SpriteFont>? _source;
 
+        internal SpriteBatch? Surface { get; set; }
+        internal CanvasFontSource? CanvasSource { get; }
+
+        internal SpriteFont(CanvasFontSource source, SpriteBatch surface)
+        {
+            CanvasSource = source;
+            Surface = surface;
+        }
+
         internal Texture2D Atlas => Resolve()._atlas!;
         internal int AtlasW => Resolve()._atlasW;
         internal int AtlasH => Resolve()._atlasH;
-        internal float Ascent => Resolve()._ascent;
+        internal float Ascent => CanvasSource?.Get().Ascent ?? Resolve()._ascent;
         /// <summary>Atlas-texel -> logical-pixel scale (1 / density); applied to the glyph dest quad.</summary>
         internal float RenderScale => Resolve()._renderScale;
         internal Dictionary<char, GlyphInfo> Glyphs => Resolve()._glyphs;
 
         /// <summary>Recommended line advance, in logical pixels (independent of the bake density).</summary>
-        public float LineHeight => Resolve()._lineHeight;
+        public float LineHeight => CanvasSource?.Get().LineHeight ?? Resolve()._lineHeight;
 
         SpriteFont(Texture2D atlas, int aw, int ah, float ascent, float lineHeight, float renderScale)
         {
@@ -71,9 +81,9 @@ namespace KhaozEngine.Render2D
             float ascent, float lineHeight, float renderScale) =>
             new(atlas, width, height, ascent, lineHeight, renderScale);
 
-        SpriteFont(Func<SpriteFont> source) => _source = source;
+        SpriteFont(Func<SpriteFont> source, SpriteBatch? surface) { _source = source; Surface = surface; }
 
-        internal static SpriteFont CreateBound(Func<SpriteFont> source) => new(source);
+        internal static SpriteFont CreateBound(Func<SpriteFont> source, SpriteBatch? surface = null) => new(source, surface);
 
         // Retained controls keep the view's identity. A text operation resolves one physical font so its
         // metrics, glyphs and atlas all come from the same density snapshot.
@@ -92,17 +102,14 @@ namespace KhaozEngine.Render2D
         /// coverage measure as <see cref="FallbackChar"/> (control characters stay zero-width), matching
         /// what <see cref="SpriteBatch.DrawString(KhaozEngine.Render2D.SpriteFont, string, System.Numerics.Vector2, KhaozEngine.Primitives.Color)"/> draws.
         /// </summary>
-        public Vector2 Measure(string text)
-        {
-            SpriteFont font = Resolve();
-            return new Vector2(MeasureWidth(font._glyphs, text), font._lineHeight);
-        }
+        public Vector2 Measure(string text) => Measure(text.AsSpan());
 
         /// <summary>As <see cref="Measure(string)"/>, but genuinely allocation-free: <see cref="MeasureWidth"/>
         /// walks a span directly, so a caller measuring a candidate that may be thrown away (e.g.
         /// <see cref="TextLayout.Wrap"/>) never allocates a string just to measure it.</summary>
         public Vector2 Measure(ReadOnlySpan<char> text)
         {
+            if (CanvasSource is { } source) return source.Get().Measure(text);
             SpriteFont font = Resolve();
             return new Vector2(MeasureWidth(font._glyphs, text), font._lineHeight);
         }
@@ -141,7 +148,7 @@ namespace KhaozEngine.Render2D
         public void Dispose()
         {
             // A bound view borrows its owner's cached fonts. Only physical fonts own an atlas.
-            if (_source is null) _atlas!.Dispose();
+            _atlas?.Dispose();
         }
 
         internal static SpriteFont Build(IGpuDevice gd, byte[] ttf, float pixelHeight, int oversample = 1) =>

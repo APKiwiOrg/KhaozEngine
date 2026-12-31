@@ -28,6 +28,7 @@ namespace KhaozEngine.Render2D
     {
         readonly DpiRebakeCache<SpriteFont> _cache;
         bool _disposed;
+        internal SpriteBatch? Surface { get; init; }
 
         /// <summary>The logical (point) pixel height the font is authored at; the DPI scale multiplies it at bake time.</summary>
         public float PixelHeight { get; }
@@ -72,7 +73,7 @@ namespace KhaozEngine.Render2D
                     throw new ArgumentOutOfRangeException(nameof(effectiveScale), density,
                         "Font density must be finite and positive.");
                 return For(density);
-            });
+            }, Surface);
         }
 
         /// <summary>The scale of the MOST RECENTLY requested cached font (0 before the first <see cref="For"/>).</summary>

@@ -26,6 +26,7 @@ internal sealed class ThemeWindow : IDisposable
     private readonly ILogger _log;
     private readonly bool _development;
     private ThemeFramePaint? _paint;
+    private ThemeFontCache? _fonts;
     private Mistake? _lastMistake;
     private double _clock, _nextFileCheck;
     private bool _steady, _started, _disposed;
@@ -52,16 +53,26 @@ internal sealed class ThemeWindow : IDisposable
     internal float Factor => Assets.DrawingFactor;
     internal double Clock => _clock;
     internal bool Steady => _steady;
+    internal ThemePassScales PassScales { get; private set; } = ThemePassScales.Identity;
+    internal bool IsDisposed => _disposed;
+
+    internal SpriteFont Font(string style, ThemePass pass = ThemePass.Default) =>
+        (_fonts ??= new(this, _batch)).Text(style, pass);
+
+    internal SpriteFont PartFont(string style, ThemePass pass, bool equalFigures = false) =>
+        (_fonts ??= new(this, _batch)).Part(style, pass, equalFigures);
+
     internal Task? PendingPreparation => Assets.PendingPreparation;
 
-    internal void BeginFrame(Frame frame, float playerSize, double milliseconds, bool steady) =>
-        BeginFrame(frame.Width, frame.Height, playerSize, milliseconds, steady);
+    internal void BeginFrame(Frame frame, float playerSize, double milliseconds, bool steady, ThemePassScales? passes = null) =>
+        BeginFrame(frame.Width, frame.Height, playerSize, milliseconds, steady, passes);
 
-    internal void BeginFrame(int width, int height, float playerSize, double milliseconds, bool steady)
+    internal void BeginFrame(int width, int height, float playerSize, double milliseconds, bool steady, ThemePassScales? passes = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!double.IsFinite(milliseconds) || milliseconds < 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
         if (!GpuRecording.CanOpen(_batch.Device)) throw new InvalidOperationException("Prepare the theme before recording the frame.");
+        PassScales = passes ?? ThemePassScales.Identity;
         bool applied = ApplyReady();
         _clock = milliseconds;
         _steady = steady;

@@ -6,10 +6,11 @@ namespace KhaozEngine.Gui.Styles;
 
 internal static class ThemeTextFormat
 {
-    internal static CanvasTextFormat CanvasStyle(in TextLook look, float factor) => new(
+    internal static CanvasTextFormat CanvasStyle(in TextLook look, float factor) => new CanvasTextFormat(
         Em(look.Size, factor),
         Pixels(look.Spacing, factor),
-        (float)Math.Min((double)look.Thicken * factor, CanvasTextFormat.ThickenLimit));
+        (float)Math.Min((double)look.Thicken * factor, CanvasTextFormat.ThickenLimit))
+        { EqualFigures = look.EqualFigures };
 
     internal static CanvasTextOutline Outline(in TextLook look, float factor, float opacity) =>
         new(Edge(look.OutlineWidth, factor), ThemeBoxPaint.WithAlpha(look.OutlineColor, opacity));

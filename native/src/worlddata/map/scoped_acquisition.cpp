@@ -419,6 +419,8 @@ void acquisition_run::discover() {
                    .actual_count(static_cast<std::int64_t>(source_.reserved().size())));
     if (found.status == find_status::capacity_exceeded)
         stop_at_capacity(found.capacity ? std::move(*found.capacity) : refusal(reason::work_capacity_exceeded));
+    if (found.status == find_status::incomplete)
+        facts_->end_search_early();
     reserve(64U * source_.reserved().size());
     for (const auto& key : source_.reserved())
         reserved_.insert(facts_->key(key.view()));

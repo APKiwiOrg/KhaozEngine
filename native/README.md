@@ -5655,10 +5655,13 @@ ctest --test-dir "$build" -R '^worlddata\.MapGround$'
 
 **Map spaces**
 
-`map/space_effective_view.hpp` borrows the surface frames, roles and indoor spans, acquired patch reads,
-witness records and the query scope. The effective-context bit is independent of the per-surface and
-per-record poses. A surface pose freezes its footprint polygons, physical and opening faces, raised spans
-and portal vertices. A prism uses the pose of its record for its rings and height limits. Acquisition and
+`map/space_effective_view.hpp` borrows the surface frames, roles and indoor spans, acquired patch
+reads, witness records and the query scope. The effective-context bit is independent of the
+per-surface and per-record poses. Membership takes a slot that was never read and that no empty range
+covers for empty only when the acquisition is complete and no limit of height, space or role can have
+hidden a patch. A search that ended early and named nothing refuses a point that would resolve.
+A surface pose freezes its footprint polygons, physical and opening faces, raised spans and portal
+vertices. A prism uses the pose of its record for its rings and height limits. Acquisition and
 lower-cell classification still use the authored patch and slot.
 
 The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle

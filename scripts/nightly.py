@@ -4,6 +4,7 @@
 import argparse
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
+import json
 import os
 from pathlib import Path
 import re
@@ -135,6 +136,10 @@ def red_body(platform, run_id, attempt, head, listed, cancelled=False):
             result = "stopped" if job["status"] == "in_progress" else "did not start"
         if result not in ("success", "skipped", "neutral"):
             failures.append(f"- [{job['name']}]({job['html_url']}) {result}")
+            if platform.name == "Windows" and job["name"] == platform.job_prefix + "rest" and any(
+                    step["name"] == "Test: Windows Vulkan provider contracts" and step["conclusion"] == "failure"
+                    for step in job.get("steps", ())):
+                failures.extend(windows_vulkan_failures(run_id, attempt))
     if listed is None:
         failures.append("- The jobs could not be read.")
     elif platform.complete_suite(listed) is None:
@@ -142,6 +147,28 @@ def red_body(platform, run_id, attempt, head, listed, cancelled=False):
     elif not failures:
         failures.append("- None is listed, although the run did not pass.")
     return [*lines, *failures, "", *current_history(platform, head, run_id)]
+
+
+def windows_vulkan_failures(run_id, attempt):
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            suites.gh("run", "download", str(run_id), "--repo", suites.repository(),
+                      "--name", f"windows-vulkan-contracts-{attempt}", "--dir", folder)
+            receipt = json.loads(Path(folder, "receipt.json").read_text(encoding="utf-8"))
+            failed = sorted({row["test"] for row in receipt["failure_attribution"]})
+            missing = sorted({row[2] for row in receipt["census"]["missing"]})
+            problems = sorted(set(receipt["problems"]))
+        except READ_ERRORS:
+            return ["  - The Windows Vulkan provider receipt could not be read."]
+    results = [(name, "failed") for name in failed] + [(name, "gave no result") for name in missing]
+    lines = []
+    for name, status in results[:10]:
+        display = " ".join(name.split()).replace("`", "'")[:300]
+        lines.append(f"  - `{display}` {status}.")
+    if len(results) > 10:
+        lines.append(f"  - {len(results) - 10} more in the Windows Vulkan provider receipt.")
+    lines.extend(f"  - `{problem}`" for problem in problems if re.fullmatch(r"[A-Z_]{1,80}", problem))
+    return lines
 
 
 def issue_pages(path):

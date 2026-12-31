@@ -32,6 +32,7 @@ class GitHub:
         self.runs, self.jobs, self.issues, self.written = [], {}, [], []
         self.broken, self.unlisted, self.unlisted_runs = None, 0, 0
         self.comments, self.remember = {}, False
+        self.downloads = {}
 
     def run(self, run_id, *, workflow=NIGHTLY, sha=HEAD, event="schedule", branch="main", status="completed",
             conclusion="success", attempt=1, repository=REPO, created="2026-12-31T00:00:00Z", updated=None, **jobs):
@@ -60,6 +61,13 @@ class GitHub:
             raise subprocess.CalledProcessError(1, ["gh", *args])
         if args[0] == "api":
             return json.dumps(self.answer(args[-1].removeprefix(f"repos/{REPO}/"), args[1:-1]))
+        if args[:2] == ("run", "download"):
+            options = dict(zip(args[3::2], args[4::2]))
+            assert options["--repo"] == REPO, args
+            assets = self.downloads[int(args[2]), options["--name"]]
+            for name, content in assets.items():
+                Path(options["--dir"], name).write_text(content, encoding="utf-8")
+            return ""
         assert args[0] in ("issue", "label"), args
         assert args[args.index("--repo") + 1] == REPO, args
         if "--body-file" in args:

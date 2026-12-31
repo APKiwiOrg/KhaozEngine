@@ -23,7 +23,7 @@
   "compile-gpu-startup-smoke": {"role": "compile", "roots": ["native/gpu-smoke/startup/DesktopGpuStartupSmoke.csproj"]},
   "compile-items-benchmark": {"role": "compile", "windowsExclusion": {"reason": "Tool benchmark tests have a dedicated lane.", "runs": "Tooling validation items on Linux"}, "roots": ["tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj"]},
   "compile-map-doc-oracle-harness": {"role": "compile", "windowsExclusion": {"reason": "The suite reads private oracle data.", "runs": "Manual oracle runs"}, "roots": ["KhaozEngine.MapDoc.OracleHarness.Tests/KhaozEngine.MapDoc.OracleHarness.Tests.csproj"]},
-  "compile-vulkan-candidate-tests": {"role": "compile", "windowsExclusion": {"reason": "The suite needs a Vulkan device and native GPU fixtures.", "runs": "Test: native-gpu-linux-x64, and on Windows the vulkan-headless-windows dispatch"}, "roots": ["KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj"]},
+  "compile-vulkan-candidate-tests": {"role": "compile", "windowsExclusion": {"reason": "The suite needs a Vulkan device and some cases need native GPU fixtures.", "runs": "Test: native-gpu-linux-x64, Nightly Windows (headless provider contracts), and the vulkan-headless-windows dispatch"}, "roots": ["KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj"]},
   "compile-vulkan-window-smoke": {"role": "compile", "roots": ["native/probes/window-system/managed/VulkanWindowSmoke.csproj"]},
   "compile-metal-window-smoke": {"role": "compile", "roots": ["native/probes/window-system/managed-metal/MetalWindowSmoke.csproj"]},
   "compile-metal-window-probe": {"role": "compile", "roots": ["tools/MetalWindowSystemProbe/MetalWindowSystemProbe.csproj"]},

@@ -1766,7 +1766,7 @@ jobs:
             --discovery "$results/discovery.jsonl"
           exit "$outcome"
 
-      - name: Run the Windows Vulkan provider contracts
+      - name: 'Test: Windows Vulkan provider contracts'
         if: ${{ !cancelled() && matrix.windowsVulkanContracts && steps.suite.outcome != 'skipped' }}
         id: windows_vulkan_contracts
         shell: bash
@@ -1794,22 +1794,6 @@ jobs:
             "$results/receipt.json" --scope contracts --leg windows-vulkan-native --validation strict \
             --library "$VULKAN_SUITE_NATIVE" --profile "$VULKAN_SUITE_PROFILE" --discovery "$results/discovery.jsonl"
           exit "$outcome"
-
-      - name: List the Windows Vulkan provider fixtures on a focused run
-        if: ${{ !cancelled() && matrix.windowsVulkanContracts && matrix.shard == '' && steps.suite.outcome != 'skipped' }}
-        shell: bash
-        env:
-          KE_NATIVE_TESTS: '1'
-        run: |
-          project=KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj
-          results=TestResults/windows-vulkan-contracts
-          for fixture in Required Window; do
-            sh scripts/vulkan-suite-discover.sh "$results/$fixture.jsonl" "VulkanFixture=$fixture" "$project"
-            wc -l "$results/$fixture.jsonl"
-          done
-          sh scripts/vulkan-suite-discover.sh "$results/startup-excluded.jsonl" \
-            'FullyQualifiedName~CandidateNativeAssetRefusals|FullyQualifiedName~PinnedStartupReportsLibraryAndDriverRefusals' "$project"
-          wc -l "$results/startup-excluded.jsonl"
 
       - name: Validate the Metal suite receipt
         id: metal_receipt
@@ -1870,10 +1854,18 @@ jobs:
             TestResults/vulkan-discovery.jsonl
             TestResults/vulkan-observations
             TestResults/vulkan-native-contracts
-            TestResults/windows-vulkan-contracts
             TestResults/vulkan-probe
             TestResults/*.trx
           if-no-files-found: error
+
+      - name: 'Keep test results: windows-vulkan-contracts-${{ github.run_attempt }}'
+        if: always() && matrix.windowsVulkanContracts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-vulkan-contracts-${{ github.run_attempt }}
+          path: TestResults/windows-vulkan-contracts/
+          retention-days: 7
+          if-no-files-found: ignore
 
       # WHAT THE BOOT'S GPU ACTUALLY WAS (#614), on the macOS leg. That issue's whole difficulty is that a red
       # run tells you the name of a test and nothing about the machine it failed on: the metal-native leg fails
@@ -2208,7 +2200,10 @@ jobs:
           LEG: ${{ matrix.leg }}
           PLAN: ${{ matrix.plan }}
           SHARD: ${{ matrix.shard }}
-          OUTCOME: ${{ ((matrix.vulkanEvidence && (steps.suite_receipt.outcome != 'success' || steps.native_contracts.outcome == 'failure')) || (matrix.metalEvidence && steps.metal_receipt.outcome != 'success')) && 'failure' || steps.suite.outcome }}
+          OUTCOME: >-
+            ${{ ((matrix.vulkanEvidence && (steps.suite_receipt.outcome != 'success' || steps.native_contracts.outcome == 'failure')) ||
+                (matrix.windowsVulkanContracts && steps.windows_vulkan_contracts.outcome != 'success') ||
+                (matrix.metalEvidence && steps.metal_receipt.outcome != 'success')) && 'failure' || steps.suite.outcome }}
         run: |
           mkdir -p shard-report TestResults
           python3 scripts/gpu-test-shards.py report "$PLAN" "$SHARD" "${OUTCOME:-skipped}" TestResults "shard-report/$LEG-$SHARD.json"

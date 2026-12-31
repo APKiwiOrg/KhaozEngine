@@ -623,8 +623,9 @@ def cmd_expand(_args):
             sharded = (leg["leg"] in RENDER_SLICES and full
                        and event in SHARD_EVENTS and not bake and not render_filter)
             if not sharded:
+                focused_windows_contracts = windows_contracts and mode == "candidate" and bool(render_filter)
                 entries.append(window_contract_filter(dict(row, shard="", primary="1", nativeContracts=False,
-                                                           windowsVulkanContracts=windows_contracts and provider == "candidate" and bool(render_filter),
+                                                           windowsVulkanContracts=focused_windows_contracts,
                                                            metalWindowContracts=window_contracts)))
                 continue
             summaries.append({key: row[key] for key in ("leg", "plan", "os", "backend", "providerSuffix")} |

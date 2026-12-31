@@ -148,6 +148,21 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([("issue", "comment", "7")], [args[:3] for args in self.github.written])
         self.assertIn(self.commits[-1][:10], self.body("comment"))
 
+    def test_windows_issue_names_failed_and_missing_provider_cases(self):
+        self.tonight(workflow=WINDOWS, rest="failure", attempt=2)
+        job = next(job for job in self.github.jobs[50, 2] if job["name"].endswith(" / rest"))
+        job["steps"] = [{"name": "Test: Windows Vulkan provider contracts", "conclusion": "failure"}]
+        self.github.downloads[50, "windows-vulkan-contracts-2"] = {
+            "receipt.json": json.dumps({"failure_attribution": [{"test": "CandidateTests.OpenDevice"}],
+                                        "census": {"missing": [["Candidate", "Test", "CandidateTests.CloseDevice", "id"]]},
+                                        "problems": ["TEST_CENSUS_MISMATCH"]}),
+        }
+        self.report(platform="windows", GITHUB_RUN_ATTEMPT="2")
+        body = self.body("create")
+        self.assertIn("`CandidateTests.OpenDevice` failed.", body)
+        self.assertIn("`CandidateTests.CloseDevice` gave no result.", body)
+        self.assertIn("`TEST_CENSUS_MISMATCH`", body)
+
     def test_a_green_run_closes_the_issue_with_a_comment(self):
         self.tonight(suite="success")
         self.report(green=True)
@@ -370,10 +385,23 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual({("windows-vulkan-native", "windows-latest")}, {(row["leg"], row["runner"]) for row in rows})
         self.assertEqual({"rest", *(f"render-{part}" for part in range(1, 10))},
                          {row["shard"] for row in rows if not row.get("nativeRenderer") and row["full"]})
+        self.assertEqual([("rest", "stock", False)], [(row["shard"], row["provider"], row.get("nativeRenderer", False))
+                                                       for row in rows if row.get("windowsVulkanContracts")])
         self.assertEqual({"windows-vulkan-native"}, {row["leg"] for row in json.loads(plan["native-sharded"])})
         self.assertEqual(["win-x64"], json.loads(plan["physics-rids"]))
         self.assertEqual(("false", "false", "[]"), (plan["metal_candidate"], plan["metal_test_output"], plan["sync"]))
         self.assertTrue(all(job["runs-on"].startswith("ubuntu") for job in windows["jobs"].values() if "runs-on" in job))
+
+    def test_a_focused_windows_dispatch_can_prove_the_provider_contracts_on_one_runner(self):
+        values = {"github.event_name": "workflow_dispatch", "github.workflow": self.gpu["name"],
+                  "inputs.legs": "windows-vulkan-native", "inputs.renderTestFilter": "FullyQualifiedName~Golden"}
+        for implementation in ("stock", "candidate", "both"):
+            with self.subTest(implementation=implementation):
+                run = ScopedRun({**values, "inputs.vulkanImplementation": implementation})
+                rows = json.loads(self.planned(self.gpu, run, "legs", "pick")["matrix"])["include"]
+                enabled = [(row["runner"], row["shard"], row["provider"]) for row in rows if row.get("windowsVulkanContracts")]
+                expected = [("windows-latest", "", "candidate")] if implementation == "candidate" else []
+                self.assertEqual(expected, enabled)
 
     def test_sunday_keeps_both_linux_suites_native_renderer_parts_and_sync(self):
         run = ScopedRun({"github.event_name": "schedule", "github.workflow": self.gpu["name"]})

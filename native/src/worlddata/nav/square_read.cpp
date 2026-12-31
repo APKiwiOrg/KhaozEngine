@@ -366,8 +366,8 @@ void read_body(body_sources sources, square_facts& facts, const body_identity& e
         own.steps = steps.next(own.steps.size());
         own.noted = noted.next(own.steps.size());
         auto& count = notes.emplace_back();
-        for (const auto directions : own.noted)
-            count += static_cast<std::size_t>(std::popcount(directions));
+        for (const auto ways : own.noted)
+            count += static_cast<std::size_t>(std::popcount(ways));
         all_notes += count;
     }
     block_cutter ranks(input.bytes(all_notes));

@@ -8389,7 +8389,12 @@ only protects the files already there. Have a child write to a temporary directo
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each `Test: native-managed-<rid>` waits for its own
-`Build: native-<rid>` and runs the listed projects against that shipping library. The build also uploads the `native-managed-fixtures-<rid>` tar
+`Build: native-<rid>` and runs the listed projects against that shipping library. On macOS the
+managed and physics projects are compiled together on Linux at the Mac workspace path for
+`CallerFilePath` fixture lookup. The Mac checks the archive against the checkout tree and refuses
+missing test assemblies. It verifies the native stage for the current commit, copies its library
+beside each test assembly and under `runtimes/osx-arm64/native`, and checks both copies against the
+verified inventory before running VSTest. The native build also uploads the `native-managed-fixtures-<rid>` tar
 with the fixture libraries, tile ordinal executable and `CMakeCache.txt`. The tar preserves the
 executable mode on Unix and lasts as long as the shipping stage, so a retry after seven days needs
 the native build again. A path followed by `physics` runs in `native-physics` on Linux and Windows

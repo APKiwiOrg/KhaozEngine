@@ -334,11 +334,14 @@ start when their stage is ready. On Linux and Windows `Test: native-worlddata-<r
 world data CTest cases beside the build, so stage consumers do not wait for them. macOS runs them in its
 build job to use one hosted Mac. A local final gate on a Mac builds with precompiled headers and takes its
 [include check](../CONTRIBUTOR-RULES.md#native-gate) from `Build: native-osx-arm64`, so that job has to compile
-without them and to run for every change under `native/`. `Test: native-managed-<rid>` needs only its own build and tests its
-stage and managed fixtures. `Package: native` needs all four builds. Linux and Windows run the long
-physics suites in one matrix, `Test: native-physics-<rid>`, after the builds for its rows pass.
-macOS runs those suites in its managed job after the stage is available, including when managed tests
-fail, to keep one hosted Mac for both. The same Mac job first draws the render packet on the Metal candidate with the
+without them and to run for every change under `native/`. `Test: native-managed-<rid>` tests its own build's
+stage and managed fixtures. `Build: native-managed test output for macOS` starts after Scope for native builds and
+compiles both sets of registered tests on Linux at the hosted Mac checkout path. This also runs in a native Linux check,
+which lists the tests discovered by VSTest with the shipping native filter. `Package: native` needs all four builds.
+Linux and Windows run the long physics suites in one matrix, `Test: native-physics-<rid>`, after the builds for its rows pass.
+macOS runs those suites in its managed job after the stage and Linux-built test output are available, including when managed tests
+fail, to keep one hosted Mac for both. The Mac verifies the test archive's tree and every registered assembly,
+then stages and checks the current library before VSTest. The same Mac job first draws the render packet on the Metal candidate with the
 output of `Build: GPU test output`. A red `Test: managed native render packet on Metal` or
 `Test: native Metal renderer programs` leaves the job red under that step name, and the managed and physics tests still
 run after it. Without a native build the job runs the packet alone on the retained stage. The build archives CTest reports in `native-results-<rid>`

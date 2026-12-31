@@ -731,7 +731,7 @@ jobs of that run have ended, and only green ones count:
 | Platform | Jobs |
 | --- | --- |
 | Linux and Windows | `Build: native-<rid>`, `Test: native-worlddata-<rid>`, `Test: native-physics-<rid>`, `Test: native-managed-<rid>` |
-| macOS | `Build: native-osx-arm64`, `Test: native-managed-osx-arm64` |
+| macOS | `Build: native-osx-arm64`, `Build: native-managed test output for macOS` (Linux), `Test: native-managed-osx-arm64` |
 
 It is red when one of them is red, cancelled, skipped or missing, when the run was cancelled, when a newer attempt
 replaced it, or when a job is still open after 90 minutes. It is also red when a stage job of the GPU run did not end

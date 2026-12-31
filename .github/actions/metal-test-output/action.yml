@@ -1,8 +1,8 @@
 name: Metal test output
-description: Compile the stock Metal shards of one plan and upload their managed output archives.
+description: Compile the selected test projects for the Mac runner checkout and upload their managed output.
 inputs:
   plan:
-    description: The plan of scripts/gpu-test-shards.py, metal-landing or metal-native.
+    description: metal-landing, metal-native or native-managed.
     required: true
   retention-days:
     description: Days to retain the managed archives.
@@ -20,7 +20,7 @@ runs:
         sudo apt-get install -y -qq spirv-tools
     - uses: ./.github/actions/slangc-cache
     - uses: ./.github/actions/shader-stage-cache
-    - name: Compile for the Metal runner checkout
+    - name: Compile managed tests for the Mac runner checkout
       shell: bash
       env:
         KHAOZ_REQUIRE_SPIRV_VAL: '1'
@@ -39,6 +39,7 @@ runs:
           python3 -B scripts/metal-test-output.py build "$PLAN" "$RUNNER_TEMP/metal-test-output"
         )
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      if: inputs.plan != 'native-managed'
       with:
         name: metal-tests-render
         path: |
@@ -49,7 +50,7 @@ runs:
         compression-level: 0
         overwrite: ${{ github.run_attempt > 1 }}
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-      if: inputs.plan != 'metal-landing'
+      if: inputs.plan == 'metal-native'
       with:
         name: metal-tests-rest
         path: |
@@ -60,10 +61,22 @@ runs:
         compression-level: 0
         overwrite: ${{ github.run_attempt > 1 }}
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      if: inputs.plan != 'native-managed'
       with:
         name: metal-tests-projects-1
         path: |
           ${{ runner.temp }}/metal-test-output/projects-1.tar.zst
+          ${{ runner.temp }}/metal-test-output/tree.txt
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}
+        compression-level: 0
+        overwrite: ${{ github.run_attempt > 1 }}
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      if: inputs.plan == 'native-managed'
+      with:
+        name: native-managed-test-output-osx-arm64
+        path: |
+          ${{ runner.temp }}/metal-test-output/native-managed.tar.zst
           ${{ runner.temp }}/metal-test-output/tree.txt
         if-no-files-found: error
         retention-days: ${{ inputs.retention-days }}

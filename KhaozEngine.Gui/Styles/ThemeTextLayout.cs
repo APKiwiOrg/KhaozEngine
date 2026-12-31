@@ -11,7 +11,7 @@ internal sealed class ThemeTextLayout
     private string? _text;
     private int _row, _maxLines;
     private float _width, _factor, _scale;
-    private bool _wrap;
+    private bool _wrap, _keepSpaces;
     private ThemeTextLayout? _bounded;
 
     internal CanvasTextLines Lines { get; } = new();
@@ -26,17 +26,17 @@ internal sealed class ThemeTextLayout
         Math.Min(Lines.Widest, ThemeTextFormat.Pixels(_width, _factor)) / _factor, Height);
 
     internal ThemeTextLayout ForDrawing(ThemeAssets assets, int row, string text, float width, float height, int maxLines,
-        bool? wrap = null, float scale = 1)
+        bool? wrap = null, float scale = 1, bool keepSpaces = false)
     {
-        Prepare(assets, row, text, width, maxLines, wrap, scale);
+        Prepare(assets, row, text, width, maxLines, wrap, scale, keepSpaces);
         int visible = (int)Math.Clamp(Math.Floor((double)height / LineHeight), 1, int.MaxValue);
         if (Lines.Count <= visible) return this;
         _bounded ??= new ThemeTextLayout();
-        _bounded.Prepare(assets, row, text, width, visible, wrap, scale);
+        _bounded.Prepare(assets, row, text, width, visible, wrap, scale, keepSpaces);
         return _bounded;
     }
 
-    internal void Prepare(ThemeAssets assets, int row, string text, float width, int maxLines, bool? wrap = null, float scale = 1)
+    internal void Prepare(ThemeAssets assets, int row, string text, float width, int maxLines, bool? wrap = null, float scale = 1, bool keepSpaces = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxLines);
         ThemeTable table = assets.Styles.Table;
@@ -44,7 +44,7 @@ internal sealed class ThemeTextLayout
         ref readonly TextLook look = ref table.Text(row);
         bool wraps = wrap ?? look.Wraps;
         if (ReferenceEquals(table, _table) && row == _row && width == _width &&
-            factor == _factor && maxLines == _maxLines && text == _text && wraps == _wrap && scale == _scale)
+            factor == _factor && maxLines == _maxLines && text == _text && wraps == _wrap && scale == _scale && keepSpaces == _keepSpaces)
             return;
 
         NativeFont face = assets.Font(look.Font);
@@ -54,7 +54,7 @@ internal sealed class ThemeTextLayout
         LineHeight = ThemeTextFormat.LineHeight(look) * scale;
         _table = null;
         BreakCount++;
-        Lines.Break(face, Style, text, ThemeTextFormat.Pixels(width, factor), maxLines, wraps, look.EndsWithDots);
+        Lines.Break(face, Style, text, ThemeTextFormat.Pixels(width, factor), maxLines, wraps, look.EndsWithDots, keepSpaces);
 
         _table = table;
         _row = row;
@@ -62,6 +62,7 @@ internal sealed class ThemeTextLayout
         _factor = factor;
         _scale = scale;
         _wrap = wraps;
+        _keepSpaces = keepSpaces;
         _maxLines = maxLines;
         _text = text;
     }

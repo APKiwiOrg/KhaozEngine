@@ -1,3 +1,4 @@
+using KhaozEngine.Gui.Styles;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -24,7 +25,7 @@ namespace KhaozEngine.Gui
     /// renders the open list (call last / unclipped so it sits on top). Pointer gestures that open, close, select,
     /// or dismiss are consumed so a control behind the dropdown cannot act on the same release.
     /// </summary>
-    public sealed class Dropdown
+    public sealed partial class Dropdown
     {
         readonly List<DropdownOption> _options;
         readonly DropdownPopup _popup = new();
@@ -130,6 +131,9 @@ namespace KhaozEngine.Gui
         /// Check <see cref="WheelConsumed"/> before routing the wheel to parent content.</summary>
         public bool Update(Pointer pointer, float wheelDelta)
         {
+            _themeFocus = false;
+            _themeHover = pointer.IsHoveringIn(TriggerBounds);
+            _themePressed = pointer.IsPressingIn(TriggerBounds);
             WasChanged = false;
             WheelConsumed = false;
             ResolvePopup();
@@ -205,6 +209,7 @@ namespace KhaozEngine.Gui
             // so the bounded navigation snapshot excludes it without discarding simultaneous keys or buttons.
             _navigation.Update(input.State.WithoutScroll());
             bool changed = Update(input.Pointer, input.ScrollDelta);
+            _themeFocus = focused;
             if (!focused) return changed;
             InputManager navigation = PopupViewport.HasValue ? _navigation : input;
             if (IsOpen)
@@ -316,6 +321,7 @@ namespace KhaozEngine.Gui
         /// <summary>Draw the trigger (current label, and a chevron when <see cref="ShowChevron"/>). Safe to call inside a clip region.</summary>
         public void Draw(SpriteBatch batch, Texture2D white, SpriteFont font)
         {
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint)) { DrawThemed(paint); return; }
             if (IsOpen) GuiDraw.HoverGlow(batch, white, TriggerBounds, Style);
             GuiDraw.FillStyled(batch, white, TriggerBounds, Style with { BorderThickness = 1f },
                 GuiDraw.WithOpacity(Background, Opacity), GuiDraw.WithOpacity(IsOpen ? OpenBorder : Border, Opacity));
@@ -337,6 +343,7 @@ namespace KhaozEngine.Gui
             if (!IsOpen) return;
             Rect list = PopupBounds;
             if (list.Width <= 0 || list.Height <= 0) return;
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint)) { DrawThemedOverlay(paint, pointer, list); return; }
             if (PopupViewport is Rect viewport) batch.SetScissor(viewport);
             GuiDraw.FillStyled(batch, white, list, Style with { BorderThickness = 1f },
                 GuiDraw.WithOpacity(ListBackground, Opacity), GuiDraw.WithOpacity(Border, Opacity));

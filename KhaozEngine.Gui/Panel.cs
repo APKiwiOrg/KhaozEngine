@@ -32,6 +32,9 @@ namespace KhaozEngine.Gui
         /// </summary>
         public GuiStyle Style = GuiStyle.Default;
 
+        private WidgetPart _themePart;
+        private readonly Vector4 _defaultFill = GuiTheme.Default.Surface;
+
         public Panel(Rect bounds) { Bounds = bounds; }
 
         /// <summary>Reserve the pointer region when <see cref="BlocksPointer"/>. Call before lower layers hit-test.</summary>
@@ -43,10 +46,11 @@ namespace KhaozEngine.Gui
         /// <summary>Draw the fill and (if any) border. <paramref name="white"/> is a 1x1 white texture.</summary>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
-            if (ThemeWindow.TryOpen(batch, out ThemeFrame frame))
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint))
             {
-                string name = StyleName ?? "box";
-                frame.Paint.Boxes.Box(frame.Units(Bounds), frame.Assets.Styles.Style(name), StyleState.Rest, window: name == "window");
+                string style = StyleName ?? "box";
+                paint.End(paint.Begin(Bounds, style, StyleState.Rest, ref _themePart,
+                    fill: WidgetPaint.CallerColor(Color, _defaultFill), window: style == "window"));
                 return;
             }
             GuiDraw.FillStyled(batch, white, Bounds, Style with { BorderThickness = BorderThickness }, Color, BorderColor);

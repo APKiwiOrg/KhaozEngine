@@ -1414,10 +1414,26 @@ and steady setting. It selects the compact table and scales drawing immediately.
 prepared from the previously admitted pixels, and the old atlas supplies sampleable pixels until the new one
 is ready. Development frames check the registered files at most once per second and install a good replacement
 between recordings. A refused replacement leaves the theme running and logs the offending file and field.
-Release frames resize from the admitted pixels and skip file polling. Label, Panel and Button read the current
-theme from their batch. They default to the styles `text`, `box` and `button` and accept a `StyleName`.
-Button reuses its pointer state and the theme frame's clock for its transition. A batch without an active native
-theme uses the regular sprite drawing path.
+Release frames resize from the admitted pixels and skip file polling. Widgets read the theme from their batch.
+Retained controls store a transition for each visual part. Input, callbacks, and caller-supplied bounds keep their
+existing contracts. When no native theme is active, controls use the regular sprite drawing path.
+
+| Control | Default canvas styles |
+|---|---|
+| Label, Panel, Button | `text`, `box`, `button` |
+| Toggle | `toggle`, `toggle.knob` |
+| Slider | `slider`, `slider.fill`, `slider.knob` |
+| ProgressBar | `bar`, `bar.fill`, `bar.front`, `bar.mark` |
+| TabBar and TabStrip | `tab.strip` with `tab` for fixed tabs or `segment` for an even strip |
+| TextInput, TextArea, NumberField | `field`, `field.caret`, and `field.selection` for the number field's initial selection |
+| Dropdown | `dropdown`, `menu`, `menu.row`, `scrollbar.knob` |
+| GuiSurface | The equivalent panel, label, button and slider styles, with `button.icon` for icon buttons and `badge` for stat chips |
+
+A widget can select another style for each exposed part. Default colours come from the theme. Custom text colours
+and progress fill tints are applied to the theme's ink and fill respectively. Text fields use the same font for
+layout and drawing, including the measured caret and selection. Single-line fields scroll the text to keep the
+editing caret visible. Multiline layout resolves the theme through the font's surface or the last themed batch,
+including when layout happens before drawing.
 
 A theme font is a borrowed `SpriteFont` for a text style. Its metrics follow reloads, player size and compact
 layout. Measure it before drawing or in Update. The theme factor gives pixels per theme unit. The frame's pass

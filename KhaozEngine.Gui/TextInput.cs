@@ -1,3 +1,4 @@
+using KhaozEngine.Gui.Styles;
 using System;
 using System.Numerics;
 using KhaozEngine.App;
@@ -17,7 +18,7 @@ namespace KhaozEngine.Gui
     /// OS text stream or the headless key-map fallback in TextEntry. <see cref="SetText"/> replaces the buffer
     /// programmatically and is picked up with <see cref="TextChanged"/> on the next <see cref="Update"/>.
     /// </summary>
-    public sealed class TextInput
+    public sealed partial class TextInput
     {
         public Rect Bounds;
         public string Text = "";
@@ -96,6 +97,7 @@ namespace KhaozEngine.Gui
         /// <summary>Update focus, typing, and caret blink. Returns whether the field is focused (consumes keyboard).</summary>
         public bool Update(Pointer pointer, InputState input, float dt)
         {
+            _themeHover = pointer.IsHoveringIn(Bounds);
             pointer.BlockRegion(Bounds); // reserve the field for click-through (the click-through gate)
             // A frame's edits belong to the field that held focus when the frame began, as in TextArea (#1466).
             bool editing = IsFocused;
@@ -128,6 +130,7 @@ namespace KhaozEngine.Gui
         /// <summary>Draw the field, text/placeholder, and caret. <paramref name="white"/> is a 1x1 white texture.</summary>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint)) { DrawThemed(paint); return; }
             if (Font == null) return;
             if (IsFocused) GuiDraw.HoverGlow(batch, white, Bounds, Style);
             GuiDraw.FillStyled(batch, white, Bounds, Style with { BorderThickness = 1f },

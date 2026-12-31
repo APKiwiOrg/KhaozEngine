@@ -116,12 +116,18 @@ internal sealed class DropdownPopup
     public void BeginClip(SpriteBatch batch) => _scroll.BeginClip(batch);
     public void EndClip(SpriteBatch batch) => _scroll.EndClip(batch);
 
-    public void DrawScrollIndicator(SpriteBatch batch, Texture2D white, Vector4 color)
+    internal Rect ScrollIndicatorBounds()
     {
-        if (_scroll.MaxScroll <= 0 || Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        if (_scroll.MaxScroll <= 0 || Bounds.Width <= 0 || Bounds.Height <= 0) return default;
         float width = MathF.Min(3, Bounds.Width);
         float height = MathF.Min(Bounds.Height, MathF.Max(12, Bounds.Height * Bounds.Height / _scroll.ContentHeight));
         float y = Bounds.Y + _scroll.ScrollOffset / _scroll.MaxScroll * (Bounds.Height - height);
-        GuiDraw.Fill(batch, white, new Rect(Bounds.Right - width, y, width, height), color);
+        return new(Bounds.Right - width, y, width, height);
+    }
+
+    public void DrawScrollIndicator(SpriteBatch batch, Texture2D white, Vector4 color)
+    {
+        Rect bounds = ScrollIndicatorBounds();
+        if (bounds.Width > 0 && bounds.Height > 0) GuiDraw.Fill(batch, white, bounds, color);
     }
 }

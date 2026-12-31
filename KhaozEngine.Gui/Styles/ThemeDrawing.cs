@@ -8,6 +8,7 @@ namespace KhaozEngine.Gui.Styles;
 internal readonly record struct ThemeBox(Vector4 Bounds, Vector4 Radii, Vector2 Move, StyleNumber Style, ThemeBlend Blend, bool Focus, bool Window)
 {
     internal float Opacity { get; init; } = 1;
+    internal Vector4? Fill { get; init; }
 }
 
 internal sealed class ThemeDrawing(CanvasRows rows)
@@ -47,21 +48,22 @@ internal sealed class ThemeDrawing(CanvasRows rows)
     internal void EndScroll() => _lights.EndScroll();
 
     internal ThemeBox BeginBox(Vector4 bounds, StyleNumber style, StyleState state, ref ThemeTransition transition,
-        bool focus = false, bool window = false, float opacity = 1) =>
-        BeginBox(bounds, style, transition.Advance(state, _styles.Look(style, state).Change, _clock), focus, window, opacity);
+        bool focus = false, bool window = false, float opacity = 1, Vector4? fill = null) =>
+        BeginBox(bounds, style, transition.Advance(state, _styles.Look(style, state).Change, _clock), focus, window, opacity, fill);
 
     internal ThemeBox BeginBox(Vector4 bounds, StyleNumber style, StyleState state, bool focus = false, bool window = false) =>
         BeginBox(bounds, style, ThemeBlend.At(state), focus, window, 1);
 
-    private ThemeBox BeginBox(Vector4 bounds, StyleNumber style, ThemeBlend blend, bool focus, bool window, float opacity)
+    private ThemeBox BeginBox(Vector4 bounds, StyleNumber style, ThemeBlend blend, bool focus, bool window, float opacity, Vector4? fill = null)
     {
+        if (opacity <= 0) return default;
         ref readonly StyleLook from = ref _styles.Look(style, blend.From);
         ref readonly StyleLook to = ref _styles.Look(style, blend.To);
         Vector2 move = Vector2.Lerp(from.Move, to.Move, blend.Share);
         Vector4 box = Pixels(bounds + new Vector4(move, 0, 0));
         Vector4 radii = Vector4.Lerp(ThemeBoxPaint.Scaled(from.Radius, _factor),
             ThemeBoxPaint.Scaled(to.Radius, _factor), blend.Share);
-        var drawing = new ThemeBox(box, radii, move, style, blend, focus, window) { Opacity = opacity };
+        var drawing = new ThemeBox(box, radii, move, style, blend, focus, window) { Opacity = opacity, Fill = fill };
         if (box.Z > 0 && box.W > 0)
             Back(drawing, from, to);
         return drawing;
@@ -76,7 +78,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         if (draw.Focus)
         {
             ref readonly StyleLook focus = ref _styles.Look(draw.Style, StyleState.Focus);
-            var overlay = draw with { Radii = ThemeBoxPaint.Scaled(focus.Radius, _factor), Blend = ThemeBlend.At(StyleState.Focus) };
+            var overlay = draw with { Radii = ThemeBoxPaint.Scaled(focus.Radius, _factor), Blend = ThemeBlend.At(StyleState.Focus), Fill = null };
             Back(overlay, focus, focus);
             Front(overlay, focus, focus);
         }
@@ -134,7 +136,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         ThemeTable table = _styles.Table;
         if (from.Shadow.Count + to.Shadow.Count != 0)
             _paint.Shadows(table, draw.Bounds, draw.Radii, from.Shadow, to.Shadow, Strength(from) * draw.Opacity, Strength(to) * draw.Opacity, share, _factor, inner: false);
-        _fills.Draw(table, draw.Bounds, draw.Radii, from.Fill, to.Fill, share, draw.Opacity);
+        _fills.Draw(table, draw.Bounds, draw.Radii, from.Fill, to.Fill, share, draw.Opacity, draw.Fill);
         Pictures(draw, from.Picture, to.Picture, from.PictureMixesWith.Has(draw.Blend.To), fade: false);
     }
 

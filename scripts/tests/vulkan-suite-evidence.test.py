@@ -476,6 +476,7 @@ class ReceiptTests(unittest.TestCase):
             "MetalCanvasInterleavesSpriteRunsAndLayers",
             "MetalCanvasOrdersThemedWidgetsWithSpriteRuns",
             "MetalThemedButtonUsesThePointerAndFrameClock",
+            "MetalCanvasSpriteFontFollowsPassClipAndEditWidth",
             "MetalCanvasBatchKeepsItsWarmStorage",
             "MetalCanvasMatchesTheTransformedSpritePass",
             "MetalCanvasKeepsClipBoundariesAndRecoversFromRefusal",

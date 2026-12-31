@@ -1,3 +1,4 @@
+using KhaozEngine.Gui.Styles;
 using System;
 using System.Globalization;
 using System.Numerics;
@@ -27,7 +28,7 @@ namespace KhaozEngine.Gui
     /// helpers only, <see cref="GuiTheme"/> colours captured at construction, and the <see cref="GuiStyle"/>
     /// affordance knobs.
     /// </summary>
-    public sealed class NumberField
+    public sealed partial class NumberField
     {
         /// <summary>The interactive rectangle: the scrub surface and the typing box.</summary>
         public Rect Bounds;
@@ -140,6 +141,7 @@ namespace KhaozEngine.Gui
             input.BlockInputRegion(Bounds);   // reserve the region even when disabled
 
             Pointer pointer = input.Pointer;
+            _themeHover = pointer.IsHoveringIn(Bounds);
             if (pointer.IsJustPressed) _scrubbedThisGesture = false;   // a fresh press clears the scrub-then-tap guard
 
             if (!Enabled)
@@ -294,6 +296,7 @@ namespace KhaozEngine.Gui
         /// a 1x1 white texture and <paramref name="font"/> renders the numeric text.</summary>
         public void Draw(SpriteBatch batch, Texture2D white, SpriteFont font)
         {
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint)) { DrawThemed(paint, font); return; }
             Vector4 body = !Enabled ? DisabledColor : BackgroundColor;
             Vector4 border = IsEditing && Enabled ? BorderEditingColor : BorderColor;
             if (IsEditing && Enabled) GuiDraw.HoverGlow(batch, white, Bounds, Style);

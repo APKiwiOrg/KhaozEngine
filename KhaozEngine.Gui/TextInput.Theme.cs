@@ -1,0 +1,35 @@
+using System.Numerics;
+using KhaozEngine.Gui.Styles;
+using KhaozEngine.Render2D;
+
+namespace KhaozEngine.Gui;
+
+public sealed partial class TextInput
+{
+    /// <summary>The field style name in the canvas theme, defaulting to field.</summary>
+    public string? StyleName { get; set; }
+
+    /// <summary>The caret style name in the canvas theme, defaulting to field.caret.</summary>
+    public string? CaretStyleName { get; set; }
+
+    private WidgetPart _themeField, _themeCaret, _themeSelection;
+    private bool _themeHover;
+
+    private void DrawThemed(WidgetPaint paint)
+    {
+        if (Opacity <= 0) return;
+        string style = StyleName ?? "field";
+        SpriteFont font = paint.Font(Font, style);
+        var box = paint.Begin(Bounds, style, WidgetPaint.State(selected: IsFocused, hovered: _themeHover),
+            ref _themeField, focus: IsFocused, opacity: Opacity, padX: PadX);
+        bool empty = Text.Length == 0;
+        Vector4? normal = WidgetPaint.CallerColor(TextColor, new(0.90f, 0.90f, 0.94f, 1));
+        Vector4? ink = empty ? WidgetPaint.CallerColor(PlaceholderColor, new(0.39f, 0.39f, 0.47f, 1)) : normal;
+        if (empty && ink is null) ink = paint.Ink(box) with { W = 0.65f };
+        paint.FieldText(font, box, empty ? PlaceholderContent.Resolve() : Text, PrefixContent.Resolve(),
+            IsFocused && !empty, IsFocused && CursorVisible, false, TextScale,
+            ref _themeCaret, ref _themeSelection, CaretStyleName ?? "field.caret", "field.selection", ink, normal,
+            empty ? "" : Text);
+        paint.End(box);
+    }
+}

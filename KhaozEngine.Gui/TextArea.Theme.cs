@@ -1,0 +1,55 @@
+using System;
+using System.Numerics;
+using KhaozEngine.Gui.Styles;
+using KhaozEngine.Primitives;
+using KhaozEngine.Render2D;
+
+namespace KhaozEngine.Gui;
+
+public sealed partial class TextArea
+{
+    /// <summary>The field style name in the canvas theme, defaulting to field.</summary>
+    public string? StyleName { get; set; }
+
+    /// <summary>The caret style name in the canvas theme, defaulting to field.caret.</summary>
+    public string? CaretStyleName { get; set; }
+
+    private SpriteBatch? _themeBatch;
+    private int _layoutFontRevision;
+    private WidgetPart _themeField, _themeCaret;
+    private bool _themeHover;
+
+    private void DrawThemed(SpriteBatch batch, WidgetPaint paint)
+    {
+        _themeBatch = batch;
+        string style = StyleName ?? "field";
+        var box = paint.Begin(Bounds, style, WidgetPaint.State(selected: IsFocused, hovered: _themeHover),
+            ref _themeField, focus: IsFocused, padX: PadX, padY: PadY);
+        paint.BeginClip(Inner);
+        var sink = new ThemeAreaSink(paint, box, paint.Font(Font ?? _measurer as SpriteFont, style),
+            TextScale, CaretStyleName ?? "field.caret", _themeCaret);
+        DrawContent(ref sink, snapText: false);
+        _themeCaret = sink.Caret;
+        paint.EndClip();
+        paint.End(box);
+    }
+
+    private struct ThemeAreaSink(WidgetPaint paint, WidgetBox box, SpriteFont font, float scale, string caretStyle,
+        WidgetPart caret) : ITextAreaSink
+    {
+        internal WidgetPart Caret = caret;
+
+        public void DrawText(string text, Vector2 position, Vector4 color)
+        {
+            if (!(scale > 0) || !float.IsFinite(scale)) return;
+            Vector4? ink = WidgetPaint.CallerColor(color, new(0.90f, 0.90f, 0.94f, 1));
+            if (color == new Vector4(0.39f, 0.39f, 0.47f, 1))
+                ink = paint.Ink(box) with { W = 0.65f };
+            paint.Line(font, text, position, paint.Ink(box, ink), scale);
+        }
+
+        public void DrawCaret(Rect bounds, Vector4 color) =>
+            paint.Box(bounds, caretStyle, StyleState.Rest, ref Caret,
+                fill: WidgetPaint.CallerColor(color, new(0.70f, 0.78f, 1, 1)));
+    }
+}

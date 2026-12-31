@@ -1,3 +1,4 @@
+using KhaozEngine.Gui.Styles;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -24,7 +25,7 @@ namespace KhaozEngine.Gui
     /// <see cref="Font"/> when set, otherwise with the measurer passed to the constructor, and is cached until the
     /// text, inner width, scale or font changes.
     /// </summary>
-    public sealed class TextArea
+    public sealed partial class TextArea
     {
         public const int DefaultMaxLength = 4000;
 
@@ -107,12 +108,11 @@ namespace KhaozEngine.Gui
             }
         }
 
-        ITextMeasurer Measurer => Font ?? _measurer;
+        ITextMeasurer Measurer => WidgetPaint.PartFont(Font ?? _measurer as SpriteFont, _themeBatch, StyleName ?? "field") ?? _measurer;
 
         float LineHeight => Measurer.LineHeight * TextScale;
 
-        Rect Inner => new(Bounds.X + PadX, Bounds.Y + PadY,
-            MathF.Max(0f, Bounds.Width - 2f * PadX), MathF.Max(0f, Bounds.Height - 2f * PadY));
+        Rect Inner => WidgetPaint.Content(Bounds, StyleName ?? "field", Font ?? _measurer as SpriteFont, _themeBatch, PadX, PadY);
 
         float MaxScroll => MathF.Max(0f, _lines.Count * LineHeight - Inner.Height);
 
@@ -137,6 +137,7 @@ namespace KhaozEngine.Gui
         /// so the host knows it consumes the keyboard.</summary>
         public bool Update(Pointer pointer, InputState input, float dt)
         {
+            _themeHover = pointer.IsHoveringIn(Bounds);
             pointer.BlockRegion(Bounds);
             // A frame's edits belong to the area that held focus when the frame began (#1466). An area losing focus
             // to this frame's release still applies them, and one this frame's tap focuses starts on the next frame,
@@ -185,6 +186,8 @@ namespace KhaozEngine.Gui
         /// area. <paramref name="white"/> is a 1x1 white texture. Does nothing without a <see cref="Font"/>.</summary>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint)) { DrawThemed(batch, paint); return; }
+            _themeBatch = null;
             if (Font == null) return;
             if (IsFocused) GuiDraw.HoverGlow(batch, white, Bounds, _style);
             GuiDraw.FillStyled(batch, white, Bounds, _style, Background, IsFocused ? BorderFocused : Border);
@@ -196,7 +199,7 @@ namespace KhaozEngine.Gui
 
         /// <summary>Sends the lines that intersect the inner area, or the placeholder, then the caret. The caret's
         /// X is clamped inside the inner area, because trailing spaces can make a line wider than it.</summary>
-        internal void DrawContent<TSink>(ref TSink sink) where TSink : ITextAreaSink
+        internal void DrawContent<TSink>(ref TSink sink, bool snapText = true) where TSink : ITextAreaSink
         {
             EnsureLayout();
             Rect inner = Inner;
@@ -206,7 +209,7 @@ namespace KhaozEngine.Gui
             {
                 string placeholder = PlaceholderContent.Resolve();
                 if (placeholder.Length > 0)
-                    sink.DrawText(placeholder, new Vector2(MathF.Floor(inner.X), MathF.Floor(inner.Y)), PlaceholderColor);
+                    sink.DrawText(placeholder, Position(inner.X, inner.Y), PlaceholderColor);
             }
             else if (lineHeight > 0f)
             {
@@ -217,7 +220,7 @@ namespace KhaozEngine.Gui
                     TextAreaLine line = _lines[i];
                     if (line.Length == 0) continue;
                     string text = _lineText[i] ??= Text.Substring(line.Start, line.Length);
-                    var position = new Vector2(MathF.Floor(inner.X), MathF.Floor(inner.Y + i * lineHeight - scroll));
+                    var position = Position(inner.X, inner.Y + i * lineHeight - scroll);
                     sink.DrawText(text, position, TextColor);
                 }
             }
@@ -225,9 +228,11 @@ namespace KhaozEngine.Gui
             if (IsFocused && CursorVisible)
             {
                 (int caretLine, float caretX) = CaretPosition();
-                float x = inner.X + MathF.Min(caretX + 1f, MathF.Max(0f, inner.Width - CaretWidth));
+                float x = inner.X + MathF.Min(caretX + (snapText ? 1f : 0f), MathF.Max(0f, inner.Width - CaretWidth));
                 sink.DrawCaret(new Rect(x, inner.Y + caretLine * lineHeight - scroll, CaretWidth, lineHeight), CursorColor);
             }
+
+            Vector2 Position(float x, float y) => snapText ? new(MathF.Floor(x), MathF.Floor(y)) : new(x, y);
         }
 
         /// <summary>Whether this frame carries anything <see cref="TextEntry"/> acts on: committed text, Backspace,
@@ -353,9 +358,10 @@ namespace KhaozEngine.Gui
         void EnsureLayout()
         {
             ITextMeasurer measurer = Measurer;
+            int fontRevision = WidgetPaint.FontRevision(measurer);
             float width = Inner.Width;
             if (ReferenceEquals(_layoutText, Text) && width == _layoutWidth && TextScale == _layoutScale
-                && ReferenceEquals(measurer, _layoutMeasurer))
+                && ReferenceEquals(measurer, _layoutMeasurer) && fontRevision == _layoutFontRevision)
                 return;
             _lines = TextAreaLayout.Wrap(measurer, Text, width, TextScale);
             _lineText = new string?[_lines.Count];
@@ -363,6 +369,7 @@ namespace KhaozEngine.Gui
             _layoutWidth = width;
             _layoutScale = TextScale;
             _layoutMeasurer = measurer;
+            _layoutFontRevision = fontRevision;
             _layoutVersion++;
         }
 

@@ -52,8 +52,7 @@ namespace KhaozEngine.Gui
         public float Opacity = 1f;
 
         bool _hover, _press;
-        private ThemeTransition _themeTransition;
-        private ThemeTextLayout? _themeLayout;
+        private WidgetPart _themePart;
 
         /// <summary>Create a button from localized text.</summary>
         public Button(Rect bounds, LocalizedText label, SpriteFont font, Action? onClick = null)
@@ -82,34 +81,15 @@ namespace KhaozEngine.Gui
         /// 1x1 white texture for the fill.</summary>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
-            if (ThemeWindow.TryOpen(batch, out ThemeFrame frame))
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint))
             {
-                DrawThemed(frame);
+                if (Opacity > 0)
+                    paint.Button(Bounds, StyleName ?? "button", Content.Resolve(),
+                        WidgetPaint.State(Enabled, _press, Selected, _hover), Opacity, LabelScale, ref _themePart);
                 return;
             }
             GuiDraw.DrawButton(batch, white, Font, Bounds, Content, Style.Faded(Opacity), Enabled, Selected, _hover, _press, LabelScale);
         }
 
-        private void DrawThemed(in ThemeFrame frame)
-        {
-            float opacity = float.IsFinite(Opacity) ? float.Clamp(Opacity, 0, 1) : 0;
-            if (opacity == 0) return;
-            Vector4 bounds = frame.Units(Bounds);
-            StyleState state = State();
-            ThemeDrawing boxes = frame.Paint.Boxes;
-            ThemeBox box = boxes.BeginBox(bounds, frame.Assets.Styles.Style(StyleName ?? "button"), state,
-                ref _themeTransition, opacity: opacity);
-            frame.Paint.Text.Label(frame.Assets, box, Content.Resolve(), bounds, _themeLayout ??= new ThemeTextLayout(),
-                ThemeTextAnchor.Centre, wrap: false, scale: LabelScale);
-            boxes.EndBox(box);
-        }
-
-        private StyleState State()
-        {
-            if (!Enabled) return StyleState.Disabled;
-            if (_press) return StyleState.Pressed;
-            if (Selected) return _hover ? StyleState.SelectedHover : StyleState.Selected;
-            return _hover ? StyleState.Hover : StyleState.Rest;
-        }
     }
 }

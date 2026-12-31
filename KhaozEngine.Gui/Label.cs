@@ -32,7 +32,7 @@ namespace KhaozEngine.Gui
         /// wrap width all scale together). Defaults to 1 (the unscaled path).</summary>
         public float Scale = 1f;
 
-        private ThemeTextLayout? _themeLayout;
+        private WidgetPart _themePart;
 
         /// <summary>Create a label from localized text.</summary>
         public Label(Rect bounds, LocalizedText text, SpriteFont font)
@@ -47,16 +47,14 @@ namespace KhaozEngine.Gui
         public void Draw(SpriteBatch batch)
         {
             string text = Content.Resolve();
-            if (ThemeWindow.TryOpen(batch, out ThemeFrame frame))
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint))
             {
-                Vector4 bounds = frame.Units(Bounds);
-                ThemeDrawing boxes = frame.Paint.Boxes;
-                ThemeBox box = boxes.BeginBox(bounds, frame.Assets.Styles.Style(StyleName ?? "text"), StyleState.Rest);
+                var box = paint.Begin(Bounds, StyleName ?? "text", StyleState.Rest, ref _themePart);
                 int horizontal = Align == TextAlign.Left ? 0 : Align == TextAlign.Right ? 2 : 1;
                 var anchor = (ThemeTextAnchor)(horizontal + (VerticalCenter && !Wrap ? 3 : 0));
-                frame.Paint.Text.Label(frame.Assets, box, text, bounds, _themeLayout ??= new ThemeTextLayout(),
-                    anchor, Color == Vector4.One ? null : (KhaozEngine.Primitives.Color)Color, wrap: Wrap, scale: Scale);
-                boxes.EndBox(box);
+                paint.Label(box, text, ref _themePart, anchor, Scale,
+                    Color == Vector4.One ? null : (KhaozEngine.Primitives.Color)Color, Wrap);
+                paint.End(box);
                 return;
             }
             if (Wrap)

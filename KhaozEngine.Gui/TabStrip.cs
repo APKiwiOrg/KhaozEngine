@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Gui.Styles;
 
 namespace KhaozEngine.Gui
 {
@@ -21,6 +22,10 @@ namespace KhaozEngine.Gui
     /// </remarks>
     public static class TabStrip
     {
+        internal static void DrawThemedTab(WidgetPaint paint, Rect bounds, string style, string text, bool enabled,
+            bool selected, bool hover, bool pressed, float opacity, float scale, ref WidgetPart part) =>
+            paint.Button(bounds, style, text, WidgetPaint.State(enabled, pressed, selected, hover), opacity, scale, ref part);
+
         /// <summary>The footprint of the whole wrapped block inside its band: the rect every tab lands in, placed
         /// per <see cref="TabStripMetrics.Align"/>. A block wider than its band starts at the band's edge rather
         /// than outside it.</summary>

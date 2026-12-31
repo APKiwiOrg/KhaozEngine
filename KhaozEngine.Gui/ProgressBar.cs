@@ -1,3 +1,4 @@
+using KhaozEngine.Gui.Styles;
 using System;
 using System.Numerics;
 using KhaozEngine.App;
@@ -41,7 +42,7 @@ namespace KhaozEngine.Gui
     /// fill is flat, matching <see cref="Slider"/>'s fill look. Corners and border come from <see cref="Style"/>.
     /// Non-interactive: there is no Update, so call <see cref="Draw"/> each frame.
     /// </summary>
-    public sealed class ProgressBar
+    public sealed partial class ProgressBar
     {
         /// <summary>The full bar rect (keep the short axis small for a thin bar).</summary>
         public Rect Bounds;
@@ -109,9 +110,10 @@ namespace KhaozEngine.Gui
         /// <see cref="SegmentFillMode.Continuous"/> mode clips into each segment). Pure geometry.</summary>
         public Rect FillRect => FillRectFor(_fraction);
 
-        Rect FillRectFor(float f)
+        Rect FillRectFor(float f) => FillRectFor(InnerBounds, f);
+
+        Rect FillRectFor(Rect inner, float f)
         {
-            Rect inner = InnerBounds;
             return FillDirection switch
             {
                 FillDirection.LeftToRight => new Rect(inner.X, inner.Y, inner.Width * f, inner.Height),
@@ -132,24 +134,23 @@ namespace KhaozEngine.Gui
             int n = SegmentCount;
             if (n <= 1) return new[] { inner };
 
-            float spacing = MathF.Max(0f, SegmentSpacing);
-            bool horiz = IsHorizontal;
-            float axisExtent = horiz ? inner.Width : inner.Height;
-            float segExtent = MathF.Max(0f, (axisExtent - spacing * (n - 1)) / n);
-
             var rects = new Rect[n];
-            for (int i = 0; i < n; i++)
-            {
-                float offset = i * (segExtent + spacing);   // from the origin edge, in fill order
-                rects[i] = FillDirection switch
-                {
-                    FillDirection.LeftToRight => new Rect(inner.X + offset, inner.Y, segExtent, inner.Height),
-                    FillDirection.RightToLeft => new Rect(inner.Right - offset - segExtent, inner.Y, segExtent, inner.Height),
-                    FillDirection.TopToBottom => new Rect(inner.X, inner.Y + offset, inner.Width, segExtent),
-                    _ /* BottomToTop */        => new Rect(inner.X, inner.Bottom - offset - segExtent, inner.Width, segExtent),
-                };
-            }
+            for (int i = 0; i < n; i++) rects[i] = SegmentRect(inner, i, n, MathF.Max(0, SegmentSpacing));
             return rects;
+        }
+
+        private Rect SegmentRect(Rect inner, int index, int count, float spacing)
+        {
+            float axisExtent = IsHorizontal ? inner.Width : inner.Height;
+            float extent = MathF.Max(0, (axisExtent - spacing * (count - 1)) / count);
+            float offset = index * (extent + spacing);
+            return FillDirection switch
+            {
+                FillDirection.LeftToRight => new(inner.X + offset, inner.Y, extent, inner.Height),
+                FillDirection.RightToLeft => new(inner.Right - offset - extent, inner.Y, extent, inner.Height),
+                FillDirection.TopToBottom => new(inner.X, inner.Y + offset, inner.Width, extent),
+                _ => new(inner.X, inner.Bottom - offset - extent, inner.Width, extent),
+            };
         }
 
         /// <summary>
@@ -183,6 +184,11 @@ namespace KhaozEngine.Gui
         /// </summary>
         public void Draw(SpriteBatch batch, Texture2D white, SpriteFont? font = null)
         {
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint))
+            {
+                DrawThemed(paint);
+                return;
+            }
             GuiDraw.FillStyled(batch, white, Bounds, Style,
                 GuiDraw.WithOpacity(TrackColor, Opacity), GuiDraw.WithOpacity(BorderColor, Opacity));
 

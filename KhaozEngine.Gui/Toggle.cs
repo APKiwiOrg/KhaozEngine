@@ -1,3 +1,4 @@
+using KhaozEngine.Gui.Styles;
 using System;
 using System.Numerics;
 using KhaozEngine.Render2D;
@@ -47,6 +48,9 @@ namespace KhaozEngine.Gui
         /// </summary>
         public GuiStyle Style = GuiStyle.Default;
 
+        WidgetPart _themeTrack, _themeKnob;
+        bool _hovered, _pressed, _focused;
+
         public Toggle(Rect bounds, bool isOn = false, Action<bool>? onChanged = null)
         {
             Bounds = bounds; IsOn = isOn; OnChanged = onChanged;
@@ -57,6 +61,9 @@ namespace KhaozEngine.Gui
         /// beneath can check <see cref="Pointer.IsBlocked"/>, matching the retained <see cref="Button"/>.</summary>
         public bool Update(Pointer pointer)
         {
+            _focused = false;
+            _hovered = pointer.IsHoveringIn(Bounds);
+            _pressed = pointer.IsPressingIn(Bounds);
             WasToggled = false;
             pointer.BlockRegion(Bounds);
             if (!Enabled) return false;
@@ -78,6 +85,7 @@ namespace KhaozEngine.Gui
         public bool Update(InputManager input, bool focused, PlayerIndex? player = null)
         {
             bool changed = Update(input.Pointer);
+            _focused = focused;
             if (!focused || !Enabled) return changed;
             if (input.IsMenuSelect(player, out _)) { if (Flip()) changed = true; }
             else if (input.IsSelectNext(player)) { if (Set(true)) changed = true; }
@@ -115,6 +123,13 @@ namespace KhaozEngine.Gui
         /// <summary>Draw the track + thumb. <paramref name="white"/> is a 1x1 white texture.</summary>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint))
+            {
+                if (Opacity > 0)
+                    paint.Toggle(Bounds, IsOn, WidgetPaint.State(Enabled, _pressed, IsOn, _hovered), _focused && Enabled,
+                        Opacity, ref _themeTrack, ref _themeKnob);
+                return;
+            }
             Vector4 track = !Enabled ? DisabledColor : IsOn ? OnColor : OffColor;
             Vector4 border = !Enabled ? OffBorderColor : IsOn ? BorderColor : OffBorderColor;
             // Track keeps its 1px border; the thumb has none (BorderThickness 0). Both flat by default

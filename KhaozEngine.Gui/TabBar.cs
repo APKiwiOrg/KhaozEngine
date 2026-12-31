@@ -1,3 +1,4 @@
+using KhaozEngine.Gui.Styles;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -55,7 +56,7 @@ namespace KhaozEngine.Gui
 
         float _tabWidth;
         float _tabHeight;
-        float _spacing;
+        float? _spacing;
         int _columns;
 
         /// <summary>Fixed tab width. Zero keeps the even-split layout. Both width and height must be positive to opt in.</summary>
@@ -84,7 +85,7 @@ namespace KhaozEngine.Gui
         /// <summary>Horizontal and vertical gap between fixed-size tabs. Default zero.</summary>
         public float Spacing
         {
-            get => _spacing;
+            get => _spacing ?? WidgetPaint.Spacing(StripStyleName ?? "tab.strip", Font, _themeBatch);
             set => _spacing = float.IsFinite(value) && value >= 0f
                 ? value : throw new ArgumentOutOfRangeException(nameof(value));
         }
@@ -281,6 +282,13 @@ namespace KhaozEngine.Gui
         /// <param name="white">A one by one white texture for the fills.</param>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint))
+            {
+                _themeBatch = batch;
+                DrawThemed(paint);
+                return;
+            }
+            _themeBatch = null;
             if (Font == null) return;
 
             GuiStyle active = ActiveStyle.Faded(Opacity);

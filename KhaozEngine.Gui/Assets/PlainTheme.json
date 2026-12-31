@@ -131,22 +131,102 @@
       }
     },
     "field": {
-      "parent": "button"
+      "parent": "box",
+      "text": "text.label",
+      "pad": [
+        8,
+        4,
+        8,
+        4
+      ],
+      "change": 105,
+      "rest": {
+        "fill": "$surface",
+        "border": {
+          "width": 1,
+          "color": "$trim"
+        }
+      },
+      "hover": {
+        "fill": "$raised"
+      },
+      "selected": {
+        "fill": "$raised",
+        "border": {
+          "width": 1,
+          "color": "$selected.hover"
+        }
+      },
+      "disabled": {
+        "fill": "$surface",
+        "ink": "$disabled"
+      },
+      "focus": {
+        "border": {
+          "width": 2,
+          "color": "$ring",
+          "outside": 1
+        }
+      }
     },
     "list.row": {
       "parent": "button"
     },
     "toggle": {
-      "parent": "button"
+      "parent": "button",
+      "radius": 14,
+      "pad": 3,
+      "rest": {
+        "fill": "$surface"
+      },
+      "hover": {
+        "fill": "$hover"
+      },
+      "pressed": {
+        "fill": "$pressed",
+        "move": [
+          0,
+          0
+        ]
+      },
+      "selected": {
+        "fill": "$selected"
+      },
+      "selected.hover": {
+        "fill": "$selected.hover"
+      },
+      "disabled": {
+        "fill": "$surface"
+      }
     },
     "checkbox": {
       "parent": "button"
     },
     "slider": {
-      "parent": "button"
+      "parent": "box",
+      "radius": 4,
+      "change": 105,
+      "rest": {
+        "fill": "$surface"
+      },
+      "hover": {
+        "fill": "$raised"
+      },
+      "disabled": {
+        "fill": "$surface"
+      },
+      "focus": {
+        "border": {
+          "width": 2,
+          "color": "$ring",
+          "outside": 1
+        }
+      }
     },
     "bar": {
-      "radius": 3
+      "radius": 3,
+      "pad": 1,
+      "text": "text.label"
     },
     "bar.fill": {
       "rest": {
@@ -154,8 +234,14 @@
       }
     },
     "bar.front": {
+      "radius": 1,
+      "min": [
+        3,
+        3
+      ],
       "rest": {
-        "fill": "$ring"
+        "fill": "$ring",
+        "border": "none"
       }
     },
     "bar.loss": {
@@ -164,8 +250,11 @@
       }
     },
     "bar.mark": {
+      "radius": 0,
+      "gap": 2,
       "rest": {
-        "fill": "$quiet"
+        "fill": "$trim",
+        "border": "none"
       }
     },
     "text.title": {
@@ -262,10 +351,22 @@
       "parent": "field"
     },
     "field.caret": {
-      "parent": "bar.front"
+      "radius": 0,
+      "min": [
+        2,
+        0
+      ],
+      "rest": {
+        "fill": "$ink",
+        "border": "none"
+      }
     },
     "field.selection": {
-      "parent": "bar.fill"
+      "radius": 2,
+      "rest": {
+        "fill": "$selected",
+        "border": "none"
+      }
     },
     "dropdown": {
       "parent": "field"
@@ -280,13 +381,58 @@
       "parent": "text.heading"
     },
     "toggle.knob": {
-      "parent": "button"
+      "parent": "box",
+      "radius": 12,
+      "change": 105,
+      "rest": {
+        "fill": "$quiet",
+        "border": "none"
+      },
+      "hover": {
+        "fill": "$ink"
+      },
+      "pressed": {
+        "fill": "$quiet"
+      },
+      "selected": {
+        "fill": "$ink"
+      },
+      "selected.hover": {
+        "fill": "$ring"
+      },
+      "disabled": {
+        "fill": "$trim"
+      }
     },
     "slider.fill": {
       "parent": "bar.fill"
     },
     "slider.knob": {
-      "parent": "button"
+      "parent": "button",
+      "min": [
+        12,
+        12
+      ],
+      "radius": 5,
+      "rest": {
+        "fill": "$quiet"
+      },
+      "hover": {
+        "fill": "$ink"
+      },
+      "pressed": {
+        "fill": "$selected.hover",
+        "move": [
+          0,
+          0
+        ]
+      },
+      "selected": {
+        "fill": "$ink"
+      },
+      "disabled": {
+        "fill": "$trim"
+      }
     },
     "scrollbar": {
       "parent": "box"
@@ -310,7 +456,10 @@
       "parent": "text.label"
     },
     "slot.cooldown": {
-      "parent": "scrim"
+      "rest": {
+        "fill": "#05060999",
+        "border": "none"
+      }
     },
     "drag": {
       "parent": "button"

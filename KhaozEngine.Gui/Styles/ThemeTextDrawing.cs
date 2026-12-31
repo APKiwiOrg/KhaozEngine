@@ -44,15 +44,16 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
 
     internal void Label(ThemeAssets assets, in ThemeBox box, string value, Vector4 bounds,
         ThemeTextLayout layout, ThemeTextAnchor anchor = ThemeTextAnchor.TopLeft, Color? color = null, int maxLines = int.MaxValue,
-        bool? wrap = null, float scale = 1)
+        bool? wrap = null, float scale = 1, bool stableMetrics = false)
     {
         ThemeStyles styles = assets.Styles;
         ref readonly StyleLook from = ref styles.Look(box.Style, box.Blend.From);
         ref readonly StyleLook to = ref styles.Look(box.Style, box.Blend.To);
-        int row = box.Blend.Current == box.Blend.To ? to.TextRow : from.TextRow;
+        int row = stableMetrics ? styles.Look(box.Style, StyleState.Rest).TextRow :
+            box.Blend.Current == box.Blend.To ? to.TextRow : from.TextRow;
         Vector4 ink = color is { } supplied ? supplied : ThemeInk.Blend(from.Ink, to.Ink, box.Blend.Share);
         Draw(assets, row, ThemeBoxPaint.WithAlpha(ink, box.Opacity), value, bounds + new Vector4(box.Move, 0, 0),
-            layout, anchor, maxLines, wrap, scale);
+            layout, anchor, maxLines, wrap, scale, keepSpaces: stableMetrics);
     }
 
     internal static Vector4 NamedInk(ThemeStyles styles, in ThemeBox box, in TextLook look)
@@ -65,11 +66,11 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
     }
 
     private void Draw(ThemeAssets assets, int row, Vector4 ink, string value, Vector4 bounds, ThemeTextLayout layout,
-        ThemeTextAnchor anchor, int maxLines, bool? wrap = null, float scale = 1)
+        ThemeTextAnchor anchor, int maxLines, bool? wrap = null, float scale = 1, bool keepSpaces = false)
     {
         if (bounds.Z <= 0 || bounds.W <= 0 || ink.W <= 0 || value.Length == 0 || !float.IsFinite(scale) || scale <= 0) return;
         ref readonly TextLook look = ref assets.Styles.Table.Text(row);
-        layout = layout.ForDrawing(assets, row, value, bounds.Z, bounds.W, maxLines, wrap, scale);
+        layout = layout.ForDrawing(assets, row, value, bounds.Z, bounds.W, maxLines, wrap, scale, keepSpaces);
         if (layout.Lines.Count == 0) return;
 
         float factor = assets.DrawingFactor;

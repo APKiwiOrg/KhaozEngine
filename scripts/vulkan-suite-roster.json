@@ -504,6 +504,7 @@
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeFramesRetainTheirEndsAndRepeatPeriod",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasOrdersThemedWidgetsWithSpriteRuns",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemedButtonUsesThePointerAndFrameClock",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasSpriteFontFollowsPassClipAndEditWidth",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasInterleavesSpriteRunsAndLayers",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasBatchKeepsItsWarmStorage",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasMatchesTheTransformedSpritePass",

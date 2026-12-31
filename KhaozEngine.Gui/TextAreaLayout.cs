@@ -46,6 +46,8 @@ namespace KhaozEngine.Gui
             int line = LineOf(lines, caret);
             TextAreaLine l = lines[line];
             int end = Math.Min(caret, l.Start + l.Length);
+            if (font is SpriteFont { CanvasSource: not null } themed)
+                return (line, ThemeCaret(themed, text, l.Start, end, l.Start + l.Length) * scale);
             float x = 0f;
             for (int i = l.Start; i < end;)
             {
@@ -67,6 +69,21 @@ namespace KhaozEngine.Gui
             int end = Math.Min(l.Start + l.Length, text.Length);
             if (l.Length > 0 && line + 1 < lines.Count && lines[line + 1].Start == end)
                 end = PreviousBoundary(text, l.Start, end);
+            if (font is SpriteFont { CanvasSource: not null } themed)
+            {
+                int lineEnd = l.Start + l.Length;
+                float previous = 0;
+                for (int i = l.Start; i < end;)
+                {
+                    int next = i + ScalarLength(text, i, end);
+                    float right = ThemeCaret(themed, text, l.Start, next, lineEnd) * scale;
+                    if (x < (previous + right) / 2) return i;
+                    previous = right;
+                    i = next;
+                }
+                return end;
+            }
+
             float left = 0f;
             for (int i = l.Start; i < end;)
             {
@@ -88,9 +105,10 @@ namespace KhaozEngine.Gui
             {
                 int runEnd = RunEnd(text, i, stop);
                 float w = font.Measure(text.AsSpan(i, runEnd - i)).X * scale;
-                if (text[i] == ' ' || lineWidth + w <= width)
+                float joined = WithPredecessor(font, text, lineStart, i, runEnd, scale, w);
+                if (text[i] == ' ' || lineWidth + joined <= width)
                 {
-                    lineWidth += w;
+                    lineWidth += joined;
                 }
                 else
                 {
@@ -116,16 +134,36 @@ namespace KhaozEngine.Gui
             {
                 int n = ScalarLength(text, i, end);
                 float w = font.Measure(text.AsSpan(i, n)).X * scale;
-                if (i > lineStart && lineWidth + w > width)
+                float joined = WithPredecessor(font, text, lineStart, i, i + n, scale, w);
+                if (i > lineStart && lineWidth + joined > width)
                 {
                     lines.Add(new TextAreaLine(lineStart, i - lineStart));
                     lineStart = i;
                     lineWidth = 0f;
+                    joined = w;
                 }
-                lineWidth += w;
+                lineWidth += joined;
                 i += n;
             }
             return lineWidth;
+        }
+
+        private static float ThemeCaret(SpriteFont font, string text, int start, int boundary, int end)
+        {
+            if (boundary <= start) return 0;
+            if (boundary >= end) return font.Measure(text.AsSpan(start, end - start)).X;
+            int units = ScalarLength(text, boundary, end);
+            return font.Measure(text.AsSpan(start, boundary + units - start)).X -
+                font.Measure(text.AsSpan(boundary, units)).X;
+        }
+
+        private static float WithPredecessor(ITextMeasurer font, string text, int start, int at, int end,
+            float scale, float standalone)
+        {
+            if (at <= start || font is not SpriteFont { CanvasSource: not null }) return standalone;
+            int previous = PreviousBoundary(text, start, at);
+            return (font.Measure(text.AsSpan(previous, end - previous)).X -
+                font.Measure(text.AsSpan(previous, at - previous)).X) * scale;
         }
 
         static void SplitScalars(string text, int start, int stop, List<TextAreaLine> lines)

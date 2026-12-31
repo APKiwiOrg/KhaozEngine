@@ -30,7 +30,7 @@ namespace KhaozEngine.Gui
     /// the same control through both in one frame.
     /// </para>
     /// </summary>
-    public sealed class GuiSurface
+    public sealed partial class GuiSurface
     {
         readonly Texture2D _white;
         readonly List<Rect> _blocked = new();
@@ -86,6 +86,7 @@ namespace KhaozEngine.Gui
         /// </summary>
         public void Begin(SpriteBatch? batch, Pointer pointer)
         {
+            _themeParts?.BeginFrame();
             _batch = batch;
             _pointer = pointer;
             _blocked.Clear();
@@ -100,6 +101,7 @@ namespace KhaozEngine.Gui
         {
             _blocked.Add(rect);
             if (_batch is null) return;
+            if (DrawThemePanel(rect, fill)) return;
             GuiDraw.Fill(_batch, _white, rect, fill);
         }
 
@@ -108,6 +110,7 @@ namespace KhaozEngine.Gui
         {
             _blocked.Add(rect);
             if (_batch is null) return;
+            if (DrawThemePanel(rect, fill)) return;
             GuiDraw.Fill(_batch, _white, rect, fill);
             GuiDraw.Border(_batch, _white, rect, borderThickness, border);
         }
@@ -117,6 +120,7 @@ namespace KhaozEngine.Gui
         {
             _blocked.Add(rect);
             if (_batch is null) return;
+            if (DrawThemePanel(rect, style.Fill)) return;
             GuiDraw.FillStyled(_batch, _white, rect, style, style.Fill, style.Border);
         }
 
@@ -127,7 +131,7 @@ namespace KhaozEngine.Gui
         /// </summary>
         public void Icon(Rect rect, string id, Vector4 tint)
         {
-            if (_batch is null || IconAtlas is null) return;
+            if (_batch is null || DrawThemeIcon(rect, id, tint) || IconAtlas is null) return;
             if (!IconAtlas.TryGet(id, out var tex, out var uv)) return;
             _batch.Draw(tex, new Vector4(rect.X, rect.Y, rect.Width, rect.Height), uv, (Color)tint);
         }
@@ -142,6 +146,7 @@ namespace KhaozEngine.Gui
         public void Image(Rect rect, Texture2D tex, Vector4 srcUV, Vector4 tint)
         {
             if (_batch is null) return;
+            if (DrawThemeImage(rect, tex, srcUV, tint)) return;
             _batch.Draw(tex, new Vector4(rect.X, rect.Y, rect.Width, rect.Height), srcUV, (Color)tint);
         }
 
@@ -159,6 +164,7 @@ namespace KhaozEngine.Gui
         public void CooldownOverlay(Rect rect, float fraction, Vector4? tint = null)
         {
             if (_batch is null) return;
+            if (DrawThemeCooldown(rect, fraction, tint)) return;
             GuiDraw.CooldownSweep(_batch, _white, rect, fraction, tint ?? DefaultCooldownTint);
         }
 
@@ -167,6 +173,7 @@ namespace KhaozEngine.Gui
         {
             _blocked.Add(rect);
             if (_batch is null) return;
+            if (DrawThemeSwatch(rect, color)) return;
             GuiDraw.Fill(_batch, _white, rect, color);
         }
 
@@ -175,7 +182,9 @@ namespace KhaozEngine.Gui
         public void Label(SpriteFont font, LocalizedText text, Vector2 pos, Vector4 color, float scale = 1f)
         {
             if (_batch is null) return;
-            _batch.DrawString(font, text.Resolve(), pos, (Color)color, scale);
+            string resolved = text.Resolve();
+            if (DrawThemeLabel(font, resolved, pos, color, scale)) return;
+            _batch.DrawString(font, resolved, pos, (Color)color, scale);
         }
 
         /// <summary>
@@ -187,6 +196,7 @@ namespace KhaozEngine.Gui
         {
             if (_batch is null) return;
             string s = text.Resolve();
+            if (DrawThemeLabel(rect, s, color, align, scale)) return;
             Vector2 pos = GuiDraw.AlignedTextPos(rect, font.Measure(s), font.LineHeight, align, scale, pad: 6f);
             _batch.DrawString(font, s, pos, (Color)color, scale);
         }
@@ -216,7 +226,8 @@ namespace KhaozEngine.Gui
             if (_batch is null) return clicked;
 
             bool pressing = p.IsPressingIn(rect);
-            GuiDraw.DrawButton(_batch, _white, font, rect, label, style, enabled, selected, hovering, pressing, scale);
+            if (!DrawThemeButton(rect, label, style, enabled, selected, hovering, pressing, scale))
+                GuiDraw.DrawButton(_batch, _white, font, rect, label, style, enabled, selected, hovering, pressing, scale);
 
             return clicked;
         }
@@ -235,6 +246,7 @@ namespace KhaozEngine.Gui
             if (_batch is null) return clicked;
 
             bool pressing = p.IsPressingIn(rect);
+            if (DrawThemeIconButton(rect, iconId, style, enabled, selected, hovering, pressing)) return clicked;
             Vector4 fill = !enabled ? style.DisabledFill
                 : selected ? style.SelectedFill
                 : pressing ? style.Press
@@ -262,6 +274,7 @@ namespace KhaozEngine.Gui
             _blocked.Add(rect);
             if (_batch is null) return;
 
+            if (DrawThemeStatChip(rect, iconId, label, value, font, style, scale)) return;
             GuiDraw.FillStyled(_batch, _white, rect, style, style.Fill, style.Border);
 
             float pad = rect.Height * 0.18f;
@@ -313,7 +326,8 @@ namespace KhaozEngine.Gui
 
             if (_batch is null) return result;
 
-            GuiDraw.DrawSlider(_batch, _white, rect, result, style, enabled, hovering, dragging);
+            if (!DrawThemeSlider(rect, result, enabled, hovering, dragging))
+                GuiDraw.DrawSlider(_batch, _white, rect, result, style, enabled, hovering, dragging);
             return result;
         }
 

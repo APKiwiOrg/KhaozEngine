@@ -156,6 +156,7 @@ worlddata.TilesLattice
 worlddata.TilesLowest
 worlddata.TilesBoxes
 worlddata.TilesPhysicsRows
+worlddata.TilesColliders
 worlddata.TilesCells
 worlddata.TilesMesh
 worlddata.TilesGroundChannels

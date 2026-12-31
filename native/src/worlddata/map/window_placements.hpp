@@ -1,11 +1,11 @@
 #pragma once
 
-#include "map_text.hpp"
 #include "placement_render_rows.hpp"
 #include "placement_roofs.hpp"
 #include "window_preparation.hpp"
 
-#include <set>
+#include <string>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 
@@ -22,7 +22,7 @@ struct window_placement_cell {
 struct window_placement_rows {
     scene_acquisition_admission::workspace charge;
     std::shared_ptr<const scoped_scene> scene{};
-    std::set<std::string, ordinal_less> layer_ids{};
+    std::vector<std::string> layer_ids{};
     std::optional<placement_roof_product> roofs{};
     /// The ordinary rows, then the members of one cell after the other.
     std::vector<placement_render_row> rows{};

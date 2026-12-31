@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -46,6 +47,16 @@ std::vector<khaoz::worlddata::digest256> stamps_of(const map_placement_trace::wi
             stamps.push_back(khaoz::worlddata::sha256(std::as_bytes(std::span(chunk->digest))));
     }
     return stamps;
+}
+
+/// Ends a product and compares what it frees with what the ledger gets back. The object itself belongs to the caller.
+template <typename Product>
+void check_own_storage(std::unique_ptr<Product>& product, const map::window_preparation& window) {
+    const auto live = counted::live_bytes();
+    const auto held = map_placement_trace::held(window);
+    product.reset();
+    const auto freed = live - counted::live_bytes() - static_cast<std::ptrdiff_t>(sizeof(Product));
+    CHECK(freed <= static_cast<std::ptrdiff_t>(held - map_placement_trace::held(window)));
 }
 
 /// Each allocation near an end of a piece and some between them. The long middles are acquisitions and roofs, whose own
@@ -147,13 +158,18 @@ TEST_CASE("the products of a window account for the storage they keep" *
             continue;
         const auto* rows = choice.placements->rows();
         REQUIRE(rows != nullptr);
-        auto excluded = map::scene_publication_excluded_bytes(*rows->scene);
+        // The scenes are charged with some room, which would hide what a product forgets to charge.
+        std::vector<std::shared_ptr<const map::scoped_scene>> scenes{rows->scene};
         for (const auto& cell : rows->cells)
-            excluded += map::scene_publication_excluded_bytes(*cell.scene);
+            scenes.push_back(cell.scene);
+        std::uint64_t excluded = 0;
+        for (const auto& scene : scenes)
+            excluded += map::scene_publication_excluded_bytes(*scene);
         const auto held = map_placement_trace::held(window);
         const auto allocated = counted::live_bytes();
-        choice.placements.reset();
-        choice.plants.reset();
+        check_own_storage(choice.placements, window);
+        check_own_storage(choice.plants, window);
+        scenes.clear();
         CHECK(allocated - counted::live_bytes() <= static_cast<std::ptrdiff_t>(held + excluded));
         CHECK(map_placement_trace::held(window) == 0);
         ++whole;

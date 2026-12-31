@@ -5283,7 +5283,8 @@ each compilation, because its paint takes faces that its own limit does not know
 cell scenes and roof evaluators that own them. Preparation reserves routing, publication and roof
 storage before allocation. Roof planning and validation use temporary workspace, and finished roof
 buffers retain the record index, spaces, geometry and intent. Placement inventory charges use fixed
-object sizes and row counts across the supported standard libraries.
+object sizes and row counts across the supported standard libraries. What a whole window keeps
+is charged with the size of its own objects, lists and texts.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks

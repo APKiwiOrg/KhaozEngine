@@ -7,6 +7,7 @@
 #include "refusal_error.hpp"
 #include "root_surfaces.hpp"
 #include "scene_generation.hpp"
+#include "window_bytes.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -127,16 +128,6 @@ struct prepared_cell {
     std::optional<placement_roof_product> roofs;
 };
 
-constexpr std::size_t prepared_cell_bytes = 640;
-constexpr std::size_t window_bytes = 640;
-constexpr std::size_t window_cell_bytes = 640;
-constexpr std::size_t window_row_bytes = 320;
-
-static_assert(!membership_byte_sizes::release_container_layout || sizeof(prepared_cell) <= prepared_cell_bytes);
-static_assert(!membership_byte_sizes::release_container_layout || sizeof(window_placement_rows) <= window_bytes);
-static_assert(!membership_byte_sizes::release_container_layout || sizeof(window_placement_cell) <= window_cell_bytes);
-static_assert(!membership_byte_sizes::release_container_layout || sizeof(placement_render_row) <= window_row_bytes);
-
 prepared_cell prepare_cell(window_inputs& window, const checked_placement_policy& policy, placement_cell_key key) {
     auto& shared = window.ledger();
     auto memory = shared.begin();
@@ -220,15 +211,12 @@ void add_cell_rows(window_placement_rows& product, const prepared_cell& cell,
 }
 
 void finish_cell(window_placement_rows& product, prepared_cell cell, float tile, std::size_t first) {
-    auto layer = product.layer_ids.find(cell.key.layer);
-    if (layer == product.layer_ids.end()) {
-        constexpr std::size_t layer_bytes = 80;
-        static_assert(!membership_byte_sizes::release_container_layout ||
-                      sizeof(std::string) + membership_byte_sizes::tree_links + 16 <= layer_bytes);
-        product.charge.reserve(layer_bytes + cell.key.layer.size() + 1);
-        layer = product.layer_ids.emplace(cell.key.layer).first;
+    // The cells come layer by layer.
+    if (product.layer_ids.empty() || product.layer_ids.back() != cell.key.layer) {
+        product.charge.reserve(new_text_bytes(cell.key.layer.size()));
+        product.layer_ids.emplace_back(cell.key.layer);
     }
-    cell.key.layer = *layer;
+    cell.key.layer = product.layer_ids.back();
     auto rows = std::span(product.rows).subspan(first, cell.members.size());
     auto y = std::numeric_limits<std::int64_t>::max();
     for (auto& row : rows) {
@@ -314,7 +302,7 @@ void window_placements::select(window_inputs& window) {
         return;
     const auto tile = scene.generation().lease().picture().root->tile_size();
     made.keys = select_cells(tile, scene.product().transforms(), made.routes, made.choice, clustered);
-    made.cell_storage.reserve(made.keys.size() * prepared_cell_bytes);
+    made.cell_storage.reserve(made.keys.size() * sizeof(prepared_cell));
     made.cells.reserve(made.keys.size());
 }
 
@@ -329,10 +317,15 @@ void window_placements::make_rows(window_inputs& window) {
     auto& ledger = window.ledger();
     auto& [routing, routes, choice, policy, keys, cell_storage, cells] = *selection_;
     auto charge = ledger.begin();
-    charge.reserve(window_bytes + cells.size() * window_cell_bytes);
+    charge.reserve(sizeof(window_placement_rows) + cells.size() * sizeof(window_placement_cell));
     rows_ = std::make_unique<window_placement_rows>(window_placement_rows{std::move(charge)});
     auto& result = *rows_;
     result.cells.reserve(cells.size());
+    std::size_t layers = 0;
+    for (std::size_t n = 0; n < cells.size(); ++n)
+        layers += n == 0 || cells[n].key.layer != cells[n - 1].key.layer ? 1 : 0;
+    result.charge.reserve(layers * sizeof(std::string));
+    result.layer_ids.reserve(layers);
     result.scene = window.scene().scene;
     auto roof_index_memory = ledger.begin();
     const auto window_roofs = window_roof_ids(product, cells, roof_index_memory);
@@ -340,7 +333,7 @@ void window_placements::make_rows(window_inputs& window) {
         static_cast<std::size_t>(std::ranges::count(routes, placement_route::ordinary, &routed_placement::route));
     for (const auto& cell : cells)
         count += cell.members.size();
-    result.charge.reserve(count * window_row_bytes);
+    result.charge.reserve(count * sizeof(placement_render_row));
     result.rows.reserve(count);
     const auto poses = product.transforms();
     for (const auto& route : routes)

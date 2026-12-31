@@ -1,7 +1,9 @@
 #include "window_plants.hpp"
 
+#include "membership_byte_sizes.hpp"
 #include "scene_foliage_kernel.hpp"
 #include "scene_preparation_inventory.hpp"
+#include "window_bytes.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -10,12 +12,7 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-// The charges of what a window keeps, each below the managed one for the same thing.
-constexpr std::uint64_t chunk_row_bytes = 24, name_row_bytes = 32, key_row_bytes = 64, digest_bytes = 64,
-                        shared_row_bytes = 32, plant_row_bytes = 96;
-
-static_assert(sizeof(std::shared_ptr<const window_plant_chunk>) <= chunk_row_bytes);
-static_assert(sizeof(scene_resource_identity) <= key_row_bytes);
+constexpr std::uint64_t plant_row_bytes = 96;
 
 window_status window_status_of(plant_status status) noexcept {
     switch (status) {
@@ -37,13 +34,6 @@ window_status window_status_of(plant_status status) noexcept {
         return window_status::invalid;
     }
     return window_status::invalid;
-}
-
-std::uint64_t name_bytes(const std::vector<std::string>& names) noexcept {
-    std::uint64_t bytes = 0;
-    for (const auto& name : names)
-        bytes += name_row_bytes + name.size();
-    return bytes;
 }
 
 scene_foliage_window plan(window_inputs& window, std::int32_t owner_candidates,
@@ -165,9 +155,9 @@ void window_plants::make_chunk(window_inputs& window) {
                              batch.refusal ? std::optional(refusal(*batch.refusal)) : std::nullopt,
                              std::move(batch.capacity));
     auto charge = window.ledger().begin();
-    charge.reserve(sizeof(window_plant_chunk) + shared_row_bytes + digest_bytes +
-                   plant_row_bytes * batch.columns.xs.size() + name_bytes(batch.columns.models) +
-                   name_bytes(batch.columns.supports));
+    charge.reserve(sizeof(window_plant_chunk) + membership_byte_sizes::shared_control + text_bytes(batch.digest) +
+                   plant_row_bytes * batch.columns.xs.size() + text_list_bytes(batch.columns.models) +
+                   text_list_bytes(batch.columns.supports));
     samples_ += static_cast<std::int64_t>(batch.columns.xs.size());
     chunk_bytes_ += charge.bytes();
     rows_->chunks.push_back(std::make_shared<const window_plant_chunk>(
@@ -180,11 +170,8 @@ void window_plants::release_inputs() {
     rows_->layers = std::move(capture_->layers);
     capture_.reset();
     // The lists stay, inside the charge that just went.
-    const auto& witness = rows_->witness;
-    const auto keys =
-        witness.required.size() + witness.present.size() + witness.known_empty.size() + witness.unavailable.size();
-    rows_->charge.reserve(chunk_row_bytes * rows_->chunks.size() + key_row_bytes * keys + digest_bytes +
-                          name_bytes(rows_->layers));
+    rows_->charge.reserve(sizeof(window_plant_rows) + witness_bytes(rows_->witness) + text_bytes(rows_->snapshot) +
+                          text_list_bytes(rows_->layers) + list_bytes(rows_->chunks));
 }
 
 } // namespace khaoz::worlddata::map

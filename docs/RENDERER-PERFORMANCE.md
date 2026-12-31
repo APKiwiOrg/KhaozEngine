@@ -348,8 +348,8 @@ frame is added. These headless lifetime proofs do not establish native acceptanc
 
 Every scene of the workload and of the headless traces names the managed renderer, because the baselines are
 managed and the traces read `PassObserver`, so a change of the engine default cannot change what is measured.
-Each recipe report's `renderer.managedFrames` fact counts the records that `Scene3D.LastFrameRenderer` reported
-as managed.
+Each recipe report's `renderer.managedFrames` fact counts the records that the scene reported as
+managed.
 
 The outer GPU pair precedes the host clear and follows native command-list End finalization.
 `TotalOnly` brackets the frame with two queries. `PerPass` adds frozen parent/child scopes and

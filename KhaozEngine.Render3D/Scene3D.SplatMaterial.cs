@@ -73,14 +73,6 @@ namespace KhaozEngine.Render3D
         /// device, and not on the per-frame path.</summary>
         public byte[] DebugReadSplatAlbedoMip(SplatMaterialHandle h, int mipLevel, int arrayLayer, out int width, out int height)
         {
-            if (_nativeRenderer is not null)
-                throw new NativeRendererException(NativeRendererRefusal.SplatAlbedoReadbackRequiresManaged,
-                    "The public splat albedo readback requires the managed renderer.");
-            return ReadSplatAlbedoMip(h, mipLevel, arrayLayer, out width, out height);
-        }
-
-        internal byte[] ReadSplatAlbedoMip(SplatMaterialHandle h, int mipLevel, int arrayLayer, out int width, out int height)
-        {
             if (!h.IsValid) throw new ArgumentException("splat material handle is Invalid.", nameof(h));
             if (_nativeRenderer is { } native)
                 return ReadNativeSplatAlbedo(native.Assets, h, mipLevel, arrayLayer, out width, out height);

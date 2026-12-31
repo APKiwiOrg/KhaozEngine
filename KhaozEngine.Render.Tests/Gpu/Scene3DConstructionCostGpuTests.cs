@@ -15,10 +15,10 @@ public sealed class Scene3DConstructionCostGpuTests
     const string ModelProgram = "model.rigid";
 
     [MetalCandidateTheory]
-    [InlineData(RendererKind.Managed)]
-    [InlineData(RendererKind.Native)]
+    [InlineData(RendererArm.Managed)]
+    [InlineData(RendererArm.Native)]
     [SupportedOSPlatform("macos")]
-    public void A_second_scene_on_the_same_Metal_device_compiles_no_library(RendererKind renderer)
+    public void A_second_scene_on_the_same_Metal_device_compiles_no_library(RendererArm renderer)
     {
         using var device = new CppMetalProvider().CreateHeadless().Device;
         using var fresh = new CppMetalProvider().CreateHeadless().Device;
@@ -30,7 +30,7 @@ public sealed class Scene3DConstructionCostGpuTests
 
         string[] CompiledSources(IGpuDevice device) => MetalLibraryCompileObservation.Capture(device, () =>
             {
-                if (renderer == RendererKind.Native) DrawNativeFrame(device);
+                if (renderer == RendererArm.Native) DrawNativeFrame(device);
                 else BuildScene(device);
             })
             .Select(compile => compile.Source).Order(StringComparer.Ordinal).ToArray();

@@ -16,6 +16,7 @@ internal static unsafe class TileLoadedRows
 
     private static TileObject[] ReadObjects(TileNativeBlock block, Dictionary<string, string> strings)
     {
+        ObjectDisposedException.ThrowIf(block.HasEnded, block);
         if (block.Kind != TileBlockKind.Objects) throw new InvalidDataException("Invalid shared tile object block.");
         var rows = new ReadOnlySpan<khaoz_tiles_object_slot>(block.Data, block.Slots);
         var text = new TextReader(block, strings);
@@ -36,6 +37,7 @@ internal static unsafe class TileLoadedRows
 
     private static TileMarker[] ReadMarkers(TileNativeBlock block, Dictionary<string, string> strings)
     {
+        ObjectDisposedException.ThrowIf(block.HasEnded, block);
         if (block.Kind != TileBlockKind.Markers) throw new InvalidDataException("Invalid shared tile marker block.");
         var rows = new ReadOnlySpan<khaoz_tiles_marker_slot>(block.Data, block.Slots);
         var text = new TextReader(block, strings);

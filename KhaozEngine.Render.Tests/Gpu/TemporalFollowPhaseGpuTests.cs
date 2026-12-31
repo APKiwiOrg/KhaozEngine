@@ -56,11 +56,8 @@ namespace KhaozEngine.Tests.Gpu
     /// first, and so does each UltraPerformance walk the past-the-reach fact holds.
     /// </para>
     /// </summary>
-    public sealed partial class TemporalFollowPhaseGpuTests(TemporalFollowCameraRuns ortho,
-        TemporalPerspectiveFollowRuns perspective, TemporalFollowLinesRuns lines, TemporalFollowStopRuns stops,
-        ITestOutputHelper output)
-        : IClassFixture<TemporalFollowCameraRuns>, IClassFixture<TemporalPerspectiveFollowRuns>,
-            IClassFixture<TemporalFollowLinesRuns>, IClassFixture<TemporalFollowStopRuns>
+    public sealed partial class TemporalFollowPhaseGpuTests(TemporalFollowRuns runs, ITestOutputHelper output)
+        : IClassFixture<TemporalFollowRuns>
     {
         const TemporalUpscale N = TemporalUpscale.Native, Q = TemporalUpscale.Quality,
             P = TemporalUpscale.Performance, U = TemporalUpscale.UltraPerformance;
@@ -74,13 +71,13 @@ namespace KhaozEngine.Tests.Gpu
 
         TemporalHistoryDetail _detail;
 
-        TemporalFollowCameraRuns Ortho => ortho.For(_detail);
+        TemporalFollowCameraRuns Ortho => runs.Ortho.For(_detail);
 
-        TemporalPerspectiveFollowRuns Perspective => perspective.For(_detail);
+        TemporalPerspectiveFollowRuns Perspective => runs.Perspective.For(_detail);
 
-        TemporalFollowLinesRuns Lines => lines.For(_detail);
+        TemporalFollowLinesRuns Lines => runs.Lines.For(_detail);
 
-        TemporalFollowStopRuns Stops => stops.For(_detail);
+        TemporalFollowStopRuns Stops => runs.Stops.For(_detail);
 
         /// <summary>The length of <paramref name="preset"/>'s jitter sequence at 320 x 180: 8 at Native, 18 at Quality,
         /// 32 at Performance and 72 at UltraPerformance.</summary>
@@ -131,6 +128,11 @@ namespace KhaozEngine.Tests.Gpu
             output.WriteLine(FullTable ? "the full table"
                 : $"the default cells only. Set {TemporalStabilityRuns.TableVariable}=1 for the full table");
         }
+
+        // The full table reads every run, so it draws every cold floor.
+        static FollowBoundTest? Over(Func<int, int> bound, Func<int, int?> pastBound) => FullTable ? null
+            : (near, past) => near.Total.Excess > bound(near.Total.Checked)
+                || past.Total.Excess > pastBound(past.Total.Checked);
 
         /// <summary>A walk's trail past the reconstruction's reach over its start phases
         /// (<see cref="TemporalFollowCameraRuns.BeyondSpill"/>), at Quality, Performance and UltraPerformance, against
@@ -195,17 +197,17 @@ namespace KhaozEngine.Tests.Gpu
                     bool asserted = speed == 1f && preset != U || preset == Q && speed == 0.5f;
                     if (!FullTable && !asserted) continue;
                     int[] phases = Phases(preset, every);
-                    CrossingTrail[] runs = phases.Select(p => Ortho.Run(preset, speed, phase: p)).ToArray();
+                    int Bound(int count) => TemporalFollowCameraGpuTests.Bound(preset, speed, count, _detail)!.Value;
+                    int? PastBound(int count) => TemporalFollowCameraGpuTests.SpillBound(preset, speed, count, _detail);
+                    FollowBoundTest? over = Over(Bound, PastBound);
+                    CrossingTrail[] runs = phases.Select(p => Ortho.Run(preset, speed, phase: p, over: over)).ToArray();
                     foreach (CrossingTrail c in runs)
                         Assert.True(c.Total.Checked > 0, $"{c.Name}: the trail region measured nothing");
                     sweeps.Add(new PhaseSweep($"{preset} {speed}", phases, runs.Select(c => c.Total.Excess).ToArray(),
-                        runs.Select(c => TemporalFollowCameraGpuTests.Bound(preset, speed, c.Total.Checked, _detail)!.Value)
-                            .ToArray()));
+                        runs.Select(c => Bound(c.Total.Checked)).ToArray()));
                     output.WriteLine(sweeps[^1].Row("ortho"));
                     if (PastTheReach($"{preset} {speed}", preset, phases,
-                        p => Ortho.BeyondSpill(preset, speed, phase: p),
-                        count => TemporalFollowCameraGpuTests.SpillBound(preset, speed, count, _detail)) is not { } past)
-                        continue;
+                        p => Ortho.BeyondSpill(preset, speed, phase: p, over: over), PastBound) is not { } past) continue;
                     sweeps.Add(past);
                     output.WriteLine(past.Row("ortho"));
                 }
@@ -250,19 +252,22 @@ namespace KhaozEngine.Tests.Gpu
                             if (!FullTable && !defaults.Contains(cell)) continue;
                             int[] phases = Phases(preset, PerspectiveEvery.Contains(cell)
                                 && (FullTable || preset != U));
+                            int Bound(int count) =>
+                                TemporalPerspectiveFollowGpuTests.Bound(pitch, heading, speed, preset, count);
+                            int? PastBound(int count) =>
+                                TemporalPerspectiveFollowGpuTests.ReachBound(pitch, heading, speed, preset, count);
+                            FollowBoundTest? over = Over(Bound, PastBound);
                             CrossingTrail[] runs = phases
-                                .Select(p => Perspective.Run(preset, speed, pitch, heading, phase: p)).ToArray();
+                                .Select(p => Perspective.Run(preset, speed, pitch, heading, phase: p, over: over)).ToArray();
                             foreach (CrossingTrail c in runs)
                                 Assert.True(c.Total.Checked > 0, $"{c.Name}: the trail region measured nothing");
                             string name = $"{(pitch == B ? "boot" : "low")} {heading} {speed} {preset}";
                             sweeps.Add(new PhaseSweep(name, phases, runs.Select(c => c.Total.Excess).ToArray(),
-                                runs.Select(c => TemporalPerspectiveFollowGpuTests.Bound(pitch, heading, speed,
-                                    preset, c.Total.Checked)).ToArray()));
+                                runs.Select(c => Bound(c.Total.Checked)).ToArray()));
                             output.WriteLine(sweeps[^1].Row("perspective"));
                             if (PastTheReach(name, preset, phases,
-                                p => Perspective.BeyondSpill(preset, speed, pitch, heading, phase: p),
-                                count => TemporalPerspectiveFollowGpuTests.ReachBound(pitch, heading, speed, preset,
-                                    count)) is not { } past) continue;
+                                p => Perspective.BeyondSpill(preset, speed, pitch, heading, phase: p, over: over),
+                                PastBound) is not { } past) continue;
                             sweeps.Add(past);
                             output.WriteLine(past.Row("perspective"));
                         }

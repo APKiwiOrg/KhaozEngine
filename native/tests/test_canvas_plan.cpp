@@ -1,9 +1,11 @@
 #include "render/canvas/canvas_plan.hpp"
+#include "render/canvas/canvas_projection.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <utility>
 
 using namespace khaoz::render::canvas;
@@ -166,6 +168,22 @@ TEST_SUITE("CanvasPlan") {
                 CHECK(failure.row == 1);
             }
         }
+    }
+
+    TEST_CASE("A projection is reused only within one recording and target extent") {
+        projection_cache projection;
+        const auto first = std::make_shared<int>(0);
+        const auto second = std::make_shared<int>(0);
+        const layer_size host{800, 600};
+        const layer_size offscreen{128, 64};
+        CHECK_FALSE(projection.matches(host, first));
+        projection.written(host, first);
+        CHECK(projection.matches(host, first));
+        CHECK_FALSE(projection.matches(offscreen, first));
+        CHECK_FALSE(projection.matches(host, second));
+        projection.written(offscreen, first);
+        CHECK_FALSE(projection.matches(host, first));
+        CHECK(projection.matches(offscreen, first));
     }
 
     TEST_CASE("A box color mix preserves its share and refuses values outside one") {

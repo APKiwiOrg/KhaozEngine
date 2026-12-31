@@ -16,6 +16,11 @@ struct recording_lifetime_info {
     bool direct_uploads{};
 };
 
+[[nodiscard]] inline bool same_recording(const std::weak_ptr<const void>& left,
+                                         const std::weak_ptr<const void>& right) noexcept {
+    return !left.owner_before(right) && !right.owner_before(left);
+}
+
 // The token stays live through encoding and execution of every part of the logical recording.
 [[nodiscard]] recording_lifetime_info recording_lifetime(command_recording_query query);
 

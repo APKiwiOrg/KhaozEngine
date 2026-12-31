@@ -136,8 +136,12 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
         const auto& target = targets[index];
         const bool layer = index != 0;
         const auto extent = layer ? active_targets_[index].extent : target.size;
-        const view projection{2.0F / static_cast<float>(extent.width), 2.0F / static_cast<float>(extent.height)};
-        commands.update_buffer(view_.borrow(), 0, std::as_bytes(std::span{&projection, 1}));
+        // Rewriting a uniform already read by the list ends the active pass for a copy.
+        if (!projection_.matches(extent, lifetime.token)) {
+            const view projection{2.0F / static_cast<float>(extent.width), 2.0F / static_cast<float>(extent.height)};
+            commands.update_buffer(view_.borrow(), 0, std::as_bytes(std::span{&projection, 1}));
+            projection_.written(extent, lifetime.token);
+        }
         commands.set_framebuffer(layer ? active_targets_[index].framebuffer : host);
         if (layer) {
             commands.set_scissor(0, {0, 0, target.size.width, target.size.height});

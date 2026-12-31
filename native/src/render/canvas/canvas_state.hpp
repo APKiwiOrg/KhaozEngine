@@ -2,6 +2,7 @@
 
 #include "canvas_images.hpp"
 #include "canvas_plan.hpp"
+#include "canvas_projection.hpp"
 #include "canvas_uploads.hpp"
 #include "render/program_table.hpp"
 
@@ -29,6 +30,7 @@ class state {
     gfx::owned_handle<gfx::object_kind::resource_layout> layout_;
     gfx::owned_handle<gfx::object_kind::buffer> view_;
     uploads uploads_;
+    projection_cache projection_;
     images pictures_;
     layer_targets layers_;
     std::vector<layer_target> active_targets_;

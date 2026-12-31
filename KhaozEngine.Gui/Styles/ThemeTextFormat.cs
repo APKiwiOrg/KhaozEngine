@@ -42,11 +42,11 @@ internal static class ThemeTextFormat
 
     internal static float LineHeight(in TextLook look) => MathF.Floor(look.LineHeight * 64) / 64;
 
-    internal static float BaselineOffset(in TextLook look, NativeFont face)
+    internal static float BaselineOffset(in TextLook look, NativeFont face, float scale = 1)
     {
-        Vector2 metrics = face.VerticalMetrics(look.Size);
+        Vector2 metrics = face.VerticalMetrics(look.Size * scale);
         float ascent = ThemePixels.Round(metrics.X);
         float descent = ThemePixels.Round(metrics.Y);
-        return MathF.Floor((LineHeight(look) + ascent - descent) * 0.5f);
+        return MathF.Floor((LineHeight(look) * scale + ascent - descent) * 0.5f);
     }
 }

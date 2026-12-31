@@ -28,20 +28,20 @@ internal sealed class ThemeBoxPaint(CanvasRows rows)
         }
     }
 
-    internal void Borders(Vector4 box, Vector4 radii, ThemeBorder from, ThemeBorder to, float share, float factor)
+    internal void Borders(Vector4 box, Vector4 radii, ThemeBorder from, ThemeBorder to, float share, float factor, float opacity = 1)
     {
         if ((from.Sides | to.Sides) == BorderSides.None) return;
         if (from.Sides == to.Sides || from.Sides == BorderSides.None || to.Sides == BorderSides.None)
         {
             ThemeBorder a = from.Sides == BorderSides.None ? new(to.Width, default, to.Sides, to.Outside) : from;
             ThemeBorder b = to.Sides == BorderSides.None ? new(from.Width, default, from.Sides, from.Outside) : to;
-            Border(box, radii, a.Sides, Tint(a.Color, b.Color, share), Lerp(a.Width, b.Width, share) * factor,
+            Border(box, radii, a.Sides, WithAlpha(Tint(a.Color, b.Color, share), opacity), Lerp(a.Width, b.Width, share) * factor,
                 Lerp(a.Outside, b.Outside, share) * factor);
             return;
         }
 
-        Border(box, radii, from.Sides, WithAlpha(from.Color, 1 - share), from.Width * factor, from.Outside * factor);
-        Border(box, radii, to.Sides, WithAlpha(to.Color, share), to.Width * factor, to.Outside * factor);
+        Border(box, radii, from.Sides, WithAlpha(from.Color, (1 - share) * opacity), from.Width * factor, from.Outside * factor);
+        Border(box, radii, to.Sides, WithAlpha(to.Color, share * opacity), to.Width * factor, to.Outside * factor);
     }
 
     private void Border(Vector4 box, Vector4 radii, BorderSides sides, Vector4 color, float width, float outside)

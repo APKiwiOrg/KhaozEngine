@@ -11,7 +11,7 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
 
     private readonly List<Group> _groups = [];
     private readonly CanvasRows _rows = new();
-    private NativeCanvas? _canvas;
+    private NativeCanvasLease? _canvas;
     private IGpuFramebuffer? _target;
     private int _count, _beforeRun, _vertexCount, _start;
     private bool _open, _transformed, _clipped;
@@ -63,10 +63,10 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
         (uint X, uint Y, uint Width, uint Height)? clip)
     {
         IGpuFramebuffer target = _target!;
-        _canvas ??= new NativeCanvas(device);
+        _canvas ??= NativeCanvasLease.Borrow(device, target.Outputs);
         try
         {
-            _canvas.Record(commands, target, _groups[index].Rows);
+            _canvas.Canvas.Record(commands, target, _groups[index].Rows);
         }
         finally
         {

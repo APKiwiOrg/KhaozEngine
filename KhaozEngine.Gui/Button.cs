@@ -1,6 +1,8 @@
 using System;
+using System.Numerics;
 using KhaozEngine.App;
 using KhaozEngine.Render2D;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Windowing;
 using KhaozEngine.Primitives;
 
@@ -17,6 +19,9 @@ namespace KhaozEngine.Gui
     public sealed class Button
     {
         public Rect Bounds;
+
+        /// <summary>The canvas theme style name when a theme is active, defaulting to button.</summary>
+        public string? StyleName { get; set; }
         /// <summary>The (lazily resolved) button caption.</summary>
         public LocalizedText Content;
         public SpriteFont Font;
@@ -47,6 +52,8 @@ namespace KhaozEngine.Gui
         public float Opacity = 1f;
 
         bool _hover, _press;
+        private ThemeTransition _themeTransition;
+        private ThemeTextLayout? _themeLayout;
 
         /// <summary>Create a button from localized text.</summary>
         public Button(Rect bounds, LocalizedText label, SpriteFont font, Action? onClick = null)
@@ -73,7 +80,36 @@ namespace KhaozEngine.Gui
 
         /// <summary>Draw the button via the shared <see cref="GuiDraw.DrawButton"/>. <paramref name="white"/> is a
         /// 1x1 white texture for the fill.</summary>
-        public void Draw(SpriteBatch batch, Texture2D white) =>
+        public void Draw(SpriteBatch batch, Texture2D white)
+        {
+            if (ThemeWindow.TryOpen(batch, out ThemeFrame frame))
+            {
+                DrawThemed(frame);
+                return;
+            }
             GuiDraw.DrawButton(batch, white, Font, Bounds, Content, Style.Faded(Opacity), Enabled, Selected, _hover, _press, LabelScale);
+        }
+
+        private void DrawThemed(in ThemeFrame frame)
+        {
+            float opacity = float.IsFinite(Opacity) ? float.Clamp(Opacity, 0, 1) : 0;
+            if (opacity == 0) return;
+            Vector4 bounds = frame.Units(Bounds);
+            StyleState state = State();
+            ThemeDrawing boxes = frame.Paint.Boxes;
+            ThemeBox box = boxes.BeginBox(bounds, frame.Assets.Styles.Style(StyleName ?? "button"), state,
+                ref _themeTransition, opacity: opacity);
+            frame.Paint.Text.Label(frame.Assets, box, Content.Resolve(), bounds, _themeLayout ??= new ThemeTextLayout(),
+                ThemeTextAnchor.Centre, wrap: false, scale: LabelScale);
+            boxes.EndBox(box);
+        }
+
+        private StyleState State()
+        {
+            if (!Enabled) return StyleState.Disabled;
+            if (_press) return StyleState.Pressed;
+            if (Selected) return _hover ? StyleState.SelectedHover : StyleState.Selected;
+            return _hover ? StyleState.Hover : StyleState.Rest;
+        }
     }
 }

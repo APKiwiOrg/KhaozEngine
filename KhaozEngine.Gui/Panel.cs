@@ -1,5 +1,6 @@
 using System.Numerics;
 using KhaozEngine.Render2D;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Windowing;
 using KhaozEngine.Primitives;
 
@@ -13,6 +14,9 @@ namespace KhaozEngine.Gui
     public sealed class Panel
     {
         public Rect Bounds;
+
+        /// <summary>The canvas theme style name when a theme is active, defaulting to box.</summary>
+        public string? StyleName { get; set; }
         /// <summary>If true, <see cref="Update"/> reserves <see cref="Bounds"/> via <see cref="Pointer.BlockRegion"/>.</summary>
         public bool BlocksPointer;
 
@@ -39,6 +43,12 @@ namespace KhaozEngine.Gui
         /// <summary>Draw the fill and (if any) border. <paramref name="white"/> is a 1x1 white texture.</summary>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
+            if (ThemeWindow.TryOpen(batch, out ThemeFrame frame))
+            {
+                string name = StyleName ?? "box";
+                frame.Paint.Boxes.Box(frame.Units(Bounds), frame.Assets.Styles.Style(name), StyleState.Rest, window: name == "window");
+                return;
+            }
             GuiDraw.FillStyled(batch, white, Bounds, Style with { BorderThickness = BorderThickness }, Color, BorderColor);
         }
     }

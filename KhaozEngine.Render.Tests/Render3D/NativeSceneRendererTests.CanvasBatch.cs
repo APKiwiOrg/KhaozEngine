@@ -104,6 +104,9 @@ public sealed partial class NativeSceneRendererTests
         using var owned = device;
         using var surface = new CanvasBatchSurface(device);
         var batch = surface.Batch;
+        using var sibling = NativeCanvasLease.Borrow(device, surface.Framebuffer.Outputs);
+        using (var another = NativeCanvasLease.Borrow(device, surface.Framebuffer.Outputs))
+            Assert.Same(sibling.Canvas, another.Canvas);
         for (int index = 0; index < batch.VertexBufferRingDepth * 2; index++)
         {
             surface.Record(Draw);

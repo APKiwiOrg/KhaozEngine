@@ -2866,7 +2866,10 @@ attachment. The target must preserve its attachments across passes so that an is
 use another framebuffer. Canvas rows use the device-pixel basis of the active viewport, with the remaining
 affine map applied on the canvas. The sprite scissor surrounds the rows in framebuffer space and is restored
 before later sprite draws. Canvas groups preserve submission order, including in a pass that opted into
-sprite texture grouping. A sprite-only pass keeps its existing texture-grouping behavior.
+sprite texture grouping. A sprite-only pass keeps its existing texture-grouping behavior. Batches on the same
+recording thread borrow the same canvas for a device and output format. The last batch releases it after its GPU drain.
+Consecutive canvas groups in one recording reuse the current projection when their target extent matches.
+This keeps a color pass open across alternating canvas and sprite draws that do not need an isolated target.
 
 A box with `KHAOZ_CANVAS_BOX_MIX` uses `data` for its second fill index, `extra[4..7]` for its second
 plain color and `parameters[1]` for the share. An index of zero uses its plain color. The shader mixes

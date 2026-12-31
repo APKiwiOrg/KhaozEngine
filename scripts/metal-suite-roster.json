@@ -51,6 +51,8 @@
     "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceStartsAndStopsAfterPresent"
   ],
   "candidate_prefixes": [
+    "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasOrdersThemedWidgetsWithSpriteRuns",
+    "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemedButtonUsesThePointerAndFrameClock",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasInterleavesSpriteRunsAndLayers",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasBatchKeepsItsWarmStorage",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasMatchesTheTransformedSpritePass",

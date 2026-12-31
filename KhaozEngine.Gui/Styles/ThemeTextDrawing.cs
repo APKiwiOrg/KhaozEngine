@@ -43,14 +43,16 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
     }
 
     internal void Label(ThemeAssets assets, in ThemeBox box, string value, Vector4 bounds,
-        ThemeTextLayout layout, ThemeTextAnchor anchor = ThemeTextAnchor.TopLeft, Color? color = null, int maxLines = int.MaxValue)
+        ThemeTextLayout layout, ThemeTextAnchor anchor = ThemeTextAnchor.TopLeft, Color? color = null, int maxLines = int.MaxValue,
+        bool? wrap = null, float scale = 1)
     {
         ThemeStyles styles = assets.Styles;
         ref readonly StyleLook from = ref styles.Look(box.Style, box.Blend.From);
         ref readonly StyleLook to = ref styles.Look(box.Style, box.Blend.To);
         int row = box.Blend.Current == box.Blend.To ? to.TextRow : from.TextRow;
         Vector4 ink = color is { } supplied ? supplied : ThemeInk.Blend(from.Ink, to.Ink, box.Blend.Share);
-        Draw(assets, row, ink, value, bounds + new Vector4(box.Move, 0, 0), layout, anchor, maxLines);
+        Draw(assets, row, ThemeBoxPaint.WithAlpha(ink, box.Opacity), value, bounds + new Vector4(box.Move, 0, 0),
+            layout, anchor, maxLines, wrap, scale);
     }
 
     internal static Vector4 NamedInk(ThemeStyles styles, in ThemeBox box, in TextLook look)
@@ -63,11 +65,11 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
     }
 
     private void Draw(ThemeAssets assets, int row, Vector4 ink, string value, Vector4 bounds, ThemeTextLayout layout,
-        ThemeTextAnchor anchor, int maxLines)
+        ThemeTextAnchor anchor, int maxLines, bool? wrap = null, float scale = 1)
     {
-        if (bounds.Z <= 0 || bounds.W <= 0 || ink.W <= 0 || value.Length == 0) return;
+        if (bounds.Z <= 0 || bounds.W <= 0 || ink.W <= 0 || value.Length == 0 || !float.IsFinite(scale) || scale <= 0) return;
         ref readonly TextLook look = ref assets.Styles.Table.Text(row);
-        layout = layout.ForDrawing(assets, row, value, bounds.Z, bounds.W, maxLines);
+        layout = layout.ForDrawing(assets, row, value, bounds.Z, bounds.W, maxLines, wrap, scale);
         if (layout.Lines.Count == 0) return;
 
         float factor = assets.DrawingFactor;
@@ -76,7 +78,7 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
         float vertical = ((int)anchor / 3) * 0.5f;
         double top = bounds.Y + ((double)bounds.W - layout.Height) * vertical;
         NativeFont face = assets.Font(look.Font);
-        CanvasTextOutline outline = ThemeTextFormat.Outline(look, factor, ink.W);
+        CanvasTextOutline outline = ThemeTextFormat.Outline(look, factor * scale, ink.W);
         rows.BeginClip(clip);
         CanvasTextLines lines = layout.Lines;
         for (int i = 0; i < lines.Count; i++)
@@ -86,7 +88,7 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
             float y = ThemeTextFormat.Pixels((double)baseline - layout.Ascent, 1);
             var position = new Vector2(x, y);
             lines.Record(rows, face, layout.Style, value, i, position, ink, outline,
-                ThemeTextFormat.Shadows(look, factor, ink.W, position));
+                ThemeTextFormat.Shadows(look, factor * scale, ink.W, position));
         }
         rows.EndClip();
     }

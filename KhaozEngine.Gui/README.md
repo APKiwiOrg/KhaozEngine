@@ -1414,7 +1414,10 @@ and steady setting. It selects the compact table and scales drawing immediately.
 prepared from the previously admitted pixels, and the old atlas supplies sampleable pixels until the new one
 is ready. Development frames check the registered files at most once per second and install a good replacement
 between recordings. A refused replacement leaves the theme running and logs the offending file and field.
-Release frames resize from the admitted pixels and skip file polling.
+Release frames resize from the admitted pixels and skip file polling. Label, Panel and Button read the current
+theme from their batch. They default to the styles `text`, `box` and `button` and accept a `StyleName`.
+Button reuses its pointer state and the theme frame's clock for its transition. A batch without an active native
+theme uses the regular sprite drawing path.
 
 A theme file describes colours, sizes, fonts, pictures and styles as JSON. The engine reads it into flat tables that
 the drawing uses by index. The reader is internal for now, no widget draws from it yet, and `GuiTheme` stays the way to

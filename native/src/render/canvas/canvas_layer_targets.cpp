@@ -7,14 +7,6 @@
 
 namespace khaoz::render::canvas {
 
-namespace {
-
-bool same_recording(const std::weak_ptr<const void>& left, const std::weak_ptr<const void>& right) noexcept {
-    return !left.owner_before(right) && !right.owner_before(left);
-}
-
-} // namespace
-
 layer_size layer_capacity(layer_size content, uint32_t pixel_limit) noexcept {
     constexpr uint64_t step = 64;
     const auto bucket = [pixel_limit](uint32_t extent) {
@@ -51,7 +43,7 @@ void layer_targets::begin(images& bindings, const gpu::recording_lifetime_info& 
     split_recording_ = lifetime.direct_uploads ? recording : std::weak_ptr<const void>{};
     std::erase_if(recordings_, [](const auto& entry) { return entry.expired(); });
     if (!recording.expired()) {
-        if (std::ranges::any_of(recordings_, [&](const auto& entry) { return same_recording(recording, entry); }))
+        if (std::ranges::any_of(recordings_, [&](const auto& entry) { return gpu::same_recording(recording, entry); }))
             return;
         recordings_.push_back(recording);
     }
@@ -71,7 +63,7 @@ layer_target layer_targets::acquire(layer_size size, gfx::pixel_format format) {
                                               return entry.last_call != call_ && entry.size == size &&
                                                      entry.format == format &&
                                                      (entry.recording.expired() ||
-                                                      same_recording(entry.recording, split_recording_));
+                                                      gpu::same_recording(entry.recording, split_recording_));
                                           });
         found != images_.end()) {
         found->last_use = epoch_;

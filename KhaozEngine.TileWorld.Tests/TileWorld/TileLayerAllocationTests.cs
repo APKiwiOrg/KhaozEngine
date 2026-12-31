@@ -84,4 +84,31 @@ public class TileLayerAllocationTests
         });
         Assert.Equal(expected, answer, 1e-4f);
     }
+
+    // The read hands the written region over and the next write takes a layer of its own again.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(64)]
+    public void A_corner_written_and_read_again_allocates_a_fixed_amount_in_any_world(int regions)
+    {
+        const int pairs = 64;
+        const long bytesPerPair = 1536;
+        var doc = new TileWorldDocument { PlaneCount = 2 };
+        for (int i = 0; i < regions; i++) doc.GetOrCreateRegion(new RegionCoord(i % 8, i / 8));
+        float answer = 0f;
+        void WriteAndRead()
+        {
+            for (int i = 1; i <= pairs; i++)
+            {
+                doc.SetCornerHeightCm(X, Z, 0, (short)i);
+                answer = doc.CornerHeight(X, Z, 0);
+            }
+        }
+        WriteAndRead();
+
+        long allocated = AllocationMeasurement.Measure("a corner written and read", WriteAndRead);
+
+        Assert.Equal(pairs * 0.01f, answer);
+        Assert.InRange(allocated, 0, pairs * bytesPerPair);
+    }
 }

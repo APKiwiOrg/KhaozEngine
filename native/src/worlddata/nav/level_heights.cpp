@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 namespace khaoz::worlddata::nav {
 namespace {
@@ -26,58 +25,87 @@ distance_range distance(height_range range, float height) noexcept {
 
 enum class answer : uint8_t { no, yes, unclear };
 
-/// What lies in the column of the feet.
-struct feet_column {
-    const block_body* body{};
-    const surface_columns* read{};
-    direction in_block{};
-    float feet{};
+/// What lies in the column of the feet, and the heights at which the body can rest there.
+class feet_column {
+  public:
+    /// The block of the column has to be there.
+    feet_column(level_columns& columns, direction column, khaoz_nav_vector feet) noexcept
+        : columns_(&columns), body_(columns.at(column)), read_(columns.read()), column_(column),
+          in_block_{in_block_of(column.x), in_block_of(column.z)}, feet_(feet) {}
+
+    [[nodiscard]] float feet() const noexcept { return feet_.y; }
+    [[nodiscard]] const surface_columns& read() const noexcept { return *read_; }
+    [[nodiscard]] surface_span floors() const noexcept { return read_->column(in_block_.x, in_block_.z); }
+    [[nodiscard]] float in_middle(uint32_t surface) const noexcept { return body_->resting(surface); }
+    /// On open ground a stand has its column for itself.
+    [[nodiscard]] bool open() const noexcept { return floors().count == 1 && surfaces().count == 1; }
+
+    [[nodiscard]] height_range stored(uint32_t surface) const noexcept {
+        const float middle = body_->resting(surface);
+        const float spread = body_->spread(surface, in_block_);
+        return {middle - spread, middle + spread};
+    }
+    /// The very height, for which the blocks beside the column can be needed. Then the columns say which one lacks.
+    [[nodiscard]] height_range exact(uint8_t rank) const noexcept {
+        const auto centres = columns_->world().centers();
+        const auto centre = centres.at(column_.x, column_.z);
+        const float height =
+            stand_joins(*columns_).height_at({rank, column_.x, column_.z}, {feet_.x, centre.x, centres.cell_size},
+                                             {feet_.z, centre.z, centres.cell_size});
+        return {height, height};
+    }
+    /// Calls with the rank and the surface of each stand until one of them ends it.
+    template <class Work> bool any_stand(Work work) const noexcept {
+        const auto [first, count] = surfaces();
+        uint8_t rank = 0;
+        for (uint32_t surface = first; surface < first + count; ++surface)
+            if (body_->stands(surface) && work(rank++, surface))
+                return true;
+        return false;
+    }
+
+  private:
+    [[nodiscard]] surface_span surfaces() const noexcept { return body_->columns().column(in_block_.x, in_block_.z); }
+
+    level_columns* columns_;
+    const block_body* body_;
+    const surface_columns* read_;
+    direction column_, in_block_;
+    khaoz_nav_vector feet_;
 };
 
-bool is_open(const feet_column& at) noexcept {
-    return at.read->column(at.in_block.x, at.in_block.z).count == 1 &&
-           at.body->columns().column(at.in_block.x, at.in_block.z).count == 1;
-}
-
-/// Compares the feet with a level and all else in their column. It is only unclear while a height is a range.
-template <class Heights>
-answer compare(const feet_column& at, level_height level, height_range at_feet, float room, Heights heights) noexcept {
-    const auto own = distance(at_feet, at.feet);
-    if (at_feet.low - at.feet >= room)
+/// Compares the feet with a stand and all else in their column. It is only unclear while a height is a range.
+template <class Heights> answer compare(const feet_column& at, stand_here stand, float room, Heights heights) noexcept {
+    const height_range own_height = heights(stand.rank, stand.surface);
+    const auto own = distance(own_height, at.feet());
+    if (own_height.low - at.feet() >= room)
         return answer::no;
-    bool clear = at_feet.high - at.feet < room;
-    if (!at.body)
-        return clear ? answer::yes : answer::unclear;
-    // Without a stand of its own a level gives way to one that lies no farther away, rounding included.
-    const float clearly = level.stand ? 0.0F : 0.001F;
-    const auto [first, count] = at.body->columns().column(at.in_block.x, at.in_block.z);
-    uint8_t rank = 0;
-    for (uint32_t surface = first; surface < first + count; ++surface) {
-        if (!at.body->stands(surface))
-            continue;
-        const auto place = rank++;
-        if (level.stand && level.stand->surface == surface)
-            continue;
-        const height_range stand = heights(place, surface);
-        const auto other = distance(stand, at.feet);
+    bool clear = own_height.high - at.feet() < room;
+    const bool nearer = at.any_stand([&](uint8_t rank, uint32_t surface) {
+        if (surface == stand.surface)
+            return false;
+        const height_range height = heights(rank, surface);
+        const auto other = distance(height, at.feet());
         if (other.most < own.least)
-            return answer::no;
-        if (other.least > own.most + clearly)
-            continue;
-        if (other.least != other.most || own.least != own.most)
-            clear = false;
+            return true;
+        if (other.least > own.most)
+            return false;
         // Of two at the same distance the lower one counts. Two stands can rest at one height.
-        else if (!level.stand || stand.low < at_feet.low)
-            return answer::no;
-    }
-    const auto [lowest, floors] = at.read->column(at.in_block.x, at.in_block.z);
+        if (other.least == other.most && own.least == own.most)
+            return height.low < own_height.low;
+        clear = false;
+        return false;
+    });
+    if (nearer)
+        return answer::no;
+    const auto [lowest, floors] = at.floors();
     for (uint32_t surface = lowest; surface < lowest + floors; ++surface) {
-        const float floor = at.read->height(surface);
-        const float away = std::abs(floor - at.feet);
+        const float floor = at.read().height(surface);
+        const float away = std::abs(floor - at.feet());
         if (away >= own.most)
             continue;
-        const auto between = distance(at_feet, floor);
-        const bool from_middle = std::abs(level.in_middle - floor) >= room;
+        const auto between = distance(own_height, floor);
+        const bool from_middle = std::abs(at.in_middle(stand.surface) - floor) >= room;
         if (!from_middle && between.most < room)
             continue;
         if (away < own.least && (from_middle || between.least >= room))
@@ -89,48 +117,40 @@ answer compare(const feet_column& at, level_height level, height_range at_feet, 
 
 } // namespace
 
-bool feet_at_level(level_columns& columns, std::optional<direction> column, khaoz_nav_vector feet,
-                   level_height level) noexcept {
-    const auto [step, room] = columns.size();
-    if (!level.stand && !(std::abs(level.in_middle - feet.y) <= step))
-        return false;
-    feet_column at{.feet = feet.y};
-    if (column) {
-        at.body = columns.at(*column);
-        at.read = columns.read();
-        at.in_block = {in_block_of(column->x), in_block_of(column->z)};
-    }
-    const auto stored = [&](uint32_t surface) -> height_range {
-        const float middle = at.body->resting(surface);
-        const float spread = at.body->spread(surface, at.in_block);
-        return {middle - spread, middle + spread};
-    };
-    const height_range last{level.in_middle, level.in_middle};
-    const auto at_feet = level.stand ? stored(level.stand->surface) : last;
-    // On open ground nothing else lies in the column, so only the room under the level counts.
-    if (level.stand && is_open(at) && at_feet.high - feet.y < room)
+bool feet_rest_on(level_columns& columns, direction column, khaoz_nav_vector feet, stand_here stand) noexcept {
+    const float room = columns.size().room;
+    const feet_column at(columns, column, feet);
+    const auto stored = [&](uint8_t, uint32_t surface) { return at.stored(surface); };
+    if (at.open() && at.stored(stand.surface).high - feet.y < room)
         return true;
-    const auto first = compare(at, level, at_feet, room, [&](uint8_t, uint32_t surface) { return stored(surface); });
-    if (first != answer::unclear || !column)
+    if (const auto first = compare(at, stand, room, stored); first != answer::unclear)
         return first == answer::yes;
-
-    const auto centre = columns.world().centers().at(column->x, column->z);
-    const auto cell_size = columns.world().centers().cell_size;
-    const offset_from_centre x(feet.x, centre.x, cell_size), z(feet.z, centre.z, cell_size);
     auto around = columns;
     around.ask_again();
-    const stand_joins joins(around);
-    const auto rests = [&](uint8_t rank) -> height_range {
-        const float height = joins.height_at({rank, column->x, column->z}, x, z);
-        return {height, height};
-    };
-    const auto exact = compare(at, level, level.stand ? rests(level.stand->rank) : last, room,
-                               [&](uint8_t rank, uint32_t) { return rests(rank); });
+    const feet_column near(around, column, feet);
+    const auto exact = compare(near, stand, room, [&](uint8_t rank, uint32_t) { return near.exact(rank); });
     if (const auto place = around.lacking()) {
         columns.lack(*place);
         return false;
     }
     return exact == answer::yes;
+}
+
+bool stand_within_step(level_columns& columns, direction column, khaoz_nav_vector feet) noexcept {
+    if (!columns.at(column))
+        return false;
+    const float step = columns.size().step;
+    const feet_column at(columns, column, feet);
+    bool clear = true;
+    if (at.any_stand([&](uint8_t, uint32_t surface) {
+            const auto away = distance(at.stored(surface), feet.y);
+            clear &= away.least > step;
+            return away.most <= step;
+        }))
+        return true;
+    return !clear && at.any_stand([&](uint8_t rank, uint32_t surface) {
+        return distance(at.stored(surface), feet.y).least <= step && distance(at.exact(rank), feet.y).most <= step;
+    });
 }
 
 } // namespace khaoz::worlddata::nav

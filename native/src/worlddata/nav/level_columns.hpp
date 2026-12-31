@@ -1,9 +1,14 @@
 #pragma once
 
-#include "level_floors.hpp"
 #include "path_world.hpp"
 
 namespace khaoz::worlddata::nav {
+
+/// What the level of a body depends on, both at least a millimetre.
+struct body_size {
+    float step;
+    float room; ///< What it needs between two floors.
+};
 
 /// The stands of one body in a list of blocks, or in the few blocks that a drop holds.
 class level_columns {
@@ -25,10 +30,6 @@ class level_columns {
     }
     /// The captured surfaces of the block that was asked last, when it is there.
     [[nodiscard]] const surface_columns* read() const noexcept { return read_; }
-    [[nodiscard]] column_floors floors(direction column) noexcept {
-        const auto* body = at(column);
-        return body ? column_floors(*read_, *body, {in_block_of(column.x), in_block_of(column.z)}) : column_floors{};
-    }
     /// The stand of a column that is nearest to a height. None in a column that is empty or lacks its block.
     [[nodiscard]] near_stand nearest(direction column, float height) noexcept {
         const auto* body = at(column);

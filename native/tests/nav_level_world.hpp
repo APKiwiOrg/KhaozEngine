@@ -12,6 +12,7 @@ namespace nav_test {
 inline constexpr uint8_t no = KHAOZ_NAV_VERDICT_NO;
 inline constexpr uint8_t yes = KHAOZ_NAV_VERDICT_YES;
 inline constexpr uint8_t lacks = KHAOZ_NAV_VERDICT_BLOCK;
+inline constexpr uint8_t unsure = KHAOZ_NAV_VERDICT_UNSURE;
 
 /// Within a block, over a border, over a corner of four and over a corner of squares.
 inline constexpr std::array<nav::direction, 4> places{{{0, 0}, {52, 0}, {53, 60}, {-11, 252}}};
@@ -53,15 +54,10 @@ class level_world {
         REQUIRE(khaoz_nav_world_check_levels(token(), &asked, 1, &verdict) == KHAOZ_OK);
         return verdict;
     }
-    /// The answer for feet over the whole map, which has to be the one of today unless the case says otherwise.
+    /// The answer for feet over the whole map, which has to say yes just when the comparison of today does.
     [[nodiscard]] uint8_t on(const map_leg& leg, khaoz_nav_vector feet) const {
         const auto answer = ask(leg, feet).verdict;
-        CHECK(answer == static_cast<uint8_t>(today(leg, feet)));
-        return answer;
-    }
-    [[nodiscard]] uint8_t only_new(const map_leg& leg, khaoz_nav_vector feet) const {
-        const auto answer = ask(leg, feet).verdict;
-        CHECK(answer != static_cast<uint8_t>(today(leg, feet)));
+        CHECK((answer == yes) == today(leg, feet));
         return answer;
     }
     [[nodiscard]] bool today(const map_leg& leg, khaoz_nav_vector feet) const {

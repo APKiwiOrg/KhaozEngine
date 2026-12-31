@@ -3,21 +3,27 @@
 #include "line_crossings.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 
 namespace khaoz::worlddata::nav {
 namespace {
 
+int32_t stand_count(const block_body& body, direction column) noexcept {
+    return static_cast<int32_t>(body.stand_count(in_block_of(column.x), in_block_of(column.z)));
+}
+
 /// Follows a level by the notes from column to column of a straight line.
 class level_way {
   public:
-    level_way(level_columns& columns, node start) noexcept : columns_(&columns), size_(columns.size()), last_(start) {
+    level_way(level_columns& columns, node start) noexcept : columns_(&columns), last_(start) {
         const auto* body = columns.at({start.x, start.z});
         there_ = body && start.layer >= 0 && start.layer < stand_count(*body, {start.x, start.z});
         if (there_)
             stand_on(*body, start);
     }
+
+    /// The way has its first stand and every block so far.
+    [[nodiscard]] bool there() const noexcept { return there_; }
 
     void walk(ground_point from, ground_point to) noexcept {
         const auto& world = columns_->world();
@@ -43,31 +49,20 @@ class level_way {
         }
     }
 
-    /// Whether feet at the end of the way are on its level. No column stands for one beyond the edge.
-    [[nodiscard]] bool holds(std::optional<direction> column, khaoz_nav_vector feet) const noexcept {
-        if (!there_)
-            return false;
-        const auto ends_in = [&](direction other) { return column && other.x == column->x && other.z == column->z; };
-        if (ends_in({last_.x, last_.z}))
-            return feet_at_level(*columns_, column, feet,
-                                 {height_, stand_here{static_cast<uint8_t>(last_.layer), surface_}});
-        if (replaced_ && !ends_in(*replaced_))
-            return false;
-        return feet_at_level(*columns_, column, feet, {height_, std::nullopt}) &&
-               !(column && trail_.in_doubt(columns_->floors(*column), feet.y, size_));
+    /// The stand on which the way ends, when it lies in this column.
+    [[nodiscard]] std::optional<stand_here> stand_in(direction column) const noexcept {
+        if (!there_ || last_.x != column.x || last_.z != column.z)
+            return std::nullopt;
+        return stand_here{static_cast<uint8_t>(last_.layer), surface_};
     }
 
   private:
     [[nodiscard]] static stand_place place_of(node stand) noexcept {
         return {in_block_of(stand.x), in_block_of(stand.z), static_cast<uint8_t>(stand.layer)};
     }
-    [[nodiscard]] static int32_t stand_count(const block_body& body, direction column) noexcept {
-        return static_cast<int32_t>(body.stand_count(in_block_of(column.x), in_block_of(column.z)));
-    }
     void stand_on(const block_body& body, node stand) noexcept {
         last_ = stand;
         surface_ = body.surface_of(place_of(stand));
-        height_ = body.resting(surface_);
     }
 
     /// The rank that the note of the last stand names in a column beside it, or no_rank.
@@ -88,38 +83,15 @@ class level_way {
             there_ = !columns_->missing();
             return;
         }
-        if (rank < stand_count(*body, column)) {
+        // Where the notes name no stand, also behind a hole, any one belongs to another level.
+        if (rank < stand_count(*body, column))
             stand_on(*body, {rank, column.x, column.z});
-            replaced_.reset();
-            off_.reset();
-            return;
-        }
-        // The notes name no stand here, also behind a hole, so any one belongs to another level.
-        if (!replaced_ && columns_->nearest(column, height_).distance <= size_.step)
-            replaced_ = column;
-        follow_floors(column);
-    }
-
-    void follow_floors(direction column) noexcept {
-        if (!off_) {
-            off_ = {last_.x, last_.z};
-            if (const auto* body = columns_->at(*off_))
-                trail_ = {columns_->floors(*off_), body->columns().height(surface_), size_};
-        }
-        const auto before = columns_->floors(*off_);
-        trail_.go_on(before, size_, columns_->floors(column));
-        off_ = column;
     }
 
     level_columns* columns_;
-    body_size size_;
     node last_;          ///< The last stand on the level.
     uint32_t surface_{}; ///< The one that it rests on, in its block.
-    float height_{};
-    bool there_{};                      ///< The way has its first stand and every block so far.
-    std::optional<direction> replaced_; ///< Where another level took over at the height of the last stand.
-    std::optional<direction> off_;      ///< The last column since then, none of which has a stand of the level.
-    floor_trail trail_;                 ///< The floors there.
+    bool there_{};
 };
 
 /// The point of a leg that is nearest to the feet, and the end of the leg where the level begins to be followed.
@@ -143,15 +115,6 @@ leg_point nearest_on(const route_leg& leg, column_centers centers, ground_point 
             {static_cast<float>(to.x + part * dx), static_cast<float>(to.z + part * dz)}};
 }
 
-/// Feet beyond the edge count for the nearest column within it.
-ground_point within_edge(const path_world& world, ground_point feet) noexcept {
-    const auto first = world.first_column();
-    const auto size = world.size();
-    const auto low = world.centers().at(first.x, first.z);
-    const auto high = world.centers().at(first.x + size.x - 1, first.z + size.z - 1);
-    return {std::clamp(feet.x, low.x, high.x), std::clamp(feet.z, low.z, high.z)};
-}
-
 } // namespace
 
 std::optional<node> stand_under(level_columns& columns, khaoz_nav_vector feet) noexcept {
@@ -162,24 +125,35 @@ std::optional<node> stand_under(level_columns& columns, khaoz_nav_vector feet) n
     return rank == no_rank ? std::nullopt : std::optional(node{rank, column->x, column->z});
 }
 
-bool on_leg_level(level_columns& columns, const route_leg& leg, khaoz_nav_vector feet) noexcept {
+level_answer on_leg_level(level_columns& columns, const route_leg& leg, khaoz_nav_vector feet) noexcept {
     for (const float number : {feet.x, feet.y, feet.z, leg.begin.x, leg.begin.z})
         if (!std::isfinite(number))
-            return false;
+            return level_answer::no;
     const auto& world = columns.world();
-    const auto column = world.column_of(feet.x, feet.z);
-    const ground_point place = column ? ground_point{feet.x, feet.z} : within_edge(world, {feet.x, feet.z});
+    const ground_point place{feet.x, feet.z};
     const auto on = nearest_on(leg, world.centers(), place);
     level_way along(columns, on.start);
+    if (!along.there())
+        return level_answer::no;
+    const auto column = world.column_of(feet.x, feet.z);
+    if (!column)
+        return level_answer::unsure;
     along.walk(world.centers().at(on.start.x, on.start.z), on.nearest);
+    bool beside = false;
     // Straight, or around a corner. No corner is farther from the leg than the feet, so a current route holds it too.
-    const std::array corners{on.nearest, ground_point{place.x, on.nearest.z}, ground_point{on.nearest.x, place.z}};
-    return std::ranges::any_of(corners, [&](ground_point corner) {
+    for (const auto corner : {on.nearest, ground_point{place.x, on.nearest.z}, ground_point{on.nearest.x, place.z}}) {
         auto way = along;
         way.walk(on.nearest, corner);
         way.walk(corner, place);
-        return way.holds(column, feet);
-    });
+        const auto stand = way.stand_in(*column);
+        if (stand && feet_rest_on(columns, *column, feet, *stand))
+            return level_answer::yes;
+        beside |= stand.has_value();
+        // Without any stand no other way can say yes.
+        if (const auto* body = columns.at(*column); body && stand_count(*body, *column) == 0)
+            break;
+    }
+    return beside || stand_within_step(columns, *column, feet) ? level_answer::no : level_answer::unsure;
 }
 
 } // namespace khaoz::worlddata::nav

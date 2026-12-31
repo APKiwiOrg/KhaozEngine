@@ -244,7 +244,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch);
 enum khaoz_nav_verdict {
     KHAOZ_NAV_VERDICT_NO = 0,
     KHAOZ_NAV_VERDICT_YES = 1,
-    KHAOZ_NAV_VERDICT_BLOCK = 2 /* it takes a block of a path world that exists and is not loaded */
+    KHAOZ_NAV_VERDICT_BLOCK = 2, /* it takes a block of a path world that exists and is not loaded */
+    KHAOZ_NAV_VERDICT_UNSURE = 3 /* only about the level of a leg: nothing where the feet are says it */
 };
 
 /* For each point the cell in which a search from there would start and whether the body may stand there. Without a */
@@ -607,17 +608,17 @@ typedef struct khaoz_nav_leg_body {
 } khaoz_nav_leg_body;
 
 /* Whether each body is on the level of its leg. This is meant for a body that something carries, or that has come */
-/* down where it lands. In the air within a step of a level it can get YES. */
+/* down where it lands. In the air over a level, nearer to it than to any other, it can get YES. */
 /* The level is followed by the layers of the bake, from a waypoint along the leg and then to the side to the feet. */
-/* YES takes one of three ways to the side, the straight one or one around a corner. In the column of the feet the */
-/* stand decides that is nearest to them by the height of khaoz_nav_rest_heights at their very point, the lower one */
-/* of two. Where the level has no stand there, beside a wall for example, its last height on that way counts when the */
-/* feet are within the body's step of it and no other stand is nearer. A level never counts when it is at least the */
-/* body's height over the feet, or when the body fits between it and a captured surface that the feet are nearer to. */
-/* A floor that carries no stand does not say which level it belongs to. So the answer is NO where the level can have */
-/* gone on to another floor of that column than the one under the feet, or another level to that one. Behind a hole */
-/* no stand belongs to the level any more. A body that rests in the column of a waypoint, on its stand, is always on */
-/* the level of the leg that ends there. Areas do not affect any of it. */
+/* One of three ways to the side is enough, the straight one or one around a corner. */
+/* YES takes a stand of the level in the column of the feet, and the feet have to rest on it: it is the nearest to */
+/* them by the height of khaoz_nav_rest_heights at their very point, the lower one of two, it lies less than the */
+/* body's height over them, and the body does not fit between it and a captured surface that they are nearer to. */
+/* NO says that the level has a stand in that column and the feet do not rest on it, or that it has none and another */
+/* stand lies within a step of them. A leg whose stand the list does not have gets NO too. */
+/* UNSURE says that nothing there tells: beside a wall, over an edge, behind a hole, beyond the edge of the world. Go */
+/* on towards the waypoint and ask again. A waypoint always lies on a stand, and a body that rests in its column, on */
+/* that stand, always gets YES. Areas do not affect any of it. */
 /* A view answers from the newest list, and the ranks of a route only hold there while the route is current. Ask */
 /* khaoz_nav_route_step first, and again when a change may have come before the answer is used. */
 /* BLOCK says that no way gives YES and that one needs a block that exists and is not loaded. Between the middle of a */

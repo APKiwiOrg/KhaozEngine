@@ -421,6 +421,7 @@ internal enum khaoz_nav_verdict
     KHAOZ_NAV_VERDICT_NO = 0,
     KHAOZ_NAV_VERDICT_YES = 1,
     KHAOZ_NAV_VERDICT_BLOCK = 2,
+    KHAOZ_NAV_VERDICT_UNSURE = 3,
 }
 
 internal partial struct khaoz_nav_segment

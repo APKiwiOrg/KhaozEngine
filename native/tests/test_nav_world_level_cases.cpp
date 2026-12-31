@@ -15,6 +15,11 @@ using nav_test::storeys;
 using nav_test::yes;
 using nav_test::nav::node;
 
+/// On the level of the leg or not, but no stand in the column of the feet says it.
+constexpr uint8_t unsaid = 0x10;
+constexpr uint8_t unsaid_yes = unsaid | yes;
+constexpr uint8_t unsaid_no = unsaid | no;
+
 struct height_case {
     nav_test::map_leg leg;
     float x, y, z;
@@ -248,13 +253,73 @@ level_map end_of_slope(float height) {
     return map;
 }
 
+level_map over_edge() {
+    auto map = storeys();
+    for (int x = 0; x < map.width; ++x)
+        for (int z = 5; z < map.height; ++z)
+            map.at({1, x, z}) = gap;
+    return map;
+}
+
+/// A strip of its own level lies beside the ground, a step higher.
+level_map strip_beside_ground() {
+    level_map map(24, 9, 2);
+    map.fill(0, 0.0F);
+    for (int x = 0; x < map.width; ++x) {
+        map.at({0, x, 4}) = map.at({0, x, 6}) = gap;
+        map.at({1, x, 4}) = 0.3F;
+    }
+    return map;
+}
+
+/// Two floors that slope along both axes. A row and a line of columns across it have the surfaces alone.
+level_map crossed_slopes(float cell, float lift, float rise, float apart) {
+    auto map = storeys();
+    map.cell = cell;
+    map.body_height = 0.5;
+    map.lift = lift;
+    for (int z = 0; z < map.height; ++z)
+        for (int x = 0; x < map.width; ++x) {
+            const float low = cell * 5.0F + rise * static_cast<float>(x + z - 14);
+            const bool stands = x != 11 && z != 5;
+            map.at({0, x, z}) = stands ? low : gap;
+            map.at({1, x, z}) = stands ? low + apart : gap;
+            if (!stands)
+                map.closed[{x, z}] = {{low, apart, 0}, {low + apart, 9.0F, 0}};
+        }
+    return map;
+}
+
+level_map many_floors_below() {
+    auto map = storeys();
+    map.body_height = 0.5;
+    map.fill(0, -0.2F);
+    map.fill(1, 0.35F);
+    map.at({0, 10, 5}) = map.at({1, 10, 5}) = gap;
+    auto& floors = map.closed[{10, 5}];
+    for (int below = 32; below > 0; --below)
+        floors.push_back({static_cast<float>(-below), 0.4F, 0});
+    floors.push_back({0.0F, 0.55F, 0});
+    floors.push_back({0.55F, 9.0F, 0});
+    return map;
+}
+
+level_map splitting_deck() {
+    auto map = storeys();
+    map.body_height = 0.5;
+    map.at({1, 10, 5}) = map.at({1, 10, 6}) = gap;
+    map.closed[{10, 5}] = {{2.75F, 0.5F, 0}, {3.25F, 9.0F, 0}};
+    map.closed[{10, 6}] = {{2.75F, 9.0F, 0}};
+    return map;
+}
+
 /// Feet at places where an earlier rule or a proposal for one was wrong, or could have been.
 std::vector<case_field> height_cases() {
     return {
         {"pier under a deck",
          pier(false),
          {
-             {{node{0, 2, 4}, {0, 10, 4}}, 2.6F, 0.0F, 1.3F, yes},
+             {{node{0, 2, 4}, {0, 10, 4}}, 2.6F, 0.0F, 1.3F, unsaid_yes},
              {{node{1, 2, 4}, {1, 10, 4}}, 2.6F, 0.0F, 1.3F, no},
              {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 1.49F, 1.3F, no},
              {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 1.51F, 1.3F, yes},
@@ -269,16 +334,16 @@ std::vector<case_field> height_cases() {
         {"rim of a deck",
          rim(0.4),
          {
-             {{node{1, 2, 4}, {1, 10, 4}}, 2.6F, 3.0F, 1.3F, yes},
-             {{node{1, 2, 4}, {1, 10, 4}}, 2.6F, 2.65F, 1.3F, yes},
-             {{node{1, 2, 4}, {1, 10, 4}}, 2.6F, 3.35F, 1.3F, yes},
+             {{node{1, 2, 4}, {1, 10, 4}}, 2.6F, 3.0F, 1.3F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 10, 4}}, 2.6F, 2.65F, 1.3F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 10, 4}}, 2.6F, 3.35F, 1.3F, unsaid_yes},
              {{node{0, 2, 6}, {0, 10, 6}}, 2.6F, 3.0F, 1.3F, no},
          }},
         {"rim of a deck, no step",
          rim(0.0),
          {
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 2.9995F, 1.3F, yes},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 2.998F, 1.3F, no},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 2.9995F, 1.3F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 2.998F, 1.3F, unsaid_no},
          }},
         {"behind a rail",
          behind_rail(3.0F, false),
@@ -327,30 +392,30 @@ std::vector<case_field> height_cases() {
         {"slope around a hole, lying 0",
          all_ways[0].of(slope_around_hole()),
          {
-             {{node{0, 1, 1}, {0, 4, 4}}, 1.51F, 4.7F, 1.52F, yes},
-             {{node{0, 1, 1}, {0, 4, 4}}, 1.51F, 3.3F, 1.52F, yes},
-             {{node{0, 1, 1}, {0, 4, 4}}, 1.51F, 5.2F, 1.52F, no},
+             {{node{0, 1, 1}, {0, 4, 4}}, 1.51F, 4.7F, 1.52F, unsaid_yes},
+             {{node{0, 1, 1}, {0, 4, 4}}, 1.51F, 3.3F, 1.52F, unsaid_yes},
+             {{node{0, 1, 1}, {0, 4, 4}}, 1.51F, 5.2F, 1.52F, unsaid_no},
          }},
         {"slope around a hole, lying 1",
          all_ways[1].of(slope_around_hole()),
          {
-             {{node{0, 10, 1}, {0, 7, 4}}, 1.49F, 4.7F, 1.52F, yes},
-             {{node{0, 10, 1}, {0, 7, 4}}, 1.49F, 3.3F, 1.52F, yes},
-             {{node{0, 10, 1}, {0, 7, 4}}, 1.49F, 5.2F, 1.52F, no},
+             {{node{0, 10, 1}, {0, 7, 4}}, 1.49F, 4.7F, 1.52F, unsaid_yes},
+             {{node{0, 10, 1}, {0, 7, 4}}, 1.49F, 3.3F, 1.52F, unsaid_yes},
+             {{node{0, 10, 1}, {0, 7, 4}}, 1.49F, 5.2F, 1.52F, unsaid_no},
          }},
         {"slope around a hole, lying 2",
          all_ways[2].of(slope_around_hole()),
          {
-             {{node{0, 1, 1}, {0, 4, 4}}, 1.52F, 4.7F, 1.51F, yes},
-             {{node{0, 1, 1}, {0, 4, 4}}, 1.52F, 3.3F, 1.51F, yes},
-             {{node{0, 1, 1}, {0, 4, 4}}, 1.52F, 5.2F, 1.51F, no},
+             {{node{0, 1, 1}, {0, 4, 4}}, 1.52F, 4.7F, 1.51F, unsaid_yes},
+             {{node{0, 1, 1}, {0, 4, 4}}, 1.52F, 3.3F, 1.51F, unsaid_yes},
+             {{node{0, 1, 1}, {0, 4, 4}}, 1.52F, 5.2F, 1.51F, unsaid_no},
          }},
         {"slope around a hole, lying 3",
          all_ways[3].of(slope_around_hole()),
          {
-             {{node{0, 10, 1}, {0, 7, 4}}, 1.48F, 4.7F, 1.51F, yes},
-             {{node{0, 10, 1}, {0, 7, 4}}, 1.48F, 3.3F, 1.51F, yes},
-             {{node{0, 10, 1}, {0, 7, 4}}, 1.48F, 5.2F, 1.51F, no},
+             {{node{0, 10, 1}, {0, 7, 4}}, 1.48F, 4.7F, 1.51F, unsaid_yes},
+             {{node{0, 10, 1}, {0, 7, 4}}, 1.48F, 3.3F, 1.51F, unsaid_yes},
+             {{node{0, 10, 1}, {0, 7, 4}}, 1.48F, 5.2F, 1.51F, unsaid_no},
          }},
         {"end of a leg to another level",
          storeys(),
@@ -407,56 +472,56 @@ std::vector<case_field> height_cases() {
         {"pair of slopes without a stand 0.4 apart, body 0.4",
          sloping_pair({0.2, 0.4}, 0.4F),
          {
-             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, yes},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, no},
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_no},
          }},
         {"pair of slopes without a stand 0.44 apart, body 0.4",
          sloping_pair({0.2, 0.4}, 0.44F),
          {
-             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, yes},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, no},
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_no},
          }},
         {"pair of slopes without a stand 0.46 apart, body 0.4",
          sloping_pair({0.2, 0.4}, 0.46F),
          {
-             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, yes},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, no},
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_no},
          }},
         {"pair of slopes without a stand 0.5 apart, body 0.4",
          sloping_pair({0.2, 0.4}, 0.5F),
          {
-             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, yes},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, no},
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_no},
          }},
         {"pair of slopes without a stand 0.55 apart, body 0.4",
          sloping_pair({0.2, 0.4}, 0.55F),
          {
-             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, yes},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, no},
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_no},
          }},
         {"pair of slopes without a stand 0.6 apart, body 0.4",
          sloping_pair({0.2, 0.4}, 0.6F),
          {
-             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, yes},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, no},
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_no},
          }},
         {"pair of slopes without a stand 0.5 apart, body 0.5",
          sloping_pair({0.2, 0.5}, 0.5F),
          {
-             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, yes},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, no},
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_no},
          }},
         {"pair of slopes without a stand 0.55 apart, body 0.5",
          sloping_pair({0.2, 0.5}, 0.55F),
          {
-             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, yes},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, no},
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_no},
          }},
         {"pair of slopes without a stand 0.6 apart, body 0.5",
          sloping_pair({0.2, 0.5}, 0.6F),
          {
-             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, yes},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, no},
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_no},
          }},
         {"gentle ramp, body 0.4",
          ramp({0.2, 0.4}, 0.2F),
@@ -617,8 +682,8 @@ std::vector<case_field> height_cases() {
         {"sloping deck",
          sloping_deck(),
          {
-             {{node{0, 10, 2}, {0, 10, 4}}, 2.74F, 0.12F, 1.375F, yes},
-             {{node{0, 10, 2}, {0, 10, 4}}, 2.74F, 0.120063F, 1.375F, yes},
+             {{node{0, 10, 2}, {0, 10, 4}}, 2.74F, 0.12F, 1.375F, unsaid_yes},
+             {{node{0, 10, 2}, {0, 10, 4}}, 2.74F, 0.120063F, 1.375F, unsaid_yes},
              {{node{1, 10, 2}, {1, 10, 4}}, 2.74F, 0.12F, 1.375F, no},
              {{node{1, 10, 2}, {1, 10, 4}}, 2.74F, 0.120063F, 1.375F, no},
          }},
@@ -647,34 +712,34 @@ std::vector<case_field> height_cases() {
         {"low corner, one way open",
          low_corner({0.2, 0.4}, 0),
          {
-             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.0F, 1.375F, no},
-             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.0F, 1.375F, no},
-             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.45F, 1.375F, yes},
-             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.45F, 1.375F, yes},
+             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.0F, 1.375F, unsaid_no},
+             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.0F, 1.375F, unsaid_no},
+             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.45F, 1.375F, unsaid_yes},
+             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.45F, 1.375F, unsaid_yes},
          }},
         {"low corner, no way open",
          low_corner({0.2, 0.4}, 1),
          {
-             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.0F, 1.375F, no},
-             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.0F, 1.375F, no},
-             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.45F, 1.375F, no},
-             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.45F, 1.375F, no},
+             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.0F, 1.375F, unsaid_no},
+             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.0F, 1.375F, unsaid_no},
+             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.45F, 1.375F, unsaid_no},
+             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.45F, 1.375F, unsaid_no},
          }},
         {"low corner, one way open",
          low_corner({0.2, 0.5}, 0),
          {
-             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.0F, 1.375F, no},
-             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.0F, 1.375F, no},
-             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.55F, 1.375F, yes},
-             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.55F, 1.375F, yes},
+             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.0F, 1.375F, unsaid_no},
+             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.0F, 1.375F, unsaid_no},
+             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.55F, 1.375F, unsaid_yes},
+             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.55F, 1.375F, unsaid_yes},
          }},
         {"low corner, no way open",
          low_corner({0.2, 0.5}, 1),
          {
-             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.0F, 1.375F, no},
-             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.0F, 1.375F, no},
-             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.55F, 1.375F, no},
-             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.55F, 1.375F, no},
+             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.0F, 1.375F, unsaid_no},
+             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.0F, 1.375F, unsaid_no},
+             {{node{1, 1, 1}, {1, 4, 4}}, 1.625F, 0.55F, 1.375F, unsaid_no},
+             {{node{1, 4, 4}, {1, 1, 1}}, 1.625F, 0.55F, 1.375F, unsaid_no},
          }},
         {"spiral of steps, body 0.4",
          spiral_of_steps({0.2, 0.4}),
@@ -709,11 +774,11 @@ std::vector<case_field> height_cases() {
         {"beside a wall",
          beside_wall(),
          {
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.0F, 1.3F, no},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 1.5F, 1.3F, no},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 3.0F, 1.3F, yes},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 3.39F, 1.3F, yes},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 3.41F, 1.3F, no},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.0F, 1.3F, unsaid_no},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 1.5F, 1.3F, unsaid_no},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 3.0F, 1.3F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 3.39F, 1.3F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 3.41F, 1.3F, unsaid_no},
          }},
         {"stair to another level",
          footbridge(),
@@ -732,7 +797,7 @@ std::vector<case_field> height_cases() {
          slope_with_corner(),
          {
              {{node{0, 2, 4}, {0, 10, 4}}, 3.2F, 3.0F, 1.7F, yes},
-             {{node{0, 2, 4}, {0, 10, 4}}, 2.8F, 2.75F, 1.6F, yes},
+             {{node{0, 2, 4}, {0, 10, 4}}, 2.8F, 2.75F, 1.6F, unsaid_yes},
          }},
         {"end of a slope 0.4 high",
          end_of_slope(0.4F),
@@ -749,6 +814,52 @@ std::vector<case_field> height_cases() {
          {
              {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 2.6F, 1.3F, yes},
          }},
+        {"over the edge of a deck",
+         over_edge(),
+         {
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 3.0F, 1.3F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 2.5F, 1.3F, unsaid_no},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.41F, 1.3F, unsaid_no},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.39F, 1.3F, no},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.0F, 1.3F, no},
+         }},
+        {"on a rail between two decks",
+         behind_rail(3.3F, false),
+         {
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 3.0F, 1.3F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.0F, 1.6F, no},
+         }},
+        {"strip beside the ground",
+         strip_beside_ground(),
+         {
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.3F, 1.1F, yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.2F, 1.3F, no},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.0F, 1.3F, no},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.0F, 1.6F, unsaid_no},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.0F, 1.8F, no},
+         }},
+        {"crossed slopes, large cells",
+         crossed_slopes(0.5F, 0.0351861F, 0.21875F, 0.625F),
+         {
+             {{node{1, 2, 4}, {1, 10, 4}}, 5.625F, 2.863311F, 2.625F, unsaid_no},
+         }},
+        {"crossed slopes of 44.71 degrees",
+         crossed_slopes(0.25F, 0.08142494F, 0.175F, 0.67F),
+         {
+             {{node{1, 2, 4}, {1, 10, 4}}, 3.0464287F, 1.9214249F, 1.5464286F, no},
+         }},
+        {"many floors under the feet",
+         many_floors_below(),
+         {
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.0F, 1.375F, unsaid_no},
+         }},
+        {"deck that splits",
+         splitting_deck(),
+         {
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 2.75F, 1.375F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 3.25F, 1.375F, unsaid_yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 2.75F, 1.625F, unsaid_yes},
+         }},
     };
 }
 
@@ -756,18 +867,12 @@ std::vector<case_field> height_cases() {
 
 TEST_SUITE("nav_world_levels") {
 
-    TEST_CASE("the height at which a body rests decides, and in doubt between two floors the answer is no") {
-        // Nothing says to which of its levels a floor without a stand belongs, so these nine bodies walk on.
-        std::vector<std::string> walking_on;
-        for (const char* apart : {"0.4", "0.44", "0.46", "0.5", "0.55", "0.6"})
-            walking_on.push_back(std::string("pair of slopes without a stand ") + apart + " apart, body 0.4");
-        for (const char* apart : {"0.5", "0.55", "0.6"})
-            walking_on.push_back(std::string("pair of slopes without a stand ") + apart + " apart, body 0.5");
+    TEST_CASE(
+        "the height at which a body rests decides on a stand of its level, and without one the answer is not yes") {
         const auto fields = height_cases();
         for (const auto first : nav_test::places) {
             CAPTURE(first.x);
-            std::size_t asked = 0;
-            std::vector<std::string> doubtful;
+            std::size_t asked = 0, on_the_level = 0;
             for (const auto& field : fields) {
                 CAPTURE(field.name);
                 const nav_test::level_world world(field.map, first);
@@ -778,15 +883,14 @@ TEST_SUITE("nav_world_levels") {
                     CAPTURE(row.y);
                     CAPTURE(row.z);
                     ++asked;
-                    const auto answer = world.ask(row.leg, world.at(row.x, row.y, row.z)).verdict;
-                    if (answer == no && row.right == yes)
-                        doubtful.push_back(field.name);
-                    else
-                        CHECK(answer == row.right);
+                    on_the_level += static_cast<std::size_t>(row.right == unsaid_yes);
+                    CHECK(world.ask(row.leg, world.at(row.x, row.y, row.z)).verdict ==
+                          ((row.right & unsaid) != 0 ? nav_test::unsure : row.right));
                 }
             }
-            CHECK(asked == 238);
-            CHECK(doubtful == walking_on);
+            CHECK(asked == 256);
+            // So many bodies are on their level and walk on towards the waypoint, which lies on a stand.
+            CHECK(on_the_level == 36);
         }
     }
 }

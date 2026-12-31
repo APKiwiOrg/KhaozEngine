@@ -3468,14 +3468,17 @@ its point nearest to the feet and from there to the side to them. When the leg s
 nearer end. There are three ways to the side, the straight one and one around either corner. One of them that says yes
 is enough, so the answer does not depend on how the map lies.
 
-| In the column of the feet | On the level of the leg |
+| In the column of the feet | Answer |
 | --- | --- |
-| The level has a stand | When it is the nearest one to the feet, the lower of two, and the body is not under it |
-| It has none, beside a wall or over an edge | When the feet are within a step of the last height on the way and nearer to it than to every stand there, the body is not under it, and no other floor comes into question |
-| It has none, and in a column before it another stand lay within a step of that height | No |
-| The column lies beyond the edge | As without any stand |
+| The level has a stand, and the feet rest on it: it is the nearest one to them, the lower of two, and the body is not under it | `YES` |
+| The level has a stand, and the feet do not rest on it | `NO` |
+| The level has none, and another stand lies within a step of the feet | `NO`, the body is on another level |
+| The level has none, and no other stand is that near | `UNSURE` |
+| The world has no such column | `UNSURE` |
 
-A wrong yes takes a waypoint on another floor, and a wrong no costs some ticks, so in doubt the answer is no.
+A wrong yes takes a waypoint on another floor. So only a stand says yes. Without one, beside a wall, over an edge or
+behind a hole, a height alone cannot tell floors close above each other apart, however the level got there. The creature
+goes on towards the waypoint and asks again, which costs some ticks and never more: a waypoint always lies on a stand.
 
 *Heights.* The stands are compared by the height at which the body would rest at the very point of its feet, the one of
 `khaoz_nav_rest_heights`. The height in the middle of a column is not enough: towards a corner a level can rise or fall
@@ -3487,12 +3490,6 @@ between the level and a captured surface that the feet are nearer to, whether or
 body below a level is on its way up to it. A height is at least twice the radius here, and a step at least a
 millimetre, or a body without one would lose its own level to rounding.
 
-*Floors without a stand.* A [floor that carries no stand](src/worlddata/nav/level_floors.hpp) does not say which level it
-belongs to. So the floors of each column on the way are followed by steps from the last stand of the level, and from all
-others beside it. When the level can have gone on to another floor than the one under the feet, or another level to that
-one, the answer is no. Two floors only count as two when a body can fit between them, so this concerns bodies lower than
-about three steps. The creature walks on, and a waypoint always lies on a stand.
-
 *Holes.* A level never goes on behind a hole: what stands there may be another deck behind a rail.
 
 *Cost.* The heights at the feet take the neighbour columns, about as much work as all the rest. A block therefore stores
@@ -3501,25 +3498,22 @@ the exact heights are only worked out where that range leaves the answer open. T
 stand at the border of its block has none, so no neighbour can make it wrong and the order in which blocks come does not
 matter. It takes four bytes for each surface and body, and nothing in a level block.
 
-Ask for a body that something carries, or that has come down in the column where it lands. In the air within a step of
-a deck the answer can be yes. Feet on a surface where nothing may stand can get yes for the level below them
-too while that lies less than the body's height under them. On the way to the first waypoint `from.rank` is `KHAOZ_NAV_NO_RANK`, and a greater one is
-refused as a wrong argument.
+Ask for a body that something carries, or that has come down in the column where it lands. In the air over a deck the
+answer can be yes. On the way to the first waypoint `from.rank` is `KHAOZ_NAV_NO_RANK`, and a greater one is refused as a
+wrong argument. A leg whose stand the list does not have gets `NO`.
 
 The stand under a body has the rank that `khaoz_nav_find_rests` names when both can answer. It reads the column of the
-feet alone, so it also answers where a block that the rest question needs around them is not loaded. It differs from the
-level of a leg on purpose where a body stands over the edge of a deck: only the ground is under it, and it is still on
-the level of the deck.
+feet alone, so it also answers where a block that the rest question needs around them is not loaded.
 
 A view answers from the newest list. A route's ranks count in that list as long as `khaoz_nav_route_step` calls the
 route current. `BLOCK` says that no way gave a yes and that one needs a block that exists and is not loaded. Every
 column on the three ways lies within the body's radius of the leg when the feet do, the columns beside the feet lie
 within half a cell more, and a current route holds the blocks of all of these, so such feet never get it. A question
 that closed missing blocks is the exception. A follower that takes a waypoint early stands farther from its next leg for
-some ticks. It can get `BLOCK` there, or `NO` on a slope behind a corner, and steers on until it comes closer. During a
-drop the route may be old. Pass the drop then: the blocks that it holds answer, also when the newest list has others in
-their place, and every other block that exists counts as missing. A landing in the last column before a block that the
-drop does not hold gets `BLOCK` between its middle and that border.
+some ticks. It can get `BLOCK` or `UNSURE` there, and steers on until it comes closer. During a drop the route may be
+old. Pass the drop then: the blocks that it holds answer, also when the newest list has others in their place, and every
+other block that exists counts as missing. A landing in the last column before a block that the drop does not hold gets
+`BLOCK` between its middle and that border.
 
 **What a list checks.** A file cannot know which stands another square has. So a new list follows each step, note and
 link that leaves one of its blocks, and refuses it with the column where the stand is missing. It looks again only at the

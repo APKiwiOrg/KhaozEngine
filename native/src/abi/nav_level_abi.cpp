@@ -9,10 +9,10 @@ namespace {
 using namespace khaoz::worlddata::nav;
 
 /// A missing block only matters while nothing else has said yes.
-khaoz_nav_world_verdict verdict_of(const level_columns& columns, bool yes) noexcept {
-    if (const auto place = columns.lacking(); place && !yes)
+khaoz_nav_world_verdict verdict_of(const level_columns& columns, level_answer said) noexcept {
+    if (const auto place = columns.lacking(); place && said != level_answer::yes)
         return {{{place->x, place->z}, 1}, KHAOZ_NAV_VERDICT_BLOCK, {}};
-    return {{}, static_cast<uint8_t>(yes), {}};
+    return {{}, static_cast<uint8_t>(said), {}};
 }
 
 /// Does the work of a call on the stands of a view, or on those that a drop holds.
@@ -57,8 +57,9 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_check_levels(khaoz_worldstore_token view
                 const auto end = node_of(to.stand);
                 const auto begin = before ? ground_point{} : ground_point{begin_x, begin_z};
                 columns.ask_again();
-                const bool holds = end && on_leg_level(columns, {before, begin, *end, to.new_level != 0}, feet);
-                on_level[i] = verdict_of(columns, holds);
+                const auto said =
+                    end ? on_leg_level(columns, {before, begin, *end, to.new_level != 0}, feet) : level_answer::no;
+                on_level[i] = verdict_of(columns, said);
             }
         });
     });
@@ -78,7 +79,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_stands_under(khaoz_worldstore_token view
                 const auto under = stand_under(columns, feet[i]);
                 stands[i] = under ? khaoz_nav_stand{under->x, under->z, static_cast<uint32_t>(under->layer)}
                                   : khaoz_nav_stand{0, 0, KHAOZ_NAV_NO_RANK};
-                found[i] = verdict_of(columns, under.has_value());
+                found[i] = verdict_of(columns, under ? level_answer::yes : level_answer::no);
             }
         });
     });

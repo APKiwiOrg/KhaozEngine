@@ -212,8 +212,8 @@ TEST_SUITE("nav_world") {
         // An island of four cells, one of 192 cells that a search may leave early, and strips over 64 and 65 blocks.
         for (const auto& [size, limit, gone_through] :
              {strip{{2, 2}, 9999, false}, strip{{24, 8}, 9999, true}, strip{{24, 8}, 50, false},
-              strip{{4096, 1}, 9999, false}, strip{{4096, 2}, 9999, true}, strip{{4160, 1}, 9999, false},
-              strip{{4160, 2}, 9999, true}}) {
+              strip{{24, 8}, 79, false}, strip{{4096, 1}, 9999, false}, strip{{4096, 2}, 9999, true},
+              strip{{4160, 1}, 9999, false}, strip{{4160, 2}, 9999, true}}) {
             CAPTURE(size.x);
             CAPTURE(size.z);
             level_map map(size.x + 8, size.z);

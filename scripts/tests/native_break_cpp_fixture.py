@@ -52,7 +52,7 @@ add_test(NAME rows.script COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:ro
     -P "${PROJECT_SOURCE_DIR}/src/check.cmake")
 add_test(NAME rows.relative COMMAND sh -c "./rows-tests first")
 add_test(NAME rows.timed COMMAND rows-tests first)
-set_tests_properties(rows.timed PROPERTIES TIMEOUT 3)
+set_tests_properties(rows.timed PROPERTIES TIMEOUT 3 RESOURCE_LOCK rows)
 add_test(NAME rows.alone COMMAND alone)
 target_compile_definitions(rows-tests PRIVATE BUILD_DIR="${PROJECT_BINARY_DIR}")
 add_test(NAME rows.disabled COMMAND rows-tests first)

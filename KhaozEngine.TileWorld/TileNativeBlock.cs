@@ -16,7 +16,7 @@ internal sealed unsafe class TileNativeBlock
     private static int _refusedReleases;
     [ThreadStatic]
     private static int _failOnCreation;
-    private readonly NativeShare _share;
+    private readonly TileNativeShare _share;
 
     internal readonly ulong Token;
     internal readonly void* Data;
@@ -36,7 +36,7 @@ internal sealed unsafe class TileNativeBlock
         if (bytes > uint.MaxValue && kind is TileBlockKind.Objects or TileBlockKind.Markers)
             throw new TileRowSizeException();
         // First, so nothing can fail between the creation and its owner.
-        _share = new(this);
+        _share = new(this, ReleaseToken);
         ulong token = 0;
         void* data = null;
         int status;
@@ -55,7 +55,7 @@ internal sealed unsafe class TileNativeBlock
 
     private TileNativeBlock(ulong token, nint address, TileBlockKind kind, int slots, int textUnits)
     {
-        _share = new(this);
+        _share = new(this, ReleaseToken);
         Token = token;
         Data = (void*)address;
         Slots = slots;
@@ -145,49 +145,57 @@ internal sealed unsafe class TileNativeBlock
         TileNativeRefusal.ThrowIfFailed(khaoz_tiles_block_usage(&counts), default);
         return (counts.buffers, counts.bytes, counts.holders);
     }
+}
 
-    /// <summary>Ends the native share of a buffer when no code can reach that buffer any more.</summary>
-    private sealed class NativeShare : CriticalFinalizerObject
+/// <summary>Holds a native share until its managed owner can no longer be reached.</summary>
+internal sealed class TileNativeShare : CriticalFinalizerObject
+{
+    // Another object's finalizer can hand the owner back to living code before critical finalizers run.
+    private GCHandle _owner;
+    private readonly Action<ulong> _release;
+    private long _charge;
+
+    internal ulong Token { get; private set; }
+
+    internal TileNativeShare(object owner, Action<ulong> release)
     {
-        // The finalizer of another object can hand a layer back to living code. This handle is empty only when the buffer is
-        // really gone, so a share whose buffer is still there waits for the next collection.
-        private GCHandle _buffer;
-        private long _charge;
+        _release = release;
+        _owner = GCHandle.Alloc(owner, GCHandleType.WeakTrackResurrection);
+    }
 
-        internal ulong Token { get; private set; }
+    internal void Own(ulong token, long bytes)
+    {
+        Token = token;
+        if (bytes == 0) return;
+        GC.AddMemoryPressure(bytes);
+        _charge = bytes;
+    }
 
-        internal NativeShare(TileNativeBlock buffer) => _buffer = GCHandle.Alloc(buffer, GCHandleType.WeakTrackResurrection);
+    internal void Release()
+    {
+        ulong token = Token;
+        Token = 0;
+        if (token != 0) _release(token);
+        if (_charge == 0) return;
+        GC.RemoveMemoryPressure(_charge);
+        _charge = 0;
+    }
 
-        internal void Own(ulong token, long bytes)
+    ~TileNativeShare()
+    {
+        try
         {
-            Token = token;
-            if (bytes == 0) return;
-            GC.AddMemoryPressure(bytes);
-            _charge = bytes;
-        }
-
-        internal void Release()
-        {
-            ulong token = Token;
-            Token = 0;
-            ReleaseToken(token);
-            if (_charge == 0) return;
-            GC.RemoveMemoryPressure(_charge);
-            _charge = 0;
-        }
-
-        ~NativeShare()
-        {
-            if (_buffer.IsAllocated)
+            if (_owner.IsAllocated)
             {
-                if (_buffer.Target is not null)
+                if (_owner.Target is not null)
                 {
                     GC.ReRegisterForFinalize(this);
                     return;
                 }
-                _buffer.Free();
+                _owner.Free();
             }
             Release();
         }
+        catch (Exception) { }
     }
 }

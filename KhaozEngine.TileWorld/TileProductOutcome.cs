@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_field;
 using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_kind;
 using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_parameter;
 using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_presence;
@@ -38,6 +39,7 @@ internal readonly record struct TileProductOutcome(khaoz_tiles_outcome_kind Kind
     internal Exception? ToException() => Kind switch
     {
         KHAOZ_TILES_OUTCOME_NONE => null,
+        KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE when RefusedGrowth is { } tiles => TileRect.DoesNotFit(ParameterName, tiles),
         KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE => new ArgumentOutOfRangeException(ParameterName),
         KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE => new IndexOutOfRangeException(),
         KHAOZ_TILES_OUTCOME_NULL_REFERENCE => new NullReferenceException(),
@@ -51,6 +53,10 @@ internal readonly record struct TileProductOutcome(khaoz_tiles_outcome_kind Kind
         TileNativeRefusal.ThrowIfFailed(status, refusal);
         if (Read(outcome).ToException() is { } failure) throw failure;
     }
+
+    /// <summary>The tiles by which a rectangle could not grow. The footprint of an object grows by one.</summary>
+    private int? RefusedGrowth => Parameter != KHAOZ_TILES_PARAMETER_N ? null :
+        Field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS ? 1 : (int?)Index;
 
     private string ParameterName => Parameter switch
     {

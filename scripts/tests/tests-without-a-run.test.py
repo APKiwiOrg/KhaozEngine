@@ -192,6 +192,19 @@ class PullRequestJudgementTests(unittest.TestCase):
         status, output = self.compare(pr, queue)
         self.assertEqual(0, status, output)
 
+    def test_the_first_gpu_fact_of_a_project_runs_in_the_next_landing(self):
+        # The last landing drew nothing in the project. The next one finds the attribute in the source.
+        for project, expected in (("KhaozEngine.MapEditor.Tests", 0), ("KhaozEngine.Gui.Tests", 1)):
+            with self.subTest(project):
+                pr = {"Linux x64 product": trx(project, **{RUNS: None, self.GPU_FACT: self.GPU_REASON})}
+                queue = {"Linux x64 product": trx(project, **{RUNS: None}),
+                         "Linux x64 render": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON}),
+                         "Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
+                status, output = self.compare(pr, queue)
+                self.assertEqual(expected, status, output)
+                queue.pop("Metal render-1")
+                self.assertEqual(1, self.compare(pr, queue)[0], "a landing without a Metal job draws nothing")
+
     def test_a_new_tile_edit_native_fact_needs_a_job_for_its_project(self):
         project = "KhaozEngine.TileEdit.Tests"
         test = "KhaozEngine.Tests.TileEdit.ArchetypeHeightProcessTests.MeasuresTexturedArchetypeWithoutDecodingItsDamagedTexture"
@@ -665,14 +678,14 @@ class RepositoryTests(unittest.TestCase):
         workflow = WORKFLOWS["product-ci.yml"]
         rids = ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")
         for job, kind, expected in (
-                *((f"native-build-{rid}", "native", "ctest*.xml") for rid in rids),
-                *((f"native-managed-{rid}", "native-managed", "native-results") for rid in rids),
-                ("native-worlddata", "native-worlddata", "ctest*.xml"),
-                ("native-physics", "native-physics", "native-results")):
+                *((f"native-build-{rid}", "native", ["ctest*.xml", "shipping-objects.txt"]) for rid in rids),
+                *((f"native-managed-{rid}", "native-managed", ["native-results"]) for rid in rids),
+                ("native-worlddata", "native-worlddata", ["ctest*.xml"]),
+                ("native-physics", "native-physics", ["native-results"])):
             with self.subTest(job=job):
                 keep, = (step for step in workflow["jobs"][job]["steps"] if step.get("name", "").startswith(RULE.KEEP))
                 self.assertEqual(f"{kind}-results-${{{{ matrix.rid }}}}", keep["with"]["name"])
-                self.assertEqual(expected, keep["with"]["path"].rsplit("/", 1)[1])
+                self.assertEqual(expected, [path.rsplit("/", 1)[1] for path in keep["with"]["path"].splitlines()])
 
     def test_pr_and_landing_censuses_run_before_the_full_marker(self):
         workflow = WORKFLOWS["product-ci.yml"]

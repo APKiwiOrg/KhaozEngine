@@ -210,14 +210,25 @@ public sealed partial class TileWorldDocument
         { MarkerName = name, Region = home, Tile = new TileCoord(carried.X, carried.Z, carried.Plane) };
     }
 
-    /// <summary>The marker with this name, or null when there is none. Walks the LOADED regions only, so a
+    internal TileMarkerDirectory MarkerDirectory { get; } = new();
+
+    /// <summary>The marker with this name, or null when there is none. Looks in LOADED regions only, so a
     /// streaming client asking before it has streamed anything wants <see cref="TileWorldSource.FindMarker"/>,
     /// which reads the manifest's index instead.</summary>
-    public TileMarker? FindMarker(string name) => AllMarkers().FirstOrDefault(m => m.Name == name);
+    public TileMarker? FindMarker(string name) =>
+        name is null ? AllMarkers().FirstOrDefault(m => m.Name == name) : MarkerDirectory.First(this, name);
 
     /// <summary>Deletes the named marker. False when there was none.</summary>
     public bool RemoveMarker(string name)
     {
+        // A list that runs code of the caller refuses a removal, matched or not, so then each list is asked.
+        if (name is not null && !TileMarkerRows.AnyCalling)
+        {
+            if (FindMarker(name)?.Place?.Region is not { } holder) return false;
+            holder.Markers.RemoveAll(m => m.Name == name);
+            holder.Dirty = true;
+            return true;
+        }
         foreach (TileRegion r in LoadedRegions)
         {
             int n = r.Markers.RemoveAll(m => m.Name == name);

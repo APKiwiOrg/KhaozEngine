@@ -327,6 +327,11 @@ In this repository:
   with the reason and where it runs instead. A job that runs tests uploads its result files in a step named
   `Keep test results: ARCHIVE`. See
   [the check](design/CI-SELECTIVE-TESTS.md#a-landing-names-every-test-that-no-job-runs).
+- A landing runs an ordinary test on a Mac only when it draws or has the trait `MacLanding`. Shipped code for macOS needs
+  `[Trait("MacLanding", "KhaozEngine.Project")]` on the test class that covers it, or a convention check is red. Keep the
+  marked tests short, since the whole set has two minutes. A new attribute for tests that draw gives the trait
+  `GpuDevice=Required`, as `GpuFact` does. See
+  [the set](design/CI-SELECTIVE-TESTS.md#the-tests-of-a-landing-that-need-a-mac).
 
 Mark headless physics conformance cases that must run on every shipping native RID with
 `[Trait("Category", "NativePhysics")]`, and build their worlds through `test-shared/PhysicsBackendWorlds.cs`,
@@ -367,11 +372,16 @@ checks, then enqueue again.
 
 A merge group whose tree and base match a same-repository PR run that passed every route the group
 selects reuses that run. `Test: secrets` scans history on every Product CI run, including a reused tree, except a label removal that carries the prior verdict for the same head.
-The full Metal suite and the macOS renderer tooling row run when their routes are selected. Foliage
+The Metal shards of a landing run when the GPU route is selected. Foliage
 and Windows console skip their test jobs on reuse. A fork PR, a held route the group selects, a
 fallback full scope, a newer failed attempt, a retained-stage miss or any lookup failure runs the group
 in full. The rules are in
 [Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
+
+`Nightly Mac` runs the complete Metal suite and the headless renderer tooling suite on a Mac at 21:10 UTC, when `main` has
+changed since its last green run. A red run opens an issue with the label `nightly-mac-red` that names the red jobs and
+the commits since that green run, and the next green run closes it. See
+[Nightly Mac run](CROSS-PLATFORM.md#nightly-mac-run).
 
 Product CI runs the managed native tests in `Test: native-managed-<rid>` against the shipping stage
 and fixture archive uploaded by `Build: native-<rid>`. Each RID has its own build and managed test job
@@ -775,17 +785,19 @@ and packs, executes the three SQL Server jobs and never publishes. A tag push re
 pre-tag gate when `scripts/ci-prior-gate.sh` finds a successful manual run of `ci` at the tag's exact
 commit. It restores, builds, packs and publishes, skips the full test, determinism and SQL Server
 jobs, and cites the reused run's URL. Without such a run, or on lookup doubt, the tag runs the whole
-manual path and publishes. See [CI selection and release design](design/CI-SELECTIVE-TESTS.md).
+manual path. In both cases it publishes only with a green complete Metal suite at the tag's commit. See
+[CI selection and release design](design/CI-SELECTIVE-TESTS.md).
 
 `python3 -B scripts/check_conventions.py` runs every convention check of the repository side by side, in one to two
 minutes on a busy Mac. It waits for all of them and shows each red one with its output. `CHECKS` in that file is the one list.
 `Test: conventions` of Product CI and the `ci` workflow run the script, and the native gate makes a step of each entry, so
 a new check is one new entry. The script runs the whole-tree guards with `--tree`, the lists of managed renderer tests,
-Vulkan skips and required test names, and the document versions. It also fails when the baseline of the prose or the file
-size check is gone, because those two pass without one. Through build-slot it is one job of kind `lint`.
+Vulkan skips and required test names, the Mac tests of a landing, and the document versions. It also fails when the
+baseline of the prose or the file size check is gone, because those two pass without one. Through build-slot it is one
+job of kind `lint`.
 
-Run by hand, the check of the managed renderer tests sees tracked files only, so add a new test with `git add -N`
-first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
+Run by hand, the checks of the managed renderer tests and of the Mac tests see tracked files only, so add a new file with
+`git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
 file by its content in the index, or by its working copy when `git diff` lists it, because opening every file takes
 minutes on a machine that scans each open. They skip an untracked file until it is added.
 `scripts/check-doc-versions.sh` reads projects from disk, so an untracked project already needs its documentation. A
@@ -956,6 +968,18 @@ default inputs runs the full suite on every backend. Tag that same commit. The t
 `prior-gate` job logs the reused run's URL, which the release report cites as the test evidence beside
 the tag run itself. A tag run that logs no reuse ran the full suite again, which is correct but means
 the gate dispatch was missing, red or at another commit.
+
+The tag run publishes nothing unless the complete Metal suite is green at exactly the tagged commit. Its `metal-gate`
+job reads the job `macos-26 / metal-native / full suite` of the `cross-platform-gpu` dispatches and the
+[nightly Mac runs](CROSS-PLATFORM.md#nightly-mac-run) at that commit. The newest result decides, and no answer from
+GitHub means no release. The `ci` dispatch before the tag reports the same state and never fails for it. After a refusal
+start the suite on the tag, wait until it is green and rerun the failed job of the tag run:
+
+```sh
+gh workflow run cross-platform-gpu.yml --ref vX.Y.Z -f legs=metal-native
+gh run rerun <tag run> --failed
+```
+
 Locally run only the whole-tree guards and `scripts/pack-local-feed.sh`. Do not repeat the full suite
 on the dev Mac. A push to `main` cancels an in-flight `ci` dispatch because both share the `ci`
 concurrency group for `main`, and the release lock prevents that push. The `cross-platform-gpu`
@@ -966,6 +990,10 @@ open issue that tracks it as intermittent. Those tests and the code they exercis
 the previous release tag. Every other test and leg of the gate passes. The release report records the
 issue, the failing run and that comparison. Any other failure blocks the release, and a waiver never
 covers a test that is new or whose code changed in the release.
+
+In the Metal suite the tag run also needs a green result after such a flake. Rerun the failed jobs of that run with
+`gh run rerun <run> --failed`, and the newest attempt counts. The native stage of a run is kept for one day. After that
+start a new run. A flake that fails in every attempt blocks the release until it is fixed.
 
 ## Documentation governance
 

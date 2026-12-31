@@ -9,7 +9,6 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 MAC_WORKSPACE = Path("/Users/runner/work/KhaozEngine/KhaozEngine")
-SHARDS = {"render": "render-1", "rest": "rest", "projects-1": "projects-1"}
 SOLUTION = Path("KhaozEngine.slnx")
 CANARY = Path("KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj")
 OUTPUT = Path("bin/Release/net10.0")
@@ -21,11 +20,19 @@ def require_workspace():
         raise ValueError(f"Metal test output requires the checkout at {MAC_WORKSPACE}, got {Path.cwd()}")
 
 
-def shard_solution(shard, target):
-    # Every shard runs the Jolt canary, which is a test root of one of them.
-    planner = runpy.run_path(str(Path(__file__).with_name("gpu-test-shards.py")))
-    planner["cmd_build_solution"](["metal-native", shard, SOLUTION, target])
-    if planner["project_shard"]("metal-native", str(CANARY)) != shard:
+def planner():
+    return runpy.run_path(str(Path(__file__).with_name("gpu-test-shards.py")))
+
+
+def archives(plan):
+    """The archives of a plan and one shard that uses each. The render shards share one."""
+    return {"render" if shard.startswith("render-") else shard: shard for shard in reversed(planner()["shards"](plan))}
+
+
+def shard_solution(plan, shard, target):
+    # Every shard runs the Jolt canary, which can be a test root of one of them.
+    planner()["cmd_build_solution"]([plan, shard, SOLUTION, target])
+    if (Path.cwd() / CANARY).resolve() not in shard_projects(target):
         solution = ET.parse(target)
         ET.SubElement(solution.getroot(), "Project", Path=os.path.relpath(CANARY, target.parent))
         solution.write(target, encoding="unicode")
@@ -57,16 +64,16 @@ def archive(archive_path, projects):
             raise ValueError(f"Could not archive {archive_path}")
 
 
-def build(destination):
+def build(plan, destination):
     require_workspace()
     destination.mkdir(parents=True, exist_ok=True)
     Path("local-feed").mkdir(exist_ok=True)
     results = Path("TestResults")
     results.mkdir(exist_ok=True)
     parts = {}
-    for name, shard in SHARDS.items():
+    for name, shard in archives(plan).items():
         target = results / f"metal-{name}.slnx"
-        shard_solution(shard, target)
+        shard_solution(plan, shard, target)
         parts[name] = shard_projects(target)
     target = results / "gpu-build.slnx"
     solution = ET.Element("Solution")
@@ -84,9 +91,11 @@ def main():
     commands.add_parser("workspace")
     commands.add_parser("check-workspace")
     prepare = commands.add_parser("solution")
+    prepare.add_argument("plan")
     prepare.add_argument("shard")
     prepare.add_argument("target", type=Path)
     pack = commands.add_parser("build")
+    pack.add_argument("plan")
     pack.add_argument("destination", type=Path)
     args = parser.parse_args()
     try:
@@ -95,9 +104,9 @@ def main():
         elif args.command == "check-workspace":
             require_workspace()
         elif args.command == "solution":
-            shard_solution(args.shard, args.target)
+            shard_solution(args.plan, args.shard, args.target)
         else:
-            build(args.destination)
+            build(args.plan, args.destination)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
 

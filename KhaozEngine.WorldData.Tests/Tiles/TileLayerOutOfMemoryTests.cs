@@ -117,6 +117,39 @@ public sealed class TileLayerOutOfMemoryTests
     }
 
     [NativeFact]
+    public void AnEditWithoutMemoryRollsBackAnObjectAddedBeforeItsFirstLayer()
+    {
+        var document = new TileWorldDocument { PlaneCount = 2 };
+        var region = document.GetOrCreateRegion(default);
+        var editing = new TileEditingDocument(document, TileWorldCatalogs.Greybox());
+        region.Dirty = false;
+        var stamps = (region.ChangedAt, region.EditedAt);
+        bool added = false;
+        var area = new TileRect(X, Z, 1, 1);
+        var edit = new SnapshotRectCommand("edit", area, [0], doc =>
+        {
+            doc.AddObject("tree", X, Z, 0, 0);
+            added = true;
+            doc.SetUnderlay(X, Z, 0, 3);
+        });
+
+        WithoutMemory(() => editing.Execute(edit));
+
+        Assert.True(added);
+        Assert.Empty(document.AllObjects());
+        Assert.True(region.Plane(0).IsEmpty);
+        Assert.False(region.Dirty);
+        Assert.Equal(stamps, (region.ChangedAt, region.EditedAt));
+        Assert.Equal((0, 0), (editing.History.UndoDepth, editing.History.RedoDepth));
+
+        editing.Execute(new SnapshotRectCommand("place tree", area, [0], doc => doc.AddObject("tree", X, Z, 0, 0)));
+        Assert.Single(document.AllObjects());
+        Assert.True(editing.Undo());
+        Assert.Empty(document.AllObjects());
+        Assert.Equal((0, 1), (editing.History.UndoDepth, editing.History.RedoDepth));
+    }
+
+    [NativeFact]
     public void AnUndoWithoutMemoryKeepsItsStep()
     {
         var document = new TileWorldDocument { PlaneCount = 2 };

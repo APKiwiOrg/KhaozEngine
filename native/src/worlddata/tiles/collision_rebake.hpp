@@ -15,4 +15,18 @@ namespace khaoz::worlddata::tiles {
                                                 const collision_map_view& prior, tile_rect dirty, std::int32_t plane,
                                                 product_outcome& outcome);
 
+struct live_collision_delta {
+    std::vector<live_map_change> regions;
+    std::vector<live_flag_change> flags;
+    std::vector<khaoz_tiles_region_coord> changed;
+};
+
+/// Borrows only the geometry, catalog and keyed region reads of a version.
+[[nodiscard]] product_view local_bake_view(const version& snapshot);
+
+/// Derives the flags and structure of the touched regions without writing to the map.
+[[nodiscard]] live_collision_delta stage_rebake(const product_view& view, live_map& map,
+                                                std::span<const khaoz_tiles_map_rebake_area> areas,
+                                                product_outcome& outcome);
+
 } // namespace khaoz::worlddata::tiles

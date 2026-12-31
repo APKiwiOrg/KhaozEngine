@@ -83,7 +83,7 @@ prepared_commit prepare(const khaoz::fp::FpScope& scope, const version& world, t
     return std::move(*plan);
 }
 
-std::string read_text(test::save_disk_model& fs, folder_part part, std::u16string_view name) {
+std::string read_text(auto& fs, folder_part part, std::u16string_view name) {
     const auto read = fs.read(part, engine_file_name(name), {file_limits::manifest_bytes});
     const auto* file = std::get_if<files::file_bytes>(&read);
     return file ? std::string(file_byte_text(file->bytes)) : std::string{};
@@ -91,7 +91,7 @@ std::string read_text(test::save_disk_model& fs, folder_part part, std::u16strin
 
 enum class disk_world : std::uint8_t { absent, empty, previous, next, retry, incomplete };
 
-bool region_loads(const khaoz::fp::FpScope& scope, test::save_disk_model& fs, const manifest_region& row,
+bool region_loads(const khaoz::fp::FpScope& scope, const test::save_disk_image& disk, const manifest_region& row,
                   std::int32_t planes, std::string_view expected_bytes) {
     const region_coord key{row.rx, row.rz};
     const auto normal = key.rz == 1 ? north_file : key.rx == 1 ? east_file : west_file;
@@ -100,7 +100,7 @@ bool region_loads(const khaoz::fp::FpScope& scope, test::save_disk_model& fs, co
     refusal_detail refusal;
     const auto attempt = [&](region_file_name candidate, verified_region_file& file, refusal_detail&) {
         const auto name = candidate == region_file_name::staged ? std::u16string_view(stage) : normal;
-        auto result = fs.read(folder_part::regions, engine_file_name(name), {file_limits::region_bytes});
+        auto result = disk.read(folder_part::regions, engine_file_name(name), {file_limits::region_bytes});
         auto* read = std::get_if<files::file_bytes>(&result);
         if (!read || digest_hex(sha256(read->bytes)) != file_text(*row.hash))
             return static_cast<khaoz_status>(KHAOZ_ERROR_INVALID_ARGUMENT);
@@ -116,10 +116,9 @@ bool region_loads(const khaoz::fp::FpScope& scope, test::save_disk_model& fs, co
 }
 
 disk_world load_disk(const khaoz::fp::FpScope& scope, const test::save_disk_image& disk) {
-    test::save_disk_model fs(disk, {}, false);
-    const auto bytes = read_text(fs, folder_part::root, manifest_file);
+    const auto bytes = read_text(disk, folder_part::root, manifest_file);
     if (bytes.empty())
-        return disk.visible_root.contains(manifest_file) ? disk_world::incomplete : disk_world::absent;
+        return disk.visible_root.entries().contains(manifest_file) ? disk_world::incomplete : disk_world::absent;
     manifest opened;
     refusal_detail refusal;
     if (parse_manifest(scope, {manifest_input_tag::original, bytes, "model-manifest", true}, opened, refusal) !=
@@ -137,8 +136,8 @@ disk_world load_disk(const khaoz::fp::FpScope& scope, const test::save_disk_imag
     const bool retry = next && file_text(required_row(west->hash)) == digest_of(retry_west);
     const auto expected_west = retry ? retry_west : (next ? new_west : old_west);
     const auto* second = next ? opened.find_region(0, 1) : opened.find_region(1, 0);
-    if (!second || !second->hash || !region_loads(scope, fs, *west, opened.plane_count, expected_west) ||
-        !region_loads(scope, fs, *second, opened.plane_count, next ? new_north : old_east))
+    if (!second || !second->hash || !region_loads(scope, disk, *west, opened.plane_count, expected_west) ||
+        !region_loads(scope, disk, *second, opened.plane_count, next ? new_north : old_east))
         return disk_world::incomplete;
     if (retry)
         return disk_world::retry;
@@ -251,7 +250,7 @@ TEST_CASE("A stop and a second stop preserve the complete revision selected by t
         disk.put(folder_part::regions, save_stage(west_file, new_west), new_west);
         disk.put(folder_part::regions, save_stage(north_file, new_north), new_north);
         disk.put(folder_part::regions, save_stage(north_file, old_east), "bad stage");
-        disk.unreadable_inodes.emplace(disk.visible_region_names.at(std::u16string(west_file)));
+        disk.unreadable_inodes.emplace(disk.visible_region_names.entries().at(std::u16string(west_file)));
         prove_first_save(scope, *authored.snapshot, std::move(disk));
     }
     SUBCASE("No world exists through each partial creation of its folder") {
@@ -303,8 +302,9 @@ TEST_CASE("A cached stage from a failed writeback is replaced by a durable fresh
     prove_second_save(scope, *authored.snapshot, std::move(failed_writeback.disk), disk_world::previous);
 
     const auto replace = std::ranges::find_if(fs.events, [&](const auto& event) {
-        return event.kind == save_file_step::replace_stage && event.disk.visible_region_names.contains(stale) &&
-               event.disk.visible_region_names.at(stale) != disk.visible_region_names.at(stale);
+        const auto& regions = event.disk.visible_region_names.entries();
+        return event.kind == save_file_step::replace_stage && regions.contains(stale) &&
+               regions.at(stale) != disk.visible_region_names.entries().at(stale);
     });
     REQUIRE(replace != fs.events.end());
     const auto index = static_cast<std::size_t>(replace - fs.events.begin()) + 1;
@@ -390,7 +390,7 @@ TEST_CASE("Save outcomes distinguish a refused write, uncertain publication and 
         CHECK(load_disk(scope, disk.disk.power_cut(0)) == disk_world::next);
     if (expected == KHAOZ_TILES_SAVE_REFUSED) {
         CHECK(load_disk(scope, disk.disk) == disk_world::previous);
-        CHECK_FALSE(disk.disk.visible_region_names.contains(save_stage(west_file, new_west)));
+        CHECK_FALSE(disk.disk.visible_region_names.entries().contains(save_stage(west_file, new_west)));
     }
 }
 
@@ -438,7 +438,7 @@ TEST_CASE("The publication recheck catches a manifest replaced while payloads we
     CHECK(test::file_refusal_text(reply.refusal, KHAOZ_TILES_FIELD_EXPECTED_HASH) == digest_of(stored_manifest(false)));
     CHECK(test::file_refusal_text(reply.refusal, KHAOZ_TILES_FIELD_ACTUAL_HASH) == digest_of(fs.external));
     CHECK(read_text(fs.model, folder_part::root, manifest_file) == fs.external);
-    CHECK_FALSE(fs.model.disk.visible_root.contains(plan.manifest_scratch.text()));
+    CHECK_FALSE(fs.model.disk.visible_root.entries().contains(plan.manifest_scratch.text()));
     CHECK(read_text(fs.model, folder_part::regions, save_stage(west_file, new_west)) == new_west);
     CHECK(read_text(fs.model, folder_part::regions, save_stage(north_file, new_north)) == new_north);
     CHECK(load_disk(scope, fs.model.disk) == disk_world::previous);
@@ -612,7 +612,7 @@ TEST_CASE("A forced equal-content rewrite keeps the verified region throughout s
     const auto index = static_cast<std::size_t>(seal - fs.events.begin()) + 1;
     test::save_disk_model refused(std::move(initial), {index, test::save_disk_fault::effect::disk_full});
     CHECK(commit(plan, refused) == KHAOZ_TILES_SAVE_REFUSED);
-    CHECK_FALSE(refused.disk.visible_root.contains(plan.manifest_scratch.text()));
+    CHECK_FALSE(refused.disk.visible_root.entries().contains(plan.manifest_scratch.text()));
     CHECK(read_text(refused, folder_part::regions, save_stage(west_file, new_west)) == new_west);
     CHECK(all_power_cuts_load(scope, refused.disk, disk_world::next));
 }
@@ -621,10 +621,10 @@ using visible_files = std::map<std::u16string, std::vector<std::byte>>;
 
 visible_files visible_contents(const test::save_disk_image& disk) {
     visible_files files;
-    for (const auto& [name, inode] : disk.visible_root)
-        files.emplace(name, disk.payloads.at(inode).cached);
-    for (const auto& [name, inode] : disk.visible_region_names)
-        files.emplace(u"regions/" + name, disk.payloads.at(inode).cached);
+    for (const auto& [name, inode] : disk.visible_root.entries())
+        files.emplace(name, disk.payloads.at(inode).cached_bytes());
+    for (const auto& [name, inode] : disk.visible_region_names.entries())
+        files.emplace(u"regions/" + name, disk.payloads.at(inode).cached_bytes());
     return files;
 }
 
@@ -695,7 +695,7 @@ TEST_CASE("A refused save removes its own scratch files and unselected stages" *
     CHECK(test::file_refusal_number<std::int64_t>(reply.refusal, KHAOZ_TILES_FIELD_FILE_SYSTEM_ERROR) ==
           disk_full_code);
     CHECK(test::file_refusal_text(reply.refusal, KHAOZ_TILES_FIELD_SOURCE).ends_with(".tmp"));
-    CHECK(blocked.disk.visible_root.contains(plan.manifest_scratch.text()));
+    CHECK(blocked.disk.visible_root.entries().contains(plan.manifest_scratch.text()));
     CHECK(khaoz_tiles_release_refusal(reply.refusal.detail) == KHAOZ_OK);
 }
 

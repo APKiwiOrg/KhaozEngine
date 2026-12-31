@@ -15,7 +15,7 @@ Vendor paths are relative to this directory. Notice manifests and excerpts under
 | miniaudio | 0.11.26 | https://github.com/mackron/miniaudio | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 | MIT-0 | `notices/audio-miniaudio.txt` |
 | ogg | 1.3.6+git20260302 | https://github.com/xiph/ogg | 06a5e0262cdc28aa4ae6797627a783b5010440f0 | 06a5e0262cdc28aa4ae6797627a783b5010440f0 | BSD-3-Clause | `notices/audio-ogg.txt` |
 | sdl3 | 3.4.20+git20261130 | https://github.com/libsdl-org/SDL | d6467bd8e02db10365ed6cfc9cc830d966d0c943 | d6467bd8e02db10365ed6cfc9cc830d966d0c943 | Zlib and bundled licenses | `sdl3/LICENSE.txt, notices/platform.json` |
-| stb | 2.34 | https://github.com/nothings/stb | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 | MIT | `notices/image-stb.txt, notices/ijg.txt` |
+| stb | stb_image 2.34, stb_truetype 1.28 | https://github.com/nothings/stb | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 | MIT | `notices/image-stb.txt, notices/ijg.txt, notices/render-stb.txt` |
 | vma | 3.5.0 | https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator | refs/tags/v3.5.0 | 0f1a757da579831283413295cc7f3b47eb521c77 | MIT | `vma/LICENSE.txt` |
 | volk | 1.4.363 | https://github.com/zeux/volk | refs/tags/vulkan-sdk-1.4.363.0 | 54fc0d7a72887cbfc5b030d26897b2b40ac53fb8 | MIT | `volk/LICENSE.md` |
 | vorbis | 1.3.7+git20260803 | https://github.com/xiph/vorbis | 1b75110b5a2754ba1931d82dd83cb822b266a21d | 1b75110b5a2754ba1931d82dd83cb822b266a21d | BSD-3-Clause and bundled licenses | `notices/audio-vorbis.txt` |
@@ -40,6 +40,11 @@ surplus output cannot grow the allocation. The native facade and patched decoder
 whose stored channels and alpha do not match straight RGBA. PNG frees the inflated data after reconstruction. Progressive JPEG frees its
 coefficient planes after the final transform so they do not overlap resampling. CMake checks each
 patch context and compiles the generated header.
+
+`stb_truetype.h` comes from the same stb pin and is compiled unchanged. The [text area](../README.md#text-area) of the
+render domain uses it for letters, their advances and their kerning. It reads only font files that we ship ourselves,
+never one from a player or a server, because its reader does not check the offsets in a file and gives no security
+guarantee.
 
 A component pins its newest stable release, unless that release's stable line carries later memory-safety or
 security fixes to retained files. It then pins the stable-line commit with those fixes, the version reads

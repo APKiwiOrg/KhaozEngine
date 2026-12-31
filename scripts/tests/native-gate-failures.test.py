@@ -9,8 +9,8 @@ from native_gate.timings import remember
 class Failures(GateCase):
     def test_a_fault_in_each_kind_of_step_is_named(self):
         fixture = self.fixture
-        for name in ("check-native-build-flags", "check-native-fp-scope", "check-native-abi --source", "check-native-abi --binary",
-                     "bindings"):
+        for name in ("check-native-build-flags", "check-native-fp-scope", "check-checkpoint-reads", "check-native-abi --source",
+                     "check-native-abi --binary", "bindings"):
             fixture.append("native/include/khaoz/khaoz_render.h", f"// FAULT {name}\n")
         fixture.append("native/tests/test_render.cpp", "int TEST_FAULT = 1;\n")
         fixture.append(RENDER_CPP, "// TIDY_FAULT FORMAT_FAULT\n")

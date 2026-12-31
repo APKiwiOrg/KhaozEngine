@@ -23,10 +23,12 @@ import xml.etree.ElementTree as ET
 
 SCRIPTS = Path(__file__).resolve().parent
 WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/product-ci.yml"
+WINDOWS_ACTION = SCRIPTS.parents[1] / ".github/actions/native-windows-test/action.yml"
+WINDOWS_SCRIPT = SCRIPTS.parents[1] / "scripts/native-windows-ci.ps1"
 SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
 REQUIRED_TEST_GATE = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))
 # The required cases of each renderer suite. The number catches a test that is lost without notice.
-RENDERER_CASES = 1177
+RENDERER_CASES = 1176
 CHECK_RESULTS = REQUIRED_TEST_GATE["check_results"]
 RENDER_FAULT_SUITE = "managed-gpu-render-faults"
 RENDER_FAULT_PARTS = ("1", "2", "3")
@@ -478,8 +480,12 @@ class NativeCiTests(unittest.TestCase):
                 with self.subTest(required=required), self.assertRaises(ValueError):
                     incomplete = results("ctest", [name for name in full_macos if name != required])
                     CHECK_RESULTS(incomplete, "ctest", "gpu;render", native, rid="osx-arm64")
-            self.assertEqual(CHECK_RESULTS(results("ctest", headless), "ctest", "gpu;render", native,
-                                           rid="linux-x64"), len(headless))
+            linux = [*headless, "abi.GuardClearsTheUpperRegisterHalves"]
+            self.assertEqual(CHECK_RESULTS(results("ctest", linux), "ctest", "gpu;render", native,
+                                           rid="linux-x64"), len(linux))
+            for report in (results("ctest", headless), results("ctest", linux, linux[-1], "SKIP_RETURN_CODE=77")):
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(report, "ctest", "gpu;render", native, rid="linux-x64")
 
     def test_only_a_timestamp_case_may_skip_and_only_by_its_own_exit_code(self):
         native = SCRIPTS.parent
@@ -537,6 +543,19 @@ class NativeCiTests(unittest.TestCase):
                 ET.SubElement(case, "system-out").text = output
                 self.assertEqual(verifier(case, required), expected)
 
+    def windows_world_data_check(self, build, apart, required):
+        mode = r"uses: \./\.github/actions/native-windows-test\n        with:\n          mode: (\w+)\n"
+        self.assertEqual((re.findall(mode, build), re.findall(mode, apart)), (["shipping"], ["worlddata"]))
+        self.assertRegex(WINDOWS_ACTION.read_text(encoding="utf-8"), r"(?m)^        KE_SAVE_KILLS: '1'$")
+        script = WINDOWS_SCRIPT.read_text(encoding="utf-8")
+        self.assertRegex(script, r"(?m)^if \(\$Mode -in 'shipping', 'native'\) \{\n"
+                                 r"    \$testSelection = @\('--without-tests', 'worlddata'\)\n\}$")
+        world_data = re.search(r"\$required = @\(if \(\$Mode -eq 'worlddata'\) \{ '(\S+)' \} else \{ \$testSelection \}\)", script)
+        self.assertIsNotNone(world_data)
+        (results, options), = re.findall(required, script)
+        self.assertTrue(options.endswith(" @required"), options)
+        return results, options.replace("$domains", "$DOMAINS").replace("@required", world_data[1])
+
     @patch("sys.stdout", new_callable=StringIO)
     def test_native_build_refuses_a_skipped_save_stop_suite_on_every_platform(self, _output):
         name = "worlddata.TilesSaveKills"
@@ -557,9 +576,9 @@ class NativeCiTests(unittest.TestCase):
         self.assertRegex(apart, r"(?m)^      KE_SAVE_KILLS: '1'$")
         self.assertIn("matrix: ${{ fromJSON(needs.scope.outputs.native-physics-matrix) }}", apart)
         in_build, checks = re.findall(required, first), re.findall(required, apart)
-        self.assertEqual(["--without-tests worlddata" in options for _, options in in_build], [True, False, True])
-        self.assertEqual((len(checks), "--require-cocoa" in in_build[1][1]), (2, True))
-        checks.append(in_build[1])
+        self.assertEqual(["--without-tests worlddata" in options for _, options in in_build], [True, False])
+        self.assertEqual((len(checks), "--require-cocoa" in in_build[1][1]), (1, True))
+        checks += [in_build[1], self.windows_world_data_check(first, apart, required)]
         self.assertFalse([options for _, options in checks if "--without-tests" in options])
         cases = trace_cases("native")
         with tempfile.TemporaryDirectory() as directory:
@@ -573,7 +592,7 @@ class NativeCiTests(unittest.TestCase):
                     ET.SubElement(case, "system-out").text = "Hosted save process stops are disabled\n"
                 ET.ElementTree(root).write(report)
                 for _, options in checks:
-                    arguments = [re.sub(r"\$(env:)?DOMAINS", "worlddata", option).replace("$RID", "linux-x64")
+                    arguments = [option.replace("$DOMAINS", "worlddata").replace("$RID", "osx-arm64")
                                  for option in shlex.split(options)]
                     with self.subTest(ran=ran, options=options):
                         run = subprocess.run([sys.executable, "-B", str(SCRIPTS / "check-required-tests.py"), str(report),

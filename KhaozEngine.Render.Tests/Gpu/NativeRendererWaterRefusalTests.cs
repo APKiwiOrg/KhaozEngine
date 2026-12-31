@@ -41,16 +41,16 @@ public sealed class NativeRendererWaterRefusalTests
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData(RendererKind.Managed)]
-    [InlineData(RendererKind.Native)]
-    public void AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords(RendererKind renderer)
+    [InlineData(RendererArm.Managed)]
+    [InlineData(RendererArm.Native)]
+    public void AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords(RendererArm renderer)
     {
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var target = device.Factory.CreateFramebuffer(null, texture);
-        using var scene = new Scene3D(device, target.Outputs, renderer: renderer);
+        using var scene = new Scene3D(device, target.Outputs, renderer: (RendererKind)renderer);
         var look = new WaterLook { CausticStrength = float.NaN, Clarity = 0f };
         foreach (string setting in (string[])[nameof(WaterSettings.CausticStrength), nameof(WaterSettings.Clarity)])
         {
@@ -83,17 +83,17 @@ public sealed class NativeRendererWaterRefusalTests
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData(RendererKind.Managed)]
-    [InlineData(RendererKind.Native)]
-    public void AnOpticsFieldThatIsGoneIsRefusedAndTheNextFrameRecords(RendererKind renderer)
+    [InlineData(RendererArm.Managed)]
+    [InlineData(RendererArm.Native)]
+    public void AnOpticsFieldThatIsGoneIsRefusedAndTheNextFrameRecords(RendererArm renderer)
     {
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var target = device.Factory.CreateFramebuffer(null, texture);
-        using var scene = new Scene3D(device, target.Outputs, renderer: renderer);
-        using var other = new Scene3D(device, target.Outputs, renderer: renderer);
+        using var scene = new Scene3D(device, target.Outputs, renderer: (RendererKind)renderer);
+        using var other = new Scene3D(device, target.Outputs, renderer: (RendererKind)renderer);
         var bed = new WaterOpticsField(2, 2, [2f, 1f, 2f, 1f]);
         scene.Post.Water.SwellAmplitude = 0f;
         scene.UnloadWaterOpticsField(default);
@@ -116,7 +116,7 @@ public sealed class NativeRendererWaterRefusalTests
                 _ => () => Record(device, scene, target),
             });
             // A producer without that check gets the frame without the plane.
-            uint? without = renderer == RendererKind.Native && gone == "before the record"
+            uint? without = renderer == RendererArm.Native && gone == "before the record"
                 ? LibraryDraws(device, scene, target) : null;
             var live = scene.LoadWaterOpticsField(bed);
             scene.Begin();
@@ -146,16 +146,16 @@ public sealed class NativeRendererWaterRefusalTests
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData(RendererKind.Managed)]
-    [InlineData(RendererKind.Native)]
-    public void ASurfaceWhoseMeshIsGoneIsRefusedAndTheNextFrameRecords(RendererKind renderer)
+    [InlineData(RendererArm.Managed)]
+    [InlineData(RendererArm.Native)]
+    public void ASurfaceWhoseMeshIsGoneIsRefusedAndTheNextFrameRecords(RendererArm renderer)
     {
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using var target = device.Factory.CreateFramebuffer(null, texture);
-        using var scene = new Scene3D(device, target.Outputs, renderer: renderer);
+        using var scene = new Scene3D(device, target.Outputs, renderer: (RendererKind)renderer);
         var still = new WaterLook { SwellAmplitude = 0f };
         var floor = BoundedWaterMeshes.Floor(scene);
         MeshHandle kept = Pond(scene), mesh = Pond(scene);
@@ -168,7 +168,7 @@ public sealed class NativeRendererWaterRefusalTests
             scene.UnloadMesh(mesh);
             if (gone == "before the draw") Assert.Throws<ArgumentException>(() => Draw(mesh, -1f));
             // A native frame that is prepared draws without the surface, and the one behind it keeps its place.
-            if (gone == "before the draw" || (renderer == RendererKind.Native && gone == "before the record"))
+            if (gone == "before the draw" || (renderer == RendererArm.Native && gone == "before the record"))
             {
                 Record(device, scene, target);
                 Assert.Equal(alone, Pixels());
@@ -201,16 +201,16 @@ public sealed class NativeRendererWaterRefusalTests
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData(RendererKind.Managed)]
-    [InlineData(RendererKind.Native)]
-    public void ADomainGoesToOneFlatLiveMeshOnce(RendererKind renderer)
+    [InlineData(RendererArm.Managed)]
+    [InlineData(RendererArm.Native)]
+    public void ADomainGoesToOneFlatLiveMeshOnce(RendererArm renderer)
     {
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var target = device.Factory.CreateFramebuffer(null, texture);
-        using var scene = new Scene3D(device, target.Outputs, renderer: renderer);
+        using var scene = new Scene3D(device, target.Outputs, renderer: (RendererKind)renderer);
         byte[] domain = WaterSurfaceDomain.Encode(Corner);
         MeshHandle flat = scene.LoadMesh(MeshPrimitives.Plane(2, 2)), box = scene.LoadMesh(MeshPrimitives.Box()), gone = scene.LoadMesh(MeshPrimitives.Plane(2, 2));
         scene.UnloadMesh(gone);

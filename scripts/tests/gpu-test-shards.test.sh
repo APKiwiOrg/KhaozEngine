@@ -211,7 +211,7 @@ matrix = json.loads(lines["matrix"])["include"]
 row = [e for e in matrix if e["leg"] == "managed-vulkan-native"]
 print(*sorted({f'{e.get("renderer")}:{e["vulkanValidation"]}:{e["vulkanDevice"]}:{e["provider"]}:{e["full"]}' for e in row}))
 print(sum("renderer" in e for e in matrix) - len(row), "other jobs pin a renderer")
-pin = "((github.event_name == 'workflow_dispatch' && inputs.bake) || (!matrix.nativeRenderer && (matrix.provider == 'control' || matrix.provider == 'candidate'))) && 'managed' || matrix.renderer || ''"
+pin = "(!matrix.nativeRenderer && (matrix.provider == 'control' || matrix.provider == 'candidate')) && 'managed' || matrix.renderer || ''"
 print("suite step reads the pin" if f"KE_RENDERER: ${{{{ {pin} }}}}" in text else "the pin reaches no test")
 PYTHON
   cat "$OUTFILE"
@@ -329,7 +329,7 @@ for inputs in ({}, {"bake": True}, {"renderer": "both", "vulkanImplementation": 
         context = Context(call, "gpu-golden", row)
         context.step = suite
         comparison = row["provider"] in ("control", "candidate") and not row.get("nativeRenderer")
-        expected = "managed" if inputs.get("bake") or comparison else row.get("renderer", "")
+        expected = "managed" if comparison else row.get("renderer", "")
         assert context.value(suite["env"].get("KE_RENDERER", "")) == expected, row
 
 for provider in ("stock", "control", "candidate"):
@@ -343,7 +343,7 @@ for provider in ("stock", "control", "candidate"):
 PYTHON
   echo "$rc"
 }
-check "provider comparisons and the managed row draw managed, other stock and native renderer suites keep the default" 0 "$(check_comparison_renderers)"
+check "provider comparisons and the managed row draw managed, a bake and other suites keep the default" 0 "$(check_comparison_renderers)"
 
 echo "renderer filters"
 check "Vulkan comparison excludes driver fixtures and opt-in renderer rows" \

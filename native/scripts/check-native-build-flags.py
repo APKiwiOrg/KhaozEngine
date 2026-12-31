@@ -50,7 +50,7 @@ DOMAINS = {
 # The pose passes give the bits of the C# evaluator. Other files of their targets set no option of their own.
 POSE_PASSES = ("pose_passes.cpp", "pose_passes_fma.cpp")
 TARGET_DOMAIN = {target: domain for domain, (required, tests) in DOMAINS.items() for target in required | tests}
-SHARED_TARGETS = {"khaoz_native_objects.dir", "khaoz_native_tests.dir"}
+SHARED_TARGETS = {"khaoz_native_core_objects.dir", "khaoz_native_objects.dir", "khaoz_native_tests.dir"}
 SHARED_FP_OPTIONS = ("-ffp-contract=", "-ffp-model=", "-frounding-math", "-mfpmath=", "/fp:", "-fp:")
 UNSAFE_FP_OPTIONS = {
     "-Ofast", "-ffast-math", "-funsafe-math-optimizations", "-fassociative-math",

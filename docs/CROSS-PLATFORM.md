@@ -756,9 +756,8 @@ runs cover the two legs that use those platforms.
 
 ### Native 3D renderer checks
 
-The engine selects the app's renderer option first, then the case-insensitive `KE_RENDERER=managed|native`,
-then its default, `Native`. A device without a native GPU token takes the managed renderer. Golden bakes select
-`Managed` by name.
+The engine reads the case-insensitive `KE_RENDERER=managed|native` first, then takes its default, `Native`. A device
+without a native GPU token takes the managed renderer. A golden bake sets no renderer.
 
 The ordinary jobs on the stock provider leave `KE_RENDERER` unset, so Linux Vulkan, Windows Vulkan and Metal
 draw with the native renderer. Provider comparison jobs select the managed renderer on both sides, and the
@@ -1270,9 +1269,8 @@ and must differ from it when the render origin is switched off. `NativeRendererR
 every golden 3D snapshot scene has a native row. Its refusal rows cover the asset gap and lit visibility,
 which refuse the first recording attempt with the specific `NativeRendererRefusal.FeatureUnported` feature
 and report zero recorded passes and draws. The candidate roster also verifies main-pass culling parity and
-the final-frame snapshot's two-frame minimum. A golden bake is drawn by the managed
-renderer, because the workflow sets `KE_RENDERER=managed` for it. A 3D bake with the native
-renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
+the final-frame snapshot's two-frame minimum. A golden bake is drawn by the
+native renderer too, so it writes the picture that games get.
 
 ### Metal provider comparison
 
@@ -2111,7 +2109,8 @@ and loader witness. It starts the player once with `stock`, once on the other wi
 `stock` and `KE_RENDERER=managed` to check that a game can opt back into the managed renderer on the C++ Vulkan
 device. Each start runs in a separate process and must pass the same checks. The two starts with no renderer
 variable must report only `Native`. The explicit managed start must report only `Managed`. Each receipt's
-`renderers` field comes from `Scene3D.LastFrameRenderer` on the room frames.
+`renderers` field lists the renderers that recorded the room frames. The player's qualification assembly, a friend of
+`KhaozEngine.Render3D`, reads them from the scene.
 Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
 requires actual overworld entry and a rendered world pass, drives the same screenshot action as
 F12 and closes after an accepted present and completed save. A room miss, timeout, incorrect
@@ -2966,7 +2965,7 @@ INTERMEDIATE target, ask what in the final image would have to move before assum
 | [Nightly Mac](#nightly-mac-run) (21:10 UTC, when main changed) | Four full-suite shards plus the focused native Metal renderer job on schedule. The Metal debug layer is armed and shader validation is off. Renderer tooling runs alongside them |
 | [Nightly Windows](#nightly-windows-run) (21:25 UTC, when main changed) | Ten Windows Vulkan full-suite shards plus eight focused native renderer parts |
 | `workflow_dispatch` `bake=false` | All selected legs run their full suites by default. Both Vulkan legs are serialized, every leg is sharded unless `renderTestFilter` is set, and the `sync` job runs for the Linux Vulkan leg. Set `renderer=both` to include the focused native renderer jobs. `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
-| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`, `KE_RENDERER=managed`) on the two owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg and the managed renderer row sit it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact.  The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
+| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on the two owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg and the managed renderer row sit it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact.  The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
 
 Software rasterizers on the runners (no real GPU):
 
@@ -3035,7 +3034,7 @@ also writes viewable PNGs (via the BCL-only `KhaozEngine.Imaging.PngWriter`) to 
   per-cell heat map: black = no diff, scaling to red toward 2x tolerance, with over-tolerance cells painted
   full-red with a black inner border so they are unmistakable). The three paths are appended to the failure text.
 - **missing golden** writes `.got.png` so a brand-new scene can be eyeballed before its first bake.
-- **bake** (`KE_UPDATE_GOLDENS=1 KE_RENDERER=managed`) writes `.bake.png` (the full-res capture) alongside each baked grid.
+- **bake** (`KE_UPDATE_GOLDENS=1`) writes `.bake.png` (the full-res capture) alongside each baked grid.
 - **a passing compare** writes `.got.png` and its grid as `.got.txt` with `KE_GOLDEN_KEEP_PICTURES=1`.
 
 CI uploads these as artifacts on the `cross-platform-gpu` matrix: `golden-evidence-<backend>` on any failed leg

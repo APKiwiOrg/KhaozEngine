@@ -30,21 +30,17 @@ public sealed partial class NativeRendererGroundTests
         using var managed = Open(RendererKind.Managed);
         using var native = Open(RendererKind.Native);
         var (expected, actual) = (managed.LoadSplatMaterial(width, height, layers), native.LoadSplatMaterial(width, height, layers));
-        var unsupported = Assert.Throws<NativeRendererException>(() => native.DebugReadSplatAlbedoMip(actual, 0, 0, out _, out _));
-        Assert.Equal(NativeRendererRefusal.SplatAlbedoReadbackRequiresManaged, unsupported.Reason);
         int levels = (int)SplatMaterialConfig.MipLevelCount(width, height);
         foreach (int level in new[] { 0, levels / 2, levels - 1 })
             foreach (int layer in new[] { 0, layers.Count / 2, layers.Count - 1 })
             {
                 var texels = managed.DebugReadSplatAlbedoMip(expected, level, layer, out int w, out int h);
-                Assert.Equal(texels, native.ReadSplatAlbedoMip(actual, level, layer, out int nativeWidth, out int nativeHeight));
+                Assert.Equal(texels, native.DebugReadSplatAlbedoMip(actual, level, layer, out int nativeWidth, out int nativeHeight));
                 Assert.Equal((w, h), (nativeWidth, nativeHeight));
             }
 
         Type? Refusal(Scene3D scene, Scene3D.SplatMaterialHandle material, int level, int layer) =>
-            Record.Exception(() => scene == managed
-                ? scene.DebugReadSplatAlbedoMip(material, level, layer, out _, out _)
-                : scene.ReadSplatAlbedoMip(material, level, layer, out _, out _))?.GetType();
+            Record.Exception(() => scene.DebugReadSplatAlbedoMip(material, level, layer, out _, out _))?.GetType();
         foreach (var (level, layer) in new[] { (-1, 0), (levels, 0), (0, -1) })
         {
             Assert.Equal(typeof(ArgumentOutOfRangeException), Refusal(managed, expected, level, layer));

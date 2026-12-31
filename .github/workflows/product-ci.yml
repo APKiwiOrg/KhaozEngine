@@ -1013,7 +1013,7 @@ jobs:
           fi
           "$BUILD_PYTHON" -B scripts/list-shipping-objects.py "$build" "$build/shipping-objects.txt"
           OFFLINE
-          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" --without-tests worlddata
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" "--rid=$RID" --without-tests worlddata
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: inputs.native-library && !matrix.takeover && runner.os == 'Linux'

@@ -53,7 +53,6 @@ enum class search_state : uint8_t {
     invalid_goal,
     invalid_start,
     missing_block,
-    changed,
     block_limit
 };
 

@@ -405,8 +405,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     instance in both.
   - Merging more than 2,147,483,647 vertices or indices of props throws `OutOfMemoryException`, also without a weld cell.
 - Native ABI 66 adds pieces of a ground path map to the `nav` area. `khaoz_nav_square_write` and
-  `khaoz_nav_square_read` turn a square of a baked map into a file and back into blocks, `khaoz_nav_world_create`,
-  `khaoz_nav_world_put` and `khaoz_nav_world_view` make path worlds of loaded blocks, and the questions of ABI 63 answer
+  `khaoz_nav_square_read` turn a square of a baked map into a file and back into blocks, `khaoz_nav_world_create` and
+  `khaoz_nav_world_view` make path worlds of loaded blocks, and the questions of ABI 63 answer
   on them too. `khaoz_nav_find_paths_on_stands` also names the stand of each waypoint, and `khaoz_nav_rest_heights` and
   `khaoz_nav_find_rests` give the height of a resting body between cell centres. No public managed type uses them yet, and
   the format of the file is still open.

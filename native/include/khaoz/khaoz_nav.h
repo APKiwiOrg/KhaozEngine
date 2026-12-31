@@ -356,7 +356,7 @@ enum khaoz_nav_piece_reason {
     KHAOZ_NAV_PIECE_REASON_DIGEST = 17,   /* a block that does not have the digest that the file names */
     KHAOZ_NAV_PIECE_REASON_RELIED = 18,   /* a block relied on that the file leaves out, or one that it need not name */
     KHAOZ_NAV_PIECE_REASON_REVISION = 19, /* loaded blocks of one square would come from different files */
-    KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS = 20 /* the caller can retry when old block holds release */
+    KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS = 20 /* old blocks in use fill the budget, or new holds came during every count */
 };
 
 enum khaoz_nav_piece_section {
@@ -490,7 +490,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_read_columns(khaoz_worldstore_
 typedef struct khaoz_nav_old_blocks {
     uint64_t bytes, blocks;
     uint64_t searches, routes, drops; /* holds with at least one old block */
-    uint64_t waiting_changes;         /* cumulative attempts that exceeded the limit */
+    uint64_t waiting_changes;         /* cumulative attempts that ended with KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS */
     uint64_t deferred_bytes;          /* waits to be freed, outside the held-block limit. A block that only a waiting */
                                       /* list still keeps is not in it */
 } khaoz_nav_old_blocks;
@@ -528,7 +528,8 @@ typedef struct khaoz_nav_world_desc {
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_create(const khaoz_nav_world_desc* desc,
                                                          khaoz_worldstore_token* world, khaoz_nav_refusal* refusal);
 /* Adds, replaces and removes blocks in one publication. Call from the loader thread. Readers can keep using their */
-/* earlier lists. A removal must name a resident place. A refusal leaves the published list as it was. */
+/* earlier lists. A removal must name a resident place. A refusal leaves the published list as it was. After */
+/* KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS call again with the same blocks, at the latest when old holds have ended. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_change(khaoz_worldstore_token world,
                                                          const khaoz_worldstore_token* blocks, uint32_t count,
                                                          const khaoz_nav_block_place* remove, uint32_t remove_count,

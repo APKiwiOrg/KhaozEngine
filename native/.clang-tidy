@@ -20,10 +20,12 @@ CustomChecks:
       match implicitCastExpr(
         hasCastKind("CK_IntegralCast"),
         unless(hasParent(explicitCastExpr())),
-        unless(hasType(hasCanonicalType(anyOf(asString("unsigned long"), asString("unsigned long long"), asString("long"), asString("long long"))))),
+        unless(hasType(hasCanonicalType(anyOf(
+          asString("unsigned long"), asString("unsigned long long"), asString("long"), asString("long long"),
+          asString("const unsigned long"), asString("const unsigned long long"), asString("const long"), asString("const long long"))))),
         hasSourceExpression(allOf(
           hasType(hasCanonicalType(anyOf(asString("unsigned long"), asString("unsigned long long")))),
-          anyOf(callExpr(), hasDescendant(callExpr()))))
+          anyOf(callExpr(), hasDescendant(callExpr(unless(hasAncestor(unaryExprOrTypeTraitExpr())))))))
       ).bind("size")
     Diagnostic:
       - BindName: size

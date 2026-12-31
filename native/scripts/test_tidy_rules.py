@@ -10,7 +10,8 @@ import unittest
 
 NATIVE = Path(__file__).resolve().parents[1]
 # MSVC refuses the lines that end in "refused" and accepts the others.
-SOURCE = """#include <array>
+SOURCE = """#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -32,9 +33,11 @@ void sizes(const std::string& word) {
     constexpr std::size_t named = 3;
     take(named);
     take(sizeof(row));
+    take(sizeof(text.front()));
+    const auto least = std::min<std::uint64_t>(word.size() - 1, 4);
     const std::size_t wide = text.size();
     const std::int64_t length = static_cast<std::int64_t>(wide);
-    static_cast<void>(narrow), static_cast<void>(braces), static_cast<void>(cast), static_cast<void>(length);
+    static_cast<void>(narrow), static_cast<void>(braces), static_cast<void>(cast), static_cast<void>(length), static_cast<void>(least);
 }
 """
 

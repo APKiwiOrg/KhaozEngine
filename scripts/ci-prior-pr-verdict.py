@@ -203,7 +203,10 @@ def group_problem(jobs, repo, prefix, run_id, attempt, head, deadline, workflow,
     if problem := base_problem(parents[0], group):
         return problem
     product_tests = tuple(f'Test: product ({part})' for part in group['product_test_parts'])
-    for name in (*GROUP_REQUIRED_JOBS.get(workflow, ()), *product_tests):
+    windows_parts = group['windows_test_parts']
+    windows_tests = ('Build: Windows product test output',
+                     *(f'Test: product Windows ({part})' for part in windows_parts)) if windows_parts else ()
+    for name in (*GROUP_REQUIRED_JOBS.get(workflow, ()), *product_tests, *windows_tests):
         matching = [job for job in jobs if job['name'] == name]
         if (len(matching) != 1 or (matching[0]['run_id'], matching[0]['run_attempt']) != (run_id, attempt)
                 or (matching[0]['status'], matching[0]['conclusion']) != ('completed', 'success')):
@@ -299,6 +302,7 @@ def main():
     parser.add_argument('--routes', default='[]', help='JSON array of the routes the merge group selects')
     parser.add_argument('--tooling-suites', type=json.loads, help='JSON array of the tooling suites the merge group selects')
     parser.add_argument('--product-test-parts', type=json.loads, help='JSON array of product test parts the group selects')
+    parser.add_argument('--windows-test-parts', type=json.loads, help='JSON array of Windows test parts the group selects')
     parser.add_argument('--scope-full', choices=('true', 'false'), help="Whether the merge group's scope is full")
     parser.add_argument('--scope-reason', default='', help="The merge group scope's reason")
     args = parser.parse_args()
@@ -309,6 +313,7 @@ def main():
     routes = json.loads(args.routes)
     suites = args.tooling_suites
     parts = args.product_test_parts
+    windows = args.windows_test_parts
     if (args.run <= 0 or not re.fullmatch(r'[\w.-]+/[\w.-]+', repo, re.ASCII)
             or not isinstance(routes, list) or not set(routes) <= ROUTE_WRAPPERS.keys()
             or not isinstance(suites or [], list) or ('tooling' in routes) and not suites
@@ -317,11 +322,13 @@ def main():
         parser.error('Require a repository, current run ID, and a pull request number and full head SHA '
                      'or a merge group event with known routes and scope')
     if group and args.workflow == PRODUCT:
-        full_parts = runpy.run_path(str(Path(__file__).with_name('ci-product-build.py')))['full_test_parts']()
-        if (not isinstance(parts, list) or any(type(part) is not int for part in parts)
-                or parts != full_parts[:len(parts)] or (args.scope_full == 'true' and parts != full_parts)):
-            parser.error('Require the complete sequence of selected product test parts')
-    elif parts is not None:
+        planner = runpy.run_path(str(Path(__file__).with_name('ci-product-build.py')))
+        for platform, numbers, expected in (('Linux', parts, planner['full_test_parts']()),
+                                             ('Windows', windows, planner['full_windows_test_parts']())):
+            if (not isinstance(numbers, list) or any(type(part) is not int for part in numbers)
+                    or numbers != expected[:len(numbers)] or (args.scope_full == 'true' and numbers != expected)):
+                parser.error(f'Require the complete sequence of selected {platform} product test parts')
+    elif parts is not None or windows is not None:
         parser.error('Product test parts apply only to Product CI merge groups')
     if not group and args.workflow != PRODUCT and not all(SHA.fullmatch(sha) for sha in (base, checkout)):
         parser.error('Require a full PR base SHA and merge checkout SHA for a standalone verdict')
@@ -333,7 +340,7 @@ def main():
     try:
         if group:
             number, head, binding, same = merge_group_request(repo, args.merge_group, routes)
-            binding.update(product_test_parts=parts or [], tooling_suites=suites or [])
+            binding.update(product_test_parts=parts or [], windows_test_parts=windows or [], tooling_suites=suites or [])
             if not same:
                 return refusal(args.workflow, f'PR {number} comes from a fork, so its runs cannot vouch.', 2, group)
         verdict = prior_verdict(repo, number, head, args.run, args.workflow, base, checkout, binding)

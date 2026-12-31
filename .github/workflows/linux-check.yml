@@ -1,5 +1,5 @@
 name: Linux check
-run-name: ${{ inputs.tooling-only && 'Tooling job only, not a Linux check' || 'Linux check' }}
+run-name: ${{ inputs.windows != 'off' && format('Windows check ({0})', inputs.windows) || inputs.tooling-only && 'Tooling job only, not a Linux check' || 'Linux check' }}
 
 on:
   workflow_dispatch:
@@ -8,9 +8,14 @@ on:
         description: Run only the Product CI tooling fixtures
         type: boolean
         default: false
+      windows:
+        description: Select the native or managed Windows branch check
+        type: choice
+        default: 'off'
+        options: ['off', native, managed]
 
 concurrency:
-  group: linux-check-${{ inputs.tooling-only && 'tooling-' || '' }}${{ github.ref }}
+  group: linux-check-${{ inputs.windows != 'off' && format('windows-{0}-', inputs.windows) || inputs.tooling-only && 'tooling-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -20,6 +25,7 @@ permissions:
 
 jobs:
   check:
+    if: inputs.windows == 'off'
     uses: ./.github/workflows/product-ci.yml
     with:
       linux-only: true
@@ -27,7 +33,7 @@ jobs:
 
   # foliage-conformance builds the library with the runner's GCC, which is newer than the one of the shipped library.
   host-compiler:
-    if: ${{ !inputs.tooling-only }}
+    if: ${{ !inputs.tooling-only && inputs.windows == 'off' }}
     name: Runner's own compiler
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -49,3 +55,187 @@ jobs:
         run: |
           cmake --preset linux-x64 '-DKHAOZ_NATIVE_DOMAINS=gpu;physics;render;worlddata'
           cmake --build --preset linux-x64 --target khaoz_native
+
+  windows-scope:
+    name: Scope
+    if: inputs.windows == 'managed'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      segments: ${{ steps.scope.outputs.segments }}
+      parts: ${{ steps.plan.outputs.parts }}
+      stage: ${{ steps.plan.outputs.stage }}
+      world-data: ${{ steps.plan.outputs.world-data }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: APKiwiOrg/ci-workflows
+          ref: 7bc449e39fa54008b237ba5f2018ba494e4f4045
+          path: obj/ci-workflows
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/ci-scope
+            .github/actions/_shared
+      - name: Scope the branch against main
+        id: scope
+        run: |
+          base=$(git merge-base HEAD refs/remotes/origin/main)
+          event="$RUNNER_TEMP/windows-scope-event.json"
+          jq -n --arg sha "$base" '{pull_request: {base: {sha: $sha}}}' > "$event"
+          GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$event" PYTHONDONTWRITEBYTECODE=1 \
+            python3 -B obj/ci-workflows/.github/actions/ci-scope/scope.py
+      - name: Plan Windows parts and resolve a retained stage
+        id: plan
+        env:
+          FULL: ${{ steps.scope.outputs.full }}
+          SEGMENTS: ${{ steps.scope.outputs.segments }}
+          GH_TOKEN: ${{ github.token }}
+          XDG_CACHE_HOME: ${{ runner.temp }}/windows-native-cache
+        run: |
+          plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate)
+          jq . <<< "$plan"
+          echo "parts=$(jq -c '.windows_test_parts' <<< "$plan")" >> "$GITHUB_OUTPUT"
+          world_data=$(jq -r '.windows_world_data' <<< "$plan")
+          echo "world-data=$world_data" >> "$GITHUB_OUTPUT"
+          if ! jq -e '.windows_stage' <<< "$plan" > /dev/null; then exit 0; fi
+          args=()
+          if [[ "$world_data" == true ]]; then args+=(--world-data); fi
+          if library=$(python3 -B scripts/resolve-native-stage.py --host --allow-reused-objects --rid win-x64 "${args[@]}"); then
+            cp -R "$library/../.." "$RUNNER_TEMP/windows-retained-stage"
+            echo 'stage=retained' >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [[ "$status" != 22 ]]; then exit "$status"; fi
+            echo 'stage=current' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.plan.outputs.stage == 'retained'
+        with:
+          name: physics-retained-stage-win-x64
+          path: ${{ runner.temp }}/windows-retained-stage
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
+
+  windows-native:
+    name: ${{ inputs.windows == 'native' && 'Test: Windows native' || 'Build: Windows native stage' }}
+    needs: windows-scope
+    if: >-
+      !cancelled() && (inputs.windows == 'native' ||
+      (needs.windows-scope.result == 'success' && needs.windows-scope.outputs.stage == 'current'))
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-build-tool-archives
+          key: native-build-tool-archives-win-x64-${{ hashFiles('native/ci/build-recipe.json') }}
+      - name: Compile with MSVC
+        env:
+          MODE: ${{ inputs.windows == 'native' && 'native' || 'stage' }}
+        shell: bash
+        run: python -B scripts/windows-check-native.py "$MODE"
+      - name: 'Keep test results: windows-check-native'
+        if: ${{ !cancelled() && inputs.windows == 'native' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-check-native
+          path: ${{ runner.temp }}/ctest.xml
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: inputs.windows == 'managed'
+        with:
+          name: khaoz-native-stage-win-x64
+          path: ${{ runner.temp }}/native-stage
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
+
+  windows-native-worlddata:
+    name: 'Test: Windows native world data'
+    if: inputs.windows == 'native'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-build-tool-archives
+          key: native-build-tool-archives-win-x64-${{ hashFiles('native/ci/build-recipe.json') }}
+      - name: Compile with MSVC and run world data tests
+        run: python -B scripts/windows-check-native.py worlddata
+      - name: 'Keep test results: windows-check-worlddata'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-check-worlddata
+          path: ${{ runner.temp }}/ctest.xml
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
+
+  windows-output:
+    name: 'Build: Windows product test output'
+    needs: windows-scope
+    if: inputs.windows == 'managed' && needs.windows-scope.result == 'success' && needs.windows-scope.outputs.parts != '[]'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        uses: ./.github/actions/windows-product-test
+        with:
+          full: ${{ needs.windows-scope.outputs.full }}
+          segments: ${{ needs.windows-scope.outputs.segments }}
+
+  windows-tests:
+    name: 'Test: product Windows (${{ matrix.part }})'
+    needs: [windows-scope, windows-native, windows-output]
+    if: >-
+      !cancelled() && needs.windows-output.result == 'success' &&
+      (needs.windows-scope.outputs.stage != 'current' || needs.windows-native.result == 'success')
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.windows-scope.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare Windows test output
+        uses: ./.github/actions/windows-product-test
+        with:
+          full: ${{ needs.windows-scope.outputs.full }}
+          segments: ${{ needs.windows-scope.outputs.segments }}
+          part: ${{ matrix.part }}/${{ strategy.job-total }}
+          stage-source: ${{ needs.windows-scope.outputs.stage }}
+          world-data: ${{ needs.windows-scope.outputs.world-data }}
+      - name: 'Test: product Windows'
+        shell: bash
+        run: bash scripts/ci-product-windows-test.sh
+      - name: 'Keep test results: product-ci-win-x64-${{ matrix.part }}'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: product-ci-win-x64-${{ matrix.part }}
+          path: ${{ runner.temp }}/product-ci-results
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}

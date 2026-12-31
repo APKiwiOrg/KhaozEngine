@@ -201,6 +201,12 @@ not the secret scan, not `CI passed` and not `Runner's own compiler`. Without `C
 Linux check run it gives no verdict that a merge group can reuse. It has its own concurrency group, so it does
 not cancel a Linux check of the same branch.
 
+The same launcher accepts `--windows managed` for the selected managed Windows test parts and
+`--windows native` for an MSVC build and CTest, including world data. The native check always builds
+the branch's sources. Its job summary lists compiler errors with file and line. The managed check
+uses the same branch scope matcher and Windows build and test steps as Product CI. It uses a retained
+Windows library from the same native tree when available and builds one on a miss.
+
 ## Decision 5: product and release validation
 
 The job `Linux x64 product` of `product-ci.yml` builds one Release solution, or takes the output of the compile
@@ -225,7 +231,20 @@ outputs. Each test part keeps solution-level parallelism and verifies a TRX for 
 assembly. It lists the assemblies with the minutes that each ran, the longest first, and like `Linux x64 product`
 it prints its processor. Both are a report and set no limit. The filter excludes LiveSocket, Diagnostic and tests that require a native GPU fixture.
 
-Set the weights with `scripts/ci-test-weights.py`, never by hand from one run. The hosted runners differ by up to a
+The Windows product parts use the same selected test projects and packing algorithm. Every managed
+test project needs a Windows part or a `windowsExclusion` entry with its reason and execution lane.
+`windowsSeconds` overrides Linux weights where measured Windows costs differ. The three Windows
+parts have a 20-minute job limit, including setup, unpacking and tests. Move an excluded project into
+Product CI when Nightly Windows finds a fault that passes on Linux.
+
+`Build: Windows product test output` compiles the selected roots once on Windows alongside native
+staging. The build runs for managed-only changes too. The Windows checkout keeps source paths used
+by `CallerFilePath` fixtures and builds Windows apphosts. Each part takes its verified Release
+archive from that job and stages the current or retained Windows native library if needed. It uses
+the common product filters and leaves `Native` and `NativePhysics` to the managed native jobs when
+those jobs cover the project in the same run.
+
+Set the Linux weights with `scripts/ci-test-weights.py`, never by hand from one run. The hosted runners differ by up to a
 factor of two, so a part that takes long says as much about its machine as about its tests. The tool reads the test
 results of several runs and solves the cost of each project and the slowness of each machine together. It can only do
 that when the runs split the projects in different ways, for example a full landing beside pull requests with a smaller
@@ -485,10 +504,14 @@ instead.
   says which of them the entry means.
 - **A missing result file.** A job that runs tests uploads its TRX or CTest files in a step named
   `Keep test results: ARCHIVE`. The check asks the run for these steps, so it knows each archive it must have, and a
-  rerun of a job replaces its archive. The product parts keep separate `product-ci-linux-x64-N` archives.
+  rerun of a job replaces its archive. The product parts keep separate `product-ci-linux-x64-N` and
+  `product-ci-win-x64-N` archives.
   A request that fails, breaks off or brings damaged data is repeated after 5, 15
   and 45 seconds, or as late as GitHub asks for with a rate limit. If a file is still missing then, or GitHub still
   shows a job as open, the message says that, and blames no test.
+- **A Windows project with no passing test.** A full landing needs a passed result from a Windows
+  product part for every project assigned to those parts. Linux and native-only Windows passes leave
+  this requirement open.
 
 Only a landing in which every suite ran is judged. A short landing is judged together with the pull request run that it
 reuses, if that run has the full-pass marker. Any other landing prints the names and stays green, also when a result
@@ -564,6 +587,8 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
   cannot vouch for a route its hold skipped. Product CI requires `Linux x64 product` and every
   `Test: product (N)` part selected by the group to pass in that attempt. `Build: product test output` must
   have passed or been skipped, because the PR run and the group can differ in whether they build the library.
+  A selected Windows part also needs its successful `Test: product Windows (N)` job and
+  `Build: Windows product test output` in that attempt.
   A label-removal run reruns only the lanes it releases and carries the rest from another tree.
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,

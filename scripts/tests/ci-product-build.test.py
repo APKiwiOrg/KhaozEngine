@@ -907,7 +907,8 @@ def check_linux_check_jobs():
     dispatch_input = wrapper['on']['workflow_dispatch']['inputs']['tooling-only']
     assert dispatch_input['type'] == 'boolean' and dispatch_input['default'] is False
     assert wrapper['concurrency']['cancel-in-progress'] is True
-    assert set(wrapper['jobs']) == {'check', 'host-compiler'}
+    assert set(wrapper['jobs']) == {'check', 'host-compiler', 'windows-scope', 'windows-native',
+                                    'windows-native-worlddata', 'windows-output', 'windows-tests'}
     caller = wrapper['jobs']['check']
     assert caller['uses'] == './.github/workflows/product-ci.yml'
     foliage = Document('foliage-conformance.yml', (ROOT / '.github/workflows/foliage-conformance.yml').read_text()).read()
@@ -916,9 +917,23 @@ def check_linux_check_jobs():
     stage, = [step['with'] for step in conformance['steps'] if step.get('uses') == './.github/actions/physics-test-stage']
     assert stage['world-data'] == stage['render'] == stage['allow-host-build'] == 'true'
     check_host_compiler_scope(host)
-    starts = {name: [ScopedRun({'inputs.tooling-only': only}).runs(job) for only in (False, True)]
-              for name, job in wrapper['jobs'].items()}
-    assert starts == {'check': [True, True], 'host-compiler': [True, False]}, starts
+    for mode, only, expected in (
+        ('off', False, {'check', 'host-compiler'}),
+        ('off', True, {'check'}),
+        ('native', False, {'windows-native', 'windows-native-worlddata'}),
+        ('managed', False, {'windows-scope', 'windows-output', 'windows-tests'}),
+    ):
+        run = ScopedRun({
+            'inputs.windows': mode, 'inputs.tooling-only': only,
+            'needs.windows-scope.result': 'success' if mode == 'managed' else 'skipped',
+            'needs.windows-scope.outputs.parts': '[1]' if mode == 'managed' else '[]',
+            'needs.windows-scope.outputs.stage': 'retained' if mode == 'managed' else '',
+            'needs.windows-output.result': 'success' if mode == 'managed' else 'skipped',
+        })
+        starts = {name for name, job in wrapper['jobs'].items() if run.runs(job)}
+        assert starts == expected, (mode, only, starts)
+        if mode != 'off':
+            assert all(wrapper['jobs'][name]['runs-on'] in ('ubuntu-26.04', 'windows-2025') for name in starts)
     build = host['steps'][-1]['run']
     assert "'-DKHAOZ_NATIVE_DOMAINS=gpu;physics;render;worlddata'" in build
     presets = json.loads((ROOT / 'native/CMakePresets.json').read_text())['buildPresets']
@@ -932,7 +947,7 @@ def check_linux_check_jobs():
     finish, = [item['with'] for item in jobs['ci-passed']['steps'] if 'allow-skipped' in item.get('with', {})]
 
     def dispatch(tooling):
-        run = ScopedRun({'inputs.tooling-only': tooling, 'github.ref': 'refs/heads/feature/check'})
+        run = ScopedRun({'inputs.tooling-only': tooling, 'inputs.windows': 'off', 'github.ref': 'refs/heads/feature/check'})
         return run.value(caller['with']), run.text(wrapper['concurrency']['group']), run.text(wrapper['run-name'])
 
     regular, regular_group, regular_title = dispatch(dispatch_input['default'])
@@ -1963,11 +1978,46 @@ def check_product_test_weights():
             continue
         raise AssertionError(f'Accepted invalid weight {weight!r} on {segment}')
     manifest = {f'{weight}': {'role': 'test', 'roots': [f'{weight}.csproj'], 'seconds': weight} for weight in (900, 700, 400, 200)}
-    parts = module.partition_tests([entry['roots'][0] for entry in manifest.values()], manifest)
+    weights = module.test_weights(manifest)
+    parts = module.partition_tests(weights, weights, module.SECONDS_PER_TEST_PART, module.MAX_TEST_PARTS)
     assert [sum(int(Path(root).stem) for root in part) for part in parts] == [1100, 1100], parts
     projects = [f'{number}.csproj' for number in range(module.MAX_TEST_PARTS + 1)]
-    heavy = {root: {'role': 'test', 'roots': [root], 'seconds': 2 * module.SECONDS_PER_TEST_PART} for root in projects}
-    assert len(module.partition_tests(projects, heavy)) == module.MAX_TEST_PARTS
+    heavy = dict.fromkeys(projects, 2 * module.SECONDS_PER_TEST_PART)
+    assert len(module.partition_tests(projects, heavy, module.SECONDS_PER_TEST_PART, module.MAX_TEST_PARTS)) == module.MAX_TEST_PARTS
+
+
+def check_windows_parts(scratch):
+    module, repository = planner()
+    included = {entry['roots'][0] for entry in repository.manifest.values()
+                if entry['role'] == 'test' and 'windowsExclusion' not in entry}
+    full = plan(True, [], scratch)
+    parts = full['windows_test_parts']
+    assert sorted(included) == sorted(full['windows_test_roots'])
+    assert len(full['windows_test_roots']) == sum(map(len, full['windows_test_part_roots']))
+    assert plan(False, ['catalog'], scratch)['windows_test_parts'] == []
+    assert plan(False, ['foundation'], scratch)['windows_test_parts'] == [1]
+    for index in parts:
+        selected = planned(['true', '[]', '--solutions', str(scratch / str(index)),
+                            '--windows-test-part', f'{index}/{len(parts)}', '--windows-native-covered'])
+        expected = set(full['windows_test_part_roots'][index - 1])
+        assert set(selected['windows_test_roots']) == expected
+        covered = scratch / str(index) / 'windows-covered.slnx'
+        assert covered.exists() == bool(expected & repository.native_projects)
+
+    read_project = runpy.run_path(str(ROOT / 'scripts/world_data_projects.py'))['document']
+    for name, replacement in (('foundation', None), ('catalog', {'reason': '', 'runs': 'Nightly Windows'})):
+        manifest = dict(repository.manifest)
+        project, = manifest[name]['roots']
+        if replacement is None:
+            del manifest[name]
+        else:
+            manifest[name] = {**manifest[name], 'windowsExclusion': replacement}
+        try:
+            module.audit_inventory(manifest, repository.canonical, repository.outside, read_project)
+        except ValueError as error:
+            assert project in str(error), error
+        else:
+            raise AssertionError(f'{project}: accepted missing Windows inventory or reason')
 
 
 def check_product_archive(scratch):
@@ -2084,6 +2134,7 @@ def main():
         lambda scratch: check_merge_group_reuse(scratch),
         lambda scratch: check_solutions(matcher, rules, manifest, canonical, scratch),
         check_product_test_parts,
+        check_windows_parts,
         check_product_outputs,
         check_product_archive,
         lambda scratch: check_native_builds(matcher, rules, manifest, scratch),

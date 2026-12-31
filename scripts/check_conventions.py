@@ -20,6 +20,7 @@ CHECKS = {
     "vulkan skips": (*PYTHON, "scripts/check-vulkan-skips.py"),
     "required test names": (*PYTHON, "scripts/check-required-test-names.py"),
     "mac tests of a landing": (*PYTHON, "scripts/check-mac-tests.py"),
+    "Windows test inventory": (*PYTHON, "scripts/ci-product-build.py", "false", "[]", "--audit-inventory"),
     "doc versions": ("bash", "scripts/check-doc-versions.sh"),
 }
 

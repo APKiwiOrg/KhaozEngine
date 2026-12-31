@@ -450,6 +450,11 @@ from the required Product CI run.
 With `--tooling` it starts only `Test: tooling`, which runs the whole script manifest and gives no Product CI
 verdict. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
 
+Use `python3 -B scripts/linux-check.py --windows native` for an MSVC compile or native CTest failure.
+Use `python3 -B scripts/linux-check.py --windows managed` for a managed Windows failure. The latter
+builds and runs the Windows product parts selected by the branch diff. Both use hosted Windows
+runners, with an Ubuntu scope job for the managed check.
+
 ### Hosted timing
 
 Time code with the `Hosted timing` workflow, because a number from a shared desktop is noise. Start it by hand:

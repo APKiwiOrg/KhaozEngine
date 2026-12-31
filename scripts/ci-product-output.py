@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from zipfile import ZIP_DEFLATED, ZipFile
 
 OUTPUT = Path('bin/Release/net10.0')
 PACKAGES = 'packages'
@@ -91,14 +92,50 @@ def take(selection, folder):
         raise ValueError(f'The archive {PACKAGES} does not hold {", ".join(missing)}')
 
 
+def windows_output(selection, folder, *, unpack):
+    roots = selection['windows_test_roots']
+    parts = selection['windows_test_part_roots']
+    selection = {'test_part_roots': parts, 'output_roots': roots}
+    folder.mkdir(parents=True, exist_ok=unpack)
+    for name, manifest in planned_archives(selection).items():
+        projects = manifest['projects']
+        if not set(roots).intersection(projects):
+            continue
+        metadata = folder / f'{name}.json'
+        archive = folder / f'{name}.zip'
+        if unpack:
+            if json.loads(metadata.read_text()) != manifest:
+                raise ValueError(f'The Windows archive {name} is not the output of this run, checkout and part')
+            directories = tuple((Path(project).parent / OUTPUT).as_posix() + '/' for project in projects)
+            with ZipFile(archive) as source:
+                for path in source.namelist():
+                    if not path.startswith(directories) or '..' in Path(path).parts or '\\' in path:
+                        raise ValueError(f'Unexpected path in Windows archive {name}: {path}')
+                    source.extract(path)
+            output_folders(projects)
+        else:
+            with ZipFile(archive, 'w', ZIP_DEFLATED, compresslevel=1) as packed:
+                for path in map(Path, output_folders(projects)):
+                    for entry in sorted(path.rglob('*')):
+                        if entry.is_file():
+                            packed.write(entry, entry.as_posix())
+            metadata.write_text(json.dumps(manifest, indent=2) + '\n')
+            print(f'{name}: {len(projects)} projects, {archive.stat().st_size} bytes')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=('pack', 'take'))
     parser.add_argument('selection', type=Path, help='The plan that scripts/ci-product-build.py wrote for this job')
     parser.add_argument('folder', type=Path, help='Where the archives are')
+    parser.add_argument('--windows', action='store_true', help='Use Windows test partitions and ZIP archives')
     args = parser.parse_args()
     try:
-        {'pack': pack, 'take': take}[args.command](json.loads(args.selection.read_text()), args.folder)
+        selection = json.loads(args.selection.read_text())
+        if args.windows:
+            windows_output(selection, args.folder, unpack=args.command == 'take')
+        else:
+            {'pack': pack, 'take': take}[args.command](selection, args.folder)
     except (KeyError, OSError, subprocess.CalledProcessError, ValueError) as error:
         parser.exit(1, f'{error}\n')
 

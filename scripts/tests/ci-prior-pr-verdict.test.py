@@ -34,7 +34,9 @@ OTHER_TREE = '3' * 40
 QUEUE_REF = f'refs/heads/gh-readonly-queue/main/pr-{PR}-{BASE}'
 PRODUCT_SCOPE_STEP = 'Resolve build and test roots'
 OUTPUT_JOB = 'Build: product test output'
-FULL_PARTS = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))['full_test_parts']()
+PLANNER = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))
+FULL_PARTS = PLANNER['full_test_parts']()
+WINDOWS_PARTS = PLANNER['full_windows_test_parts']()
 REPOSITORY = dict(id=1, full_name=REPO)
 FORK = dict(id=2, full_name='someone/KhaozEngine')
 
@@ -81,6 +83,8 @@ def product_jobs(run_id, *, attempt=1, parts=(1, 2, 3)):
             job(run_id, 'Linux x64 product', attempt=attempt),
             job(run_id, OUTPUT_JOB, 'success' if len(parts) > 1 else 'skipped', attempt=attempt),
             *(job(run_id, f'Test: product ({part})', attempt=attempt) for part in parts),
+            job(run_id, 'Build: Windows product test output', attempt=attempt),
+            *(job(run_id, f'Test: product Windows ({part})', attempt=attempt) for part in WINDOWS_PARTS),
             job(run_id, 'GPU / select legs', attempt=attempt),
             job(run_id, 'GPU / ubuntu-latest / vulkan-native', attempt=attempt),
             job(run_id, 'GPU Metal / select legs', attempt=attempt),
@@ -192,7 +196,8 @@ print(json.dumps(pages))
                              '--tooling-suites', json.dumps(group['suites']),
                              '--scope-full', group['scope_full'], '--scope-reason', group['scope_reason'], str(CURRENT)]
                 if workflow == WORKFLOW:
-                    arguments += ['--product-test-parts', json.dumps(group['parts'])]
+                    arguments += ['--product-test-parts', json.dumps(group['parts']),
+                                  '--windows-test-parts', json.dumps(WINDOWS_PARTS if group['scope_full'] == 'true' else [1])]
                 return subprocess.run([sys.executable, '-B', str(SCRIPT), *arguments, *options],
                                       cwd=group['checkout'], env=dict(env, PR_BASE='', GITHUB_SHA=''),
                                       capture_output=True, text=True, check=False)
@@ -275,6 +280,7 @@ print(json.dumps(pages))
                     job(10, 'GPU Metal', 'skipped')]}), 2),
                 ('label removal without the product build', dict(jobs={(10, 1): without('Linux x64 product')}), 2),
                 ('missing selected product part', dict(parts=(1, 2), jobs={(10, 1): without('Test: product (2)')}), 2),
+                ('missing Windows part', dict(jobs={(10, 1): without('Test: product Windows (1)')}), 2),
                 ('missing product compile', dict(parts=(1, 2), jobs={(10, 1): without(OUTPUT_JOB)}), 2),
                 ('failed product compile', dict(parts=(1, 2), jobs={(10, 1): replaced(OUTPUT_JOB, job(10, OUTPUT_JOB, 'failure'))}), 2),
                 ('newer run unfinished', dict(runs=[run(10), run(11, day=2, status='in_progress')]), 4),

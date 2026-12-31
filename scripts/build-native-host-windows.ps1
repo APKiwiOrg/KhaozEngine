@@ -26,5 +26,6 @@ Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
 $env:CC = 'cl'
 $env:CXX = 'cl'
 $libraryOnly = @(if ($Scope -eq 'library') { '--library-only' })
-& $Python -B $Builder $Rid $Preset $Build "--domains=$Domains" --cmake $CMake --ninja $Ninja --archive-cache $ArchiveCache @libraryOnly
+$withoutWorldData = @(if ($Scope -eq 'without-worlddata') { '--without-tests'; 'worlddata' })
+& $Python -B $Builder $Rid $Preset $Build "--domains=$Domains" --cmake $CMake --ninja $Ninja --archive-cache $ArchiveCache @libraryOnly @withoutWorldData
 exit $LASTEXITCODE

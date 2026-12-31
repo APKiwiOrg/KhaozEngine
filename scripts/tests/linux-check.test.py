@@ -136,6 +136,11 @@ class LinuxCheckTests(unittest.TestCase):
     def test_tooling_dispatch_sets_the_tooling_only_input(self):
         self.assert_dispatched(self.launch("--tooling"), fields=("-f", "tooling-only=true"))
 
+    def test_windows_modes_dispatch_their_own_input(self):
+        for mode in ("native", "managed"):
+            with self.subTest(mode=mode):
+                self.assert_dispatched(self.launch("--windows", mode), fields=("-f", f"windows={mode}"))
+
     def test_waits_until_capacity_is_available(self):
         (self.fixture / "busy").write_text("40")
         self.assert_dispatched(self.launch(clock=True, FIXTURE_AFTER_PAUSE="39"))

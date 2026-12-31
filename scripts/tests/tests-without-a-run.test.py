@@ -85,7 +85,7 @@ def ctest(name, skipped):
 
 
 class JudgementTests(unittest.TestCase):
-    def landing(self, runs, entries=(), names=(RUNS, SKIPS.partition("(")[0]), project=None):
+    def landing(self, runs, entries=(), names=(RUNS, SKIPS.partition("(")[0]), project=None, windows_projects=()):
         """Judge runs of the form name -> (full, {archive: content or None})."""
         output = StringIO()
         with tempfile.TemporaryDirectory() as scratch, redirect_stdout(output), \
@@ -93,7 +93,7 @@ class JudgementTests(unittest.TestCase):
             folders = [Path(scratch) / run for run in runs]
             for folder, (full, archives) in zip(folders, runs.values()):
                 folder.mkdir()
-                kept = {name: "job " + name for name in archives}
+                kept = {name: name if name.startswith("Test: product Windows") else "job " + name for name in archives}
                 (folder / "run.json").write_text(json.dumps(dict(run=folder.name, full=full, kept=kept)))
                 for name, content in archives.items():
                     if content:
@@ -103,8 +103,20 @@ class JudgementTests(unittest.TestCase):
                 first = next(iter(next(iter(runs.values()))[1]))
                 (folders[0] / first / RULE.NAMES).write_text("".join(f"{PROJECT}\t{name}\n" for name in names))
             status = RULE.check(folders, [dict(test=name, reason="reason", runs="by hand", **(dict(project=project) if project else {}))
-                                          for name in entries])
+                                          for name in entries], windows_projects=windows_projects)
         return status, output.getvalue()
+
+    def test_a_full_landing_needs_a_passing_windows_result_for_the_project(self):
+        passing = trx(**{RUNS: None})
+        options = dict(names=(RUNS,), windows_projects=(PROJECT,))
+        part = "Test: product Windows (1)"
+        for full, windows, expected in ((True, None, 1), (True, passing, 0), (False, None, 0)):
+            with self.subTest(full=full, archive=windows is not None):
+                archives = {"linux": passing, part: windows} if windows is not None else {"linux": passing}
+                status, report = self.landing({"queue": (full, archives)}, **options)
+                self.assertEqual(expected, status)
+                if expected:
+                    self.assertIn(PROJECT, report)
 
     def test_a_full_landing_is_red_for_each_kind_of_gap(self):
         both = {RUNS: None, SKIPS: "needs a window"}

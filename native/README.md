@@ -3452,22 +3452,22 @@ is enough, so the answer does not depend on how the map lies.
 
 | In the column of the feet | On the level of the leg |
 | --- | --- |
-| The level has a stand | When it is the stand with the height nearest to the feet, the lower one of two, and the body is not under it |
-| It has none, beside a wall or over an edge | When the feet are within a step of the last height on the way and nearer to it than to every other stand there, and the body is not under it |
+| The level has a stand | When it rests at the height nearest to the feet, the lower one of two, and the body is not under it |
+| It has none, beside a wall or over an edge | When the feet are within a step of the last height on the way and nearer to it than to every other stand there, where a tie goes to the other one, and the body is not under it |
 | It has none, and in a column before it another stand lay within a step of that height | No |
 | The column lies beyond the edge | As without any stand |
 
 A wrong yes takes a waypoint on another floor, and a wrong no costs some ticks, so in doubt the answer is no. A level
 never goes on behind a hole: what stands there may be another deck behind a rail. A body is under a level when the level
-is more than its height and more than its step over the feet. It is also under it when it fits between the level and a
+is at least its height and at least one and a half steps over the feet. It is also under it when it fits between the level and a
 captured surface that the feet are nearer to, whether or not anybody may stand there, because on a slope the feet can be
 higher than the middle of their column. Any other body below a level is on its way up to it: just over the border of a
 column it still has the height of the slope that it came from. A height is at least twice the radius here, and a step at
 least a millimetre, or a body without one would lose its own level to rounding.
 
 Every waypoint lies in the middle of its column, and a body that rests there is always on the level of its leg, or it
-would wait for ever. The heights here are those of the middle too, while towards the rim a level rises or falls by up to
-a step. For a body low enough to fit between two levels that near each other the answer is only sure in the middle. Near
+would wait for ever. The heights here are those of the middle too, while towards a corner of its column a level rises or
+falls by up to one and a half steps. For a body low enough to fit between two levels that near each other the answer is only sure in the middle. Near
 the rim it can get no on its own level, so it has to steer on to the middle, and yes for the other one.
 
 Ask for a body that something carries, or that has come down in the column where it lands. In the air within a step of

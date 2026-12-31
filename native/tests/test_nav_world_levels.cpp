@@ -360,11 +360,16 @@ TEST_SUITE("nav_world_levels") {
         for (int x = 0; x < map.width; ++x)
             for (int z = 6; z < map.height; ++z)
                 map.at({0, x, z}) = 0.2F * static_cast<float>(x) + 0.2F * static_cast<float>(z - 6);
+        // From the first of these the corner between them lies one and a half steps down.
+        map.at({0, 16, 1}) = 1.17F;
+        map.at({0, 17, 1}) = 0.78F;
+        map.at({0, 17, 2}) = 0.39F;
         map.lift = 0.03F;
         const std::array ends{map_leg{node{0, 1, 4}, {1, 2, 4}, true}, map_leg{node{1, 2, 4}, {0, 1, 4}, true},
                               map_leg{node{1, 5, 4}, {1, 4, 4}},       map_leg{node{1, 3, 4}, {1, 4, 4}},
                               map_leg{node{1, 9, 4}, {1, 12, 4}},      map_leg{node{0, 5, 7}, {0, 10, 7}},
-                              map_leg{node{0, 12, 7}, {0, 10, 7}},     map_leg{node{0, 11, 7}, {0, 10, 7}}};
+                              map_leg{node{0, 12, 7}, {0, 10, 7}},     map_leg{node{0, 11, 7}, {0, 10, 7}},
+                              map_leg{node{0, 17, 1}, {0, 16, 1}}};
         for (const auto& [radius, size] : {std::pair{0.2, 0.0}, {0.06, 0.05}, {0.06, 0.25}, {0.25, 1.8}, {1.2, 4.0}}) {
             CAPTURE(size);
             map.radius = radius;
@@ -387,6 +392,16 @@ TEST_SUITE("nav_world_levels") {
                         CHECK(world.ask(leg, {place.x, rest.height, place.z}).verdict == yes);
                     }
         }
+    }
+
+    TEST_CASE("two stands that rest at one height are both the level of a body there") {
+        auto map = storeys();
+        map.fill(0, 0.99999994F);
+        map.fill(1, 1.0F);
+        map.lift = 0.25F;
+        const level_world world(map);
+        for (const int level : {0, 1})
+            CHECK(world.ask({node{level, 2, 4}, {level, 10, 4}}, world.at(2.625F, 1.25F, 1.125F)).verdict == yes);
     }
 
     TEST_CASE("the floor under a level is the captured one, also where only stands carry the ranks of a body") {

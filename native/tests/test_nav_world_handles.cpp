@@ -410,9 +410,13 @@ TEST_SUITE("nav_world_handles") {
             REQUIRE(khaoz_nav_blocks_release(blocks) == KHAOZ_OK);
             path.input.question.resume = 1;
             path.input.question.work_limit = 0;
-            CHECK(path.ask().answer.state == (same ? KHAOZ_NAV_STATE_READY : KHAOZ_NAV_STATE_CHANGED));
+            auto found = path.ask().answer;
+            CHECK(found.state == (same ? KHAOZ_NAV_STATE_READY : KHAOZ_NAV_STATE_CHANGED));
             if (!same)
-                CHECK(path.ask().answer.state == KHAOZ_NAV_STATE_READY);
+                found = path.ask().answer;
+            CHECK(found.state == KHAOZ_NAV_STATE_READY);
+            CHECK(found.status == KHAOZ_NAV_STATUS_COMPLETE);
+            CHECK(found.waypoint_count > 0);
         }
     }
 

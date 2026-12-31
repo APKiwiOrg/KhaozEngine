@@ -117,8 +117,7 @@ changed file that the build reads. An ignored input outside this build folder is
 lacks it. A path passes only when the script can show that everything that reads it was parsed
 or compiled without the precompiled header:
 
-- Ninja's dependency log names the units that read a file, whatever kind of file it is. The hash of a file for the
-  [checkpoint identity](#checkpoint-area) counts as no reader.
+- Ninja's dependency log names the units that read a file, whatever kind of file it is.
 - A file that decided the configuration, such as a `CMakeLists.txt`, a template or an export list, counts as read by
   every unit.
 - The includes and the build files of the whole folder name the readers that this build does not compile, such as the
@@ -448,6 +447,12 @@ exceptions. Domain APIs use sized, versioned descriptors and checked opaque hand
 native allocator. Core queries initialize no domain state. A call that answers "too small" has either
 not done the work yet or keeps the result for the second call, so no caller pays for one result twice.
 
+The guard first clears the upper halves of the vector registers on an x64 processor with AVX. .NET 10 can enter a
+native call with them in use ([dotnet/runtime#133784](https://github.com/dotnet/runtime/issues/133784), fixed in
+.NET 12), and code built for SSE is then slow wherever it alternates with the VEX code of the C library, `std::fma` for
+example. On Linux with Intel a call with many fused sums took up to 6 times as long. The guard does it for every door
+because it depends on how .NET compiled the caller. A door that does real work without the guard does not have it.
+
 The maps, sets and lists of the Microsoft library allocate when they are built empty and when they are moved. A
 `noexcept` constructor or function that builds one outside a `try` ends the process on Windows when that allocation
 fails, and every test on a Mac still passes. So leave `noexcept` off a constructor that holds such a container, and
@@ -464,7 +469,9 @@ Each line of `areas.txt` is an `area domain` pair. The area owns `include/khaoz/
 its imports and shared binding attributes once. Optional domains register sources and dependencies
 from `src/<domain>/CMakeLists.txt` when selected in the semicolon-separated
 `KHAOZ_NATIVE_DOMAINS` cache value. Use `khaoz_native_objects` for library sources,
-`khaoz_native_tests` for native tests and SYSTEM includes for vendor headers. Link
+`khaoz_native_tests` for native tests and SYSTEM includes for vendor headers. `khaoz_native_core_objects`
+holds the core sources that every domain may call. The [checkpoint identity](#checkpoint-area) covers it, so a
+source belongs there only when physics needs it too. Link
 `khaoz_native_warnings` to first-party targets. A warning is an error. Clang builds also refuse a local name that hides
 another one, because the Windows build does. GCC goes without that check, because its form also reports constructor
 parameters that are named like their field.
@@ -2738,25 +2745,57 @@ It reports a skip when the root has none. Hosted checks require it to pass.
 
 ### Canvas area
 
-The render domain's [canvas ABI](include/khaoz/khaoz_canvas.h) records a batch of 2D rows into an open GPU
-command list on Metal or Vulkan. The framebuffer has one single-sample color target. Engine tests are the current callers. A canvas belongs to one device and creating thread. Callers
-own their device, textures, framebuffer and command list. They submit or discard recorded lists before destroying
-the canvas.
+The render domain's [canvas ABI](include/khaoz/khaoz_canvas.h) records 2D rows into a caller-owned open
+command list on Metal or Vulkan. The framebuffer has one single-sample color target. A canvas belongs to its
+creating device and thread. The caller submits or discards recorded lists before destroying the canvas.
 
-A fixed 128-byte input row identifies a primitive or a scope. The tables hold pictures, their samplers and fills.
-A fill has up to eight stops. Table references start at one and zero selects the row's own color or the absence of a picture. Clip, transform and
-layer ends close the innermost scope of the same kind. The combined nesting limit is 32. Validation finishes before the first command. A row refusal
-reports the input row index and a structured reason.
+Coordinates have a top-left origin. An affine transform maps author units to device pixels. A row accepts straight
+RGBA in the target's color space and writes premultiplied RGBA. The additive flag writes the same premultiplied
+RGB with zero output alpha. Rows keep input order. Untextured rows can share draws with adjacent pictures. A
+change of picture or sampler starts another draw.
 
-Drawing preserves input order. An untextured row can use the same draw as adjacent pictures. A change of picture
-or sampler separates the draws. Clips intersect in the shader. Coordinates use a top-left origin, with affine
-transforms mapping author units to device pixels. Snap flags resolve device-pixel edges and hairlines before upload.
-Color enters as straight alpha in the target's color space and leaves the shader premultiplied.
+Each row is 128 bytes. The four 32-bit words are `kind`, `flags`, `fill` and `data`, followed by vec4s at
+byte offsets 16, 32, 48 and 64 for `bounds`, `radii`, `color` and `parameters`. The twelve `extra` floats
+start at byte 80. Rectangular bounds use x, y, width and height. Four corner radii run top left, top right,
+bottom right and bottom left. Array field indices in the table start at zero.
 
-Isolated layers record into pooled color targets before their parents. The host target draws last. The layer applies
-opacity and optional mask alpha during the composite. An unmasked full-opacity group under a translation can draw
-directly. A successful nonempty call leaves the host framebuffer bound with full viewport and scissor. Callers set
-their graphics pipeline and resource bindings before drawing again.
+| Row | Fields |
+|---|---|
+| Box | `bounds`, `radii` and `color` describe the fill. A nonzero `fill` selects the fill table. `parameters[0]` is the inside border width. `extra[0..3]` is its straight RGBA. |
+| Picture | `bounds`, `radii` and `color` describe the rectangle and tint. `parameters` gives the source UV x, y, width and height. `data` names a picture. |
+| Frame | Uses the picture fields. `extra[0..3]` gives fractional source margins and `extra[4..7]` gives destination margins in author units. Both run left, top, right and bottom. Opposing destination margins shrink proportionally when the frame is smaller. `extra[8..9]` gives horizontal and vertical repeat periods in author units. Separate flags repeat the edges or center. |
+| Arc | `bounds.xy` is the center. `parameters` gives inner radius, outer radius, start angle and signed sweep in radians. `color` or `fill` paints the ring section. |
+| Triangles | One triangle per row. `bounds` holds positions A and B. `radii.xy` holds position C, and `radii.zw` holds UV A. `parameters` holds UV B and UV C. `color` is color A. `extra[0..7]` holds colors B and C. `data` can name a picture. |
+| Shadow | `bounds` and `radii` describe the original box. `parameters` gives x and y offset, spread and Gaussian sigma, all in author units. Flags choose inset or outer knockout. `color` is the shadow tint. |
+| Clip begin and end | The begin row takes `bounds` and `radii`. The shader intersects nested clips. |
+| Transform begin and end | `extra[0..2]` and `extra[4..6]` on the begin row contain the two affine rows. Each row has x coefficient, y coefficient and translation. |
+| Layer begin and end | The begin row clips its content to `bounds`. `parameters[0]` is opacity from zero to one. `extra` carries the same affine fields as a transform. A nonzero `data` selects a picture whose alpha masks the composite. |
+
+Clip, transform and layer ends close the innermost scope of the same kind. The combined nesting limit is 32.
+A group with a collapsed transform still validates its rows and contributes no drawing. The snap flag on a box,
+picture, frame, clip begin or shadow rounds axis-aligned edges to device pixels. A positive side that would
+collapse becomes one pixel. A positive snapped border scales to device pixels, rounds and has a one-pixel minimum.
+A very small positive row width produces a one-pixel hairline. Bit value 4 is reserved.
+
+Picture and fill references start at one. Zero means no picture or the row's own color. A 16-byte picture has a
+device-owned texture handle, point or linear sampling, and a reserved word. A 208-byte fill has a kind, stop count,
+optional repeating picture reference and a reserved word. Its `geometry` is start and axis for a linear fill, or
+center and x and y radii for a radial fill. `tile` is x, y, width and height for the repeating picture. The first
+`stop_count` offsets and RGBA quadruples in `offsets` and `colors` hold up to eight stops, in strictly increasing
+order from zero to one. Solid fills use one stop. Validation checks call tables even when their entries are unused.
+
+Validation finishes before recording commands. Float inputs must be finite and have magnitude at most 10,000,000.
+A refusal carries a structured reason and the first responsible row, or `KHAOZ_CANVAS_NO_ROW` for a packet or an
+unreferenced table entry. `NONFINITE` identifies NaN or infinity. `RANGE` identifies a finite value outside the
+input limit. `MARGIN` identifies invalid frame margins, and `NEGATIVE_SIZE` identifies an invalid extent.
+
+Isolated layers draw before their parents and the host draws last. Unturned layers use whole device pixels with
+the complete display scale. Turned layers sample the captured image through the affine map. Isolated targets keep
+the host color format when it has alpha. Other formats use RGBA8 or RGBA16F according to the host's numeric type.
+The pool groups image extents in steps and returns idle images to the device. In-flight recordings retain their images.
+`layer_pool_bytes` reports the bytes of image storage held by the pool. Full-opacity unmasked translation groups draw
+directly. A successful nonempty call leaves the host framebuffer bound with a full viewport and scissor. Callers bind
+their graphics state again before continuing.
 
 ### Text area
 
@@ -3143,21 +3182,53 @@ ideal box face planes for every authored quarter turn.
 ### Checkpoint area
 
 The checkpoint area captures a world between steps for restore by the same native build identity and
-schema. The build identity hashes the checkpoint inputs and CMake rules, compiler, target, flags and
-configuration. Repeating those inputs preserves the identity. Restore refuses other build identities.
+schema. Restore refuses other build identities. The identity covers what the objects behind a checkpoint are made of,
+which are the physics objects, Jolt and the core ABI objects that physics calls:
 
-The inputs are all headers and C++ sources under `include`, `src` and Jolt, and the CMake files that go with them. The
-[rules](src/physics/checkpoint/CMakeLists.txt) sort their names during the configure and cut the list into pieces of 50
-files. The build hashes each piece ([`hash_inputs.cmake`](src/physics/checkpoint/hash_inputs.cmake)) and joins the pieces
-with the compiler and the settings of the configure into `checkpoint_build.hpp`
-([`write_identity.cmake`](src/physics/checkpoint/write_identity.cmake)). An edit hashes one piece again, compiles
-`checkpoint.cpp` and runs no configure. A new, renamed or deleted file runs one, because the glob notices it.
+- The effective compiler commands for all three targets, including inherited options, ordered include paths and
+  precompiled-header arguments. CMake files count through the commands they generate.
+- The source files and every header of ours or of Jolt that those commands can read, including forced and precompiled
+  headers. The walk follows literal includes in every conditional branch.
+- The compiler binary, version and target, the SDK settings and the build configuration.
+- The linker flags and the link options of `khaoz_native`. Its list of objects does not count.
+
+The same inputs and preset give the same identity in any folder. The dev preset has its own identity because its
+precompiled headers change the compiler commands and supply additional source text. Changes to map, render, GPU,
+audio or platform sources leave the identity alone when they do not affect the three targets or their inputs.
+
+The [rules](src/physics/checkpoint/CMakeLists.txt) make Ninja run the identity step from CMake's compile database.
+The step reads the input contents afresh, writes `checkpoint_build.hpp` and tells Ninja which files it read. Edits
+and new literal includes in a tracked file count without a configure. A configure also reruns the step, including
+after a file was replaced with another that kept the same or an older modification time. Use a fresh build to ship
+after such a replacement since Ninja can still reuse objects that it considers current.
+
+The step stops the build where it cannot follow what a compiler reads:
+
+- a macro include, `__has_include`, the trigraphs `??/` and `??=` and each other unusual directive, and a quoted include
+  that it cannot resolve
+- a file or folder outside the checkout and the build, in a command or an include
+- a definition that holds the path of the checkout, because the value leaves that path out
+- an environment variable such as `CPATH` or `CL` that adds folders or options which no command shows
+
+The headers of the compiler and its SDK count by their version and settings, not by their contents. The coverage check
+below catches project or generated files the compiler found through search paths outside that walk.
+
+Two checks hold that nothing is left out:
+
+- [`check-checkpoint-reads.py`](scripts/check-checkpoint-reads.py) checks the primary sources from the compile database
+  and the headers Ninja records. It requires the dependency from `checkpoint.cpp` to the identity header and refuses
+  headers from `/usr/local/include` and generated inputs other than that header and the CMake precompiled-header files
+  for the three targets. Every
+  qualified physics build runs it, as does the native gate.
+- The test program `khaoz_native_physics_allocation` links these objects and no others. A call from them into another
+  source of ours does not link. Add the target of that source to the rules, the program and the check.
+
 [`test_checkpoint_identity.py`](scripts/test_checkpoint_identity.py) holds the identity of a small tree. The order and
 form of what is hashed must not change, because a checkpoint stores the result.
 
-Only `checkpoint.cpp` includes the header, so an object cache loses that one object to an edit. A tool that parses the
+Only `checkpoint.cpp` finds the header, so an object cache loses that one object to a change. A tool that parses the
 sources of a folder that was only configured has to build the target `khaoz_checkpoint_identity` first, as the lint jobs
-of Product CI do. A qualified build accepts exactly these commands in the library's closure and refuses any other text.
+of Product CI do. A qualified build accepts exactly this command in the library's closure and refuses any other text.
 
 The checkpoint retains the logical topology, body and constraint order, material and drive settings, origin,
 the completed tick and Jolt solver state. Schema 10 retains each authored installation position in local and
@@ -3409,9 +3480,11 @@ The process-exit guarantee applies on supported platforms. Power-loss durability
 local ext4 and APFS with a device that honours flushes. Windows and network filesystems have
 the same ordering with no power-loss guarantee.
 
-`worlddata.TilesSaveModel` runs the production transaction against a disk model that keeps
-visible and durable state distinct. It checks region selection after each stop, each modeled
-power cut and a second interrupted save. It also checks what each omitted barrier can lose.
+Ten doctest cases run the production transaction against a disk model that keeps visible and
+durable state distinct. `worlddata.TilesSaveModelRetries` checks region selection after each
+stop, each modeled power cut and a second interrupted save. `worlddata.TilesSaveModelBarriers`
+checks what each omitted barrier can lose. `worlddata.TilesSaveModel` runs the other eight save
+contracts. The entries run independently under Windows page heap.
 `worlddata.TilesSaveKills` verifies the same save runner in separate processes on hosted runners
 with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip. Product CI sets it where the world data tests run, in
 `Test: native-worlddata-<rid>` for Linux and Windows and in the build job for macOS, and refuses a skip there through
@@ -7717,6 +7790,22 @@ both:
 
 One rule for both would change the material of points on a cut, or fade toward other neighbours.
 
+**The plants of a build share what they read.** Several plants stand on one tile, so one
+[sampler](src/worlddata/tiles/cover_surface.hpp) takes all samples of a build and ends with it. It keeps two things:
+
+- The cut of a tile with the heights of its corners.
+- The finished smooth normal of a corner, which up to four tiles share. A flat normal reads none.
+
+Each is read when a plant first needs it and in the order of a sample on its own. So a value that no plant asks for
+cannot refuse a batch, and the first one that fails names the refusal. The blend between the corners belongs to one
+plant and is not kept. The neighbours of the fade are not kept either, because their rule cuts a tile another way.
+
+There are 256 slots for each of the two, 64 columns by 4 rows, and 20 KB together. The scan goes along the region
+row by row, so it comes back to most tiles before another one takes their slot. The first and the last column of
+corners take each other's slot, and each layer reads its tiles again. The key of a slot is the whole coordinate of the
+tile with its plane, so a lost slot costs one more read and never gives another value. A tile past the edge of the
+region needs no rule of its own.
+
 The tiles of an object pass are not the 64 by 64 of the region. A sample can lie on the north edge, and world metres are
 float, so with 1.2 m tiles the west edge of region 15 falls on the tile before it. The pass covers each tile that a
 point of the region can fall on, and one more to every side for the fade.
@@ -7739,6 +7828,11 @@ sample allocates nothing.
 It has to equal `SurfaceTransform` of the [managed evaluator](../KhaozEngine.Terrain/GroundCoverCandidateEvaluator.cs)
 in every bit. Both take the portable sine and cosine and add the terms of each product with exact fused steps on every
 processor. The cross products and the normalisation of the two side axes stay plain, as in .NET.
+
+Most factors of the three products are zero or one. Without them six fused sums are left, and each element adds a
+positive zero, because the whole product gives no negative one. A factor of zero counts for nothing only beside a finite
+number. The settings let the largest float through as a scale, which can overflow in the matrix. So a row whose matrix
+is not finite takes the whole product.
 
 ##### What refuses a batch
 
@@ -8227,6 +8321,15 @@ tests out with `build-qualified.py --without-tests worlddata`, and its flag, flo
 take the same option. A world data result that shows up in the build job as well is an error. macOS keeps these tests in
 the build job, because hosted Macs are scarce. A library of a run without a passing world data job for each of the three
 platforms is refused by the stage lookup, and so by later runs, the local feed and a release.
+The native build, world data and sanitizer jobs run CTest cases side by side, four at a time and three on the Mac, as
+many as the runner has processors. The `gpu.Metal.`, `render.Metal.` and Cocoa cases hold one CTest lock, so only one
+of them runs at a time, beside any others. Metal truncates the files of its shader cache while another process has
+them mapped, and windows share the window server and the pasteboard. `khaoz_add_doctest` in
+[`Doctest.cmake`](cmake/Doctest.cmake) sets the lock by the name, and a case registered with `add_test` calls
+`khaoz_lock_mac_display`. So a new case that opens a Metal device or a Cocoa window needs one of these names. Give a
+folder that a case writes a random name, never a fixed one or one from the clock. Page heap does not stand in the way
+on Windows. It is set for the program and not for one process, Windows names each dump after its process, and the
+largest case keeps about 315,000 blocks alive, under 3 GB at two pages each. The presets stop a case after 300 s.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with

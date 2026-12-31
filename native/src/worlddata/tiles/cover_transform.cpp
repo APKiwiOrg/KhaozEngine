@@ -3,6 +3,7 @@
 #include "vector_math.hpp"
 #include "worlddata/math/portable_math.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -25,20 +26,23 @@ world_matrix multiply(const world_matrix& left, const world_matrix& right) noexc
 }
 
 /// The normal is the Y axis of the plant. The other two are square to it.
-world_matrix alignment_to(const fp::FpScope& scope, const vec3& normal) noexcept {
+struct plant_axes {
+    vec3 right, normal, forward;
+};
+
+plant_axes axes_on(const fp::FpScope& scope, const vec3& normal) noexcept {
     const vec3 reference = std::abs(normal.y) > 0.999F ? vec3{0.0F, 0.0F, 1.0F} : vec3{0.0F, 1.0F, 0.0F};
     const vec3 right = normalize(scope, cross(scope, reference, normal));
-    const vec3 forward = normalize(scope, cross(scope, right, normal));
-    return {{{{right.x, right.y, right.z, 0.0F},
-              {normal.x, normal.y, normal.z, 0.0F},
-              {forward.x, forward.y, forward.z, 0.0F},
-              {0.0F, 0.0F, 0.0F, 1.0F}}}};
+    return {right, normal, normalize(scope, cross(scope, right, normal))};
 }
 
-} // namespace
+struct plant_turn {
+    float sine, cosine;
+};
 
-world_matrix cover_transform(const fp::FpScope& scope, const cover_instance& row) noexcept {
-    const float sine = math::sinf(row.yaw_radians), cosine = math::cosf(row.yaw_radians);
+world_matrix full_product(const cover_instance& row, const plant_axes& axes, const plant_turn& turn) noexcept {
+    const auto [right, normal, forward] = axes;
+    const auto [sine, cosine] = turn;
     const world_matrix scaled{{{{row.scale, 0.0F, 0.0F, 0.0F},
                                 {0.0F, row.scale, 0.0F, 0.0F},
                                 {0.0F, 0.0F, row.scale, 0.0F},
@@ -47,11 +51,47 @@ world_matrix cover_transform(const fp::FpScope& scope, const cover_instance& row
                                 {0.0F, 1.0F, 0.0F, 0.0F},
                                 {sine, 0.0F, cosine, 0.0F},
                                 {0.0F, 0.0F, 0.0F, 1.0F}}}};
+    const world_matrix aligned{{{{right.x, right.y, right.z, 0.0F},
+                                 {normal.x, normal.y, normal.z, 0.0F},
+                                 {forward.x, forward.y, forward.z, 0.0F},
+                                 {0.0F, 0.0F, 0.0F, 1.0F}}}};
     const world_matrix moved{{{{1.0F, 0.0F, 0.0F, 0.0F},
                                {0.0F, 1.0F, 0.0F, 0.0F},
                                {0.0F, 0.0F, 1.0F, 0.0F},
                                {row.position.x, row.position.y, row.position.z, 1.0F}}}};
-    return multiply(multiply(multiply(scaled, turned), alignment_to(scope, row.normal)), moved);
+    return multiply(multiply(multiply(scaled, turned), aligned), moved);
+}
+
+/// The full product without its factors of zero and one. The zeros that it adds leave no negative zero.
+world_matrix finite_product(const cover_instance& row, const plant_axes& axes, const plant_turn& turn) noexcept {
+    const auto& [right, normal, forward] = axes;
+    const float along = turn.cosine * row.scale, across = turn.sine * row.scale;
+    const auto turned = [](float on_right, const vec3& to_right, float on_forward, const vec3& to_forward) {
+        const auto sum = [&](float x, float z) { return std::fma(z, on_forward, x * on_right) + 0.0F; };
+        return std::array{sum(to_right.x, to_forward.x), sum(to_right.y, to_forward.y), sum(to_right.z, to_forward.z),
+                          0.0F};
+    };
+    const auto& at = row.position;
+    return {{{turned(along, right, -across, forward),
+              {normal.x * row.scale + 0.0F, normal.y * row.scale + 0.0F, normal.z * row.scale + 0.0F, 0.0F},
+              turned(across, right, along, forward),
+              {at.x + 0.0F, at.y + 0.0F, at.z + 0.0F, 1.0F}}}};
+}
+
+bool is_finite(const world_matrix& matrix) noexcept {
+    return std::ranges::all_of(matrix.rows, [](const auto& line) {
+        return std::ranges::all_of(line, [](float element) { return std::isfinite(element); });
+    });
+}
+
+} // namespace
+
+world_matrix cover_transform(const fp::FpScope& scope, const cover_instance& row) noexcept {
+    const auto axes = axes_on(scope, row.normal);
+    const plant_turn turn{math::sinf(row.yaw_radians), math::cosf(row.yaw_radians)};
+    const auto matrix = finite_product(row, axes, turn);
+    // A factor that is not finite reaches this matrix, and only beside one does a factor of zero count.
+    return is_finite(matrix) ? matrix : full_product(row, axes, turn);
 }
 
 } // namespace khaoz::worlddata::tiles

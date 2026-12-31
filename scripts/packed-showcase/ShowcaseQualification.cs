@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Probes.WindowSystem;
+using KhaozEngine.Render3D;
 using KhaozEngine.Smoke.GpuStartup;
 using KhaozEngine.Windowing;
 using static KhaozEngine.Gpu.Qualification.ShowcaseBundle;
@@ -226,7 +227,7 @@ public static class ShowcaseQualification
     public static bool Update(InputState input, bool menu, bool world, int width, int height) =>
         _frames!.Update(input, menu, world, width, height);
 
-    public static void Rendered(string? renderer) => _frames!.Rendered(renderer);
+    public static void Rendered(Scene3D scene) => _frames!.Rendered(scene.LastFrameRenderer?.ToString());
 
     public static void Track(bool pending, string? path, Exception? error) => _frames!.Track(pending, path, error);
 

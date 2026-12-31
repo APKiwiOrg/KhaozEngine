@@ -22,16 +22,19 @@ class scope {
         transform mapping;
         vector bounds;
         bool isolated;
+        bool hidden;
     };
 
     explicit scope(std::vector<clip>& clips) noexcept : clips_(clips) {}
     [[nodiscard]] bool read(const khaoz_canvas_row& row, uint32_t index);
     void finish() const;
     void place(instance& primitive) const;
+    void place_device(instance& primitive) const;
     void place(instance& primitive, const transform& motion, uint32_t row) const;
     void open_layer(const layer_control& control);
     void close_layer(uint32_t row);
     [[nodiscard]] const transform& mapping() const noexcept { return current_.mapping; }
+    [[nodiscard]] bool hidden() const noexcept { return current_.hidden; }
     [[nodiscard]] vector visible_extent(vector target) const noexcept;
 
   private:
@@ -42,6 +45,8 @@ class scope {
         uint32_t clip_index{};
         uint32_t row{};
         uint32_t kind{};
+        bool clip_is_rect{};
+        bool hidden{};
     };
 
     struct marker {

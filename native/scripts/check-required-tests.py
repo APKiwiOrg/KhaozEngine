@@ -2043,7 +2043,7 @@ REQUIRED = {
         ),
         *(
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasShapesMatchCpuReference(shape: "{shape}")'
-            for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "arc-modes",
+            for shape in ("corners", "rounded-fractional-edges", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "snapped-shadow-clip", "arc-modes",
                           "shadow-outer", "shadow-inset", "shadow-cutout", "shadow-solid", "layers", "mask", "inline-layer",
                           "fill-modes", "picture-corners")
         ),
@@ -2055,6 +2055,12 @@ REQUIRED = {
             f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasNamesTheRowWithAnInvalidTexture(foreign: {foreign})"
             for foreign in ("False", "True")
         ),
+        *(
+            f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasLayerMatchesInlineDevicePixels(scale: {scale})"
+            for scale in (1.25, 1.5)
+        ),
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasLayerClampsAdditiveColorLikeTheTarget",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasLayerPoolReusesAndReleasesResizedTargets",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasReusesManagedStorageAtWarmCounts",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
@@ -2069,7 +2075,7 @@ REQUIRED = {
         ),
         *(
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasShapesMatchCpuReference(shape: "{shape}")'
-            for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "arc-modes",
+            for shape in ("corners", "rounded-fractional-edges", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "snapped-shadow-clip", "arc-modes",
                           "shadow-outer", "shadow-inset", "shadow-cutout", "shadow-solid", "layers", "mask", "inline-layer",
                           "fill-modes", "picture-corners")
         ),
@@ -2081,6 +2087,12 @@ REQUIRED = {
             f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasNamesTheRowWithAnInvalidTexture(foreign: {foreign})"
             for foreign in ("False", "True")
         ),
+        *(
+            f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasLayerMatchesInlineDevicePixels(scale: {scale})"
+            for scale in (1.25, 1.5)
+        ),
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasLayerClampsAdditiveColorLikeTheTarget",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasLayerPoolReusesAndReleasesResizedTargets",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasReusesManagedStorageAtWarmCounts",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",
@@ -2096,6 +2108,9 @@ REQUIRED = {
     "ctest-gpu": set(),
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
 }
+
+# Registered for x64 alone, outside every domain.
+LINUX_X64_TESTS = {"abi.GuardClearsTheUpperRegisterHalves"}
 
 COCOA_TESTS = {
     "gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread",
@@ -2245,8 +2260,7 @@ RENDERER_CONTRACT_CASES = (
         "Render3D.NativeRendererRefusalTests.ASkinThatLeavesItsPaletteNamesTheVertexAndTheMesh",
         "Render3D.NativeRendererRefusalTests.EveryNativeAssetKindAndFieldHasAPublicName",
         "Render3D.NativeRendererRefusalTests.GradeAtlasSizeRefusalKeepsItsPublicAssetKindAndIdentifiers",
-        "Render3D.NativeRendererRefusalTests.StatusOnlyRegistrationFailureHasNoProgramIdentity",
-        "Render3D.SceneRendererSelectionTests.NativeSelectionRefusesAGoldenWrite")}
+        "Render3D.NativeRendererRefusalTests.StatusOnlyRegistrationFailureHasNoProgramIdentity")}
 )
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
@@ -2628,6 +2642,8 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
             required.update(METAL_RENDER_TESTS)
         if suite == "ctest" and rid.startswith("osx-") and "gpu" in selected:
             required.update(domain_ctest_names("gpu-metal", native))
+        if suite == "ctest" and rid == "linux-x64":
+            required.update(LINUX_X64_TESTS)
         if suite == "ctest" and "worlddata" in selected:
             required.add(TILE_CTEST)
             trace_side = "native"

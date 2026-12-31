@@ -6,6 +6,8 @@
 
 namespace khaoz::render::canvas {
 
+class images;
+
 struct layer_size {
     uint32_t width;
     uint32_t height;
@@ -16,28 +18,37 @@ struct layer_size {
 struct layer_target {
     gfx::texture_handle picture;
     gfx::framebuffer_handle framebuffer;
+    layer_size extent;
 };
+
+[[nodiscard]] layer_size layer_capacity(layer_size content, uint32_t pixel_limit) noexcept;
+[[nodiscard]] gfx::pixel_format layer_format(gfx::pixel_format target) noexcept;
 
 class layer_targets {
   public:
     explicit layer_targets(gfx::device device) noexcept : device_(device) {}
 
-    void begin() noexcept;
-    [[nodiscard]] layer_target acquire(layer_size size);
+    void begin(images& bindings);
+    [[nodiscard]] layer_target acquire(layer_size size, gfx::pixel_format format);
+    [[nodiscard]] uint64_t bytes() const noexcept { return bytes_; }
     void abandon() noexcept;
 
   private:
     struct image {
         layer_size size;
+        gfx::pixel_format format;
         gfx::owned_handle<gfx::object_kind::texture> picture;
         gfx::owned_handle<gfx::object_kind::framebuffer> framebuffer;
-        bool used{};
+        uint64_t last_use;
 
-        [[nodiscard]] layer_target target() const noexcept { return {picture.borrow(), framebuffer.borrow()}; }
+        [[nodiscard]] layer_target target() const noexcept { return {picture.borrow(), framebuffer.borrow(), size}; }
+        [[nodiscard]] uint64_t bytes() const noexcept;
     };
 
     gfx::device device_;
     std::vector<image> images_;
+    uint64_t epoch_{};
+    uint64_t bytes_{};
 };
 
 } // namespace khaoz::render::canvas

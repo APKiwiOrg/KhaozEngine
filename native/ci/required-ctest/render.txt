@@ -22,6 +22,8 @@ render.Device.FrameStorage
 render.Device.Loss
 render.Device.Gfx
 render.Device.CanvasInputs
+render.Device.CanvasLifetime
+render.Device.CanvasMemory
 render.Device.Programs
 render.Device.Resources
 render.Device.SkinnedAssets

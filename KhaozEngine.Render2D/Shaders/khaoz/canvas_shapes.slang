@@ -1,10 +1,11 @@
 module "khaoz.canvas_shapes";
 
-public float rectCoverage(float4 bounds, float2 p)
+public float rectCoverage(float4 bounds, float2 p, float2 pixelSize = float2(1, 1))
 {
-    float2 lo = max(bounds.xy, p - 0.5);
-    float2 hi = min(bounds.zw, p + 0.5);
-    float2 extent = max(hi - lo, 0);
+    float2 halfSize = pixelSize * 0.5;
+    float2 lo = max(bounds.xy, p - halfSize);
+    float2 hi = min(bounds.zw, p + halfSize);
+    float2 extent = max(hi - lo, 0) / pixelSize;
     return extent.x * extent.y;
 }
 
@@ -17,26 +18,37 @@ public float roundedDistance(float4 bounds, float4 radii, float2 p)
     return length(max(edge, 0)) + min(max(edge.x, edge.y), 0) - radius;
 }
 
-public float roundedCoverage(float4 bounds, float4 radii, float2 p)
+public float roundedCoverage(float4 bounds, float4 radii, float2 p, float2 pixelSize)
 {
-    if (all(radii == 0))
-        return rectCoverage(bounds, p);
+    float rectangle = rectCoverage(bounds, p, pixelSize);
+    float2 halfSize = pixelSize * 0.5;
+    float2 lo = p - halfSize;
+    float2 hi = p + halfSize;
+    bool curve = (radii.x > 0 && lo.x < bounds.x + radii.x && lo.y < bounds.y + radii.x)
+        || (radii.y > 0 && hi.x > bounds.z - radii.y && lo.y < bounds.y + radii.y)
+        || (radii.z > 0 && hi.x > bounds.z - radii.z && hi.y > bounds.w - radii.z)
+        || (radii.w > 0 && lo.x < bounds.x + radii.w && hi.y > bounds.w - radii.w);
+    if (!curve || rectangle == 0)
+        return rectangle;
 
     float distance = roundedDistance(bounds, radii, p);
-    const float halfDiagonal = 0.70710679;
-    if (abs(distance) >= halfDiagonal)
+    if (abs(distance) >= length(halfSize))
         return distance < 0 ? 1 : 0;
 
-    float covered = 0;
-    for (int y = 0; y < 8; ++y)
+    int samples = rectangle < 1 ? 16 : 8;
+    float2 spacing = pixelSize / samples;
+    float removed = 0;
+    for (int y = 0; y < samples; ++y)
     {
-        for (int x = 0; x < 8; ++x)
+        for (int x = 0; x < samples; ++x)
         {
-            float2 samplePoint = p + (float2(x, y) + 0.5) / 8 - 0.5;
-            covered += roundedDistance(bounds, radii, samplePoint) <= 0 ? 1 : 0;
+            float2 samplePoint = lo + (float2(x, y) + 0.5) * spacing;
+            bool inside = all(samplePoint >= bounds.xy) && all(samplePoint <= bounds.zw);
+            if (inside && roundedDistance(bounds, radii, samplePoint) > 0)
+                removed += 1;
         }
     }
-    return covered / 64;
+    return max(0, rectangle - removed / (samples * samples));
 }
 
 public float arcDistance(float2 q, float4 shape)

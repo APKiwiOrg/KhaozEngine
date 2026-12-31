@@ -8,7 +8,7 @@
 namespace khaoz::render::canvas {
 
 bool translation_only(const transform& matrix) noexcept {
-    return matrix.x[0] == 1 && matrix.x[1] == 0 && matrix.y[0] == 0 && matrix.y[1] == 1;
+    return axis_aligned(matrix) && matrix.x[0] == 1 && matrix.y[1] == 1;
 }
 
 std::optional<layer_layout> crop_layer(const layer_region& region, const transform& display, uint32_t pixel_limit) {
@@ -17,15 +17,25 @@ std::optional<layer_layout> crop_layer(const layer_region& region, const transfo
     const auto visible = intersect({display.enclosing(bounds), available});
     if (!inverse || !has_area(visible))
         return std::nullopt;
+    const auto pixels = [pixel_limit](float scaled_extent) {
+        return static_cast<uint32_t>(std::clamp(std::ceil(scaled_extent), 1.0F, static_cast<float>(pixel_limit)));
+    };
+    if (axis_aligned(display)) {
+        const auto x = std::floor(visible[0]);
+        const auto y = std::floor(visible[1]);
+        const layer_size size{pixels(visible[2] - x), pixels(visible[3] - y)};
+        auto content = display;
+        content.x[2] -= x;
+        content.y[2] -= y;
+        return layer_layout{
+            {x, y, x + static_cast<float>(size.width), y + static_cast<float>(size.height)}, content, size, true};
+    }
     const auto crop = intersect({inverse->enclosing(visible), bounds});
     if (!has_area(crop))
         return std::nullopt;
 
     const auto width = crop[2] - crop[0];
     const auto height = crop[3] - crop[1];
-    const auto pixels = [pixel_limit](float scaled_extent) {
-        return static_cast<uint32_t>(std::clamp(std::ceil(scaled_extent), 1.0F, static_cast<float>(pixel_limit)));
-    };
     const layer_size size{pixels(width * std::hypot(display.x[0], display.y[0])),
                           pixels(height * std::hypot(display.x[1], display.y[1]))};
     const auto scale_x = static_cast<float>(size.width) / width;

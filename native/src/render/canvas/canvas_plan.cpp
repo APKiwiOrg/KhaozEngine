@@ -49,8 +49,7 @@ image_key image_for(const display_list& display, const khaoz_canvas_row& row, ui
     auto& first = first_uses.pictures[picture - 1];
     if (first == KHAOZ_CANVAS_NO_ROW)
         first = index;
-    if (binding.sampler != KHAOZ_CANVAS_POINT && binding.sampler != KHAOZ_CANVAS_LINEAR)
-        throw input_failure{KHAOZ_CANVAS_REASON_SAMPLER, index};
+    require_sampler(binding, index);
     return {binding.texture, binding.sampler, repeat};
 }
 
@@ -68,7 +67,7 @@ uint32_t allowed_flags(const khaoz_canvas_row& row, uint32_t index) {
     case KHAOZ_CANVAS_FRAME:
         return additive | snap | repeat_edges | repeat_center;
     case KHAOZ_CANVAS_SHADOW:
-        return additive | inside | knockout;
+        return additive | snap | inside | knockout;
     case KHAOZ_CANVAS_ARC:
     case KHAOZ_CANVAS_TRIANGLES:
         return additive;
@@ -96,9 +95,9 @@ void plan::read(const display_list& display) {
             throw input_failure{KHAOZ_CANVAS_REASON_FLAGS, index};
         const auto image = image_for(display, row, index, {.pictures = picture_rows_, .fills = fill_rows_});
         instance primitive{};
-        if (make_primitive(row, index, primitive)) {
+        if (make_primitive(row, index, primitive) && !windows.invisible() && !transforms.hidden()) {
             transforms.place(primitive);
-            if (!windows.invisible() && has_area(primitive.geometry))
+            if (has_area(primitive.geometry))
                 passes_.append(windows.target(), primitive, image, index);
         }
     }

@@ -26,7 +26,7 @@ the live native frame before publishing any query evidence.
 with `PhysicsWorldFailureReason.InsufficientCapacity`. Set the budget at creation, for example with
 `JoltWorldOptions.Default with { BodyCapacity = 100_000 }`. If the world installs native dynamic
 bodies, set `PairCapacity` and `ContactCapacity` for its expected simultaneous collision load.
-The Hollowmere capacity probe on engine `403a510b2` measured 5,880 bodies per installation and
+Grimhollow's Hollowmere installs 9,328 bodies per world. The capacity probe on engine `403a510b2` measured
 21.732 MiB of empty-world native heap at 65,536 body slots. [Capacity qualification](https://github.com/APKiwiOrg/KhaozEngine/issues/2102)
 The native world maintains Jolt's broadphase as bodies are installed, so navigation capture can
 query a dense installation before the first simulation step.

@@ -18,7 +18,7 @@ class layers {
 
   private:
     struct layer {
-        vector bounds;
+        vector mask_bounds;
         vector crop;
         transform motion;
         image_key image;
@@ -27,6 +27,7 @@ class layers {
         uint32_t row;
         bool moved;
         bool parent_invisible;
+        bool device_pixels;
     };
 
     void open(const khaoz_canvas_row& row, uint32_t index);

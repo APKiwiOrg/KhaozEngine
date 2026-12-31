@@ -11,6 +11,7 @@ struct layer_layout {
     vector crop;
     transform content;
     layer_size size;
+    bool device_pixels{};
 };
 
 struct layer_region {

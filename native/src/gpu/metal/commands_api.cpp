@@ -1,4 +1,5 @@
 #include "api.hpp"
+#include "gpu/recording_lifetime.hpp"
 #include "legacy.hpp"
 
 using namespace khaoz::gpu;
@@ -14,6 +15,15 @@ khaoz_gpu_attachment_clear_state device::read_attachment_clear_state(attachment_
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_RECORDING, "No Metal recording is available",
                target.commands);
     return list->work->render.pass.attachment_clear_state();
+}
+
+std::weak_ptr<const void> khaoz::metal::recording_lifetime(command_recording_query query) {
+    validation_delivery::require_outside(query.owner);
+    const auto owner = device_for(query.owner);
+    const device_activity::lease active(owner->activity());
+    if (!active)
+        refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", query.owner);
+    return list_for(query.owner, query.commands)->require_recording(query.commands).slot;
 }
 
 // The legacy ABI accepts opaque handles and fixed-width offsets in this order.

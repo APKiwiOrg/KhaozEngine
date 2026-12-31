@@ -28,11 +28,8 @@ namespace KhaozEngine.Tests.Terrain
             var mat = preview.Scene.LoadTerrainMaterial(TerrainMaterialPresets.Procedural(256)); // mips 0..8
             const int highMip = 4;   // 256 >> 4 = 16 px
 
-            byte[] Read(int level, out int width, out int height) => preview.Scene.NativeRendererTokenForTests == 0
-                ? preview.Scene.DebugReadSplatAlbedoMip(mat, level, 0, out width, out height)
-                : preview.Scene.ReadSplatAlbedoMip(mat, level, 0, out width, out height);
-            byte[] mip0 = Read(0, out int w0, out int h0);
-            byte[] mipH = Read(highMip, out int wH, out int hH);
+            byte[] mip0 = preview.Scene.DebugReadSplatAlbedoMip(mat, 0, 0, out int w0, out int h0);
+            byte[] mipH = preview.Scene.DebugReadSplatAlbedoMip(mat, highMip, 0, out int wH, out int hH);
 
             Assert.Equal(256, w0); Assert.Equal(256, h0);
             Assert.Equal(16, wH); Assert.Equal(16, hH);

@@ -6,11 +6,14 @@ namespace KhaozEngine.Render2D.Internal;
 
 internal sealed partial class CanvasRows
 {
-    internal void BeginClip(Vector4 bounds, Vector4 radii = default)
+    internal const float HairlineWidth = 0.0001f;
+
+    internal void BeginClip(Vector4 bounds, Vector4 radii = default, uint flags = 0)
     {
         ref var row = ref Append(KHAOZ_CANVAS_CLIP_BEGIN);
         Write(row.bounds, bounds);
         Write(row.radii, radii);
+        row.flags = flags;
     }
 
     internal void EndClip() => Append(KHAOZ_CANVAS_CLIP_END);

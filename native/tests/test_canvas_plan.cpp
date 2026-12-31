@@ -20,6 +20,27 @@ khaoz_canvas_row box(const vector& bounds, const vector& color = {}) {
 } // namespace
 
 TEST_SUITE("CanvasPlan") {
+    TEST_CASE("A containing rectangular clip leaves a plain row eligible for direct drawing") {
+        auto rectangle = box({0, 0, 6, 6});
+        rectangle.kind = KHAOZ_CANVAS_CLIP_BEGIN;
+        auto rounded = rectangle;
+        rounded.radii[0] = 3;
+        auto end = khaoz_canvas_row{};
+        end.kind = KHAOZ_CANVAS_CLIP_END;
+        const auto contained = box({1, 1, 4, 4});
+        const auto crossing = box({5, 5, 2, 2});
+        const std::array rows{rectangle, contained, crossing, end, rounded, contained, end};
+
+        plan display;
+        display.read({rows});
+
+        const auto items = display.instances();
+        REQUIRE(items.size() == 3);
+        CHECK(items[0].scope_meta[0] == 0);
+        CHECK(items[1].scope_meta[0] != 0);
+        CHECK(items[2].scope_meta[0] != 0);
+    }
+
     TEST_CASE("Drawable rows preserve order and turn box sizes into edges") {
         const std::array rows{box({1, 2, 3, 4}, {1, 0, 0, 0.5F}), box({2, 1, 0, 4}), box({-2, 4, 8, 1}, {0, 1, 0, 1})};
         plan display;
@@ -63,7 +84,7 @@ TEST_SUITE("CanvasPlan") {
         inner.bounds[0] = 1;
         auto border = box({0, 0, 4, 4});
         border.flags = KHAOZ_CANVAS_SNAP;
-        border.parameters[0] = 1;
+        border.parameters[0] = 0.0001F;
         khaoz_canvas_row unclip{};
         unclip.kind = KHAOZ_CANVAS_CLIP_END;
         khaoz_canvas_row unscale{};
@@ -80,6 +101,48 @@ TEST_SUITE("CanvasPlan") {
         const auto clips = display.clips();
         REQUIRE(clips.size() == 2);
         CHECK(clips[1].meta[0] == 1);
+    }
+
+    TEST_CASE("A collapsed group validates its rows and keeps the following drawing visible") {
+        for (const auto kind : {KHAOZ_CANVAS_TRANSFORM_BEGIN, KHAOZ_CANVAS_LAYER_BEGIN}) {
+            for (const float scale : {0.0F, 0.0001F}) {
+                auto group = box({0, 0, 5, 5});
+                group.kind = kind;
+                group.parameters[0] = 0.5F;
+                group.extra[0] = group.extra[5] = scale;
+                group.extra[2] = 1500;
+                khaoz_canvas_row end{};
+                end.kind = kind == KHAOZ_CANVAS_LAYER_BEGIN ? KHAOZ_CANVAS_LAYER_END : KHAOZ_CANVAS_TRANSFORM_END;
+                const auto hidden = box({0, 0, 2, 2}, {1, 0, 0, 1});
+                const auto visible = box({1, 1, 2, 2}, {0, 1, 0, 1});
+                std::array rows{group, hidden, end, visible};
+
+                plan display;
+                display.read({rows});
+                REQUIRE(display.instances().size() == 1);
+                CHECK(display.instances()[0].color == vector{0, 1, 0, 1});
+
+                rows[1].bounds[2] = -1;
+                try {
+                    display.read({rows});
+                    FAIL_CHECK("The invisible box was accepted with a negative width");
+                } catch (const input_failure& failure) {
+                    CHECK(failure.reason == KHAOZ_CANVAS_REASON_NEGATIVE_SIZE);
+                    CHECK(failure.row == 1);
+                }
+            }
+        }
+    }
+
+    TEST_CASE("A narrow frame preserves the ratio of its opposing margins") {
+        auto frame = box({0, 0, 12, 6});
+        frame.kind = KHAOZ_CANVAS_FRAME;
+        frame.extra[4] = frame.extra[6] = 8;
+        frame.extra[5] = 4;
+        frame.extra[7] = 8;
+        instance prepared{};
+        REQUIRE(make_primitive(frame, 0, prepared));
+        CHECK(prepared.extra[1] == vector{6, 2, 6, 4});
     }
 
     TEST_CASE("A mismatched end and an unclosed scope identify the responsible row") {
@@ -161,6 +224,31 @@ TEST_SUITE("CanvasPlan") {
         CHECK(batches[2].image.layer == 1);
     }
 
+    TEST_CASE("An unturned layer keeps physical pixel spacing through a fractional crop") {
+        const layer_region region{.bounds = {0.5F, 1, 4.5F, 4}, .available = {0, 0, 20, 20}};
+        const transform scaled{{1.25F, 0, 0.5F, 0}, {0, 1.25F, 0.25F, 0}};
+        const auto layout = crop_layer(region, scaled, 64);
+
+        if (!layout) {
+            FAIL("Expected a visible layer layout");
+            return;
+        }
+        CHECK(layout->crop == vector{1, 1, 7, 6});
+        CHECK(layout->size == layer_size{6, 5});
+        CHECK(layout->content.apply({0.5F, 1}) == point{0.125F, 0.5F});
+        CHECK(layout->content.apply({1.5F, 2}) == point{1.375F, 1.75F});
+    }
+
+    TEST_CASE("Layer formats preserve host alpha and provide an alpha-bearing fallback") {
+        using enum khaoz::render::gfx::pixel_format;
+        CHECK(layer_format(rgba8_unorm) == rgba8_unorm);
+        CHECK(layer_format(bgra8_unorm) == bgra8_unorm);
+        CHECK(layer_format(rgba32_float) == rgba32_float);
+        CHECK(layer_format(r8_unorm) == rgba8_unorm);
+        CHECK(layer_format(r32_float) == rgba16_float);
+        CHECK(layer_format(rg16_float) == rgba16_float);
+    }
+
     TEST_CASE("An unmasked, fully opaque layer that only moves draws into its parent") {
         auto begin = box({0, 0, 6, 6});
         begin.kind = KHAOZ_CANVAS_LAYER_BEGIN;
@@ -231,24 +319,63 @@ TEST_SUITE("CanvasPlan") {
         }
     }
 
-    TEST_CASE("A refused box identifies its first bad row and rule") {
+    TEST_CASE("A refused row identifies its first bad field category and source row") {
         const auto good = box({1, 2, 3, 4});
         const auto infinity = std::numeric_limits<float>::infinity();
-        const std::array cases{std::pair{khaoz_canvas_row{}, KHAOZ_CANVAS_REASON_KIND},
-                               std::pair{box({1, infinity, 3, 4}), KHAOZ_CANVAS_REASON_NONFINITE},
-                               std::pair{box({1, 2, -3, 4}), KHAOZ_CANVAS_REASON_NEGATIVE_SIZE}};
+        auto flagged = good;
+        flagged.flags = 4;
+        auto layer = good;
+        layer.kind = KHAOZ_CANVAS_LAYER_BEGIN;
+        layer.parameters[0] = 2;
+        auto frame = good;
+        frame.kind = KHAOZ_CANVAS_FRAME;
+        frame.data = 1;
+        frame.extra[0] = -1;
+        auto picture = good;
+        picture.kind = KHAOZ_CANVAS_PICTURE;
+        picture.data = 1;
+        const std::array pictures{khaoz_canvas_picture{7, 2, 0}};
+        const std::array valid_pictures{khaoz_canvas_picture{7, KHAOZ_CANVAS_POINT, 0}};
+        auto painted = good;
+        painted.fill = 1;
+        khaoz_canvas_fill fill{};
+        fill.kind = KHAOZ_CANVAS_FILL_RADIAL;
+        fill.stop_count = 1;
+        const std::array fills{fill};
+        khaoz_canvas_row scaled{};
+        scaled.kind = KHAOZ_CANVAS_TRANSFORM_BEGIN;
+        scaled.extra[0] = scaled.extra[5] = 2;
+        auto overgrown = scaled;
+        overgrown.extra[0] = coordinate_limit;
+        struct refusal_case {
+            khaoz_canvas_row row;
+            khaoz_canvas_reason reason;
+            std::span<const khaoz_canvas_picture> pictures{};
+            std::span<const khaoz_canvas_fill> fills{};
+        };
+        const std::array cases{refusal_case{{}, KHAOZ_CANVAS_REASON_KIND},
+                               refusal_case{box({1, infinity, 3, 4}), KHAOZ_CANVAS_REASON_NONFINITE},
+                               refusal_case{box({1, 2, -3, 4}), KHAOZ_CANVAS_REASON_NEGATIVE_SIZE},
+                               refusal_case{box({2 * coordinate_limit, 2, 3, 4}), KHAOZ_CANVAS_REASON_RANGE},
+                               refusal_case{flagged, KHAOZ_CANVAS_REASON_FLAGS},
+                               refusal_case{layer, KHAOZ_CANVAS_REASON_OPACITY},
+                               refusal_case{frame, KHAOZ_CANVAS_REASON_MARGIN, valid_pictures},
+                               refusal_case{picture, KHAOZ_CANVAS_REASON_SAMPLER, pictures},
+                               refusal_case{painted, KHAOZ_CANVAS_REASON_FILL, {}, fills},
+                               refusal_case{overgrown, KHAOZ_CANVAS_REASON_TRANSFORM}};
         plan display;
         const std::array passing{good, good};
         display.read({passing});
         REQUIRE(display.instances().size() == 2);
-        for (const auto& [row, reason] : cases) {
+        for (const auto& item : cases) {
+            CAPTURE(item.reason);
             try {
-                const std::array failing{good, row};
-                display.read({failing});
+                const std::array failing{item.reason == KHAOZ_CANVAS_REASON_TRANSFORM ? scaled : good, item.row};
+                display.read({failing, item.fills, item.pictures});
                 FAIL_CHECK("Invalid canvas input was accepted");
             } catch (const input_failure& failure) {
                 CHECK(failure.row == 1);
-                CHECK(failure.reason == reason);
+                CHECK(failure.reason == item.reason);
             }
         }
     }

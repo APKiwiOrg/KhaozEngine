@@ -171,6 +171,14 @@ class StepTests(unittest.TestCase):
     def holding(self, steps, key, text):
         return [index for index, step in enumerate(steps) if text in step.get(key, '')]
 
+    def test_a_job_that_tests_names_its_processor_once(self):
+        for output, prints in (('', 1), ('take', 1), ('pack', 0)):
+            with self.subTest(output=output):
+                _, steps = self.steps(output)
+                self.assertEqual(prints, len(self.holding(steps, 'run', 'print-processor-facts.sh')))
+        for job in ('linux', 'product-tests'):
+            self.assertFalse(self.holding(WORKFLOW[job]['steps'], 'run', 'print-processor-facts.sh'), job)
+
     def test_a_job_that_takes_an_output_stages_it_and_compiles_nothing(self):
         for shader_build in ('true', 'false'):
             with self.subTest(shader_build=shader_build):

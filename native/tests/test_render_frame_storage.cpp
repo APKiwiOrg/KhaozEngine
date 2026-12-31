@@ -1,4 +1,8 @@
 #include "gpu_test_device.hpp"
+#if defined(__APPLE__)
+#include "gpu_metal_fixture.hpp"
+#endif
+#include "khaoz/khaoz_canvas.h"
 #include "khaoz/khaoz_render.h"
 #include "render/frame_packet.hpp"
 #include "render_assets_fixture.hpp"
@@ -547,4 +551,37 @@ TEST_CASE("Equal recording mesh inputs reuse both phases' storage" * doctest::te
         CHECK(bindings[0].id() != 0);
     }
     device.verify_and_close();
+}
+
+TEST_SUITE("CanvasAllocation") {
+    TEST_CASE("Canvas creation names allocation failure and leaves the device usable") {
+#if defined(__APPLE__)
+        const khaoz::gpu::test::metal_fixture device;
+        const khaoz_canvas_desc desc{sizeof(desc), KHAOZ_CANVAS_DESCRIPTOR_VERSION, device.owner,
+                                     KHAOZ_GPU_BACKEND_METAL};
+#else
+        const khaoz::gpu::test::headless device;
+        const khaoz_canvas_desc desc{sizeof(desc), KHAOZ_CANVAS_DESCRIPTOR_VERSION, device.id,
+                                     KHAOZ_GPU_BACKEND_VULKAN};
+#endif
+        khaoz_canvas_token canvas{};
+        REQUIRE(khaoz_canvas_create(&desc, &canvas, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_canvas_destroy(canvas, nullptr) == KHAOZ_OK);
+
+        khaoz_canvas_refusal refusal{};
+        fail_size = 1;
+        fail_mode = allocation_match_mode::at_least;
+        const auto status = khaoz_canvas_create(&desc, &canvas, &refusal);
+        const bool failed = fail_size == 0;
+        fail_size = 0;
+        fail_mode = allocation_match_mode::exact;
+        REQUIRE(failed);
+        CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);
+        CHECK(refusal.reason == KHAOZ_CANVAS_REASON_ALLOCATION);
+        CHECK(refusal.row == KHAOZ_CANVAS_NO_ROW);
+        CHECK(canvas == 0);
+
+        REQUIRE(khaoz_canvas_create(&desc, &canvas, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_canvas_destroy(canvas, nullptr) == KHAOZ_OK);
+    }
 }

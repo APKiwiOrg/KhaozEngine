@@ -16,6 +16,7 @@ internal static partial class CanvasShapeReference
     internal static Func<int, int, Vector4> Build(string shape, CanvasRows rows, IGpuTexture texture) => shape switch
     {
         "corners" => Corners(rows),
+        "rounded-fractional-edges" => RoundedFractionalEdges(rows),
         "samplers" => Samplers(rows, texture),
         "frames" => Frames(rows, texture),
         "arc" => Arc(rows),
@@ -26,6 +27,7 @@ internal static partial class CanvasShapeReference
         "clips" => Clips(rows),
         "transforms" => Transforms(rows),
         "snapping" => Snapping(rows),
+        "snapped-shadow-clip" => SnappedShadowAndClip(rows),
         "arc-modes" => ArcModes(rows),
         "layers" => Layered(rows),
         "mask" => MaskedLayer(rows, texture),
@@ -44,6 +46,14 @@ internal static partial class CanvasShapeReference
         var innerCorners = Vector4.Max(Vector4.Zero, radii - new Vector4(border));
         return (x, y) => Integrate(x, y, point =>
             InRounded(interior, innerCorners, point) ? Red : InRounded(bounds, radii, point) ? Blue : Vector4.Zero);
+    }
+
+    static Func<int, int, Vector4> RoundedFractionalEdges(CanvasRows rows)
+    {
+        var bounds = new Vector4(2.0625f, 1.1875f, 9.125f, 8.25f);
+        var radii = new Vector4(3, 0, 0, 0);
+        rows.Box(bounds, Blue, radii);
+        return (x, y) => Integrate(x, y, p => InRounded(bounds, radii, p) ? Blue : Vector4.Zero);
     }
 
     static Func<int, int, Vector4> Samplers(CanvasRows rows, IGpuTexture texture)

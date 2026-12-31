@@ -12,8 +12,7 @@ namespace khaoz::render::canvas {
 struct alignas(16) view {
     float inverse_width;
     float inverse_height;
-    float origin_x;
-    float origin_y;
+    std::array<float, 2> padding{};
 };
 
 struct display_list {

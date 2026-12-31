@@ -1063,6 +1063,7 @@
         "KhaozEngine.Tests.WorldData.TileClearanceBridgeTests.WorldsThatOnlyTheManagedCheckTakesThrowATypeOfTheirOwn",
         "KhaozEngine.Tests.WorldData.TileClearanceParityTests.GenericTurnsFarFromTheOriginMatchTheLiveCheck",
         "KhaozEngine.Tests.WorldData.TileClearanceParityTests.ResultOutlivesItsPlanAndOwnsEveryIdentifier",
+        "KhaozEngine.Tests.WorldData.TileColliderLayoutTests.ColliderAndGroundRecordsMatchC11Layout",
         "KhaozEngine.Tests.WorldData.TileDrawnParityTests.DrawnHeightDoesNotInterpolateAcrossTheSplit",
         "KhaozEngine.Tests.WorldData.TileDrawnParityTests.SamplesFollowTheLiveSurfaceAcrossCutsAndSeams",
         "KhaozEngine.Tests.WorldData.TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",

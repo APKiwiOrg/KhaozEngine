@@ -5,6 +5,7 @@ import re
 from .steps import Step
 from .tree import is_compiled
 
+TIDY = "native/scripts/clang-tidy.sh"
 # Words in the path or the text of a source that only a Mac compiles, or compiles in part.
 MAC_PATH, MAC_TEXT = re.compile(r"\.mm?$|metal|cocoa"), re.compile(r"\b(?:__APPLE__|__emutls_\w+|metal_stdlib)\b")
 
@@ -44,7 +45,8 @@ class Tidy(Step):
 
     def files(self):
         gate, source = self.gate, self.details["source"]
-        return [gate.build.files_read(source), gate.build.units[source].arguments, gate.tree.files["native/.clang-tidy"]]
+        return [gate.build.files_read(source), gate.build.units[source].arguments,
+                gate.tree.files["native/.clang-tidy"], gate.tree.files[TIDY]]
 
     def tools(self):
         return [self.gate.tools.describe(*self.gate.tools.clang_tidy(), "--version"), *self.gate.tools.compiler()]
@@ -54,6 +56,6 @@ class Tidy(Step):
 
     def perform(self, log):
         gate = self.gate
-        self.call(log, *gate.tools.clang_tidy(), "-quiet", "-p", gate.build.folder / "lint",
-                  f"--config-file={gate.root / 'native/.clang-tidy'}", gate.root / self.details["source"])
+        self.call(log, "sh", TIDY, "-p", gate.build.folder / "lint", gate.root / self.details["source"],
+                  environment={"CLANG_TIDY": gate.tools.clang_tidy()[0]})
         return {}

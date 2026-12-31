@@ -89,7 +89,7 @@ tile_window sampled_window(const fp::FpScope& scope, const product_view& view, r
     const auto area = area_of(scope, view, region);
     const float metres = view.geometry.tile_size;
     const auto between = [](float first_edge, float last_edge) {
-        const auto first = truncate_i32(std::floor(first_edge)), last = truncate_i32(std::floor(last_edge));
+        const auto first = floor_i32(first_edge), last = floor_i32(last_edge);
         return tile_run{wrap_add(first, -1), static_cast<std::int32_t>(std::int64_t{last} - first + 3)};
     };
     const auto [west, width] =

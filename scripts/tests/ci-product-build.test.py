@@ -2,7 +2,7 @@
 """Exercise the product inventory and replay tracked paths with the pinned shared matcher."""
 import argparse
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import redirect_stderr
 from copy import deepcopy
 from functools import cache
@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RIDS = ('linux-x64', 'linux-arm64', 'osx-arm64', 'win-x64')
 NATIVE_BUILDS = {f'native-build-{rid}' for rid in RIDS}
 NATIVE_MANAGED = {f'native-managed-{rid}' for rid in RIDS}
+MAC_MANAGED_OUTPUT = 'native-managed-mac-test-output'
 # Only a library run has these, and native-object-workflow.test.py holds its roster.
 LIBRARY_ONLY = {f'native-object-bytes-{rid}' for rid in ('linux-x64', 'linux-arm64')}
 
@@ -1080,7 +1082,8 @@ def check_native_gpu_verdict():
             'needs.native-build-osx-arm64.result': build,
             **{f'needs.scope.outputs.{name}': str(name in scope).lower() for name in ('reuse', 'candidate', 'native')},
         })
-        run.values[f'needs.{output}.result'] = 'success' if run.holds(run.condition(jobs[output]['if'])) else 'skipped'
+        for name in (output, MAC_MANAGED_OUTPUT):
+            run.values[f'needs.{name}.result'] = 'success' if run.holds(run.condition(jobs[name]['if'])) else 'skipped'
         ran = {job for job in every if run.holds(run.condition(jobs[job]['if']))}
         assert ran == (set() if build == 'failure' else required), (case, ran)
         # A format string one slot short drops the last entry, tooling.
@@ -1099,16 +1102,18 @@ def check_joined_mac_job():
         'Test: managed native render packet on Metal', 'Test: native Metal renderer programs',
         'Test: managed native', 'Test: native physics']
     assert [name for name in steps if name in order] == order
-    for native, candidate, output, expected in (
-        ('true', 'true', 'success', set(order)),
-        ('true', 'false', 'skipped', {managed, physics}),
-        ('true', 'true', 'failure', {managed, physics}),
-        ('false', 'true', 'success', {packet}),
+    for native, candidate, output, managed_output, expected in (
+        ('true', 'true', 'success', 'success', set(order)),
+        ('true', 'false', 'skipped', 'success', {managed, physics}),
+        ('true', 'true', 'failure', 'success', {managed, physics}),
+        ('true', 'true', 'success', 'failure', {packet, programs}),
+        ('false', 'true', 'success', 'skipped', {packet}),
     ):
         fixtures = 'success' if native == 'true' else 'skipped'
         run = ScopedRun({'needs.scope.outputs.native': native, 'needs.scope.outputs.candidate': candidate,
                          'needs.gpu-test-output.result': output, 'runner.os': 'macOS', 'steps.stage.outcome': 'success',
-                         'steps.fixtures.outcome': fixtures, 'steps.windows-vulkan.outcome': 'skipped'})
+                         'steps.fixtures.outcome': fixtures, 'steps.windows-vulkan.outcome': 'skipped',
+                         'steps.managed-output.outcome': managed_output})
         run.values['env.METAL_PACKET'] = run.text(job['env']['METAL_PACKET'])
         assert {name for name in order if run.holds(run.condition(steps[name]['if']))} == expected, (native, candidate, output)
         stage, = (step for step in job['steps'] if step.get('id') == 'stage')
@@ -1123,6 +1128,22 @@ def check_joined_mac_job():
     provider = ScopedRun({'steps.fixtures.outcome': 'success', 'steps.windows-vulkan.outcome': 'failure'})
     assert not provider.holds(provider.condition(steps[managed]['if'])), 'Windows needs its Vulkan provider first'
 
+    build = jobs[MAC_MANAGED_OUTPUT]
+    assert build['needs'] == 'scope' and build['runs-on'].startswith('ubuntu-')
+    assert [step['with']['plan'] for step in build['steps'] if step.get('uses') == './.github/actions/metal-test-output'] == ['native-managed']
+    for native, candidate, source, starts in (
+        ('true', 'false', 'success', True), ('true', 'true', 'failure', False),
+        ('true', 'true', 'skipped', False), ('false', 'true', 'skipped', True),
+    ):
+        run = ScopedRun({'needs.scope.result': 'success', 'needs.scope.outputs.reuse': 'false',
+                         'needs.scope.outputs.native': native, 'needs.scope.outputs.candidate': candidate,
+                         'needs.native-build-osx-arm64.result': 'success' if native == 'true' else 'skipped',
+                         'needs.gpu-test-output.result': 'success', f'needs.{MAC_MANAGED_OUTPUT}.result': source})
+        assert run.runs(build) == (native == 'true') and run.runs(job) == starts
+        if native == 'true':
+            run.values['inputs.native-library'] = True
+            assert not run.runs(build) and not run.runs(job)
+
 
 def check_split_job_verdict():
     """CI passed waits for every job, and lets one of the split jobs skip in exactly the runs whose own condition skips it."""
@@ -1130,7 +1151,7 @@ def check_split_job_verdict():
     allow, = [step['with']['allow-skipped'] for step in jobs['ci-passed']['steps'] if 'allow-skipped' in step.get('with', {})]
     assert set(jobs['ci-passed']['needs']) == set(jobs) - {'ci-passed'}
     split = {'linux', 'product-test-output', 'product-tests', 'tooling', 'water-x64', 'water-arm64'}
-    native = NATIVE_MANAGED | {'native-physics', 'native-worlddata'}
+    native = NATIVE_MANAGED | {'native-physics', 'native-worlddata', MAC_MANAGED_OUTPUT}
     unnamed = [name for name, job in jobs.items() if 'matrix' in job.get('strategy', {}) and '${{ matrix.' not in job['name']]
     assert not unnamed, f'GitHub adds the matrix values to the names of {unnamed}'
     for rid in RIDS:
@@ -1140,7 +1161,8 @@ def check_split_job_verdict():
         assert shown.text(build['name']) == f'Build: native-{rid}'
         assert managed['runs-on'] == build['runs-on']
         assert managed['strategy'] == build['strategy']
-        assert set(managed['needs']) == {'scope', f'native-build-{rid}', *(['gpu-test-output'] if rid == 'osx-arm64' else [])}
+        assert set(managed['needs']) == {'scope', f'native-build-{rid}'} | (
+            {'gpu-test-output', MAC_MANAGED_OUTPUT} if rid == 'osx-arm64' else set())
         assert managed['steps'] == jobs['native-managed-osx-arm64']['steps']
         assert build['steps'] == jobs['native-build-osx-arm64']['steps']
     results, = (step['with'] for step in build['steps'] if step.get('with', {}).get('name') == 'native-results-${{ matrix.rid }}')
@@ -1166,7 +1188,8 @@ def check_split_job_verdict():
          'skipped', {'linux', 'product-tests', 'water-arm64'}),
         ('prose', 'synchronize', {}, 'skipped', {'linux'}),
         ('tested tree', 'synchronize', {'reuse': 'true', 'full': 'true', 'water': 'true', 'native': 'true'}, 'skipped', set()),
-        ('label removal with a stage miss', 'unlabeled', {'native': 'true', 'ready-build': 'true'}, 'success', NATIVE_MANAGED | {'native-worlddata'}),
+        ('label removal with a stage miss', 'unlabeled', {'native': 'true', 'ready-build': 'true'}, 'success',
+         NATIVE_MANAGED | {'native-worlddata', MAC_MANAGED_OUTPUT}),
         ('label removal with a retained stage', 'unlabeled', {}, 'skipped', set()),
     ):
         outputs = {'reuse': 'false', 'group-reuse': 'false', 'full': 'false', 'segments': '[]', 'water': 'false',
@@ -1176,6 +1199,7 @@ def check_split_job_verdict():
             'github.event_name': 'pull_request', 'github.event.action': action, 'github.event.label.name': 'ci/gpu-by-dispatch',
             'needs.scope.result': 'success',
             'needs.product-test-output.result': 'success' if outputs['ready-build'] == 'true' else 'skipped',
+            f'needs.{MAC_MANAGED_OUTPUT}.result': build,
             **{f'needs.native-build-{rid}.result': build for rid in RIDS},
             **{f'needs.scope.outputs.{name}': value for name, value in outputs.items()}})
         assert {job for job in split | native if run.holds(run.condition(jobs[job]['if']))} == required, case
@@ -1186,7 +1210,8 @@ def check_split_job_verdict():
         ('macOS', 'success', True), ('macOS', 'failure', False),
         ('Linux', 'success', False), ('Windows', 'success', False),
     ):
-        run = ScopedRun({'runner.os': os, 'steps.stage.outcome': stage, 'needs.scope.outputs.native': 'true'})
+        run = ScopedRun({'runner.os': os, 'steps.stage.outcome': stage, 'needs.scope.outputs.native': 'true',
+                         'steps.managed-output.outcome': 'success'})
         condition = run.condition(physics['if'])
         assert status_checked(condition)
         assert run.holds(condition) == runs, (os, stage)
@@ -1808,12 +1833,15 @@ def check_metal_test_output(matcher, scratch):
     uploads = [step for step in Document("action.yml", (ROOT / ".github/actions/metal-test-output/action.yml").read_text())
                .read()["runs"]["steps"] if "upload-artifact" in step.get("uses", "")]
     archives = runpy.run_path(str(ROOT / "scripts/metal-test-output.py"))["archives"]
-    for plan in (landing, "metal-native"):
+    for plan in (landing, "metal-native", "native-managed"):
         run = ScopedRun({"inputs.plan": plan})
         kept = {step["with"]["name"] for step in uploads if "if" not in step or run.holds(run.condition(step["if"]))}
-        assert kept == {f"metal-tests-{name}" for name in archives(plan)}, (plan, kept)
+        expected = ({"native-managed-test-output-osx-arm64"} if plan == "native-managed"
+                    else {f"metal-tests-{name}" for name in archives(plan)})
+        assert kept == expected, (plan, kept)
     for upload in uploads:
-        archive = upload["with"]["name"].removeprefix("metal-tests-")
+        name = upload["with"]["name"]
+        archive = "native-managed" if name == "native-managed-test-output-osx-arm64" else name.removeprefix("metal-tests-")
         assert {Path(path).name for path in upload["with"]["path"].splitlines()} == {f"{archive}.tar.zst", "tree.txt"}
     pick = next(step["run"] for step in gpu["legs"]["steps"] if step.get("id") == "pick")
     landed = {"render-1": "render", "render-2": "render", "projects-1": "projects-1"}
@@ -2230,6 +2258,89 @@ def check_product_archive(scratch):
         assert output.read_text() == expected, (results, output.read_text())
 
 
+def check_native_managed_archive(scratch):
+    tool = runpy.run_path(str(ROOT / 'scripts/metal-test-output.py'))
+    build, take = tool['build'], tool['take_managed_output']
+    registry = scratch / 'native/ci/managed-tests.txt'
+    registry.parent.mkdir(parents=True)
+    registry.write_text('Quick.Tests/Quick.Tests.csproj\nLong.Tests/Long.Tests.csproj physics\n')
+    scripts = scratch / 'scripts'
+    scripts.mkdir()
+    for script in ('build-release-tests.sh', 'resolve-release-test-stage.sh'):
+        shutil.copyfile(ROOT / 'scripts' / script, scripts / script)
+    for name in ('Quick.Tests', 'Long.Tests'):
+        folder = scratch / name
+        folder.mkdir()
+        (folder / f'{name}.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+                                               '<TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>')
+        (folder / 'Case.cs').write_text('public class Case {}\n')
+
+    def refused(expected, fault, check, *args):
+        try:
+            check(*args)
+        except expected as error:
+            print(f'{fault}: {error}', flush=True)
+        else:
+            raise AssertionError(f'{fault} let the planted fault pass')
+
+    os.chdir(scratch)
+    try:
+        with patch.dict(build.__globals__, {'MAC_WORKSPACE': scratch, 'checkout_tree': lambda: b'this tree\n'}), \
+                patch.dict(os.environ, {'KhaozNativeStageLater': 'true'}):
+            output = scratch / 'output'
+            build('native-managed', output)
+            for name in ('Quick.Tests', 'Long.Tests'):
+                shutil.rmtree(scratch / name / 'bin')
+            take(output)
+            projects = tool['registered_projects']()
+            assert {project.stem for project in projects} == {'Quick.Tests', 'Long.Tests'}
+            assert all(tool['test_assembly'](project).is_file() for project in projects)
+
+            archive = output / 'native-managed.tar.zst'
+            intact = archive.with_suffix('.saved')
+            archive.rename(intact)
+            tree = output / 'tree.txt'
+            refused(FileNotFoundError, 'Absent native managed archive', take, output)
+            tool['archive'](archive, projects[:1])
+            refused(ValueError, 'Missing physics project in the native managed archive', take, output)
+            intact.replace(archive)
+            tree.write_text('another tree\n')
+            refused(ValueError, 'Native managed archive of another tree', take, output)
+            tree.write_text('this tree\n')
+            linux_library = tool['test_assembly'](projects[0]).with_name('libkhaoz_native.so')
+            linux_library.touch()
+            archive.unlink()
+            tool['archive'](archive, projects)
+            refused(ValueError, 'Native managed archive includes a Linux stage library', take, output)
+
+            (scratch / 'Long.Tests/Case.cs').write_text('#error NativeManagedCompileFault\n')
+            broken = scratch / 'broken'
+            refused(subprocess.CalledProcessError, 'Native managed compile error', build, 'native-managed', broken)
+            assert not tuple(broken.iterdir()), 'a failed compiler published output'
+    finally:
+        os.chdir(ROOT)
+
+
+def check_native_managed_staging(scratch):
+    """Every registered project takes the library on a Mac that restored and built nothing."""
+    path = ROOT / 'native/scripts/managed_test_output.py'
+    with patch.object(sys, 'path', [str(path.parent), *sys.path]):
+        helper = runpy.run_path(str(path))
+    library = scratch / 'lib' / helper['LIBRARIES'][helper['MAC_RID']]
+    library.parent.mkdir()
+    library.write_bytes(b'this library')
+    properties = [f'-property:KhaozNativeLibPath={library.parent}', f'-property:MSBuildProjectExtensionsPath={scratch}/obj/']
+
+    def stage(project):
+        output = scratch / Path(project).stem
+        output.mkdir()
+        helper['stage_test_output'](project, output / 'Tests.dll', properties, 'physics', helper['sha256'](library),
+                                    root=ROOT, environment=os.environ)
+
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(stage, helper['managed_projects'](ROOT)))
+
+
 def check_native_builds(matcher, rules, manifest, scratch):
     native_base = head_commit()
     for path, expected, expect_native in (
@@ -2333,6 +2444,8 @@ def main():
         check_windows_parts,
         check_product_outputs,
         check_product_archive,
+        check_native_managed_archive,
+        check_native_managed_staging,
         lambda scratch: check_native_builds(matcher, rules, manifest, scratch),
         lambda scratch: check_solution_destination_alias(scratch),
         lambda scratch: check_gpu_scope(matcher, rules, manifest, set(canonical), scratch),

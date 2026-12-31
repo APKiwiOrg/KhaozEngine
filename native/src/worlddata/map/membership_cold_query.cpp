@@ -24,6 +24,10 @@ const membership_cold_failure missing{missing_geometry, {}};
 const membership_cold_failure precision{not_representable, {}};
 const membership_cold_failure capacity{capacity_exceeded, {}};
 
+bool names_a_gap(const space_patch_read& row) noexcept {
+    return row.status != surface_patch_status::present && row.status != surface_patch_status::known_empty;
+}
+
 space_refusal incomplete_acquisition(const map_effective_view& view) noexcept {
     space_refusal reason{refusal_reason::acquisition_incomplete};
     const auto unavailable = std::ranges::find(view.unavailable, "patch", &space_unavailable::what);
@@ -31,9 +35,7 @@ space_refusal incomplete_acquisition(const map_effective_view& view) noexcept {
         reason.detail.patch(unavailable->key);
         reason.patch_status = unavailable->status;
     } else {
-        const auto read = std::ranges::find_if(view.reads, [](const auto& row) {
-            return row.status != surface_patch_status::present && row.status != surface_patch_status::known_empty;
-        });
+        const auto read = std::ranges::find_if(view.reads, names_a_gap);
         if (read != view.reads.end()) {
             reason.detail.patch(read->key);
             reason.patch_status = read->status;
@@ -396,6 +398,8 @@ void add_indoor(const fp::FpScope& fp, const membership_cold_view& input, const 
         const auto key = patch_for_cell(surface.ground.id, cell);
         const auto acquired = view.patch(key);
         if (acquired.status != surface_patch_status::present && acquired.status != surface_patch_status::known_empty) {
+            if (view.has_no_patch_in_window(key, surface.ground.role))
+                continue;
             space_refusal reason{refusal_reason::patch_unavailable};
             reason.detail.patch(key)
                 .surface_id(surface.ground.id)
@@ -670,6 +674,9 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
             return;
         }
         resolve(fp, input, context, adapter, selected.part->space, query_point, scratch, out);
+        // A search that stopped without a name may have missed a floor whose room holds the point.
+        if (incomplete && view.unavailable.empty() && std::ranges::none_of(view.reads, names_a_gap))
+            throw membership_cold_failure{missing_geometry, incomplete_acquisition(view)};
         adapter.materialize(*selected.part, true, into.select_part());
         out.legacy = selected.part->compatibility;
     } catch (const membership_work_stopped& failure) {

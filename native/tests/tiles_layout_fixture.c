@@ -835,6 +835,24 @@ _Static_assert(KHAOZ_TILES_WIRE_BOOL == 1 && KHAOZ_TILES_WIRE_U16 == 3 && KHAOZ_
                    KHAOZ_TILES_WIRE_REGION_COORD == 17 && KHAOZ_TILES_WIRE_TILE_COORD == 18,
                "detail wire types");
 
+CHECK_LAYOUT(khaoz_tiles_collider_options, 12, 4);
+CHECK_LAYOUT(khaoz_tiles_collider_row, 104, 8);
+CHECK_OFFSET(khaoz_tiles_collider_row, position, 28);
+CHECK_OFFSET(khaoz_tiles_collider_row, orientation, 52);
+CHECK_OFFSET(khaoz_tiles_collider_row, minimum, 68);
+CHECK_OFFSET(khaoz_tiles_collider_row, mesh_first, 92);
+CHECK_OFFSET(khaoz_tiles_collider_row, kind, 100);
+CHECK_LAYOUT(khaoz_tiles_collider_buffers, 32, 8);
+CHECK_LAYOUT(khaoz_tiles_collider_counts, 48, 4);
+CHECK_OFFSET(khaoz_tiles_collider_counts, hash, 16);
+CHECK_LAYOUT(khaoz_tiles_ground_snapshot_cell, 16, 4);
+CHECK_LAYOUT(khaoz_tiles_ground_snapshot_triangle, 40, 4);
+CHECK_OFFSET(khaoz_tiles_ground_snapshot_triangle, first, 4);
+CHECK_LAYOUT(khaoz_tiles_ground_snapshot_buffers, 24, 8);
+CHECK_LAYOUT(khaoz_tiles_ground_snapshot_counts, 88, 4);
+CHECK_OFFSET(khaoz_tiles_ground_snapshot_counts, fingerprint, 24);
+CHECK_OFFSET(khaoz_tiles_ground_snapshot_counts, content_id, 56);
+
 int main(void) {
     const khaoz_tiles_refusal refusal = {.present = 1, .family = KHAOZ_TILES_FAMILY_WORLD, .has_reason = 1};
     const khaoz_tiles_refusal absent = {0};

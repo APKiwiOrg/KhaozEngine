@@ -42,17 +42,12 @@ public sealed partial class TileMediumSampler : IMovementWaterField
     readonly float _tileSize;
     readonly Dictionary<(int X, int Z), float> _surfaceByTile = new();
 
-    internal TileMediumSampler(TileWorldDocument document, TileWorldCatalogs catalogs, RegionCoord[] regions)
-        : this(document, catalogs, regions, TileMovementSnapshot.ContentWorldId(document, regions))
-    {
-    }
-
     internal TileMediumSampler(TileWorldDocument document, TileWorldCatalogs catalogs, RegionCoord[] regions, string worldId,
         TileMovementSnapshot? captured = null)
     {
         if (string.IsNullOrWhiteSpace(worldId)) throw new ArgumentException("A movement world identity is required.", nameof(worldId));
         _tileSize = document.TileSize;
-        _field = new FieldSnapshot(document, catalogs, regions, worldId, captured ?? new(document, regions));
+        _field = new FieldSnapshot(document, catalogs, regions, worldId, captured ?? TileMovementSnapshot.Capture(document, regions));
         foreach (RegionCoord region in regions)
             foreach (TileWaterBody body in TileWaterBodies.Collect(document, catalogs, region, Plane))
                 foreach (TileRect rect in body.Rects)

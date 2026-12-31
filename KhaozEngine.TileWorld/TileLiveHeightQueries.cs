@@ -12,16 +12,19 @@ internal static unsafe class TileLiveHeightQueries
     internal static short CornerHeightCm(TileWorldDocument document, int x, int z, int plane)
     {
         var view = TileNativeWorld.Of(document).AcquireQueries();
-        try
-        {
-            var tile = new khaoz_tiles_tile_coord { x = x, z = z, plane = plane };
-            khaoz_tiles_product_outcome outcome;
-            short height;
-            int status = khaoz_tiles_query_corner_cm(view.Pointer, tile, &height, &outcome);
-            Check(status, in outcome);
-            return height;
-        }
+        try { return CornerHeightCm(view, x, z, plane); }
         finally { view.Return(); }
+    }
+
+    internal static short CornerHeightCm(TileQueryView view, int x, int z, int plane)
+    {
+        var tile = new khaoz_tiles_tile_coord { x = x, z = z, plane = plane };
+        khaoz_tiles_product_outcome outcome;
+        short height;
+        int status = khaoz_tiles_query_corner_cm(view.Pointer, tile, &height, &outcome);
+        GC.KeepAlive(view);
+        Check(status, in outcome);
+        return height;
     }
 
     internal static float HeightAt(TileWorldDocument document, float worldX, float worldZ, int plane)
@@ -104,21 +107,23 @@ internal static unsafe class TileLiveHeightQueries
     internal static void ReadCorners(TileWorldDocument document, TileRect rectangle, int plane, Span<short> heights)
     {
         var view = TileNativeWorld.Of(document).AcquireQueries();
-        try
-        {
-            var rect = new khaoz_tiles_tile_rect
-            {
-                x = rectangle.X, z = rectangle.Z, width = rectangle.Width, height = rectangle.Height,
-            };
-            khaoz_tiles_product_outcome outcome;
-            fixed (short* destination = heights)
-            {
-                int status = khaoz_tiles_query_corners(view.Pointer, plane, &rect, destination,
-                    (uint)heights.Length, &outcome);
-                Check(status, in outcome);
-            }
-        }
+        try { ReadCorners(view, rectangle, plane, heights); }
         finally { view.Return(); }
+    }
+
+    internal static void ReadCorners(TileQueryView view, TileRect rectangle, int plane, Span<short> heights)
+    {
+        var rect = new khaoz_tiles_tile_rect
+        {
+            x = rectangle.X, z = rectangle.Z, width = rectangle.Width, height = rectangle.Height,
+        };
+        khaoz_tiles_product_outcome outcome;
+        int status;
+        fixed (short* destination = heights)
+            status = khaoz_tiles_query_corners(view.Pointer, plane, &rect, destination,
+                (uint)heights.Length, &outcome);
+        GC.KeepAlive(view);
+        Check(status, in outcome);
     }
 
     internal static short LowestCorner(TileWorldDocument document, khaoz_tiles_corner_range range, out long cornersRead)
@@ -138,9 +143,6 @@ internal static unsafe class TileLiveHeightQueries
         }
         finally { view.Return(); }
     }
-
-    internal static short LowestCorner(TileWorldDocument document, int plane, int x0, int z0, int x1, int z1) =>
-        LowestCorner(document, new() { plane = plane, x0 = x0, z0 = z0, x1 = x1, z1 = z1 }, out _);
 
     internal static bool PlaceBox(TileWorldDocument document, khaoz_tiles_corner_range loaded,
         khaoz_tiles_box_request request, out TilePlacedCollisionBox placed)

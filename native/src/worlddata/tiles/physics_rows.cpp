@@ -12,19 +12,9 @@
 #include <utility>
 
 namespace khaoz::worlddata::tiles {
-namespace {
-
-struct listed_object {
-    std::uint32_t slot;
-    object_handle object;
-    const catalog_archetype* archetype;
-};
-
-/// The objects on one plane whose archetype resolves and is no roof, in the order of the managed sort. That sort is
-/// stable, so the slot decides a full tie.
-std::vector<listed_object> list_objects(const product_view& view, const region_block& body, std::int32_t plane,
-                                        product_outcome& outcome) {
-    std::vector<listed_object> listed;
+std::vector<listed_physics_object> list_physics_objects(const product_view& view, const region_block& body,
+                                                        std::int32_t plane, product_outcome& outcome) {
+    std::vector<listed_physics_object> listed;
     for (std::size_t slot = 0; slot < object_count(body); ++slot) {
         const auto held = object_at(body, slot, outcome);
         if (!held)
@@ -34,12 +24,14 @@ std::vector<listed_object> list_objects(const product_view& view, const region_b
         if (archetype && !archetype->is_roof)
             listed.push_back({static_cast<std::uint32_t>(slot), held, archetype});
     }
-    std::ranges::sort(listed, {}, [](const listed_object& row) {
+    std::ranges::sort(listed, {}, [](const listed_physics_object& row) {
         const auto object = borrowed(row.object);
         return std::tuple(object.z, object.x, object.id, row.slot);
     });
     return listed;
 }
+
+namespace {
 
 /// The decks of one object after another, all of one thickness.
 class deck_pass {
@@ -120,7 +112,7 @@ void list_physics_rows(const fp::FpScope& scope, const version& snapshot, region
     const auto* body = view.resident(region);
     if (!body)
         return;
-    const auto listed = list_objects(view, *body, plane, outcome);
+    const auto listed = list_physics_objects(view, *body, plane, outcome);
 
     const loaded_corners loaded(view);
     for (const auto& [slot, held, archetype] : listed) {
@@ -131,16 +123,22 @@ void list_physics_rows(const fp::FpScope& scope, const version& snapshot, region
         if (outcome.failed() || boxes.overflowed())
             return;
     }
-    const deck_pass pass(scope, view, thickness);
     for (const auto& [slot, held, archetype] : listed) {
-        if (!slots_of(*archetype).empty())
-            pass.add({*archetype, borrowed(held)}, {region, plane, slot, 0}, decks, outcome);
+        add_physics_decks(scope, view, {*archetype, borrowed(held)}, {region, plane, slot, 0}, thickness, decks,
+                          outcome);
         if (outcome.failed() || decks.overflowed())
             return;
     }
 }
 
 } // namespace
+
+void add_physics_decks(const fp::FpScope& scope, const product_view& view, const placement& placed,
+                       surface_source source, float thickness, row_tally<sourced_deck>& decks,
+                       product_outcome& outcome) {
+    if (!slots_of(placed.archetype).empty())
+        deck_pass(scope, view, thickness).add(placed, source, decks, outcome);
+}
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the plane before the thickness, as in the export.
 authored_rows physics_rows(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,

@@ -31,7 +31,9 @@ class acquisition_facts {
     [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
     [[nodiscard]] std::uint64_t excluded_bytes() const noexcept;
     [[nodiscard]] bool has_record(record_ref value) const noexcept;
-    [[nodiscard]] bool complete() const noexcept { return unavailable_.empty(); }
+    [[nodiscard]] bool complete() const noexcept { return unavailable_.empty() && !search_ended_early_; }
+    /// Keeps the word of a source that did not find everything, also when it names nothing that is unavailable.
+    void end_search_early() noexcept { search_ended_early_ = true; }
     [[nodiscard]] const auto& footprints() const noexcept { return footprints_; }
     [[nodiscard]] const auto& acquired_reads() const noexcept { return reads_; }
     /// In the order of their ids, as the managed facts keep them.
@@ -66,6 +68,7 @@ class acquisition_facts {
     std::vector<space_empty_range> empty_rows_;
     std::vector<space_unavailable> unavailable_rows_;
     std::vector<space_record_read> record_rows_;
+    bool search_ended_early_ = false;
 };
 
 } // namespace khaoz::worlddata::map

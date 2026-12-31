@@ -35,6 +35,7 @@ internal static class TileWaterUniformBed
     {
         cells = [];
         float low = xAxis ? minimum.X : minimum.Z, high = xAxis ? maximum.X : maximum.Z;
+        if (!(low <= high)) return false;
         long floats = (long)Ordered(high) - Ordered(low) + 1;
         if (floats <= MovementQueryLease.MaxDomainContacts)
         {

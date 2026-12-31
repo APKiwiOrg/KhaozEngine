@@ -46,7 +46,7 @@ class level_columns {
     }
     void ask_again() noexcept {
         lacking_.reset();
-        known_ = false;
+        known_ = known_ && found_;
     }
     /// For the next question. A closed block has no stand and no floor.
     void close_missing(bool close) noexcept { closes_ = close; }

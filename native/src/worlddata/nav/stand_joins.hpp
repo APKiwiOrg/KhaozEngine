@@ -79,14 +79,42 @@ template <class Source> class stand_joins {
         return sum / count - resting(cell);
     }
 
+    /// From the middle of a column to both borders and the corner on one side.
+    struct side_rises {
+        double border_x, border_z, corner;
+    };
+    [[nodiscard]] side_rises rises(node cell, direction side) const noexcept {
+        const auto* body = source_->at({cell.x, cell.z});
+        const auto at = place_of(cell);
+        if (body && in_block(at.x + side.x, at.z + side.z)) {
+            const auto surface = body->surface_of(at);
+            const unsigned three =
+                1u << direction_to({side.x, 0}) | 1u << direction_to({0, side.z}) | 1u << direction_to(side);
+            // On most ground its own steps join a stand with those of its rank beside it.
+            if ((body->steps(surface) & three) == three && !body->noted(surface)) {
+                const auto rests = [&](int x, int z) -> double {
+                    return body->resting(body->surface_of({at.x + x, at.z + z, at.rank}));
+                };
+                const double own = rests(0, 0), along_x = rests(side.x, 0), along_z = rests(0, side.z);
+                return {(along_x - own) * 0.5, (along_z - own) * 0.5,
+                        (own + along_x + along_z + rests(side.x, side.z)) / 4.0 - own};
+            }
+        }
+        return {rise_at_border(cell, {side.x, 0}), rise_at_border(cell, {0, side.z}), rise_at_corner(cell, side)};
+    }
+
     /// The height at rest at a point of the column of a stand.
     [[nodiscard]] float height_at(node cell, offset_from_centre x, offset_from_centre z) const noexcept {
         const float centre = resting(cell);
-        const double to_x = x.part == 0.0 ? 0.0 : rise_at_border(cell, {x.side, 0});
-        const double to_z = z.part == 0.0 ? 0.0 : rise_at_border(cell, {0, z.side});
-        double rise = to_x * x.part + to_z * z.part;
-        if (x.part != 0.0 && z.part != 0.0)
-            rise += (rise_at_corner(cell, {x.side, z.side}) - to_x - to_z) * x.part * z.part;
+        double rise = 0.0;
+        if (x.part != 0.0 && z.part != 0.0) {
+            const auto [to_x, to_z, to_corner] = rises(cell, {x.side, z.side});
+            rise = to_x * x.part + to_z * z.part + (to_corner - to_x - to_z) * x.part * z.part;
+        } else if (x.part != 0.0) {
+            rise = rise_at_border(cell, {x.side, 0}) * x.part;
+        } else if (z.part != 0.0) {
+            rise = rise_at_border(cell, {0, z.side}) * z.part;
+        }
         // On a centre and on level ground the stored bits stay as they are.
         return rise == 0.0 ? centre : static_cast<float>(static_cast<double>(centre) + rise);
     }

@@ -12,6 +12,11 @@ int32_t stand_count(const block_body& body, direction column) noexcept {
     return static_cast<int32_t>(body.stand_count(in_block_of(column.x), in_block_of(column.z)));
 }
 
+struct place_in_column {
+    ground_point point;
+    direction column;
+};
+
 /// Follows a level by the notes from column to column of a straight line.
 class level_way {
   public:
@@ -25,27 +30,24 @@ class level_way {
     /// The way has its first stand and every block so far.
     [[nodiscard]] bool there() const noexcept { return there_; }
 
-    void walk(ground_point from, ground_point to) noexcept {
-        const auto& world = columns_->world();
-        const auto begin = world.column_of(from.x, from.z);
-        const auto end = world.column_of(to.x, to.z);
-        if (!begin || !end) {
-            there_ = false;
+    void walk(const place_in_column& from, const place_in_column& to) noexcept {
+        const auto end = to.column;
+        auto at = from.column;
+        if (at.x == end.x && at.z == end.z)
             return;
-        }
-        const auto& extent = world.extent();
-        const auto first = world.first_column();
+        const auto& extent = columns_->world().extent();
+        const auto first = columns_->world().first_column();
         axis_crossings x, z;
-        x.start(begin->x - first.x, end->x - first.x, from.x, to.x, {extent.min_x, extent.cell_size});
-        z.start(begin->z - first.z, end->z - first.z, from.z, to.z, {extent.min_z, extent.cell_size});
-        for (auto at = *begin; there_ && (at.x != end->x || at.z != end->z);) {
+        x.start(at.x - first.x, end.x - first.x, from.point.x, to.point.x, {extent.min_x, extent.cell_size});
+        z.start(at.z - first.z, end.z - first.z, from.point.z, to.point.z, {extent.min_z, extent.cell_size});
+        while (there_ && (at.x != end.x || at.z != end.z)) {
             const direction step{x.step(z), z.step(x)};
             at = {at.x + step.x, at.z + step.z};
             enter(at);
             if (step.x != 0)
-                x.crossed(at.x, end->x);
+                x.crossed(at.x, end.x);
             if (step.z != 0)
-                z.crossed(at.z, end->z);
+                z.crossed(at.z, end.z);
         }
     }
 
@@ -115,6 +117,31 @@ leg_point nearest_on(const route_leg& leg, column_centers centers, ground_point 
             {static_cast<float>(to.x + part * dx), static_cast<float>(to.z + part * dz)}};
 }
 
+/// What the ways from the point of the leg to the feet say, or nothing when none ends on a stand under them.
+std::optional<level_answer> said_by_ways(level_columns& columns, const level_way& along, const place_in_column& nearest,
+                                         khaoz_nav_vector feet, direction column) noexcept {
+    const place_in_column under{{feet.x, feet.z}, column};
+    std::optional<level_answer> said;
+    // Straight, or around a corner. No corner is farther from the leg than the feet, so a current route holds it too.
+    for (const auto& corner : {nearest, place_in_column{{under.point.x, nearest.point.z}, {column.x, nearest.column.z}},
+                               place_in_column{{nearest.point.x, under.point.z}, {nearest.column.x, column.z}}}) {
+        auto way = along;
+        way.walk(nearest, corner);
+        way.walk(corner, under);
+        if (const auto stand = way.stand_in(column)) {
+            const auto here = rests_on(columns, column, feet, *stand);
+            if (here == level_answer::yes)
+                return here;
+            if (said != level_answer::unsure)
+                said = here;
+        }
+        // Without any stand no other way can say yes.
+        if (const auto* body = columns.at(column); body && stand_count(*body, column) == 0)
+            break;
+    }
+    return said;
+}
+
 } // namespace
 
 std::optional<node> stand_under(level_columns& columns, khaoz_nav_vector feet) noexcept {
@@ -130,34 +157,19 @@ level_answer on_leg_level(level_columns& columns, const route_leg& leg, khaoz_na
         if (!std::isfinite(number))
             return level_answer::no;
     const auto& world = columns.world();
-    const ground_point place{feet.x, feet.z};
-    const auto on = nearest_on(leg, world.centers(), place);
+    const auto on = nearest_on(leg, world.centers(), {feet.x, feet.z});
     level_way along(columns, on.start);
     if (!along.there())
         return level_answer::no;
     const auto column = world.column_of(feet.x, feet.z);
     if (!column)
         return level_answer::unsure;
-    along.walk(world.centers().at(on.start.x, on.start.z), on.nearest);
-    std::optional<level_answer> beside;
-    // Straight, or around a corner. No corner is farther from the leg than the feet, so a current route holds it too.
-    for (const auto corner : {on.nearest, ground_point{place.x, on.nearest.z}, ground_point{on.nearest.x, place.z}}) {
-        auto way = along;
-        way.walk(on.nearest, corner);
-        way.walk(corner, place);
-        if (const auto stand = way.stand_in(*column)) {
-            const auto said = rests_on(columns, *column, feet, *stand);
-            if (said == level_answer::yes)
-                return said;
-            if (beside != level_answer::unsure)
-                beside = said;
-        }
-        // Without any stand no other way can say yes.
-        if (const auto* body = columns.at(*column); body && stand_count(*body, *column) == 0)
-            break;
+    if (const auto near = world.column_of(on.nearest.x, on.nearest.z)) {
+        const place_in_column nearest{on.nearest, *near};
+        along.walk({world.centers().at(on.start.x, on.start.z), {on.start.x, on.start.z}}, nearest);
+        if (const auto said = said_by_ways(columns, along, nearest, feet, *column))
+            return *said;
     }
-    if (beside)
-        return *beside;
     return stand_within_step(columns, *column, feet) ? level_answer::no : level_answer::unsure;
 }
 

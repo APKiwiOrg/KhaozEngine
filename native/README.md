@@ -4266,6 +4266,8 @@ A checked read validates the tile and can opt into canonical digest verification
 A pinned read always verifies the canonical digest before the identity checks.
 Pinned content and identity retain the ordered tile findings. Only the outer
 refusal adds the expected hash and corrupt status.
+A caller can supply a lower byte ceiling for the snapshot. The reader checks the size of the
+opened file against that ceiling before allocating the snapshot.
 
 The world hash composes the manifest digest and one coordinate-and-hash row per occupied
 tile, strictly ascending by (Z, X). A tiled world uses the pinned index without opening

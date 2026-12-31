@@ -1,9 +1,10 @@
 #include "content_digest.hpp"
 
 #include "map_root.hpp"
-#include "map_tile_storage.hpp"
+#include "map_tile_ceiling.hpp"
 #include "surface_storage.hpp"
 
+#include <cstddef>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -32,12 +33,13 @@ std::optional<refusal> unknown_scheme(const map_root& root) {
         .field_path("schemeVersion");
 }
 
-map_tile_storage_result pinned_tile(const map_root& root, std::string_view directory, const root_tile& entry) {
+map_tile_storage_result pinned_tile(const map_root& root, std::string_view directory, const root_tile& entry,
+                                    std::size_t byte_ceiling = max_map_tile_bytes) {
     if (auto refused = unknown_scheme(root))
         return map_tile_failure{std::move(*refused), {}};
     const map_tile_grid grid{root.tile_size(), root.sculpt_cell_size()};
     const map_tile_coord coord{entry.x, entry.z};
-    auto read = read_map_tile(directory, coord, entry.hash, grid, map_tile_read_mode::pinned);
+    auto read = read_map_tile(directory, coord, entry.hash, grid, map_tile_read_mode::pinned, byte_ceiling);
     const auto* tile = std::get_if<map_tile_content>(&read);
     if (tile == nullptr)
         return read;
@@ -108,7 +110,13 @@ pinned_map_content_result hash_pinned_map_content(const map_root& root, std::str
 
 map_tile_storage_result read_pinned_tile(const map_root& root, std::string_view directory,
                                          const root_tile& entry) noexcept {
-    return guarded<map_tile_storage_result>(directory, [&] { return pinned_tile(root, directory, entry); });
+    return read_pinned_tile(root, directory, entry, max_map_tile_bytes);
+}
+
+map_tile_storage_result read_pinned_tile(const map_root& root, std::string_view directory, const root_tile& entry,
+                                         std::size_t byte_ceiling) noexcept {
+    return guarded<map_tile_storage_result>(directory,
+                                            [&] { return pinned_tile(root, directory, entry, byte_ceiling); });
 }
 
 } // namespace khaoz::worlddata::map

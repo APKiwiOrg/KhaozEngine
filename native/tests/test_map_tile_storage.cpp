@@ -1,12 +1,16 @@
 #include "map_test_folder.hpp"
+#include "worlddata/map/map_root.hpp"
+#include "worlddata/map/map_tile_ceiling.hpp"
 #include "worlddata/map/map_tile_hash.hpp"
 #include "worlddata/map/map_tile_storage.hpp"
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -124,6 +128,47 @@ TEST_CASE("a tile snapshot is size-checked before parsing and hashes the decoded
     CHECK(budget.actual_byte_count() == static_cast<std::int64_t>(max_map_tile_bytes + 1));
     CHECK(budget.limit() == static_cast<std::int64_t>(max_map_tile_bytes));
     CHECK(budget.budget().view() == "MaxTileBytes");
+}
+
+TEST_CASE("a pinned tile that grows after sizing is refused at its opened length") {
+    const map_trace::scratch_folder folder;
+    const auto source = root_name(folder.path);
+    constexpr map_tile_coord coord{-1, 0};
+    constexpr std::string_view bytes = R"({"spawns":[{"id":"npc","archetypeId":"kind","x":-1}]})";
+    const auto decoded = parse_map_tile(bytes, coord, source, "");
+    REQUIRE(std::holds_alternative<map_tile_content>(decoded));
+    const auto hashed = hash_map_tile(std::get<map_tile_content>(decoded).lists);
+    REQUIRE(std::holds_alternative<std::string>(hashed));
+    const auto& digest = std::get<std::string>(hashed);
+    const auto text =
+        R"({"formatVersion":9,"id":"ceiling","schemeVersion":1,"tileSize":17,"tiles":[{"x":-1,"z":0,"hash":")" +
+        digest + R"("}]})";
+    const auto opened = read_map_root(text, {root_form::manifest, {}});
+    REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(opened));
+    const auto& root = *std::get<std::shared_ptr<const map_root>>(opened);
+    const auto path = std::get<fs::path>(map_tile_path(source, coord, digest));
+    fs::create_directories(path.parent_path());
+    {
+        std::ofstream file(path, std::ios::binary);
+        file << bytes;
+        REQUIRE(static_cast<bool>(file));
+    }
+    const auto ceiling = static_cast<std::size_t>(fs::file_size(path));
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::app);
+        file << ' ';
+        REQUIRE(static_cast<bool>(file));
+    }
+    const auto& tile = root.tiles().front();
+    REQUIRE(std::holds_alternative<map_tile_content>(read_pinned_tile(root, source, tile)));
+    const auto refused = read_pinned_tile(root, source, tile, ceiling);
+    REQUIRE(std::holds_alternative<map_tile_failure>(refused));
+    const auto& error = std::get<map_tile_failure>(refused).first;
+    CHECK(error.reason == refusal_reason::work_capacity_exceeded);
+    CHECK(error.actual_byte_count() == static_cast<std::int64_t>(ceiling + 1));
+    CHECK(error.limit() == static_cast<std::int64_t>(ceiling));
+    CHECK(error.tile_x() == coord.x);
+    CHECK(error.tile_z() == coord.z);
 }
 
 TEST_SUITE_END();

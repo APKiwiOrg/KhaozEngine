@@ -1,0 +1,589 @@
+#include "map_prefab_inventory_trace.hpp"
+#include "map_random_contracts.hpp"
+#include "map_random_counts.hpp"
+#include "map_random_damage.hpp"
+#include "map_random_ground.hpp"
+#include "map_random_pages.hpp"
+#include "map_random_window.hpp"
+#include "map_random_world.hpp"
+#include "map_trace_environment.hpp"
+#include "worlddata/map/folder_convert.hpp"
+#include "worlddata/map/folder_links.hpp"
+#include "worlddata/map/open_map.hpp"
+#include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/support_selection.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <ostream>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace {
+
+using namespace khaoz::worlddata::map;
+
+constexpr std::uint64_t first_seed = 0;
+constexpr std::uint64_t seeds_per_shard = 64;
+constexpr std::uint64_t shard_count = 4;
+
+struct replay_case {
+    std::uint64_t seed;
+    std::size_t edit;
+    map_random::square square;
+};
+
+template <typename Number> Number read_number(std::string_view& text, char delimiter) {
+    const auto end = text.find(delimiter);
+    const auto value = text.substr(0, end);
+    Number number{};
+    const auto result = std::from_chars(value.data(), value.data() + value.size(), number);
+    REQUIRE(result.ec == std::errc{});
+    REQUIRE(result.ptr == value.data() + value.size());
+    text.remove_prefix(end == std::string_view::npos ? value.size() : end + 1);
+    return number;
+}
+
+std::optional<replay_case> replay() {
+    const auto text = map_trace::environment("KE_RANDOM_MAP_REPLAY");
+    if (!text)
+        return {};
+    REQUIRE(std::ranges::count(*text, ',') == 3);
+    std::string_view fields = *text;
+    return replay_case{read_number<std::uint64_t>(fields, ','),
+                       read_number<std::size_t>(fields, ','),
+                       {read_number<int>(fields, ','), read_number<int>(fields, ',')}};
+}
+
+struct test_position {
+    std::uint64_t seed;
+    std::size_t edit = 0;
+    std::string_view operation = "initial map";
+    map_random::square square{};
+};
+
+struct seed_failure {
+    test_position position;
+    std::string detail;
+};
+
+struct window_counts {
+    std::size_t both_complete = 0;
+    std::size_t changed = 0;
+};
+
+struct shard_report {
+    std::size_t states = 0;
+    std::size_t old_changes = 0;
+    std::size_t extra_changes = 0;
+    std::size_t stale_changes = 0;
+    std::size_t ground_chain = 0;
+    std::size_t ground_chain_stale = 0;
+    std::size_t roof_expansion = 0;
+    std::size_t roof_expansion_stale = 0;
+    std::uint64_t followed_names = 0;
+    std::size_t checked_windows = 0;
+    std::size_t refused_windows = 0;
+    std::array<std::uint64_t, check_kind_names.size()> links{};
+    std::array<check_count, check_kind_names.size()> facts{};
+    std::map<std::string, std::size_t> refusals;
+    std::map<std::string, std::size_t> damaged;
+    std::map<std::string_view, std::size_t> window_refusals;
+    std::map<std::string_view, std::size_t> edits;
+    map_random::counters authored;
+    std::map<std::string_view, window_counts> completed;
+    std::set<std::uint64_t> failed_seeds;
+    std::vector<seed_failure> errors;
+
+    void remember(seed_failure failure) {
+        if (failed_seeds.insert(failure.position.seed).second && errors.size() < 10)
+            errors.push_back(std::move(failure));
+    }
+
+    void add(const check_report& checked) {
+        followed_names += checked.ways.sum();
+        for (std::size_t index = 0; index < check_kind_names.size(); ++index) {
+            links[index] += checked.links[index];
+            facts[index].equal += checked.kinds[index].equal;
+            facts[index].approved += checked.kinds[index].approved;
+        }
+    }
+};
+
+std::string format(const test_position& position) {
+    return std::to_string(position.seed) + "," + std::to_string(position.edit) + "," +
+           std::to_string(position.square.x) + "," + std::to_string(position.square.z);
+}
+
+std::string_view reason_name(refusal_reason reason) {
+    switch (reason) {
+#define KHAOZ_MAP_REFUSAL(managed, name, number)                                                                       \
+    case refusal_reason::name:                                                                                         \
+        return #managed;
+#include "worlddata/map/refusal_reasons.inc"
+#undef KHAOZ_MAP_REFUSAL
+    case refusal_reason::out_of_memory:
+        return "OutOfMemory";
+    }
+    return "Unknown";
+}
+
+std::string format_old_refusal(const map_random::window_refusal& failure) {
+    std::string text = "format 9 " + failure.stage + " status " + std::to_string(failure.status);
+    if (failure.reason) {
+        text.append(" reason ").append(reason_name(failure.reason->reason));
+        text.append(" ").append(failure.reason->entity_id().view());
+        text.append(" ").append(failure.reason->placement_id().view());
+        text.append(" ").append(failure.reason->field_path().view());
+    }
+    if (failure.capacity) {
+        text.append(" capacity ").append(reason_name(failure.capacity->reason));
+        text.append(" ").append(failure.capacity->budget().view());
+        if (failure.capacity->has(refusal_field::limit))
+            text.append(" limit=").append(std::to_string(failure.capacity->limit()));
+        if (failure.capacity->has(refusal_field::actual_count))
+            text.append(" actual=").append(std::to_string(failure.capacity->actual_count()));
+    }
+    return text;
+}
+
+std::string describe_failure(const convert_failure& failure) {
+    std::string text = "format 10 refusal " + std::to_string(static_cast<unsigned>(failure.fault));
+    text.append(" ").append(failure.kind.view()).append(" ").append(failure.subject.view());
+    if (failure.reason)
+        text.append(" reason ").append(reason_name(*failure.reason));
+    if (failure.target)
+        text.append(" target ").append(failure.target->kind.view()).append(" ").append(failure.target->name.view());
+    if (failure.writer)
+        text.append(" ").append(fault_name(failure.writer->fault));
+    return text;
+}
+
+converted_folder convert(const open_map& source, const std::shared_ptr<const verified_assets>& models,
+                         test_position position, shard_report& report) {
+    folder_budget budget;
+    auto converted = convert_folder(source, models, budget, convert_work::write_only);
+    if (const auto* failure = std::get_if<convert_failure>(&converted)) {
+        const auto reason = describe_failure(*failure);
+        ++report.refusals[reason];
+        if (failure->square)
+            position.square = {failure->square->x, failure->square->z};
+        throw seed_failure{position, reason};
+    }
+    return std::get<converted_folder>(std::move(converted));
+}
+
+void compare_link_counts(const map_random::old_map& old, const check_report& checked, test_position position) {
+    folder_budget budget;
+    conversion::conversion_memory memory(budget);
+    link_reader reader(budget, memory, old.map());
+    for (const auto& patch : old.map().lease().picture().root->patches())
+        reader.add_patch(patch);
+    const auto captured = reader.finish(old.models());
+    decltype(check_report::links) expected{};
+    for (const auto& link : captured->links)
+        ++expected[static_cast<std::size_t>(link.target.kind)];
+    if (expected != checked.links || captured->followed != checked.names ||
+        checked.ways.sum() != captured->links.size())
+        throw seed_failure{position, "link check counts do not match the captured names"};
+    if (!captured->links.empty() && checked.of(check_kind::link).equal + checked.of(check_kind::back_link).equal == 0)
+        throw seed_failure{position, "link check compared no page links"};
+    if (!captured->boxes.empty() && checked.of(check_kind::box).equal == 0)
+        throw seed_failure{position, "link check compared no page boxes"};
+}
+
+std::string_view name_of_fault(row_fault fault) {
+    switch (fault) {
+    case row_fault::lost_thing:
+        return "lost thing";
+    case row_fault::new_thing:
+        return "new thing";
+    case row_fault::missing:
+        return "missing";
+    case row_fault::spare:
+        return "spare";
+    case row_fault::other_box:
+        return "other box";
+    }
+    return "unknown fault";
+}
+
+void compare_links(const map_random::old_map& old, const converted_folder& converted, test_position position,
+                   shard_report& report) {
+    folder_budget budget;
+    const auto answer = check_folder_links(old.map(), converted.files, old.models(), budget);
+    if (const auto* failure = std::get_if<check_failure>(&answer)) {
+        std::string detail = "link check ";
+        detail.append(failure->kind.view()).append(" ").append(failure->name.view());
+        if (failure->gap) {
+            const auto& gap = *failure->gap;
+            position.square = {gap.square.x, gap.square.z};
+            detail.append(" ").append(name_of_fault(gap.fault)).append(" ").append(name_of(gap.row));
+            detail.append(" ").append(gap.holder_name).append(" -> ").append(gap.target_name);
+            detail.append(" at ").append(std::to_string(gap.other_square.x));
+            detail.append(",").append(std::to_string(gap.other_square.z));
+        }
+        if (failure->cause) {
+            detail.append(" ").append(reason_name(failure->cause->reason));
+            detail.append(" ").append(failure->cause->entity_id().view());
+            detail.append(" ").append(failure->cause->field_path().view());
+        }
+        throw seed_failure{position, std::move(detail)};
+    }
+    const auto& checked = std::get<check_report>(answer);
+    compare_link_counts(old, checked, position);
+    report.add(checked);
+}
+
+std::optional<std::string> different_file(std::span<const written_file> expected,
+                                          std::span<const written_file> reordered) {
+    for (const auto& file : expected) {
+        const auto actual = std::ranges::find(reordered, file.name, &written_file::name);
+        if (actual == reordered.end() || actual->text != file.text)
+            return folder_path(file.name).value();
+    }
+    for (const auto& file : reordered)
+        if (std::ranges::find(expected, file.name, &written_file::name) == expected.end())
+            return folder_path(file.name).value();
+    return std::nullopt;
+}
+
+void dump(const std::optional<std::string>& destination, const test_position& position, std::string_view document) {
+    if (!destination)
+        return;
+    const auto name = std::to_string(position.seed) + "-" + std::to_string(position.edit) + ".json";
+    std::ofstream output(std::filesystem::path(*destination) / name, std::ios::binary);
+    output.write(document.data(), static_cast<std::streamsize>(document.size()));
+    REQUIRE(output.good());
+}
+
+struct window_result {
+    std::string witness;
+    std::string ground_chain;
+    std::string roof_expansion;
+    bool complete = false;
+};
+
+struct window_state {
+    window_result old;
+    std::string new_digest;
+};
+
+std::string_view known_window_refusal(const map_random::window_refusal& refusal) {
+    if (refusal.stage != "window" || !refusal.reason)
+        return {};
+    if (refusal.reason->reason == refusal_reason::support_unresolved &&
+        refusal.reason->has(refusal_field::support_status) &&
+        refusal.reason->support_status() == static_cast<std::uint8_t>(support_status::missing_geometry))
+        return "SupportUnresolved/MissingGeometry";
+    if (refusal.reason->reason == refusal_reason::acquisition_incomplete &&
+        refusal.status == static_cast<std::uint8_t>(scoped_scene_status::capacity_exceeded) && refusal.capacity &&
+        refusal.capacity->reason == refusal_reason::work_capacity_exceeded &&
+        refusal.capacity->budget().view() == "MaxPageReads")
+        return "AcquisitionIncomplete/MaxPageReads";
+    return {};
+}
+
+window_result old_window(const map_random::old_map& old, map_random::square square, shard_report& report) {
+    ++report.checked_windows;
+    try {
+        std::string ground_chain, roof_expansion;
+        auto witness = old.window(square, &ground_chain, &roof_expansion);
+        return {std::move(witness), std::move(ground_chain), std::move(roof_expansion), true};
+    } catch (const map_random::window_refusal& refusal) {
+        ++report.refused_windows;
+        const auto reason = known_window_refusal(refusal);
+        if (reason.empty())
+            throw;
+        ++report.window_refusals[reason];
+        return {"refused " + std::to_string(refusal.status) + " " + std::string(reason), {}, {}, false};
+    }
+}
+
+void compare_windows(const map_random::old_map& old, const map_random::pages& pages,
+                     std::span<const map_random::square> squares, std::vector<window_state>& previous,
+                     test_position position, const std::optional<replay_case>& only, bool compare,
+                     shard_report& report) {
+    for (std::size_t index = 0; index < squares.size(); ++index) {
+        position.square = squares[index];
+        if (only && (position.square.x != only->square.x || position.square.z != only->square.z))
+            continue;
+        window_state current{old_window(old, position.square, report),
+                             pages.window({position.square.x, position.square.z})};
+        if (compare) {
+            const auto changed = previous[index].old.witness != current.old.witness;
+            if (previous[index].old.complete && current.old.complete) {
+                auto& completed = report.completed[position.operation];
+                ++completed.both_complete;
+                if (changed)
+                    ++completed.changed;
+            }
+            const auto visible = previous[index].new_digest != current.new_digest;
+            if (!changed && previous[index].old.roof_expansion != current.old.roof_expansion) {
+                ++report.roof_expansion;
+                if (!visible)
+                    ++report.roof_expansion_stale;
+            } else if (!changed && previous[index].old.ground_chain != current.old.ground_chain) {
+                ++report.ground_chain;
+                if (!visible)
+                    ++report.ground_chain_stale;
+            }
+            if (changed && !visible) {
+                ++report.stale_changes;
+                report.remember({position, "format 9 window changed with every format 10 dependency unchanged"});
+            }
+            if (!changed && visible)
+                ++report.extra_changes;
+            if (changed)
+                ++report.old_changes;
+        }
+        previous[index] = std::move(current);
+    }
+}
+
+void check_damage(const map_random::world& world, std::span<const map_random::asset_file> files, test_position position,
+                  const std::optional<std::string>& destination, shard_report& report) {
+    const auto damaged = map_random::damage(world.rows(), position.seed);
+    position.operation = damaged.edit;
+    dump(destination, position, damaged.document);
+    ++report.states;
+    const map_random::old_map old(damaged.document, files);
+    auto old_failure = old.refusal();
+    auto places = world.squares();
+    if (damaged.probe)
+        places.insert(places.begin(), {damaged.probe->first, damaged.probe->second});
+    using map_random::damage_answer;
+    if (!old_failure) {
+        for (const auto place : places) {
+            try {
+                static_cast<void>(old.window(place));
+            } catch (const map_random::window_refusal& failure) {
+                old_failure = failure;
+                if (damaged.expected != damage_answer::overlapping_rooms ||
+                    (failure.reason &&
+                     failure.reason->support_status() == static_cast<std::uint8_t>(support_status::ambiguous)))
+                    break;
+            }
+        }
+    }
+    const auto resting = damaged.expected == damage_answer::resting_transfer ||
+                         damaged.expected == damage_answer::resting_transform ||
+                         damaged.expected == damage_answer::retired_attachment;
+    folder_budget budget;
+    const auto result = convert_folder(old.map(), old.models(), budget,
+                                       resting ? convert_work::write_only : convert_work::write_and_check);
+    const auto* failure = std::get_if<convert_failure>(&result);
+    std::string outcome(damaged.edit);
+    outcome.append(" old=");
+    outcome.append(old_failure && old_failure->reason ? reason_name(old_failure->reason->reason) : "ready");
+    outcome.append(" pages=");
+    if (!failure)
+        outcome.append("accepted");
+    else if (failure->reason)
+        outcome.append(reason_name(*failure->reason));
+    else if (failure->fault == convert_fault::missing_target)
+        outcome.append("missing_target");
+    else
+        outcome.append(std::to_string(static_cast<unsigned>(failure->fault)));
+    ++report.damaged[outcome];
+
+    if (resting) {
+        if (failure)
+            throw seed_failure{position, describe_failure(*failure)};
+        const auto& converted = std::get<converted_folder>(result);
+        if (const auto issue = map_random::check_resting(damaged, converted))
+            throw seed_failure{position, std::string(*issue)};
+        compare_links(old, converted, position, report);
+    } else if (damaged.expected == damage_answer::dead_name) {
+        if (!failure || failure->fault != convert_fault::missing_target || !failure->target ||
+            failure->target->kind.view() != damaged.target_kind || failure->target->name.view() != damaged.target)
+            throw seed_failure{position, failure ? describe_failure(*failure) : "format 10 accepted a dead name"};
+    } else {
+        const auto expected = damaged.expected == damage_answer::duplicate_marker
+                                  ? refusal_reason::marker_name_duplicate
+                                  : refusal_reason::support_unresolved;
+        const auto actual =
+            old_failure && old_failure->reason ? std::optional(old_failure->reason->reason) : std::nullopt;
+        if (!actual || (*actual != expected && !(expected == refusal_reason::support_unresolved &&
+                                                 *actual == refusal_reason::marker_support_unresolved)))
+            throw seed_failure{position, "format 9 did not refuse the hand edit for its expected reason"};
+    }
+}
+
+void run_seed(const map_random::row& sample, const map_random::linked_prefabs& prefabs, std::uint64_t seed,
+              const std::optional<replay_case>& only, const std::optional<std::string>& destination,
+              shard_report& report) {
+    const auto* models = prefabs.for_seed(seed);
+    const auto files =
+        models ? std::span<const map_random::asset_file>(models->files) : std::span<const map_random::asset_file>();
+    map_random::world map(sample, seed, models);
+    const auto replay_square = only ? std::array{only->square} : std::array{map_random::square{}};
+    const auto squares =
+        only ? std::span<const map_random::square>(replay_square) : std::span<const map_random::square>(map.squares());
+    auto previous = std::vector<window_state>(squares.size());
+    std::shared_ptr<const verified_assets> verified;
+    if (only) {
+        REQUIRE(only->edit <= map.edit_count() + 1);
+        REQUIRE(square_in_range({only->square.x, only->square.z}));
+    }
+    const auto last = only ? std::min(only->edit, map.edit_count()) : map.edit_count();
+    test_position position{seed};
+    for (; position.edit <= last; ++position.edit) {
+        if (position.edit != 0) {
+            position.operation = map.edit();
+            ++report.edits[position.operation];
+        }
+        if (only && (only->edit > last || position.edit + 1 < last))
+            continue;
+        CAPTURE(seed);
+        CAPTURE(position.edit);
+        CAPTURE(position.operation);
+        ++report.states;
+        map_random::count_rows(map.rows(), report.authored);
+        const auto text = map.document();
+        dump(destination, position, text);
+        try {
+            const map_random::old_map old(text, files, verified);
+            verified = old.models();
+            if (old.refusal())
+                throw *old.refusal();
+            const auto converted = convert(old.map(), old.models(), position, report);
+            const auto target = !only || position.edit == last;
+            if (target) {
+                compare_links(old, converted, position, report);
+                if (position.edit == 0)
+                    if (const auto issue = map_random::check_page_contracts(old, converted.files, seed))
+                        throw seed_failure{position, std::string(*issue)};
+            }
+            const map_random::pages pages(converted.files, old.models());
+            compare_windows(old, pages, squares, previous, position, only, position.edit != 0 && target, report);
+            if (!target)
+                continue;
+            auto reopened = open_map::from_memory(map.permuted_document(seed + position.edit));
+            if (const auto* refusal = std::get_if<khaoz::worlddata::map::refusal>(&reopened))
+                throw seed_failure{position,
+                                   "format 9 refused reordered rows with " + std::string(reason_name(refusal->reason))};
+            const auto& reordered = *std::get<std::unique_ptr<open_map>>(reopened);
+            const auto alternate = convert(reordered, old.models(), position, report);
+            if (auto file = different_file(converted.files, alternate.files))
+                throw seed_failure{position, "a permutation of unordered rows changed " + *file};
+        } catch (const map_random::window_refusal& failure) {
+            if (failure.at)
+                position.square = *failure.at;
+            throw seed_failure{position, format_old_refusal(failure)};
+        }
+    }
+    if (!only || only->edit == position.edit) {
+        try {
+            check_damage(map, files, position, destination, report);
+        } catch (const map_random::window_refusal& failure) {
+            if (failure.at)
+                position.square = *failure.at;
+            throw seed_failure{position, format_old_refusal(failure)};
+        }
+    }
+}
+
+void print_report(const shard_report& report, std::uint64_t first, std::uint64_t last,
+                  std::chrono::milliseconds elapsed) {
+    std::cout << "map seeds " << first << "-" << last << " states=" << report.states << " elapsedMs=" << elapsed.count()
+              << " changedWindows=" << report.old_changes << " extraInvalidations=" << report.extra_changes
+              << " windows=" << report.checked_windows << " refusedWindows=" << report.refused_windows
+              << " staleWindows=" << report.stale_changes << " groundChain=" << report.ground_chain
+              << " groundChainWithoutPageChange=" << report.ground_chain_stale
+              << " roofExpansion=" << report.roof_expansion
+              << " roofExpansionWithoutPageChange=" << report.roof_expansion_stale
+              << " followedNames=" << report.followed_names << " failedSeeds=" << report.failed_seeds.size();
+    for (std::size_t index = 0; index < check_kind_names.size(); ++index)
+        std::cout << ' ' << check_kind_names[index] << '=' << report.facts[index].equal << '/' << report.links[index];
+    for (const auto& [kind, count] : report.authored)
+        std::cout << " authored(" << kind << ")=" << count;
+    for (const auto& [reason, count] : report.refusals)
+        std::cout << " refused(" << reason << ")=" << count;
+    for (const auto& [reason, count] : report.window_refusals)
+        std::cout << " windowRefused(" << reason << ")=" << count;
+    for (const auto& [reason, count] : report.damaged)
+        std::cout << " damage(" << reason << ")=" << count;
+    for (const auto& [edit, count] : report.completed)
+        std::cout << " completeWindows(" << edit << ")=" << count.both_complete << '/' << count.changed;
+    for (const auto& [edit, count] : report.edits)
+        std::cout << " edits(" << edit << ")=" << count;
+    for (const auto& failure : report.errors)
+        std::cout << " red(" << format(failure.position) << ", " << failure.position.operation
+                  << ")=" << failure.detail;
+    std::cout << '\n';
+}
+
+void check_ground_chain(const map_random::row& sample) {
+    const map_random::old_map strip(map_random::ground_strip(sample).json());
+    std::optional<map_random::window_refusal> refused;
+    try {
+        static_cast<void>(strip.window({0, -1}));
+    } catch (const map_random::window_refusal& failure) {
+        refused = failure;
+    }
+    REQUIRE(refused.has_value());
+    REQUIRE(refused->reason.has_value());
+    CHECK(refused->reason->reason == refusal_reason::work_capacity_exceeded);
+    CHECK(refused->reason->budget().view() == "MaxRecordDepth");
+    CHECK(refused->reason->actual_count() == 9);
+    CHECK(refused->reason->limit() == 8);
+}
+
+void run_shard(std::uint64_t shard) {
+    const auto only = replay();
+    if (only && only->seed % shard_count != shard)
+        return;
+    const auto sample = map_random::row::read(map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json"));
+    if (!only && shard == 0)
+        check_ground_chain(sample);
+    const map_random::linked_prefabs prefabs;
+    const auto destination = map_trace::environment("KE_RANDOM_MAP_DUMP");
+    const auto first = only ? only->seed : first_seed + shard;
+    const auto last = only ? first : first + shard_count * (seeds_per_shard - 1);
+    shard_report report;
+    const auto start = std::chrono::steady_clock::now();
+    for (auto seed = first; seed <= last; seed += shard_count) {
+        try {
+            run_seed(sample, prefabs, seed, only, destination, report);
+        } catch (seed_failure& failure) {
+            report.remember(std::move(failure));
+        }
+        if (seed == last)
+            break;
+    }
+    print_report(report, first, last,
+                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start));
+    if (!only) {
+        CHECK(report.checked_windows > 0);
+        CHECK_MESSAGE(report.refused_windows <= report.checked_windows / 20,
+                      report.refused_windows << " of " << report.checked_windows << " regular windows refused");
+    }
+    for (const auto& failure : report.errors)
+        CHECK_MESSAGE(false, "KE_RANDOM_MAP_REPLAY=" << format(failure.position) << " " << failure.position.operation
+                                                     << " " << failure.detail);
+}
+
+} // namespace
+
+TEST_CASE("map edits shard 0" * doctest::test_suite("map_random_seeds")) { run_shard(0); }
+TEST_CASE("map edits shard 1" * doctest::test_suite("map_random_seeds")) { run_shard(1); }
+TEST_CASE("map edits shard 2" * doctest::test_suite("map_random_seeds")) { run_shard(2); }
+TEST_CASE("map edits shard 3" * doctest::test_suite("map_random_seeds")) { run_shard(3); }

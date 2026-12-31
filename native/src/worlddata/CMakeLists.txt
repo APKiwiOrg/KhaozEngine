@@ -1109,6 +1109,27 @@ if(BUILD_TESTING)
     if(MSVC)
         target_compile_options(khaoz_native_map_seed_tests PRIVATE /EHsc)
     endif()
+    set(map_random_root "${PROJECT_SOURCE_DIR}/tests")
+    target_sources(khaoz_native_map_seed_tests PRIVATE
+        "${map_random_root}/map_random_assets.cpp"
+        "${map_random_root}/map_random_contracts.cpp"
+        "${map_random_root}/map_random_counts.cpp"
+        "${map_random_root}/map_random_damage.cpp"
+        "${map_random_root}/map_random_ground.cpp"
+        "${map_random_root}/map_random_pages.cpp"
+        "${map_random_root}/map_random_page_seats.cpp"
+        "${map_random_root}/map_random_rows.cpp"
+        "${map_random_root}/map_random_window.cpp"
+        "${map_random_root}/map_random_world.cpp"
+        "${map_random_root}/test_map_random_seeds.cpp")
+    set_property(SOURCE "${map_random_root}/map_random_ground.cpp" "${map_random_root}/map_random_contracts.cpp" "${map_random_root}/map_random_pages.cpp"
+        "${map_random_root}/map_random_rows.cpp" "${map_random_root}/map_random_window.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    foreach(shard RANGE 0 3)
+        khaoz_add_doctest(worlddata.MapRandomPart${shard}Seeds 1 TARGET khaoz_native_map_seed_tests
+            --test-suite=map_random_seeds "--test-case=map edits shard ${shard}")
+        set_tests_properties(worlddata.MapRandomPart${shard}Seeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    endforeach()
     khaoz_add_doctest(worlddata.MapPayloadSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_payload_seeds)
     khaoz_add_doctest(worlddata.MapPatchSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_patch_seeds)
     khaoz_add_doctest(worlddata.MapPageSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_page_seeds)

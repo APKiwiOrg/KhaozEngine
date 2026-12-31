@@ -1,0 +1,45 @@
+#pragma once
+
+#include "map_random_world.hpp"
+#include "worlddata/map/scene_generation.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace map_random {
+
+struct window_refusal {
+    std::string stage;
+    std::uint8_t status;
+    std::optional<khaoz::worlddata::map::refusal> reason;
+    std::optional<square> at;
+    std::optional<khaoz::worlddata::map::refusal> capacity{};
+};
+
+class old_map {
+  public:
+    explicit old_map(std::string_view document, std::span<const asset_file> files = {},
+                     std::shared_ptr<const khaoz::worlddata::map::verified_assets> models = {});
+    ~old_map();
+
+    [[nodiscard]] std::string window(square place, std::string* ground_chain = nullptr,
+                                     std::string* roof_expansion = nullptr) const;
+    [[nodiscard]] const khaoz::worlddata::map::open_map& map() const { return *map_; }
+    [[nodiscard]] std::shared_ptr<const khaoz::worlddata::map::verified_assets> models() const { return models_; }
+    [[nodiscard]] const std::optional<window_refusal>& refusal() const { return refusal_; }
+    [[nodiscard]] std::shared_ptr<const khaoz::worlddata::map::scene_generation> generation() const {
+        return generation_;
+    }
+
+  private:
+    std::unique_ptr<khaoz::worlddata::map::open_map> map_;
+    std::shared_ptr<const khaoz::worlddata::map::verified_assets> models_;
+    std::shared_ptr<const khaoz::worlddata::map::scene_generation> generation_;
+    std::optional<window_refusal> refusal_;
+};
+
+} // namespace map_random

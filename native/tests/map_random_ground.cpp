@@ -1,0 +1,175 @@
+#include "map_random_ground.hpp"
+
+#include "worlddata/common/base64.hpp"
+#include "worlddata/map/folder_row_form.hpp"
+#include "worlddata/map/root_surfaces.hpp"
+#include "worlddata/map/surface_patch.hpp"
+
+#include "common/fp_scope.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace map_random {
+namespace {
+
+using namespace khaoz::worlddata::map;
+
+constexpr int slot_cells = 64;
+constexpr int cell_metres = 4;
+
+struct patch_extent {
+    int slot_x;
+    int slot_z;
+    int x;
+    int z;
+    int width;
+    int depth;
+};
+
+row patch_key(int x, int z) {
+    auto key = row::read(R"({"surfaceId":"exterior","slotX":"0","slotZ":"0"})");
+    key.set("slotX", row::text(std::to_string(x)));
+    key.set("slotZ", row::text(std::to_string(z)));
+    return key;
+}
+
+row footprint(const patch_extent& area) {
+    auto record = row::read(R"({"type":"footprint","id":"exterior-domain","space":{"id":"exterior",
+        "anchor":{"surfaceId":"exterior","slotX":"0","slotZ":"0"}},"lattice":{},"slotCells":[],
+        "lower":{"kind":0,"surfaceId":"exterior","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}})");
+    if (area.slot_x != 0 || area.slot_z != 0)
+        record.set("id",
+                   row::text("exterior-domain/" + std::to_string(area.slot_x) + "/" + std::to_string(area.slot_z)));
+    record.set("lattice", patch_key(area.slot_x, area.slot_z));
+    auto& cells = record.get("slotCells").elements();
+    cells.reserve(static_cast<std::size_t>(area.width * area.depth));
+    for (int z = area.z; z < area.z + area.depth; ++z)
+        for (int x = area.x; x < area.x + area.width; ++x)
+            cells.push_back(row::integer(z * slot_cells + x));
+    return record;
+}
+
+std::vector<std::byte> heights(const patch_extent& area) {
+    std::vector<std::byte> bytes;
+    bytes.reserve(static_cast<std::size_t>(4 * (area.width + 1) * (area.depth + 1)));
+    const auto lower = 10 * area.slot_x + 5 * area.slot_z;
+    for (int z = 0; z <= area.depth; ++z) {
+        for (int x = 0; x <= area.width; ++x) {
+            const auto edge = x == 0 || z == 0 || x == area.width || z == area.depth;
+            const auto height = static_cast<std::uint32_t>(edge ? 0 : lower);
+            for (unsigned byte = 0; byte < 4; ++byte)
+                bytes.push_back(static_cast<std::byte>((height >> (8 * byte)) & 0xffU));
+        }
+    }
+    return bytes;
+}
+
+row patch(const patch_extent& area, const row& outdoors) {
+    auto result = row::read(R"({"key":{},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,
+                                "heights":"","cells":"","presence":"","cornerDependencies":[],
+                                "edgeSubdivisions":[],"records":[]})");
+    result.set("key", patch_key(area.slot_x, area.slot_z));
+    result.set("cellMinX", row::integer(area.x));
+    result.set("cellMinZ", row::integer(area.z));
+    result.set("width", row::integer(area.width));
+    result.set("depth", row::integer(area.depth));
+    const auto count = static_cast<std::size_t>(area.width * area.depth);
+    std::vector<std::byte> cells(count * 8), presence(((count + 63) / 64) * 8);
+    for (std::size_t index = 0; index < count; ++index) {
+        cells[index * 8] = std::byte{1};
+        presence[index / 8] |= static_cast<std::byte>(1U << (index % 8));
+    }
+    result.set("heights", row::text(khaoz::worlddata::encode_base64(heights(area))));
+    result.set("cells", row::text(khaoz::worlddata::encode_base64(cells)));
+    result.set("presence", row::text(khaoz::worlddata::encode_base64(presence)));
+    auto& records = result.get("records").elements();
+    if (area.slot_x == 0 && area.slot_z == 0)
+        records.push_back(outdoors);
+    records.push_back(footprint(area));
+    return result;
+}
+
+patch_digest digest_of(const row& patch, int x, int z) {
+    const auto parsed = row_form::read_patch(patch.json());
+    return {{"exterior", x, z}, std::get<khaoz::worlddata::digest256>(surface_patch_digest(parsed))};
+}
+
+void digest_surface(row& surface, std::vector<patch_digest> digests) {
+    const auto text = "[" + surface.json() + "]";
+    const auto surfaces_read = read_surfaces(json_value::document(text));
+    const khaoz::fp::FpScope scope;
+    const auto digest =
+        surface_digest(surfaces_read.front().surface.value(), patch_list_text(std::move(digests), scope), scope);
+    surface.set("semanticSha256", row::text(digest.value()));
+}
+
+} // namespace
+
+void cover_exterior(row& document, int min_x, int min_z, int max_x, int max_z) {
+    constexpr int border = 8;
+    auto& surfaces = document.get("surfaces").elements();
+    const auto exterior =
+        std::ranges::find_if(surfaces, [](const auto& surface) { return surface.get("id").text() == "exterior"; });
+    auto& patches = document.get("surfacePatches").elements();
+    const auto original = std::ranges::find_if(
+        patches, [](const auto& value) { return value.get("key").get("surfaceId").text() == "exterior"; });
+    if (original == patches.end() || exterior == surfaces.end())
+        throw std::logic_error("The yard fixture needs its exterior");
+    const auto outdoors = original->get("records").elements().front();
+    patches.erase(original);
+
+    const auto first_x = (min_x - border) / cell_metres;
+    const auto last_x = (max_x + border) / cell_metres;
+    const auto first_z = (-max_z - border) / cell_metres;
+    const auto last_z = (-min_z + border) / cell_metres;
+    std::vector<patch_digest> digests;
+    for (int z = -1; z <= 0; ++z) {
+        for (int x = -1; x <= 0; ++x) {
+            const auto local_x = std::max(first_x - x * slot_cells, 0);
+            const auto local_z = std::max(first_z - z * slot_cells, 0);
+            const auto width = std::min(last_x - x * slot_cells, slot_cells) - local_x;
+            const auto depth = std::min(last_z - z * slot_cells, slot_cells) - local_z;
+            auto made = patch({x, z, local_x, local_z, width, depth}, outdoors);
+            const auto parsed = row_form::read_patch(made.json());
+            digests.push_back(
+                {{"exterior", x, z}, std::get<khaoz::worlddata::digest256>(surface_patch_digest(parsed))});
+            patches.push_back(std::move(made));
+        }
+    }
+    digest_surface(*exterior, std::move(digests));
+}
+
+row ground_strip(const row& sample) {
+    auto document =
+        row::read(R"({"formatVersion":9,"id":"ground-strip","bounds":{"minX":0,"minZ":-4,"maxX":3072,"maxZ":0},
+        "tileSize":16,"terrain":{},"supportRecipe":"AuthoredBindingsV2","surfaces":[],"surfacePatches":[],
+        "nativeAssets":[],"numericIdHighWaterMark":"0","resolverIdentity":{"payloadVersion":1,"resolverVersion":2}})");
+    document.get("terrain") = sample.get("terrain");
+    const auto& source_surfaces = sample.get("surfaces").elements();
+    const auto exterior = std::ranges::find_if(
+        source_surfaces, [](const row& surface) { return surface.get("id").text() == "exterior"; });
+    if (exterior == source_surfaces.end())
+        throw std::logic_error("The yard fixture needs its exterior");
+    auto surface = *exterior;
+    const auto outside = row::read(R"({"type":"space","id":"exterior","kind":1,"parent":null,"aliasOf":null,
+                                     "domainTags":[],"walls":[],"portals":[],"links":[]})");
+    auto& patches = document.get("surfacePatches").elements();
+    std::vector<patch_digest> digests;
+    for (int x = 0; x < 12; ++x) {
+        auto made = patch({x, 0, 0, 0, slot_cells, 1}, outside);
+        digests.push_back(digest_of(made, x, 0));
+        patches.push_back(std::move(made));
+    }
+    digest_surface(surface, std::move(digests));
+    document.get("surfaces").elements().push_back(std::move(surface));
+    return document;
+}
+
+} // namespace map_random

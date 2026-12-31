@@ -259,6 +259,26 @@ public class TileWalkSurfacesTests
         Assert.NotNull(TileWalkSurfaces.Raycast(doc, catalogs, 0, origin, -Vector3.UnitY, 2000f, o => o.Id == 1));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_filters_get_the_deck_itself_when_its_id_leads_elsewhere(bool shared)
+    {
+        TileWorldDocument doc = CarvedWorld();
+        TileObject first = doc.AddObject("platform", 5, 5, 0, 0), second = doc.AddObject("platform", 5, 5, 0, 0);
+        first.Id = 77;
+        second.Id = shared ? 77 : 78;
+        var included = new List<TileObject>();
+        var accepted = new List<TileObject>();
+
+        TileHit? hit = TileWalkSurfaces.Raycast(doc, Catalogs(), 0, new Vector3(5.5f, 10f, -5.5f), -Vector3.UnitY, 20f,
+            include: o => { included.Add(o); return true; }, acceptPoint: (o, _) => { accepted.Add(o); return o == second; });
+
+        Assert.NotNull(hit);
+        Assert.Equal([first, second], included);
+        Assert.Equal([first, second], accepted);
+    }
+
     [Fact]
     public void An_include_edit_moves_the_hit_before_the_point_filter_sees_it()
     {

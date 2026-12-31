@@ -212,7 +212,8 @@ void trace_landings(const fp::FpScope& scope, const product_view& view, std::int
                                 *ray,
                                 [&](ray_hit hit, std::uint32_t surface_slot) {
                                     if (!cuts || !pick_cut_contains(scope, *inputs->cut, hit.point))
-                                        report(walk_ray_candidate{hit, object.id, surface_slot});
+                                        report(walk_ray_candidate{hit, object.id, region,
+                                                                  static_cast<std::uint32_t>(slot), surface_slot});
                                 },
                                 outcome);
                     }

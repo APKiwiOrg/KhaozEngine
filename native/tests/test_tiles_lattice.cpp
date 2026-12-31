@@ -3,6 +3,7 @@
 #include "common/fp_scope.hpp"
 #include "fp_test_environment.hpp"
 #include "tiles_format_replay.hpp"
+#include "tiles_held_view.hpp"
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
@@ -186,7 +187,7 @@ struct lattice_call {
 } // namespace
 
 TEST_SUITE("tiles_lattice") {
-    TEST_CASE("BatchedHeightsPreservePointOrderAndCornerRowsCrossASeam") {
+    TEST_CASE("CornerRowsCrossASeam") {
         test::product_document document;
         auto draft = test::empty_world(2);
         draft.header.plane_height = 3.0F;
@@ -198,38 +199,32 @@ TEST_SUITE("tiles_lattice") {
         west_heights.back() = 115;
         draft.residents.front().planes.front().heights.emplace(west_heights);
         const auto world = document.publish_drafted(draft);
-        const auto lease = world.lease.token;
+        const auto view = test::hold(world, world.context);
         khaoz_tiles_product_outcome outcome{};
-        khaoz_tiles_refusal refusal{};
         const std::array points{khaoz_tiles_height_point{64.5F, -10.0F}, khaoz_tiles_height_point{1.5F, -10.0F}};
-        std::array<khaoz_tiles_height_result, points.size()> answers{};
-        REQUIRE(khaoz_tiles_read_heights(lease, &world.context, KHAOZ_TILES_HEIGHT_LATTICE, 1, points.data(), 2,
-                                         answers.data(), &outcome, &refusal) == KHAOZ_OK);
-        REQUIRE(all_zero(outcome));
-        REQUIRE(all_zero(refusal));
-        CHECK(answers[0].found == 1);
-        CHECK(answers[0].height_metres == 5.0F);
-        CHECK(answers[1].found == 1);
-        CHECK(answers[1].height_metres == 4.0F);
+        std::array<float, points.size()> answers{};
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            REQUIRE(khaoz_tiles_query_lattice_height(view.get(), 1, points.at(i), &answers.at(i), &outcome) ==
+                    KHAOZ_OK);
+            REQUIRE(all_zero(outcome));
+        }
+        CHECK((answers == std::array{5.0F, 4.0F}));
 
         const khaoz_tiles_tile_rect rect{63, 62, 3, 3};
         std::array<std::int16_t, 9> corners{};
-        REQUIRE(khaoz_tiles_read_corners(lease, &world.context, 1, &rect, corners.data(), 9, &outcome, &refusal) ==
-                KHAOZ_OK);
+        REQUIRE(khaoz_tiles_query_corners(view.get(), 1, &rect, corners.data(), 9, &outcome) == KHAOZ_OK);
         REQUIRE(all_zero(outcome));
-        REQUIRE(all_zero(refusal));
         CHECK((corners == std::array<std::int16_t, 9>{400, 500, 500, 415, 500, 500, 415, 500, 500}));
         const auto saved = corners;
-        CHECK(khaoz_tiles_read_corners(lease, &world.context, 1, &rect, corners.data(), 8, &outcome, &refusal) ==
+        CHECK(khaoz_tiles_query_corners(view.get(), 1, &rect, corners.data(), 8, &outcome) ==
               KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
         CHECK(corners == saved);
 
         draft.residents.pop_back();
         const auto reduced = document.publish_drafted(draft);
-        REQUIRE(khaoz_tiles_read_corners(reduced.lease.token, &reduced.context, 1, &rect, corners.data(), 9, &outcome,
-                                         &refusal) == KHAOZ_OK);
+        const auto smaller = test::hold(reduced, reduced.context);
+        REQUIRE(khaoz_tiles_query_corners(smaller.get(), 1, &rect, corners.data(), 9, &outcome) == KHAOZ_OK);
         REQUIRE(all_zero(outcome));
-        REQUIRE(all_zero(refusal));
         CHECK((corners == std::array<std::int16_t, 9>{400, 400, 300, 415, 415, 300, 415, 415, 300}));
     }
 
@@ -243,6 +238,7 @@ TEST_SUITE("tiles_lattice") {
             ground.at(i) = static_cast<std::int16_t>(i * 37 % 991 + 1);
         draft.residents.front().planes.front().heights.emplace(ground);
         const auto world = document.publish_drafted(draft);
+        const auto view = test::hold(world, world.context);
 
         for (const std::int32_t west : {-3, -2, -1, 0, 62, 63, 64, 65, 66})
             for (const std::int32_t south : {-3, -2, -1, 0, 62, 63, 64, 65, 66})
@@ -258,13 +254,10 @@ TEST_SUITE("tiles_lattice") {
                     const float high = nw + (metres(west + 1, south + 1) - nw) * 0.5F;
                     const khaoz_tiles_height_point middle{static_cast<float>(west) + 0.5F,
                                                           -(static_cast<float>(south) + 0.5F)};
-                    khaoz_tiles_height_result answer{};
+                    float answer = 0.F;
                     khaoz_tiles_product_outcome outcome{};
-                    khaoz_tiles_refusal refusal{};
-                    REQUIRE(khaoz_tiles_read_heights(world.lease.token, &world.context, KHAOZ_TILES_HEIGHT_LATTICE,
-                                                     plane, &middle, 1, &answer, &outcome, &refusal) == KHAOZ_OK);
-                    CHECK(answer.found == 1);
-                    CHECK(answer.height_metres == low + (high - low) * 0.5F);
+                    REQUIRE(khaoz_tiles_query_lattice_height(view.get(), plane, middle, &answer, &outcome) == KHAOZ_OK);
+                    CHECK(answer == low + (high - low) * 0.5F);
                 }
     }
 

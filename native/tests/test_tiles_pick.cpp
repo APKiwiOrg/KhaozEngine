@@ -35,7 +35,7 @@ constexpr region_coord home{0, 0};
 constexpr vec3 down{0.F, -1.F, 0.F};
 constexpr float unbounded = std::numeric_limits<float>::infinity();
 constexpr float not_a_number = std::numeric_limits<float>::quiet_NaN();
-constexpr khaoz_tiles_pick_region home_region{{0, 0}, 0, 0, 1};
+constexpr khaoz_tiles_pick_region home_region{{0, 0}, 1};
 /// The local box of a one tile body, two metres high.
 constexpr vec3 body_low{-.5F, 0.F, -.5F}, body_high{.5F, 2.F, .5F};
 
@@ -128,7 +128,7 @@ TEST_SUITE("tiles_pick") {
         const auto view = product_view_of(*world.snapshot, product_need::world);
         const ray_request ray{0, {4.F, 3.F, -3.5F}, {0.F, -1.F, 0.F}, 10.F};
         std::array water{khaoz_tiles_pick_water{3.5F, -3.5F, .25F, .5F, .5F}};
-        std::array regions{khaoz_tiles_pick_region{{0, 0}, 0, 1, 1}};
+        std::array regions{khaoz_tiles_pick_region{{0, 0}, 1}};
         const scene_pick_inputs scene{regions, water, nullptr, {}, {}};
 
         const auto near = pick_surface(scope, view, -1, ray, scene, failure);
@@ -195,7 +195,7 @@ TEST_SUITE("tiles_pick") {
             return body;
         };
         const pick_world world(test::catalog_world({grass(home), grass({1, 0})}));
-        const std::array west{home_region}, east{khaoz_tiles_pick_region{{1, 0}, 0, 0, 1}};
+        const std::array west{home_region}, east{khaoz_tiles_pick_region{{1, 0}, 1}};
         const ray_request upright{0, {64.F, 2.F, -4.5F}, down, 10.F};
         const ray_request along{0, {62.5F, 2.F, -4.F}, {1.F, -1.F, 0.F}, 10.F};
         for (const auto& ray : {upright, along}) {
@@ -261,7 +261,7 @@ TEST_SUITE("tiles_pick") {
             {level(home, 0,
                    {turned(1, "arm", {10, 10, 0}, 0), turned(2, "arm", {10, 10, 0}, 1),
                     turned(3, "skew", {15, 10, 0}, 0), turned(4, "skew", {15, 10, 0}, 1),
-                    turned(5, "arm", {10, 15, 0}, 5), placed(6, "bare", {11, 10, 0})})},
+                    turned(5, "arm", {10, 15, 0}, 5), placed(6, "bare", {11, 10, 0}), placed(7, "arm", {65, 10, 0})})},
             {walkable(std::string("arm"), {1, 1}, {}), std::move(skewed), walkable(std::string("bare"), {1, 1}, {})}));
         const vec3 low{-.25F, 0.F, -.25F};
         auto unknown = box_of({-9.F, 0.F, -9.F}, {9.F, 9.F, 9.F});
@@ -271,17 +271,23 @@ TEST_SUITE("tiles_pick") {
         struct sight {
             float x, z;
             std::int64_t id;
+            std::string_view archetype;
             float distance;
         };
-        const std::array sights{sight{12.F, -10.5F, 1, 8.F}, sight{10.5F, -9.F, 2, 8.F}, sight{16.5F, -9.5F, 3, 7.F},
-                                sight{14.5F, -9.5F, 4, 7.F}, sight{10.5F, -14.F, 5, 8.F}};
+        const std::array sights{sight{12.F, -10.5F, 1, "arm", 8.F},  sight{10.5F, -9.F, 2, "arm", 8.F},
+                                sight{16.5F, -9.5F, 3, "skew", 7.F}, sight{14.5F, -9.5F, 4, "skew", 7.F},
+                                sight{10.5F, -14.F, 5, "arm", 8.F},  sight{67.F, -10.5F, 7, "arm", 8.F}};
         for (const auto& at : sights) {
             CAPTURE(at.id);
             product_outcome failure;
             const auto hits = world.objects({0, {at.x, 10.F, at.z}, down, 20.F}, nullptr, boxes, failure);
             CHECK_FALSE(failure.failed());
             REQUIRE(hits.size() == 1);
-            CHECK((hits.front().id == at.id && hits.front().distance == at.distance));
+            const auto& hit = hits.front();
+            CHECK((hit.id == at.id && hit.distance == at.distance));
+            CHECK(boxes.at(hit.archetype).high.y == (at.archetype == "skew" ? 3.F : 2.F));
+            // The last object is listed by the region beside its tile.
+            CHECK((hit.region == region_coord{at.x < 64.F ? 0 : 1, 0}));
         }
     }
 

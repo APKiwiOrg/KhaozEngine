@@ -10,6 +10,7 @@ internal sealed class PickArrays
 {
     [ThreadStatic] private static PickArrays? _kept;
 
+    private string[] _keys = new string[16];
     private TileObjectArchetype?[] _archetypes = new TileObjectArchetype?[16];
     private khaoz_tiles_pick_box[] _boxes = new khaoz_tiles_pick_box[16];
     private khaoz_tiles_pick_object_hit[] _hits = new khaoz_tiles_pick_object_hit[64];
@@ -28,6 +29,7 @@ internal sealed class PickArrays
 
     internal void Return()
     {
+        Array.Clear(_keys, 0, _used);
         Array.Clear(_archetypes, 0, _used);
         _used = 0;
         _kept = this;
@@ -41,7 +43,10 @@ internal sealed class PickArrays
         return _hits.AsSpan(0, candidates);
     }
 
-    /// <summary>Reads the archetypes of a search, each at its first candidate.</summary>
+    /// <summary>The key of an archetype as the objects of the search name it.</summary>
+    internal string KeyOf(uint archetype) => _keys[archetype];
+
+    /// <summary>Reads the archetypes of a search, each at its first candidate. Ids are not asked, because an edited one can lead to nothing or to another object.</summary>
     internal void ReadArchetypes(TileWorldDocument document, TileWorldCatalogs catalogs,
         ReadOnlySpan<khaoz_tiles_pick_object_slot> candidates, IReadOnlySet<string>? cut)
     {
@@ -50,12 +55,14 @@ internal sealed class PickArrays
             if (candidate.archetype != _used) continue;
             if (_used == _boxes.Length)
             {
+                Array.Resize(ref _keys, _used * 2);
                 Array.Resize(ref _archetypes, _used * 2);
                 Array.Resize(ref _boxes, _used * 2);
             }
-            string? key = document.FindObject(candidate.object_id)?.ArchetypeId;
-            _archetypes[_used] = key is null ? null : catalogs.Archetype(key);
-            _boxes[_used++].cut = key is not null && cut?.Contains(key) == true ? (byte)1 : (byte)0;
+            string key = document.GetRegion(new(candidate.region.rx, candidate.region.rz))!.Objects[(int)candidate.slot].ArchetypeId;
+            _keys[_used] = key;
+            _archetypes[_used] = catalogs.Archetype(key);
+            _boxes[_used++].cut = cut?.Contains(key) == true ? (byte)1 : (byte)0;
         }
     }
 

@@ -202,11 +202,14 @@ public class TileWorldCameraProbeTests
         Assert.True(reach < bed.Distance - Radius);
     }
 
-    [Fact]
-    public void A_wall_the_filter_accepts_stops_the_boom()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1000)] // ids that the index does not know
+    public void A_wall_the_filter_accepts_stops_the_boom(int shift)
     {
         TileWorldDocument doc = TileRenderTestData.HouseWorld();
         using TileWorldView view = View(doc, out var bounds);
+        foreach (TileObject wall in doc.GetRegion(TileRenderTestData.Region)!.Objects) wall.Id += shift;
         var origin = new Vector3(11.5f, 1.5f, -10.5f);
 
         float reach = Reach(view, bounds, a => a.Id == "wall", origin, -Vector3.UnitX);

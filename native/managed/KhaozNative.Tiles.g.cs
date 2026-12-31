@@ -3211,13 +3211,6 @@ internal partial struct khaoz_tiles_map_cell
     public float water;
 }
 
-internal enum khaoz_tiles_height_kind
-{
-    KHAOZ_TILES_HEIGHT_LATTICE = 0,
-    KHAOZ_TILES_HEIGHT_DRAWN = 1,
-    KHAOZ_TILES_HEIGHT_WALK = 2,
-}
-
 internal partial struct khaoz_tiles_height_point
 {
     public float world_x;
@@ -3228,12 +3221,6 @@ internal partial struct khaoz_tiles_height_point
 internal partial struct khaoz_tiles_pick_region
 {
     public khaoz_tiles_region_coord key;
-
-    [NativeTypeName("uint32_t")]
-    public uint first_water;
-
-    [NativeTypeName("uint32_t")]
-    public uint water_count;
 
     [NativeTypeName("uint32_t")]
     public uint has_ground_mesh;
@@ -3332,11 +3319,13 @@ internal partial struct khaoz_tiles_walk_candidate
     [NativeTypeName("int64_t")]
     public long object_id;
 
-    [NativeTypeName("uint32_t")]
-    public uint surface_slot;
+    public khaoz_tiles_region_coord region;
 
     [NativeTypeName("uint32_t")]
-    public uint reserved;
+    public uint object_slot;
+
+    [NativeTypeName("uint32_t")]
+    public uint surface_slot;
 }
 
 internal enum khaoz_tiles_pick_kind
@@ -3386,15 +3375,20 @@ internal partial struct khaoz_tiles_pick_object_hit
     [NativeTypeName("int64_t")]
     public long object_id;
 
+    public khaoz_tiles_region_coord region;
+
+    [NativeTypeName("uint32_t")]
+    public uint archetype;
+
     public float distance;
 
     [NativeTypeName("uint8_t")]
     public byte starts_inside;
 
-    [NativeTypeName("uint8_t[3]")]
+    [NativeTypeName("uint8_t[7]")]
     public _reserved_e__FixedBuffer reserved;
 
-    [InlineArray(3)]
+    [InlineArray(7)]
     public partial struct _reserved_e__FixedBuffer
     {
         public byte e0;
@@ -3749,14 +3743,6 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_tiles_read_heights([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("uint32_t")] uint kind, [NativeTypeName("int32_t")] int plane, [NativeTypeName("const khaoz_tiles_height_point *")] khaoz_tiles_height_point* points, [NativeTypeName("uint32_t")] uint count, khaoz_tiles_height_result* heights, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
-
-    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_tiles_read_corners([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("int32_t")] int plane, [NativeTypeName("const khaoz_tiles_tile_rect *")] khaoz_tiles_tile_rect* rectangle, [NativeTypeName("int16_t *")] short* heights, [NativeTypeName("uint32_t")] uint capacity, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
-
-    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_hold_query_view([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, void** view, khaoz_tiles_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -3776,10 +3762,6 @@ internal static unsafe partial class KhaozNative
     [return: NativeTypeName("khaoz_status")]
     [SuppressGCTransition]
     public static extern int khaoz_tiles_query_lattice_height([NativeTypeName("const void *")] void* view, [NativeTypeName("int32_t")] int plane, khaoz_tiles_height_point point, float* height, khaoz_tiles_product_outcome* outcome);
-
-    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_tiles_query_heights([NativeTypeName("const void *")] void* view, [NativeTypeName("int32_t")] int plane, [NativeTypeName("const khaoz_tiles_height_point *")] khaoz_tiles_height_point* points, [NativeTypeName("uint32_t")] uint count, khaoz_tiles_height_result* heights, [NativeTypeName("uint32_t")] uint kind, khaoz_tiles_product_outcome* outcome);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

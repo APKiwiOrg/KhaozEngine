@@ -51,8 +51,7 @@ public static class TileWalkSurfaces
         var view = TileNativeWorld.Of(doc).AcquireQueries(catalogs);
         try
         {
-            var result = TileLiveHeightQueries.Sample(view,
-                khaoz_tiles_height_kind.KHAOZ_TILES_HEIGHT_WALK, worldX, worldZ, plane);
+            var result = TileLiveHeightQueries.SampleWalk(view, worldX, worldZ, plane);
             height = result.height_metres;
             return result.found != 0;
         }

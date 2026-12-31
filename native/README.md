@@ -6113,15 +6113,9 @@ centimetre with ties to even. The lift wraps in signed 32-bit arithmetic before 
 | Strict | `TryReadCornerHeight` | Skips the west or south step at the signed minimum and stops at the first known unloaded region. It fills availability, the inspected keys without repeats, the blocking owner of a miss and `strict`. |
 
 `legacy` and `strict` come from separate calls, because either search can reach a short layer that the other never
-reads. `khaoz_tiles_sample_bilinear` repeats `HeightAt` with four legacy corners in the order southwest, southeast,
-northwest, northeast. It converts each corner to metres once, then interpolates the south edge, the north edge and
-between them. An admitted read always finds a height unless a corner fails.
-
-`khaoz_tiles_read_heights` reads one plane and one height kind across a caller-owned array of world positions.
-The lattice, drawn terrain and walk surface kinds use the same kernels as their single-point calls. Only walk
-surfaces require a catalog binding. `khaoz_tiles_read_corners` fills a caller-owned rectangle of legacy centimetre
-values in row order. It copies an authored run from its source row and applies the legacy seam and lift rules where
-needed. The first product outcome ends a batch, and the caller discards its result buffer on that outcome.
+reads. `khaoz_tiles_sample_bilinear` answers what `HeightAt` does, from four legacy corners in the order southwest,
+southeast, northwest, northeast. It converts each corner to metres once, then interpolates the south edge, the north
+edge and between them. An admitted read always finds a height unless a corner fails.
 
 `khaoz_tiles_hold_query_view` admits and retains one version for the raw `khaoz_tiles_query_*` calls. A catalog-bound
 read context lets the same view answer walk-surface questions. The caller keeps the view until all readers have
@@ -6134,8 +6128,8 @@ With `with_walk` it answers the highest walk surface there when that is higher. 
 refuses any other with `KHAOZ_ERROR_INVALID_ARGUMENT`, as the walk queries do. `khaoz_tiles_query_walk_hits` returns every
 surface that a ray lands on, nearest first, for a caller that filters them.
 
-`khaoz_tiles_lowest_corner` repeats `TileCollisionBoxes.LowestCornerCm`, the ground search under a collision box, for a
-range with both ends included. The [kernel](src/worlddata/tiles/lowest_corner.hpp) goes through the resident regions in
+`khaoz_tiles_lowest_corner` answers what `TileCollisionBoxes.LowestCornerCm` does, the ground search under a collision
+box, for a range with both ends included. The [kernel](src/worlddata/tiles/lowest_corner.hpp) goes through the resident regions in
 document order and never through the space between them, so a range over the whole signed domain costs no more than the
 regions in it.
 
@@ -6219,7 +6213,7 @@ to the lowest and the highest vertex of its triangle.
 `khaoz_tiles_raycast_ground` answers `TileRaycast.Pick` without a tile filter. Its
 [kernel](src/worlddata/tiles/ground_ray.hpp) walks the tiles under the ray and tests the triangles that
 `describe_ground` places in each, from both sides and with `NoDraw` tiles included. Vertices are placed from tile
-(0, 0), as in the managed pick, because a nearer origin gives other bits far away.
+(0, 0), because a nearer origin gives other bits far away.
 
 | Rule | Value |
 | --- | --- |
@@ -6749,7 +6743,7 @@ far from the origin. It returns one of three outcomes:
 | --- | --- |
 | `clear` | No depth is greater than the tolerance. An equal depth is clear, and a NaN tolerance finds nothing. A negative one finds even a depth of zero. |
 | `penetration` | The deepest sample with its depth and its world point. The first of equal depths wins. |
-| `singular_obstacle` | The determinant of the obstacle matrix is zero, where the managed probe throws an `ArgumentException` for `obstacleToWorld`. The inverse comes first, so this holds without samples as well. A NaN determinant is no failure and leaves every depth at zero. |
+| `singular_obstacle` | The determinant of the obstacle matrix is zero, which C# reports as an `ArgumentException` for `obstacleToWorld`. The inverse comes first, so this holds without samples as well. A NaN determinant is no failure and leaves every depth at zero. |
 
 .NET takes the SSE form of `Matrix4x4.Invert` where it has SSE, and a plain cofactor form elsewhere. It adds a product in
 one fused step where the processor has one, in `Vector3.Transform` and in the SSE form. So a turned obstacle far from the
@@ -7841,8 +7835,8 @@ region-local offset from the anchor:
 - Mesh to region: `dx = x*cos + z*sin`, `dz = -x*sin + z*cos`.
 
 Edges are inclusive. Quarter turns use exact axes, and one turn is `cos 0, sin -1`.
-`legacy_world_x` and `legacy_world_z` are float32 world metres kept only for parity with the
-managed query. They lose precision far from the origin, so never place anything with them.
+`legacy_world_x` and `legacy_world_z` are float32 world metres, as a height query
+measures them. They lose precision far from the origin, so never place anything with them.
 
 The [builder](src/worlddata/tiles/walk_channel.cpp) keeps the rows of `khaoz_tiles_read_walk_rows` as they are and adds the
 origin. A region key whose origin wraps measures its local anchors from the wrapped tile.

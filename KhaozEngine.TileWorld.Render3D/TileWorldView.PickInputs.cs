@@ -111,8 +111,6 @@ public sealed partial class TileWorldView
                 _regions.Add(new khaoz_tiles_pick_region
                 {
                     key = new() { rx = key.Rx, rz = key.Rz },
-                    first_water = (uint)_water.Count,
-                    water_count = (uint)prepared.Count,
                     has_ground_mesh = handles.Meshes[plane] is null ? 0u : 1u,
                 });
                 for (int i = 0; i < prepared.Count; i++)

@@ -16,35 +16,6 @@ namespace {
 using khaoz::worlddata::version;
 using namespace khaoz::worlddata::tiles;
 
-template <auto Height>
-void read_heights(const khaoz::fp::FpScope& scope, const product_view& view, std::int32_t plane,
-                  std::span<const khaoz_tiles_height_point> points, std::span<khaoz_tiles_height_result> heights,
-                  product_outcome& outcome) {
-    for (std::size_t i = 0; i < points.size(); ++i) {
-        const auto point = points[i];
-        const auto answer = Height(scope, view, {point.world_x, point.world_z, plane}, outcome);
-        if (outcome.failed())
-            return;
-        heights[i] = result_record(answer);
-    }
-}
-
-void read_height_kind(const khaoz::fp::FpScope& scope, const product_view& view, khaoz_tiles_height_kind kind,
-                      std::int32_t plane, std::span<const khaoz_tiles_height_point> source,
-                      std::span<khaoz_tiles_height_result> destination, product_outcome& failure) {
-    switch (kind) {
-    case KHAOZ_TILES_HEIGHT_LATTICE:
-        read_heights<bilinear_height>(scope, view, plane, source, destination, failure);
-        break;
-    case KHAOZ_TILES_HEIGHT_DRAWN:
-        read_heights<drawn_height>(scope, view, plane, source, destination, failure);
-        break;
-    case KHAOZ_TILES_HEIGHT_WALK:
-        read_heights<walk_height>(scope, view, plane, source, destination, failure);
-        break;
-    }
-}
-
 } // namespace
 
 khaoz_status KHAOZ_CALL khaoz_tiles_sample_bilinear(
@@ -65,29 +36,6 @@ khaoz_status KHAOZ_CALL khaoz_tiles_sample_ground(khaoz_worldstore_token lease, 
     return khaoz::abi::guard([&]() -> khaoz_status {
         return answer_query(scope, {lease, context, product_need::world}, request, result, outcome, refusal,
                             sample_ground);
-    });
-}
-
-khaoz_status KHAOZ_CALL khaoz_tiles_read_heights(khaoz_worldstore_token lease, const khaoz_tiles_read_context* context,
-                                                 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Wire widths.
-                                                 std::uint32_t kind, std::int32_t plane,
-                                                 const khaoz_tiles_height_point* points, std::uint32_t count,
-                                                 khaoz_tiles_height_result* heights,
-                                                 khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal) {
-    const khaoz::fp::FpScope scope;
-    return khaoz::abi::guard([&]() -> khaoz_status {
-        const std::array inputs{output_range(context), output_range(points, count)};
-        const std::array destinations{output_range(heights, count)};
-        if (!clear_product_records(inputs, destinations, outcome, refusal) || kind > KHAOZ_TILES_HEIGHT_WALK)
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-        const auto height_kind = static_cast<khaoz_tiles_height_kind>(kind);
-        const auto need = height_kind == KHAOZ_TILES_HEIGHT_WALK ? product_need::catalog : product_need::world;
-        const auto evaluate = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
-            const auto view = product_view_of(*owner, need);
-            read_height_kind(scope, view, height_kind, plane, {points, count}, {heights, count}, failure);
-            return KHAOZ_OK;
-        };
-        return read_product({lease, context, need}, *outcome, *refusal, evaluate, std::identity{});
     });
 }
 
@@ -177,29 +125,6 @@ khaoz_status KHAOZ_CALL khaoz_tiles_query_walk_height(const void* view, std::int
             *outcome = outcome_record(failure);
         else
             *height = result_record(result);
-        return KHAOZ_OK;
-    });
-}
-
-khaoz_status KHAOZ_CALL khaoz_tiles_query_heights(const void* view, std::int32_t plane,
-                                                  const khaoz_tiles_height_point* points, std::uint32_t count,
-                                                  khaoz_tiles_height_result* heights, std::uint32_t kind,
-                                                  khaoz_tiles_product_outcome* outcome) {
-    const khaoz::fp::FpScope scope;
-    return khaoz::abi::guard([&]() -> khaoz_status {
-        const auto* held = static_cast<const held_tile_queries*>(view);
-        const std::array inputs{output_range(held), output_range(points, count)};
-        const std::array destinations{output_range(heights, count)};
-        if (!clear_product_records(inputs, destinations, outcome) || kind > KHAOZ_TILES_HEIGHT_WALK)
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-        const auto source = held->read();
-        if (kind == KHAOZ_TILES_HEIGHT_WALK && !source.catalog)
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-        product_outcome failure;
-        read_height_kind(scope, source, static_cast<khaoz_tiles_height_kind>(kind), plane, {points, count},
-                         {heights, count}, failure);
-        if (failure.failed())
-            *outcome = outcome_record(failure);
         return KHAOZ_OK;
     });
 }

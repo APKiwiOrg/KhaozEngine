@@ -63,8 +63,10 @@ public sealed partial class TileWorldView
             PickScene(plane));
     }
 
-    internal bool IsGameplayObject(TileObject o) =>
-        _loaded.TryGetValue(RegionCoord.Of(o.X, o.Z), out RegionHandles? handles)
+    internal bool IsGameplayObject(TileObject o) => IsGameplayRegion(RegionCoord.Of(o.X, o.Z));
+
+    internal bool IsGameplayRegion(RegionCoord region) =>
+        _loaded.TryGetValue(region, out RegionHandles? handles)
         && handles.Residency == TileRegionResidencyState.Gameplay;
 
     static bool IsFinite(in Vector3 value) =>

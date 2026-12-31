@@ -177,8 +177,7 @@ public sealed class TileNativeWorldCatalogTests
 
     private static float WalkHeight(TileQueryView view)
     {
-        var answer = TileLiveHeightQueries.Sample(view,
-            KhaozEngine.Native.Interop.khaoz_tiles_height_kind.KHAOZ_TILES_HEIGHT_WALK, 5.5f, -5.5f, 0);
+        var answer = TileLiveHeightQueries.SampleWalk(view, 5.5f, -5.5f, 0);
         Assert.Equal(1, answer.found);
         return answer.height_metres;
     }

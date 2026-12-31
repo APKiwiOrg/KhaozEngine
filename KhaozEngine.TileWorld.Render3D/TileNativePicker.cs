@@ -76,9 +76,9 @@ internal static unsafe class TileNativePicker
             foreach (var hit in found[..checked((int)result.object_count)])
             {
                 // Asked after the bounds function, which may have loaded or unloaded a region.
-                if (document.FindObject(hit.object_id) is not { } item || view?.IsGameplayObject(item) == false) continue;
-                hits.Add(new TileObjectHit(item.Id, item.ArchetypeId, hit.distance));
-                if (hit.starts_inside != 0) startsInside?.Add(item.Id);
+                if (view?.IsGameplayRegion(new(hit.region.rx, hit.region.rz)) == false) continue;
+                hits.Add(new TileObjectHit(hit.object_id, arrays.KeyOf(hit.archetype), hit.distance));
+                if (hit.starts_inside != 0) startsInside?.Add(hit.object_id);
             }
             return hits.Count;
         }

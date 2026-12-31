@@ -67,30 +67,6 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_corner(khaoz_worldstore_token lease, co
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_tiles_read_corners(khaoz_worldstore_token lease, const khaoz_tiles_read_context* context,
-                                                 std::int32_t plane, const khaoz_tiles_tile_rect* rectangle,
-                                                 std::int16_t* heights, std::uint32_t capacity,
-                                                 khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal) {
-    const khaoz::fp::FpScope scope;
-    return khaoz::abi::guard([&]() -> khaoz_status {
-        const std::array inputs{output_range(context), output_range(rectangle)};
-        const std::array destinations{output_range(heights, capacity)};
-        if (!clear_product_records(inputs, destinations, outcome, refusal) || rectangle->width < 0 ||
-            rectangle->height < 0)
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-        const auto width = static_cast<std::size_t>(rectangle->width);
-        const auto rows = static_cast<std::size_t>(rectangle->height);
-        if (std::uint64_t{width} * rows > capacity)
-            return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
-        const auto evaluate = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
-            copy_corners(scope, product_view_of(*owner, product_need::world), plane, *rectangle,
-                         {heights, width * rows}, failure);
-            return KHAOZ_OK;
-        };
-        return read_product({lease, context, product_need::world}, *outcome, *refusal, evaluate, std::identity{});
-    });
-}
-
 khaoz_status KHAOZ_CALL khaoz_tiles_query_corner(const void* view, khaoz_tiles_tile_coord tile, std::uint8_t mode,
                                                  khaoz_tiles_corner_result* result,
                                                  khaoz_tiles_product_outcome* outcome) {

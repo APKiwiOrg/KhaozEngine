@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_tiles_corner_mode;
-using static KhaozEngine.Native.Interop.khaoz_tiles_height_kind;
 
 namespace KhaozEngine.TileWorld;
 
@@ -74,15 +73,13 @@ internal static unsafe class TileLiveHeightQueries
         return available;
     }
 
-    internal static khaoz_tiles_height_result Sample(TileQueryView view, khaoz_tiles_height_kind kind,
+    internal static khaoz_tiles_height_result SampleWalk(TileQueryView view,
         float worldX, float worldZ, int plane)
     {
         var point = new khaoz_tiles_height_point { world_x = worldX, world_z = worldZ };
         khaoz_tiles_product_outcome outcome;
         khaoz_tiles_height_result height;
-        int status = kind == KHAOZ_TILES_HEIGHT_WALK
-            ? khaoz_tiles_query_walk_height(view.Pointer, plane, point, &height, &outcome)
-            : khaoz_tiles_query_heights(view.Pointer, plane, &point, 1, &height, (uint)kind, &outcome);
+        int status = khaoz_tiles_query_walk_height(view.Pointer, plane, point, &height, &outcome);
         Check(status, in outcome);
         return height;
     }

@@ -31,7 +31,8 @@ change. A failed materialization releases all its shares before the caller can a
 ## Native versions
 
 A document can have a native counterpart, a native document of its own that is made at the first use. A
-[height, ray or box](#heights-rays-and-boxes), a collision bake or rebake, the editor, a save and the picks and builds of
+[height, ray or box](#heights-rays-and-boxes), a question about water, a world or catalog hash, a clearance check, a
+collision bake or rebake, the editor, a save, a world map source and the picks and builds of
 `KhaozEngine.TileWorld.Render3D` make one. The other public methods read the managed document and hand nothing over. The
 counterpart needs no owner, its handles are freed with the document.
 
@@ -49,9 +50,10 @@ loaded, at one time of the document. Nothing changes it afterwards.
 - A refusal changes nothing that readers see. The next question hands the same edits over again.
 
 Edits, hand-overs and publications happen on the document's thread. A hold keeps its version readable after the
-counterpart has moved on, and it can be read from any thread. Heights, rays, boxes, bakes, rebakes and the renderer's
-take are the exception: several threads may run them on one document while nobody writes or saves it, because they take
-their version under a lock. A save takes its version under the same lock, but it also writes, so do not run one beside a bake.
+counterpart has moved on, and it can be read from any thread. Heights, rays, boxes, water, bakes, rebakes and the
+renderer's take are the exception: several threads may run them on one document while nobody writes or saves it, because
+they take their version under a lock. A save takes its version under the same lock, but it also writes, so do not run
+one beside a bake.
 
 ### Bakes, steps and the shown version
 

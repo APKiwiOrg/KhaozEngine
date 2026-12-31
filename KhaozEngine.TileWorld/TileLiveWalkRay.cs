@@ -35,8 +35,9 @@ internal static unsafe class TileLiveWalkRay
     private static TileHit? PickFiltered(TileWorldDocument document, TileWorldCatalogs catalogs,
         khaoz_tiles_ray_request request, Func<TileObject, bool>? include, Func<TileObject, Vector3, bool>? acceptPoint)
     {
-        Dictionary<long, bool>? included = include is null ? null : new();
-        HashSet<(long, uint)>? rejected = acceptPoint is null ? null : new();
+        // Kept by the object and not by its id, which two objects can share after an edit.
+        Dictionary<TileObject, bool>? included = include is null ? null : new();
+        HashSet<(TileObject, uint)>? rejected = acceptPoint is null ? null : new();
         Span<khaoz_tiles_walk_candidate> candidates = stackalloc khaoz_tiles_walk_candidate[12];
         var world = TileNativeWorld.Of(document);
         while (true)
@@ -58,14 +59,14 @@ internal static unsafe class TileLiveWalkRay
             bool refresh = false;
             foreach (var candidate in candidates[..count])
             {
-                var surface = (candidate.object_id, candidate.surface_slot);
-                if (rejected?.Contains(surface) == true || document.FindObject(candidate.object_id) is not { } item)
-                    continue;
+                TileObject item = document.GetRegion(new(candidate.region.rx, candidate.region.rz))!.Objects[(int)candidate.object_slot];
+                var surface = (item, candidate.surface_slot);
+                if (rejected?.Contains(surface) == true) continue;
                 if (included is not null)
                 {
-                    if (!included.TryGetValue(item.Id, out bool accepted))
+                    if (!included.TryGetValue(item, out bool accepted))
                     {
-                        included.Add(item.Id, accepted = include!(item));
+                        included.Add(item, accepted = include!(item));
                         refresh = stamp != (document.Now, TileCatalogWrites.Count);
                         if (refresh) break;
                     }

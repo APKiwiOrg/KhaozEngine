@@ -82,7 +82,11 @@ khaoz_status KHAOZ_CALL khaoz_tiles_query_walk_hits(const void* view, const khao
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
         if (!hits.empty())
             std::ranges::transform(hits, std::span(candidates, capacity).begin(), [](const walk_ray_candidate& hit) {
-                return khaoz_tiles_walk_candidate{result_record(hit.hit), hit.object_id, hit.surface_slot, 0};
+                return khaoz_tiles_walk_candidate{result_record(hit.hit),
+                                                  hit.object_id,
+                                                  {hit.region.rx, hit.region.rz},
+                                                  hit.object_slot,
+                                                  hit.surface_slot};
             });
         return KHAOZ_OK;
     });

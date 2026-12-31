@@ -105,10 +105,15 @@ class pick_archetype {
 
 vec3 vector(const khaoz_tiles_vec3& value) noexcept { return {value.x, value.y, value.z}; }
 
-std::optional<object_pick_hit> hit_box(const fp::FpScope& scope, const product_view& view, const ray_request& ray,
-                                       const khaoz_tiles_pick_cut* cut, const object_ref& item,
-                                       pick_archetype& archetype, const catalog_archetype& row,
-                                       const khaoz_tiles_pick_box& box, product_outcome& outcome) {
+struct box_hit {
+    float distance;
+    bool starts_inside;
+};
+
+std::optional<box_hit> hit_box(const fp::FpScope& scope, const product_view& view, const ray_request& ray,
+                               const khaoz_tiles_pick_cut* cut, const object_ref& item, pick_archetype& archetype,
+                               const catalog_archetype& row, const khaoz_tiles_pick_box& box,
+                               product_outcome& outcome) {
     const auto centre = anchor(scope, view, {row, item}, outcome);
     if (outcome.failed())
         return std::nullopt;
@@ -132,7 +137,7 @@ std::optional<object_pick_hit> hit_box(const fp::FpScope& scope, const product_v
             return std::nullopt;
         segment.enter = *visible;
     }
-    return object_pick_hit{item.id, segment.enter, starts_inside};
+    return box_hit{segment.enter, starts_inside};
 }
 
 /// Gives the archetypes of a search their places. Objects of one region mostly share the text of their key.
@@ -239,7 +244,8 @@ std::vector<object_pick_hit> pick_objects(const fp::FpScope& scope, const produc
         const auto& place = held.row();
         const object_ref item{place.id, place.x, place.z, place.plane, place.rotation, {}, {}};
         if (const auto hit = hit_box(scope, view, ray, cut, item, archetype, *row, box, outcome))
-            hits.push_back(*hit);
+            hits.push_back(
+                {place.id, region_of(place.x, place.z), candidate.archetype, hit->distance, hit->starts_inside});
         if (outcome.failed())
             return {};
     }

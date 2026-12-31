@@ -38,7 +38,8 @@ struct walk_anchor_window {
 struct walk_ray_candidate {
     ray_hit hit;
     std::int64_t object_id;
-    std::uint32_t surface_slot;
+    region_coord region;
+    std::uint32_t object_slot, surface_slot;
 };
 
 [[nodiscard]] ray_hit walk_ray_first(const fp::FpScope& scope, const product_view& view, std::int32_t reach,

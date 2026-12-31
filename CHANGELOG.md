@@ -127,15 +127,20 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `PlaneCount` before you add regions. Questions that need a catalog also refuse one that was loaded without a source label.
 - **Breaking.** A pick asks its `BoundsSource` once for each archetype near the ray and uses that box for all objects of the
   archetype. A source that answers differently for two calls with one archetype gives another result.
-- **Breaking.** A pick, one call of `TileWorldCameraProbe.Reach` and one `TileWorldClearance.Check` answer for the document
-  as it was when the call began. What a bounds source, a `blocks` function or a mesh source edits counts from the next
-  call on.
+- **Breaking.** A pick and a `TileWorldClearance.Check` answer for the document as it was when the call began. What a bounds
+  source or a mesh source edits counts from the next call on, and so does what the `blocks` function of a
+  `TileWorldCameraProbe` edits.
+- **Breaking.** `TileWalkSurfaces.Raycast` asks its two filters about the surfaces that the ray lands on, from near to far, and
+  stops at the first one that both accept. Before, `include` was asked about every object near the ray and `acceptPoint`
+  about every covered point. Let an answer depend on the object and the point only. A caller that collected objects in
+  a filter walks `TileWorldDocument.ObjectsIn` instead.
 - **Breaking.** `TileWorldClearance.Check` throws a `NotSupportedException` that names the mesh when an obstacle needs more
   than 2,147,483,591 samples.
 - The distance of an object pick can differ in its last bits, because the ray turns with the sine and cosine of the drawn
   model. On 336 rays, 9 of 334 distances changed by at most two steps of a float, and no hit came, went or moved.
 - Picks follow water that a draw collected again, and a pick that failed while it collected water is answered the next time.
-- A `TileWorldMapSource` shows the world as it was when the source was created, also while a worker draws it.
+- The terrain and water of a `TileWorldMapSource` stay as they were when the source was created. Footprints and markers
+  still read the document, so keep it and its catalogs unchanged while a source is in use.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.

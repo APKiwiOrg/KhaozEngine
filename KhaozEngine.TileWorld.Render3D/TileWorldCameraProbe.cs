@@ -49,9 +49,8 @@ public sealed class TileWorldCameraProbe : ICameraBoomProbe
     /// <param name="view">The view whose drawn surfaces, observer and roof rule the boom is tested against.</param>
     /// <param name="bounds">The model box per archetype, normally <see cref="TileObjectBoundsCache.TryGetBounds"/>
     /// over the resolver the view draws with.</param>
-    /// <param name="blocks">Which archetypes stop the camera. Tags are game content, so the engine names none. One
-    /// call of <see cref="Reach"/> answers for the document as it was when the call began, so what this function
-    /// edits counts from the next call on.</param>
+    /// <param name="blocks">Which archetypes stop the camera. Tags are game content, so the engine names none. What
+    /// this function edits counts from the next call of <see cref="Reach"/> on.</param>
     public TileWorldCameraProbe(TileWorldView view, TileObjectRaycast.BoundsSource bounds,
                                 Func<TileObjectArchetype, bool> blocks)
     {
@@ -90,10 +89,10 @@ public sealed class TileWorldCameraProbe : ICameraBoomProbe
             TileObjectHit hit = takeLower ? _hits[lower++] : _upperHits[upper++];
             HashSet<long> containing = takeLower ? _inside : _upperInside;
             if (hit.Distance <= 0f || containing.Contains(hit.ObjectId) ||
-                doc.FindObject(hit.ObjectId) is not { } item ||
-                catalogs.Archetype(item.ArchetypeId) is not { } archetype || !_blocks(archetype))
+                catalogs.Archetype(hit.ArchetypeId) is not { } archetype || !_blocks(archetype))
                 continue;
-            if (archetype.IsRoof && _view.IsRoofHidden(TileFootprint.Of(archetype, item.X, item.Z, item.Rotation), item.Plane))
+            if (archetype.IsRoof && (doc.FindObject(hit.ObjectId) is not { } item ||
+                _view.IsRoofHidden(TileFootprint.Of(archetype, item.X, item.Z, item.Rotation), item.Plane)))
                 continue;
             return hit.Distance;
         }

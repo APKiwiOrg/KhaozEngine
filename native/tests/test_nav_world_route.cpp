@@ -311,4 +311,21 @@ TEST_SUITE("nav_world_route") {
         CHECK(khaoz_nav_read_columns(world.world(), 4, 64, 3, 1, starts.data(), surfaces.data(), 4, &needed) ==
               KHAOZ_ERROR_INVALID_ARGUMENT);
     }
+
+    TEST_CASE("a hop reports a level change even when both stands have the same rank") {
+        auto map = open_ground(15, 5);
+        for (int z = 0; z < 5; ++z)
+            for (int x = 6; x < 9; ++x)
+                map.at({0, x, z}) = nav_test::gap;
+        map.link(KHAOZ_NAV_LINK_HOP, {0, 5, 2}, {0, 9, 2});
+        judged_world world(map, {56, 60});
+        CHECK_FALSE(world.judge.compare({world.loaded.question({0, 2, 2}, {0, 12, 2}), 0, true, 0}).answer);
+        const auto& [answer, route, stands] = world.judge.blocks();
+        REQUIRE(answer.status == KHAOZ_NAV_STATUS_COMPLETE);
+        const auto landing = std::ranges::find(route, uint32_t{KHAOZ_NAV_WAYPOINT_HOP}, &khaoz_nav_waypoint::kind);
+        REQUIRE(landing != route.end());
+        const auto index = static_cast<std::size_t>(landing - route.begin());
+        CHECK(stands[index].stand.rank == 0);
+        CHECK(stands[index].new_level == 1);
+    }
 }

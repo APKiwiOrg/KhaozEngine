@@ -263,4 +263,34 @@ TEST_SUITE("nav_world_handles") {
             CHECK(nav_test::same_answer(found, expected));
         }
     }
+
+    TEST_CASE("rest reports an unavailable block and finds the same point once it is loaded") {
+        const nav_test::loaded_world loaded(strip());
+        const world_input input(loaded.pieces);
+        const auto first = input.blocks(loaded.pieces, {0, 0}, 0b0001);
+        const auto both = input.blocks(loaded.pieces, {0, 0}, 0b0011);
+        auto desc = input.desc;
+        desc.blocks = &first;
+        desc.block_count = 1;
+        khaoz_worldstore_token partial = 0, complete = 0;
+        khaoz_nav_refusal refusal{};
+        REQUIRE(khaoz_nav_world_create(&desc, &partial, &refusal) == KHAOZ_OK);
+        REQUIRE(refusal.present == 0);
+        desc.blocks = &both;
+        REQUIRE(khaoz_nav_world_create(&desc, &complete, &refusal) == KHAOZ_OK);
+        REQUIRE(refusal.present == 0);
+        const auto point = loaded.feet({0, 65, 2});
+        khaoz_nav_rest rest{};
+        uint8_t admitted = 0;
+        REQUIRE(khaoz_nav_find_rests(partial, &point, 1, &rest, &admitted) == KHAOZ_OK);
+        CHECK(rest.state == KHAOZ_NAV_REST_BLOCK);
+        CHECK(admitted == KHAOZ_NAV_VERDICT_BLOCK);
+        REQUIRE(khaoz_nav_find_rests(complete, &point, 1, &rest, &admitted) == KHAOZ_OK);
+        CHECK(rest.state == KHAOZ_NAV_REST_FOUND);
+        CHECK(admitted == KHAOZ_NAV_VERDICT_YES);
+        CHECK(khaoz_nav_world_release(partial) == KHAOZ_OK);
+        CHECK(khaoz_nav_world_release(complete) == KHAOZ_OK);
+        CHECK(khaoz_nav_blocks_release(first) == KHAOZ_OK);
+        CHECK(khaoz_nav_blocks_release(both) == KHAOZ_OK);
+    }
 }

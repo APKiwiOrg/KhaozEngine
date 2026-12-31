@@ -51,7 +51,8 @@ else()
     target_compile_options(khaoz_native_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         # MSVC refuses a local that hides another one or a parameter at /W4.
-        target_compile_options(khaoz_native_warnings INTERFACE -Wshadow)
+        # It refuses a 64 bit value in 32 bits too. Clang keeps silent about constants, which native/.clang-tidy finds.
+        target_compile_options(khaoz_native_warnings INTERFACE -Wshadow -Wshorten-64-to-32)
     endif()
 endif()
 

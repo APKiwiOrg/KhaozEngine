@@ -141,8 +141,17 @@ SDK. `--database-only` skips the parse:
 
 ```sh
 python3 -B scripts/check-native-dev-sources.py --database-only
-clang-tidy -quiet -p out/build/macos-arm64-dev/lint --config-file=.clang-tidy src/gpu/vulkan/device.cpp
+CLANG_TIDY=/opt/homebrew/opt/llvm/bin/clang-tidy \
+  sh scripts/clang-tidy.sh -p out/build/macos-arm64-dev/lint src/gpu/vulkan/device.cpp
 ```
+
+`scripts/clang-tidy.sh` starts it with our configuration and with our own rules, which need a switch that clang-tidy
+calls experimental. Without the switch they are left out in silence. `test_tidy_rules.py` goes red when a new version no
+longer knows the switch or a rule.
+
+`custom-size-into-fewer-bits` finds a `size_t` that goes into fewer bits without a cast. MSVC refuses it (C4267), also
+for a constant such as the size of a `std::array`, where `-Wshorten-64-to-32` keeps silent. Write the cast. Where a size
+can really be too large, check it first.
 
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
@@ -8720,7 +8729,7 @@ enumerated. Core queries exercise library loading without initializing any domai
 a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
 the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
-includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs clang-tidy in
+includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs `scripts/clang-tidy.sh` in
 three parts, each on every third source. [`Test: native-sanitized-linux-x64`](#sanitizer-cache) builds the
 same preset with ASan and UBSan and runs CTest.
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header

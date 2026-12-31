@@ -4,6 +4,7 @@ Checks: >
   cppcoreguidelines-avoid-malloc,
   cppcoreguidelines-pro-type-const-cast,
   cppcoreguidelines-pro-type-reinterpret-cast,
+  custom-*,
   modernize-use-default-member-init,
   modernize-use-nullptr,
   modernize-use-override,
@@ -12,3 +13,19 @@ Checks: >
 WarningsAsErrors: '*'
 HeaderFilterRegex: '.*'
 SystemHeaders: false
+# Run it with scripts/clang-tidy.sh, which switches these rules on.
+CustomChecks:
+  - Name: size-into-fewer-bits
+    Query: |
+      match implicitCastExpr(
+        hasCastKind("CK_IntegralCast"),
+        unless(hasParent(explicitCastExpr())),
+        unless(hasType(hasCanonicalType(anyOf(asString("unsigned long"), asString("unsigned long long"), asString("long"), asString("long long"))))),
+        hasSourceExpression(allOf(
+          hasType(hasCanonicalType(anyOf(asString("unsigned long"), asString("unsigned long long")))),
+          anyOf(callExpr(), hasDescendant(callExpr()))))
+      ).bind("size")
+    Diagnostic:
+      - BindName: size
+        Message: this size needs a cast, because MSVC refuses it in fewer bits even when it is a constant (C4267)
+        Level: Warning

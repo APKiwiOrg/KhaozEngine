@@ -735,7 +735,9 @@ them. Resolve each end's Y from the layer's grid via `NavGrid.RestingHeightAt`, 
 The follower owns no hop timer: if the consumer never moves the agent, the landing never comes within
 `AcceptRadius` and the follower re-emits `Hopping` every tick, the honest report that the agent is still
 at the takeoff. Once the agent reaches the landing, following resumes normally (`Following`, or `Arrived`
-when the landing is the goal). `HopStart` is `Vector2.Zero` in every non-`Hopping` state. `WorldDir` is the raw follow direction only: a dynamic-avoidance layer (steering around other
+when the landing is the goal). `HopStart` is `Vector2.Zero` in every non-`Hopping` state. `WorldDir` has unit length
+while `Following`. It is zero when the point that the agent follows has no horizontal offset from it, as a waypoint on
+the floor right above its feet. It is the raw follow direction only: a dynamic-avoidance layer (steering around other
 agents or late-appearing obstacles) is expected to run after the follower and before
 `CharacterMovement.StepTowards`, adjusting `WorldDir` without touching the follower's own path state.
 

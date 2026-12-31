@@ -193,7 +193,7 @@ public sealed partial class PathFollower
             }
 
             // Preserve the point overload's raw-goal steering on Partial exhaustion.
-            Vector2 towardGoal = Vector2.Normalize(goalXz - posXz);
+            Vector2 towardGoal = Direction(goalXz - posXz);
             return new PathFollowOutput { WorldDir = towardGoal, State = PathFollowState.Following, ActiveWaypoint = Vector2.Zero, HopStart = Vector2.Zero };
         }
 
@@ -205,10 +205,12 @@ public sealed partial class PathFollower
             return new PathFollowOutput { WorldDir = Vector2.Zero, State = PathFollowState.Hopping, ActiveWaypoint = active.Position, HopStart = hopStart };
         }
 
-        Vector2 offset = active.Position - posXz;
-        Vector2 dir = followingRegion && offset == Vector2.Zero ? Vector2.Zero : Vector2.Normalize(offset);
-        return new PathFollowOutput { WorldDir = dir, State = PathFollowState.Following, ActiveWaypoint = active.Position, HopStart = Vector2.Zero };
+        return new PathFollowOutput { WorldDir = Direction(active.Position - posXz), State = PathFollowState.Following, ActiveWaypoint = active.Position, HopStart = Vector2.Zero };
     }
+
+    // A point on another floor can lie right above the feet, and one that they stand on stays active while its level is
+    // unknown.
+    static Vector2 Direction(Vector2 offset) => offset.LengthSquared() > 0f ? Vector2.Normalize(offset) : Vector2.Zero;
 
     PathFollowOutput Arrive()
     {

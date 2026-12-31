@@ -120,6 +120,26 @@ public sealed class GroundPiecesRouteLifetimeTests
     }
 
     [Fact]
+    public void AFollowerOnAWaypointStandsWhileTheMapChangesAndThenGoesOn()
+    {
+        using var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(64, 64, Tuning.CapsuleRadius),
+            InOneSquare).LoadAll();
+        var follower = new PathFollower(pieces.Navigation.Planner);
+        Vector2 waypoint = Tick(new(5.5f, 5.5f)).ActiveWaypoint;
+
+        using (pieces.World.Revision.BeginChange())
+        {
+            PathFollowOutput held = Tick(waypoint);
+            Assert.Equal((PathFollowState.Following, waypoint, Vector2.Zero), (held.State, held.ActiveWaypoint, held.WorldDir));
+        }
+
+        Assert.NotEqual(waypoint, Tick(waypoint).ActiveWaypoint);
+        follower.Reset();
+
+        PathFollowOutput Tick(Vector2 at) => follower.Tick(new(at.X, 0f, at.Y), new Vector3(20.5f, 0f, 5.5f), Tuning.CapsuleRadius, 0.05f);
+    }
+
+    [Fact]
     public void OneChangeOfAMapWaitsForTheOther()
     {
         var revision = new NavMapRevision();

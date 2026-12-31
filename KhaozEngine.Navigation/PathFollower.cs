@@ -10,7 +10,7 @@ namespace KhaozEngine.Navigation;
 public enum PathFollowState
 {
     /// <summary>Steering toward the active waypoint or the raw goal. <see cref="PathFollowOutput.WorldDir"/>
-    /// is a unit vector, or zero when a retained region waypoint has no horizontal offset.</summary>
+    /// is a unit vector, or zero when that point has no horizontal offset from the agent.</summary>
     Following,
 
     /// <summary>The goal has been reached. Region following requires actual membership. Point following
@@ -49,8 +49,8 @@ public enum PathFollowState
 public readonly struct PathFollowOutput
 {
     /// <summary>Desired horizontal travel direction in world space (XZ), unit length while
-    /// <see cref="State"/> is <see cref="PathFollowState.Following"/>, except at a retained region
-    /// waypoint with no horizontal offset. Zero in other states. Feeds
+    /// <see cref="State"/> is <see cref="PathFollowState.Following"/>. Zero in other states, and while the point
+    /// that the agent follows has no horizontal offset from it, as one on the floor above. Feeds
     /// <c>CharacterMovement.StepTowards</c> directly, or an intermediate avoidance pass first.</summary>
     public Vector2 WorldDir { get; init; }
 

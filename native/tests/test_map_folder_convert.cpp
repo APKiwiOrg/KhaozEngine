@@ -106,6 +106,11 @@ void compare_untouched_patches(const map_root& old, const std::vector<written_fi
 
 namespace {
 
+check_report compared(const converted_folder& folder) {
+    REQUIRE(folder.checked.has_value());
+    return folder.checked.value_or(check_report{});
+}
+
 converted_folder check_public_map(std::string_view name) {
     CAPTURE(name);
     const auto source = std::filesystem::path("fixtures/map/maps") / name;
@@ -129,11 +134,12 @@ converted_folder check_public_map(std::string_view name) {
     const auto& root = *snapshot.picture().root;
     compare_untouched_patches(root, result.files);
     // A floor held a digest over the whole map in format 9, and a moved outline has a new anchor.
-    CHECK(result.checked.of(check_kind::surface).approved == root.surfaces().size());
-    CHECK(result.checked.of(check_kind::record).approved == result.moved_footprints.size());
-    CHECK(result.checked.sum().approved == root.surfaces().size() + result.moved_footprints.size());
-    CHECK(result.checked.sum().different == 0);
-    CHECK(result.checked.of(check_kind::patch).equal == root.patches().size());
+    const auto checked = compared(result);
+    CHECK(checked.of(check_kind::surface).approved == root.surfaces().size());
+    CHECK(checked.of(check_kind::record).approved == result.moved_footprints.size());
+    CHECK(checked.sum().approved == root.surfaces().size() + result.moved_footprints.size());
+    CHECK(checked.sum().different == 0);
+    CHECK(checked.of(check_kind::patch).equal == root.patches().size());
     return result;
 }
 
@@ -153,7 +159,7 @@ TEST_CASE("yard gives every format 10 file and reports its relocated outline") {
     for (const auto kind :
          {check_kind::object, check_kind::seat, check_kind::floor, check_kind::roof_plan, check_kind::paint}) {
         CAPTURE(static_cast<int>(kind));
-        CHECK(result.checked.of(kind).equal > 0);
+        CHECK(compared(result).of(kind).equal > 0);
     }
 }
 
@@ -166,6 +172,74 @@ TEST_CASE("the other format 9 public maps give every format 10 file") {
     for (const std::string_view name : {"cave", "river", "rooms", "shore"}) {
         const auto result = check_public_map(name);
         CHECK(result.moved_footprints.empty());
+    }
+}
+
+TEST_CASE("a conversion that only writes gives the same files and says that nothing was compared") {
+    const auto opened = open_map::from_folder("fixtures/map/maps/rooms/tiled");
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    const auto models = models_of("rooms");
+    folder_budget budget, other;
+    const auto both = convert_folder(map, models, budget);
+    const auto written = convert_folder(map, models, other, convert_work::write_only);
+    REQUIRE(std::holds_alternative<converted_folder>(both));
+    REQUIRE(std::holds_alternative<converted_folder>(written));
+    const auto& checked = std::get<converted_folder>(both);
+    const auto& unchecked = std::get<converted_folder>(written);
+    CHECK(checked.checked.has_value());
+    CHECK(checked.write_time.count() > 0);
+    CHECK(checked.check_time.count() > 0);
+    CHECK_FALSE(unchecked.checked.has_value());
+    CHECK(unchecked.write_time.count() > 0);
+    CHECK(unchecked.check_time.count() == 0);
+    REQUIRE(checked.files.size() == unchecked.files.size());
+    for (std::size_t at = 0; at < checked.files.size(); ++at)
+        CHECK(checked.files[at].text == unchecked.files[at].text);
+}
+
+TEST_CASE("two lights and two supports of one object stay apart by their resource") {
+    // The deck holds the lamp and the ceiling of its building too, as if its model had two resources of each kind.
+    constexpr std::string_view attachments = R"("attachments":[)";
+    const auto added = [](std::string_view kind, std::string_view resource, std::string_view key,
+                          std::string_view child, std::string_view pin) {
+        return std::string(R"({"placementId":"b/deck","resourceId":")")
+            .append(resource)
+            .append(R"(","resourceSha256":"5a1a6656b2213767db0354dd99fd83d19ef133218582771cb0af9e78c0c84eae","kind":")")
+            .append(kind)
+            .append(R"(","children":[{"localChild":{"kind":")")
+            .append(child)
+            .append(R"(","key":")")
+            .append(key)
+            .append(R"("},"worldId":"b/)")
+            .append(key)
+            .append(R"(","anchor":null,"ownerLocalPose":{"x":0,"y":0,"z":0,"yawRadians":0,"scale":1},"sourceDigest":")")
+            .append(pin)
+            .append(R"("}]},)");
+    };
+    const auto lamp =
+        added("Light", "a-lamp", "lamp", "Light", "bd7c2358ca02540d022b7f66a525f52f5dae09135b30e9d509276d99c25ae4bf");
+    const auto ceiling = added("Support", "a-ceiling", "ceiling", "Surface",
+                               "016d5db9d457f64bd4bce27c36bcea2e112e564d1f4fcde4788967d305614024");
+    const auto text = changed(canonical_line(read_bytes("fixtures/map/maps/yard/whole.json")),
+                              {attachments, std::string(attachments) + ceiling + lamp});
+    const auto opened = open_map::from_memory(text);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    folder_budget budget;
+    const auto answer = convert_folder(*std::get<std::unique_ptr<open_map>>(opened), models_of("yard"), budget);
+    REQUIRE(std::holds_alternative<converted_folder>(answer));
+    const auto& folder = std::get<converted_folder>(answer);
+    CHECK(compared(folder).of(check_kind::attachment).equal == 4);
+    const auto home = std::ranges::find_if(
+        folder.files, [](const written_file& file) { return file.name == folder_file{folder_kind::things, {0, -1}}; });
+    REQUIRE(home != folder.files.end());
+    std::size_t last = 0;
+    for (const std::string_view resource : {"a-lamp", "glow-light", "a-ceiling", "deck-support"}) {
+        CAPTURE(resource);
+        const auto at = home->text.find(std::string(R"("placementId":"b/deck","resourceId":")").append(resource));
+        REQUIRE(at != std::string::npos);
+        CHECK(at > last);
+        last = at;
     }
 }
 
@@ -271,7 +345,7 @@ TEST_CASE("a patchless indoor floor follows its moved parent patch in either sur
         const square_place expected{1, 0};
         CHECK(found->name.place == expected);
         // Both floors come without a digest, so nothing about them is only agreed.
-        CHECK(converted.checked.of(check_kind::surface).equal == 2);
+        CHECK(compared(converted).of(check_kind::surface).equal == 2);
     }
 
     const auto corrupt_child = changed(child, {R"("slotX":"0")", R"("slotX":"1")"});
@@ -280,6 +354,9 @@ TEST_CASE("a patchless indoor floor follows its moved parent patch in either sur
     REQUIRE(error != nullptr);
     CHECK(error->fault == convert_fault::missing_target);
     CHECK(error->name() == "perch-child");
+    const auto missing = error->target.value_or(convert_target{});
+    CHECK(missing.kind.view() == "Record");
+    CHECK(missing.name.view() == "perch-room");
 }
 
 TEST_SUITE_END();

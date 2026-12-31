@@ -13,6 +13,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 namespace {
@@ -31,6 +32,9 @@ struct rejection {
     std::string_view additional_new{};
     bool truncated = false;
     std::optional<folder_kind> writer_kind{};
+    /// The kind and the name of what is missing.
+    std::pair<std::string_view, std::string_view> target{};
+    std::string_view kind{};
 };
 
 void check_rejection(const rejection& case_) {
@@ -54,7 +58,12 @@ void check_rejection(const rejection& case_) {
     REQUIRE(error != nullptr);
     CHECK(error->fault == case_.fault);
     CHECK(error->name() == case_.name);
+    if (!case_.kind.empty())
+        CHECK(error->kind.view() == case_.kind);
     CHECK(error->subject.truncated() == case_.truncated);
+    const auto target = error->target.value_or(convert_target{});
+    CHECK(target.kind.view() == case_.target.first);
+    CHECK(target.name.view() == case_.target.second);
     if (case_.square)
         CHECK(error->square == case_.square);
     if (case_.writer_kind) {
@@ -82,9 +91,17 @@ TEST_CASE("conversion refusals identify the source row") {
              rejection{"yard", R"("terrain":{"seed":1)", R"("terrain":{"seed":2)", convert_fault::old_height_field,
                        "terrain"},
              rejection{"river", R"("id":"river","surfaceY")", oversized, convert_fault::over_limit, "river"},
-             rejection{"river", R"("lattice":{"surfaceId":"floor","slotX":"-1","slotZ":"-1"})",
+             rejection{"river",
+                       R"("lattice":{"surfaceId":"floor","slotX":"-1","slotZ":"-1"})",
                        R"("lattice":{"surfaceId":"floor","slotX":"-2","slotZ":"-1"})",
-                       convert_fault::missing_outline_patch, "outside-cells--1--1"},
+                       convert_fault::missing_outline_patch,
+                       "outside-cells--1--1",
+                       {},
+                       {},
+                       {},
+                       false,
+                       {},
+                       {"patch", "floor (-2,-1)"}},
              rejection{"cave",
                        R"("lowerChain":{"id":"back-wall-lower")",
                        R"("lowerChain":{"id":"back-wall-absent")",
@@ -116,11 +133,76 @@ TEST_CASE("conversion refusals identify the source row") {
                        {},
                        {},
                        true},
+             rejection{"yard",
+                       R"("ownerSupports":[])",
+                       R"("ownerSupports":[{"owner":{"scope":"World","kind":"Placement","id":"post"},)"
+                       R"("support":{"kind":"Surface","surfaceId":"gone"}}])",
+                       convert_fault::missing_target,
+                       "post",
+                       square_place{-1, -1},
+                       {},
+                       {},
+                       false,
+                       folder_kind::things,
+                       {},
+                       "plantOwner"},
              rejection{"yard", R"("supportBinding":{"kind":"Space","spaceId":"a/room")",
                        R"("supportBinding":{"kind":"Space","spaceId":"bath/pool")", convert_fault::unreadable_source,
                        "crate"},
          })
         check_rejection(case_);
+}
+
+TEST_CASE("a row that names nothing is refused with its own name and the missing one") {
+    struct lost {
+        std::string_view kind;
+        std::string_view name;
+        std::string_view from;
+        std::string_view to;
+        std::string_view missing_kind;
+        std::string_view missing_name = "gone";
+    };
+    for (
+        const lost& row : {
+            lost{"transfer", "prefab/b/Light/deck%2Fglow-light%2Fglow", R"("transfers":[{"instanceId":"b")",
+                 R"("transfers":[{"instanceId":"gone")", "Instance"},
+            lost{"attachment", "gone", R"("attachments":[{"placementId":"b/deck")",
+                 R"("attachments":[{"placementId":"gone")", "Placement"},
+            lost{"storey", "added", R"("storeys":[)",
+                 R"("storeys":[{"payloadVersion":1,"id":"added","name":"","instanceId":"gone"},)", "Instance"},
+            lost{"roofGroup", "shared-huts", R"("rooms":[{"scope":"World","kind":"Record","id":"a/room"})",
+                 R"("rooms":[{"scope":"World","kind":"Record","id":"a/gone"})", "Record", "a/gone"},
+            lost{"roofLink", "b/roof-link", R"("roof":{"scope":"World","kind":"Placement","id":"b/roof"})",
+                 R"("roof":{"scope":"World","kind":"Placement","id":"gone"})", "Placement"},
+            lost{"light", "b/lamp", R"("owner":{"scope":"World","kind":"Placement","id":"b/doorway"})",
+                 R"("owner":{"scope":"World","kind":"Placement","id":"gone"})", "Placement"},
+            lost{"roof", "gone", R"("roofs":[{"scope":"World","kind":"Placement","id":"b/roof"})",
+                 R"("roofs":[{"scope":"World","kind":"Placement","id":"gone"})", "Placement"},
+            lost{"transform", "gone", R"({"kind":"Light","ownerId":"bath/lamp")", R"({"kind":"Light","ownerId":"gone")",
+                 "Light"},
+            lost{
+                "plantOwner", "gone", R"("ownerSupports":[])",
+                R"("ownerSupports":[{"owner":{"scope":"World","kind":"Placement","id":"gone"},"support":{"kind":"Surface","surfaceId":"ledge"}}])",
+                "Placement"},
+            lost{
+                "plantMask", "added", R"("exceptionMasks":[])",
+                R"("exceptionMasks":[{"id":"added","owner":{"scope":"World","kind":"Placement","id":"gone"},"support":{"kind":"Surface","surfaceId":"ledge"},"kind":"Solid","footprint":{"minX":-1,"minZ":-1,"maxX":1,"maxZ":1}}])",
+                "Placement"},
+            lost{"patch", "gone (0,0)", R"({"key":{"surfaceId":"cave-ceiling")", R"({"key":{"surfaceId":"gone")",
+                 "Surface"},
+        })
+        check_rejection({"yard",
+                         row.from,
+                         std::string(row.to),
+                         convert_fault::missing_target,
+                         row.name,
+                         {},
+                         {},
+                         {},
+                         false,
+                         {},
+                         {row.missing_kind, row.missing_name},
+                         row.kind});
 }
 
 TEST_CASE("legacy terrain is refused before a bad asset path") {

@@ -34,7 +34,7 @@ row_order order_of(thing_list list, const canonical_object& row) {
         return {0, {row.at("instanceId"), child.at("kind"), child.at("key")}};
     }
     case thing_list::attachment:
-        return {0, {row.at("placementId"), row.at("kind"), empty}};
+        return {0, {row.at("placementId"), row.at("kind"), row.at("resourceId")}};
     case thing_list::transform:
         return {0, {row.at("kind"), row.at("ownerId"), empty}};
     case thing_list::roof:
@@ -83,10 +83,19 @@ void refuse(convert_fault fault, std::string_view kind, std::string_view name, s
     throw conversion_refused(failure(fault, kind, name, square));
 }
 
-void refuse_target(convert_fault fault, named row, named target) {
-    auto detail = failure(fault, inside(row.kind), inside(row.name));
+void refuse_target(convert_fault fault, named row, named target, std::optional<square_place> square) {
+    auto detail = failure(fault, inside(row.kind), inside(row.name), square);
     detail.target = {inside(target.kind), inside(target.name)};
     throw conversion_refused(detail);
+}
+
+std::string patch_name(patch_key_view key) {
+    std::string name(key.surface_id);
+    return name.append(" (")
+        .append(std::to_string(key.slot_x))
+        .append(",")
+        .append(std::to_string(key.slot_z))
+        .append(")");
 }
 
 void unreadable(const refusal& cause, std::string_view kind, std::string_view name) {

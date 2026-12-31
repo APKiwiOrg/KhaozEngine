@@ -5,6 +5,7 @@
 #include "refusal.hpp"
 #include "surface_pages.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -70,16 +71,24 @@ struct converted_folder {
     std::uint64_t stale_pins = 0;
     std::optional<plant_fanout> largest_fanout{};
     std::optional<plant_rule_work> largest_rule_work{};
-    /// What the finished map was compared by with the old one.
-    check_report checked{};
+    /// What the finished map was compared by with the old one. Without it nothing was compared.
+    std::optional<check_report> checked{};
+    std::chrono::nanoseconds write_time{};
+    std::chrono::nanoseconds check_time{};
 };
 
 using convert_answer = std::variant<converted_folder, convert_failure>;
 
+enum class convert_work : std::uint8_t {
+    write_and_check,
+    /// For a caller that measures the two parts apart. The result says that nothing was compared.
+    write_only
+};
+
 /// Converts one pinned format 9 map, with its checked assets, into all files of format 10 in memory. It gives them only
 /// after the finished map opened as a whole and resolved to the same things as the old one.
 [[nodiscard]] convert_answer convert_folder(const open_map& source,
-                                            const std::shared_ptr<const verified_assets>& models,
-                                            folder_budget& budget) noexcept;
+                                            const std::shared_ptr<const verified_assets>& models, folder_budget& budget,
+                                            convert_work work = convert_work::write_and_check) noexcept;
 
 } // namespace khaoz::worlddata::map

@@ -51,7 +51,11 @@ struct named {
     std::string_view name;
 };
 /// Refuses a row because of the thing that it names.
-[[noreturn]] void refuse_target(convert_fault fault, named row, named target);
+[[noreturn]] void refuse_target(convert_fault fault, named row, named target, std::optional<square_place> square = {});
+/// The key that a row holds. The text of its surface goes into the string.
+[[nodiscard]] patch_key_view key_from(std::string_view row, std::string& surface);
+/// A patch as a person reads it.
+[[nodiscard]] std::string patch_name(patch_key_view key);
 
 void charge(folder_budget& budget, std::uint64_t bytes);
 

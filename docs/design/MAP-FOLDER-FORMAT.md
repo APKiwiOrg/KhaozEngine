@@ -98,7 +98,7 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 | `placement` | `MapPlacement` | id | x, z |
 | `instance` | `MapPrefabInstance` | id | position |
 | `transfer` | `MapPrefabBindingTransfer` | instance, child kind, child key | its instance |
-| `attachment` | `MapPrefabAttachmentTransfer` | placement, kind | its placement |
+| `attachment` | `MapPrefabAttachmentTransfer` | placement, kind, resource | its placement |
 | `transform` | `MapStandaloneResourceTransform` | kind, owner | its owner |
 | `light` | `MapLocalLightDoc` | id | its owner, else position, moved by its transform |
 | `marker` | `MapLocalMarkerDoc` | id | position, moved by its transform |

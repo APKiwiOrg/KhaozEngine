@@ -64,7 +64,8 @@ std::string floor_mask(mask_x_range range, std::string_view surface = "floor") {
     const auto old_owner = mask.at("owner");
     const auto reference = R"({"scope":"World","kind":"Surface","id":")" + std::string(surface) + R"("})";
     auto changed_mask = changed(std::string(masks.front()), {old_owner, reference});
-    const auto box = R"({"minX":)" + std::string(range.minimum) + R"(,"minZ":8,"maxX":)" + std::string(range.maximum) + R"(,"maxZ":12})";
+    const auto box = R"({"minX":)" + std::string(range.minimum) + R"(,"minZ":8,"maxX":)" + std::string(range.maximum) +
+                     R"(,"maxZ":12})";
     changed_mask = changed(std::move(changed_mask), {old_footprint, box});
     const auto replacement_masks = "[" + changed_mask + "]";
     const auto old_supports = bank.at("ownerSupports");

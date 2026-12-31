@@ -29,16 +29,6 @@ struct patch_record {
     std::string_view id;
 };
 
-patch_key_view key_from(std::string_view row, std::string& surface) {
-    const canonical_object key(row);
-    surface = canonical_decoded(key.at("surfaceId"));
-    const auto x = canonical_int64(inside(key.at("slotX")));
-    const auto z = canonical_int64(inside(key.at("slotZ")));
-    if (!x || !z)
-        refuse(convert_fault::unreadable_source, "patch", surface);
-    return {surface, *x, *z};
-}
-
 std::int64_t floor_ratio(std::int64_t slot, root_rational unit, bool reverse, std::string_view name) {
     exact_value metres;
     if (unit.numerator <= 0 || unit.denominator <= 0 ||
@@ -50,10 +40,20 @@ std::int64_t floor_ratio(std::int64_t slot, root_rational unit, bool reverse, st
 
 } // namespace
 
+patch_key_view key_from(std::string_view row, std::string& surface) {
+    const canonical_object key(row);
+    surface = canonical_decoded(key.at("surfaceId"));
+    const auto x = canonical_int64(inside(key.at("slotX")));
+    const auto z = canonical_int64(inside(key.at("slotZ")));
+    if (!x || !z)
+        refuse(convert_fault::unreadable_source, "patch", surface);
+    return {surface, *x, *z};
+}
+
 square_place rows::slot_square(patch_key_view key) const {
     const auto source = frames_.find(key.surface_id);
     if (source == frames_.end())
-        refuse(convert_fault::missing_target, "surface", key.surface_id);
+        refuse_target(convert_fault::missing_target, {"patch", patch_name(key)}, {"Surface", key.surface_id});
     const auto& frame = *source->second;
     const auto unit = frame.cell_unit;
     const bool reverse = frame.row_direction == static_cast<std::int64_t>(row_direction::negative_z);
@@ -148,15 +148,19 @@ void rows::classify_surfaces() {
         const auto parent = indoor.find("parentSpace");
         if (!parent || *parent == "null")
             refuse(convert_fault::missing_target, "surface", row.id);
-        const auto anchor = canonical_object(*parent).find("anchor");
-        if (!anchor || *anchor == "null")
-            refuse(convert_fault::missing_target, "surface", row.id);
-        std::string surface;
-        const auto key = key_from(*anchor, surface);
-        const auto found = std::ranges::lower_bound(patches_, key, surface_detail::key_less{},
-                                                    [](const patch_row& patch) { return patch.key.view(); });
-        if (found == patches_.end() || found->key.view() != key)
-            refuse(convert_fault::missing_target, "surface", row.id);
+        const canonical_object room(*parent);
+        const auto anchor = room.find("anchor");
+        auto found = patches_.end();
+        if (anchor && *anchor != "null") {
+            std::string surface;
+            const auto key = key_from(*anchor, surface);
+            found = std::ranges::lower_bound(patches_, key, surface_detail::key_less{},
+                                             [](const patch_row& patch) { return patch.key.view(); });
+            if (found != patches_.end() && found->key.view() != key)
+                found = patches_.end();
+        }
+        if (found == patches_.end())
+            refuse_target(convert_fault::missing_target, {"surface", row.id}, {"Record", room.at("id")});
         assign(row, patch_square(found->key.view()));
     }
 }
@@ -177,7 +181,8 @@ void rows::add_patch_rows() {
                 const auto found = std::ranges::lower_bound(patches_, lattice, surface_detail::key_less{},
                                                             [](const patch_row& input) { return input.key.view(); });
                 if (found == patches_.end() || surface_detail::key_less{}(lattice, found->key.view()))
-                    refuse(convert_fault::missing_outline_patch, "footprint", inside(id), square);
+                    refuse_target(convert_fault::missing_outline_patch, {"footprint", id},
+                                  {"patch", patch_name(lattice)}, square);
                 destination = static_cast<std::size_t>(found - patches_.begin());
                 if (destination != at) {
                     charge(budget, 3 * sizeof(footprint_move) + id.size() + patch.key.surface_id.size() +

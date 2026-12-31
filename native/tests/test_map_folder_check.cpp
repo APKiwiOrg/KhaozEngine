@@ -226,6 +226,59 @@ TEST_CASE("a row that both formats do not give alike is named with its kind and 
     }
 }
 
+TEST_CASE("an agreed difference covers nothing else about the same thing") {
+    // The outline moved, so its anchor and its pin may differ, and a floor has no digest over the whole map any more.
+    constexpr text_change pin{
+        R"({"kind":"Record","ownerId":"b/door-bottom")",
+        R"({"kind":"Record","ownerId":"beside-outline","transform":{"x":12.25,"y":0.5,"z":-3.125,)"
+        R"("yawRadians":0.3709999918937683,"scale":1.2000000476837158},)"
+        R"("sourceDigest":"19a450f9119bc800d5c3552b0e54186ea001857ddbb5be6ae0d7843dd70cb1d8"},)"
+        R"({"kind":"Record","ownerId":"b/door-bottom")"};
+    struct hidden {
+        check_kind kind;
+        std::string_view name;
+        text_change change;
+        /// The pin of an outline fits one place only, so another place differs in both.
+        std::uint64_t count = 1;
+    };
+    const std::array pinned{
+        hidden{check_kind::surface, "ledge", {R"("upperOffsetUnits":300)", R"("upperOffsetUnits":290)"}},
+        hidden{check_kind::transform,
+               "beside-outline Record",
+               {R"("ownerId":"beside-outline","transform":{"x":12.25)",
+                R"("ownerId":"beside-outline","transform":{"x":12.5)"},
+               2},
+        hidden{check_kind::transform,
+               "beside-outline Record digest",
+               {"19a450f9119bc800d5c3552b0e54186ea001857ddbb5be6ae0d7843dd70cb1d8",
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+    };
+    const std::array plain{
+        hidden{check_kind::record,
+               "beside-outline",
+               {R"("slotCells":[60,61,124,125],"lower":{"kind":0,"surfaceId":"ledge")",
+                R"("slotCells":[60,61,124],"lower":{"kind":0,"surfaceId":"ledge")"}},
+    };
+    const auto models = models_of("yard");
+    const auto look = [&](const std::string& map, std::span<const hidden> rows) {
+        const auto files = files_of(map);
+        folder_budget budget;
+        const auto same = check_folder(lease_of(map), files, models, budget);
+        REQUIRE(std::holds_alternative<check_report>(same));
+        for (const auto& row : rows) {
+            CAPTURE(row.name);
+            const auto failure = refused(check_folder(lease_of(changed(map, row.change)), files, models, budget));
+            CHECK(failure.kind.view() == check_kind_names.at(static_cast<std::size_t>(row.kind)));
+            CHECK(failure.name.view() == row.name);
+            const auto &now = failure.report.of(row.kind), &before = std::get<check_report>(same).of(row.kind);
+            CHECK(now.different == row.count);
+            CHECK(now.equal + now.approved == before.equal + before.approved - row.count);
+        }
+    };
+    look(with({pin}), pinned);
+    look(yard(), plain);
+}
+
 TEST_CASE("what a map resolves to differs in the things that a change reaches") {
     struct change {
         text_change text;

@@ -7483,6 +7483,10 @@ outline. Any other difference is `self_check` with the kind, the name and the sq
 format 9 does not open as a whole is `unreadable_source` with its `refusal_reason`. What a window takes from the `reach`,
 `ids` and `places` pages is not compared.
 
+A caller that measures can ask for `convert_work::write_only`. Its answer has no `checked`, which says that nothing was
+compared. `write_time` and `check_time` give the time of both parts. A refusal names the row in `kind` and `subject`,
+and in `target` the thing that the row names and the map does not have.
+
 The check runs without the limits of a whole expansion, which guard a player. Its time grows with the patches. A floor
 of many patches with outlines of one space is the exception: a seat walks all outlines that touch each other, as in
 format 9, so the time grows with the objects times these patches. Its memory is charged from the length of the files,

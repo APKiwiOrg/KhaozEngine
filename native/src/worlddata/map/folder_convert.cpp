@@ -15,6 +15,7 @@
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -265,24 +266,30 @@ template <typename Row> const Row* writer_row_at(std::span<const Row> rows, cons
 void name_writer_thing(convert_failure& result, const conversion::thing_row& row) {
     result.kind = thing_list_names[static_cast<std::size_t>(row.list)];
     const canonical_object members(row.text);
-    for (const std::string_view field_name : {"id", "placementId", "instanceId", "ownerId"}) {
-        if (const auto id = members.find(field_name)) {
-            result.subject = refusal_text(canonical_decoded(*id));
-            break;
+    const auto id = [&] {
+        switch (row.list) {
+        case thing_list::transfer:
+            return conversion::field(members.at("binding"), "worldId");
+        case thing_list::attachment:
+            return members.at("placementId");
+        case thing_list::transform:
+            return members.at("ownerId");
+        case thing_list::plant_owner:
+            return conversion::field(members.at("owner"), "id");
+        case thing_list::area:
+            return members.at("name");
+        default:
+            return members.at("id");
         }
-    }
+    }();
+    result.subject = refusal_text(canonical_decoded(id));
 }
 
 void name_writer_patch(convert_failure& result, const conversion::patch_piece_row& row) {
-    const canonical_object key(conversion::field(row.text, "key"));
-    auto name = canonical_decoded(key.at("surfaceId"));
-    name.append(" (")
-        .append(conversion::inside(key.at("slotX")))
-        .append(",")
-        .append(conversion::inside(key.at("slotZ")))
-        .append(")");
+    std::string surface;
     result.kind = "patch";
-    result.subject = refusal_text(name);
+    result.subject =
+        refusal_text(conversion::patch_name(conversion::key_from(conversion::field(row.text, "key"), surface)));
 }
 
 convert_failure writer_row(const folder_failure& error, const rows& gathered, std::int64_t old_mark) {
@@ -449,15 +456,22 @@ convert_failure check_refusal(const check_failure& error) noexcept {
 } // namespace
 
 convert_answer convert_folder(const open_map& source, const std::shared_ptr<const verified_assets>& models,
-                              folder_budget& budget) noexcept {
+                              folder_budget& budget, convert_work work) noexcept {
+    using clock = std::chrono::steady_clock;
     budget_scope charge_scope(budget);
     try {
         const auto lease = std::make_shared<const map_lease>(source.lease());
+        const auto start = clock::now();
         auto result = write_folder(lease, models, budget);
-        const auto checked = check_folder(lease, result.files, models, budget);
-        if (const auto* error = std::get_if<check_failure>(&checked))
-            return check_refusal(*error);
-        result.checked = std::get<check_report>(checked);
+        const auto written = clock::now();
+        result.write_time = written - start;
+        if (work == convert_work::write_and_check) {
+            const auto checked = check_folder(lease, result.files, models, budget);
+            if (const auto* error = std::get_if<check_failure>(&checked))
+                return check_refusal(*error);
+            result.checked = std::get<check_report>(checked);
+            result.check_time = clock::now() - written;
+        }
         charge_scope.keep(kept_bytes(result));
         return result;
     } catch (const conversion::conversion_refused& error) {

@@ -402,6 +402,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `khaoz_producers_foliage_patches` keeps its buffers and checks them before the layout. It asks for room for every
     instance in both.
   - Merging more than 2,147,483,647 vertices or indices of props throws `OutOfMemoryException`, also without a weld cell.
+- Native ABI 66 adds pieces of a ground path map to the `nav` area. `khaoz_nav_square_write` and
+  `khaoz_nav_square_read` turn a square of a baked map into a file and back into blocks, `khaoz_nav_world_create`,
+  `khaoz_nav_world_put` and `khaoz_nav_world_view` make path worlds of loaded blocks, and the questions of ABI 63 answer
+  on them too. `khaoz_nav_find_paths_on_stands` also names the stand of each waypoint, and `khaoz_nav_rest_heights` and
+  `khaoz_nav_find_rests` give the height of a resting body between cell centres. No public managed type uses them yet, and
+  the format of the file is still open.
+  - Links of one cell are tried by kind and then by the place and height of their target, no longer by layer number.
+    That decides between routes of one price. No recorded route changed.
+  - `khaoz_nav_read_columns` answers `KHAOZ_ERROR_UNSUPPORTED` when a rectangle holds more than 4,294,967,295 surfaces.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -930,7 +939,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 65 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 66 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

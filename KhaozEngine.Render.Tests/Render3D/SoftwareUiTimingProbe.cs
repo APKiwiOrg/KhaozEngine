@@ -13,22 +13,30 @@ using KhaozEngine.Imaging;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.Render2D.Internal;
+#if !UI_COST_CONSOLE
 using KhaozEngine.Tests.Native;
 using Xunit;
 using Xunit.Abstractions;
+#endif
 
 namespace KhaozEngine.Tests.Render3D;
 
+#if UI_COST_CONSOLE
+public sealed class SoftwareUiTimingProbe(Action<string> write)
+#else
 public sealed class SoftwareUiTimingProbe(ITestOutputHelper output)
+#endif
 {
     private readonly record struct Tile(Vector4 Bounds, string Style, bool Panel, bool Icon, string? Text, bool SoftText);
 
+#if !UI_COST_CONSOLE
     [NativeTheory]
     [Trait("Category", "Diagnostic")]
     [InlineData(2560, true)]
     [InlineData(3840, true)]
     [InlineData(2560, false)]
     [InlineData(3840, false)]
+#endif
     public void ReportSoftwareUiRatio(int width, bool grid)
     {
         using var device = new CppVulkanProvider().CreateHeadless().Device;
@@ -157,7 +165,12 @@ public sealed class SoftwareUiTimingProbe(ITestOutputHelper output)
         string name = grid ? "grid" : "controls";
         string result = ratios.Count == 0 ? "below timing floor" :
             string.Create(CultureInfo.InvariantCulture, $"{ratios[0]:F2}x / {ratios[ratios.Count / 2]:F2}x");
-        output.WriteLine($"{adapter} | {name} {width}x{height} | new / today min / median {result} | {ratios.Count}/17 valid");
+        string line = $"{adapter} | {name} {width}x{height} | new / today min / median {result} | {ratios.Count}/17 valid";
+#if UI_COST_CONSOLE
+        write(line);
+#else
+        output.WriteLine(line);
+#endif
     }
 
     private static List<Tile> Layout(bool grid)

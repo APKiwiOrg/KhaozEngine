@@ -3401,10 +3401,12 @@ Behind a hole the level goes on at the stand within a step of the last height. T
 `khaoz_nav_find_rests` names. The two answers differ on purpose where a body stands over the edge of a deck: only the
 ground is under it, and it is still on the level of the deck.
 
-A view answers from the newest list. A route's ranks count in that list as long as `khaoz_nav_route_step` calls the route
-current. Every column on the way lies within the body's radius of the leg when the feet do, and a current route holds the
-blocks of all those columns, so such feet never get `BLOCK`. During a drop the route may be old. Pass the drop then: the
-blocks that it holds answer, also when the newest list has others in their place, and every other block counts as missing.
+A view answers from the newest list. A route's ranks count in that list as long as `khaoz_nav_route_step` calls the
+route current. Every column on the way lies within the body's radius of the leg when the feet do, and a current route
+holds the blocks of all those columns, so such feet never get `BLOCK`. A follower that takes a waypoint early stands
+farther from its next leg for some ticks. It can get `BLOCK` there, or `NO` on a slope behind a corner, and steers on
+until it comes closer. During a drop the route may be old. Pass the drop then: the blocks that it holds answer, also
+when the newest list has others in their place, and every other block counts as missing.
 
 **What a list checks.** A file cannot know which stands another square has. So a new list follows each step, note and
 link that leaves one of its blocks, and refuses it with the column where the stand is missing. It looks again only at the

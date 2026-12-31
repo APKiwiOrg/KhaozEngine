@@ -184,13 +184,13 @@ class block_body {
     connected_areas areas_;
 };
 
-/// The stand of a column that is nearest to a height, and the lower one of two at the same distance.
+/// The stand in a column of a block that is nearest to a height, and the lower one of two at the same distance.
 struct near_stand {
     uint8_t rank{no_rank};
     float height{std::numeric_limits<float>::quiet_NaN()};
     float distance{std::numeric_limits<float>::infinity()};
 };
-[[nodiscard]] near_stand nearest_stand(const block_body& body, int x, int z, float height) noexcept;
+[[nodiscard]] near_stand nearest_stand(const block_body& body, direction column, float height) noexcept;
 
 /// What the blocks of one file share: where they are from and what the file relied on.
 struct block_source {

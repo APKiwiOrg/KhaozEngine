@@ -27,7 +27,7 @@ uint8_t world_ground::nearest_rank(khaoz_nav_vector point) const noexcept {
     const auto* body = columns_.body_at(column->x, column->z);
     if (!body)
         return 0;
-    const auto rank = nearest_stand(*body, in_block_of(column->x), in_block_of(column->z), point.y).rank;
+    const auto rank = nearest_stand(*body, {in_block_of(column->x), in_block_of(column->z)}, point.y).rank;
     return rank == no_rank ? uint8_t{0} : rank;
 }
 

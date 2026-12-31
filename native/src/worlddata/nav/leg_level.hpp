@@ -21,6 +21,11 @@ class level_columns {
             enter(place);
         return found_;
     }
+    /// The stand of a column that is nearest to a height. None in a column that is empty or lacks its block.
+    [[nodiscard]] near_stand nearest(direction column, float height) noexcept {
+        const auto* body = at(column);
+        return body ? nearest_stand(*body, {in_block_of(column.x), in_block_of(column.z)}, height) : near_stand{};
+    }
     /// The first block that an answer needed and did not find.
     [[nodiscard]] std::optional<block_place> lacking() const noexcept { return lacking_; }
     void ask_again() noexcept {

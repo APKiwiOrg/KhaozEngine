@@ -176,10 +176,10 @@ uint8_t block_body::same_layer(uint32_t surface, stand_place at, std::size_t to)
     return unnoted_rank(at.rank, true, stand_count(nx, nz));
 }
 
-near_stand nearest_stand(const block_body& body, int x, int z, float height) noexcept {
+near_stand nearest_stand(const block_body& body, direction column, float height) noexcept {
     near_stand nearest;
     uint8_t rank = 0;
-    const auto [first, count] = body.columns().column(x, z);
+    const auto [first, count] = body.columns().column(column.x, column.z);
     for (uint32_t surface = first; surface < first + count; ++surface) {
         if (!body.stands(surface))
             continue;

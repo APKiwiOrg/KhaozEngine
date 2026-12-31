@@ -51,10 +51,8 @@ class level_way {
     [[nodiscard]] bool holds(std::optional<direction> column, float feet) noexcept {
         if (!open())
             return false;
-        const auto* body = column ? columns_->at(*column) : nullptr;
-        const auto nearest =
-            body ? nearest_stand(*body, in_block_of(column->x), in_block_of(column->z), feet) : near_stand{};
-        if (body && last_.x == column->x && last_.z == column->z)
+        const auto nearest = column ? columns_->nearest(*column, feet) : near_stand{};
+        if (column && last_.x == column->x && last_.z == column->z)
             return nearest.rank == last_.layer;
         if (replaced_ && !(column && replaced_->x == column->x && replaced_->z == column->z))
             return false;
@@ -96,7 +94,7 @@ class level_way {
             take({rank, column.x, column.z}, *body);
             return;
         }
-        const auto nearest = nearest_stand(*body, in_block_of(column.x), in_block_of(column.z), height_);
+        const auto nearest = columns_->nearest(column, height_);
         if (!(nearest.distance <= step_))
             return;
         // Beside the last stand the notes know every stand, so this one is on another level that goes on from here.
@@ -188,10 +186,9 @@ void level_columns::enter(block_place place) noexcept {
 
 std::optional<node> stand_under(level_columns& columns, khaoz_nav_vector feet) noexcept {
     const auto column = columns.world().column_of(feet.x, feet.z);
-    const auto* body = column && std::isfinite(feet.y) ? columns.at(*column) : nullptr;
-    if (!body)
+    if (!column || !std::isfinite(feet.y))
         return std::nullopt;
-    const auto rank = nearest_stand(*body, in_block_of(column->x), in_block_of(column->z), feet.y).rank;
+    const auto rank = columns.nearest(*column, feet.y).rank;
     return rank == no_rank ? std::nullopt : std::optional(node{rank, column->x, column->z});
 }
 

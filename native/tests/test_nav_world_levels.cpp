@@ -440,6 +440,7 @@ TEST_SUITE("nav_world_levels") {
         // Somebody digs a cellar under the landing while the body is in the air, so its floor has another rank.
         khaoz_nav_refusal refusal{};
         std::vector<khaoz_worldstore_token> blocks;
+        blocks.reserve(after.pieces.files.size());
         for (const auto& [square, file] : after.pieces.files)
             blocks.push_back(nav_test::read_blocks(after.pieces, square));
         REQUIRE(khaoz_nav_world_change(world.token(), blocks.data(), static_cast<uint32_t>(blocks.size()), nullptr, 0,
@@ -539,13 +540,16 @@ TEST_SUITE("nav_world_levels") {
     TEST_CASE("rows that a call reads must lie apart from those that it writes") {
         const level_world world(storeys());
         std::array<khaoz_nav_leg_body, 2> bodies{};
-        CHECK(khaoz_nav_world_check_levels(world.token(), bodies.data(), 2,
-                                           reinterpret_cast<khaoz_nav_world_verdict*>(&bodies[1])) ==
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): The overlap of input and output is the case.
+        auto* over_a_body = reinterpret_cast<khaoz_nav_world_verdict*>(&bodies[1]);
+        CHECK(khaoz_nav_world_check_levels(world.token(), bodies.data(), 2, over_a_body) ==
               KHAOZ_ERROR_INVALID_ARGUMENT);
         std::array<khaoz_nav_world_verdict, 2> verdicts{};
         const khaoz_nav_vector feet{};
-        CHECK(khaoz_nav_world_stands_under(world.token(), &feet, 1, reinterpret_cast<khaoz_nav_stand*>(verdicts.data()),
-                                           verdicts.data()) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): The overlap of two outputs is the case.
+        auto* over_a_verdict = reinterpret_cast<khaoz_nav_stand*>(verdicts.data());
+        CHECK(khaoz_nav_world_stands_under(world.token(), &feet, 1, over_a_verdict, verdicts.data()) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(khaoz_nav_world_check_levels(world.token(), nullptr, 0, nullptr) == KHAOZ_OK);
     }
 }

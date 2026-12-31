@@ -605,10 +605,10 @@ typedef struct khaoz_nav_leg_body {
 /* down where it lands. In the air within a step of a level it can get YES. */
 /* The level is followed by the layers of the bake, from a waypoint along the leg and then to the side to the feet. */
 /* YES takes one of three ways to the side, the straight one or one around a corner. In the column of the feet the */
-/* stand with the nearest height decides, as in khaoz_nav_find_rests, but one above them never counts when the body */
-/* fits under it. Where the level has no stand there, beside a wall for example, its last height on that way counts */
-/* when the feet are within the body's step of it and no other stand is nearer. Behind a hole no stand belongs to */
-/* the level any more. Areas do not affect it. */
+/* stand with the nearest height decides, as in khaoz_nav_find_rests. Where the level has no stand there, beside a */
+/* wall for example, its last height on that way counts when the feet are within the body's step of it and no other */
+/* stand is nearer. A level never counts when the body fits between it and the feet, or between it and a captured */
+/* surface that the feet are nearer to. Behind a hole no stand belongs to the level any more. Areas do not affect it. */
 /* A view answers from the newest list, and the ranks of a route only hold there while the route is current. Ask */
 /* khaoz_nav_route_step first, and again when a change may have come before the answer is used. */
 /* BLOCK says that no way gives YES and that one needs a block that exists and is not loaded. A block that the */
@@ -621,7 +621,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_check_levels(khaoz_worldstore_
                                                                const khaoz_nav_leg_body* bodies, uint32_t count,
                                                                khaoz_nav_world_verdict* on_level);
 /* The stand under each body: the one whose height at rest is nearest to the feet, the lower one of two, as in */
-/* khaoz_nav_find_rests. NO with KHAOZ_NAV_NO_RANK where the column has none. It takes a view or a drop too. */
+/* khaoz_nav_find_rests, but only the block of that column has to be loaded. NO with KHAOZ_NAV_NO_RANK where the */
+/* column has none. It takes a view or a drop too. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_stands_under(khaoz_worldstore_token view,
                                                                const khaoz_nav_vector* feet, uint32_t count,
                                                                khaoz_nav_stand* stands, khaoz_nav_world_verdict* found);

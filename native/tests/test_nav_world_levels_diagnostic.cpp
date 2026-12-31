@@ -79,18 +79,26 @@ class side_probe {
                         if (surface.headroom < static_cast<float>(map.body.height))
                             continue;
                         ++places;
-                        if (std::abs(surface.height - height) > apart)
-                            bodies.push_back(on_leg(route, i, {way.x + beside.x, surface.height, way.z + beside.z}));
+                        if (std::abs(surface.height - height) <= apart)
+                            continue;
+                        bodies.push_back(on_leg(route, i, {way.x + beside.x, surface.height, way.z + beside.z}));
+                        stands_.push_back(std::ranges::any_of(map.layers, [&](const nav::layer& other) {
+                            const auto there = other.cell(cell->x + dx, cell->z + dz);
+                            return there.accepted && there.surface == surface.height;
+                        }));
                     }
                 }
             count(world, map, way.layer, bodies, height);
             bodies.clear();
+            stands_.clear();
         }
     }
 
-    std::size_t places{}, far{}, today_yes{}, new_yes{}, new_over{}, only_new{};
+    std::size_t places{}, far{}, today_yes{}, new_yes{}, new_over{}, on_stand{}, only_new{};
 
   private:
+    std::vector<bool> stands_; ///< Whether each surface that is asked for carries a body.
+
     void count(khaoz_worldstore_token world, const nav::map& map, int32_t layer,
                const std::vector<khaoz_nav_leg_body>& bodies, float height) {
         std::vector<khaoz_nav_world_verdict> verdicts(bodies.size());
@@ -103,6 +111,7 @@ class side_probe {
             today_yes += static_cast<std::size_t>(today);
             new_yes += static_cast<std::size_t>(now);
             new_over += static_cast<std::size_t>(now && bodies[i].feet.y > height);
+            on_stand += static_cast<std::size_t>(now && stands_[i]);
             only_new += static_cast<std::size_t>(now && !today);
         }
     }
@@ -468,10 +477,11 @@ TEST_SUITE("nav_world_levels_diagnostic") {
             const auto& side = walker.side();
             CHECK(side.only_new == 0);
             CHECK(side.new_over == side.new_yes);
+            CHECK(side.on_stand == 0);
             std::cout << "LEVELS " << file.stem().string() << " beside the waypoints places " << side.places
                       << " on another floor " << side.far << " today yes " << side.today_yes << " new yes "
-                      << side.new_yes << " with the feet over it " << side.new_over << " only new " << side.only_new
-                      << '\n';
+                      << side.new_yes << " with the feet over it " << side.new_over << " on a stand " << side.on_stand
+                      << " only new " << side.only_new << '\n';
             if (!rounds.empty())
                 time_calls(*whole.bodies[0]->owner, walker.world(), walker.near_bodies(), std::stoi(rounds));
         }

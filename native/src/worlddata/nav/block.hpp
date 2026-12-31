@@ -211,6 +211,10 @@ class block : public retired_nav {
     [[nodiscard]] const digest256& digest() const noexcept { return digest_; }
     [[nodiscard]] const block_source& source() const noexcept { return *source_; }
     [[nodiscard]] const surface_columns& ground() const noexcept { return *ground_; }
+    /// The columns that the footprint of a body reads. Heights that no captured surface has only carry the ranks.
+    [[nodiscard]] const surface_columns& read_by(const block_body& body) const noexcept {
+        return body.own() == own_columns::stands ? *ground_ : body.columns();
+    }
     [[nodiscard]] std::span<const water_facts> water() const noexcept { return water_; }
     [[nodiscard]] std::span<const block_body> bodies() const noexcept { return bodies_; }
     /// Without what the blocks of one file share.

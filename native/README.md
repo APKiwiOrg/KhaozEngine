@@ -3411,24 +3411,28 @@ is enough, so the answer does not depend on how the map lies.
 
 | In the column of the feet | On the level of the leg |
 | --- | --- |
-| The level has a stand | When it is the stand with the height nearest to the feet, the lower one of two, and the body does not fit under it |
-| It has none, beside a wall or over an edge | When the feet are within a step of the last height on the way, and nearer to it than to every other stand there |
+| The level has a stand | When it is the stand with the height nearest to the feet, the lower one of two, and the body is not under it |
+| It has none, beside a wall or over an edge | When the feet are within a step of the last height on the way and nearer to it than to every other stand there, and the body is not under it |
 | It has none, and in a column before it another stand lay within a step of that height | No |
 | The column lies beyond the edge | As without any stand |
 
 A wrong yes takes a waypoint on another floor, and a wrong no costs some ticks, so in doubt the answer is no. A level
-never goes on behind a hole: what stands there may be another deck behind a rail. A deck that the body fits under does
-not count, also where the ground under the feet is no stand. A body that is less than its own height below a stand is
-on its way up to it: just over the border of a column it still has the height of the slope that it came from. A step is
-at least a millimetre here, or a body without one would lose its own level to rounding.
+never goes on behind a hole: what stands there may be another deck behind a rail. A body is under a level when it fits
+between the level and its feet. It is also under it when it fits between the level and a captured surface that the feet
+are nearer to, whether or not anybody may stand there, because on a slope the feet can be higher than the middle of their
+column. Any other body below a level is on its way up to it: just over the border of a column it still has the height of
+the slope that it came from. A step and a height are at least a millimetre here, or a body without one would lose its
+own level to rounding.
 
 Ask for a body that something carries, or that has come down in the column where it lands. In the air within a step of
 a deck the answer can be yes. Feet on a surface where nothing may stand, more than a step above the level, can get yes
 for the level below them too. On the way to the first waypoint `from.rank` is `KHAOZ_NAV_NO_RANK`, and a greater one is
 refused as a wrong argument.
 
-The stand under a body is the one that `khaoz_nav_find_rests` names. The two answers differ on purpose where a body
-stands over the edge of a deck: only the ground is under it, and it is still on the level of the deck.
+The stand under a body has the rank that `khaoz_nav_find_rests` names when both can answer. It reads the column of the
+feet alone, so it also answers where a block that the rest question needs around them is not loaded. It differs from the
+level of a leg on purpose where a body stands over the edge of a deck: only the ground is under it, and it is still on
+the level of the deck.
 
 A view answers from the newest list. A route's ranks count in that list as long as `khaoz_nav_route_step` calls the
 route current. `BLOCK` says that no way gave a yes and that one needs a block that exists and is not loaded. Every

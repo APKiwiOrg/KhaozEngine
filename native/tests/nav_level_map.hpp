@@ -23,6 +23,7 @@ struct level_map {
     float cell{0.25F};
     double step{0.4};
     double radius{0.2};
+    double body_height{1.8};
 
     int width, height;
     nav::direction first{}; ///< Its first column in the world that it is a window of.
@@ -72,6 +73,7 @@ struct level_map {
         part.cell = cell;
         part.step = step;
         part.radius = radius;
+        part.body_height = body_height;
         part.first = {first.x + from.x, first.z + from.z};
         const auto inside = [&](int x, int z) { return x >= 0 && x < size.x && z >= 0 && z < size.z; };
         for (std::size_t level = 0; level < levels.size(); ++level)
@@ -201,7 +203,7 @@ struct level_map {
         input.layers = layers.data();
         input.links = renamed.data();
         input.columns = rows.columns;
-        input.body = {radius, 1.8, 0.5, step, 0, 0, 0, {}};
+        input.body = {radius, body_height, 0.5, step, 0, 0, 0, {}};
         input.layer_count = static_cast<uint32_t>(layers.size());
         input.link_count = static_cast<uint32_t>(renamed.size());
         khaoz_worldstore_token map = 0;

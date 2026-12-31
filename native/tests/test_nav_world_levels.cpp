@@ -293,6 +293,7 @@ TEST_SUITE("nav_world_levels") {
         auto map = storeys();
         map.at({0, 10, 5}) = gap;
         map.closed[{10, 5}] = {{0.0F, 3.0F, 0}};
+        map.at({0, 14, 5}) = gap;
         const map_leg deck{node{1, 2, 4}, {1, 18, 4}};
         const map_leg ground{node{0, 2, 4}, {0, 18, 4}};
         for (const auto first : places) {
@@ -300,10 +301,65 @@ TEST_SUITE("nav_world_levels") {
             const level_world world(map, first);
             CHECK(world.only_new(deck, world.at(2.6F, 0.0F, 1.3F)) == no);
             CHECK(world.only_new(ground, world.at(2.6F, 0.0F, 1.3F)) == yes);
-            // The body is 1.8 m high. Where it does not fit under the deck, it is on its way up to it.
-            CHECK(world.only_new(deck, world.at(2.6F, 1.19F, 1.3F)) == no);
-            CHECK(world.on(deck, world.at(2.6F, 1.21F, 1.3F)) == yes);
+            // Nothing is captured under the deck here.
+            CHECK(world.only_new(deck, world.at(3.6F, 0.0F, 1.3F)) == no);
+            CHECK(world.only_new(deck, world.at(2.6F, 1.49F, 1.3F)) == no);
+            CHECK(world.on(deck, world.at(2.6F, 1.51F, 1.3F)) == yes);
         }
+    }
+
+    TEST_CASE("a body that comes up a slope is on the deck at its end before it has the height of it") {
+        const map_leg deck{node{1, 2, 4}, {1, 18, 4}};
+        for (const auto& [height, feet] : {std::pair{0.4F, 0.1F}, {1.5F, 1.1F}, {3.0F, 2.6F}}) {
+            auto map = storeys();
+            map.fill(1, height);
+            map.at({0, 10, 5}) = gap;
+            map.closed[{10, 5}] = {{0.0F, height, 0}};
+            const level_world world(map);
+            CHECK(world.on(deck, world.at(2.6F, feet, 1.3F)) == yes);
+        }
+    }
+
+    TEST_CASE("a body lower than its step is not on a deck that it fits under") {
+        auto map = storeys(12, 12);
+        map.fill(1, 0.375F);
+        map.radius = 0.06;
+        map.body_height = 0.25;
+        for (const auto& [x, z] : {std::pair{5, 4}, {5, 5}, {6, 5}}) {
+            map.at({1, x, z}) = gap;
+            map.at({0, x, z}) = gap;
+            map.closed[{x, z}] = {{0.0F, 0.375F, 0}, {0.375F, 9.0F, 0}};
+        }
+        const level_world world(map);
+        const map_leg up{node{1, 1, 1}, {1, 4, 4}};
+        const map_leg back{node{1, 4, 4}, {1, 1, 1}};
+        for (const auto& leg : {up, back}) {
+            CHECK(world.ask(leg, world.at(1.625F, 0.0F, 1.375F)).verdict == no);
+            CHECK(world.ask(leg, world.at(1.625F, 0.375F, 1.375F)).verdict == yes);
+        }
+    }
+
+    TEST_CASE("under a deck that slopes as the ground does a body away from the middle of its column is not on it") {
+        auto map = storeys();
+        map.radius = 0.1;
+        for (int x = 0; x < map.width; ++x)
+            for (int z = 0; z < map.height; ++z) {
+                map.at({0, x, z}) = 0.2F * static_cast<float>(x - 10);
+                map.at({1, x, z}) = map.at({0, x, z}) + 1.875F;
+            }
+        map.at({0, 10, 5}) = gap;
+        map.closed[{10, 5}] = {{0.0F, 1.875F, 0}};
+        const level_world world(map);
+        const auto feet = world.at(2.74F, 0.12F, 1.375F);
+        CHECK(world.only_new({node{1, 10, 2}, {1, 10, 4}}, feet) == no);
+        CHECK(world.only_new({node{0, 10, 2}, {0, 10, 4}}, feet) == yes);
+    }
+
+    TEST_CASE("a body without a height is on the level that it stands on") {
+        auto map = storeys();
+        map.body_height = 0.0;
+        const level_world world(map);
+        CHECK(world.on({node{0, 2, 4}, {0, 18, 4}}, world.at(2.625F, 0.0F, 1.125F)) == yes);
     }
 
     TEST_CASE("a body that takes no step has a millimetre between its feet and its level") {

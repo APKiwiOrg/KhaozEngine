@@ -26,6 +26,9 @@ class level_columns {
         const auto* body = at(column);
         return body ? nearest_stand(*body, {in_block_of(column.x), in_block_of(column.z)}, height) : near_stand{};
     }
+    /// Whether a captured surface leaves this much room below a height and lies nearer to the feet than the height
+    /// does.
+    [[nodiscard]] bool has_floor_under(direction column, float height, float feet, float room) noexcept;
     /// Whether the last column that was asked lies in a block that exists and is not there.
     [[nodiscard]] bool missing() const noexcept { return missing_; }
     /// The first block that an answer needed and did not find.
@@ -46,6 +49,7 @@ class level_columns {
     bool missing_{};
     block_place place_{};
     const block_body* found_{};
+    const surface_columns* read_{};
     std::optional<block_place> lacking_;
 };
 

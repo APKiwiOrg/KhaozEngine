@@ -48,8 +48,10 @@ class level_way {
         if (!there_)
             return false;
         const auto nearest = column ? columns_->nearest(*column, feet) : near_stand{};
+        if (is_under(column, feet))
+            return false;
         if (column && last_.x == column->x && last_.z == column->z)
-            return nearest.rank == last_.layer && !fits_under(height_ - feet);
+            return nearest.rank == last_.layer;
         if (replaced_ && !(column && replaced_->x == column->x && replaced_->z == column->z))
             return false;
         const float distance = std::abs(feet - height_);
@@ -57,9 +59,10 @@ class level_way {
     }
 
   private:
-    /// Whether the body has room below a stand that is this far over its feet.
-    [[nodiscard]] bool fits_under(float over) const noexcept {
-        return over >= static_cast<float>(columns_->numbers().height);
+    /// Whether the body has room between the level and its feet, or a floor that they are nearer to.
+    [[nodiscard]] bool is_under(std::optional<direction> column, float feet) const noexcept {
+        const float room = std::max(static_cast<float>(columns_->numbers().height), 0.001F);
+        return height_ - feet >= room || (column && columns_->has_floor_under(*column, height_, feet, room));
     }
     [[nodiscard]] static stand_place place_of(node stand) noexcept {
         return {in_block_of(stand.x), in_block_of(stand.z), static_cast<uint8_t>(stand.layer)};
@@ -146,16 +149,32 @@ void level_columns::enter(block_place place) noexcept {
     known_ = true;
     place_ = place;
     found_ = nullptr;
+    const block* facts = nullptr;
     if (holds_) {
         const auto held = std::ranges::find(held_, place, [](const auto& facts) { return facts->place(); });
         if (held != held_.end())
-            found_ = &(*held)->bodies()[body_];
+            facts = held->get();
     } else if (const auto* loaded = world_->find(place)) {
-        found_ = &loaded->bodies[body_];
+        facts = loaded->facts.get();
+    }
+    if (facts) {
+        found_ = &facts->bodies()[body_];
+        read_ = &facts->read_by(*found_);
     }
     missing_ = !found_ && world_->exists(place);
     if (missing_ && !lacking_)
         lacking_ = place;
+}
+
+bool level_columns::has_floor_under(direction column, float height, float feet, float room) noexcept {
+    if (!at(column))
+        return false;
+    const auto [first, count] = read_->column(in_block_of(column.x), in_block_of(column.z));
+    for (uint32_t surface = first; surface < first + count; ++surface)
+        if (const float floor = read_->height(surface);
+            height - floor >= room && std::abs(feet - floor) < height - feet)
+            return true;
+    return false;
 }
 
 std::optional<node> stand_under(level_columns& columns, khaoz_nav_vector feet) noexcept {

@@ -32,6 +32,11 @@ struct opened {
         REQUIRE(found != nullptr);
         return *found;
     }
+    [[nodiscard]] map_folder& map() {
+        auto* found = std::get_if<map_folder>(&answer);
+        REQUIRE(found != nullptr);
+        return *found;
+    }
 };
 
 template <typename Value> const Value& given(const folder_answer<std::optional<Value>>& answer) {

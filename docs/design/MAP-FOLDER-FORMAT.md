@@ -259,8 +259,8 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | `kemap/walk-settings/1` | `supportRecipe`, `resolverIdentity` or null | path files | floors, water media, bounds, plant layers, models |
 | `kemap/surface-settings/1` | one surface row of `map.json` | path files, for each floor that their squares name | every other floor |
 | `kemap/water-medium/1`, **as in format 9** | one medium: the name, a zero byte, then the object | path files, for each medium that their water names | every other medium |
-| `kemap/model-boxes/1` (16) | asset: `sourceUnitsToMetres`, `renderBounds`, `lodBounds`, `lightBounds` or null, radius of `MapSceneShapeReach`, hashes of its support files, hashes of its light files. Prefab: hash of its file, then `[asset,digest]` by id | a reader of reach pages | mesh and texture inside the same box |
-| `kemap/model-solid/1` (16) | asset: `sourceUnitsToMetres`, collider hash or null, support hashes in list order. Prefab: `[type,key,localTransform,shape]` in file order, the captured support attachments with their poses, then `[asset,digest]` by id. Water media are in it. Lights, markers and roofs are not | path files | colours, meshes, lights |
+| `kemap/model-boxes/1` (16) | asset: `sourceUnitsToMetres`, `renderBounds`, `lodBounds`, `lightBounds` or null, radius of `MapSceneShapeReach`, `[id,hash]` of each support file, `[id,hash]` of each light file, both in list order. Prefab: hash of its file, then `[asset,digest]` by id | a reader of reach pages | mesh and texture inside the same box |
+| `kemap/model-solid/1` (16) | asset: `sourceUnitsToMetres`, collider hash or null, `[id,hash]` of each support file in list order. Prefab: `[type,key,localTransform,shape]` in file order, the captured support attachments with their poses, then `[asset,digest]` by id. Water media are in it. Lights, markers and roofs are not | path files | colours, meshes, lights |
 | `kemap/square/1` | x, z, `[kind,digest]` in the order of this table | the region digest, the answer after an edit | names people read, file form |
 | `kemap/region/1` | x, z, `[x,z,square digest]` | the world digest. Stands in `world` | what reaches in, file form |
 | `kemap/settings/1` | `map.json` as one object without `formatVersion`, `displayName`, `squareMetres`, `regionSquares`, `numericIdHighWaterMark` | the world digest | a new object |
@@ -292,6 +292,8 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | patch | its ground row, the row of its floor when that is in `things`, the transform of the floor |
 | record | its row, its transform, the `kemap/thing/1` of each chain that a strip or a portal names, in the order `lowerChain`, `upperChain`, `bandBottom`, `bandTop`, then `[floor,transform]` of each moved floor under its own points |
 | light | its row, its transform |
+
+**The id of a support or light file belongs to both digests of a model.** It is a part of the names of the floors, rooms and lights in the file, and an attachment row takes a file away by its id. So a file with the same bytes and a new id is another model.
 
 A **transfer** is in `kemap/game/1` and in no thing. It exists only for an unpacked building (`MapPrefabValidation.RequireDocument`), and that one is removed, brings no shape and has no reach row. Transfers hold names and numbers.
 
@@ -357,11 +359,14 @@ For every file, in this order:
 | a page gives a file a length over its limit | `over_limit` at that file |
 | `world.jsonl` missing, unreadable or with conflict marks | `rebuild_needed` |
 | `map.json` edited by hand | `wrong_length` or `wrong_hash` at `map.json` |
-| a model has another box than in `models` | `models_changed`, with its name |
+| a model has another box than in `models` | `models_changed`, with its name and the line in `models` |
+| `models` names a model that the reader does not have | `missing_target`, with its name and the line in `models` |
+| nobody has compared the models | `models_unchecked`. This is no refusal: the map is open and can be read |
 
 - Every answer names the file, the expected and the found length and hash.
 - **A reader cannot tell a merge from damage.** Both are a wrong hash. The text says so: "Run `rebuild` if you merged or edited. Otherwise take the file from Git."
-- **What makes a reach page stale:** a moved or changed thing, which the save handles, or a model with another box, which it cannot see. A reader with the models compares `kemap/model-boxes/1` for every row of `models` when it opens the map. A reader without models takes the page as it is and says `models_unchecked`.
+- **What makes a reach page stale:** a moved or changed thing, which the save handles, or a model with another box, which it cannot see. A reader with the models compares `kemap/model-boxes/1` for every row of `models` before it uses a reach page. A reader without models takes the page as it is and says `models_unchecked`. Every map says that after opening, and only a comparison without a difference ends it.
+- **That comparison proves the boxes of the models on the page, and no more.** It does not see a model that the map uses and the page does not name, and it does not read the colliders in `kemap/model-solid/1`. A path file compares those itself.
 - A reader never lists the folder. A save and `rebuild` do. They name files that do not fit the rule of section 1 and never delete them.
 
 **A load never makes a page again. It refuses, and only `rebuild` writes pages.** The region page is what holds the hashes of its pieces. A load that made it again would accept 64 squares that nobody has checked, and damage would become the new truth without a word. It would also bring the writer, the lock and all models into every game client, and could read thousands of files in the middle of a load. It would save one flush for each page of an edit.
@@ -597,4 +602,4 @@ A chain on the ground, a chain that its transform raises by 1 m, and the strip `
 | rooms | `9fa549cf098cc4fbff850abcac7ef0a6a929a411cb3fc9f794f06d69e79c9665` | `f42a2ed1f83fd26a8b6571ba4258a7cd8a671dcef0f286361785df0850fc5272` |
 | shore | `bbefb16ef55d7069fd17dac52dae57ed74d1cac742e0eece450a3f3c99693545` | `2f97d5972853c51a27294def1462d2f94b77638182c075fdc178149c452631be` |
 | stacked | `fea53816517210a4ef18f7c1e78584930097300628ca01dd18d2dc4939f72bc5` | `12d8ec6d776614cbaa0f5fd90d7edbe162a008646551c4562d66450f0f36d341` |
-| yard | `82c5a3f8c073eb6ffb755fdfc3fa1eddd7118f42f1e1c9a2f2add71f91bc2cb7` | `d65d5c4714a5428b73e544fa20112335c2ea43244dc2851227fe9df93b5593ab` |
+| yard | `e3db86efc5b82dbae4f66f44e09532e00404231d8559817af7adaafe1e13196f` | `d65d5c4714a5428b73e544fa20112335c2ea43244dc2851227fe9df93b5593ab` |

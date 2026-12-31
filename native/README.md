@@ -7411,7 +7411,7 @@ logging to print a specific underlying render stream.
 | `folder_lines`, `folder_cells` | the one canonical form of a line, checked without taking memory for it |
 | `folder_pages`, `folder_name_pages`, `folder_settings` | the start page and all other pages, and `map.json` |
 | `folder_numbers` | which square has given a number |
-| `map_folder` | opens a map, gives its pages and finds a name or a number |
+| `map_folder` | opens a map, gives its pages, finds a name or a number and compares the models |
 | `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
 | `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
@@ -7427,6 +7427,11 @@ between. `used()` is what the open map and its pages hold, `peak()` the most at 
 the budget as it was. A refusal is a `folder_failure` with the fault, the file, the expected and the found length and
 hash, and the line. An empty answer always means that no page names such a file. `staged_files()` counts files that still
 have the name of a save that did not finish, `reads()` the files and bytes that were read.
+
+`map_folder::check_models` compares the boxes of every model on the page `models` with those of the caller. It answers
+`models_changed` with the first model that differs, and `missing_target` with a model that the caller does not have.
+Until it finds no difference `models_unchecked()` is true. Nothing calls it yet, and a map without models opens and reads
+as before.
 
 `over_budget` and `out_of_memory` say something about this moment and nothing about the file. `folder_refusal` turns
 every exception into an answer, so each way in which a library or a system reports a lack of memory ends there. A wrong

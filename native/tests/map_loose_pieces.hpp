@@ -90,7 +90,8 @@ inline std::shared_ptr<const verified_assets> models_of(std::string_view name) {
     return std::get<std::shared_ptr<const verified_assets>>(std::move(verified));
 }
 
-/// The models of the yard after somebody has edited these files and has put them into the manifest again.
+/// The models of the yard after somebody has edited these files, or the manifest itself, and has put their hashes into
+/// the manifest again.
 inline std::shared_ptr<const verified_assets>
 yard_models_with(const std::map<std::string_view, std::string>& edited_files) {
     const auto file = [](std::string_view path) {
@@ -98,9 +99,11 @@ yard_models_with(const std::map<std::string_view, std::string>& edited_files) {
     };
     const auto hash = [](std::string_view text) { return hex_text(sha256(std::as_bytes(std::span(text)))); };
     constexpr std::string_view root = "assets/manifest";
-    auto manifest = file(root);
+    const auto rows = edited_files.find(root);
+    auto manifest = rows == edited_files.end() ? file(root) : rows->second;
     for (const auto& [path, text] : edited_files)
-        manifest = changed(std::move(manifest), {hash(file(path)), hash(text)});
+        if (path != root)
+            manifest = changed(std::move(manifest), {hash(file(path)), hash(text)});
     const auto manifest_hash = hash(manifest);
     const std::array roots{std::optional(asset_reference_input{"manifest", root, manifest_hash, 1})};
     auto verified = verify_assets(map_prefab_inventory_trace::graph(roots, [&](const asset_reference& row) {

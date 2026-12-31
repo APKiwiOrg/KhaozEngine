@@ -448,8 +448,8 @@ TEST_CASE("the floors that a prefab file holds itself belong to its solid digest
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
     model_digests models(scope, *std::get<std::shared_ptr<const verified_assets>>(verified));
     // A second writer has made these.
-    CHECK(models.prefab_solid("house") == "84ab73576436c4d1d2162efb2a3f395d");
-    CHECK(models.prefab_boxes("house") == "217124e73de087ae6a26be38e1b536a0");
+    CHECK(models.prefab_solid("house") == "0e7699fdf90b74fabccf1eaa0f035fa0");
+    CHECK(models.prefab_boxes("house") == "dd28422471a90bda5adce875195d96d9");
 }
 
 TEST_CASE("every thing of the public maps gives its written digest" * doctest::test_suite("map_folder_digests")) {

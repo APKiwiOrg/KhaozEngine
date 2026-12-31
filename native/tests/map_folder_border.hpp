@@ -122,8 +122,9 @@ class border_map {
         folder_budget budget;
         return write_pages(pieces.pieces(), of_models, budget);
     }
-    void write_all_pages() const {
-        const auto written = pages();
+    void write_all_pages() const { write_all_pages(models); }
+    void write_all_pages(const std::shared_ptr<const verified_assets>& of_models) const {
+        const auto written = pages(of_models);
         if (const auto* failure = std::get_if<folder_failure>(&written))
             FAIL(describe(*failure));
         for (const auto& file : std::get<std::vector<written_file>>(written))

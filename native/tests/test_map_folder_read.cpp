@@ -1,4 +1,5 @@
 #include "map_folder_checks.hpp"
+#include "map_loose_pieces.hpp"
 
 #include "worlddata/json/js_escape.hpp"
 #include "worlddata/map/folder_digests.hpp"
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -151,6 +153,56 @@ TEST_CASE("a map opens with its revision and its digests") {
         const auto models = map.models(folder.budget);
         REQUIRE(std::holds_alternative<std::optional<models_page>>(models));
         CHECK(std::get<std::optional<models_page>>(models).has_value() == map.start().models.has_value());
+    }
+}
+
+TEST_CASE("an open map says whether its models were compared, and which one has changed") {
+    for (const std::string_view name : {"cave", "river", "rooms", "shore", "stacked", "yard"}) {
+        CAPTURE(name);
+        opened folder(std::string("fixtures/map/format-10/").append(name));
+        CHECK(folder.map().models_unchecked());
+        folder_budget budget;
+        CHECK_FALSE(folder.map().check_models(*models_of(name), budget).has_value());
+        CHECK_FALSE(folder.map().models_unchecked());
+        CHECK(budget.used() == 0);
+    }
+    const auto deck = read_bytes("fixtures/map/maps/yard/assets/deck-support"),
+               tower = read_bytes("fixtures/map/maps/yard/assets/tower");
+    opened folder(std::string_view("fixtures/map/format-10/yard"));
+    struct changed_model {
+        std::shared_ptr<const verified_assets> models;
+        folder_fault fault;
+        named_thing model;
+        std::uint64_t line;
+    };
+    // The last map has none of these models, so the first row counts.
+    for (const auto& [models, fault, model, line] :
+         {changed_model{
+              yard_models_with({{"assets/deck-support", changed(deck, {R"("numerator":1,"denominator":100)",
+                                                                       R"("numerator":1,"denominator":50)"})}}),
+              folder_fault::models_changed,
+              {"asset", "deck"},
+              2},
+          {yard_models_with({{"assets/tower", changed(tower, {R"("intensity":1)", R"("intensity":2)"})}}),
+           folder_fault::models_changed,
+           {"prefab", "tower"},
+           7},
+          {models_of("shore"), folder_fault::missing_target, {"asset", "deck"}, 2}}) {
+        CAPTURE(model.name);
+        folder_budget budget;
+        const auto failure = folder.map().check_models(*models, budget);
+        REQUIRE(failure.has_value());
+        const auto& found = failure.value_or(folder_failure{});
+        CHECK(found.fault == fault);
+        CHECK(folder_path(found.file) == "pages/models.jsonl");
+        CHECK(found.line == line);
+        REQUIRE(found.names);
+        CHECK(found.names->thing == model);
+        CHECK(folder.map().models_unchecked());
+        // Nothing else about the map has changed.
+        CHECK(given(folder.map().region({0, -1}, budget)).squares.size() == 2);
+        CHECK_FALSE(folder.map().check_models(*models_of("yard"), budget).has_value());
+        CHECK_FALSE(folder.map().models_unchecked());
     }
 }
 

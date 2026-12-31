@@ -182,22 +182,74 @@ TEST_CASE("a floor and a room of a model go with their names in its support file
         CHECK(failure.names->thing == named_thing{"placement", "near-guest"});
         CHECK(failure.names->target == target);
     };
+    // Whoever opens the map with other models hears it from the model, before anybody makes a page again.
+    const auto changed_deck = [&](const std::shared_ptr<const verified_assets>& made,
+                                  const std::shared_ptr<const verified_assets>& now) {
+        border.write_all_pages(made);
+        opened folder(border.folder);
+        folder_budget budget;
+        CHECK_FALSE(folder.map().check_models(*made, budget).has_value());
+        const auto failure = folder.map().check_models(*now, budget);
+        REQUIRE(failure.has_value());
+        const auto& found = failure.value_or(folder_failure{});
+        CHECK(found.fault == folder_fault::models_changed);
+        REQUIRE(found.names);
+        CHECK(found.names->thing == named_thing{"asset", "deck"});
+    };
     // The hut stands nowhere here, but its deck has the same floor.
-    refused_guest(yard_models_with({{"assets/deck-support", changed_everywhere(plain, {R"("floor")", R"("plank")"})},
-                                    {"assets/hut", changed_everywhere(hut, {"support/floor", "support/plank"})}}),
-                  {"surface", "stage/deck-support/floor"});
+    const auto renamed =
+        yard_models_with({{"assets/deck-support", changed_everywhere(plain, {R"("floor")", R"("plank")"})},
+                          {"assets/hut", changed_everywhere(hut, {"support/floor", "support/plank"})}});
+    changed_deck(border.models, renamed);
+    refused_guest(renamed, {"surface", "stage/deck-support/floor"});
 
     border.folder.write({file, changed(border.folder.read(file),
                                        {R"("supportBinding":{"kind":"Surface","surfaceId":"stage/deck-support/floor"})",
                                         R"("supportBinding":{"kind":"Space","spaceId":"stage/deck-support/room"})"})});
     refused_guest(border.models, {"record", "stage/deck-support/room"});
-    const auto answer = border.pages(yard_models_with(
+    const auto with_room = yard_models_with(
         {{"assets/deck-support",
           changed(plain,
                   {R"("records":[])", R"("records":[{"type":"space","id":"room","kind":2,"parent":null,"aliasOf":null,)"
-                                      R"("domainTags":[],"walls":[],"portals":[],"links":[]}])"})}}));
-    if (const auto* failure = std::get_if<folder_failure>(&answer))
-        FAIL_CHECK(describe(*failure));
+                                      R"("domainTags":[],"walls":[],"portals":[],"links":[]}])"})}});
+    changed_deck(with_room, border.models);
+}
+
+TEST_CASE("a light file with a new id and the same bytes is another model") {
+    const border_map border;
+    constexpr std::string_view file = "pieces/s_-1_-1.things.jsonl";
+    // The object once gave its light away, and that light is gone. So the model brings it no longer under this id.
+    const auto given_away =
+        std::string(R"({"attachment":{"placementId":"stage","resourceId":"glow-light","resourceSha256":")")
+            .append("bf31fed63e085cf0238c94528de5cd48d5a0b9014d0cab129ef155528dbe3713")
+            .append(R"(","kind":"Light","children":[{"localChild":{"kind":"Light","key":"stage/glow-light/glow"},)")
+            .append(R"("worldId":"stage/glow-light/glow","anchor":null,"ownerLocalPose":{"x":0,"y":0,"z":0,)")
+            .append(R"("yawRadians":0,"scale":1},"sourceDigest":")")
+            .append(64, 'a')
+            .append("\"}],\"retired\":true}}\n\n{\"plantMask\"");
+    border.folder.write({file, changed(border.folder.read(file), {R"({"plantMask")", given_away})});
+    const auto renamed =
+        yard_models_with({{"assets/manifest", changed_everywhere(read_bytes("fixtures/map/maps/yard/assets/manifest"),
+                                                                 {R"("glow-light")", R"("glow-light-2")"})}});
+    const auto reach_of_stage = [&](const std::shared_ptr<const verified_assets>& models) {
+        border.write_all_pages(models);
+        const opened folder(border.folder);
+        std::optional<std::array<std::int64_t, 4>> box;
+        each_reaching(folder.map(), [&](const reach_entry& row) {
+            if (name_in_scene(row) == "Placement:stage")
+                box = {row.box[0], row.box[1], row.box[2], row.box[3]};
+        });
+        return box;
+    };
+    CHECK(reach_of_stage(renamed) != reach_of_stage(border.models));
+    opened folder(border.folder);
+    folder_budget budget;
+    const auto failure = folder.map().check_models(*renamed, budget);
+    REQUIRE(failure.has_value());
+    const auto& found = failure.value_or(folder_failure{});
+    CHECK(found.fault == folder_fault::models_changed);
+    REQUIRE(found.names);
+    CHECK(found.names->thing == named_thing{"asset", "deck"});
 }
 
 TEST_CASE("nothing else may have a name that a model brings, and nothing may move it") {

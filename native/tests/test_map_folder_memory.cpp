@@ -159,6 +159,16 @@ TEST_CASE("a map and its pages charge what they take") {
     check_charges([&](folder_budget& budget) { return map.places({0, -1}, budget); });
     check_charges([&](folder_budget& budget) { return map.ids(0, budget); });
     check_charges([&](folder_budget& budget) { return map.numbers_with(1, budget); });
+    const auto models = models_of("yard");
+    auto again = map_folder::open(yard, first);
+    REQUIRE(std::holds_alternative<map_folder>(again));
+    const auto compare = [&](folder_budget& budget) -> folder_answer<bool> {
+        if (auto failure = std::get<map_folder>(again).check_models(*models, budget))
+            return *std::move(failure);
+        return true;
+    };
+    check_charges(compare);
+    check_limit(compare);
 
     // What a page keeps is counted to the byte.
     for (const bool reach : {false, true}) {
@@ -411,9 +421,15 @@ TEST_CASE("a map reports every failed allocation") {
     const auto place = copy.place();
     fail_each("open", [&](folder_budget& budget) { return map_folder::open(place, budget); });
     folder_budget first;
-    const auto opened = map_folder::open(place, first);
+    auto opened = map_folder::open(place, first);
     REQUIRE(std::holds_alternative<map_folder>(opened));
     const auto& map = std::get<map_folder>(opened);
+    const auto deck_models = models_of("yard");
+    fail_each("the models", [&](folder_budget& budget) -> folder_answer<bool> {
+        if (auto failure = std::get<map_folder>(opened).check_models(*deck_models, budget))
+            return *std::move(failure);
+        return true;
+    });
     fail_each("region", [&](folder_budget& budget) { return map.region({0, -1}, budget); });
     fail_each("reach", [&](folder_budget& budget) { return map.reach({0, 0}, budget); });
     fail_each("models", [&](folder_budget& budget) { return map.models(budget); });

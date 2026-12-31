@@ -1871,6 +1871,7 @@ jobs:
         if: needs.scope.outputs.native == 'true'
         env:
           DOMAINS: ${{ needs.scope.outputs.native-domains }}
+          KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
         run: |
           native="$RUNNER_TEMP/gpu-native"
           mkdir -p "$native"

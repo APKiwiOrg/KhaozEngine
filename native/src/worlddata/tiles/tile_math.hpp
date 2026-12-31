@@ -3,7 +3,6 @@
 #include "read_types.hpp"
 #include "whole_number.hpp"
 
-#include <bit>
 #include <cmath>
 #include <compare>
 #include <cstdint>
@@ -46,11 +45,12 @@ struct wide65 {
     return remainder < 0 ? remainder + divisor : remainder;
 }
 
+// cl 19.44 can compare the std::bit_cast of a wrapped unsigned number in a loop as if it had no sign.
 [[nodiscard]] inline std::int32_t wrap_add(std::int32_t left, std::int32_t right) noexcept {
-    return std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(left) + static_cast<std::uint32_t>(right));
+    return static_cast<std::int32_t>(static_cast<std::uint32_t>(left) + static_cast<std::uint32_t>(right));
 }
 [[nodiscard]] inline std::int32_t wrap_multiply(std::int32_t left, std::int32_t right) noexcept {
-    return std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(left) * static_cast<std::uint32_t>(right));
+    return static_cast<std::int32_t>(static_cast<std::uint32_t>(left) * static_cast<std::uint32_t>(right));
 }
 
 /// Exclusive far edge, or nothing outside the signed 32-bit range.

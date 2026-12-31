@@ -4,7 +4,6 @@
 #include "ground_lattice.hpp"
 
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdlib>
 #include <stdexcept>
@@ -42,7 +41,7 @@ std::uint32_t cut_corner(cell_cut cut, std::span<lattice_triangle, 4> into) noex
 }
 
 std::int32_t wrap_subtract(std::int32_t left, std::int32_t right) noexcept {
-    return std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(left) - static_cast<std::uint32_t>(right));
+    return static_cast<std::int32_t>(static_cast<std::uint32_t>(left) - static_cast<std::uint32_t>(right));
 }
 
 vec3 place_corner(const fp::FpScope& scope, tile_coord corner, float height_metres, tile_origin origin) noexcept {

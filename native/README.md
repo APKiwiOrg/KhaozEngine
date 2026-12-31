@@ -22,6 +22,9 @@ a negative constant wrongly: a counter that is only used as an unsigned 32-bit v
 upper half of the register, so a pair `{-1, 0}` arrives as `{-1, -1}`. CMake runs that loop when it
 configures an MSVC build and refuses a compiler that gets it wrong. Install the `v143` build tools
 and open the developer shell with `-vcvars_ver=14.44` for a local build.
+cl 19.44 has a fault of its own. When a loop compares the `std::bit_cast` of a wrapped unsigned number with a
+constant, it can read the number without its sign, so the tile -64 counts as past the last tile. Turn a wrapped number
+back with `static_cast`, which C++20 defines for every value and which this compiler gets right.
 Qualified Windows builds with `worlddata` or `render` extract LLVM from the recipe's verified archive into the build
 directory. The stage records the LLVM version and archive SHA-256. Pass `--archive-cache` to reuse the
 download. Clang-cl builds the vendored CORE-MATH C files, and the pose loops of `render`, and links the matching static

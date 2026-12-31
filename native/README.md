@@ -3393,15 +3393,16 @@ is enough, so the answer does not depend on how the map lies.
 
 | In the column of the feet | On the level of the leg |
 | --- | --- |
-| The level has a stand | When it is the stand with the height nearest to the feet, the lower one of two, and no more than a step above them |
+| The level has a stand | When it is the stand with the height nearest to the feet, the lower one of two, and the body does not fit under it |
 | It has none, beside a wall or over an edge | When the feet are within a step of the last height on the way, and nearer to it than to every other stand there |
 | It has none, and in a column before it another stand lay within a step of that height | No |
 | The column lies beyond the edge | As without any stand |
 
 A wrong yes takes a waypoint on another floor, and a wrong no costs some ticks, so in doubt the answer is no. A level
-never goes on behind a hole: what stands there may be another deck behind a rail. A deck more than a step above the
-feet does not count, also where the ground under them is no stand. A step is at least a millimetre here, or a body
-without one would lose its own level to rounding.
+never goes on behind a hole: what stands there may be another deck behind a rail. A deck that the body fits under does
+not count, also where the ground under the feet is no stand. A body that is less than its own height below a stand is
+on its way up to it: just over the border of a column it still has the height of the slope that it came from. A step is
+at least a millimetre here, or a body without one would lose its own level to rounding.
 
 Ask for a body that something carries, or that has come down in the column where it lands. In the air within a step of
 a deck the answer can be yes. Feet on a surface where nothing may stand, more than a step above the level, can get yes

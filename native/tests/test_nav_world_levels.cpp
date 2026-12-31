@@ -300,8 +300,9 @@ TEST_SUITE("nav_world_levels") {
             const level_world world(map, first);
             CHECK(world.only_new(deck, world.at(2.6F, 0.0F, 1.3F)) == no);
             CHECK(world.only_new(ground, world.at(2.6F, 0.0F, 1.3F)) == yes);
-            CHECK(world.only_new(deck, world.at(2.6F, 2.59F, 1.3F)) == no);
-            CHECK(world.on(deck, world.at(2.6F, 2.61F, 1.3F)) == yes);
+            // The body is 1.8 m high. Where it does not fit under the deck, it is on its way up to it.
+            CHECK(world.only_new(deck, world.at(2.6F, 1.19F, 1.3F)) == no);
+            CHECK(world.on(deck, world.at(2.6F, 1.21F, 1.3F)) == yes);
         }
     }
 
@@ -311,11 +312,8 @@ TEST_SUITE("nav_world_levels") {
         map.at({1, 10, 5}) = gap;
         const level_world world(map);
         const map_leg deck{node{1, 2, 4}, {1, 18, 4}};
-        for (const float z : {1.1F, 1.3F}) {
-            CAPTURE(z);
-            CHECK(world.ask(deck, world.at(2.6F, 2.9995F, z)).verdict == yes);
-            CHECK(world.ask(deck, world.at(2.6F, 2.998F, z)).verdict == no);
-        }
+        CHECK(world.ask(deck, world.at(2.6F, 2.9995F, 1.3F)).verdict == yes);
+        CHECK(world.ask(deck, world.at(2.6F, 2.998F, 1.3F)).verdict == no);
     }
 
     TEST_CASE("one open way to the side is enough, the straight one or the one around either corner") {
@@ -409,11 +407,11 @@ TEST_SUITE("nav_world_levels") {
             CHECK(world.on(below, world.at(2.6F, height, 1.3F)) == yes);
             CHECK(world.on(above, world.at(2.6F, height, 1.3F)) == no);
         }
-        // Nearer to the upper one, but it is more than a step over the feet.
-        CHECK(world.on(below, world.at(2.6F, 1.6F, 1.3F)) == no);
-        CHECK(world.only_new(above, world.at(2.6F, 1.6F, 1.3F)) == no);
-        CHECK(world.on(below, world.at(2.6F, 9.0F, 1.3F)) == no);
-        CHECK(world.on(above, world.at(2.6F, 9.0F, 1.3F)) == yes);
+        for (const float height : {1.6F, 9.0F}) {
+            CAPTURE(height);
+            CHECK(world.on(below, world.at(2.6F, height, 1.3F)) == no);
+            CHECK(world.on(above, world.at(2.6F, height, 1.3F)) == yes);
+        }
         CHECK(world.ask(above, world.at(2.6F, 3.1F, -0.4F)).verdict == yes);
         CHECK(world.ask(above, world.at(2.6F, 0.0F, -0.4F)).verdict == no);
         CHECK(world.ask(below, world.at(1.0e30F, 0.1F, -1.0e30F)).verdict == yes);

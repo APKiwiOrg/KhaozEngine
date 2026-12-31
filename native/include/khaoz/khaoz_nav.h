@@ -598,10 +598,10 @@ typedef struct khaoz_nav_leg_body {
 /* down where it lands. In the air within a step of a level it can get YES. */
 /* The level is followed by the layers of the bake, from a waypoint along the leg and then to the side to the feet. */
 /* YES takes one of three ways to the side, the straight one or one around a corner. In the column of the feet the */
-/* stand with the nearest height decides, as in khaoz_nav_find_rests, but one more than a step above them never */
-/* counts. Where the level has no stand there, beside a wall for example, its last height on that way counts when */
-/* the feet are within the body's step of it and no other stand is nearer. Behind a hole no stand belongs to the */
-/* level any more. Areas do not affect it. */
+/* stand with the nearest height decides, as in khaoz_nav_find_rests, but one above them never counts when the body */
+/* fits under it. Where the level has no stand there, beside a wall for example, its last height on that way counts */
+/* when the feet are within the body's step of it and no other stand is nearer. Behind a hole no stand belongs to */
+/* the level any more. Areas do not affect it. */
 /* A view answers from the newest list, and the ranks of a route only hold there while the route is current. Ask */
 /* khaoz_nav_route_step first, and again when a change may have come before the answer is used. */
 /* BLOCK says that no way gives YES and that one needs a block that exists and is not loaded. A block that the */

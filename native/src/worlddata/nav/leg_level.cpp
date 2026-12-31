@@ -49,7 +49,7 @@ class level_way {
             return false;
         const auto nearest = column ? columns_->nearest(*column, feet) : near_stand{};
         if (column && last_.x == column->x && last_.z == column->z)
-            return nearest.rank == last_.layer && feet >= height_ - step_;
+            return nearest.rank == last_.layer && !fits_under(height_ - feet);
         if (replaced_ && !(column && replaced_->x == column->x && replaced_->z == column->z))
             return false;
         const float distance = std::abs(feet - height_);
@@ -57,6 +57,10 @@ class level_way {
     }
 
   private:
+    /// Whether the body has room below a stand that is this far over its feet.
+    [[nodiscard]] bool fits_under(float over) const noexcept {
+        return over >= static_cast<float>(columns_->numbers().height);
+    }
     [[nodiscard]] static stand_place place_of(node stand) noexcept {
         return {in_block_of(stand.x), in_block_of(stand.z), static_cast<uint8_t>(stand.layer)};
     }

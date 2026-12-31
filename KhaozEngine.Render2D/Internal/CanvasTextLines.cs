@@ -60,7 +60,7 @@ internal sealed class CanvasTextLines
     }
 
     internal void Record(CanvasRows rows, NativeFont face, CanvasTextFormat format, string text,
-        int index, Vector2 place, Vector4 ink, CanvasTextOutline outline, CanvasTextShadow shadow)
+        int index, Vector2 place, Vector4 ink, CanvasTextOutline outline, CanvasTextShadows shadow)
     {
         ref readonly khaoz_text_line line = ref _lines[index];
         rows.Text(face, text.AsSpan((int)line.start, (int)line.unit_count), place, format.Native(line.flags), ink, outline, shadow);

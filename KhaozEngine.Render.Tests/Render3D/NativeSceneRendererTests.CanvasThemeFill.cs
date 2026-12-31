@@ -26,6 +26,7 @@ public sealed partial class NativeSceneRendererTests
         folder.Write("""
             "styles":{
               "box":{"change":1000},
+              "solid":{"rest":{"fill":"#ff000080"},"hover":{"fill":"#0000ff40"}},
               "fade":{"rest":{"fill":{"from":"left","stops":[[0,"#ffffff00"],[1,"#ffffffff"]]}},"hover":{"fill":"none"}},
               "corner":{"radius":8,
                 "rest":{"fill":{"from":"left","stops":[[0,"#ff000080"],[0.125,"#ff000080"],[0.375,"#ff000080"],[0.625,"#ff000080"],[1,"#ff000080"]]}},
@@ -52,6 +53,9 @@ public sealed partial class NativeSceneRendererTests
             byte[] fade = Paint("fade", milliseconds, clipped: false);
             float white = 255 * (8.5f / 24) * (1 - mix);
             ThemePixel(fade, 8, 8, new Vector4(white), stride: 24);
+
+            byte[] solid = Paint("solid", milliseconds, clipped: false);
+            ThemePixel(solid, 8, 8, Vector4.Lerp(new(128, 0, 0, 128), new(0, 0, 64, 64), mix), 2, 24);
 
             byte[] corner = Paint("corner", milliseconds, clipped: true);
             byte[] directions = Paint("directions", milliseconds, clipped: true);

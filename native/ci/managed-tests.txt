@@ -1,4 +1,5 @@
 KhaozEngine.Game.Tests/KhaozEngine.Game.Tests.csproj
+KhaozEngine.Gui.Tests/KhaozEngine.Gui.Tests.csproj
 KhaozEngine.Movement.Tests/KhaozEngine.Movement.Tests.csproj physics
 KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj physics
 KhaozEngine.MapDoc.Physics.Tests/KhaozEngine.MapDoc.Physics.Tests.csproj

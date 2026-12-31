@@ -9,6 +9,7 @@ using static KhaozEngine.Tests.Gui.ThemeFixture;
 
 namespace KhaozEngine.Tests.Gui;
 
+[Trait("Category", "Native")]
 public sealed class ThemeAtlasTests
 {
     [Fact]

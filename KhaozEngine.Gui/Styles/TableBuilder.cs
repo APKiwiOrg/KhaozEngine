@@ -119,6 +119,7 @@ internal sealed class TableBuilder
             OutlineColor = raw.Outline?.Color is { } outline ? values.Color(outline) : default,
             HasShadow = hasShadow,
             Shadow = hasShadow ? LayerWriter.Shadow(raw.Shadow!.Items[0], values) : default,
+            SecondShadow = raw.Shadow is { Items.Length: 2 } shadows ? LayerWriter.Shadow(shadows.Items[1], values) : default,
             Wraps = raw.Wraps ?? false,
             EndsWithDots = raw.EndsWithDots ?? false,
         };

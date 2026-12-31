@@ -12,6 +12,7 @@ using static KhaozEngine.Tests.Gui.ThemeFixture;
 namespace KhaozEngine.Tests.Gui;
 
 [Collection("AllocSensitive")]
+[Trait("Category", "Native")]
 public sealed class ThemeTextDrawingTests
 {
     [Fact]
@@ -171,6 +172,24 @@ public sealed class ThemeTextDrawingTests
     }
 
     private static Vector4 Ink(in khaoz_canvas_row row) => new(row.color[0], row.color[1], row.color[2], row.color[3]);
+    [Fact]
+    public void Measuring_a_tall_label_keeps_its_lines_when_drawn_into_a_shorter_box()
+    {
+        using var rig = new Rig(1);
+        const string value = "First\nSecond";
+        int row = rig.Assets.Styles.Row(rig.Caption);
+        rig.Layout.Prepare(rig.Assets, row, value, rig.Bounds.Z, int.MaxValue);
+        Assert.Equal(2, rig.Layout.Lines.Count);
+
+        ThemeTextLayout clipped = rig.Layout.ForDrawing(rig.Assets, row, value, rig.Bounds.Z, 1, int.MaxValue);
+        Assert.Equal(1, clipped.Lines.Count);
+        Assert.Equal(2, rig.Layout.Lines.Count);
+        Assert.Same(clipped, rig.Layout.ForDrawing(rig.Assets, row, value, rig.Bounds.Z, 1, int.MaxValue));
+        Assert.Same(rig.Layout, rig.Layout.ForDrawing(rig.Assets, row, value, rig.Bounds.Z, rig.Bounds.W, int.MaxValue));
+        Assert.Equal(1, rig.Layout.BreakCount);
+        Assert.Equal(1, clipped.BreakCount);
+    }
+
     private static Vector2 Position(in khaoz_canvas_row row) => new(row.bounds[0], row.bounds[1]);
 
     private sealed class Rig : IDisposable

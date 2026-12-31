@@ -110,6 +110,7 @@ internal readonly record struct TextLook
     internal Color OutlineColor { get; init; }
     internal bool HasShadow { get; init; }
     internal ThemeShadow Shadow { get; init; }
+    internal ThemeShadow SecondShadow { get; init; }
     internal bool Wraps { get; init; }
     internal bool EndsWithDots { get; init; }
 }

@@ -9,17 +9,17 @@ internal sealed class ThemeParagraphDrawing(CanvasRows rows)
     private readonly ThemePictureDrawing _pictures = new(rows);
 
     internal void Paragraph(ThemeAssets assets, in ThemeBox box, ThemeParagraph paragraph, Vector4 bounds,
-        ThemeTextAnchor anchor = ThemeTextAnchor.TopLeft, int maxLines = int.MaxValue, bool dots = false)
+        ThemeTextAnchor anchor = ThemeTextAnchor.TopLeft, int maxLines = int.MaxValue, bool? dots = null)
     {
         if (bounds.Z <= 0 || bounds.W <= 0) return;
-        Vector2 measured = paragraph.Measure(assets, bounds.Z, maxLines, dots);
-        CanvasParagraphLines lines = paragraph.Lines;
+        CanvasParagraphLines lines = paragraph.ForDrawing(assets, bounds.Z, bounds.W, maxLines, dots);
         if (lines.Count == 0) return;
 
         float factor = assets.Factor;
         Vector4 clip = ThemeTextFormat.Bounds(bounds + new Vector4(box.Move, 0, 0), factor);
         float horizontal = ((int)anchor % 3) * 0.5f;
         float vertical = ((int)anchor / 3) * 0.5f;
+        double top = bounds.Y + box.Move.Y + ((double)bounds.W - lines.Size.Y / factor) * vertical;
         rows.BeginClip(clip);
         for (int run = 0; run < lines.Count; run++)
         {
@@ -27,17 +27,21 @@ internal sealed class ThemeParagraphDrawing(CanvasRows rows)
             ref readonly ThemeParagraphPiece piece = ref paragraph.Piece(index);
             Vector2 position = lines.Position(run);
             position.X += (clip.Z - lines.LineWidth(run)) * horizontal;
-            position.Y += (clip.W - measured.Y * factor) * vertical;
+            position.Y += (clip.W - lines.Size.Y) * vertical;
             ref readonly CanvasParagraphPart part = ref paragraph.Part(index);
             if (part.Font is { } font)
             {
                 ref readonly TextLook look = ref assets.Styles.Look(piece.Style);
-                Vector4 ink = piece.Color ?? ThemeTextDrawing.NamedInk(assets.Styles, box, look);
+                Vector4 ink = piece.Color is { } supplied ? supplied : ThemeTextDrawing.NamedInk(assets.Styles, box, look);
                 if (ink.W <= 0) continue;
-                position = new(ThemeTextFormat.Pixels((double)position.X + clip.X, 1),
-                    ThemeTextFormat.Pixels((double)position.Y + clip.Y, 1));
+                double x = (double)position.X + clip.X;
+                float baseline = paragraph.IsSingleText
+                    ? ThemeTextFormat.BaselineAt(top, (double)lines.Line(run) * ThemeTextFormat.LineHeight(look) +
+                        ThemeTextFormat.BaselineOffset(look, font), factor)
+                    : ThemeTextFormat.BaselineAt(clip.Y, position.Y, 1);
+                position = new(ThemeTextFormat.Pixels(x, 1), baseline);
                 lines.Record(rows, font, part.Format, paragraph.Value, run, position, ink,
-                    ThemeTextFormat.Outline(look, factor, ink.W), ThemeTextFormat.Shadow(look, factor, ink.W, position));
+                    ThemeTextFormat.Outline(look, factor, ink.W), ThemeTextFormat.Shadows(look, factor, ink.W, position));
             }
             else
             {

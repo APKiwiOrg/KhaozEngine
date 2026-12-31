@@ -27,8 +27,9 @@ internal sealed class ThemeParagraph
     private readonly CanvasParagraphPart[] _parts;
     private ThemeTable? _table;
     private float _width, _factor;
-    private int _maxLines;
-    private bool _dots;
+    private int _maxLines, _boundedLines;
+    private bool _dots, _boundedDots;
+    private CanvasParagraphLines? _bounded;
 
     internal ThemeParagraph(ReadOnlySpan<ThemeParagraphPiece> pieces)
     {
@@ -52,10 +53,44 @@ internal sealed class ThemeParagraph
     internal ref readonly ThemeParagraphPiece Piece(int index) => ref _pieces[index];
     internal ref readonly CanvasParagraphPart Part(int index) => ref _parts[index];
 
+    internal bool IsSingleText => _pieces.Length == 1 && _pieces[0].Value is not null;
+
     internal Vector2 Measure(ThemeAssets assets, float width, int maxLines = int.MaxValue, bool dots = false)
     {
         Prepare(assets, width, maxLines, dots);
         return Lines.Size / assets.Factor;
+    }
+
+    internal CanvasParagraphLines ForDrawing(ThemeAssets assets, float width, float height, int maxLines, bool? dots)
+    {
+        bool measuredDots = dots.GetValueOrDefault();
+        Prepare(assets, width, maxLines, measuredDots);
+        int visible = Lines.VisibleLines(ThemeTextFormat.Pixels(height, _factor));
+        float pixelWidth = ThemeTextFormat.Pixels(width, _factor);
+        bool drawDots = dots ?? EndingUsesDots(assets, visible);
+        if (visible == Lines.LineCount && (drawDots == measuredDots ||
+            !Lines.HasMoreText && !Lines.HasOverwideLine(pixelWidth)))
+            return Lines;
+
+        _bounded ??= new CanvasParagraphLines();
+        if (_boundedLines != visible || _boundedDots != drawDots)
+        {
+            _bounded.Break(Value, _parts, pixelWidth, visible, drawDots);
+            _boundedLines = visible;
+            _boundedDots = drawDots;
+        }
+        return _bounded;
+    }
+
+    private bool EndingUsesDots(ThemeAssets assets, int visibleLines)
+    {
+        for (int index = Lines.Count - 1; index >= 0; index--)
+        {
+            if (Lines.Line(index) >= visibleLines) continue;
+            ref readonly ThemeParagraphPiece piece = ref Piece(Lines.Piece(index));
+            if (piece.Value is not null) return assets.Styles.Look(piece.Style).EndsWithDots;
+        }
+        return false;
     }
 
     private void Prepare(ThemeAssets assets, float width, int maxLines, bool dots)
@@ -82,6 +117,7 @@ internal sealed class ThemeParagraph
             }
         }
         _table = null;
+        _boundedLines = -1;
         Lines.Break(Value, _parts, ThemeTextFormat.Pixels(width, factor), maxLines, dots);
         _table = table;
         _factor = factor;

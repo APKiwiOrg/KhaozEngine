@@ -11,6 +11,11 @@ internal readonly record struct CanvasTextOutline(float Width, Vector4 Color);
 /// <summary>The text again under itself, with its outline and blurred as in CSS.</summary>
 internal readonly record struct CanvasTextShadow(Vector2 Offset, float Soft, Vector4 Color);
 
+internal readonly record struct CanvasTextShadows(CanvasTextShadow First, CanvasTextShadow Second = default)
+{
+    public static implicit operator CanvasTextShadows(CanvasTextShadow shadow) => new(shadow);
+}
+
 internal sealed partial class CanvasRows
 {
     internal void Icon(NativeFont font, ReadOnlySpan<char> letter, Vector2 place, float size, Vector4 color) =>
@@ -22,15 +27,21 @@ internal sealed partial class CanvasRows
 
     /// <summary>One line of text with an outline, a shadow or both. One that would not show costs nothing.</summary>
     internal void Text(NativeFont font, ReadOnlySpan<char> text, Vector2 place, khaoz_text_style style, Vector4 color,
-        CanvasTextOutline outline, CanvasTextShadow shadow, uint flags = 0)
+        CanvasTextOutline outline, CanvasTextShadows shadow, uint flags = 0)
     {
         uint entry = Tables.Text(font, text, style);
         bool outlined = outline.Width != 0 && outline.Color.W != 0;
-        if (shadow.Color.W != 0)
-            Letters(place + shadow.Offset, shadow.Color, outlined ? outline.Width : 0, shadow.Soft);
+        Shadow(shadow.Second);
+        Shadow(shadow.First);
         if (outlined)
             Letters(place, outline.Color, outline.Width, 0);
         Letters(place, color, 0, 0);
+
+        void Shadow(CanvasTextShadow layer)
+        {
+            if (layer.Color.W != 0)
+                Letters(place + layer.Offset, layer.Color, outlined ? outline.Width : 0, layer.Soft);
+        }
 
         void Letters(Vector2 at, Vector4 ink, float width, float soft)
         {

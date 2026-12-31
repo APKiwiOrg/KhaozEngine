@@ -125,7 +125,31 @@ def check_solution_destination_alias(scratch):
     assert sorted(projects(alias / 'product.slnx')) == selected['build_roots']
 
 
+def check_gui_theme_stage(scratch):
+    gui = 'KhaozEngine.Gui.Tests/KhaozEngine.Gui.Tests.csproj'
+    discovery = runpy.run_path(str(ROOT / 'scripts/world_data_projects.py'))
+    assert discovery['test_projects']([ROOT / gui], render=True) == [ROOT / gui]
+    assets = scratch / 'gui-assets.json'
+    assets.write_text(json.dumps({'project': {'restore': {'projectPath': str(ROOT / gui)}}, 'libraries': {}}))
+    assert discovery['restored_test_domains'](assets) == ['render']
+
+    module, repository = planner()
+    assert gui in module.registered_native_projects(repository.graph)
+    args = ['false', '["gui"]', '--include-candidate-gate']
+    gui_plan = planned(args)
+    assert gui_plan['native'] and gui_plan['windows_stage']
+    assert gui_plan['native_test_rids'] == ['linux-x64']
+    assert gui in gui_plan['windows_test_roots']
+    assert gui in gui_plan['test_roots']
+    parts = gui_plan['test_part_roots']
+    part = next(number for number, roots in enumerate(parts, 1) if gui in roots)
+    test = planned([*args, '--test-part', f'{part}/{len(parts)}'])
+    assert gui in test['test_roots'] and test['native_test_rids'] == ['linux-x64']
+    assert not test['world_data_tests'], test
+
+
 def check_test_stage_routing(matcher, rules, scratch):
+    check_gui_theme_stage(scratch)
     for path in (
         'native/src/physics/shapes/shape_store.hpp',
         'native/src/abi/abi_version.cpp',

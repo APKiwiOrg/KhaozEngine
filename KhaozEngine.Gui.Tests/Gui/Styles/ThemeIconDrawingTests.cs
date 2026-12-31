@@ -8,6 +8,7 @@ using static KhaozEngine.Tests.Gui.ThemeFixture;
 
 namespace KhaozEngine.Tests.Gui;
 
+[Trait("Category", "Native")]
 public sealed class ThemeIconDrawingTests
 {
     [Fact]
@@ -47,6 +48,34 @@ public sealed class ThemeIconDrawingTests
         draw.Icon(assets, box, assets.Styles.Icon("missing"), origin, 24);
         Assert.Single(rows.Written.ToArray());
         Assert.Single(notices, notice => notice.Kind == ThemeNoticeKind.IconUnknown);
+    }
+
+    [Fact]
+    public void Pressed_icon_inherits_the_same_content_displacement_as_its_box()
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteSmall(Main, json =>
+        {
+            Set(json, "icons", """{"font":"plain","names":{"mark":"0078"}}""");
+            Set(json, "styles/box/pressed", """{"move":[4,3]}""");
+        });
+        fixture.WriteRenderableFont();
+        using var device = new TreeViewDrawRig.Device();
+        using var assets = new ThemeAssets(device, PreparedTheme.Read(fixture.Library, Main, 2, false));
+        var rows = new CanvasRows();
+        var painter = new ThemeDrawing(rows);
+        painter.BeginFrame(assets, 0, true);
+        var icons = new ThemeIconDrawing(rows);
+        StyleNumber style = assets.Styles.Style("box");
+        IconNumber symbol = assets.Styles.Icon("mark");
+        var bounds = new Vector4(0, 0, 40, 40);
+        icons.Icon(assets, painter.BeginBox(bounds, style, StyleState.Rest), symbol, new(2, 2), 12);
+        var pressed = painter.BeginBox(bounds, style, StyleState.Pressed);
+        icons.Icon(assets, pressed, symbol, new(2, 2), 12);
+        Assert.Equal(2, rows.Written.Length);
+        Assert.Equal(pressed.Move * assets.Factor,
+            new Vector2(rows.Written[1].bounds[0] - rows.Written[0].bounds[0],
+                rows.Written[1].bounds[1] - rows.Written[0].bounds[1]));
     }
 
     [Fact]

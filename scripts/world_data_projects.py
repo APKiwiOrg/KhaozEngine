@@ -9,7 +9,10 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-RENDER_PROJECT = ROOT / "KhaozEngine.Render3D/KhaozEngine.Render3D.csproj"
+RENDER_PROJECTS = {
+    Path("KhaozEngine.Render3D/KhaozEngine.Render3D.csproj"),
+    Path("KhaozEngine.Gui.Tests/KhaozEngine.Gui.Tests.csproj"),
+}
 
 
 @cache
@@ -34,20 +37,21 @@ def world_data_projects(root):
 
 def restored_test_domains(assets):
     graph = json.loads(assets.read_text(encoding="utf-8"))
-    directory = Path(graph["project"]["restore"]["projectPath"]).parent
+    project = Path(graph["project"]["restore"]["projectPath"]).resolve()
+    directory = project.parent
     dependencies = {(directory / entry["path"]).resolve()
                     for entry in graph["libraries"].values() if entry["type"] == "project"}
     domains = []
     if dependencies & world_data_projects(ROOT):
         domains.append("worlddata")
-    if RENDER_PROJECT in dependencies:
+    if (dependencies | {project}) & {ROOT / name for name in RENDER_PROJECTS}:
         domains.append("render")
     return domains
 
 
 def test_projects(roots, root=ROOT, *, domains=None, render=False):
     if domains is None:
-        domains = {RENDER_PROJECT} if render else world_data_projects(root)
+        domains = {root / name for name in RENDER_PROJECTS} if render else world_data_projects(root)
 
     @cache
     def references(project):
@@ -101,7 +105,7 @@ if __name__ == "__main__":
     parser.add_argument("--restored-assets", type=Path, help="Read the project closure of a restored test project")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--physics", action="store_true", help="Find tests that reference the Jolt adapter")
-    modes.add_argument("--render", action="store_true", help="Find tests that reach Render3D")
+    modes.add_argument("--render", action="store_true", help="Find tests that need the native render domain")
     args = parser.parse_args()
     if bool(args.target) == bool(args.restored_assets):
         parser.error("Pass build targets or a restored assets file")

@@ -2824,9 +2824,9 @@ keeps its weight at every scale. A stroke gains at most a 24th of the size, beca
 fill up beyond that in small text. Browsers on macOS thicken text too, light text on dark by about 0.45 pixels at 13 to
 18 pixels and dark text on light by about 0.15.
 
-An outline and a shadow are rows of their own under the letters, and `CanvasRows.Text` writes them in the right order:
-the shadow of the whole text, its outline, then the letters, so no outline lies on the ink of a neighbour. The three
-rows name one entry of the text table, and text without an outline or a shadow is one row as before. The band goes
+An outline and shadows are rows of their own under the letters. `CanvasRows.Text` writes up to two shadows from back
+to front, the outline, then the letters. No outline lies on the ink of a neighbour. All rows of one line name the
+same entry in the text table. Text without an outline or a shadow uses one row. The band goes
 around the letter with its fitted heights and its `thicken`, has sharp corners up to four times its width as in
 browsers, and may fill a hole. The blur is the bell curve of `text-shadow` in CSS, whose deviation is half of the
 radius. It follows the band, so a shadow row with both numbers is the shadow of the outlined letter. Neither may

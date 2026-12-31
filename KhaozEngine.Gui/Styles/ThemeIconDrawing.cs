@@ -37,7 +37,7 @@ internal sealed class ThemeIconDrawing(CanvasRows rows)
     private static Vector4 Paint(in StyleLook from, in StyleLook to, float share)
     {
         Vector4 tint = ThemeBoxPaint.Tint(from.Content.Tint, to.Content.Tint, share);
-        Vector4 ink = ThemeBoxPaint.Tint(from.Ink, to.Ink, share) * tint;
+        Vector4 ink = ThemeInk.Blend(from.Ink, to.Ink, share) * tint;
         var rgb = new Vector3(ink.X, ink.Y, ink.Z);
         float grey = ThemeBoxPaint.Lerp(from.Content.Grey, to.Content.Grey, share);
         float gain = 1 + ThemeBoxPaint.Lerp(from.Content.Bright, to.Content.Bright, share);

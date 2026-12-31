@@ -61,7 +61,7 @@ internal static class StyleReader
                     text.Outline = field.Is(None) ? RawOutline.None : ReadOutline(field);
                     break;
                 case "shadow":
-                    text.Shadow = field.Is(None) ? RawShadows.None : new RawShadows([ReadShadow(field, ThemeBounds.TextShadowSoft, spreads: false)]);
+                    text.Shadow = ReadShadows(field, isText: true);
                     break;
                 case "wrap":
                     text.Wraps = field.Flag();
@@ -149,10 +149,13 @@ internal static class StyleReader
     private static T Once<T>(T? before, T value, ThemeNode node) where T : class =>
         before is null ? value : throw ThemeNode.Twice(node.Place);
 
-    private static RawShadows ReadShadows(ThemeNode node)
+    private static RawShadows ReadShadows(ThemeNode node, bool isText = false)
     {
         if (node.Is(None)) return RawShadows.None;
-        return new RawShadows(Array.ConvertAll(node.OneOrMore(ThemeLimit.ShadowsInALayer), static item => ReadShadow(item, ThemeBounds.Soft, spreads: true)));
+        ThemeNode[] items = node.OneOrMore(ThemeLimit.ShadowsInALayer);
+        return new RawShadows(isText
+            ? Array.ConvertAll(items, static item => ReadShadow(item, ThemeBounds.TextShadowSoft, spreads: false))
+            : Array.ConvertAll(items, static item => ReadShadow(item, ThemeBounds.Soft, spreads: true)));
     }
 
     private static RawShadow ReadShadow(ThemeNode node, ThemeBounds softness, bool spreads)

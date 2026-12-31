@@ -11,9 +11,11 @@ internal sealed class ThemeTextLayout
     private string? _text;
     private int _row, _maxLines;
     private float _width, _factor;
+    private ThemeTextLayout? _bounded;
 
     internal CanvasTextLines Lines { get; } = new();
     internal CanvasTextFormat Style { get; private set; }
+    internal int BreakCount { get; private set; }
     internal float Ascent { get; private set; }
     internal float Baseline { get; private set; }
     internal float LineHeight { get; private set; }
@@ -21,6 +23,16 @@ internal sealed class ThemeTextLayout
 
     internal Vector2 Size => new(Lines.Count == 0 ? 0 :
         Math.Min(Lines.Widest, ThemeTextFormat.Pixels(_width, _factor)) / _factor, Height);
+
+    internal ThemeTextLayout ForDrawing(ThemeAssets assets, int row, string text, float width, float height, int maxLines)
+    {
+        Prepare(assets, row, text, width, maxLines);
+        int visible = (int)Math.Clamp(Math.Floor((double)height / LineHeight), 1, int.MaxValue);
+        if (Lines.Count <= visible) return this;
+        _bounded ??= new ThemeTextLayout();
+        _bounded.Prepare(assets, row, text, width, visible);
+        return _bounded;
+    }
 
     internal void Prepare(ThemeAssets assets, int row, string text, float width, int maxLines)
     {
@@ -38,6 +50,7 @@ internal sealed class ThemeTextLayout
         Baseline = ThemeTextFormat.BaselineOffset(look, face);
         LineHeight = ThemeTextFormat.LineHeight(look);
         _table = null;
+        BreakCount++;
         Lines.Break(face, Style, text, ThemeTextFormat.Pixels(width, factor), maxLines, look.Wraps, look.EndsWithDots);
 
         _table = table;

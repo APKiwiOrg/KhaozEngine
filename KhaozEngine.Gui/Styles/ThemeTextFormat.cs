@@ -16,13 +16,18 @@ internal static class ThemeTextFormat
     internal static CanvasTextOutline Outline(in TextLook look, float factor, float opacity) =>
         new(Edge(look.OutlineWidth, factor), ThemeBoxPaint.WithAlpha(look.OutlineColor, opacity));
 
-    internal static CanvasTextShadow Shadow(in TextLook look, float factor, float opacity, Vector2 place)
+    internal static CanvasTextShadows Shadows(in TextLook look, float factor, float opacity, Vector2 place) =>
+        look.HasShadow ? new(Shadow(look.Shadow, factor, opacity, place), Shadow(look.SecondShadow, factor, opacity, place)) : default;
+
+    private static CanvasTextShadow Shadow(in ThemeShadow shadow, float factor, float opacity, Vector2 place)
     {
-        if (!look.HasShadow) return default;
-        Vector2 offset = look.Shadow.Offset;
+        if (shadow.Color.A == 0) return default;
+        Vector2 offset = shadow.Offset;
         var target = new Vector2(Pixels(place.X + (double)offset.X * factor, 1), Pixels(place.Y + (double)offset.Y * factor, 1));
-        return new(target - place, Edge(look.Shadow.Soft, factor), ThemeBoxPaint.WithAlpha(look.Shadow.Color, opacity));
+        return new(target - place, Edge(shadow.Soft, factor), ThemeBoxPaint.WithAlpha(shadow.Color, opacity));
     }
+
+    internal static float BaselineAt(double top, double above, float factor) => (float)Math.Floor((top + above) * factor);
 
     private static float Edge(float units, float factor) =>
         (float)Math.Min((double)units * factor, CanvasTextFormat.EdgeLimit);

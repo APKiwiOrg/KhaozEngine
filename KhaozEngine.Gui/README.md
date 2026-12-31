@@ -1562,10 +1562,10 @@ screen factor is applied. The canvas snaps letters horizontally to quarters of a
 pixels and stroke growth caps at 16.
 
 A layout measures in units and keeps its broken lines until the text, resolved style, width, line limit, theme table
-or factor changes. A hard line break is retained even with wrapping off. Text is clipped to its rectangle. Dots also
+or factor changes. Measuring and height-limited drawing keep separate results when a shorter layout is needed. A hard line break is retained even with wrapping off. Text is clipped to its rectangle. Dots also
 mark omitted text at the line limit or the available height. Outline and shadow scale with the theme factor
 and follow the alpha of the text ink. A retained paragraph can mix text styles, colors, icon gaps and picture
-gaps. Its text runs share the baseline of their line.
+gaps. Its lines fit by their actual heights and its text runs share the baseline of their line. A one-piece paragraph uses the label baseline for the same text.
 
 ### Icons
 

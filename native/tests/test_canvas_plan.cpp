@@ -168,6 +168,31 @@ TEST_SUITE("CanvasPlan") {
         }
     }
 
+    TEST_CASE("A box color mix preserves its share and refuses values outside one") {
+        auto mixed = box({1, 2, 3, 4}, {1, 0, 0, 1});
+        mixed.flags = KHAOZ_CANVAS_BOX_MIX;
+        mixed.extra[6] = 1.0F;
+        mixed.extra[7] = 1.0F;
+        constexpr float share = 0.25F;
+        mixed.parameters[1] = share;
+
+        plan display;
+        const std::array accepted{mixed};
+        display.read({accepted});
+        REQUIRE(display.instances().size() == 1);
+        CHECK(display.instances().front().parameters[2] == share);
+
+        mixed.parameters[1] = 1.25F;
+        const std::array refused{mixed};
+        try {
+            display.read({refused});
+            FAIL_CHECK("A box color mix accepted a share above one");
+        } catch (const input_failure& failure) {
+            CHECK(failure.reason == KHAOZ_CANVAS_REASON_RANGE);
+            CHECK(failure.row == 0);
+        }
+    }
+
     TEST_CASE("A transformed hairline stays a device pixel and intersects both clips") {
         khaoz_canvas_row scale{};
         scale.kind = KHAOZ_CANVAS_TRANSFORM_BEGIN;

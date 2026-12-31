@@ -148,12 +148,12 @@ def target_compile_commands(build, target, *, nested=None, launcher=None):
 
 
 def compiler_dependencies(directory, outputs):
-    paths = set()
+    names = set()
     selected = False
     for line in ninja_tool(directory, "deps").decode("utf-8").splitlines():
         if line.startswith("    "):
             if selected:
-                paths.add(directory / line.strip())
+                names.add(line.strip())
         else:
             selected = False
             header = re.fullmatch(r"(.+): #deps \d+, deps mtime \d+ \((VALID|STALE)\)", line)
@@ -165,7 +165,7 @@ def compiler_dependencies(directory, outputs):
     if outputs:
         missing = ", ".join(sorted(str(output.relative_to(directory)) for output in outputs))
         raise ValueError(f"Ninja reported no valid compiler dependencies for {missing}")
-    return paths
+    return {directory / name for name in names}
 
 
 def shipping_notice_inputs(build, snapshot, commands):

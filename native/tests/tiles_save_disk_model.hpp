@@ -3,6 +3,7 @@
 #include "worlddata/tiles/save_plan.hpp"
 
 #include <map>
+#include <memory>
 #include <set>
 
 namespace khaoz::test {
@@ -12,12 +13,32 @@ namespace save_files = worlddata::files;
 
 struct save_disk_image {
     struct payload {
-        std::vector<std::byte> cached;
-        std::vector<std::byte> durable;
+        using bytes = std::shared_ptr<const std::vector<std::byte>>;
+
+        bytes cached;
+        bytes durable;
         bool dirty = false;
+
+        [[nodiscard]] const std::vector<std::byte>& cached_bytes() const noexcept;
+        [[nodiscard]] bool has_pending_bytes() const noexcept;
     };
 
-    using names = std::map<std::u16string, std::size_t, std::less<>>;
+    class names {
+      public:
+        using directory = std::map<std::u16string, std::size_t, std::less<>>;
+
+        [[nodiscard]] const directory& entries() const noexcept;
+        [[nodiscard]] std::size_t size() const noexcept { return entries().size(); }
+        [[nodiscard]] bool operator==(const names& other) const;
+        void set(std::u16string_view name, std::size_t inode);
+        void remove(std::u16string_view name);
+        void clear() noexcept { entries_.reset(); }
+
+      private:
+        directory& edit();
+
+        std::shared_ptr<directory> entries_;
+    };
 
     struct name_edit {
         save_files::folder_part part;
@@ -41,6 +62,8 @@ struct save_disk_image {
     [[nodiscard]] unsigned optional_writeback() const;
     [[nodiscard]] save_disk_image power_cut(unsigned background,
                                             std::optional<std::span<const std::size_t>> edits = {}) const;
+    [[nodiscard]] save_files::result<save_files::file_bytes>
+    read(save_files::folder_part part, const save_files::entry_name& name, save_files::read_limit limit) const noexcept;
     void put(save_files::folder_part folder, std::u16string_view name, std::string_view bytes,
              std::optional<std::string_view> stale = {});
 };

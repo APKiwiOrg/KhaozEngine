@@ -87,6 +87,7 @@ def product_jobs(run_id, *, attempt=1, parts=(1, 2, 3)):
             job(run_id, 'GPU Metal / macos-26 / metal-native', attempt=attempt),
             job(run_id, 'GPU / Build: Linux x64 native stage', 'skipped', attempt=attempt),
             job(run_id, 'Tooling validation / renderer (ubuntu-26.04)', attempt=attempt),
+            job(run_id, 'Tooling validation macOS / renderer (macos-26)', attempt=attempt),
             verdict(run_id, 'success', attempt=attempt)]
 
 
@@ -188,6 +189,7 @@ print(json.dumps(pages))
                     self.assertEqual(result.returncode, 0, result.stderr)
                     return dict(line.split('=', 1) for line in output.read_text().splitlines()), summary.read_text()
                 arguments = ['--merge-group', str(event), '--routes', json.dumps(group.get('routes', [])),
+                             '--tooling-suites', json.dumps(group['suites']),
                              '--scope-full', group['scope_full'], '--scope-reason', group['scope_reason'], str(CURRENT)]
                 if workflow == WORKFLOW:
                     arguments += ['--product-test-parts', json.dumps(group['parts'])]
@@ -200,7 +202,7 @@ print(json.dumps(pages))
     def group_lookup(self, *, runs=None, jobs=None, workflow=WORKFLOW, routes=('gpu', 'tooling'), pull_head=REPOSITORY,
                      checkout_tree=TREE, unavailable=None, after_jobs=None, head_ref=QUEUE_REF, step=False,
                      scope_full='false', scope_reason='3 files changed since the last passing run (1111111). Segments: render',
-                     parts=(1,), checkout=ROOT, base=BASE, head=GROUP_HEAD, merge=MERGE):
+                     parts=(1,), suites=('renderer',), checkout=ROOT, base=BASE, head=GROUP_HEAD, merge=MERGE):
         name = dict(((WORKFLOW, 'CI passed'), *STANDALONE_VERDICTS))[workflow]
         if jobs is None:
             jobs = {(10, 1): product_jobs(10, parts=parts) if workflow == WORKFLOW
@@ -213,15 +215,17 @@ print(json.dumps(pages))
                            logs={scope_id: checkout_log(merge) for scope_id in scope_ids}, unavailable=unavailable,
                            after_jobs=after_jobs,
                            group=dict(api=api, routes=list(routes), head_ref=head_ref, step=step, checkout=checkout, base=base, head=head,
-                                      scope_full=scope_full, scope_reason=scope_reason, parts=parts))
+                                      scope_full=scope_full, scope_reason=scope_reason, parts=parts, suites=suites))
 
     def test_merge_group_reuses_a_same_repository_run_of_the_same_tree(self):
         workflow_full = 'Full run: .github/workflows/product-ci.yml changes the workflow'
+        no_mac_tooling = [entry for entry in product_jobs(10) if not entry['name'].startswith('Tooling validation macOS')]
         for workflow, routes, scope in ((WORKFLOW, ('gpu', 'tooling', 'nav'), {}), (WORKFLOW, (), dict(parts=())),
+                                        (WORKFLOW, ('tooling',), dict(suites=('coverage',), jobs={(10, 1): no_mac_tooling})),
                                         (WORKFLOW, ('gpu',), dict(scope_full='true', scope_reason=workflow_full,
                                                                   parts=FULL_PARTS)),
                                         *((workflow, (), {}) for workflow, _ in STANDALONE_VERDICTS)):
-            with self.subTest(workflow=workflow, routes=routes, **scope):
+            with self.subTest(workflow=workflow, routes=routes, scope=list(scope)):
                 result = self.group_lookup(workflow=workflow, routes=routes, **scope)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout), dict(
@@ -252,6 +256,17 @@ print(json.dumps(pages))
                 ('missing Scope', dict(jobs={(10, 1): without('Scope')}), 2),
                 ('tree mismatch with matching parents', dict(checkout_tree=OTHER_TREE), 2),
                 ('base that the checkout does not have', dict(runs=[run(10, base='f' * 40)]), 3),
+                ('no device tooling on a Mac', dict(jobs={(10, 1): without('Tooling validation macOS / renderer (macos-26)')}), 2),
+                ('failed device tooling on a Mac', dict(jobs={(10, 1): replaced(
+                    'Tooling validation macOS / renderer (macos-26)', job(10, 'Tooling validation macOS / renderer (macos-26)', 'failure'))}), 2),
+                *((f'{wrapper} with its selection alone', dict(jobs={(10, 1): [
+                    *(entry for entry in product_jobs(10) if not entry['name'].startswith(f'{wrapper} / ')),
+                    *(job(10, f'{wrapper} / {helper}') for helper in helpers), job(10, f'{wrapper} / {skipped}', 'skipped')]}), 2)
+                  for wrapper, helpers, skipped in (
+                      ('Tooling validation macOS', ('select', 'renderer-result'), 'renderer (macos-26)'),
+                      ('GPU Metal', ('select legs',), 'macos-26 / metal-native'),
+                      ('GPU', ('select legs', 'Build: Linux x64 native stage'), 'ubuntu-latest / vulkan-native'))),
+                ('tooling route without its suites', dict(suites=()), 2),
                 ('held GPU route', dict(jobs={(10, 1): [*held_gpu, job(10, 'GPU', 'skipped')]}), 2),
                 ('failed GPU route', dict(jobs={(10, 1): replaced(
                     'GPU Metal / macos-26 / metal-native', job(10, 'GPU Metal / macos-26 / metal-native', 'failure'))}), 2),

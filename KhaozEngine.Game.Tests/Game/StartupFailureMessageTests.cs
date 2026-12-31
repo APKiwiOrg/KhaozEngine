@@ -11,6 +11,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Game;
 
+[Trait("MacLanding", "KhaozEngine.Game")]
 public sealed class StartupFailureMessageTests
 {
     static readonly Dictionary<StringId, Exception> Failures = new()

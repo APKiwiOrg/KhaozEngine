@@ -355,7 +355,7 @@ TEST_SUITE("nav_world_levels") {
         CHECK(world.only_new({node{0, 10, 2}, {0, 10, 4}}, feet) == yes);
     }
 
-    TEST_CASE("a small and a large body are on their level everywhere in the column where a leg ends") {
+    TEST_CASE("over one level alone a small and a large body are on it in the whole column where a leg ends") {
         auto map = nav_test::footbridge();
         for (int x = 0; x < map.width; ++x)
             for (int z = 6; z < map.height; ++z)

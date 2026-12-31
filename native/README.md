@@ -3465,9 +3465,10 @@ higher than the middle of their column. Any other body below a level is on its w
 column it still has the height of the slope that it came from. A height is at least twice the radius here, and a step at
 least a millimetre, or a body without one would lose its own level to rounding.
 
-At the end of a leg a body that rests on its level always gets yes, or it would wait there for ever. The height of a
-level is the one in the middle of a column, and towards the rim a level can fall by a step. A body lower than its step
-can therefore get yes on a floor less than a step below such a level.
+Every waypoint lies in the middle of its column, and a body that rests there is always on the level of its leg, or it
+would wait for ever. The heights here are those of the middle too, while towards the rim a level rises or falls by up to
+a step. For a body low enough to fit between two levels that near each other the answer is only sure in the middle. Near
+the rim it can get no on its own level, so it has to steer on to the middle, and yes for the other one.
 
 Ask for a body that something carries, or that has come down in the column where it lands. In the air within a step of
 a deck the answer can be yes. Feet on a surface where nothing may stand, more than a step above the level, can get yes

@@ -13,8 +13,7 @@ namespace {
 
 namespace nav = nav_test::nav;
 
-/// Puts a body on the end of each leg of a route, where it rests there, and counts the ends that are not on their
-/// level.
+/// Rests a body on each waypoint of a route and counts those on which it is not on the level of the leg to it.
 class leg_ends {
   public:
     explicit leg_ends(khaoz_worldstore_token world) : world_(world) {}
@@ -51,7 +50,7 @@ class leg_ends {
 
 TEST_SUITE("nav_world_levels_corpus") {
 
-    TEST_CASE("a body at the end of any leg is on the level of that leg, or it would wait there for ever") {
+    TEST_CASE("a body that rests on any waypoint is on the level of the leg to it, or it would wait for ever") {
         std::vector<std::filesystem::path> files;
         if (const auto path = khaoz::test::env_value("KHAOZ_GROUND_CORPUS_NATIVE_REAL"); !path.empty())
             files.emplace_back(path);

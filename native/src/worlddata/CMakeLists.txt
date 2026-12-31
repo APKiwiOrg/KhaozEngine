@@ -940,7 +940,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavSquareFile 6 --test-suite=nav_square_file)
     khaoz_add_doctest(worlddata.NavWorld 32 --test-suite=nav_world)
     khaoz_add_doctest(worlddata.NavWorldBudget 5 --test-suite=nav_world_budget)
-    khaoz_add_doctest(worlddata.NavWorldHandles 15 --test-suite=nav_world_handles)
+    khaoz_add_doctest(worlddata.NavWorldHandles 16 --test-suite=nav_world_handles)
     khaoz_add_doctest(worlddata.NavWorldUnload 1 --test-suite=nav_world_unload)
     khaoz_add_doctest(worlddata.NavWorldEnd 1 --test-suite=nav_world_end)
     set_tests_properties(worlddata.NavWorldUnload worlddata.NavWorldEnd PROPERTIES

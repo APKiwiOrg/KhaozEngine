@@ -2,6 +2,7 @@
 #include "nav_answer_judge.hpp"
 #include "nav_corpus_reader.hpp"
 #include "nav_level_judge.hpp"
+#include "nav_level_lateness.hpp"
 #include "nav_random_questions.hpp"
 
 #include <algorithm>
@@ -43,8 +44,8 @@ struct walker_state {
 struct level_counts {
     std::size_t rows{}, used{}, upper{}, upper_used{}, differ{}, used_differ{}, by_band{}, today_wrong{}, new_wrong{},
         lacking{};
-    std::size_t in_air{}, in_ledge{}; ///< Other answers than today where no body stands: on a link, or in the ground.
-    std::size_t late{}, latest{}, staying{}; ///< Waypoints taken later than they could be, and those never taken.
+    std::size_t unsure{}, unsure_used{};
+    std::size_t in_air{}, in_ledge{}; ///< Wrong answers where no body stands: on a link, or in the ground.
     std::map<std::string, std::size_t> kinds;
 };
 
@@ -184,6 +185,7 @@ class level_walker {
         }
     }
     [[nodiscard]] const std::array<level_counts, 2>& counts() const noexcept { return counts_; }
+    [[nodiscard]] nav_test::level_lateness& lateness() noexcept { return lateness_; }
     [[nodiscard]] const side_probe& side() const noexcept { return side_; }
     [[nodiscard]] std::vector<khaoz_nav_leg_body>& near_bodies() noexcept { return near_; }
     [[nodiscard]] khaoz_worldstore_token world() const noexcept { return world_.value(); }
@@ -230,18 +232,16 @@ class level_walker {
             side = std::clamp(side + pull(sway_), -aside, aside);
             const auto& target = route.steps[index];
             const auto [feet, carrier] = pushed(body, target, side);
-            auto& counts = counts_.at(std::abs(side) > radius_ ? 1 : 0);
             auto next = tick_answer::on;
             for (; index < route.steps.size(); ++index, waited = 0) {
                 next = consumed(route, index, feet, carrier, std::abs(side) > radius_);
                 if (next != tick_answer::taken)
                     break;
-                counts.late += static_cast<std::size_t>(waited > 0);
-                counts.latest = std::max(counts.latest, waited);
+                lateness_.take(waited);
             }
             waited += static_cast<std::size_t>(next == tick_answer::waits);
             if (waited > patience + static_cast<std::size_t>(2.0F * accept / tick_length)) {
-                ++counts.staying;
+                ++lateness_.staying;
                 std::cout << "LEVELS   stays, " << name_ << " waypoint " << index << " feet " << feet.x << ' ' << feet.y
                           << ' ' << feet.z << '\n';
                 return;
@@ -303,7 +303,9 @@ class level_walker {
         khaoz_nav_world_verdict verdict{};
         REQUIRE(khaoz_nav_world_check_levels(world(), &asked, 1, &verdict) == KHAOZ_OK);
         const bool now = verdict.verdict == KHAOZ_NAV_VERDICT_YES;
+        const bool unsure = verdict.verdict == KHAOZ_NAV_VERDICT_UNSURE;
         const bool real = truth ? *truth == target.layer : on;
+        const bool wrong = !unsure && now != real;
         const bool stands = truth && !in_ground(feet);
         ++counts.rows;
         counts.used += static_cast<std::size_t>(used);
@@ -312,12 +314,14 @@ class level_walker {
         counts.by_band += static_cast<std::size_t>(today.by_band);
         counts.lacking += static_cast<std::size_t>(verdict.verdict == KHAOZ_NAV_VERDICT_BLOCK);
         counts.today_wrong += static_cast<std::size_t>(on != real);
-        counts.new_wrong += static_cast<std::size_t>(now != real && stands);
-        counts.in_air += static_cast<std::size_t>(now != real && !truth);
-        counts.in_ledge += static_cast<std::size_t>(now != real && truth && !stands);
+        counts.unsure += static_cast<std::size_t>(unsure);
+        counts.unsure_used += static_cast<std::size_t>(unsure && used);
+        counts.new_wrong += static_cast<std::size_t>(wrong && stands);
+        counts.in_air += static_cast<std::size_t>(wrong && !truth);
+        counts.in_ledge += static_cast<std::size_t>(wrong && truth && !stands);
         if (used && near_.size() < 200'000)
             near_.push_back(asked);
-        if (on != now) {
+        if (!unsure && on != now) {
             ++counts.differ;
             counts.used_differ += static_cast<std::size_t>(used);
             ++counts.kinds[std::string(on ? "today yes" : "today no") +
@@ -326,14 +330,14 @@ class level_walker {
                                    : ", is not") +
                            (today.by_band ? ", by band" : ", by surface") + (used ? ", near" : ", far")];
         }
-        if (now != real || on != now) {
+        if (wrong || (!unsure && on != now)) {
             const auto begin = index == 0 ? nav::ground_point{route.start.x, route.start.z}
                                           : nav::ground_point{route.steps[index - 1].x, route.steps[index - 1].z};
             std::cout << "LEVELS   "
-                      << (now == real ? ""
-                          : stands    ? "new wrong, "
-                          : truth     ? "in the ground, "
-                                      : "in the air, ")
+                      << (!wrong   ? ""
+                          : stands ? "new wrong, "
+                          : truth  ? "in the ground, "
+                                   : "in the air, ")
                       << name_ << (far_aside ? " farther" : "") << " waypoint " << index << (used ? " near" : " far")
                       << " feet " << feet.x << ' ' << feet.y << ' ' << feet.z << " from " << begin.x << ' ' << begin.z
                       << " to " << target.x << ' ' << target.z << " layer " << target.layer << " body on "
@@ -428,6 +432,7 @@ class level_walker {
     nav_test::random_questions random_;
     std::mt19937 sway_;
     std::array<level_counts, 2> counts_; ///< Feet within the body's radius of their way, and feet farther off.
+    nav_test::level_lateness lateness_;
     side_probe side_;
     std::vector<khaoz_nav_leg_body> near_;
     float radius_;
@@ -500,6 +505,7 @@ TEST_SUITE("nav_world_levels_diagnostic") {
                 if (entry.path().extension() == ".kenc")
                     files.push_back(entry.path());
         std::ranges::sort(files);
+        nav_test::level_lateness lateness;
         for (const auto& file : files) {
             auto corpus = nav_corpus::read(file);
             nav_test::token token;
@@ -517,18 +523,18 @@ TEST_SUITE("nav_world_levels_diagnostic") {
             for (const auto* counts : {&within, &farther}) {
                 const auto& found = *counts;
                 CHECK(found.lacking == 0);
-                CHECK(found.staying == 0);
+                CHECK(found.new_wrong == 0);
                 std::cout << "LEVELS " << file.stem().string()
                           << (counts == &within ? " within the radius" : " farther") << " rows " << found.rows
                           << " near " << found.used << " to an upper layer " << found.upper << " near "
                           << found.upper_used << " differ " << found.differ << " near and differ " << found.used_differ
                           << " by band " << found.by_band << " today wrong " << found.today_wrong << " new wrong "
-                          << found.new_wrong << " late " << found.late << " latest " << found.latest << " staying "
-                          << found.staying << " in the air " << found.in_air << " in the ground " << found.in_ledge
-                          << '\n';
+                          << found.new_wrong << " unsure " << found.unsure << " near and unsure " << found.unsure_used
+                          << " in the air " << found.in_air << " in the ground " << found.in_ledge << '\n';
                 for (const auto& [kind, times] : found.kinds)
                     std::cout << "LEVELS   " << kind << ": " << times << '\n';
             }
+            lateness.add(walker.lateness());
             const auto& side = walker.side();
             CHECK(side.only_new == 0);
             CHECK(side.new_over == side.new_yes);
@@ -540,5 +546,6 @@ TEST_SUITE("nav_world_levels_diagnostic") {
             if (!rounds.empty())
                 time_calls(*whole.bodies[0]->owner, walker.world(), walker.near_bodies(), std::stoi(rounds));
         }
+        lateness.check("walks");
     }
 }

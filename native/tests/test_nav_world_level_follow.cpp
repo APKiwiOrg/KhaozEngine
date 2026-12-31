@@ -1,4 +1,5 @@
 #include "environment.hpp"
+#include "nav_level_lateness.hpp"
 #include "nav_level_world.hpp"
 
 #include <algorithm>
@@ -36,8 +37,8 @@ struct relief {
 };
 
 struct follow_counts {
-    std::size_t taken{}, late{}, wrong_yes{}, staying{}, off{};
-    std::vector<int> ticks; ///< From the first tick on which a waypoint could have been taken.
+    nav_test::level_lateness lateness;
+    std::size_t wrong_yes{}, off{};
 };
 
 /// Bodies that follow routes and drift to the side, also over columns without a stand. The floor that carries one
@@ -46,7 +47,7 @@ class follower {
   public:
     static constexpr int width = 64, depth = 40;
     static constexpr float accept = 0.6F;
-    static constexpr int patience = 40;
+    static constexpr std::size_t patience = 40;
 
     follower(const relief& floors, float body_height, const std::mt19937& random)
         : floors_(floors), random_(random), map_(make(body_height)), world_(map_, {40, 50}) {}
@@ -138,20 +139,19 @@ class follower {
         khaoz_nav_stand before{0, 0, KHAOZ_NAV_NO_RANK};
         for (uint32_t i = 0; i < answer.answer.waypoint_count; before = stands.at(i++).stand) {
             const double to_x = stands.at(i).stand.x - 40, to_z = stands.at(i).stand.z - 50;
-            for (int waited = 0, ticks = 0;; ++ticks) {
+            std::size_t waited = 0;
+            for (int ticks = 0;; ++ticks) {
                 const double away = std::hypot(to_x - x, to_z - z);
                 if (away * map_.cell <= accept) {
                     if (ask(from.layer, {before, start.x, start.z, stands.at(i), feet(from.layer, {x, z}), 0, {}},
                             {x, z}, counts)) {
-                        ++counts.taken;
-                        counts.late += static_cast<std::size_t>(waited > 0);
-                        counts.ticks.push_back(waited);
+                        counts.lateness.take(waited);
                         break;
                     }
                     ++waited;
                 }
                 if (waited > patience) {
-                    ++counts.staying;
+                    ++counts.lateness.staying;
                     std::cout << "FOLLOW   stays between " << floors_.between << " slopes " << floors_.along_x << ' '
                               << floors_.along_z << " waypoint " << to_x << ' ' << to_z << " on " << from.layer
                               << " feet " << x << ' ' << z << '\n';
@@ -223,14 +223,10 @@ TEST_SUITE("nav_world_levels_diagnostic") {
                         follower({along_x, along_z, between, floors}, height, std::mt19937{seed++})
                             .walk(std::stoi(routes), counts);
                 CHECK(counts.wrong_yes == 0);
-                CHECK(counts.staying == 0);
-                std::ranges::sort(counts.ticks);
-                std::vector<int> late(std::ranges::upper_bound(counts.ticks, 0), counts.ticks.end());
-                std::cout << "FOLLOW body " << height / step << " steps between " << between << " taken "
-                          << counts.taken << " late " << counts.late << " middle of these "
-                          << (late.empty() ? 0 : late[late.size() / 2]) << " most " << (late.empty() ? 0 : late.back())
+                std::cout << "FOLLOW body " << height / step << " steps between " << between
                           << " over columns without a stand " << counts.off << " wrong yes " << counts.wrong_yes
-                          << " staying " << counts.staying << '\n';
+                          << '\n';
+                counts.lateness.check("between floors");
             }
     }
 }

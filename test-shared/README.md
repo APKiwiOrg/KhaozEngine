@@ -88,8 +88,8 @@ slowly, so the test fails although the product is right.
   A signal that goes through the pool can come too late, because the held thread may be the last one.
 - An asynchronous delegate keeps its awaits on such threads too. Code that uses `ConfigureAwait(false)` and really
   waits, such as socket or SQL Server access, still goes on in the pool. When the test itself ends such a wait, end it
-  in `DedicatedThread.Run` with a synchronous delegate. That thread has no synchronization context, so the rest of the
-  product's method runs on it.
+  in `DedicatedThread.Run` with a synchronous delegate. xUnit's synchronization context sends the continuation to the
+  pool. That thread has none, so a continuation that is allowed to run inline runs there, up to its next wait.
 - A timer needs the pool as well, so a delayed release sleeps on its own thread and does not use `Task.Delay`.
 - `Task.WaitAsync` on the task of a `TaskCompletionSource` with `RunContinuationsAsynchronously` ends in the pool.
   Between two dedicated threads use a source without that option or a `ManualResetEventSlim`. For such a task of the

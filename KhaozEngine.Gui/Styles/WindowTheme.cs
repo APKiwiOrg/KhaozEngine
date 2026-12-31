@@ -190,6 +190,7 @@ internal sealed class ThemeFramePaint(CanvasRows rows)
     internal CanvasRows Rows { get; } = rows;
     internal ThemeDrawing Boxes { get; } = new(rows);
     internal ThemeTextDrawing Text { get; } = new(rows);
+    internal ThemeFillPaint ArcFill { get; } = new(rows);
     internal ThemeTextLayout DirectText { get; } = new();
     internal ThemeIconDrawing Icons { get; } = new(rows);
     internal ThemeParagraphDrawing Paragraphs { get; } = new(rows);

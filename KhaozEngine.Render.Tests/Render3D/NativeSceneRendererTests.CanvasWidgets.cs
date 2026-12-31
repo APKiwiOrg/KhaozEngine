@@ -34,6 +34,67 @@ public sealed partial class NativeSceneRendererTests
     public void MetalThemedButtonUsesThePointerAndFrameClock() =>
         ThemedButtonUsesThePointerAndFrameClock(new CppMetalProvider().CreateHeadless().Device);
 
+    [NativeFact]
+    public void VulkanCanvasClipsScrollLightAndLayersWindows() =>
+        CanvasClipsScrollLightAndLayersWindows(new CppVulkanProvider().CreateHeadless().Device);
+
+    [MetalCandidateFact]
+    public void MetalCanvasClipsScrollLightAndLayersWindows() =>
+        CanvasClipsScrollLightAndLayersWindows(new CppMetalProvider().CreateHeadless().Device);
+
+    private static void CanvasClipsScrollLightAndLayersWindows(IGpuDevice device)
+    {
+        using var owned = device;
+        using var folder = new ThemeCanvasFolder();
+        folder.Picture("light", [64, 0, 0, 255]);
+        folder.Write("""
+            "extends":"plain",
+            "pictures":{"light":{"file":"light.png","density":1}},
+            "styles":{
+              "window":{"radius":0,"rest":{"fill":"#002000","border":"none"},
+                "selected":{"fill":"#000020","border":"none","light":{"name":"light","over":4}}},
+              "probe":{"radius":0,"rest":{"fill":"none","border":"none","light":"light"}}
+            }
+            """);
+        using var surface = new CanvasBatchSurface(device, 64, 48);
+        using var theme = WindowTheme.Attach(surface.Batch, folder.Library, "neutral");
+        theme.BeginFrame(surface.Width, surface.Height, milliseconds: 0);
+        var region = new ScrollablePanel(new(31, 12, 14, 13));
+        Rect behind = new(4, 5, 42, 36), front = new(26, 8, 26, 25);
+        var stack = new WindowStack();
+        stack.Add(new TestCanvasWindow(behind, batch => PanelFrame.DrawFrame(batch, surface.White, behind)));
+        stack.Add(new TestCanvasWindow(front, batch =>
+        {
+            PanelFrame.DrawFrame(batch, surface.White, front);
+            region.BeginClip(batch);
+            Assert.True(ThemeDraw.Box(batch, new(28, 10, 20, 17), "probe"));
+            batch.Draw(surface.White, new Rect(29, 16, 5, 4), new Color(0, 0.25f, 0));
+            region.EndClip(batch);
+        }));
+
+        surface.Record(() =>
+        {
+            surface.Batch.Begin();
+            stack.Draw(surface.Batch, new Pointer());
+            surface.Batch.End();
+        });
+        byte[] pixels = surface.Read();
+        AssertCanvasRgb(surface, pixels, 20, 17, 0, 32, 0);
+        AssertCanvasRgb(surface, pixels, 24, 17, 64, 32, 0);
+        AssertCanvasRgb(surface, pixels, 29, 17, 64, 0, 32);
+        AssertCanvasRgb(surface, pixels, 33, 17, 128, 64, 0);
+        AssertCanvasRgb(surface, pixels, 38, 17, 128, 0, 32);
+    }
+
+    private sealed class TestCanvasWindow(Rect bounds, Action<SpriteBatch> draw) : IStackWindow
+    {
+        public bool IsOpen => true;
+        public Rect Bounds => bounds;
+        public void Close() { }
+        public void Update(in WindowUpdate update) { }
+        public void Draw(SpriteBatch batch, Pointer pointer) => draw(batch);
+    }
+
     private static void CanvasOrdersThemedWidgetsWithSpriteRuns(IGpuDevice device)
     {
         using var owned = device;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using KhaozEngine.App;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.Windowing;
@@ -32,6 +33,8 @@ public sealed partial class ChatBox
     ChatBoxTheme _theme = ChatBoxTheme.Default;
     ITextMeasurer? _cachedMeasurer;
     Rect _cachedBounds;
+    int _cachedFontRevision;
+    float _cachedWrapWidth;
     bool _cachedShowTimestamps;
     string _cachedCultureName = "";
     string _cachedTimeZoneId = "";
@@ -122,7 +125,7 @@ public sealed partial class ChatBox
             BlocksPointer = true,
             ItemSpacing = RowSpacing,
         };
-        Composer = new TextInput(bounds, font);
+        Composer = new TextInput(bounds, font) { StyleName = "chat.input" };
         SyncGeometry();
     }
 
@@ -136,8 +139,9 @@ public sealed partial class ChatBox
         ArgumentNullException.ThrowIfNull(input);
 
         SyncGeometry();
-        if (Font != null) RefreshLayout(Font, TimeZoneInfo.Local);
+        if (HistoryFont is { } historyFont) RefreshLayout(historyFont, TimeZoneInfo.Local);
 
+        _themeHover = pointer.IsPointerIn(Bounds);
         pointer.BlockRegion(Bounds);
         _scroll.Update(pointer, input, dt);
 
@@ -172,8 +176,14 @@ public sealed partial class ChatBox
         ArgumentNullException.ThrowIfNull(batch);
         ArgumentNullException.ThrowIfNull(white);
 
+        _themeBatch = batch;
         SyncGeometry();
         ApplyTheme();
+        if (WidgetPaint.TryOpen(batch, out var paint))
+        {
+            DrawThemed(batch, white, paint);
+            return;
+        }
         _frame.Draw(batch, white);
 
         SpriteFont? font = Font;
@@ -207,7 +217,7 @@ public sealed partial class ChatBox
 
         if (row.IsRich)
         {
-            if (!row.Runs.IsEmpty) sink.DrawTextRuns(row.Runs.Span, position);
+            if (!row.Runs.IsEmpty) sink.DrawTextRuns(row.MessageText, row.Runs.Span, position);
             return;
         }
 
@@ -277,14 +287,15 @@ public sealed partial class ChatBox
     {
         _frame.Bounds = Bounds;
 
-        float innerWidth = MathF.Max(0f, Bounds.Width - Padding * 2f);
-        float historyHeight = MathF.Max(0f, Bounds.Height - Padding * 2f - ComposerHeight - ComposerGap);
-        _scroll.Bounds = new Rect(Bounds.X + Padding, Bounds.Y + Padding, innerWidth, historyHeight);
+        var (padding, composerHeight, composerGap, _) = ThemeLayout();
+        float innerWidth = MathF.Max(0f, Bounds.Width - padding * 2f);
+        float historyHeight = MathF.Max(0f, Bounds.Height - padding * 2f - composerHeight - composerGap);
+        _scroll.Bounds = new Rect(Bounds.X + padding, Bounds.Y + padding, innerWidth, historyHeight);
         Composer.Bounds = new Rect(
-            Bounds.X + Padding,
-            Bounds.Bottom - Padding - ComposerHeight,
+            Bounds.X + padding,
+            Bounds.Bottom - padding - composerHeight,
             innerWidth,
-            ComposerHeight);
+            composerHeight);
         Composer.Font = Font;
     }
 
@@ -305,9 +316,13 @@ public sealed partial class ChatBox
         SyncGeometry();
 
         string cultureName = CultureInfo.CurrentUICulture.Name;
+        int revision = WidgetPaint.FontRevision(measurer);
+        float wrapWidth = MathF.Max(1f, _scroll.ContentBounds.Width);
         if (CachedHistoryVersion == _history.Version
             && _cachedBounds == Bounds
             && ReferenceEquals(_cachedMeasurer, measurer)
+            && _cachedFontRevision == revision
+            && _cachedWrapWidth == wrapWidth
             && _cachedShowTimestamps == ShowTimestamps
             && string.Equals(_cachedCultureName, cultureName, StringComparison.Ordinal)
             && string.Equals(_cachedTimeZoneId, timeZone.Id, StringComparison.Ordinal)
@@ -323,7 +338,6 @@ public sealed partial class ChatBox
         _rows.Clear();
         _cachedLines.Clear();
 
-        float wrapWidth = MathF.Max(1f, _scroll.ContentBounds.Width);
         foreach (ChatEntry entry in _history.Entries)
         {
             if (entry.MarkupContent.HasValue)
@@ -361,6 +375,8 @@ public sealed partial class ChatBox
         CachedHistoryVersion = _history.Version;
         _cachedBounds = Bounds;
         _cachedMeasurer = measurer;
+        _cachedFontRevision = revision;
+        _cachedWrapWidth = wrapWidth;
         _cachedShowTimestamps = ShowTimestamps;
         _cachedCultureName = cultureName;
         _cachedTimeZoneId = timeZone.Id;

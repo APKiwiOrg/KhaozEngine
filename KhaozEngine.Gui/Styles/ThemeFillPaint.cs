@@ -26,7 +26,7 @@ internal sealed class ThemeFillPaint(CanvasRows rows)
     private static Vector4 Ink(ThemeFill fill, float opacity, Vector4? tint) =>
         ThemeBoxPaint.WithAlpha(fill.Kind is FillKind.None or FillKind.Plain && tint is { } color ? color : (Vector4)fill.Color, opacity);
 
-    private uint TableFill(ThemeTable table, Vector4 box, ThemeFill fill, float opacity, Vector4? tint)
+    internal uint TableFill(ThemeTable table, Vector4 box, ThemeFill fill, float opacity, Vector4? tint)
     {
         ReadOnlySpan<ThemeStop> source = table.Stops(fill.Stops);
         if (source.IsEmpty) return 0;

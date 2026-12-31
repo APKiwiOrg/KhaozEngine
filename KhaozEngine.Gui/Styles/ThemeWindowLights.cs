@@ -12,8 +12,8 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
     private const int NoClip = -1;
     private const int MaxClipDepth = 32;
 
-    private readonly record struct Window(Vector4 Bounds, int Start, int Clip);
-    private readonly record struct Clip(Vector4 Bounds, Vector4 Radii, int Parent, int Depth);
+    private readonly record struct Window(Vector4 Bounds, int Start, int Clip, bool Front);
+    private readonly record struct Clip(Vector4 Bounds, Vector4 Radii, int Parent, int Depth, bool ApplyRows);
     private readonly record struct Light(PlacedPicture Picture, Vector4 Bounds, float Opacity, int Second, float Share, int Clip, bool Window);
 
     private readonly List<Window> _windows = [];
@@ -35,23 +35,26 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
         _clip = NoClip;
     }
 
-    internal void BeginWindow(Vector4 bounds) => _windows.Add(new(bounds, _pending.Count, _clip));
+    internal bool FrontWindow => _windows.Count == 0 || _windows[^1].Front;
 
-    internal void BeginScroll(Vector4 bounds, Vector4 radii)
+    internal void BeginWindow(Vector4 bounds, bool front) => _windows.Add(new(bounds, _pending.Count, _clip, front));
+
+    internal void BeginScroll(Vector4 bounds, Vector4 radii, bool applyRows)
     {
         int depth = _clip == NoClip ? 1 : _clips[_clip].Depth + 1;
         if (depth >= MaxClipDepth) throw new InvalidOperationException("The scroll clip limit has been reached.");
-        _clips.Add(new(bounds, radii, _clip, depth));
+        _clips.Add(new(bounds, radii, _clip, depth, applyRows));
         _clip = _clips.Count - 1;
-        rows.BeginClip(bounds, radii, Snap);
+        if (applyRows) rows.BeginClip(bounds, radii, Snap);
     }
 
     internal void EndScroll()
     {
         if (_clip == NoClip || _windows.Count != 0 && _clip == _windows[^1].Clip)
             throw new InvalidOperationException("There is no scroll area to close in this window.");
-        _clip = _clips[_clip].Parent;
-        rows.EndClip();
+        Clip clip = _clips[_clip];
+        _clip = clip.Parent;
+        if (clip.ApplyRows) rows.EndClip();
     }
 
     internal void Add(in PlacedPicture picture, Vector4 bounds, float opacity, int second, float share, bool window)

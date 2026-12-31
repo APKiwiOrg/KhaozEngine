@@ -185,11 +185,11 @@ namespace KhaozEngine.Gui
             return height;
         }
 
-        void DrawCenterText(SpriteBatch batch, SpriteFont font)
+        void DrawCenterText(SpriteBatch batch, SpriteFont font, Vector4? ink = null)
         {
             for (int i = 0; i < _drawCenterLineCount; i++)
             {
-                Color color = _drawCenterColors[i] switch
+                Color color = ink is { } themed ? (Color)themed : _drawCenterColors[i] switch
                 {
                     CenterMuted => (Color)Theme.TextMuted,
                     CenterDisabled => DisabledDetailColor(),

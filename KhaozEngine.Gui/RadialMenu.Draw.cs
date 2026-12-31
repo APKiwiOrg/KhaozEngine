@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Render2D;
 
 namespace KhaozEngine.Gui
@@ -29,6 +30,7 @@ namespace KhaozEngine.Gui
         PrimitiveRenderer? _drawPrimitives;
         Texture2D? _drawWhite;
         SpriteFont? _drawFont;
+        int _drawFontRevision;
         IconAtlas? _drawIcons;
         ResolvedRadialMenuEntry[]? _drawEntriesSource;
         ResolvedRadialMenuChoice[]? _drawChoicesSource;
@@ -82,6 +84,11 @@ namespace KhaozEngine.Gui
             if (!IsOpen)
                 return;
 
+            if (WidgetPaint.TryOpen(batch, out var paint))
+            {
+                DrawThemed(batch, white, font, icons, paint);
+                return;
+            }
             EnsureDrawCache(white, font, icons);
             PrimitiveRenderer primitives = _drawPrimitives!;
 
@@ -114,7 +121,8 @@ namespace KhaozEngine.Gui
                 _drawChoiceCount != _choices.Length ||
                 _drawCenter != _center ||
                 _drawMetrics != Metrics;
-            bool textChanged = geometryChanged ||
+            int revision = WidgetPaint.FontRevision(font);
+            bool textChanged = geometryChanged || _drawFontRevision != revision ||
                 !ReferenceEquals(_drawEntriesSource, _entries) ||
                 !ReferenceEquals(_drawChoicesSource, _choices) ||
                 !ReferenceEquals(_drawFont, font) ||
@@ -134,6 +142,7 @@ namespace KhaozEngine.Gui
             {
                 CacheTextLayout(font, icons);
                 _drawFont = font;
+                _drawFontRevision = revision;
                 _drawIcons = icons;
                 _drawEntriesSource = _entries;
                 _drawChoicesSource = _choices;

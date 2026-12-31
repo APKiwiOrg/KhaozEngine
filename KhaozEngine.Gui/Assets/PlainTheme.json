@@ -47,6 +47,15 @@
     "text.label": {
       "size": 15
     },
+    "tooltip.title": {
+      "parent": "text.heading"
+    },
+    "slot.count": {
+      "parent": "text.number"
+    },
+    "slot.key": {
+      "parent": "text.label"
+    },
     "text.quiet": {
       "size": 14,
       "color": "$quiet"

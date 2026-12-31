@@ -92,6 +92,7 @@ def canvas_cases(backend):
         f"{scene}ReusesManagedStorageAtWarmCounts",
         f"{scene}InterleavesSpriteRunsAndLayers",
         f"{scene}OrdersThemedWidgetsWithSpriteRuns",
+        f"{scene}ClipsScrollLightAndLayersWindows",
         f"{scene}SpriteFontFollowsPassClipAndEditWidth",
         f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}ThemedButtonUsesThePointerAndFrameClock",
         f"{scene}BatchKeepsItsWarmStorage",

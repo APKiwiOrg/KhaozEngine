@@ -13,9 +13,18 @@ internal readonly partial struct WidgetPaint
         boxes.EndBox(part);
     }
 
+    internal float TextWidth(string style, string value) =>
+        _frame.Paint.Text.Measure(_frame.Assets, _frame.Assets.Styles.Text(style), value, float.PositiveInfinity,
+            _frame.Paint.DirectText, maxLines: 1).X * PassUnits.X;
+
     internal void Text(Rect bounds, string style, string value, ThemeTextAnchor anchor, Color? color = null) =>
         _frame.Paint.Text.Text(_frame.Assets, _frame.Assets.Styles.Text(style), value, _frame.Units(bounds),
             _frame.Paint.DirectText, anchor, color, maxLines: 1);
+
+    internal void StyledText(in WidgetBox box, Rect bounds, string style, string value, ThemeTextAnchor anchor,
+        float scale, Color? color = null) =>
+        _frame.Paint.Text.Text(_frame.Assets, box.Draw, _frame.Assets.Styles.Text(style), value, _frame.Units(bounds),
+            _frame.Paint.DirectText, anchor, color, maxLines: 1, scale: scale);
 
     internal bool DirectIcon(Rect bounds, string name, GuiAlign align, Color? color)
     {

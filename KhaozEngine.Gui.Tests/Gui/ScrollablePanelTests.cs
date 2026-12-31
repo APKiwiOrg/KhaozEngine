@@ -34,6 +34,19 @@ namespace KhaozEngine.Tests.Gui
         }
 
         [Fact]
+        public void Visible_items_exclude_rows_touching_only_the_clip_boundary()
+        {
+            var panel = new ScrollablePanel(new(0, 0, 100, 12)) { ItemCount = 1000, ItemHeight = 10, ItemSpacing = 2 };
+            panel.ScrollTo(6010);
+
+            var (start, end) = panel.VisibleItems;
+
+            Assert.Equal((501, 502), (start, end));
+            Assert.Equal(2, panel.ItemBounds(start).Y);
+            Assert.True(panel.ItemBounds(end).Y >= panel.ContentBounds.Bottom);
+        }
+
+        [Fact]
         public void Wheel_over_the_panel_scrolls_and_clamps_within_range()
         {
             var sp = Make();

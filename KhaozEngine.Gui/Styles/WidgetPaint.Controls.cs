@@ -22,12 +22,19 @@ internal readonly partial struct WidgetPaint
         float opacity, ref WidgetPart track, ref WidgetPart fill, ref WidgetPart knob, Vector4? tint = null)
     {
         StyleState bodyState = State(enabled, hovered: hover);
-        var box = Begin(bounds, "slider", bodyState, ref track, focus, opacity);
+        var box = Begin(bounds, "slider", bodyState, ref track, opacity: opacity);
         Rect area = box.Content;
         var clip = new Rect(area.X, area.Y, area.Width * Math.Clamp(value, 0, 1), area.Height);
         ClippedFill(area, clip, "slider.fill", bodyState, ref fill, opacity, tint);
         Box(thumb, "slider.knob", State(enabled, dragging, hovered: hover), ref knob, opacity: opacity);
         End(box);
+        if (focus)
+        {
+            float x = MathF.Min(bounds.X, thumb.X), y = MathF.Min(bounds.Y, thumb.Y);
+            Rect control = new(x, y, MathF.Max(bounds.Right, thumb.Right) - x, MathF.Max(bounds.Bottom, thumb.Bottom) - y);
+            _frame.Paint.Boxes.FocusBox(_frame.Units(control), _frame.Assets.Styles.Style("slider"),
+                float.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 0);
+        }
     }
 
     internal void ClippedFill(Rect full, Rect clip, string style, StyleState state, ref WidgetPart part, float opacity,
@@ -74,6 +81,26 @@ internal readonly partial struct WidgetPaint
         EndClip();
     }
 
-    internal void Line(SpriteFont font, ReadOnlySpan<char> text, Vector2 origin, Vector4 ink, float scale) =>
-        _batch.TryDrawCanvasFont(font, text, origin, (Color)ink, scale);
+    internal void Lines(SpriteFont font, ReadOnlySpan<char> text, ReadOnlySpan<ColoredTextRun> runs,
+        Vector2 origin, float scale, float opacity)
+    {
+        int offset = 0;
+        foreach (var run in runs)
+        {
+            int length = run.Text?.Length ?? 0;
+            if (length == 0) continue;
+            int end = offset + length;
+            var part = text.Slice(offset, length);
+            float x = offset == 0 ? 0 :
+                (font.Measure(text[..end]).X - font.Measure(part).X) * scale;
+            Line(font, part, origin + new Vector2(x, 0), GuiDraw.WithOpacity(run.Color, opacity), scale);
+            offset = end;
+        }
+    }
+
+    internal void Line(SpriteFont font, ReadOnlySpan<char> text, Vector2 origin, Vector4 ink, float scale)
+    {
+        if (scale > 0 && float.IsFinite(scale))
+            _batch.TryDrawCanvasFont(font, text, origin, (Color)ink, scale);
+    }
 }

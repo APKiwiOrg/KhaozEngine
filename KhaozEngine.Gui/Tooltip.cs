@@ -227,7 +227,9 @@ namespace KhaozEngine.Gui
             if (!IsVisible) { _showedThisFrame = false; return; }
             bool shownFrame = _showedThisFrame;
             _showedThisFrame = false;
-            Rect bounds = ComputeBounds(_titleFont, _title, _titleRight, _bodyFont, _bodyFont, _lines, _anchor, Viewport, Metrics, ResolveMaxWidth(), TitleScale, AnchorMode);
+            TooltipMetrics metrics = ThemedMetrics(out Vector2 minimum);
+            Rect bounds = ComputeLayout(TitleFace, _title, _titleRight, BodyFace, BodyFace, _lines, _anchor, Viewport,
+                metrics, ResolveMaxWidth(), TitleScale, AnchorMode, out _, minimum);
             if (ShouldDismiss(Dismiss, shownFrame, pointer, bounds)) IsVisible = false;
         }
 
@@ -308,7 +310,7 @@ namespace KhaozEngine.Gui
         internal static Rect ComputeLayout(ITextMeasurer titleFont, string title, string titleRight,
             ITextMeasurer titleRightFont, ITextMeasurer bodyFont,
             IReadOnlyList<TooltipLine> lines, Vector2 anchor, Vector2 viewport, TooltipMetrics m, float maxWidth,
-            float titleScale, TooltipAnchorMode anchorMode, out TooltipBodyLayout body)
+            float titleScale, TooltipAnchorMode anchorMode, out TooltipBodyLayout body, Vector2 minimum = default)
         {
             bool bounded = maxWidth > 0f && !float.IsInfinity(maxWidth);
             body = TooltipBodyLayout.Build(titleFont, bodyFont, lines, m, ContentWidthCap(maxWidth, m));
@@ -323,8 +325,8 @@ namespace KhaozEngine.Gui
             if (hasTitle) contentH += titleFont.LineHeight * titleScale + m.TitleGap;
             contentH = body.AccumulateHeight(contentH, m.LineSpacing);
 
-            float w = contentW + m.PadX * 2f;
-            float h = contentH + m.PadY * 2f;
+            float w = MathF.Max(minimum.X, contentW + m.PadX * 2f);
+            float h = MathF.Max(minimum.Y, contentH + m.PadY * 2f);
             if (bounded)
             {
                 // The cap governs the wrappable body. A two-column title row (left name + right-aligned value)

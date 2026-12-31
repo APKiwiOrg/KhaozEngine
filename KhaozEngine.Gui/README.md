@@ -1451,6 +1451,17 @@ existing contracts. When no native theme is active, controls use the regular spr
 | TextInput, TextArea, NumberField | `field`, `field.caret`, and `field.selection` for the number field's initial selection |
 | Dropdown | `dropdown`, `menu`, `menu.row`, `scrollbar.knob` |
 | GuiSurface | The equivalent panel, label, button and slider styles, with `button.icon` for icon buttons and `badge` for stat chips |
+| ScrollablePanel | `list`, `list.group`, `scrollbar`, `scrollbar.knob`, `scrim` |
+| ContextMenu, Tooltip, ToastView | `menu`, `menu.row`, `menu.title`, `tooltip`, `tooltip.title`, `tooltip.divider`, `toast` and its severity and timer styles |
+| PopupPanel, PanelFrame | `dialog` or `window`, `window.title`, `window.close`, `window.footer`, `scrim` |
+| SlotGrid, GuiDragContext | `slot`, `slot.empty`, `slot.drop`, `slot.count`, `slot.key`, `slot.cooldown`, `drag` |
+| RadialMenu, ChatBox, DraggableBottomSheet | `radial.segment`, `radial.centre`, `chat`, `chat.input`, `sheet`, `sheet.handle` |
+
+When drawing a long list, iterate from `ScrollablePanel.VisibleItems.Start` up to its exclusive `End`.
+The range uses the same row metrics as `ItemBounds` and hit-testing. Put row draws between `BeginClip` and
+`EndClip` to crop sprite content and theme effects. `WindowStack` closes each window's light layer before
+it starts the next window. A radial menu uses its own segment and ring geometry with the theme's fills and ink.
+
 
 A widget can select another style for each exposed part. Default colours come from the theme. Custom text colours
 and progress fill tints are applied to the theme's ink and fill respectively. Text fields use the same font for

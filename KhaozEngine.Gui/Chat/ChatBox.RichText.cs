@@ -27,7 +27,7 @@ public sealed partial class ChatBox
         for (int i = 0; i < lines.Count; i++)
         {
             ColoredTextLine line = lines[i];
-            _rows.Add(new CachedRow(entry, "", "", 0f, IsRich: true, line.Runs));
+            _rows.Add(new CachedRow(entry, "", line.Text, 0f, IsRich: true, line.Runs));
             _cachedLines.Add(line.Text);
         }
     }

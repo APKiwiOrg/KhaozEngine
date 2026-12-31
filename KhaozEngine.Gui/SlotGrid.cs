@@ -5,6 +5,7 @@ using System.Numerics;
 using KhaozEngine.Render2D;
 using KhaozEngine.Windowing;
 using KhaozEngine.Primitives;
+using KhaozEngine.Gui.Styles;
 
 namespace KhaozEngine.Gui
 {
@@ -63,7 +64,7 @@ namespace KhaozEngine.Gui
     /// frame. <see cref="Update(Pointer)"/> reserves the footprint on the pointer (the click-through gate), clipped
     /// to <see cref="VisibleBounds"/> when one is set.
     /// </summary>
-    public sealed class SlotGrid
+    public sealed partial class SlotGrid
     {
         /// <summary>The grid origin: only X/Y drive layout (the footprint is <see cref="ContentSize"/>).</summary>
         public Rect Bounds;
@@ -280,8 +281,9 @@ namespace KhaozEngine.Gui
                 if (Count <= 0) return Vector2.Zero;
                 int cols = Math.Min(Count, Math.Max(1, Columns));   // a partial single row is only Count wide
                 int rows = Rows;
-                float w = cols * SlotWidth + (cols - 1) * Spacing;
-                float h = rows * SlotHeight + (rows - 1) * Spacing;
+                var (width, height, gap) = LayoutCells();
+                float w = cols * width + (cols - 1) * gap;
+                float h = rows * height + (rows - 1) * gap;
                 return new Vector2(w, h);
             }
         }
@@ -290,14 +292,16 @@ namespace KhaozEngine.Gui
         public Rect ContentBounds => new(Bounds.X, Bounds.Y, ContentSize.X, ContentSize.Y);
 
         /// <summary>The rect of slot <paramref name="index"/> (0-based), derived from the origin and layout. Pure geometry.</summary>
-        public Rect SlotRect(int index)
+        public Rect SlotRect(int index) => SlotRect(index, LayoutCells());
+
+        internal Rect SlotRect(int index, (float Width, float Height, float Gap) layout)
         {
             int cols = Math.Max(1, Columns);
             int col = index % cols;
             int row = index / cols;
-            float x = Bounds.X + col * (SlotWidth + Spacing);
-            float y = Bounds.Y + row * (SlotHeight + Spacing);
-            return new Rect(x, y, SlotWidth, SlotHeight);
+            float x = Bounds.X + col * (layout.Width + layout.Gap);
+            float y = Bounds.Y + row * (layout.Height + layout.Gap);
+            return new Rect(x, y, layout.Width, layout.Height);
         }
 
         /// <summary>Index of the visible part of the slot containing <paramref name="point"/>, or -1 when the point
@@ -449,6 +453,12 @@ namespace KhaozEngine.Gui
         /// </summary>
         public void Draw(SpriteBatch batch, Texture2D white, SpriteFont? font = null)
         {
+            _themeBatch = batch;
+            if (WidgetPaint.TryOpen(batch, out var paint))
+            {
+                DrawThemed(batch, paint);
+                return;
+            }
             foreach (SlotGridCandidate candidate in VisibleSlotCandidates())
             {
                 int i = candidate.Index;

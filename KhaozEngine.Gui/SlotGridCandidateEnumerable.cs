@@ -36,6 +36,7 @@ namespace KhaozEngine.Gui
 
             readonly SlotGrid _grid;
             readonly Rect _clip;
+            readonly (float Width, float Height, float Gap) _layout;
             readonly int _count;
             readonly int _columns;
             readonly int _firstColumn;
@@ -49,6 +50,7 @@ namespace KhaozEngine.Gui
             internal Enumerator(SlotGrid grid)
             {
                 _grid = grid;
+                _layout = grid.LayoutCells();
                 _clip = grid.VisibleBounds.GetValueOrDefault();
                 _count = Math.Max(0, grid.Count);
                 _columns = Math.Max(1, grid.Columns);
@@ -68,15 +70,15 @@ namespace KhaozEngine.Gui
                     return;
                 }
 
-                if (_clip.Width <= 0f || _clip.Height <= 0f || grid.SlotWidth <= 0f || grid.SlotHeight <= 0f)
+                if (_clip.Width <= 0f || _clip.Height <= 0f || _layout.Width <= 0f || _layout.Height <= 0f)
                     return;
 
-                float strideX = grid.SlotWidth + grid.Spacing;
-                float strideY = grid.SlotHeight + grid.Spacing;
+                float strideX = _layout.Width + _layout.Gap;
+                float strideY = _layout.Height + _layout.Gap;
                 if (strideX <= 0f || strideY <= 0f
                     || !float.IsFinite(strideX) || !float.IsFinite(strideY)
                     || !float.IsFinite(grid.Bounds.X) || !float.IsFinite(grid.Bounds.Y)
-                    || !float.IsFinite(grid.SlotWidth) || !float.IsFinite(grid.SlotHeight)
+                    || !float.IsFinite(_layout.Width) || !float.IsFinite(_layout.Height)
                     || !float.IsFinite(_clip.X) || !float.IsFinite(_clip.Y)
                     || !float.IsFinite(_clip.Right) || !float.IsFinite(_clip.Bottom))
                 {
@@ -85,9 +87,9 @@ namespace KhaozEngine.Gui
                 }
 
                 int lastGridRow = (_count - 1) / _columns;
-                _firstColumn = FirstIntersecting(_clip.X, grid.Bounds.X, grid.SlotWidth, strideX, _columns - 1);
+                _firstColumn = FirstIntersecting(_clip.X, grid.Bounds.X, _layout.Width, strideX, _columns - 1);
                 _lastColumn = LastIntersecting(_clip.Right, grid.Bounds.X, strideX, _columns - 1);
-                _row = FirstIntersecting(_clip.Y, grid.Bounds.Y, grid.SlotHeight, strideY, lastGridRow);
+                _row = FirstIntersecting(_clip.Y, grid.Bounds.Y, _layout.Height, strideY, lastGridRow);
                 _lastRow = LastIntersecting(_clip.Bottom, grid.Bounds.Y, strideY, lastGridRow);
                 _column = _firstColumn - 1;
                 if (_firstColumn <= _lastColumn && _row <= _lastRow) _mode = ClippedWindow;
@@ -101,7 +103,7 @@ namespace KhaozEngine.Gui
                 {
                     if (_nextIndex >= _count) return false;
                     int index = _nextIndex++;
-                    Rect slot = _grid.SlotRect(index);
+                    Rect slot = _grid.SlotRect(index, _layout);
                     Current = new SlotGridCandidate(index, slot, slot);
                     return true;
                 }
@@ -111,7 +113,7 @@ namespace KhaozEngine.Gui
                     while (_nextIndex < _count)
                     {
                         int index = _nextIndex++;
-                        Rect slot = _grid.SlotRect(index);
+                        Rect slot = _grid.SlotRect(index, _layout);
                         if (!TryIntersect(slot, _clip, out Rect visible)) continue;
                         Current = new SlotGridCandidate(index, slot, visible);
                         return true;
@@ -137,7 +139,7 @@ namespace KhaozEngine.Gui
                         continue;
                     }
 
-                    Rect slot = _grid.SlotRect(index);
+                    Rect slot = _grid.SlotRect(index, _layout);
                     if (!TryIntersect(slot, _clip, out Rect visible)) continue;
                     Current = new SlotGridCandidate(index, slot, visible);
                     return true;

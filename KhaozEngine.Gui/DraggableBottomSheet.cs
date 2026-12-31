@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Render2D;
 using KhaozEngine.Windowing;
 
@@ -9,7 +10,7 @@ namespace KhaozEngine.Gui;
 
 /// <summary>A bottom-docked sheet with single-contact ownership and exact body scroll handoff.
 /// Update before lower maps. Bounds and content heights use Pointer coordinates.</summary>
-public sealed class DraggableBottomSheet
+public sealed partial class DraggableBottomSheet
 {
     readonly BottomSheetMotion _motion;
     readonly List<Rect> _frameRegions = new();
@@ -347,6 +348,11 @@ public sealed class DraggableBottomSheet
         ArgumentNullException.ThrowIfNull(batch);
         ArgumentNullException.ThrowIfNull(drawContent);
         if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        if (WidgetPaint.TryOpen(batch, out var paint))
+        {
+            DrawThemed(paint, drawContent);
+            return;
+        }
         if (WhiteTexture is { } white)
         {
             GuiDraw.Fill(batch, white, Bounds, Background);

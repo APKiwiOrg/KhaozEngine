@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Render2D;
 using KhaozEngine.Windowing;
 
@@ -99,7 +100,7 @@ namespace KhaozEngine.Gui
     /// <para>Grabbing the drag calls <see cref="Pointer.ConsumeGesture"/>, so the release that drops an item cannot
     /// also register as a tap on whatever sits under it.</para>
     /// </summary>
-    public sealed class GuiDragContext
+    public sealed partial class GuiDragContext
     {
         DragPayload _payload;
         Rect _sourceBounds;
@@ -330,6 +331,11 @@ namespace KhaozEngine.Gui
         {
             if (!IsActive) return;
             Rect r = GhostRect;
+            if (WidgetPaint.TryOpen(batch, out var theme))
+            {
+                DrawThemed(batch, white, font, theme, r);
+                return;
+            }
 
             if (_payload.Ghost is { } paint) paint(batch, white, font, r);
             else

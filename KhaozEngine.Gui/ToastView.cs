@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Render2D;
 using KhaozEngine.Windowing;
 
@@ -15,7 +16,7 @@ namespace KhaozEngine.Gui;
 /// toast is. <see cref="Measurer"/> is an <see cref="ITextMeasurer"/> rather than a concrete font so layout
 /// stays headless-testable without a GPU device or a real font.
 /// </summary>
-public sealed class ToastView
+public sealed partial class ToastView
 {
     /// <summary>Design-space region the stack anchors within (the host sets this, e.g. the viewport design bounds).</summary>
     public Rect Bounds;
@@ -49,38 +50,39 @@ public sealed class ToastView
     public Rect GetToastBounds(int index)
     {
         var active = Stack.Active;
-        float textWidth = Theme.Width - 2f * Theme.PaddingX;
+        ToastLayout layout = Layout(active[index]);
 
         bool right = Theme.Corner is OverlayCorner.TopRight or OverlayCorner.BottomRight;
         bool top = Theme.Corner is OverlayCorner.TopLeft or OverlayCorner.TopRight;
 
         float x = right
-            ? Bounds.Right - Theme.Width - Theme.MarginX
+            ? Bounds.Right - layout.Width - Theme.MarginX
             : Bounds.X + Theme.MarginX;
 
-        float height = MeasureToastHeight(active[index], textWidth);
+        float height = MeasureToastHeight(active[index]);
 
         float y;
         if (top)
         {
             y = Bounds.Y + Theme.MarginY;
             for (int i = 0; i < index; i++)
-                y += MeasureToastHeight(active[i], textWidth) + Theme.Gap;
+                y += MeasureToastHeight(active[i]) + Layout(active[i]).Gap;
         }
         else
         {
             y = Bounds.Bottom - Theme.MarginY - height;
             for (int i = 0; i < index; i++)
-                y -= MeasureToastHeight(active[i], textWidth) + Theme.Gap;
+                y -= MeasureToastHeight(active[i]) + Layout(active[i]).Gap;
         }
 
-        return new Rect(x, y, Theme.Width, height);
+        return new Rect(x, y, layout.Width, height);
     }
 
-    float MeasureToastHeight(Toast toast, float textWidth)
+    float MeasureToastHeight(Toast toast)
     {
-        float wrapped = TextLayout.MeasureWrappedHeight(Measurer, toast.Message.Resolve(), textWidth);
-        return MathF.Max(Theme.MinHeight, 2f * Theme.PaddingY + MathF.Ceiling(wrapped));
+        ToastLayout layout = Layout(toast);
+        float wrapped = TextLayout.MeasureWrappedHeight(layout.Font, toast.Message.Resolve(), layout.TextWidth);
+        return MathF.Max(layout.Minimum, 2f * layout.PadY + MathF.Ceiling(wrapped));
     }
 
     /// <summary>
@@ -99,10 +101,12 @@ public sealed class ToastView
     /// </summary>
     public bool Update(Pointer pointer)
     {
+        _hovered = null;
         var active = Stack.Active;
         for (int i = 0; i < active.Count; i++)
         {
             Rect bounds = GetToastBounds(i);
+            if (_hovered is null && pointer.IsPointerIn(bounds)) _hovered = active[i];
             pointer.BlockRegion(bounds);
             if (pointer.IsTapIn(bounds))
             {
@@ -127,6 +131,12 @@ public sealed class ToastView
     {
         var active = Stack.Active;
         if (active.Count == 0) return;
+        _themeBatch = batch;
+        if (WidgetPaint.TryOpen(batch, out var paint))
+        {
+            DrawThemed(batch, paint);
+            return;
+        }
 
         float textWidth = Theme.Width - 2f * Theme.PaddingX;
 

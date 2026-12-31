@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.App;
 using KhaozEngine.Render2D;
 using KhaozEngine.Windowing;
@@ -115,7 +116,26 @@ namespace KhaozEngine.Gui
         bool _glideInitialized;
 
         public float ScrollOffset { get; private set; }
-        public float Stride => ItemHeight + ItemSpacing;
+        public float Stride
+        {
+            get { var row = RowMetrics(); return row.Height + row.Spacing; }
+        }
+
+        /// <summary>The start and exclusive end of the rows intersecting the content viewport.</summary>
+        public (int Start, int End) VisibleItems
+        {
+            get
+            {
+                var row = RowMetrics();
+                float stride = row.Height + row.Spacing;
+                float height = ContentBounds.Height;
+                if (!(stride > 0 && height > 0 && row.Height > 0) || ItemCount <= 0) return default;
+                int start = (int)Math.Clamp(MathF.Floor(ScrollOffset / stride), 0, ItemCount);
+                if (start < ItemCount && ScrollOffset - start * stride >= row.Height) start++;
+                int end = (int)Math.Clamp(MathF.Ceiling((ScrollOffset + height) / stride), start, ItemCount);
+                return (start, end);
+            }
+        }
         public float ContentHeight => ItemCount * Stride;
 
         /// <summary>The un-glided target height this frame: <see cref="Bounds"/>'s height, or the drag-resize
@@ -216,8 +236,9 @@ namespace KhaozEngine.Gui
             AdvanceHeightGlide(dt);
 
             Rect content = ContentBounds;
+            _scrollHover = pointer.IsPointerIn(content);
 
-            if (pointer.IsPointerIn(content) && input.ScrollDelta != 0f)
+            if (_scrollHover && input.ScrollDelta != 0f)
                 ScrollOffset -= input.ScrollDelta * WheelSpeed;
 
             // Drag-pan only when the drag began in the content region AND we are not mid-resize. The `_resizing`
@@ -266,7 +287,8 @@ namespace KhaozEngine.Gui
         public Rect ItemBounds(int index)
         {
             Rect c = ContentBounds;
-            return new(c.X, c.Y + index * Stride - ScrollOffset, c.Width, ItemHeight);
+            var row = RowMetrics();
+            return new(c.X, c.Y + index * (row.Height + row.Spacing) - ScrollOffset, c.Width, row.Height);
         }
 
         /// <summary>The item index under a tap (release inside the content region and on a row, not a gap), or -1.</summary>
@@ -278,7 +300,7 @@ namespace KhaozEngine.Gui
             int idx = (int)(rel / Stride);
             if (idx < 0 || idx >= ItemCount) return -1;
             float top = idx * Stride;
-            if (rel < top || rel > top + ItemHeight) return -1;   // in the spacing gap
+            if (rel < top || rel > top + RowMetrics().Height) return -1;   // in the spacing gap
             return idx;
         }
 
@@ -286,12 +308,23 @@ namespace KhaozEngine.Gui
         public void DrawScrim(SpriteBatch batch, Texture2D white)
         {
             if (!Scrim.HasValue) return;
+            if (WidgetPaint.TryOpen(batch, out var paint))
+            {
+                paint.Box(Scrim.Value, "scrim", StyleState.Rest, ref _themeScrim, opacity: ScrimAlpha * TransitionAlpha);
+                return;
+            }
             GuiDraw.Fill(batch, white, Scrim.Value, GuiDraw.WithOpacity(ScrimColor, ScrimAlpha * TransitionAlpha));
         }
 
         /// <summary>Draw the panel background + border at <see cref="CurrentBounds"/>. <paramref name="white"/> is a 1x1 white texture.</summary>
         public void DrawBackground(SpriteBatch batch, Texture2D white)
         {
+            _themeBatch = batch;
+            if (WidgetPaint.TryOpen(batch, out var paint))
+            {
+                DrawThemed(paint);
+                return;
+            }
             GuiDraw.FillStyled(batch, white, CurrentBounds, Style with { BorderThickness = 1f }, Background, Border);
         }
 
@@ -301,6 +334,11 @@ namespace KhaozEngine.Gui
         public void DrawHeader(SpriteBatch batch, Texture2D white, SpriteFont font, LocalizedText title)
         {
             if (HeaderHeight <= 0f) return;
+            if (WidgetPaint.TryOpen(batch, out var paint))
+            {
+                DrawThemedHeader(paint, title);
+                return;
+            }
             Rect h = HeaderBounds;
             if (HeaderBackground.W > 0f) GuiDraw.Fill(batch, white, h, HeaderBackground);
             string resolved = title.Resolve();
@@ -313,9 +351,18 @@ namespace KhaozEngine.Gui
         }
 
         /// <summary>Flush pending draws and clip subsequent draws to <see cref="ContentBounds"/>. Draw items, then call <see cref="EndClip"/>.</summary>
-        public void BeginClip(SpriteBatch batch) => batch.SetScissor(ContentBounds);
+        public void BeginClip(SpriteBatch batch)
+        {
+            _themeBatch = batch;
+            if (WidgetPaint.TryOpen(batch, out var paint)) paint.BeginRegion(ContentBounds);
+            else batch.SetScissor(ContentBounds);
+        }
 
         /// <summary>Flush the clipped draws and restore the full viewport.</summary>
-        public void EndClip(SpriteBatch batch) => batch.ClearScissor();
+        public void EndClip(SpriteBatch batch)
+        {
+            if (WidgetPaint.TryOpen(batch, out var paint)) paint.EndRegion();
+            else batch.ClearScissor();
+        }
     }
 }

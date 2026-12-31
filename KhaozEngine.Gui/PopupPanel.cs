@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.App;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.Windowing;
@@ -70,7 +71,7 @@ namespace KhaozEngine.Gui
     /// <see cref="ScrollablePanel"/>. Keyboard defaults for <see cref="FooterButtons"/> (Enter/Esc) are handled by
     /// <see cref="HandleKeys"/>, an additive entry point the host calls alongside the pointer-only overloads.
     /// </summary>
-    public sealed class PopupPanel
+    public sealed partial class PopupPanel
     {
         readonly List<PopupRow> _rows = new();
 
@@ -208,13 +209,15 @@ namespace KhaozEngine.Gui
         {
             switch (row.Type)
             {
-                case PopupRowType.Header: return HeaderRowHeight;
+                case PopupRowType.Header: return LayoutRowHeight(header: true);
                 case PopupRowType.Spacer: return SpacerHeight;
                 default:
-                    if (!WrapLongLabels || BodyFont == null || !string.IsNullOrEmpty(row.Value))
-                        return RowHeight;
+                    SpriteFont? font = LayoutBodyFont;
+                    float height = LayoutRowHeight(header: false);
+                    if (!WrapLongLabels || font == null || !string.IsNullOrEmpty(row.Value))
+                        return height;
                     float labelWidth = MathF.Max(1f, contentWidth - LabelIndent(row));
-                    return MathF.Max(RowHeight, TextLayout.MeasureWrappedHeight(BodyFont, row.Label, labelWidth));
+                    return MathF.Max(height, TextLayout.MeasureWrappedHeight(font, row.Label, labelWidth));
             }
         }
 
@@ -236,12 +239,12 @@ namespace KhaozEngine.Gui
             RequireViewport();
             int footerCount = _footerButtons.Count;
             float footerMinWidth = footerCount > 0
-                ? MathF.Min(Viewport.X, footerCount * BtnW + (footerCount - 1) * BtnGap + ContentPadding * 2f)
+                ? MathF.Min(Viewport.X, footerCount * BtnW + (footerCount - 1) * BtnGap + LayoutPadding * 2f)
                 : 0f;
             float panelW = MathF.Max(Viewport.X * WidthFraction, footerMinWidth);
             float maxH = Viewport.Y * MaxHeightFraction;
-            float contentW = MathF.Max(1f, panelW - ContentPadding * 2f);
-            float totalH = Math.Clamp(TitleBarHeight + ContentHeight(contentW) + FooterHeight + ContentPadding * 2f, MinHeight, maxH);
+            float contentW = MathF.Max(1f, panelW - LayoutPadding * 2f);
+            float totalH = Math.Clamp(LayoutTitleHeight + ContentHeight(contentW) + FooterHeight + LayoutPadding * 2f, MinHeight, maxH);
             float x = (Viewport.X - panelW) * 0.5f;
             float y = (Viewport.Y - totalH) * 0.4f;   // slightly above center
             return new Rect(x, y, panelW, totalH);
@@ -269,16 +272,16 @@ namespace KhaozEngine.Gui
         public Rect ContentRect()
         {
             Rect p = PanelRect();
-            float top = p.Y + TitleBarHeight + ContentPadding;
-            float bottom = p.Bottom - FooterHeight - ContentPadding;
-            return new Rect(p.X + ContentPadding, top, p.Width - ContentPadding * 2f, MathF.Max(0f, bottom - top));
+            float top = p.Y + LayoutTitleHeight + LayoutPadding;
+            float bottom = p.Bottom - FooterHeight - LayoutPadding;
+            return new Rect(p.X + LayoutPadding, top, p.Width - LayoutPadding * 2f, MathF.Max(0f, bottom - top));
         }
 
         const float BtnW = 130f, BtnH = 30f, BtnGap = 10f;
 
         // When both footer buttons share the row they shrink to fit a narrow panel: half the inner width less the gap,
         // capped at the fixed BtnW. A wide panel keeps the full 130 so single-and-wide layouts stay byte-identical.
-        float TwoButtonWidth(Rect p) => MathF.Min(BtnW, (p.Width - ContentPadding * 2f - BtnGap) * 0.5f);
+        float TwoButtonWidth(Rect p) => MathF.Min(BtnW, (p.Width - LayoutPadding * 2f - BtnGap) * 0.5f);
 
         /// <summary>The dismiss button rectangle (left button when a primary action is shown, else centered).</summary>
         public Rect DismissBounds()
@@ -304,7 +307,7 @@ namespace KhaozEngine.Gui
         // Fixed BtnW per footer button, generalizing TwoButtonWidth to N: only shrinks below BtnW when the panel
         // (already possibly widened by PanelRect to fit them) is still narrower than N buttons need.
         float FooterButtonWidth(Rect p, int n) =>
-            n <= 1 ? BtnW : MathF.Min(BtnW, (p.Width - ContentPadding * 2f - BtnGap * (n - 1)) / n);
+            n <= 1 ? BtnW : MathF.Min(BtnW, (p.Width - LayoutPadding * 2f - BtnGap * (n - 1)) / n);
 
         /// <summary>
         /// Footer button rectangles when <see cref="FooterButtons"/> is non-empty, right-to-left: index 0 is the
@@ -422,6 +425,12 @@ namespace KhaozEngine.Gui
         /// <summary>Draw the full popup. <paramref name="white"/> is a 1x1 white texture.</summary>
         public void Draw(SpriteBatch batch, Texture2D white, Pointer pointer)
         {
+            _themeBatch = batch;
+            if (WidgetPaint.TryOpen(batch, out var paint))
+            {
+                DrawThemed(batch, white, pointer, paint);
+                return;
+            }
             Rect p = PanelRect();
             GuiDraw.Fill(batch, white, ScrimRect(),
                 new Vector4(ScrimColor.X, ScrimColor.Y, ScrimColor.Z, ScrimOpacity * Opacity));
@@ -469,16 +478,23 @@ namespace KhaozEngine.Gui
             }
         }
 
-        void DrawRows(SpriteBatch batch, Texture2D white, Rect c)
+        void DrawRows(SpriteBatch batch, Texture2D white, Rect c, bool cull = false)
         {
+            SpriteFont font = LayoutBodyFont!;
             float y = c.Y - _scrollOffset;
             foreach (var r in _rows)
             {
+                if (cull && y >= c.Bottom) break;
                 float rowH = RowHeightOf(r, c.Width);
+                if (cull && y + rowH <= c.Y)
+                {
+                    y += rowH;
+                    continue;
+                }
                 switch (r.Type)
                 {
                     case PopupRowType.Header:
-                        TextLayout.DrawAligned(batch, BodyFont!, r.Label, c.X, c.Width, y + 6f, TextAlign.Left,
+                        TextLayout.DrawAligned(batch, font, r.Label, c.X, c.Width, y + 6f, TextAlign.Left,
                             (Color)GuiDraw.WithOpacity(HeaderColor, Opacity));
                         break;
                     case PopupRowType.Stat:
@@ -494,17 +510,17 @@ namespace KhaozEngine.Gui
 
                         if (WrapLongLabels && string.IsNullOrEmpty(r.Value))
                         {
-                            float textH = TextLayout.MeasureWrappedHeight(BodyFont!, r.Label, labelW);
+                            float textH = TextLayout.MeasureWrappedHeight(font, r.Label, labelW);
                             float ly = y + MathF.Max(0f, (rowH - textH) * 0.5f);
-                            TextLayout.DrawWrapped(batch, BodyFont!, r.Label, new Vector2(labelX, ly), labelW,
+                            TextLayout.DrawWrapped(batch, font, r.Label, new Vector2(labelX, ly), labelW,
                                 TextAlign.Left, (Color)GuiDraw.WithOpacity(LabelColor, Opacity));
                         }
                         else
                         {
-                            float ty = y + (RowHeight - BodyFont!.LineHeight) * 0.5f;
-                            TextLayout.DrawAligned(batch, BodyFont!, r.Label, labelX, labelW, ty, TextAlign.Left,
+                            float ty = y + (rowH - font.LineHeight) * 0.5f;
+                            TextLayout.DrawAligned(batch, font, r.Label, labelX, labelW, ty, TextAlign.Left,
                                 (Color)GuiDraw.WithOpacity(LabelColor, Opacity));
-                            TextLayout.DrawAligned(batch, BodyFont!, r.Value, c.X, c.Width, ty, TextAlign.Right,
+                            TextLayout.DrawAligned(batch, font, r.Value, c.X, c.Width, ty, TextAlign.Right,
                                 (Color)GuiDraw.WithOpacity(r.ValueColor, Opacity));
                         }
                         break;

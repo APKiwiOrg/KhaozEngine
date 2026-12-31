@@ -401,7 +401,7 @@ public sealed class TooltipDrawTests
         public void Text(bool titleFont, string text, Vector2 position, Vector4 color, float scale) =>
             Calls.Add(new("Text") { TitleFont = titleFont, Text = text, Position = position, Color = color, Scale = scale });
 
-        public void TextRuns(bool titleFont, ReadOnlySpan<ColoredTextRun> runs, Vector2 position, float scale, float opacity) =>
+        public void TextRuns(bool titleFont, string text, ReadOnlySpan<ColoredTextRun> runs, Vector2 position, float scale, float opacity) =>
             Calls.Add(new("TextRuns") { TitleFont = titleFont, Runs = runs.ToArray(), Position = position, Scale = scale, Opacity = opacity });
     }
 }

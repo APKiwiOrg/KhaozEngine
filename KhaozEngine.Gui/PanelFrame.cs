@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.App;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 
@@ -31,7 +32,7 @@ namespace KhaozEngine.Gui
     /// <see cref="PanelFrameMetrics"/> and colours from a <see cref="GuiTheme"/>, so two games with different looks
     /// share this code.</para>
     /// </remarks>
-    public static class PanelFrame
+    public static partial class PanelFrame
     {
         /// <summary>The rect inside the frame band: the whole panel less the frame on all four sides.</summary>
         /// <param name="bounds">The panel's outer bounds.</param>
@@ -126,6 +127,12 @@ namespace KhaozEngine.Gui
         {
             if (batch is null || white is null) return;
             PanelFrameMetrics m = metrics ?? PanelFrameMetrics.Default;
+            if (WidgetPaint.TryOpen(batch, out var paint))
+            {
+                WidgetPart part = default;
+                paint.End(paint.Begin(bounds, "window", WidgetPaint.State(selected: paint.FrontWindow), ref part, window: true));
+                return;
+            }
             GuiTheme t = theme ?? GuiTheme.Default;
             // Outside in: the LIT lip first, on the outermost ring of the band, then the band itself, then one dark
             // hairline where the band meets the body, then the body. The other order (lit ring inside the band, dark
@@ -159,8 +166,13 @@ namespace KhaozEngine.Gui
         {
             if (batch is null || font is null || white is null) return;
             PanelFrameMetrics m = metrics ?? PanelFrameMetrics.Default;
-            GuiTheme t = theme ?? GuiTheme.Default;
             Rect row = TitleRect(bounds, stripHeight, m);
+            if (WidgetPaint.TryOpen(batch, out var paint))
+            {
+                DrawThemedTitle(paint, row, CloseRect(bounds, stripHeight, m), m.TextPad, title, readout, showClose, closeHovered);
+                return;
+            }
+            GuiTheme t = theme ?? GuiTheme.Default;
             // No band rule under the row: the title row is the body colour with a line of text on it, and a border
             // plus a rule here reads as a second frame inside the frame.
             GuiDraw.Fill(batch, white, row, t.TitleFill);
@@ -199,6 +211,11 @@ namespace KhaozEngine.Gui
             GuiTheme? theme = null)
         {
             if (batch is null || white is null) return;
+            if (WidgetPaint.TryOpen(batch, out var paint))
+            {
+                DrawThemedClose(paint, rect, hovered);
+                return;
+            }
             GuiTheme t = theme ?? GuiTheme.Default;
             GuiDraw.Fill(batch, white, rect, hovered ? t.Accent : t.Border);
             GuiDraw.Border(batch, white, rect, 1f, t.BorderHover);

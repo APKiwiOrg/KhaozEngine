@@ -12,7 +12,10 @@ internal struct WidgetPart
     private ThemeTextLayout? _layout;
 }
 
-internal readonly record struct WidgetBox(ThemeBox Draw, Rect Content);
+internal readonly record struct WidgetBox(ThemeBox Draw, Rect Content)
+{
+    internal Rect Bounds { get; init; }
+}
 
 internal readonly partial struct WidgetPaint
 {
@@ -48,6 +51,13 @@ internal readonly partial struct WidgetPaint
         if (FindTheme(font, lastBatch) is not { } theme) return font;
         ThemePass pass = font?.CanvasSource is ThemeFontSource source ? source.Pass : ThemePass.Default;
         return theme.PartFont(style, pass);
+    }
+
+    internal static SpriteFont? TextFont(SpriteFont? font, SpriteBatch? lastBatch, string style)
+    {
+        if (FindTheme(font, lastBatch) is not { } theme) return font;
+        ThemePass pass = font?.CanvasSource is ThemeFontSource source ? source.Pass : ThemePass.Default;
+        return theme.Font(style, pass);
     }
 
     internal static int FontRevision(ITextMeasurer measurer) =>
@@ -121,7 +131,7 @@ internal readonly partial struct WidgetPaint
         bool focus = false, float opacity = 1, Vector4? fill = null, float padX = 0, float padY = 0, bool window = false) =>
         new(_frame.Paint.Boxes.BeginBox(_frame.Units(bounds), _frame.Assets.Styles.Style(style), state,
                 ref part.Transition, focus, window, opacity: float.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 0, fill: fill),
-            Content(bounds, style, padX, padY));
+            Content(bounds, style, padX, padY)) { Bounds = bounds };
 
     internal void End(in WidgetBox box) => _frame.Paint.Boxes.EndBox(box.Draw);
 
@@ -162,14 +172,10 @@ internal readonly partial struct WidgetPaint
         return true;
     }
 
-    internal void BeginClip(Rect bounds)
-    {
-        Vector4 units = _frame.Units(bounds);
-        _frame.Paint.Rows.BeginClip(ThemeTextFormat.Bounds(units with { Z = MathF.Max(0, units.Z), W = MathF.Max(0, units.W) },
-            _frame.Assets.DrawingFactor));
-    }
+    internal void BeginClip(Rect bounds) =>
+        _frame.Paint.Boxes.BeginScroll(_frame.Units(bounds with { Width = MathF.Max(0, bounds.Width), Height = MathF.Max(0, bounds.Height) }));
 
-    internal void EndClip() => _frame.Paint.Rows.EndClip();
+    internal void EndClip() => _frame.Paint.Boxes.EndScroll();
 
     internal static ThemeTextAnchor Anchor(GuiAlign align) => align switch
     {

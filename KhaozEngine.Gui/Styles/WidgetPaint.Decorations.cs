@@ -25,10 +25,10 @@ internal readonly partial struct WidgetPaint
     internal WidgetBox IconBox(string style) => new(
         new(default, default, default, _frame.Assets.Styles.Style(style), ThemeBlend.At(StyleState.Rest), false, false), default);
 
-    internal void Cooldown(Rect bounds, float fraction, Vector4? tint)
+    internal void Cooldown(Rect bounds, float fraction, Vector4? tint, string name = "slot.cooldown", float opacity = 1)
     {
-        var style = _frame.Assets.Styles.Style("slot.cooldown");
-        Vector4 color = tint ?? _frame.Assets.Styles.Look(style, StyleState.Rest).Fill.Color;
+        var style = _frame.Assets.Styles.Style(name);
+        Vector4 color = ThemeBoxPaint.WithAlpha(tint ?? _frame.Assets.Styles.Look(style, StyleState.Rest).Fill.Color, opacity);
         Span<GuiDraw.CooldownQuad> quads = stackalloc GuiDraw.CooldownQuad[GuiDraw.MaxCooldownQuads];
         int count = GuiDraw.CooldownSweepQuads(bounds, fraction, quads);
         for (int i = 0; i < count; i++)
@@ -38,6 +38,15 @@ internal readonly partial struct WidgetPaint
             Triangle(a, b, c, color);
             if (c != d) Triangle(a, c, d, color);
         }
+    }
+
+    internal void Cross(Rect bounds, float inset, Vector4 ink)
+    {
+        Vector2 topLeft = new(bounds.X + inset, bounds.Y + inset);
+        Vector2 bottomRight = new(bounds.Right - inset, bounds.Bottom - inset);
+        if (topLeft.X >= bottomRight.X || topLeft.Y >= bottomRight.Y) return;
+        Stroke(topLeft, bottomRight, ink);
+        Stroke(new(bottomRight.X, topLeft.Y), new(topLeft.X, bottomRight.Y), ink);
     }
 
     internal void Chevron(Rect bounds, bool up, Vector4 ink)

@@ -5,6 +5,8 @@ using System.Text.Json.Nodes;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gui.Styles;
+using KhaozEngine.App;
+using KhaozEngine.Gui;
 using KhaozEngine.Render2D;
 using KhaozEngine.Imaging;
 using Xunit;
@@ -69,6 +71,27 @@ public sealed class ThemeWindowTests
             theme.StyleRow(style, out bool known);
             Assert.True(known, style);
         }
+    }
+
+    [Fact]
+    public void Context_menu_sizes_rows_from_the_attached_theme_before_a_draw()
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteTheme(JsonNode.Parse("""
+            {"format":1,"extends":"plain","styles":{"menu.row":{"min":[120,61],"text":"text.title"}}}
+            """)!);
+        using var surface = new TreeViewDrawRig();
+        SpriteFont oldFont = surface.Font;
+        var context = new ContextMenu(oldFont, oldFont) { Viewport = new(400, 400) };
+        context.Open(new StringId("Title"), [ContextMenuEntry.Of(new StringId("An entry"))], new(40, 40));
+        float before = context.EntryBounds(0).Height;
+
+        using var theme = WindowTheme.Attach(surface.Batch, fixture.Library, Main);
+        theme.BeginFrame(400, 400, milliseconds: 0);
+
+        Assert.True(before < 61);
+        Assert.True(context.EntryBounds(0).Height >= 61);
+        Assert.Equal(context.Bounds.Bottom, context.EntryBounds(0).Bottom, 3);
     }
 
     [Fact]

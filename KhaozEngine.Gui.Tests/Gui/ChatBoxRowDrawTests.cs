@@ -406,7 +406,7 @@ public sealed class ChatBoxRowDrawTests
 
         public void DrawText(string text, Vector2 position, Color color) => Runs.Add(new Drawn(text, position, color));
 
-        public void DrawTextRuns(ReadOnlySpan<ColoredTextRun> runs, Vector2 position) => RichLines.Add(runs.ToArray());
+        public void DrawTextRuns(string text, ReadOnlySpan<ColoredTextRun> runs, Vector2 position) => RichLines.Add(runs.ToArray());
     }
 
     sealed class FixedMeasurer : ITextMeasurer

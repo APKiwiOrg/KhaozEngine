@@ -12,7 +12,7 @@ internal interface ITooltipSink
     void Border(in Rect bounds, float thickness, Vector4 color);
     void Sprite(Texture2D texture, in Rect destination, Vector4 sourceUV, Vector4 tint);
     void Text(bool titleFont, string text, Vector2 position, Vector4 color, float scale);
-    void TextRuns(bool titleFont, ReadOnlySpan<ColoredTextRun> runs, Vector2 position, float scale, float opacity);
+    void TextRuns(bool titleFont, string text, ReadOnlySpan<ColoredTextRun> runs, Vector2 position, float scale, float opacity);
 }
 
 /// <summary>Pass through to existing draws. Constrained generic dispatch avoids boxing this frame adapter.</summary>
@@ -42,6 +42,6 @@ internal readonly struct SpriteBatchTooltipSink : ITooltipSink
     public void Text(bool titleFont, string text, Vector2 position, Vector4 color, float scale) =>
         _batch.DrawString(titleFont ? _titleFont : _bodyFont, text, position, (Color)color, scale);
 
-    public void TextRuns(bool titleFont, ReadOnlySpan<ColoredTextRun> runs, Vector2 position, float scale, float opacity) =>
+    public void TextRuns(bool titleFont, string text, ReadOnlySpan<ColoredTextRun> runs, Vector2 position, float scale, float opacity) =>
         _batch.DrawStringRuns(titleFont ? _titleFont : _bodyFont, runs, position, scale, opacity);
 }

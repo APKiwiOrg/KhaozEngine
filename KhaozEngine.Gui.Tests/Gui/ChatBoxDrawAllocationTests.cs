@@ -84,7 +84,7 @@ public sealed class ChatBoxDrawAllocationTests
 
         public void DrawText(string text, Vector2 position, Color color) => Runs++;
 
-        public void DrawTextRuns(ReadOnlySpan<ColoredTextRun> runs, Vector2 position) => Runs++;
+        public void DrawTextRuns(string text, ReadOnlySpan<ColoredTextRun> runs, Vector2 position) => Runs++;
     }
 
     sealed class FixedMeasurer : ITextMeasurer

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using KhaozEngine.Gui.Styles;
 using System.Collections.ObjectModel;
 using System.Numerics;
 using KhaozEngine.Render2D;
@@ -204,7 +205,13 @@ namespace KhaozEngine.Gui
                     for (int j = i + 1; j < open.Count; j++)
                         if (IsLive(open[j])) open[j].Occlude(pointer);
                 }
-                window.Draw(batch, pointer);
+                if (batch is not null && WidgetPaint.TryOpen(batch, out var paint))
+                {
+                    paint.BeginWindow(window.Bounds, i == open.Count - 1);
+                    try { window.Draw(batch, pointer); }
+                    finally { paint.EndWindow(); }
+                }
+                else window.Draw(batch!, pointer);
             }
             pointer.ClearOcclusion();
             open.Clear();

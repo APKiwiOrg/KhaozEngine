@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.App;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.Windowing;
@@ -213,6 +214,8 @@ namespace KhaozEngine.Gui
             _entries.Clear();
             if (entries != null)
                 for (int i = 0; i < entries.Count; i++) _entries.Add(entries[i]);
+            Array.Clear(_themeRows);
+            _pressRow = false;
             _point = screenPoint;
             IsOpen = true;
             HoverIndex = -1;
@@ -262,17 +265,22 @@ namespace KhaozEngine.Gui
             // no IsJustPressed edge. A fresh gesture on the opening frame still belongs to the open operation.
             if (_openGestureLatch && !openingFrame && pointer.IsPressOriginFresh) _openGestureLatch = false;
 
-            Rect bounds = Bounds;
+            var titleFont = TitleMeasure;
+            var bodyFont = BodyMeasure;
+            ContextMenuMetrics metrics = MenuMetrics();
+            Rect bounds = ComputeBounds(titleFont, _title, bodyFont, _entries, _point, Viewport, metrics);
             pointer.BlockRegion(bounds);
 
+            _pressRow = false;
             HoverIndex = -1;
             int tapIndex = -1;
             for (int i = 0; i < _entries.Count; i++)
             {
                 if (!_entries[i].Enabled) continue;
-                Rect row = RowBounds(bounds, _titleMeasure, _bodyMeasure, i, Metrics);
+                Rect row = RowBounds(bounds, titleFont, bodyFont, i, metrics);
                 if (!pointer.IsPointerIn(row)) continue;
                 HoverIndex = i;
+                _pressRow = !_openGestureLatch && pointer.IsDown && row.Contains(pointer.PressOrigin);
                 if (!_openGestureLatch && pointer.IsTapIn(row))
                     tapIndex = i;
                 break;
@@ -340,7 +348,13 @@ namespace KhaozEngine.Gui
                 throw new InvalidOperationException(
                     "ContextMenu was built measure-only, via the ITextMeasurer constructor. Build it with SpriteFonts to draw.");
 
-            Rect b = Bounds;
+            _themeBatch = batch;
+            if (WidgetPaint.TryOpen(batch, out var paint))
+            {
+                DrawThemed(paint);
+                return;
+            }
+            Rect b = ComputeBounds(_titleMeasure, _title, _bodyMeasure, _entries, _point, Viewport, Metrics);
             GuiDraw.Fill(batch, white, b, Background);
             GuiDraw.Border(batch, white, b, 1f, Border);
 
@@ -375,7 +389,7 @@ namespace KhaozEngine.Gui
         }
 
         /// <summary>The current menu rect, from the live title, entries, anchor point, viewport and metrics.</summary>
-        public Rect Bounds => ComputeBounds(_titleMeasure, _title, _bodyMeasure, _entries, _point, Viewport, Metrics);
+        public Rect Bounds => ComputeBounds(TitleMeasure, _title, BodyMeasure, _entries, _point, Viewport, MenuMetrics());
 
         /// <summary>The current rect of entry <paramref name="i"/>. Throws when the index is outside the menu.</summary>
         public Rect EntryBounds(int i)
@@ -383,7 +397,7 @@ namespace KhaozEngine.Gui
             ArgumentOutOfRangeException.ThrowIfNegative(i);
             if (i >= _entries.Count)
                 throw new ArgumentOutOfRangeException(nameof(i), i, "The entry index is outside the menu.");
-            return RowBounds(Bounds, _titleMeasure, _bodyMeasure, i, Metrics);
+            return RowBounds(Bounds, TitleMeasure, BodyMeasure, i, MenuMetrics());
         }
 
         /// <summary>

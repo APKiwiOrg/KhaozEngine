@@ -38,18 +38,20 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         _steady = steady;
     }
 
-    internal void BeginWindow(Vector4 bounds) => _lights.BeginWindow(Pixels(bounds));
+    internal bool FrontWindow => _lights.FrontWindow;
+
+    internal void BeginWindow(Vector4 bounds, bool front = true) => _lights.BeginWindow(Pixels(bounds), front);
 
     internal void EndWindow() => _lights.EndWindow(_atlas, _pictures, _factor, _clock, _steady);
 
-    internal void BeginScroll(Vector4 bounds, ThemeCorners corners = default) =>
-        _lights.BeginScroll(Pixels(bounds), ThemeBoxPaint.Scaled(corners, _factor));
+    internal void BeginScroll(Vector4 bounds, ThemeCorners corners = default, bool applyRows = true) =>
+        _lights.BeginScroll(Pixels(bounds), ThemeBoxPaint.Scaled(corners, _factor), applyRows);
 
     internal void EndScroll() => _lights.EndScroll();
 
     internal ThemeBox BeginBox(Vector4 bounds, StyleNumber style, StyleState state, ref ThemeTransition transition,
         bool focus = false, bool window = false, float opacity = 1, Vector4? fill = null) =>
-        BeginBox(bounds, style, transition.Advance(state, _styles.Look(style, state).Change, _clock), focus, window, opacity, fill);
+        BeginBox(bounds, style, transition.Advance(state, _steady ? 0 : _styles.Look(style, state).Change, _clock), focus, window, opacity, fill);
 
     internal ThemeBox BeginBox(Vector4 bounds, StyleNumber style, StyleState state, bool focus = false, bool window = false) =>
         BeginBox(bounds, style, ThemeBlend.At(state), focus, window, 1);
@@ -84,6 +86,9 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         }
         _lights.EndBox(_atlas, _pictures, _factor, _clock, _steady);
     }
+
+    internal void FocusBox(Vector4 bounds, StyleNumber style, float opacity) =>
+        EndBox(BeginBox(bounds, style, ThemeBlend.At(StyleState.Focus), focus: false, window: false, opacity));
 
     internal void Box(Vector4 bounds, StyleNumber style, StyleState state, bool focus = false, bool window = false) =>
         EndBox(BeginBox(bounds, style, state, focus, window));
@@ -122,7 +127,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         ref readonly StyleLook look = ref _styles.Look(fill, state);
         Vector4 moved = Pixels(bounds + new Vector4(look.Move, 0, 0));
         Vector4 clip = ThemeBarClip.Bounds(moved, full.X + cut, look, _styles.Table, _atlas, _factor);
-        _lights.BeginScroll(clip, default);
+        _lights.BeginScroll(clip, default, applyRows: true);
         Box(bounds, fill, state);
         _lights.EndScroll();
         float x = (full.X + cut) / _factor - frontSize.X * 0.5f;

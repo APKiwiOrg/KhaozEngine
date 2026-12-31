@@ -10,6 +10,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
+- An object of a map is a roof in every window as soon as the map or any of its buildings names it, also when that
+  building lies outside the window. `map_validate` reports the map as invalid when such an object is animated, does
+  not exist or could not be checked. `map_save` and the editor save as before and warn, and the editor says why it
+  cannot show a view.
 - `MapScene3DSink` lends the plant rows of a map to the upload without a copy. Callers of `SceneFoliageSource` see no
   change.
 - Ground navigation asks a native search for every run-time question: `GroundNavigation.Planner`,

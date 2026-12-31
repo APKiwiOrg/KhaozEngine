@@ -2059,6 +2059,9 @@ REQUIRED = {
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
 }
 
+# Registered for x64 alone, outside every domain.
+LINUX_X64_TESTS = {"abi.GuardClearsTheUpperRegisterHalves"}
+
 COCOA_TESTS = {
     "gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread",
     "gpu.Abi.CocoaCustodyPreservesHostMetalLayers",
@@ -2590,6 +2593,8 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
             required.update(METAL_RENDER_TESTS)
         if suite == "ctest" and rid.startswith("osx-") and "gpu" in selected:
             required.update(domain_ctest_names("gpu-metal", native))
+        if suite == "ctest" and rid == "linux-x64":
+            required.update(LINUX_X64_TESTS)
         if suite == "ctest" and "worlddata" in selected:
             required.add(TILE_CTEST)
             trace_side = "native"

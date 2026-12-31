@@ -872,6 +872,7 @@ def main():
                              "run that still works, and add its source and native tree to the step's outputs")
     parser.add_argument("--gpu-test-inputs", metavar="TREE",
                         help="Check KHAOZ_NATIVE_STAGE against the native tree that the stage job of this GPU run recorded")
+    parser.add_argument("--gpu-test-qualification", type=Path, help="Write the producer proof for a GPU test host stage")
     args = parser.parse_args()
     stage = args.current_physics_stage or args.retained_physics_stage
     if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.physics_qualification
@@ -879,6 +880,8 @@ def main():
         parser.error("Host options require --host")
     if args.physics_qualification and (not args.rid or args.checkout or args.same_run_stage):
         parser.error("Physics qualification requires the consumer checkout and its explicit RID")
+    if args.gpu_test_qualification and not (args.gpu_test_run and args.host and args.rid):
+        parser.error("GPU test host qualification requires --gpu-test-run, --host and --rid")
     if stage and not args.physics_qualification:
         parser.error("The recorded Product CI physics stage requires a qualification output")
     if bool(args.gpu_suite_rid) != bool(args.gpu_suite_qualification) or args.gpu_suite_rid and not args.hosted_only:

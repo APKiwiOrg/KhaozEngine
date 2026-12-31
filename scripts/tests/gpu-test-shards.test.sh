@@ -95,11 +95,28 @@ for event in pull_request merge_group; do
   check "a dispatch can plan exactly the jobs of $event" "$(plan_for $event '')" "$(plan_for workflow_dispatch $event)"
 done
 check "a dispatch plans its own jobs by default" "$(plan_for workflow_dispatch '')" "$(plan_for workflow_dispatch workflow_dispatch)"
-for choice in BAKE=true RENDERER=both RENDER_FILTER=FullyQualifiedName~X VULKAN_IMPLEMENTATION=both METAL_IMPLEMENTATION=control; do
+for choice in BAKE=true RENDERER=both RENDER_FILTER=FullyQualifiedName~X VULKAN_IMPLEMENTATION=both METAL_IMPLEMENTATION=control SHARD=rest; do
   check "a pull request plan refuses $choice" refused "$(plan_for workflow_dispatch pull_request $choice)"
 done
 check "a dispatch cannot plan the schedule" refused "$(plan_for workflow_dispatch schedule)"
 check "a push cannot plan another trigger" refused "$(plan_for push pull_request)"
+
+echo "expand: one shard of a dispatch"
+one_shard() { # event, shard. Echoes the jobs and what the run says about whole legs, or refused
+  printf '%s' "$LEGS" | EVENT=$1 SHARD=$2 python3 "$PLAN" expand 2>/dev/null > "$OUTFILE" || { echo refused; return; }
+  python3 - "$OUTFILE" <<'PY'
+import json, sys
+lines = dict(line.split("=", 1) for line in open(sys.argv[1]).read().splitlines())
+print(*sorted(f'{row["leg"]}/{row["shard"]}' for row in json.loads(lines["matrix"])["include"]),
+      lines["sharded"], lines["native-sharded"], lines["sync"])
+PY
+}
+check "a dispatch runs one shard of each leg and answers for none" \
+  "managed-vulkan-native/rest metal-native/rest vulkan-native/rest windows-vulkan-native/rest [] [] []" "$(one_shard workflow_dispatch rest)"
+check "a dispatch refuses a shard that no leg has" refused "$(one_shard workflow_dispatch render-99)"
+for event in schedule push pull_request merge_group; do
+  check "$event cannot choose a shard" refused "$(one_shard $event rest)"
+done
 
 echo "expand: the stock provider and the Windows legs"
 runner_legs=$(printf '%s' "$LEGS" | sed 's/"os":"macos-26"/"os":"macos-26","runner":"macos-26","rid":"osx-arm64"/;s/"os":"windows-latest"/"os":"windows-latest","rid":"win-x64"/g;s/"os":"ubuntu-latest"/"os":"ubuntu-latest","rid":"linux-x64"/g')

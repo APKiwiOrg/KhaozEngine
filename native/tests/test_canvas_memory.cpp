@@ -1,5 +1,6 @@
+#include "canvas_test_page.hpp"
 #include "counted_allocations.hpp"
-#include "render/canvas/canvas_plan.hpp"
+#include "text_test_font.hpp"
 
 #include <doctest/doctest.h>
 
@@ -42,6 +43,31 @@ TEST_SUITE("CanvasMemory") {
         CHECK(smaller == peak_boxes / 2 + 1);
         CHECK(display.instances().size() == peak_boxes + 1);
         CHECK(after == before);
+    }
+
+    TEST_CASE("A frame with text, its outline, its shadow and a layer at rest allocates nothing when it comes again") {
+        const khaoz::test::text::open_font font{khaoz::test::text::shipped_file()};
+        khaoz::test::canvas::page input;
+        auto& layer = input.add(KHAOZ_CANVAS_LAYER_BEGIN);
+        layer.flags = KHAOZ_CANVAS_AT_REST;
+        layer.bounds[2] = layer.bounds[3] = 300;
+        layer.parameters[0] = 1;
+        layer.extra[0] = layer.extra[5] = 0.96F;
+        const auto write = [&] { return &input.write(font.token(), u"Window 27", {5, 5}, {16, 0, 0.4F, 0}); };
+        auto* shadow = write();
+        shadow->parameters[0] = 2;
+        shadow->parameters[1] = 3;
+        write()->parameters[0] = 2;
+        write();
+        input.add(KHAOZ_CANVAS_LAYER_END);
+        plan display;
+        display.read(input.list());
+        const auto letters = display.instances().size();
+        const auto before = khaoz::test::scalar_allocations();
+        display.read(input.list());
+        CHECK(khaoz::test::scalar_allocations() == before);
+        CHECK(display.instances().size() == letters);
+        CHECK(letters == 25);
     }
 }
 

@@ -14,6 +14,24 @@ transform layer_motion(const khaoz_canvas_row& row) {
     return {{row.extra[0], row.extra[1], row.extra[2], 0}, {row.extra[4], row.extra[5], row.extra[6], 0}};
 }
 
+// How a layer that is drawn at rest moves on the device.
+struct device_motion {
+    // From the pixels at rest to the units of the parent, where the transform of the layer has moved them.
+    transform from_pixels;
+    // From the pixels that show to the ones at rest.
+    transform back;
+};
+
+// Nothing when the layer leaves no area.
+std::optional<device_motion> motion_on_device(const transform& motion, const transform& parent) {
+    const auto units = parent.inverse();
+    if (!units)
+        return std::nullopt;
+    const auto from_pixels = units->then(motion);
+    const auto back = from_pixels.then(parent).inverse();
+    return back ? std::optional{device_motion{from_pixels, *back}} : std::nullopt;
+}
+
 vector surface_extent(const pass& target) {
     return {0, 0, static_cast<float>(target.size.width), static_cast<float>(target.size.height)};
 }
@@ -49,7 +67,7 @@ image_key layers::mask_binding(mask_reference requested) const {
 void layers::open(const khaoz_canvas_row& row, uint32_t index) {
     if (depth_ == stack_.size())
         throw input_failure{KHAOZ_CANVAS_REASON_NESTING, index};
-    if (row.flags != 0)
+    if ((row.flags & ~uint32_t{KHAOZ_CANVAS_AT_REST}) != 0)
         throw input_failure{KHAOZ_CANVAS_REASON_FLAGS, index};
     require_coordinates(row.bounds, index);
     require_coordinates(row.extra, index);
@@ -60,7 +78,9 @@ void layers::open(const khaoz_canvas_row& row, uint32_t index) {
     if (opacity < 0 || opacity > 1)
         throw input_failure{KHAOZ_CANVAS_REASON_OPACITY, index};
     const auto motion = layer_motion(row);
-    const auto display = motion.then(scopes_.mapping());
+    // Without a scale or a turn there is nothing to filter, and each pixel of the picture stays exact.
+    const bool at_rest = (row.flags & KHAOZ_CANVAS_AT_REST) != 0 && !translation_only(motion);
+    const auto display = at_rest ? scopes_.mapping() : motion.then(scopes_.mapping());
     const auto bounds = source_bounds(row);
     const auto image = mask_binding({.index = row.data, .row = index});
     const bool moved = opacity == 1 && row.data == 0 && translation_only(motion);
@@ -74,7 +94,8 @@ void layers::open(const khaoz_canvas_row& row, uint32_t index) {
              .row = index,
              .moved = moved,
              .parent_invisible = invisible_,
-             .device_pixels = false};
+             .device_pixels = false,
+             .at_rest = at_rest};
 
     if (moved) {
         scopes_.open_layer(
@@ -83,21 +104,25 @@ void layers::open(const khaoz_canvas_row& row, uint32_t index) {
         return;
     }
 
-    const auto available = scopes_.visible_extent(surface_extent(recording_.targets()[target_]));
-    const auto layout = !invisible_ && !scopes_.hidden() && opacity > 0
-                            ? crop_layer({.bounds = bounds, .available = available}, display, limit_)
-                            : std::nullopt;
+    auto available = scopes_.visible_extent(surface_extent(recording_.targets()[target_]));
+    const auto on_device = at_rest ? motion_on_device(motion, display) : std::nullopt;
+    if (on_device)
+        available = on_device->back.enclosing(available);
+    const bool shows = !invisible_ && !scopes_.hidden() && opacity > 0 && (!at_rest || on_device);
+    const auto layout = shows ? crop_layer({.bounds = bounds, .available = available}, display, limit_) : std::nullopt;
     invisible_ = !layout;
     if (!invisible_) {
         target_ = recording_.add(layout->size);
         layer.crop = layout->crop;
         layer.device_pixels = layout->device_pixels;
         layer.image.layer = target_;
-        layer.image.sampler = layout->device_pixels ? KHAOZ_CANVAS_POINT : KHAOZ_CANVAS_LINEAR;
+        layer.image.sampler = layout->device_pixels && !at_rest ? KHAOZ_CANVAS_POINT : KHAOZ_CANVAS_LINEAR;
         if (layout->device_pixels) {
             const auto first = display.apply({bounds[0], bounds[1]});
             const auto last = display.apply({bounds[2], bounds[3]});
             layer.mask_bounds = {first[0], first[1], last[0], last[1]};
+            if (on_device)
+                layer.motion = on_device->from_pixels;
         }
     }
     scopes_.open_layer({.row = index,
@@ -130,7 +155,7 @@ void layers::close(uint32_t index) {
     composite.color = {1, 1, 1, layer.opacity};
     composite.meta[0] = layer_composite;
     composite.meta[3] = layer.image.mask != 0;
-    if (layer.device_pixels)
+    if (layer.device_pixels && !layer.at_rest)
         scopes_.place_device(composite);
     else
         scopes_.place(composite, layer.motion, layer.row);

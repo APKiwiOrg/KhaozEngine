@@ -3,9 +3,13 @@
 #else
 #include "gpu_test_device.hpp"
 #endif
+#include "gpu/handles.hpp"
 #include "render/canvas/canvas_images.hpp"
 #include "render/gfx/readback.hpp"
 #include "render/gfx/recorder.hpp"
+#include "render/text/font_registry.hpp"
+#include "render/text/letter_pages.hpp"
+#include "text_test_font.hpp"
 
 #include <algorithm>
 #include <array>
@@ -65,6 +69,35 @@ TEST_SUITE("CanvasLifetime") {
 
         first.reset();
         CHECK(layer(std::make_shared<int>()) == held);
+    }
+
+    TEST_CASE("A lost device ends no call about letters and a new one gets them drawn again") {
+        const khaoz::test::text::open_font font{khaoz::test::text::shipped_file()};
+        const auto face = khaoz::render::text::fonts().get(font.token());
+        const float scale = face->scale(20);
+        const auto draw = [&](khaoz::render::text::letter_pages& pages, char32_t code) {
+            auto& letters = pages.open({font.token(), scale, scale, 0, 0, 0}, face);
+            static_cast<void>(pages.add(letters, face->find(code), 0));
+        };
+        const canvas_device lost;
+        const gfx::device gone{gfx::device_handle{owner_of(lost)}};
+        khaoz::render::text::letter_pages pages;
+        draw(pages, U'A');
+        CHECK_NOTHROW(pages.upload(gone));
+        khaoz::gpu::registry().set_device_fault(owner_of(lost), {7, true, "completion"});
+        draw(pages, U'B');
+        // The frames after a loss are dropped as a whole, so nothing here has to refuse.
+        CHECK_NOTHROW(pages.upload(gone));
+        for (uint64_t recording = 1; recording < 260; ++recording)
+            CHECK_NOTHROW(pages.retire(recording));
+        CHECK(pages.use().pages == 0);
+
+        const canvas_device other;
+        khaoz::render::text::letter_pages again;
+        draw(again, U'B');
+        CHECK_NOTHROW(again.upload(gfx::device{gfx::device_handle{owner_of(other)}}));
+        CHECK(again.picture(0).id() != 0);
+        CHECK(again.use().pages == 1);
     }
 
     TEST_CASE("Evicting an idle layer preserves work already recorded against it") {

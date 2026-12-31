@@ -164,5 +164,14 @@ TEST_SUITE("TextHeights") {
         REQUIRE(!icons.has(U'x'));
         REQUIRE(icons.has(U'H'));
         holds_exactly(icons, 12);
+        CHECK(icons.capital_height(12) == doctest::Approx(static_cast<float>(capitals) * icons.scale(12)));
+
+        // Only the last letter of the segment is left, so there are no capitals and no figures either.
+        put16(characters, segment + doubled + 2, U'w');
+        const text::font alone{file.write()};
+        REQUIRE(!alone.has(U'H'));
+        REQUIRE(alone.lines().count == 0);
+        holds_exactly(alone, 12);
+        CHECK(alone.capital_height(12) == doctest::Approx(alone.metrics(12).ascent / 2).epsilon(0.001));
     }
 }

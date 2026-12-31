@@ -28,6 +28,7 @@ class layers {
         bool moved;
         bool parent_invisible;
         bool device_pixels;
+        bool at_rest;
     };
 
     void open(const khaoz_canvas_row& row, uint32_t index);

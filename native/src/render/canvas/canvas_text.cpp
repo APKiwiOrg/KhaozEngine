@@ -10,7 +10,7 @@
 namespace khaoz::render::canvas {
 namespace {
 
-constexpr float largest_at_rest = 256;
+constexpr float largest_at_rest = 512;
 // Many places are halfway between two, and a layer adds the same numbers in another order. A little below halfway
 // already goes on, so that a window which starts to fade does not move its letters.
 constexpr float tie = 1.0F / 256;

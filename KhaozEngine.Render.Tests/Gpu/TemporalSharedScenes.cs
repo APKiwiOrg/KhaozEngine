@@ -10,7 +10,15 @@ public sealed class TemporalSharedScenes : IDisposable
     FollowWalk? _walk;
     TemporalFixture? _scene;
 
-    internal IGpuDevice Device => (_gpu ??= GpuDeviceContext.CreateHeadless()).GpuDevice;
+    /// <summary>The device of the class, a new one after the last was lost.</summary>
+    internal IGpuDevice Device
+    {
+        get
+        {
+            if (_gpu?.GpuDevice.Diagnostics.IsDeviceLost == true) Drop();
+            return (_gpu ??= GpuDeviceContext.CreateHeadless()).GpuDevice;
+        }
+    }
 
     /// <summary>The scene of <paramref name="walk"/> with no history, a new one when another walk was drawn last.</summary>
     internal TemporalFixture Start(FollowWalk walk)

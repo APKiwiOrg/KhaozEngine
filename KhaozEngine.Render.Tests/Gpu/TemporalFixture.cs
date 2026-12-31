@@ -169,13 +169,15 @@ public sealed class TemporalFixture : IDisposable
         _skippedPhases += count;
     }
 
+    /// <summary>The length of the preset's jitter sequence. A render size held down by the cap has a longer one.</summary>
+    internal int JitterPeriod => TemporalJitter.PhaseCount(TemporalSettings.DisplayOverInternal(Scene.Post.Temporal.Upscale));
+
     /// <summary>Start again without history. Only for scenes without water, shadows and screen transitions, which outlive a cut.</summary>
     internal void Restart()
     {
         Assert.Equal(ShadowMode.Off, Scene.Post.Quality.Shadows.Mode);
         Scene.CameraCut();
-        SkipFrames(TemporalJitter.Phase(-_frame, TemporalJitter.PhaseCount(
-            TemporalSettings.DisplayOverInternal(Scene.Post.Temporal.Upscale))));
+        SkipFrames(TemporalJitter.Phase(-_frame, JitterPeriod));
         _skippedPhases = _frame;
     }
 

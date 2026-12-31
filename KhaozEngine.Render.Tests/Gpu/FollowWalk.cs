@@ -1,6 +1,7 @@
 using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -62,6 +63,8 @@ internal sealed class FollowWalk(TemporalSharedScenes? scenes, TemporalHistoryDe
             fx.Frames(last - first, frame);
             byte[] picture = fx.Frame(frame);
             Assert.Equal(detail, fx.Scene.TemporalHistoryDetailInEffect);
+            // A new scene counts its first frame as 1.
+            Assert.Equal(TemporalJitter.Phase(phase + last + 1L, fx.JitterPeriod), fx.Scene.LastTemporalDiagnostics.JitterPhase);
             read?.Invoke(fx);
             return picture;
         }

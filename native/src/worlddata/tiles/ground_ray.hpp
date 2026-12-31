@@ -26,4 +26,7 @@ struct ray_hit {
 [[nodiscard]] ray_hit raycast_ground(const fp::FpScope& scope, const version& snapshot, const ray_request& request,
                                      product_outcome& outcome);
 
+[[nodiscard]] ray_hit ground_hit(const fp::FpScope& scope, const product_view& view, const ray_request& request,
+                                 product_outcome& outcome);
+
 } // namespace khaoz::worlddata::tiles

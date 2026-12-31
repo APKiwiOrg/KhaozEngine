@@ -2278,6 +2278,31 @@ typedef struct khaoz_tiles_pick_inputs {
     uint32_t cut_unit_count;
 } khaoz_tiles_pick_inputs;
 
+/* An admitted query view retains its version. A call with a released view is not detected. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hold_query_view(khaoz_worldstore_token lease,
+                                                              const khaoz_tiles_read_context* context, void** view,
+                                                              khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_query_view(void* view);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_corner_cm(const void* view, khaoz_tiles_tile_coord tile,
+                                                              int16_t* height, khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_lattice_height(const void* view, int32_t plane,
+                                                                   khaoz_tiles_height_point point, float* height,
+                                                                   khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_heights(const void* view, int32_t plane,
+                                                            const khaoz_tiles_height_point* points, uint32_t count,
+                                                            khaoz_tiles_height_result* heights, uint32_t kind,
+                                                            khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_corners(const void* view, int32_t plane,
+                                                            const khaoz_tiles_tile_rect* rectangle, int16_t* heights,
+                                                            uint32_t capacity, khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_ground_ray(const void* view, const khaoz_tiles_ray_request* request,
+                                                               khaoz_tiles_ray_hit* hit,
+                                                               khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_lowest_corner(const void* view,
+                                                                  const khaoz_tiles_corner_range* range,
+                                                                  int16_t* height,
+                                                                  khaoz_tiles_product_outcome* outcome);
+
 #ifdef __cplusplus
 }
 #endif

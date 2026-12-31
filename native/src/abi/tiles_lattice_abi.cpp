@@ -1,6 +1,7 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_product_io.hpp"
+#include "tiles_query_view.hpp"
 #include "worlddata/tiles/ground_lattice.hpp"
 
 #include <array>
@@ -37,6 +38,21 @@ khaoz_tiles_corner_result corner_record(const corner_result& corner) noexcept {
     record.inspected_count = corner.inspected_count;
     record.availability = static_cast<std::uint8_t>(corner.availability);
     return record;
+}
+
+void copy_corners(const khaoz::fp::FpScope& scope, const product_view& view, std::int32_t plane,
+                  const khaoz_tiles_tile_rect& rectangle, std::span<std::int16_t> heights, product_outcome& failure) {
+    if (!check_plane(view, plane, failure) || rectangle.width == 0)
+        return;
+    const auto width = static_cast<std::size_t>(rectangle.width);
+    auto z = rectangle.z;
+    while (!heights.empty()) {
+        read_corner_row(scope, view, {rectangle.x, z, plane}, heights.first(width), failure);
+        if (failure.failed())
+            return;
+        heights = heights.subspan(width);
+        z = wrap_add(z, 1);
+    }
 }
 } // namespace
 
@@ -76,20 +92,32 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_corners(khaoz_worldstore_token lease, c
         if (std::uint64_t{width} * rows > capacity)
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
         const auto evaluate = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
-            const auto view = product_view_of(*owner, product_need::world);
-            if (!check_plane(view, plane, failure) || width == 0)
-                return KHAOZ_OK;
-            auto destination = std::span(heights, width * rows);
-            auto z = rectangle->z;
-            while (!destination.empty()) {
-                read_corner_row(scope, view, {rectangle->x, z, plane}, destination.first(width), failure);
-                if (failure.failed())
-                    break;
-                destination = destination.subspan(width);
-                z = wrap_add(z, 1);
-            }
+            copy_corners(scope, product_view_of(*owner, product_need::world), plane, *rectangle,
+                         {heights, width * rows}, failure);
             return KHAOZ_OK;
         };
         return read_product({lease, context, product_need::world}, *outcome, *refusal, evaluate, std::identity{});
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_query_corners(const void* view, std::int32_t plane,
+                                                  const khaoz_tiles_tile_rect* rectangle, std::int16_t* heights,
+                                                  std::uint32_t capacity, khaoz_tiles_product_outcome* outcome) {
+    const khaoz::fp::FpScope scope;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        const auto* held = static_cast<const held_tile_queries*>(view);
+        const std::array inputs{output_range(held), output_range(rectangle)};
+        const std::array destinations{output_range(heights, capacity)};
+        if (!clear_product_records(inputs, destinations, outcome) || rectangle->width < 0 || rectangle->height < 0)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        const auto count =
+            std::uint64_t{static_cast<std::uint32_t>(rectangle->width)} * static_cast<std::uint32_t>(rectangle->height);
+        if (count > capacity)
+            return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+        product_outcome failure;
+        copy_corners(scope, held->read(), plane, *rectangle, {heights, static_cast<std::size_t>(count)}, failure);
+        if (failure.failed())
+            *outcome = outcome_record(failure);
+        return KHAOZ_OK;
     });
 }

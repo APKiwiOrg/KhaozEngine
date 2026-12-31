@@ -96,10 +96,14 @@ ray_hit hit_tile(const fp::FpScope& scope, const product_view& view, const unit_
 
 ray_hit raycast_ground(const fp::FpScope& scope, const version& snapshot, const ray_request& request,
                        product_outcome& outcome) {
+    return ground_hit(scope, product_view_of(snapshot, product_need::world), request, outcome);
+}
+
+ray_hit ground_hit(const fp::FpScope& scope, const product_view& view, const ray_request& request,
+                   product_outcome& outcome) {
     if (dot(scope, request.direction, request.direction) < 1e-12F)
         return {};
     const unit_ray ray{request.origin, normalize(scope, request.direction)};
-    const auto view = product_view_of(snapshot, product_need::world);
     const float tile_size = view.geometry.tile_size;
     const float along_x = world_to_tile_x(scope, ray.direction.x, tile_size);
     const float along_z = world_to_tile_z(scope, ray.direction.z, tile_size);

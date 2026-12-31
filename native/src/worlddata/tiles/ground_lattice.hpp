@@ -58,6 +58,11 @@ void read_corner_row(const fp::FpScope& scope, const product_view& view, tile_co
 [[nodiscard]] height_result bilinear_height(const fp::FpScope& scope, const product_view& view, height_request request,
                                             product_outcome& outcome);
 
+[[nodiscard]] const std::int16_t* authored_lattice(const region_block* body, std::int32_t plane,
+                                                   std::int32_t last_index) noexcept;
+[[nodiscard]] std::optional<float> authored_bilinear(const region_block* body, const bilinear_cell& cell,
+                                                     std::int32_t plane) noexcept;
+
 /// The southwest tile of a region, wrapped as the managed arithmetic does, with the tile size of the document.
 [[nodiscard]] tile_origin region_origin(const product_view& view, region_coord region) noexcept;
 

@@ -1,4 +1,6 @@
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -9,6 +11,53 @@ namespace KhaozEngine.Tests.WorldData;
 [Collection("AllocSensitive")]
 public sealed class TileNativeWorldCatalogTests
 {
+    [NativeFact]
+    public async Task AQuestionKeepsItsCatalogWhenAnotherReaderSelectsADifferentOne()
+    {
+        var document = new TileWorldDocument();
+        document.GetOrCreateRegion(default);
+        document.AddObject("deck", 5, 5, 0, 0);
+        var world = TileNativeWorld.Of(document);
+        var first = WalkCatalog(1);
+        var second = WalkCatalog(2);
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var changed = new ManualResetEventSlim();
+        var reader = Task.Factory.StartNew(() =>
+        {
+            try
+            {
+                var view = world.AcquireQueries(first);
+                try
+                {
+                    held.SetResult();
+                    changed.Wait();
+                    return WalkHeight(view);
+                }
+                finally { view.Return(); }
+            }
+            catch (System.Exception error)
+            {
+                held.TrySetException(error);
+                throw;
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        try
+        {
+            await held.Task;
+            var view = world.AcquireQueries(second);
+            try { Assert.Equal(2f, WalkHeight(view)); }
+            finally { view.Return(); }
+        }
+        finally
+        {
+            changed.Set();
+            try { await reader; }
+            finally { world.End(); }
+        }
+        Assert.Equal(1f, await reader);
+    }
+
     [NativeFact]
     public void MergingCatalogsWithoutASetterStillChangesTheSelection()
     {
@@ -92,4 +141,16 @@ public sealed class TileNativeWorldCatalogTests
     private static TileWorldCatalogs LoadOther() => TileWorldCatalogs.LoadJson("""
         {"materials":[{"id":3,"name":"Other","color":"#552255"}]}
         """, "other");
+
+    private static TileWorldCatalogs WalkCatalog(int height) => TileWorldCatalogs.LoadJson($$"""
+        {"archetypes":[{"id":"deck","name":"Deck","meshRef":"deck.glb","walkSurfaces":[{"height":{{height}}}]}]}
+        """, "decks");
+
+    private static float WalkHeight(TileQueryView view)
+    {
+        var answer = TileLiveHeightQueries.Sample(view,
+            KhaozEngine.Native.Interop.khaoz_tiles_height_kind.KHAOZ_TILES_HEIGHT_WALK, 5.5f, -5.5f, 0);
+        Assert.Equal(1, answer.found);
+        return answer.height_metres;
+    }
 }

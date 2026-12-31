@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -14,7 +15,8 @@ internal sealed unsafe partial class TileNativeWorld
     private readonly Lock _asking = new();
     private readonly TileRowWriter _rows = new();
     private TileNativeWriter? _writer;
-    private TileVersion? Newest { get; set; }
+    private volatile TileVersion? _newest;
+    private TileVersion? Newest { get => _newest; set => _newest = value; }
     private bool _failNextHandover;
     private PrepareFault _prepareFault;
 
@@ -35,6 +37,29 @@ internal sealed unsafe partial class TileNativeWorld
     internal TileVersionHold HoldForSave()
     {
         lock (_asking) return Ask().Hold();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal TileQueryView AcquireQueries(TileWorldCatalogs? catalogs = null)
+    {
+        var version = Newest;
+        if (version is not null && version.At == _document.Now &&
+            (catalogs is null || (ReferenceEquals(version.CatalogsOf, catalogs) &&
+                version.CatalogsAt == TileCatalogWrites.Count)) &&
+            version.QueryView is { } view && view.TryRetain())
+            return view;
+        return AcquireCurrentQueries(catalogs);
+    }
+
+    private TileQueryView AcquireCurrentQueries(TileWorldCatalogs? catalogs)
+    {
+        lock (_asking)
+        {
+            var view = Ask(catalogs).OpenQueryView();
+            if (!view.TryRetain())
+                throw new ObjectDisposedException(nameof(TileQueryView));
+            return view;
+        }
     }
 
     /// <summary>Gets a hidden version of the current document for a question on the writing thread.</summary>

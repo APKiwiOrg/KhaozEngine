@@ -97,6 +97,15 @@ std::array<tile_coord, 4> corners_of(const bilinear_cell& cell, std::int32_t pla
         {{cell.west, cell.south, plane}, {east, cell.south, plane}, {cell.west, north, plane}, {east, north, plane}}};
 }
 
+float interpolate(const bilinear_cell& cell, const std::array<float, 4>& metres) noexcept {
+    const auto [southwest, southeast, northwest, northeast] = metres;
+    const float along_x = cell.tile_x - static_cast<float>(cell.west);
+    const float along_z = cell.tile_z - static_cast<float>(cell.south);
+    const float south_edge = southwest + (southeast - southwest) * along_x;
+    const float north_edge = northwest + (northeast - northwest) * along_x;
+    return south_edge + (north_edge - south_edge) * along_z;
+}
+
 } // namespace
 
 bilinear_cell cell_under(const fp::FpScope& scope, const tile_geometry& geometry, height_request request) noexcept {
@@ -196,9 +205,34 @@ height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot,
     return bilinear_height(scope, product_view_of(snapshot, product_need::world), request, outcome);
 }
 
+const std::int16_t* authored_lattice(const region_block* body, std::int32_t plane, std::int32_t last_index) noexcept {
+    if (!body || static_cast<std::size_t>(plane) >= body->planes.size())
+        return nullptr;
+    const auto& heights = body->planes[static_cast<std::size_t>(plane)].heights;
+    return heights && heights->size() > static_cast<std::size_t>(last_index) ? heights->data() : nullptr;
+}
+
+std::optional<float> authored_bilinear(const region_block* body, const bilinear_cell& cell,
+                                       std::int32_t plane) noexcept {
+    constexpr auto last = region_edge - 1;
+    const auto x = cell.west & last, z = cell.south & last;
+    if (x == last || z == last)
+        return std::nullopt;
+    const auto index = z * region_edge + x;
+    if (const auto* heights = authored_lattice(body, plane, index + region_edge + 1)) {
+        const auto metres = [heights](std::int32_t at) { return static_cast<float>(heights[at]) * 0.01F; };
+        return interpolate(
+            cell, {metres(index), metres(index + 1), metres(index + region_edge), metres(index + region_edge + 1)});
+    }
+    return std::nullopt;
+}
+
 height_result bilinear_height(const fp::FpScope& scope, const product_view& view, height_request request,
                               product_outcome& outcome) {
     const auto cell = cell_under(scope, view.geometry, request);
+    if (static_cast<std::uint32_t>(request.plane) < static_cast<std::uint32_t>(view.geometry.plane_count))
+        if (const auto height = authored_bilinear(view.resident(region_of(cell.west, cell.south)), cell, request.plane))
+            return {true, *height};
     const auto corners = corners_of(cell, request.plane);
     std::array<float, 4> metres{};
     for (std::size_t i = 0; i < corners.size(); ++i) {
@@ -206,12 +240,7 @@ height_result bilinear_height(const fp::FpScope& scope, const product_view& view
         if (outcome.failed())
             return {};
     }
-    const auto [southwest, southeast, northwest, northeast] = metres;
-    const float along_x = cell.tile_x - static_cast<float>(cell.west);
-    const float along_z = cell.tile_z - static_cast<float>(cell.south);
-    const float south_edge = southwest + (southeast - southwest) * along_x;
-    const float north_edge = northwest + (northeast - northwest) * along_x;
-    return {true, south_edge + (north_edge - south_edge) * along_z};
+    return {true, interpolate(cell, metres)};
 }
 
 tile_origin region_origin(const product_view& view, region_coord region) noexcept {

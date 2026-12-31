@@ -5907,6 +5907,11 @@ surfaces require a catalog binding. `khaoz_tiles_read_corners` fills a caller-ow
 values in row order. It copies an authored run from its source row and applies the legacy seam and lift rules where
 needed. The first product outcome ends a batch, and the caller discards its result buffer on that outcome.
 
+`khaoz_tiles_hold_query_view` admits and retains one version for the raw `khaoz_tiles_query_*` calls. A catalog-bound
+read context lets the same view answer walk-surface questions. The caller keeps the view until all readers have
+returned. The corner and lattice scalar calls have bounded traversal and borrow their inputs for the duration
+of the call, so the managed imports suppress the GC transition for those two calls.
+
 `khaoz_tiles_lowest_corner` repeats `TileCollisionBoxes.LowestCornerCm`, the ground search under a collision box, for a
 range with both ends included. The [kernel](src/worlddata/tiles/lowest_corner.hpp) goes through the resident regions in
 document order and never through the space between them, so a range over the whole signed domain costs no more than the

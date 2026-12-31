@@ -3626,6 +3626,40 @@ internal static unsafe partial class KhaozNative
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_read_corners([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("int32_t")] int plane, [NativeTypeName("const khaoz_tiles_tile_rect *")] khaoz_tiles_tile_rect* rectangle, [NativeTypeName("int16_t *")] short* heights, [NativeTypeName("uint32_t")] uint capacity, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_hold_query_view([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, void** view, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_release_query_view(void* view);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    [SuppressGCTransition]
+    public static extern int khaoz_tiles_query_corner_cm([NativeTypeName("const void *")] void* view, khaoz_tiles_tile_coord tile, [NativeTypeName("int16_t *")] short* height, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    [SuppressGCTransition]
+    public static extern int khaoz_tiles_query_lattice_height([NativeTypeName("const void *")] void* view, [NativeTypeName("int32_t")] int plane, khaoz_tiles_height_point point, float* height, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_heights([NativeTypeName("const void *")] void* view, [NativeTypeName("int32_t")] int plane, [NativeTypeName("const khaoz_tiles_height_point *")] khaoz_tiles_height_point* points, [NativeTypeName("uint32_t")] uint count, khaoz_tiles_height_result* heights, [NativeTypeName("uint32_t")] uint kind, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_corners([NativeTypeName("const void *")] void* view, [NativeTypeName("int32_t")] int plane, [NativeTypeName("const khaoz_tiles_tile_rect *")] khaoz_tiles_tile_rect* rectangle, [NativeTypeName("int16_t *")] short* heights, [NativeTypeName("uint32_t")] uint capacity, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_ground_ray([NativeTypeName("const void *")] void* view, [NativeTypeName("const khaoz_tiles_ray_request *")] khaoz_tiles_ray_request* request, khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_query_lowest_corner([NativeTypeName("const void *")] void* view, [NativeTypeName("const khaoz_tiles_corner_range *")] khaoz_tiles_corner_range* range, [NativeTypeName("int16_t *")] short* height, khaoz_tiles_product_outcome* outcome);
+
     [NativeTypeName("#define KHAOZ_TILES_NO_TEXT 0xFFFFFFFFu")]
     public const uint KHAOZ_TILES_NO_TEXT = 0xFFFFFFFFU;
 }

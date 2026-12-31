@@ -16,7 +16,8 @@ from unittest import mock
 from native_source import NATIVE
 from ninja_qualification import compiler_dependencies, shipping_compile_commands
 
-CHECK = import_module("check-checkpoint-reads").check_checkpoint_reads
+READS = import_module("check-checkpoint-reads")
+CHECK = READS.check_checkpoint_reads
 FOLDER = "src/physics/checkpoint"
 RULES = ("CMakeLists.txt", "write_identity.cmake")
 WRITER = ("write_checkpoint_identity.py", "checkpoint_commands.py", "checkpoint_includes.py", "compile_commands.py")
@@ -347,6 +348,11 @@ class CheckpointIdentity(unittest.TestCase):
                 linked.configure(f"-DLATE={option}")
                 with self.assertRaisesRegex(AssertionError, re.escape(str(named))):
                     linked.identity()
+        write_tree(linked.source, {"hidden/macros.hpp": "#define VALUE 1\n"})
+        linked.configure(f"-DLATE=SHELL:-imacros {linked.source}/hidden/macros.hpp")
+        forced = linked.identity()
+        write_tree(linked.source, {"hidden/macros.hpp": "#define VALUE 2\n"})
+        self.assertNotEqual(forced, linked.identity())
         for option, environment in (("-DLINKED=LINKER:-alias,_first,_selected", {}), ("-DCMAKE_SHARED_LINKER_FLAGS=-ffast-math", {}),
                                     ("-DLATE=", {"SDKROOT": "/other.sdk"})):
             with self.subTest(option, **environment), mock.patch.dict(os.environ, environment):
@@ -421,14 +427,18 @@ if output.suffix == ".hpp":
         subprocess.run([ninja], cwd=build, check=True, capture_output=True)
         self.assertEqual(CHECK(build, source), len(paths))
         (source / "jolt.cpp").write_text("#include <vector>\n")
-        for read, refused in ((None, r"jolt[.]cpp"), ("source/native/jolt.cpp", r"jolt[.]cpp"),
-                              ("/usr/local/include/vector", "/usr/local/include/vector")):
-            with self.subTest(read):
+        write_tree(self.root, {"local/own.hpp": "", "package/linked.hpp": ""})
+        rows = [(None, "jolt.cpp"), ("source/native/jolt.cpp", "jolt.cpp"), (f"{(self.root / 'local').as_posix()}/own.hpp", "own.hpp")]
+        if platform.system() != "Windows":
+            (self.root / "local/link.hpp").symlink_to(self.root / "package/linked.hpp")
+            rows.append((f"{self.root}/local/link.hpp", "link.hpp"))
+        for read, refused in rows:
+            with self.subTest(read), mock.patch.object(READS, "LOCAL_HEADERS", self.root / "local"):
                 note = f'if output.name == "jolt.cpp.obj":\n    print("Note: including file: {read}")\n' if read else ""
                 (build / "emit.py").write_text(emit + note)
                 (build / entries[2]["output"]).unlink()
                 subprocess.run([ninja], cwd=build, check=True, capture_output=True)
-                with self.assertRaisesRegex(ValueError, refused):
+                with self.assertRaisesRegex(ValueError, re.escape(refused)):
                     CHECK(build, source)
 
     @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")

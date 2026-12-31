@@ -3101,8 +3101,8 @@ after such a replacement since Ninja can still reuse objects that it considers c
 
 The step stops the build where it cannot follow what a compiler reads:
 
-- a macro include, `__has_include`, a trigraph and each other unusual directive, and a quoted include that it cannot
-  resolve
+- a macro include, `__has_include`, the trigraphs `??/` and `??=` and each other unusual directive, and a quoted include
+  that it cannot resolve
 - a file or folder outside the checkout and the build, in a command or an include
 - a definition that holds the path of the checkout, because the value leaves that path out
 - an environment variable such as `CPATH` or `CL` that adds folders or options which no command shows

@@ -82,8 +82,10 @@ std::string scene_patch_id(patch_key_view key) {
 
 class scene_capture {
   public:
-    scene_capture(scene_generation& output, const open_map& map, scene_scan& scan) noexcept
-        : output_(output), map_(map), scan_(scan), picture_(output.lease().picture()), root_(*picture_.root) {}
+    scene_capture(scene_generation& output, const open_map& map, scene_scan& scan,
+                  const scene_observer& observer) noexcept
+        : output_(output), map_(map), scan_(scan), observer_(observer), picture_(output.lease().picture()),
+          root_(*picture_.root) {}
 
     void run() {
         validate_scene_limits(scan_.limits());
@@ -99,7 +101,10 @@ class scene_capture {
             admit_resident_scene_patches(root_, scan_);
         }
         require_scene_roots(root_, output_.assets().graph());
-        require_scene_foliage(root_, output_.assets().graph());
+        // An observer hears of every thing first, so that one bad plant row does not hide the other names.
+        const bool watched = observer_.all_seen != nullptr;
+        if (!watched)
+            require_scene_foliage(root_, output_.assets().graph());
         const auto world = checked_scene_world(root_);
         auto files = scene_value(generation_files::open(map_lease::of(output_.lease_)));
         const auto& metadata = output_.surface_metadata_.emplace(metadata_value(read_scene_surfaces(files, scan_)));
@@ -111,7 +116,7 @@ class scene_capture {
         scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_,
                                       output_.foliage_);
         scene_owner_capture owners(picture_.root, output_.assets_, output_.root_digest_, world, output_.contents_,
-                                   scan_, foliage);
+                                   scan_, foliage, observer_);
         capture_native(owners, *registry, world, foliage, metadata.entries());
         std::vector<root_tile> tile_hashes;
         if (resident) {
@@ -138,6 +143,8 @@ class scene_capture {
         if (auto error = registry->finish())
             reject(*error);
         owners.add_globals();
+        if (watched)
+            require_scene_foliage(root_, output_.assets().graph());
         foliage.publish_rows();
         attest_scene_manifest(map_, output_.lease(), scan_);
         output_.ordered_.reserve(output_.contents_.rows.size());
@@ -211,12 +218,13 @@ class scene_capture {
     scene_generation& output_;
     const open_map& map_;
     scene_scan& scan_;
+    const scene_observer& observer_;
     const map_picture& picture_;
     const map_root& root_;
 };
 
 scene_capture_result scene_generation::capture(const open_map& map, std::shared_ptr<const verified_assets> assets,
-                                               scene_scan_limits limits) noexcept {
+                                               scene_scan_limits limits, const scene_observer& observer) noexcept {
     scene_scan scan(limits);
     const auto failed = [&](scene_status status, std::optional<refusal> error = {}) -> scene_capture_result {
         return scene_capture_failure{status, scan.work(false), std::move(error)};
@@ -227,7 +235,7 @@ scene_capture_result scene_generation::capture(const open_map& map, std::shared_
         auto lease = std::make_shared<const map_lease>(map.lease());
         auto generation =
             std::shared_ptr<scene_generation>(new scene_generation(std::move(lease), std::move(assets), limits));
-        scene_capture(*generation, map, scan).run();
+        scene_capture(*generation, map, scan, observer).run();
         generation->work_ = scan.work(true);
         return std::shared_ptr<const scene_generation>(std::move(generation));
     } catch (scene_refused& error) {

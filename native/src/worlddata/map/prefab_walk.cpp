@@ -194,6 +194,20 @@ struct child_walker {
     void operator()(const prefab_roof_group&) const noexcept {}
 };
 
+template <typename Work> std::optional<refusal> walked(const Work& work) noexcept {
+    try {
+        return work();
+    } catch (stopped& stop) {
+        return std::move(stop.detail);
+    } catch (const std::bad_alloc&) {
+        return refusal(refusal_reason::out_of_memory);
+    } catch (const std::length_error&) {
+        return refusal(refusal_reason::out_of_memory);
+    } catch (const std::bad_variant_access&) {
+        return refusal(refusal_reason::operation_kind_unsupported);
+    }
+}
+
 std::optional<refusal> duplicate_support_patch(patch_key_view key) noexcept {
     refusal result(refusal_reason::identity_duplicate);
     result.patch(key).surface_id(key.surface_id).subject_kind("support resource patch");
@@ -224,7 +238,7 @@ std::optional<refusal> walk_prefab_support(std::span<const prefab_surface> surfa
                                            std::span<const surface_patch> patches,
                                            const std::optional<record_ref>& space,
                                            prefab_occurrence_visitor visitor) noexcept {
-    try {
+    return walked([&]() -> std::optional<refusal> {
         const walk visit{visitor};
         ordered(
             surfaces, prefab_path{}, "/surfaces",
@@ -244,15 +258,30 @@ std::optional<refusal> walk_prefab_support(std::span<const prefab_surface> surfa
         if (duplicate)
             return duplicate_support_patch(*duplicate);
         return std::nullopt;
-    } catch (stopped& stop) {
-        return std::move(stop.detail);
-    } catch (const std::bad_alloc&) {
-        return refusal(refusal_reason::out_of_memory);
-    } catch (const std::length_error&) {
-        return refusal(refusal_reason::out_of_memory);
-    } catch (const std::bad_variant_access&) {
-        return refusal(refusal_reason::operation_kind_unsupported);
-    }
+    });
+}
+
+std::optional<refusal> walk_ground_patch(const surface_patch& patch, ground_name_visitor visitor) noexcept {
+    struct named_record {
+        ground_name_visitor visitor;
+        const topology_record* record;
+
+        static std::optional<refusal> visit(void* context, const prefab_occurrence& name) noexcept {
+            const auto& self = *static_cast<const named_record*>(context);
+            return self.visitor.visit(self.visitor.context, self.record, name);
+        }
+    } names{visitor, nullptr};
+    return walked([&]() -> std::optional<refusal> {
+        const walk visit{{&names, named_record::visit}};
+        auto own = patch.data();
+        own.records = {};
+        walk_patch(visit, prefab_path{}, own);
+        for (const auto& record : patch.data().records) {
+            names.record = &record;
+            visit.record(prefab_path{}, record);
+        }
+        return std::nullopt;
+    });
 }
 
 void walk_prefab_annotations(const prefab_child& child, prefab_annotation_visitor visitor) noexcept {

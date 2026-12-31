@@ -1,0 +1,100 @@
+#pragma once
+
+#include "canonical_text.hpp"
+#include "folder_check.hpp"
+#include "folder_convert_memory.hpp"
+#include "folder_rows.hpp"
+#include "scene_bounds.hpp"
+
+#include <compare>
+#include <cstdint>
+#include <initializer_list>
+#include <map>
+#include <memory>
+#include <memory_resource>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace khaoz::worlddata::map {
+
+class open_map;
+class surface_patch;
+
+/// The kind of a thing by the name that format 9 gives it.
+[[nodiscard]] std::optional<check_kind> scene_kind(std::string_view kind) noexcept;
+
+/// A thing of a map, by its kind and by what names it among its kind.
+struct link_name {
+    check_kind kind;
+    std::string_view id;
+
+    bool operator==(const link_name&) const = default;
+};
+[[nodiscard]] std::strong_ordering link_order(link_name a, link_name b) noexcept;
+struct link_name_less {
+    bool operator()(link_name a, link_name b) const noexcept { return link_order(a, b) < 0; }
+};
+
+/// The kind of the rows of a list, for every list whose rows name something or are named.
+[[nodiscard]] std::optional<check_kind> kind_of_list(thing_list list) noexcept;
+/// What names a row in its list. A row of plants needs the id of its layer.
+[[nodiscard]] std::string name_of_row(thing_list list, const canonical_object& row, std::string_view layer = {});
+/// The same from its parts.
+[[nodiscard]] std::string joined_name(std::initializer_list<std::string_view> parts);
+
+/// One name that a row of a map of format 9 holds.
+struct map_link {
+    /// What stands in a square: a thing of its own, or the building or object that the next one belongs to.
+    link_name row;
+    link_name holder;
+    link_name target;
+    /// The row that has the target. Nobody has it when this is empty.
+    std::optional<link_name> home;
+    /// The name comes with the right patch, so a reader needs no page to find it.
+    bool led;
+};
+
+/// The place of a thing that its row has to be found by.
+struct linked_box {
+    link_name row;
+    scene_box box;
+};
+
+/// Every name in a map, as the walk that renames the parts of a building finds them.
+struct map_links {
+    explicit map_links(conversion::conversion_memory& memory)
+        : texts(&memory), links(&memory), boxes(&memory), homes(&memory) {}
+
+    std::pmr::monotonic_buffer_resource texts;
+    std::pmr::vector<map_link> links;
+    std::pmr::vector<linked_box> boxes;
+    /// The row that has a thing: itself, or the building or the object that brings it.
+    std::pmr::map<link_name, link_name, link_name_less> homes;
+    /// The names that the capture of format 9 follows as well, and those that only one of the two knows.
+    check_count followed;
+    std::optional<check_target> unknown{};
+    missing_names missing;
+    resting_rows resting;
+};
+
+/// Collects the names of one map. The patches come from whoever reads them.
+class link_reader {
+  public:
+    link_reader(folder_budget& budget, conversion::conversion_memory& memory, const open_map& source);
+    link_reader(const link_reader&) = delete;
+    link_reader& operator=(const link_reader&) = delete;
+    ~link_reader();
+
+    void add_patch(const surface_patch& patch);
+    /// Captures the map as format 9 does and gives the names of everything in it. What the capture refuses is thrown as
+    /// refusal_error, unless names without a target are the reason.
+    [[nodiscard]] std::unique_ptr<map_links> finish(const std::shared_ptr<const verified_assets>& models);
+
+  private:
+    class work;
+    std::unique_ptr<work> work_;
+};
+
+} // namespace khaoz::worlddata::map

@@ -66,15 +66,18 @@ TEST_CASE("conversion accounts for the complete temporary and returned products"
 }
 
 TEST_CASE("conversion reports each failed allocation and keeps no product") {
-    constexpr std::string_view map = R"({
-        "formatVersion":9,"id":"conversion-allocation-control","bounds":{"minX":0,"minZ":0,"maxX":64,"maxZ":64},
-        "supportRecipe":"AuthoredBindingsV2","spawns":[{"id":"rat-spawn-on-western-edge",
-        "archetypeId":"rat","x":1,"z":2,"enabled":true,"tags":[]}],"nativeAssets":[],"numericIdHighWaterMark":"0"
-    })";
+    const auto river = canonical_line(read_bytes("fixtures/map/maps/river/whole.json"));
+    const auto map = R"({"formatVersion":9,"id":"conversion-allocation-control",)"
+                     R"("bounds":{"minX":0,"minZ":0,"maxX":64,"maxZ":64},"supportRecipe":"AuthoredBindingsV2",)"
+                     R"("spawns":[{"id":"rat-spawn-on-western-edge","archetypeId":"rat","x":1,"z":2,"enabled":true,)"
+                     R"("tags":[]}],"numericIdHighWaterMark":"0","nativeAssets":)" +
+                     std::string(value_of(river, "nativeAssets")) + "}";
     const auto opened = open_map::from_memory(map);
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
     const auto models = models_of("river");
     const auto& source = *std::get<std::unique_ptr<open_map>>(opened);
+    folder_budget warm;
+    REQUIRE_FALSE(fault_of(convert_folder(source, models, warm)).has_value());
     counted::fail_each_allocation([] {},
                                   [&] {
                                       const auto before = counted::live_bytes();

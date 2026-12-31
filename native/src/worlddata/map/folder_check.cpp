@@ -2,8 +2,10 @@
 
 #include "folder_check_facts.hpp"
 #include "folder_check_files.hpp"
+#include "folder_check_links.hpp"
 #include "folder_refusal.hpp"
 #include "map_expansion.hpp"
+#include "open_map.hpp"
 #include "refusal_error.hpp"
 #include "root_digest.hpp"
 
@@ -11,6 +13,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -86,14 +89,6 @@ std::span<const fact> part_of(std::span<const fact> facts, bool products) noexce
     return products ? std::span(split, facts.end()) : std::span(facts.begin(), split);
 }
 
-refusal_text subject_of(const refusal& error) {
-    for (const auto* text : {&error.placement_id(), &error.entity_id(), &error.world_id(), &error.record_id(),
-                             &error.surface_id(), &error.instance_id(), &error.field_path()})
-        if (!text->view().empty())
-            return *text;
-    return {};
-}
-
 complete_map_expansion expanded(const complete_map_expansion_result& result) {
     if (const auto* error = std::get_if<refusal>(&result))
         reject(*error);
@@ -109,7 +104,9 @@ template <typename Work> std::optional<check_failure> opened(bool source, const 
     const auto failed = [&](const refusal& error) {
         if (error.reason == refusal_reason::out_of_memory)
             throw std::bad_alloc{};
-        return check_failure{source, "map", subject_of(error), {}, error.reason, {}, {}};
+        check_failure result{source, "map", check_subject(error), {}, error.reason, {}, {}, {}, {}, {}};
+        result.cause = std::make_shared<const refusal>(error);
+        return result;
     };
     try {
         work();
@@ -124,7 +121,7 @@ template <typename Work> std::optional<check_failure> opened(bool source, const 
         if (error.detail.fault == folder_fault::over_budget)
             throw budget_exceeded{};
         const auto path = folder_path(error.detail.file).value_or("");
-        return check_failure{source, "file", std::string_view(path), {}, {}, error.detail, {}};
+        return check_failure{source, "file", std::string_view(path), {}, {}, error.detail, {}, {}, {}, {}};
     }
 }
 
@@ -153,6 +150,14 @@ const fact* compare(std::span<const fact> old_facts, std::span<const fact> new_f
 
 } // namespace
 
+refusal_text check_subject(const refusal& error) {
+    for (const auto* text : {&error.placement_id(), &error.entity_id(), &error.world_id(), &error.record_id(),
+                             &error.surface_id(), &error.instance_id(), &error.field_path()})
+        if (!text->view().empty())
+            return *text;
+    return {};
+}
+
 check_count check_report::sum() const noexcept {
     check_count sum;
     for (const auto& kind : kinds) {
@@ -163,13 +168,15 @@ check_count check_report::sum() const noexcept {
     return sum;
 }
 
-check_answer check_folder(std::shared_ptr<const map_lease> source, std::span<const written_file> files,
-                          const std::shared_ptr<const verified_assets>& models, folder_budget& budget) {
+check_answer check_folder(std::shared_ptr<const map_lease> source, const map_links& links,
+                          std::span<const written_file> files, const std::shared_ptr<const verified_assets>& models,
+                          folder_budget& budget) {
     const budget_scope charges(budget);
     const fp::FpScope scope;
     const check::text_sizes sizes(files);
     conversion::conversion_memory memory(budget);
     fact_list old_facts(memory), new_facts(memory);
+    check::folder_places places(memory);
     check::outline_moves moves;
 
     const auto add_products = [&](fact_list& facts, const std::shared_ptr<const map_expansion_input>& input,
@@ -205,7 +212,10 @@ check_answer check_folder(std::shared_ptr<const map_lease> source, std::span<con
                              check::square_of(files, row->id()),
                              {},
                              {},
-                             report};
+                             {},
+                             report,
+                             {},
+                             {}};
     };
     std::optional<check_failure> different;
     if (auto failure = opened(false, [&] {
@@ -213,7 +223,7 @@ check_answer check_folder(std::shared_ptr<const map_lease> source, std::span<con
             const auto map = [&] {
                 const budget_room work(budget, sizes.reading());
                 check::finished_files finished(files, budget);
-                return check::reopen(finished, new_facts, budget);
+                return check::reopen(finished, new_facts, places, budget);
             }();
             check::add_rows(new_facts, *map.input, {moves, true}, scope);
             new_facts.sort();
@@ -225,6 +235,54 @@ check_answer check_folder(std::shared_ptr<const map_lease> source, std::span<con
             add_products(new_facts, map.input, true);
             new_facts.sort();
             different = first_different(true);
+            if (!different)
+                different = places.compare(links, report);
+        }))
+        return *failure;
+    if (different)
+        return *different;
+    // They move nothing in format 9, so they are no equal things.
+    const auto rest = [&](check_kind kind, std::uint64_t number) {
+        auto& equal = report.kinds[static_cast<std::size_t>(kind)].equal;
+        equal -= std::min(equal, number);
+    };
+    const auto& resting = links.resting;
+    rest(check_kind::transform, resting.transforms_inside + resting.transforms_without_owner);
+    rest(check_kind::transfer, resting.transfers_without_building);
+    return report;
+}
+
+check_answer check_folder_links(const open_map& source, std::span<const written_file> files,
+                                const std::shared_ptr<const verified_assets>& models, folder_budget& budget) {
+    const budget_scope charges(budget);
+    const fp::FpScope scope;
+    conversion::conversion_memory memory(budget);
+    std::unique_ptr<map_links> links;
+    if (auto failure = opened(true, [&] {
+            link_reader reader(budget, memory, source);
+            const auto input = load_expansion_input(source.lease(), false);
+            for (const auto& patch : input->lease.picture().root->patches())
+                reader.add_patch(patch);
+            if (input->patches)
+                for (const auto& row : input->patches->rows)
+                    reader.add_patch(*row.patch);
+            links = reader.finish(models);
+        }))
+        return *failure;
+    if (!links->missing.first.empty()) {
+        const auto& row = links->missing.first.front();
+        check_failure failure{true, name_of(row.row), std::string_view(row.name), row.square, {}, {}, {}, {}, {}, {}};
+        failure.target = check_target{name_of(row.target), std::string_view(row.target_name)};
+        return failure;
+    }
+    check_report report;
+    std::optional<check_failure> different;
+    if (auto failure = opened(false, [&] {
+            check::finished_files finished(files, budget);
+            fact_list facts(memory);
+            check::folder_places places(memory);
+            static_cast<void>(check::reopen(finished, facts, places, budget));
+            different = places.compare(*links, report);
         }))
         return *failure;
     if (different)

@@ -3,6 +3,7 @@
 #include "worlddata/map/folder_check.hpp"
 #include "worlddata/map/folder_check_facts.hpp"
 #include "worlddata/map/folder_convert.hpp"
+#include "worlddata/map/folder_links.hpp"
 #include "worlddata/map/map_expansion.hpp"
 #include "worlddata/map/map_expansion_input.hpp"
 #include "worlddata/map/open_map.hpp"
@@ -54,6 +55,21 @@ std::shared_ptr<const map_lease> lease_of(std::string_view text) {
     const auto opened = open_map::from_memory(text);
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
     return std::make_shared<const map_lease>(std::get<std::unique_ptr<open_map>>(opened)->lease());
+}
+
+/// Holds the files against the map in this text.
+check_answer checked(std::string_view text, std::span<const written_file> files,
+                     const std::shared_ptr<const verified_assets>& models, folder_budget& budget) {
+    const auto opened = open_map::from_memory(text);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    conversion::conversion_memory memory(budget);
+    link_reader reader(budget, memory, map);
+    const auto lease = std::make_shared<const map_lease>(map.lease());
+    for (const auto& patch : lease->picture().root->patches())
+        reader.add_patch(patch);
+    const auto links = reader.finish(models);
+    return check_folder(lease, *links, files, models, budget);
 }
 
 std::vector<written_file> files_of(std::string_view text) {
@@ -206,7 +222,7 @@ TEST_CASE("a row that both formats do not give alike is named with its kind and 
     for (const auto& row : rows) {
         CAPTURE(row.name);
         folder_budget budget;
-        const auto failure = refused(check_folder(lease_of(with(row.changes)), files, models, budget));
+        const auto failure = refused(checked(with(row.changes), files, models, budget));
         CAPTURE(static_cast<int>(failure.reason.value_or(refusal_reason{})));
         CAPTURE(failure.kind.view());
         CAPTURE(failure.name.view());
@@ -263,11 +279,11 @@ TEST_CASE("an agreed difference covers nothing else about the same thing") {
     const auto look = [&](const std::string& map, std::span<const hidden> rows) {
         const auto files = files_of(map);
         folder_budget budget;
-        const auto same = check_folder(lease_of(map), files, models, budget);
+        const auto same = checked(map, files, models, budget);
         REQUIRE(std::holds_alternative<check_report>(same));
         for (const auto& row : rows) {
             CAPTURE(row.name);
-            const auto failure = refused(check_folder(lease_of(changed(map, row.change)), files, models, budget));
+            const auto failure = refused(checked(changed(map, row.change), files, models, budget));
             CHECK(failure.kind.view() == check_kind_names.at(static_cast<std::size_t>(row.kind)));
             CHECK(failure.name.view() == row.name);
             const auto &now = failure.report.of(row.kind), &before = std::get<check_report>(same).of(row.kind);
@@ -335,14 +351,13 @@ TEST_CASE("a finished folder that does not open as a whole is refused with the f
                }},
     };
     const auto files = files_of(yard());
-    const auto source = lease_of(yard());
     const auto models = models_of("yard");
     for (const auto& row : rows) {
         CAPTURE(row.file);
         auto damaged = files;
         row.change(damaged);
         folder_budget budget;
-        const auto failure = refused(check_folder(source, damaged, models, budget));
+        const auto failure = refused(checked(yard(), damaged, models, budget));
         CHECK_FALSE(failure.source);
         CHECK(failure.kind.view() == "file");
         CHECK(failure.name.view() == row.file);
@@ -354,12 +369,13 @@ TEST_CASE("a finished folder that does not open as a whole is refused with the f
 TEST_CASE("a map that format 9 does not open is no source and gives its reason") {
     constexpr text_change off_the_floor{R"("supportBinding":{"kind":"Space","spaceId":"a/room")",
                                         R"("supportBinding":{"kind":"Space","spaceId":"bath/pool")"};
-    const auto source = lease_of(with({off_the_floor}));
     folder_budget budget;
-    const auto failure = refused(check_folder(source, files_of(yard()), models_of("yard"), budget));
+    const auto failure = refused(checked(with({off_the_floor}), files_of(yard()), models_of("yard"), budget));
     CHECK(failure.source);
     CHECK(failure.name.view() == "crate");
     CHECK(failure.reason == refusal_reason::support_unresolved);
+    REQUIRE(failure.cause != nullptr);
+    CHECK(failure.cause->reason == refusal_reason::support_unresolved);
     CHECK(failure.report.sum() == check_count{});
 }
 

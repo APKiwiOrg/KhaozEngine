@@ -115,6 +115,11 @@ class scene_owner_capture::owner_rows {
             const auto bytes = scene_value(scene_child_bytes(child));
             require(capture_.scan_.retain(static_cast<std::uint64_t>(bytes) + id_.size(), deps.size() + 1));
         }
+        if (const auto& observer = capture_.observer_; observer.thing != nullptr) {
+            const auto colon = id_.find(':');
+            observer.thing(observer.context,
+                           {{id_.substr(0, colon), id_.substr(colon + 1)}, child, pose, deps, bounds});
+        }
         const auto missing = std::numeric_limits<double>::quiet_NaN();
         capture_.output_.add_owned(owner_, id_, {child.key.kind, child.key.key},
                                    bounds.value_or(scene_box{missing, 0, 0, 0, 0, 0}), deps,
@@ -148,9 +153,9 @@ class scene_owner_capture::owner_rows {
 scene_owner_capture::scene_owner_capture(std::shared_ptr<const map_root> root,
                                          std::shared_ptr<const verified_assets> assets, std::string_view digest,
                                          scene_box world, scene_owners& output, scene_scan& scan,
-                                         scene_foliage_capture& foliage)
+                                         scene_foliage_capture& foliage, const scene_observer& observer)
     : root_(std::move(root)), assets_(std::move(assets)), digest_(digest), world_(world), output_(output), scan_(scan),
-      foliage_(foliage), shapes_(std::shared_ptr<const asset_graph>(assets_, &assets_->graph())) {
+      foliage_(foliage), observer_(observer), shapes_(std::shared_ptr<const asset_graph>(assets_, &assets_->graph())) {
     layouts_ = scene_value(make_effective_layout_cache(assets_));
     if (const auto* rows = root_->resource_transforms())
         for (const auto& row : rows->rows()) {
@@ -255,6 +260,8 @@ void scene_owner_capture::capture_rows(std::string_view id, scene_owner& owner) 
     for (const auto& light : enumeration->light_frames)
         lights_.push_back({output_.key({"Light", light.light}), output_.text(light.placement), frame(light.local),
                            *lights.find(light.light)->second, false});
+    if (observer_.roofs != nullptr && owner.instance != nullptr && enumeration->roofs)
+        observer_.roofs(observer_.context, owner.instance->id, materialize_effective_roofs(*enumeration->roofs));
     rows.finish();
 }
 
@@ -345,6 +352,8 @@ void scene_owner_capture::add_globals() {
             owner_rows rows(*this, id, owner);
             rows.add(child, scene_value(scene_domain(body.domain, pose)), true, pose);
         }
+    if (observer_.all_seen != nullptr)
+        observer_.all_seen(observer_.context);
     patch_lights();
     output_.complete_edges();
 }

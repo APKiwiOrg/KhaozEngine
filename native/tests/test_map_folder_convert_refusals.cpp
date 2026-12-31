@@ -34,7 +34,6 @@ struct rejection {
     std::string_view additional_old{};
     std::string_view additional_new{};
     bool truncated = false;
-    std::optional<folder_kind> writer_kind{};
     /// The kind and the name of what is missing.
     std::pair<std::string_view, std::string_view> target{};
     std::string_view kind{};
@@ -64,19 +63,11 @@ void check_rejection(const rejection& case_) {
     if (!case_.kind.empty())
         CHECK(error->kind.view() == case_.kind);
     CHECK(error->subject.truncated() == case_.truncated);
-    const auto target = error->target.value_or(convert_target{});
+    const auto target = error->target.value_or(check_target{});
     CHECK(target.kind.view() == case_.target.first);
     CHECK(target.name.view() == case_.target.second);
     if (case_.square)
         CHECK(error->square == case_.square);
-    if (case_.writer_kind) {
-        if (const auto writer = error->writer) {
-            CHECK(writer->file.kind == case_.writer_kind);
-            CHECK(writer->fault == folder_fault::missing_target);
-        } else {
-            FAIL("the refusal lost the writer's detail");
-        }
-    }
     CHECK(budget.used() == 0);
 }
 
@@ -103,18 +94,18 @@ TEST_CASE("conversion refusals identify the source row") {
                        {},
                        {},
                        false,
-                       {},
                        {"patch", "floor (-2,-1)"}},
              rejection{"cave",
                        R"("lowerChain":{"id":"back-wall-lower")",
                        R"("lowerChain":{"id":"back-wall-absent")",
                        convert_fault::missing_target,
-                       "cave-floor (0,0)",
+                       "back-wall",
                        square_place{0, 0},
                        {},
                        {},
                        false,
-                       folder_kind::ground},
+                       {"record", "back-wall-absent"},
+                       "record"},
              rejection{"river", R"("path":"assets/root-a")", R"("path":"/root-a")", convert_fault::unsafe_asset_path,
                        "root-a"},
              rejection{"river", R"("path":"assets/root-a")", R"("path":"assets/../root-a")",
@@ -141,14 +132,24 @@ TEST_CASE("conversion refusals identify the source row") {
                        R"("ownerSupports":[{"owner":{"scope":"World","kind":"Placement","id":"post"},)"
                        R"("support":{"kind":"Surface","surfaceId":"gone"}}])",
                        convert_fault::missing_target,
+                       "moss Placement post",
+                       square_place{-1, -1},
+                       {},
+                       {},
+                       false,
+                       {"surface", "gone"},
+                       "plantOwner"},
+             rejection{"yard",
+                       R"("numericId":"117","assetId":"item")",
+                       R"("numericId":"117","assetId":"cloud")",
+                       convert_fault::missing_target,
                        "post",
                        square_place{-1, -1},
                        {},
                        {},
                        false,
-                       folder_kind::things,
-                       {},
-                       "plantOwner"},
+                       {"asset", "cloud"},
+                       "placement"},
              rejection{"yard", R"("supportBinding":{"kind":"Space","spaceId":"a/room")",
                        R"("supportBinding":{"kind":"Space","spaceId":"bath/pool")", convert_fault::unreadable_source,
                        "crate"},
@@ -167,32 +168,28 @@ TEST_CASE("a row that names nothing is refused with its own name and the missing
     };
     for (
         const lost& row : {
-            lost{"transfer", "prefab/b/Light/deck%2Fglow-light%2Fglow", R"("transfers":[{"instanceId":"b")",
-                 R"("transfers":[{"instanceId":"gone")", "Instance"},
             lost{"attachment", "gone", R"("attachments":[{"placementId":"b/deck")",
-                 R"("attachments":[{"placementId":"gone")", "Placement"},
+                 R"("attachments":[{"placementId":"gone")", "placement"},
             lost{"storey", "added", R"("storeys":[)",
-                 R"("storeys":[{"payloadVersion":1,"id":"added","name":"","instanceId":"gone"},)", "Instance"},
+                 R"("storeys":[{"payloadVersion":1,"id":"added","name":"","instanceId":"gone"},)", "instance"},
             lost{"roofGroup", "shared-huts", R"("rooms":[{"scope":"World","kind":"Record","id":"a/room"})",
-                 R"("rooms":[{"scope":"World","kind":"Record","id":"a/gone"})", "Record", "a/gone"},
+                 R"("rooms":[{"scope":"World","kind":"Record","id":"a/gone"})", "record", "a/gone"},
             lost{"roofLink", "b/roof-link", R"("roof":{"scope":"World","kind":"Placement","id":"b/roof"})",
-                 R"("roof":{"scope":"World","kind":"Placement","id":"gone"})", "Placement"},
+                 R"("roof":{"scope":"World","kind":"Placement","id":"gone"})", "placement"},
             lost{"light", "b/lamp", R"("owner":{"scope":"World","kind":"Placement","id":"b/doorway"})",
-                 R"("owner":{"scope":"World","kind":"Placement","id":"gone"})", "Placement"},
+                 R"("owner":{"scope":"World","kind":"Placement","id":"gone"})", "placement"},
             lost{"roof", "gone", R"("roofs":[{"scope":"World","kind":"Placement","id":"b/roof"})",
-                 R"("roofs":[{"scope":"World","kind":"Placement","id":"gone"})", "Placement"},
-            lost{"transform", "gone", R"({"kind":"Light","ownerId":"bath/lamp")", R"({"kind":"Light","ownerId":"gone")",
-                 "Light"},
+                 R"("roofs":[{"scope":"World","kind":"Placement","id":"gone"})", "placement"},
             lost{
                 "plantOwner", "gone", R"("ownerSupports":[])",
                 R"("ownerSupports":[{"owner":{"scope":"World","kind":"Placement","id":"gone"},"support":{"kind":"Surface","surfaceId":"ledge"}}])",
-                "Placement"},
+                "placement"},
             lost{
                 "plantMask", "added", R"("exceptionMasks":[])",
                 R"("exceptionMasks":[{"id":"added","owner":{"scope":"World","kind":"Placement","id":"gone"},"support":{"kind":"Surface","surfaceId":"ledge"},"kind":"Solid","footprint":{"minX":-1,"minZ":-1,"maxX":1,"maxZ":1}}])",
-                "Placement"},
+                "placement"},
             lost{"patch", "gone (0,0)", R"({"key":{"surfaceId":"cave-ceiling")", R"({"key":{"surfaceId":"gone")",
-                 "Surface"},
+                 "surface"},
         })
         check_rejection({"yard",
                          row.from,
@@ -203,7 +200,6 @@ TEST_CASE("a row that names nothing is refused with its own name and the missing
                          {},
                          {},
                          false,
-                         {},
                          {row.missing_kind, row.missing_name},
                          row.kind});
 }
@@ -271,7 +267,7 @@ TEST_CASE("ground and scatter that only format 9 generates are refused by name")
                        "exclusions"},
          })
         check_rejection(
-            {"yard", row.from, row.to, convert_fault::old_height_field, row.name, {}, {}, {}, false, {}, {}, row.kind});
+            {"yard", row.from, row.to, convert_fault::old_height_field, row.name, {}, {}, {}, false, {}, row.kind});
 }
 
 TEST_CASE("a page whose records are not those of its patch is no source") {

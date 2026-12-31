@@ -2,6 +2,7 @@
 
 #include "scene_foliage_metadata.hpp"
 #include "scene_metadata.hpp"
+#include "scene_observer.hpp"
 #include "scene_owners.hpp"
 #include "scene_spatial_index.hpp"
 #include "verified_assets.hpp"
@@ -50,8 +51,10 @@ using scene_capture_result = std::variant<std::shared_ptr<const scene_generation
 /// Immutable attestation of the resources and storage of one open-map generation.
 class scene_generation {
   public:
-    [[nodiscard]] static scene_capture_result
-    capture(const open_map& map, std::shared_ptr<const verified_assets> assets, scene_scan_limits limits = {}) noexcept;
+    [[nodiscard]] static scene_capture_result capture(const open_map& map,
+                                                      std::shared_ptr<const verified_assets> assets,
+                                                      scene_scan_limits limits = {},
+                                                      const scene_observer& observer = {}) noexcept;
 
     [[nodiscard]] const map_lease& lease() const noexcept { return *lease_; }
     [[nodiscard]] const verified_assets& assets() const noexcept { return *assets_; }

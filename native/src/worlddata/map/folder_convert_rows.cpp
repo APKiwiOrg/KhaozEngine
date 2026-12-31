@@ -1,12 +1,16 @@
 #include "folder_convert_rows.hpp"
 
+#include "folder_links.hpp"
 #include "folder_numbers.hpp"
 #include "map_json.hpp"
 #include "map_tile_content.hpp"
 #include "map_tile_write.hpp"
 #include "root_table.hpp"
+#include "scene_generation.hpp"
 #include "typed_value.hpp"
 #include "water_block.hpp"
+
+#include "../json/js_escape.hpp"
 
 #include "../files/folder_os.hpp"
 
@@ -85,8 +89,9 @@ void refuse(convert_fault fault, std::string_view kind, std::string_view name, s
 
 void refuse_target(convert_fault fault, named row, named target, std::optional<square_place> square) {
     auto detail = failure(fault, inside(row.kind), inside(row.name), square);
-    detail.target = {inside(target.kind), inside(target.name)};
-    throw conversion_refused(detail);
+    const auto kind = scene_kind(inside(target.kind));
+    detail.target = check_target{kind ? name_of(*kind) : inside(target.kind), inside(target.name)};
+    throw conversion_refused(std::move(detail));
 }
 
 std::string patch_name(patch_key_view key) {
@@ -101,7 +106,10 @@ std::string patch_name(patch_key_view key) {
 void unreadable(const refusal& cause, std::string_view kind, std::string_view name) {
     if (cause.reason == refusal_reason::out_of_memory)
         throw std::bad_alloc{};
-    refuse(convert_fault::unreadable_source, kind, name);
+    auto answer = failure(convert_fault::unreadable_source, kind, name);
+    answer.reason = cause.reason;
+    answer.cause = std::make_shared<const refusal>(cause);
+    throw conversion_refused(std::move(answer));
 }
 
 void charge(folder_budget& budget, std::uint64_t bytes) {
@@ -232,13 +240,55 @@ void rows::add_home(std::string_view kind, std::string_view id, square_place squ
         refuse(convert_fault::duplicate_name, inside(kind), inside(id), square);
 }
 
-square_place rows::home(named owner, named row) const {
+std::optional<square_place> rows::find_home(named owner) const {
+    const auto stands = [](const auto& homes, name_key key) {
+        const auto found = homes.find(key);
+        return found == homes.end() ? std::nullopt : std::optional(found->second);
+    };
     const name_key key{owner.kind, owner.name};
-    if (const auto found = homes_.find(key); found != homes_.end())
-        return found->second;
-    if (const auto found = bound_homes_.find(key); found != bound_homes_.end())
-        return found->second;
+    if (const auto found = stands(homes_, key))
+        return found;
+    if (const auto found = stands(bound_homes_, key))
+        return found;
+    const auto kind = scene_kind(inside(owner.kind));
+    if (links_ == nullptr || !kind)
+        return std::nullopt;
+    const auto object = links_->homes.find({*kind, canonical_decoded(owner.name)});
+    if (object == links_->homes.end() || object->second.kind != check_kind::placement)
+        return std::nullopt;
+    std::string quoted("\"");
+    json::append_escaped(quoted, object->second.id);
+    return stands(homes_, {R"("Placement")", quoted.append("\"")});
+}
+
+square_place rows::home(named owner, named row) const {
+    if (const auto found = find_home(owner))
+        return *found;
     refuse_target(convert_fault::missing_target, row, owner);
+}
+
+void rows::add_squares(std::span<missing_name> names) const {
+    const auto stands = [&](check_kind kind, std::string_view name, square_place square) {
+        for (auto& row : names)
+            if (row.row == kind && row.name == name)
+                row.square = square;
+    };
+    for (const auto& row : things) {
+        const auto kind = kind_of_list(row.list);
+        if (!kind || std::ranges::find(names, *kind, &missing_name::row) == names.end())
+            continue;
+        const bool of_layer = row.list == thing_list::plant_owner || row.list == thing_list::plant_mask;
+        const std::string_view layer =
+            of_layer ? root.foliage()->layers.at(static_cast<std::size_t>(row.order.number - 1)).id
+                     : std::string_view{};
+        stands(*kind, name_of_row(row.list, canonical_object(row.text), layer), row.square);
+    }
+    for (const auto& row : ground) {
+        std::string surface;
+        stands(check_kind::patch, scene_patch_id(key_from(conversion::field(row.text, "key"), surface)), row.square);
+        for (const auto record : canonical_items(conversion::field(row.text, "records")))
+            stands(check_kind::record, canonical_decoded(conversion::field(record, "id")), row.square);
+    }
 }
 
 square_place rows::home_of(const canonical_object& reference, named row) const {

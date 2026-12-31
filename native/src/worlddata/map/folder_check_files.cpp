@@ -60,14 +60,15 @@ void add_member(std::string& object, std::string_view name, std::string_view val
 
 class old_form {
   public:
-    old_form(finished_files& files, fact_list& facts, folder_budget& budget)
-        : files_(files), facts_(facts), budget_(budget),
+    old_form(finished_files& files, fact_list& facts, folder_places& places, folder_budget& budget)
+        : files_(files), facts_(facts), places_(places), budget_(budget),
           start_(read_start_page(bytes_of_text(files.text({folder_kind::world}, std::nullopt)), budget)),
           settings_(bytes_of_text(files.text({folder_kind::settings}, start_.settings)), start_.map_id, budget),
           form_(settings_.members()), patches_(std::make_shared<map_expansion_patches>()),
           layers_(settings_.layers().size()) {}
 
     reopened_map read() {
+        places_.add_settings(settings_);
         if (start_.models)
             static_cast<void>(read_models_page(bytes_of_text(files_.text({folder_kind::models}, start_.models)),
                                                start_.map_id, budget_));
@@ -98,7 +99,7 @@ class old_form {
     void read_region(const region_entry& entry) {
         const auto place = entry.place;
         if (entry.reach)
-            static_cast<void>(read_reach_page(bytes_of_text(files_.text({folder_kind::reach, place}, entry.reach)),
+            places_.add_reach(read_reach_page(bytes_of_text(files_.text({folder_kind::reach, place}, entry.reach)),
                                               place, start_.map_id, budget_));
         if (entry.places)
             static_cast<void>(read_places_page(bytes_of_text(files_.text({folder_kind::places, place}, entry.places)),
@@ -125,6 +126,14 @@ class old_form {
         if (piece.mark != 0)
             // Nothing has been made in the new map yet.
             facts_.add(check_kind::number, {"mark"}, fact_values{}.add(piece.mark));
+        for (std::size_t n = 0; n < thing_list_names.size(); ++n) {
+            const auto list = static_cast<thing_list>(n);
+            const bool of_layer = list == thing_list::plant_owner || list == thing_list::plant_mask;
+            for (const auto row : piece.of(list))
+                places_.add_row(list, row, square,
+                                of_layer ? canonical_decoded(layer_of(canonical_object(row).at("layer")).id)
+                                         : std::string());
+        }
         const auto add = [&](thing_list from, row_list& to) {
             for (const auto row : piece.of(from))
                 to.add(row);
@@ -167,6 +176,10 @@ class old_form {
         return static_cast<std::size_t>(found - settings_.layers().begin());
     }
 
+    [[nodiscard]] const settings_layer& layer_of(std::string_view number) const {
+        return settings_.layers().at(layer_at(number));
+    }
+
     void tile(square_place square, const things_piece& piece) {
         row_list placements, spawns, player_spawns;
         for (const auto& [from, to] : {std::pair{thing_list::placement, &placements},
@@ -185,6 +198,7 @@ class old_form {
                                              start_.map_id, budget_);
         for (const auto row : piece.patches) {
             auto patch = std::make_shared<const surface_patch>(row_form::read_patch(row));
+            places_.add_patch(*patch, square);
             const auto digest = surface_patch_digest(*patch);
             if (const auto* error = std::get_if<refusal>(&digest))
                 reject(*error);
@@ -198,6 +212,7 @@ class old_form {
         const auto piece =
             read_plants_piece(bytes_of_text(files_.text(name, file)), name.place, start_.map_id, layer, budget_);
         for (const auto& row : piece.chunks) {
+            places_.add_chunk(canonical_decoded(layer.id), square_of_chunk(layer, row));
             const void* digest = row.sha256.data();
             facts_.add(check_kind::plant_chunk,
                        {canonical_decoded(layer.id), std::to_string(row.x).append(",").append(std::to_string(row.z))},
@@ -276,6 +291,7 @@ class old_form {
 
     finished_files& files_;
     fact_list& facts_;
+    folder_places& places_;
     folder_budget& budget_;
     start_page start_;
     folder_settings settings_;
@@ -333,8 +349,8 @@ void finished_files::require_all_read() const {
         throw folder_refused({folder_fault::other_owner, lost->file->name});
 }
 
-reopened_map reopen(finished_files& files, fact_list& facts, folder_budget& budget) {
-    return old_form(files, facts, budget).read();
+reopened_map reopen(finished_files& files, fact_list& facts, folder_places& places, folder_budget& budget) {
+    return old_form(files, facts, places, budget).read();
 }
 
 std::optional<square_place> square_of(std::span<const written_file> files, std::string_view id) {

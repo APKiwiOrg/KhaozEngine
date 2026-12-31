@@ -354,8 +354,8 @@ TEST_CASE("a patchless indoor floor follows its moved parent patch in either sur
     REQUIRE(error != nullptr);
     CHECK(error->fault == convert_fault::missing_target);
     CHECK(error->name() == "perch-child");
-    const auto missing = error->target.value_or(convert_target{});
-    CHECK(missing.kind.view() == "Record");
+    const auto missing = error->target.value_or(check_target{});
+    CHECK(missing.kind.view() == "record");
     CHECK(missing.name.view() == "perch-room");
 }
 

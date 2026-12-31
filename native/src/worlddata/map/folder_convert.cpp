@@ -2,6 +2,7 @@
 
 #include "content_digest.hpp"
 #include "folder_convert_rows.hpp"
+#include "folder_links.hpp"
 #include "folder_pieces.hpp"
 #include "folder_refusal.hpp"
 #include "folder_writing.hpp"
@@ -9,6 +10,7 @@
 #include "map_tile_ceiling.hpp"
 #include "open_map.hpp"
 #include "patch_limits.hpp"
+#include "refusal_error.hpp"
 #include "root_table.hpp"
 
 #include "../common/base64.hpp"
@@ -54,7 +56,19 @@ std::string_view source_bytes(const surface_file_read& read, std::string_view ki
     refuse(convert_fault::unreadable_source, kind, name);
 }
 
-void read_patch(rows& result, const surface_folder_source& files, const surface_index_entry& row) {
+/// Where every patch of the old map goes.
+struct patch_readers {
+    rows& gathered;
+    link_reader& links;
+
+    void add(const surface_patch& patch, const surface_index_entry* index = nullptr) const {
+        gathered.add_patch(patch, index);
+        links.add_patch(patch);
+    }
+};
+
+void read_patch(const patch_readers& readers, const surface_folder_source& files, const surface_index_entry& row) {
+    auto& result = readers.gathered;
     const auto key = row.key.view();
     const budget_room snapshot(result.budget, max_patch_encoded_bytes);
     const auto file = files.read(surface_file_kind::patch, row.payload_sha256);
@@ -63,10 +77,11 @@ void read_patch(rows& result, const surface_folder_source& files, const surface_
     auto parsed = decode_surface_patch(bytes, key);
     if (const auto* refused = std::get_if<patch_error>(&parsed))
         unreadable(refused->first, "patch", key.surface_id);
-    result.add_patch(std::get<surface_patch>(parsed), &row);
+    readers.add(std::get<surface_patch>(parsed), &row);
 }
 
-void read_surface_pages(rows& result, std::string_view folder) {
+void read_surface_pages(const patch_readers& readers, std::string_view folder) {
+    auto& result = readers.gathered;
     const budget_room paths(result.budget, 8 * folder.size() + 1024);
     const surface_folder_source files(folder);
     for (const auto& reference : result.root.directory()) {
@@ -86,7 +101,7 @@ void read_surface_pages(rows& result, std::string_view folder) {
             if (const auto* refused = std::get_if<refusal>(&index))
                 unreadable(*refused, "index", reference.surface_id);
             for (const auto& row : std::get<decoded_index_page>(index))
-                read_patch(result, files, row);
+                read_patch(readers, files, row);
         }
     }
 }
@@ -246,6 +261,9 @@ convert_failure writer_failure(const folder_failure& error) noexcept {
     }
     if (error.rule_work)
         result.square = error.rule_work->square;
+    if (error.names && error.names->target)
+        result.target =
+            check_target{std::string_view(error.names->target->kind), std::string_view(error.names->target->name)};
     result.writer = error;
     return result;
 }
@@ -408,8 +426,9 @@ class converted_files {
 };
 
 std::uint64_t kept_bytes(const converted_folder& result) noexcept {
-    auto kept =
-        result.files.capacity() * sizeof(written_file) + result.moved_footprints.capacity() * sizeof(footprint_move);
+    auto kept = result.files.capacity() * sizeof(written_file) +
+                result.moved_footprints.capacity() * sizeof(footprint_move) +
+                result.missing.capacity() * sizeof(missing_count);
     for (const auto& file : result.files)
         kept += file.text.capacity() + 1;
     for (const auto& moved : result.moved_footprints)
@@ -417,8 +436,44 @@ std::uint64_t kept_bytes(const converted_folder& result) noexcept {
     return kept;
 }
 
-converted_folder write_folder(std::shared_ptr<const map_lease> lease,
-                              const std::shared_ptr<const verified_assets>& models, folder_budget& budget) {
+/// All rows of a map that name things that nobody has, each with its square.
+std::shared_ptr<const missing_names> missing_in(map_links* links, const rows& gathered) {
+    if (links == nullptr || links->missing.first.empty())
+        return nullptr;
+    gathered.add_squares(links->missing.first);
+    return std::make_shared<const missing_names>(std::move(links->missing));
+}
+
+/// Gives every row its square. A map in which rows name nothing is refused with all of them.
+void place_rows(rows& gathered, map_links* links) {
+    gathered.know(links);
+    try {
+        gathered.route_patches();
+        gathered.route_things();
+    } catch (conversion::conversion_refused& error) {
+        if (error.detail.fault == convert_fault::missing_target)
+            error.detail.missing = missing_in(links, gathered);
+        throw;
+    }
+    const auto missing = missing_in(links, gathered);
+    if (!missing)
+        return;
+    const auto& first = missing->first.front();
+    auto answer = failure(convert_fault::missing_target, name_of(first.row), first.name, first.square);
+    answer.target = check_target{name_of(first.target), std::string_view(first.target_name)};
+    answer.missing = missing;
+    throw conversion::conversion_refused(std::move(answer));
+}
+
+struct written_map {
+    converted_folder folder;
+    std::unique_ptr<map_links> links;
+};
+
+/// The links stay in the given memory.
+written_map write_folder(const open_map& source, std::shared_ptr<const map_lease> lease,
+                         const std::shared_ptr<const verified_assets>& models, folder_budget& budget,
+                         conversion::conversion_memory& link_memory) {
     budget_scope charge_scope(budget);
     const fp::FpScope scope;
     const budget_room fixed_work(budget, std::uint64_t{64} * 1024);
@@ -427,20 +482,35 @@ converted_folder write_folder(std::shared_ptr<const map_lease> lease,
     check_height_field(gathered);
     gathered.check_settings();
     read_tiles(gathered, picture);
-    for (const auto& patch : picture.root->patches())
-        gathered.add_patch(patch);
-    if (picture.form == root_form::manifest)
-        read_surface_pages(gathered, picture.folder);
-    gathered.route_patches();
-    gathered.route_things();
+    std::unique_ptr<map_links> links;
+    std::optional<refusal> not_captured;
+    {
+        link_reader reader(budget, link_memory, source);
+        const patch_readers readers{gathered, reader};
+        for (const auto& patch : picture.root->patches())
+            readers.add(patch);
+        if (picture.form == root_form::manifest)
+            read_surface_pages(readers, picture.folder);
+        try {
+            links = reader.finish(models);
+        } catch (const refusal_error& error) {
+            not_captured = error.detail;
+        }
+    }
+    place_rows(gathered, links.get());
     auto text = gathered.settings();
     converted_files files(gathered, text);
     read_density(gathered, std::move(lease), files.settings());
     auto made = files.finish(models);
-    converted_folder result{std::move(made.files), std::move(gathered.moved_footprints), gathered.stale_pins(),
-                            made.largest_fanout, made.largest_rule_work};
-    charge_scope.keep(kept_bytes(result));
-    return result;
+    // Whoever cannot place a row or a name knows more about it than the capture that refuses the whole map.
+    if (not_captured)
+        unreadable(*not_captured, "map", check_subject(*not_captured).view());
+    converted_folder result{std::move(made.files), std::move(gathered.moved_footprints),
+                            gathered.stale_pins(), std::move(links->missing.kinds),
+                            links->resting,        made.largest_fanout,
+                            made.largest_rule_work};
+    charge_scope.keep(kept_bytes(result) + link_memory.held());
+    return {std::move(result), std::move(links)};
 }
 
 convert_failure check_refusal(const check_failure& error) noexcept {
@@ -450,6 +520,8 @@ convert_failure check_refusal(const check_failure& error) noexcept {
     result.subject = error.name;
     result.writer = error.file;
     result.reason = error.reason;
+    result.target = error.target;
+    result.cause = error.cause;
     return result;
 }
 
@@ -462,18 +534,19 @@ convert_answer convert_folder(const open_map& source, const std::shared_ptr<cons
     try {
         const auto lease = std::make_shared<const map_lease>(source.lease());
         const auto start = clock::now();
-        auto result = write_folder(lease, models, budget);
+        conversion::conversion_memory link_memory(budget);
+        auto [result, links] = write_folder(source, lease, models, budget, link_memory);
         const auto written = clock::now();
         result.write_time = written - start;
         if (work == convert_work::write_and_check) {
-            const auto checked = check_folder(lease, result.files, models, budget);
+            const auto checked = check_folder(lease, *links, result.files, models, budget);
             if (const auto* error = std::get_if<check_failure>(&checked))
                 return check_refusal(*error);
             result.checked = std::get<check_report>(checked);
             result.check_time = clock::now() - written;
         }
         charge_scope.keep(kept_bytes(result));
-        return result;
+        return std::move(result);
     } catch (const conversion::conversion_refused& error) {
         return error.detail;
     } catch (const folder_refused& error) {

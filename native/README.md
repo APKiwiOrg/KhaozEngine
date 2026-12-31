@@ -7418,7 +7418,8 @@ logging to print a specific underlying render stream.
 | `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
 | `folder_convert` | converts an open format 9 map with its checked models into all format 10 files in memory |
-| `folder_check` | opens finished files as one whole map and compares it with the format 9 map that they come from |
+| `folder_links` | every name in a format 9 map with the place of what it means, and what each thing covers |
+| `folder_check`, `folder_check_links` | opens finished files as one whole map and compares it with the format 9 map that they come from, then the names and boxes with what the pages say |
 | `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
 | `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the owners of lights, and what a building brings after its own changes |
 | `folder_child_links` | every name that a child of a building or of a model holds |
@@ -7494,8 +7495,26 @@ and a save sorts are compared without their order.
 `converted_folder::checked` counts the facts of each kind that are equal, that differ in an agreed way and that differ.
 Agreed are the digest over the whole map that a floor held in format 9, and the new anchor and digest of a moved
 outline. Any other difference is `self_check` with the kind, the name and the square of the first one. An old map that
-format 9 does not open as a whole is `unreadable_source` with its `refusal_reason`. What a window takes from the `reach`,
-`ids` and `places` pages is not compared.
+format 9 does not open as a whole is `unreadable_source` with its `refusal_reason`.
+
+The names and boxes of the `reach` pages are compared too, in both directions: a row that is missing and a row that
+nothing in the map asks for are both a difference. `link_reader` finds the names with `walk_prefab_child`, the walk that
+renames the parts of a building, and not with the code that makes the pages. A scene of format 9 is captured for the
+places, and `scene_observer` sees each thing with the names that the capture follows. The two lists have to hold the
+same names. `known_gaps` says which ones the capture leaves out, each with its reason. An anchor leads to a record only
+when its floor stands with the record: the record is a row of the map in that very patch, or one building or one model
+brings both. A box is compared by the squares that it touches, not by its numbers. The `plant` rows, `ids`, `places` and
+the digests of the pages are not compared.
+
+`check_folder_links` runs this part alone. Its failure has a `link_gap` with the kind of the row, both names, both
+squares and whether the row is missing or too much.
+
+A map in which rows name things that nobody has is refused with all these names at once: `convert_failure::missing` has
+the first hundred with their squares and how many there are of each kind. Such a name inside of a building or a model is
+only counted, in `converted_folder::missing`, because format 9 opens the map, but a light without its object is refused
+there too. Three kinds of rows may outlive what they name and do nothing in format 9: a transform without a row of its
+owner, a retired attachment and a transfer without its building. They are carried over, and `converted_folder::resting`
+counts the transforms and the transfers.
 
 A caller that measures can ask for `convert_work::write_only`. Its answer has no `checked`, which says that nothing was
 compared. `write_time` and `check_time` give the time of both parts. A refusal names the row in `kind` and `subject`,
@@ -7521,6 +7540,9 @@ maps with the independent format writer, including a number above 2^43 on its le
 `worlddata.MapFolderConvertPlants` checks settings-surface masks, the authored product grid,
 empty reached regions, and the named plant fan-out refusal.
 `worlddata.MapFolderCheck` holds the files of one map against sources with one other row for each kind, and damages files.
+`worlddata.MapFolderLinks` runs the link check over every small map of `folder-names.tsv` whose pages can be made. For
+each map that C# opens and the pages refuse, the list of names that nobody has must hold the refused name and no other.
+It also changes the names and boxes of one map, and each change has to be found with its squares and its direction.
 `worlddata.MapFolderConvertScene` captures made-up maps in format 9 and compares every plant rectangle to the last bit,
 for owners of every kind, and every link back between squares.
 `worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes.

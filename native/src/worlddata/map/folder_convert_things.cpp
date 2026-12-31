@@ -95,13 +95,18 @@ void rows::add_prefabs() {
         }
     }
     for (const auto row : items(set.at("transfers"))) {
-        const auto id = field(row, "instanceId");
-        put(thing_list::transfer, row,
-            home({R"("Instance")", id}, {"transfer", field(field(row, "binding"), "worldId")}));
+        // It only keeps a name and a number, also when nobody has its building.
+        const named building{R"("Instance")", field(row, "instanceId")};
+        put(thing_list::transfer, row, find_home(building).value_or(square_place{}));
     }
     for (const auto row : items(set.find("attachments").value_or(""))) {
-        const auto id = field(row, "placementId");
-        put(thing_list::attachment, attachment_row(row), home({R"("Placement")", id}, {"attachment", id}));
+        const canonical_object attachment(row);
+        const auto id = attachment.at("placementId");
+        const named object{R"("Placement")", id};
+        // A retired one can outlive its object, and then it has no place of its own.
+        const auto square = attachment.is_true("retired") ? find_home(object).value_or(square_place{})
+                                                          : home(object, {"attachment", id});
+        put(thing_list::attachment, attachment_row(row), square);
     }
 }
 
@@ -281,9 +286,15 @@ void rows::route_things() {
     for (const auto row : items(transformations)) {
         const canonical_object transform(row);
         const auto kind = transform.at("kind"), owner = transform.at("ownerId");
-        const auto floor = kind == R"("Surface")" ? floors_.find(canonical_decoded(owner)) : floors_.end();
-        const auto square = floor == floors_.end() ? home({kind, owner}, {"transform", owner}) : floor->second;
-        put(thing_list::transform, transform_row(row), square);
+        const auto stands = find_home({kind, owner});
+        if (stands) {
+            put(thing_list::transform, transform_row(row), *stands);
+            continue;
+        }
+        // It moves nothing without its owner, so it lies where it would put it.
+        const canonical_object rests(transform.at("transform"));
+        put(thing_list::transform, transform_row(row),
+            square_at(single(scope, rests.at("x")), single(scope, rests.at("z")), "transform", inside(owner)));
     }
     add_areas();
     add_foliage();

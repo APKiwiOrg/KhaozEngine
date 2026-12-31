@@ -2,6 +2,7 @@
 
 #include "effective_children.hpp"
 #include "scene_capture_checks.hpp"
+#include "scene_observer.hpp"
 
 namespace khaoz::worlddata::map {
 
@@ -11,7 +12,7 @@ class scene_owner_capture {
   public:
     scene_owner_capture(std::shared_ptr<const map_root> root, std::shared_ptr<const verified_assets> assets,
                         std::string_view digest, scene_box world, scene_owners& output, scene_scan& scan,
-                        scene_foliage_capture& foliage);
+                        scene_foliage_capture& foliage, const scene_observer& observer);
     void add_placement(prefab_placement value, map_tile_coord storage);
     void add_globals();
     [[nodiscard]] effective_transform native_pose(scene_dependency_key name) const noexcept;
@@ -38,6 +39,7 @@ class scene_owner_capture {
     scene_owners& output_;
     scene_scan& scan_;
     scene_foliage_capture& foliage_;
+    const scene_observer& observer_;
     scene_shape_reach shapes_;
     std::shared_ptr<const prefab_document::prefab_base_cache> bases_;
     std::shared_ptr<effective_layout_cache> layouts_;

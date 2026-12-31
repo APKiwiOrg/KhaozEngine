@@ -63,6 +63,8 @@ const converted_folder& given(const convert_answer& answer) {
         CAPTURE(static_cast<int>(failure->fault));
         CAPTURE(failure->kind.view());
         CAPTURE(failure->name());
+        CAPTURE(failure->target.value_or(check_target{}).kind.view());
+        CAPTURE(failure->target.value_or(check_target{}).name.view());
         FAIL("the map did not convert");
     }
     return std::get<converted_folder>(answer);
@@ -100,8 +102,8 @@ TEST_CASE("a captured outline that changed before the move is refused with its a
         CHECK(failure->fault == convert_fault::broken_attachment);
         CHECK(failure->kind.view() == "attachment");
         CHECK(failure->name() == "b/deck");
-        const auto target = failure->target.value_or(convert_target{});
-        CHECK(target.kind.view() == "Record");
+        const auto target = failure->target.value_or(check_target{});
+        CHECK(target.kind.view() == "record");
         CHECK(target.name.view() == "beside-outline");
     }
 }

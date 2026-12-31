@@ -24,13 +24,14 @@
 #include <vector>
 
 namespace khaoz::worlddata::map {
+struct map_links;
 struct map_tile_lists;
-}
+} // namespace khaoz::worlddata::map
 
 namespace khaoz::worlddata::map::conversion {
 
 struct conversion_refused final : std::exception {
-    explicit conversion_refused(convert_failure answer) noexcept : detail(answer) {}
+    explicit conversion_refused(convert_failure answer) noexcept : detail(std::move(answer)) {}
     convert_failure detail;
 };
 
@@ -119,10 +120,15 @@ class rows {
     void put(thing_list list, std::string_view row, square_place square);
     void add_home(std::string_view kind, std::string_view id, square_place square);
     [[nodiscard]] square_place home(named owner, named row) const;
+    [[nodiscard]] std::optional<square_place> find_home(named owner) const;
+    /// Gives each row its square when it has one.
+    void add_squares(std::span<missing_name> names) const;
     [[nodiscard]] square_place home_of(const canonical_object& reference, named row) const;
     [[nodiscard]] const standalone_transform* transform_of(std::string_view kind, std::string_view id) const;
     [[nodiscard]] std::optional<effective_transform> pose(std::string_view kind, std::string_view id) const;
 
+    /// Who brings the things that stand in no row. It has to outlive the routing.
+    void know(const map_links* links) noexcept { links_ = links; }
     void check_settings();
     void add_patch(const surface_patch& patch, const surface_index_entry* index = nullptr);
     void route_patches();
@@ -174,6 +180,7 @@ class rows {
     std::pmr::map<std::string_view, square_place, std::less<>> floors_{&memory};
     std::pmr::map<std::string_view, square_place, std::less<>> storeys_{&memory};
     std::pmr::vector<patch_row> patches_{&memory};
+    const map_links* links_ = nullptr;
     std::string_view assets_;
     std::string_view mark_;
     std::string_view prefabs_;

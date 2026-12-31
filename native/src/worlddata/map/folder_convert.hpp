@@ -39,21 +39,19 @@ enum class convert_fault : std::uint8_t {
     self_check
 };
 
-/// The thing that a refused row names.
-struct convert_target {
-    refusal_text kind;
-    refusal_text name;
-};
-
 struct convert_failure {
     convert_fault fault;
     refusal_text kind;
     refusal_text subject;
     std::optional<square_place> square{};
     std::optional<folder_failure> writer{};
-    std::optional<convert_target> target{};
+    std::optional<check_target> target{};
     /// Why a whole map does not open, the old one or the new one.
     std::optional<refusal_reason> reason{};
+    /// What format 9 itself says about an old map that it does not read, with the limit when one was reached.
+    std::shared_ptr<const refusal> cause{};
+    /// Every name in the map that nobody has, when one of them is the reason.
+    std::shared_ptr<const missing_names> missing{};
 
     [[nodiscard]] std::string_view name() const noexcept { return subject.view(); }
 };
@@ -69,6 +67,9 @@ struct converted_folder {
     std::vector<footprint_move> moved_footprints;
     /// The moved outlines whose transform held a pin that did not fit before. They keep it.
     std::uint64_t stale_pins = 0;
+    /// The names inside buildings and objects that nobody has. Format 9 allows them.
+    std::vector<missing_count> missing;
+    resting_rows resting;
     std::optional<plant_fanout> largest_fanout{};
     std::optional<plant_rule_work> largest_rule_work{};
     /// What the finished map was compared by with the old one. Without it nothing was compared.

@@ -279,6 +279,9 @@ worlddata.MapFolderForms
 worlddata.MapFolderPlantPages
 worlddata.MapFolderConvert
 worlddata.MapFolderConvertPlants
+worlddata.MapFolderCheck
+worlddata.MapFolderConvertScene
+worlddata.MapFolderLinks
 worlddata.MapFolderConvertSeeds
 worlddata.MapFolderConvertAllocations
 worlddata.MapFolderPages

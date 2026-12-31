@@ -67,6 +67,9 @@ reach_page roof_reach(roof_case scenario) {
         convert_folder(map, std::get<std::shared_ptr<const verified_assets>>(std::move(verification)), budget);
     if (const auto* failure = std::get_if<convert_failure>(&result)) {
         CAPTURE(failure->name());
+        CAPTURE(failure->kind.view());
+        CAPTURE(failure->target.value_or(check_target{}).kind.view());
+        CAPTURE(failure->target.value_or(check_target{}).name.view());
         CAPTURE(static_cast<int>(failure->fault));
         FAIL("the directed roof map did not convert");
     }

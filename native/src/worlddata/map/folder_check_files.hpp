@@ -1,6 +1,7 @@
 #pragma once
 
 #include "folder_check_facts.hpp"
+#include "folder_check_links.hpp"
 #include "folder_page_set.hpp"
 #include "map_expansion_input.hpp"
 #include "open_map.hpp"
@@ -56,8 +57,10 @@ struct reopened_map {
     std::shared_ptr<const map_expansion_input> input;
 };
 
-/// Reads every page and every piece from the start page on, and gives the numbers and the plant chunks as facts.
-[[nodiscard]] reopened_map reopen(finished_files& files, fact_list& facts, folder_budget& budget);
+/// Reads every page and every piece from the start page on. It gives the numbers and the plant chunks as facts, and
+/// where every thing stands.
+[[nodiscard]] reopened_map reopen(finished_files& files, fact_list& facts, folder_places& places,
+                                  folder_budget& budget);
 
 /// The square that the name pages give for a thing.
 [[nodiscard]] std::optional<square_place> square_of(std::span<const written_file> files, std::string_view id);

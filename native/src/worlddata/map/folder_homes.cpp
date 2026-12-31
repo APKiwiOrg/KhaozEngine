@@ -53,13 +53,20 @@ bool in_settings(const folder_settings& settings, thing_kind kind, std::string_v
 
 std::optional<std::int64_t> number_in(std::string_view quoted) { return canonical_int64(canonical_inside(quoted)); }
 
-/// Who has a name. Format 9 lets a transfer have it beside a building only when that building has left it to the map.
-enum class holder : std::uint8_t { row, building, building_that_left_it, transfer };
+/// What a building or a transfer says of the name of a child, as the exact bytes of its row.
+struct name_claim {
+    /// Nothing for a name that a row has for itself.
+    std::string_view instance;
+    std::string_view binding;
+    bool transfer = false;
+    /// The building is gone and has left its living children to the map.
+    bool left = false;
+};
 
 struct found_name {
     home_row row;
     row_place at;
-    holder by = holder::row;
+    name_claim claim{};
 };
 struct found_number {
     number_entry entry;
@@ -80,6 +87,7 @@ int name_order(const id_entry& a, const id_entry& b) {
 std::string escaped_name(std::string_view name) {
     constexpr std::string_view digits("0123456789ABCDEF");
     std::string text;
+    text.reserve(3 * name.size());
     for (const char letter : name) {
         const auto unit = static_cast<unsigned char>(letter);
         const bool plain = (unit >= '0' && unit <= '9') || (unit >= 'A' && unit <= 'Z') ||
@@ -95,21 +103,28 @@ std::string escaped_name(std::string_view name) {
 /// The starts that the names of the children of one building can have.
 class child_groups {
   public:
-    explicit child_groups(std::string_view instance)
-        : own_(std::string(canonical_inside(instance)) + "/"),
-          made_("prefab/" + escaped_name(canonical_decoded(instance)) + "/") {}
+    child_groups(std::string_view instance, folder_budget& budget)
+        // The longest is a name whose letters are all escaped, beside the name itself.
+        : room_(budget, 4 * instance.size() + 64), made_(escaped_name(canonical_decoded(instance))),
+          own_(canonical_inside(instance)) {}
 
     [[nodiscard]] std::string_view of(std::string_view name) const {
+        constexpr std::string_view made("prefab/");
         const auto inside = canonical_inside(name);
-        for (const auto* start : {&own_, &made_})
-            if (inside.starts_with(*start))
-                return inside.substr(0, start->size() - 1);
+        const auto starts = [&](std::size_t from, std::string_view building) {
+            return inside.substr(from).starts_with(building) && inside.substr(from + building.size()).starts_with('/');
+        };
+        if (starts(0, own_))
+            return inside.substr(0, own_.size());
+        if (inside.starts_with(made) && starts(made.size(), made_))
+            return inside.substr(0, made.size() + made_.size());
         return inside;
     }
 
   private:
-    std::string own_;
+    budget_room room_;
     std::string made_;
+    std::string_view own_;
 };
 
 class name_finder {
@@ -194,23 +209,22 @@ class name_finder {
         const auto buildings = things.of(thing_list::instance);
         for (std::size_t at = 0; at < buildings.size(); ++at) {
             const canonical_object row(buildings[at]);
-            const child_groups groups(row.at("id"));
-            const bool gone = row.is_true("removed");
+            const child_groups groups(row.at("id"), budget_);
+            const bool gone = row.is_true("removed"), left = gone && row.is_true("unpacked");
             for (const auto binding : canonical_elements(canonical_object(row.at("bindings")).at("entries"))) {
                 add_child(binding, groups, gone, things.row_of(thing_list::instance, at), at);
                 names_.back().row.bringer = thing_list::instance;
-                names_.back().by = gone && row.is_true("unpacked") && !canonical_object(binding).is_true("removed")
-                                       ? holder::building_that_left_it
-                                       : holder::building;
+                names_.back().claim = {row.at("id"), binding, false,
+                                       left && !canonical_object(binding).is_true("removed")};
             }
         }
         const auto transfers = things.of(thing_list::transfer);
         for (std::size_t at = 0; at < transfers.size(); ++at) {
             // A transfer owns nothing. What it has handed over is alive only through a row of its own.
             const canonical_object row(transfers[at]);
-            add_child(row.at("binding"), child_groups(row.at("instanceId")), true,
+            add_child(row.at("binding"), child_groups(row.at("instanceId"), budget_), true,
                       things.row_of(thing_list::transfer, at), at);
-            names_.back().by = holder::transfer;
+            names_.back().claim = {row.at("instanceId"), row.at("binding"), true};
         }
     }
 
@@ -288,18 +302,27 @@ class name_finder {
             refuse_row(std::next(twice)->at, folder_fault::number_refused);
     }
 
-    /// Refuses a transfer of a name that its building still has, also when the child is removed there.
-    void check_transfers() const {
-        const auto same = [](const found_name& a, const found_name& b) {
-            return name_order(a.row.entry, b.row.entry) == 0;
-        };
-        for (auto first = names_.begin(); first != names_.end();) {
-            const auto last =
-                std::find_if(first, names_.end(), [&](const found_name& name) { return !same(*first, name); });
-            const auto transfer = std::ranges::find(first, last, holder::transfer, &found_name::by);
-            if (transfer != last && std::ranges::find(first, last, holder::building, &found_name::by) != last)
+    /// A building and a transfer share a name only when the transfer hands over what that building has left.
+    void check_claims() const {
+        const found_name *building = nullptr, *transfer = nullptr;
+        for (const auto& name : names_) {
+            const auto another = [&](const found_name* known) {
+                return known != nullptr && name_order(known->row.entry, name.row.entry) != 0;
+            };
+            if (another(building))
+                building = nullptr;
+            if (another(transfer))
+                transfer = nullptr;
+            if (name.claim.instance.empty())
+                continue;
+            auto& known = name.claim.transfer ? transfer : building;
+            if (known != nullptr)
+                refuse_row(name.at, folder_fault::number_refused);
+            known = &name;
+            if (building != nullptr && transfer != nullptr &&
+                (!building->claim.left || building->claim.instance != transfer->claim.instance ||
+                 building->claim.binding != transfer->claim.binding))
                 refuse_row(transfer->at, folder_fault::number_refused);
-            first = last;
         }
     }
 
@@ -309,7 +332,7 @@ class name_finder {
             const auto order = name_order(a.row.entry, b.row.entry);
             return order != 0 ? order < 0 : !a.row.entry.kept && b.row.entry.kept;
         });
-        check_transfers();
+        check_claims();
         std::vector<home_row> homes;
         homes.reserve(names_.size());
         for (const auto& name : names_) {

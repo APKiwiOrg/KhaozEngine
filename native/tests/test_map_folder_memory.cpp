@@ -50,7 +50,7 @@ using namespace khaoz::worlddata::map;
 using namespace khaoz::worlddata::map::test_folder;
 
 constexpr std::string_view yard = "fixtures/map/format-10/yard";
-/// Paths, handles and the strings that keep their few letters inside themselves.
+/// What nobody charges: the path of a file and the members of a single row, which are at most 64.
 constexpr std::ptrdiff_t small_change = 4096;
 
 template <typename Value> const Value& read_page(const folder_answer<std::optional<Value>>& answer) {
@@ -99,11 +99,11 @@ class charge_watch {
   public:
     explicit charge_watch(const folder_budget& budget)
         : budget_(budget), before_(counted::live_bytes() - static_cast<std::ptrdiff_t>(budget.used())) {
-        counted::on_next_allocation(look, this);
+        counted::after_each_allocation(look, this);
     }
     charge_watch(const charge_watch&) = delete;
     charge_watch& operator=(const charge_watch&) = delete;
-    ~charge_watch() { counted::on_next_allocation(nullptr, nullptr); }
+    ~charge_watch() { counted::after_each_allocation(nullptr, nullptr); }
 
     /// The most that was taken and not charged.
     [[nodiscard]] std::ptrdiff_t uncharged() const noexcept { return uncharged_; }
@@ -113,7 +113,6 @@ class charge_watch {
         auto& watch = *static_cast<charge_watch*>(self);
         watch.uncharged_ = std::max(watch.uncharged_, counted::live_bytes() - watch.before_ -
                                                           static_cast<std::ptrdiff_t>(watch.budget_.used()));
-        counted::on_next_allocation(look, self);
     }
 
     const folder_budget& budget_;
@@ -126,16 +125,18 @@ template <typename Work> void check_charges(const Work& work, std::optional<fold
     folder_budget budget;
     const auto before = counted::live_bytes();
     std::ptrdiff_t uncharged = 0;
+    counted::reset_peak_bytes();
     const auto kept = [&] {
         const charge_watch watch(budget);
         auto answer = work(budget);
         uncharged = watch.uncharged();
         return answer;
     }();
-    const auto left = counted::live_bytes() - before;
+    const auto left = counted::live_bytes() - before, peak = counted::peak_bytes() - before;
     INFO(words_of(kept));
     CHECK(fault_of(kept) == expected);
     CHECK(uncharged <= small_change);
+    CHECK(peak <= static_cast<std::ptrdiff_t>(budget.peak()) + small_change);
     CHECK(std::abs(left - static_cast<std::ptrdiff_t>(budget.used())) <= small_change);
 }
 
@@ -273,6 +274,8 @@ TEST_CASE("a row of another form takes no more than it charges") {
             counted::reset_peak_bytes();
             CHECK(first_wrong(text, budget));
             CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(budget.peak()));
+            // A block stays only as its text while it is compared.
+            CHECK(budget.peak() <= row_form::typed_bytes(text.size() + 1'024) + 2 * text.size() + 1'024);
             CHECK(budget.used() == 0);
         }
     };
@@ -807,6 +810,7 @@ TEST_CASE("a hash takes the same room for every text") {
     check([&](form_writer& out) { out.text(quotes); });
     check([&](form_writer& out) {
         std::vector<form_writer::member> members;
+        members.reserve(canonical_member_limit);
         for (std::size_t n = 0; n < canonical_member_limit; ++n)
             members.push_back({std::string_view(raw).substr(1, 200), [&out, &quotes] { out.text(quotes); }});
         out.object(std::move(members));
@@ -825,6 +829,7 @@ TEST_CASE("many rows and long rows of each list charge what they take") {
         std::vector<std::string_view> lines{settings};
         lines.insert(lines.end(), rows.begin(), rows.end());
         write_rows(folder, lines);
+        CAPTURE(rows.front().substr(0, 80));
         const loose_pieces pieces(folder.path(""));
         check_charges([&](folder_budget& budget) { return write_pages(pieces.pieces(), models, budget); }, expected);
     };
@@ -878,6 +883,22 @@ TEST_CASE("many rows and long rows of each list charge what they take") {
     check(many(
         "patch\t0\t-1\t"
         R"({"key":{"surfaceId":"exterior","slotX":"#","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]})"));
+
+    // The largest patch that there is.
+    const auto letters = [](std::size_t count, std::string_view end) { return std::string(count, 'A').append(end); };
+    check(
+        {"patch\t0\t-1\t"
+         R"({"key":{"surfaceId":"hall-floor","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":64,"depth":64,"heights":")" +
+         letters(22'534, "==") + R"(","cells":")" + letters(43'691, "=") + R"(","presence":")" +
+         std::string(682, '/').append("8=") + R"(","cornerDependencies":[],"edgeSubdivisions":[],"records":[]})"});
+
+    // One row with a long name, whose letters are all escaped in the names of its children.
+    const std::string slashes(16'000, '/');
+    check({changed_everywhere(home + R"(transfer	{"instanceId":"gone","binding":{"child":)" +
+                                  changed_everywhere(lamp, {"#", ""}) + "false}}",
+                              {"gone", slashes})});
+    check({west + R"(marker	{"payloadVersion":1,"id":"m","name":")" + slashes +
+           R"(","position":{"x":-9,"y":1,"z":-9},"yawRadians":0,"role":"gate","enabled":true,"tags":[]})"});
 
     // One row with a long list.
     const auto tags = std::string("\"").append(16'000, 'x').append("\"");

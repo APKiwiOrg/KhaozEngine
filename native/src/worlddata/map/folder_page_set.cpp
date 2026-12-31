@@ -48,9 +48,9 @@ class page_writer {
   public:
     page_writer(const fp::FpScope& scope, const map_pieces& pieces, std::shared_ptr<const verified_assets> models,
                 folder_budget& budget)
-        : scope_(scope), pieces_(pieces), budget_(budget), hashing_(budget, hash_room),
-          map_id_(pieces.settings.members().at("id")), buildings_(std::move(models)),
-          names_(find_names(pieces, buildings_.assets(), budget)), sources_(scope, pieces, names_, buildings_, budget),
+        : scope_(scope), pieces_(pieces), budget_(budget), map_id_(pieces.settings.members().at("id")),
+          buildings_(std::move(models)), names_(find_names(pieces, buildings_.assets(), budget)),
+          sources_(scope, pieces, names_, buildings_, budget),
           references_(find_references(pieces, names_, sources_, budget)),
           reach_(find_reach(scope, pieces, sources_, buildings_, budget)) {}
 
@@ -186,6 +186,8 @@ class page_writer {
     }
 
     void write_regions() {
+        // The digests of the squares and of their regions run one after the other.
+        const budget_room hashing(budget_, hash_room);
         growing_room room(budget_);
         std::map<square_place, std::vector<square_place>, by_place> squares;
         const auto add_region = [&](square_place region) -> std::vector<square_place>& {
@@ -228,13 +230,20 @@ class page_writer {
         std::vector<place_entry> places;
         std::deque<std::string> digests;
         std::vector<placed_digest> placed;
+        std::size_t reach_count = 0, name_count = 0;
+        for (const auto square : squares) {
+            reach_count += of_square(reach_.rows, square).size();
+            name_count += of_square(references_, square).size();
+        }
         growing_room room(budget_);
+        room.charge(reach_count * sizeof(reach_entry) + name_count * sizeof(name_entry));
+        things.reserve(reach_count);
+        names.reserve(name_count);
         for (const auto square : squares) {
             const auto reached = of_square(reach_.rows, square);
             const auto named = of_square(references_, square);
-            // A digest is a text in a list of nodes. The lists grow to twice their size beside the older half.
-            room.charge(2 * node_bytes + 3 * (sizeof(placed_digest) + sizeof(square_entry)) +
-                        3 * (reached.size() * sizeof(reach_entry) + named.size() * sizeof(name_entry)));
+            // A digest is a text in a list of nodes, and the two lists grow beside their older half.
+            room.charge(2 * node_bytes + 3 * (sizeof(placed_digest) + sizeof(square_entry)));
             square_entry entry{};
             entry.place = square;
             if (const auto own = own_digests(square, entry, places)) {
@@ -392,8 +401,6 @@ class page_writer {
     const fp::FpScope& scope_;
     const map_pieces& pieces_;
     folder_budget& budget_;
-    /// Two hashes never run at the same time here.
-    budget_room hashing_;
     std::string_view map_id_;
     folder_buildings buildings_;
     name_table names_;

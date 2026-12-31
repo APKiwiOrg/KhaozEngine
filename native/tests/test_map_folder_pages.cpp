@@ -224,8 +224,8 @@ TEST_CASE("a name with slashes at any place is found where the writer has put it
 TEST_CASE("a name and a number stand once in a whole map") {
     const map_copy copy("yard");
     const auto models = models_of("yard");
-    constexpr std::string_view file = "pieces/s_-1_-1.things.jsonl";
-    const auto check = [&](const text_change& change, std::optional<std::int64_t> number) {
+    const auto check = [&](const text_change& change, std::optional<std::int64_t> number,
+                           std::string_view file = "pieces/s_-1_-1.things.jsonl") {
         CAPTURE(change.to);
         const auto before = copy.read(file);
         copy.write({file, changed(before, change)});
@@ -237,6 +237,8 @@ TEST_CASE("a name and a number stand once in a whole map") {
         CHECK(failure.line.has_value());
     };
     check({R"("id":"post")", R"("id":"crate")"}, std::nullopt);
+    // Two buildings bind it, although one of them is removed.
+    check({R"("worldId":"canopy/roof")", R"("worldId":"b/roof")"}, std::nullopt, "pieces/s_0_-1.things.jsonl");
     // A floor of map.json, and an area of another square.
     check({R"("surface":{"id":"ledge")", R"("surface":{"id":"exterior")"}, std::nullopt);
     check({R"("name":"pond")", R"("name":"green")"}, std::nullopt);

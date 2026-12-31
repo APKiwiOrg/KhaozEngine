@@ -2,6 +2,7 @@
 
 #include "building_intent.hpp"
 #include "folder_digests.hpp"
+#include "folder_hash.hpp"
 #include "folder_refusal.hpp"
 #include "prefab_set.hpp"
 #include "scene_capture_checks.hpp"
@@ -28,6 +29,8 @@ class reach_finder {
         : scope_(scope), pieces_(pieces), sources_(sources), buildings_(buildings), budget_(budget) {}
 
     reach_rows find() {
+        // A thing is hashed after the chains that it names.
+        const budget_room hashing(budget_, hash_room);
         for (std::size_t at = 0; at < pieces_.squares.size(); ++at) {
             square_ = &pieces_.squares[at];
             index_ = at;

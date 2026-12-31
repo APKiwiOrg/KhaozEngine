@@ -289,13 +289,14 @@ row_form::envelope row_form::envelope_of(thing_list list, std::string_view first
     }
 }
 
-std::uint64_t row_form::block_room(thing_list list, std::span<const std::string_view> rows) const noexcept {
-    std::size_t longest_layer = 0;
-    for (const auto& layer : layers_)
-        longest_layer = std::max(longest_layer, layer.text.size());
+std::uint64_t row_form::block_room(thing_list list, std::span<const std::string_view> rows) const {
     // The names of the lists around the rows, and what map.json says there.
     std::uint64_t size = 256;
-    size += is_plant_row(list) ? foliage_.size() + longest_layer : std::max(prefabs_.size(), intent_.size());
+    if (!is_plant_row(list))
+        size += std::max(prefabs_.size(), intent_.size());
+    else if (const auto layer = std::ranges::find(layers_, layer_of(rows.front()), &layer_text::number);
+             layer != layers_.end())
+        size += foliage_.size() + layer->text.size();
     for (const auto row : rows)
         size += row.size() + 1;
     // The rows are joined once more, and both texts grow by doubling beside the old one.
@@ -337,8 +338,12 @@ bool row_form::same(thing_list list, std::span<const std::string_view> rows, fol
     default:
         break;
     }
-    const budget_room room(budget, block_room(list, rows));
-    const auto text = block_text(list, rows);
+    std::string text;
+    {
+        const budget_room room(budget, block_room(list, rows));
+        text = block_text(list, rows);
+    }
+    const budget_room room(budget, text.capacity() + 1);
     return !text.empty() && same_block(reader_of(list), text, budget);
 }
 

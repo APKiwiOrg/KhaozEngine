@@ -10,6 +10,7 @@
 
 #include "../json/json_reader.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <set>
 #include <variant>
@@ -78,7 +79,13 @@ square_rows rows_of(const square_pieces& square) {
 std::uint64_t rows_room(const square_pieces& square) noexcept {
     // Beside the list a digest looks up transforms, supports and floors, and it holds the members of every patch.
     constexpr std::uint64_t row_bytes = 256, patch_bytes = 896;
-    return row_bytes * ((square.things ? square.things->rows.size() : 0) + 1) + patch_bytes * square.patches().size();
+    // One patch at a time is decoded, and its cells are written out again. A building can hold a patch too.
+    std::size_t longest = 0;
+    for (const auto rows : {square.patches(), square.of(thing_list::instance)})
+        for (const auto row : rows)
+            longest = std::max(longest, row.size());
+    return row_bytes * ((square.things ? square.things->rows.size() : 0) + 1) + patch_bytes * square.patches().size() +
+           3 * longest;
 }
 
 object_row::object_row(const fp::FpScope& scope, std::string_view row) {

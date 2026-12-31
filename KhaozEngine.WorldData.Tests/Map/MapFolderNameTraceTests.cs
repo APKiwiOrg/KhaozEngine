@@ -132,6 +132,10 @@ public sealed class MapFolderNameTraceTests
         yield return Left("light of a building that is removed", "twice", removed: true, unpacked: false, taken: false);
         yield return Left("light of an unpacked building", "", removed: true, unpacked: true, taken: false);
         yield return Left("light that an unpacked building had taken away", "twice", removed: true, unpacked: true, taken: true);
+        yield return Left("light under the name of another child", "twice", removed: true, unpacked: true, taken: false, t => t with { Binding = t.Binding with { Child = new(Kind.Light, "spare") } });
+        yield return Left("light that another building hands over", "twice", removed: true, unpacked: true, taken: false, t => t with { InstanceId = "a" });
+        yield return Own("transfer, light that is handed over twice", "twice", d => d.Prefabs = new(1, 1, d.Prefabs!.Instances, new[] { "first", "second" }
+            .Select(key => new MapPrefabBindingTransfer("a", new(new(Kind.Light, key), "spare", null, false)) { Retired = true }).ToArray()));
 
         yield return Records("strip between two chains", "", Wall(new("high", Ground)));
         yield return Records("strip to a chain that is missing", "no record ghost", Wall(new("ghost", Ground)));
@@ -308,7 +312,7 @@ public sealed class MapFolderNameTraceTests
             document = Built("", "", user).Item3(document, assets);
             if (!gone && id == "porch")
             {
-                var patch = PrefabFixtures.Patch(id, 4, 4, 0);
+                var patch = PrefabFixtures.Patch(id, 1, 1, 0);
                 document.Surfaces.Patches.Add(patch.Key, patch);
                 document.Surfaces.Refs.Add(PrefabFixtures.Surface(id, MapSurfaceRole.SupportFloor));
                 document.NativeResourceTransforms = [new(kind, id, new(10, 0, -20, 0, 1), new string('a', 64))];
@@ -321,8 +325,9 @@ public sealed class MapFolderNameTraceTests
             return document;
         });
 
-    // A building that leaves hands over all that it still has.
-    static (string, string, Func<MapDocument, MapAssetClosure, MapDocument>) Left(string name, string answer, bool removed, bool unpacked, bool taken) =>
+    // A building that leaves hands over only its lamp.
+    static (string, string, Func<MapDocument, MapAssetClosure, MapDocument>) Left(string name, string answer, bool removed, bool unpacked, bool taken,
+        Func<MapPrefabBindingTransfer, MapPrefabBindingTransfer>? change = null) =>
         ("transfer, " + name, answer, (document, _) =>
         {
             var lamp = new MapPrefabChildKey(Kind.Light, "lamp");
@@ -331,10 +336,10 @@ public sealed class MapFolderNameTraceTests
                 Removed = removed,
                 Unpacked = unpacked,
                 Overrides = taken ? [.. b.Overrides, new MapPrefabRemoveOverride(lamp, null)] : b.Overrides,
-                Bindings = new(b.Bindings.Entries.Select(e => e.Child == lamp ? e with { Removed = taken } : e).ToArray()),
+                Bindings = new(b.Bindings.Entries.Select(e => e with { Removed = e.Child == lamp ? taken : unpacked }).ToArray()),
             });
-            var handed = document.Prefabs!.Instances.Single(i => i.Id == "b").Bindings.Entries.Where(e => e.Child == lamp || (unpacked && !e.Removed));
-            document.Prefabs = new(1, 1, document.Prefabs.Instances, handed.Select(e => new MapPrefabBindingTransfer("b", e) { Retired = true }).ToArray());
+            var handed = new MapPrefabBindingTransfer("b", document.Prefabs!.Instances.Single(i => i.Id == "b").Bindings.Entries.Single(e => e.Child == lamp)) { Retired = true };
+            document.Prefabs = new(1, 1, document.Prefabs.Instances, [change?.Invoke(handed) ?? handed]);
             return document;
         });
 

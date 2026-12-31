@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace khaoz::worlddata::map {
@@ -22,17 +23,13 @@ constexpr std::size_t cell_bytes = 8;
 constexpr std::uint8_t indoor_flag = 2, blocked_flag = 1, legacy_bridge_flag = 4, no_draw_flag = 8, feather_flag = 16;
 
 template <typename Keep> void write_members(form_writer& out, std::string_view row, Keep keep) {
-    std::string kept("{");
     const canonical_object object(row);
-    for (const auto& member : object.members()) {
-        if (!keep(member.name))
-            continue;
-        if (kept.size() > 1)
-            kept.push_back(',');
-        kept.append("\"").append(member.name).append("\":").append(member.value);
-    }
-    kept.push_back('}');
-    out.encoded(kept);
+    std::vector<form_writer::member> kept;
+    kept.reserve(object.members().size());
+    for (const auto& member : object.members())
+        if (keep(member.name))
+            kept.push_back({member.name, [&out, &member] { out.encoded(member.value); }});
+    out.object(std::move(kept));
 }
 
 void write_or_null(form_writer& out, const canonical_object& row, std::string_view name) {
@@ -57,7 +54,9 @@ std::int32_t integer_of(const canonical_object& row, std::string_view name) {
 }
 
 std::string quoted_base64(std::span<const std::byte> bytes) {
-    std::string text("\"");
+    std::string text;
+    text.reserve(bytes.size() / 3 * 4 + 6);
+    text.push_back('"');
     append_base64(text, bytes);
     text.push_back('"');
     return text;

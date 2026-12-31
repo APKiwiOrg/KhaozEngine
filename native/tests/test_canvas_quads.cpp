@@ -46,27 +46,28 @@ khaoz_canvas_row edged_frame() {
     return row;
 }
 
-TEST_SUITE("CanvasQuads"){
-    TEST_CASE("Frame tiles retain one owner at a fractional seam through a nested clip"){auto frame = edged_frame();
-frame.flags = KHAOZ_CANVAS_REPEAT_CENTER;
-frame.extra[8] = 9;
-const auto outer = rectangle(KHAOZ_CANVAS_CLIP_BEGIN, {1, 4, 29, 20});
-const auto inner = rectangle(KHAOZ_CANVAS_CLIP_BEGIN, {3, 2, 28, 24});
-const khaoz_canvas_row end{.kind = KHAOZ_CANVAS_CLIP_END};
-const std::array rows{outer, inner, frame, end, end};
-plan display;
-display.read({rows, {}, pictures});
-REQUIRE(display.instances().size() == 1);
-REQUIRE(display.runs().size() == 1);
-CHECK(std::ranges::any_of(display.quads(), [](const quad& piece) { return piece.kind == quad_kind::frame; }));
-const vector visible{3, 4, 30, 24};
-check_partition(display.quads(), visible);
+TEST_SUITE_BEGIN("CanvasQuads");
+TEST_CASE("Frame tiles retain one owner at a fractional seam through a nested clip") {
+    auto frame = edged_frame();
+    frame.flags = KHAOZ_CANVAS_REPEAT_CENTER;
+    frame.extra[8] = 9;
+    const auto outer = rectangle(KHAOZ_CANVAS_CLIP_BEGIN, {1, 4, 29, 20});
+    const auto inner = rectangle(KHAOZ_CANVAS_CLIP_BEGIN, {3, 2, 28, 24});
+    const auto end = rectangle(KHAOZ_CANVAS_CLIP_END, {});
+    const std::array rows{outer, inner, frame, end, end};
+    plan display;
+    display.read({rows, {}, pictures});
+    REQUIRE(display.instances().size() == 1);
+    REQUIRE(display.runs().size() == 1);
+    CHECK(std::ranges::any_of(display.quads(), [](const quad& piece) { return piece.kind == quad_kind::frame; }));
+    const vector visible{3, 4, 30, 24};
+    check_partition(display.quads(), visible);
 
-display.read({rows, {}, pictures}, quad_mode::whole);
-REQUIRE(display.quads().size() == 1);
-CHECK(display.quads().front().kind == quad_kind::exact);
-CHECK(display.quads().front().bounds == visible);
-} // namespace
+    display.read({rows, {}, pictures}, quad_mode::whole);
+    REQUIRE(display.quads().size() == 1);
+    CHECK(display.quads().front().kind == quad_kind::exact);
+    CHECK(display.quads().front().bounds == visible);
+}
 
 TEST_CASE("A long repeat samples its center without one quad per tile") {
     auto frame = edged_frame();
@@ -75,8 +76,9 @@ TEST_CASE("A long repeat samples its center without one quad per tile") {
     const std::array rows{frame};
     plan display;
     display.read({rows, {}, pictures});
-    REQUIRE(display.quads().size() == 1);
-    CHECK(display.quads().front().kind == quad_kind::exact);
+    CHECK(std::ranges::count_if(display.quads(),
+                                [](const quad& piece) { return piece.kind == quad_kind::frame_sample; }) == 1);
+    check_partition(display.quads(), {2, 3, 34, 27});
 }
 
 TEST_CASE("The short fill stays inside the inner edge of a rounded translucent border") {
@@ -116,7 +118,7 @@ TEST_CASE("The knockout shadow omits its guaranteed empty center and keeps its e
     CHECK(paints(27.5F, 35.5F));
     CHECK(std::ranges::any_of(display.quads(), [](const quad& piece) { return piece.kind == quad_kind::shadow_y; }));
 }
-}
-;
+
+TEST_SUITE_END();
 
 } // namespace

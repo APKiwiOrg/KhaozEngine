@@ -17,7 +17,8 @@ TEST_SUITE("CanvasMemory") {
         std::vector<khaoz_canvas_row> rows(peak_boxes + 4);
         khaoz_canvas_row box{};
         box.kind = KHAOZ_CANVAS_BOX;
-        box.bounds[2] = box.bounds[3] = 3;
+        box.bounds[2] = box.bounds[3] = 8;
+        std::ranges::fill(box.radii, 2);
         std::ranges::fill(rows, box);
 
         auto make_frame = [&](size_t boxes) {

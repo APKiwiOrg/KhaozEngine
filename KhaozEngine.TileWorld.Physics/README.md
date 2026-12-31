@@ -36,7 +36,9 @@ GroundMoveContext context = new(
 ```
 
 `TileWorldColliders.Build(document, catalogs, options)` describes the loaded regions as data and registers
-nothing. `AddTo(fullWorld)` adds every collider as a static and returns a `TileColliderRegistration`, whose
+nothing. Both `Build` overloads require a finite, positive tile size. An invalid size raises a
+`TileWorldException` with reason `ManifestTileSizeInvalid`, field `tileSize` and the refused size before
+reading the regions. `AddTo(fullWorld)` adds every collider as a static and returns a `TileColliderRegistration`, whose
 `Remove()` or `Dispose()` takes them out again. The complete world retains its ground meshes for simulation,
 general queries and navigation capture. `CreateMovementQueryView()` is lazy and creates a non-owning view that
 excludes only this registration's analytic ground, so walls, blocked tiles, objects, walk surfaces and later

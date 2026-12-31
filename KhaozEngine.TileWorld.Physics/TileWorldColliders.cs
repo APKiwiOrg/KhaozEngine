@@ -115,7 +115,8 @@ public sealed partial class TileWorldColliders
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(catalogs);
-        return Build(document, catalogs, TileMovementSnapshot.ContentWorldId(document, document.Regions.Keys.ToArray()), options);
+        RequireTileSize(document.TileSize);
+        return BuildCore(document, catalogs, TileMovementSnapshot.ContentWorldId(document, document.Regions.Keys.ToArray()), options);
     }
 
     /// <summary>Builds a captured ordinary movement world under the installer's authoritative world identity.</summary>
@@ -124,7 +125,14 @@ public sealed partial class TileWorldColliders
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(catalogs);
+        RequireTileSize(document.TileSize);
         if (string.IsNullOrWhiteSpace(worldId)) throw new ArgumentException("A movement world identity is required.", nameof(worldId));
+        return BuildCore(document, catalogs, worldId, options);
+    }
+
+    static TileWorldColliders BuildCore(TileWorldDocument document, TileWorldCatalogs catalogs,
+        string worldId, TileColliderOptions? options)
+    {
         options ??= new TileColliderOptions();
         RequirePositive(options.WallThickness, nameof(TileColliderOptions.WallThickness));
         RequirePositive(options.WalkSurfaceThickness, nameof(TileColliderOptions.WalkSurfaceThickness));
@@ -198,6 +206,13 @@ public sealed partial class TileWorldColliders
             throw new TileColliderOptionsRangeException(TileColliderOptionsRefusal.OptionNotFinitePositive,
                 $"{nameof(TileColliderOptions)}.{option} must be a finite number above 0.", "options", value)
             { OptionName = option };
+    }
+
+    static void RequireTileSize(float tileSize)
+    {
+        if (!(float.IsFinite(tileSize) && tileSize > 0f))
+            throw new TileWorldException(TileWorldRefusal.ManifestTileSizeInvalid, "Tile size must be finite and positive.")
+            { Field = "tileSize", TileSize = tileSize };
     }
 
     static byte[] HashOf(TileCollider[] colliders)

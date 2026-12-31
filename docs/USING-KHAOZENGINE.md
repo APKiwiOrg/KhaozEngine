@@ -15626,7 +15626,7 @@ outside the umbrellas and registers through the physics seam. The code for build
 and stepping a body is in the package README's
 [Use](../KhaozEngine.TileWorld.Physics/README.md#use) section.
 
-`TileWorldColliders.Build(document, catalogs, options)` describes the loaded plane-0 regions as static colliders
+`TileWorldColliders.Build(document, catalogs, options)` requires a finite, positive tile size and describes the loaded plane-0 regions as static colliders
 and registers nothing: one ground mesh per region from the same triangles the renderer draws, a box per blocked
 wall edge, blocked tile and `Solid` or `Diagonal` object (or one per authored collision box when its archetype lists
 `collisionBoxes`), and a thin box under each walk surface. A walk surface whose placed values or turned corners

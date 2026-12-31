@@ -2,7 +2,7 @@
 """Exercise the product inventory and replay tracked paths with the pinned shared matcher."""
 import argparse
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import redirect_stderr
 from copy import deepcopy
 from functools import cache
@@ -2297,6 +2297,24 @@ def check_native_managed_archive(scratch):
         os.chdir(ROOT)
 
 
+def check_native_managed_staging(scratch):
+    """Every registered project takes the library on a Mac that restored and built nothing."""
+    helper = runpy.run_path(str(ROOT / 'native/scripts/managed_test_output.py'))
+    library = scratch / 'lib' / helper['LIBRARIES'][helper['MAC_RID']]
+    library.parent.mkdir()
+    library.write_bytes(b'this library')
+    properties = [f'-property:KhaozNativeLibPath={library.parent}', f'-property:MSBuildProjectExtensionsPath={scratch}/obj/']
+
+    def stage(project):
+        output = scratch / Path(project).stem
+        output.mkdir()
+        helper['stage_test_output'](project, output / 'Tests.dll', properties, 'physics', helper['sha256'](library),
+                                    root=ROOT, environment=os.environ)
+
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(stage, helper['managed_projects'](ROOT)))
+
+
 def check_native_builds(matcher, rules, manifest, scratch):
     native_base = head_commit()
     for path, expected, expect_native in (
@@ -2401,6 +2419,7 @@ def main():
         check_product_outputs,
         check_product_archive,
         check_native_managed_archive,
+        check_native_managed_staging,
         lambda scratch: check_native_builds(matcher, rules, manifest, scratch),
         lambda scratch: check_solution_destination_alias(scratch),
         lambda scratch: check_gpu_scope(matcher, rules, manifest, set(canonical), scratch),

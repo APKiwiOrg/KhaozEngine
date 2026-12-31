@@ -56,6 +56,8 @@ def check_library_copies(output, digest):
 def stage_test_output(project, assembly, properties, job, digest, *, root, environment):
     subprocess.run(
         ["dotnet", "msbuild", project, "-target:StageNativeAssets", "-property:Configuration=Release",
+         # A restore would set it, and Directory.Build.targets imports the staging target only with it.
+         "-property:IsTestProject=true",
          f"-property:RuntimeIdentifier={MAC_RID}", f"-property:TargetDir={assembly.parent}/", *properties,
          *(["-property:KhaozNativeLibraryOnly=true"] if job == "physics" else [])],
         check=True, cwd=root, env=environment,

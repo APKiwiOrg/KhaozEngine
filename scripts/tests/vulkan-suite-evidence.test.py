@@ -327,6 +327,7 @@ class ReceiptTests(unittest.TestCase):
         self.row(display, "Passed", method=theory)
         self.assertEqual([], self.receipt()["problems"])
         self.inventory[-1] = theory
+        self.assertIn("TEST_CENSUS_MISMATCH", self.receipt()["problems"])
         self.row(theory + "(value: 4)", "Passed", method=theory)
         result = self.receipt()
         self.assertIn("TEST_CENSUS_MISMATCH", result["problems"])

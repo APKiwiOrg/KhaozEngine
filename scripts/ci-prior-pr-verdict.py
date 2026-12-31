@@ -27,6 +27,7 @@ GROUP_REQUIRED_JOBS = {PRODUCT: ('Linux x64 product',)}
 # A run without a native Linux build, or with one test part, skips this job and compiles in the parts.
 PRODUCT_OUTPUT_JOB = 'Build: product test output'
 METAL_OUTPUT_JOB = 'Build: Metal test output'
+PRODUCT_TEST_PART = re.compile(r'Test: product (?:Windows )?\(\d+\)')
 ROUTE_WRAPPERS = {'gpu': ('GPU', 'GPU Metal'), 'terrain': ('Terrain format',),
                   'tooling': ('Tooling validation',), 'nav': ('Tooling validation',)}
 QUEUE_REF = re.compile(r'refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-([0-9a-f]{40})')
@@ -213,12 +214,16 @@ def group_problem(jobs, repo, prefix, run_id, attempt, head, deadline, workflow,
                 or (matching[0]['status'], matching[0]['conclusion']) != ('completed', 'success')):
             return f'The prior attempt did not run {name}.'
     if workflow == PRODUCT:
+        # A smaller selection numbers its parts anew, so every part of the prior run has to be green.
+        for job in jobs:
+            if PRODUCT_TEST_PART.fullmatch(job['name']) and (job['status'], job['conclusion']) != ('completed', 'success'):
+                return f"The prior attempt did not pass {job['name']}."
         outputs = [(job['run_id'], job['status'], job['conclusion']) for job in jobs if job['name'] == PRODUCT_OUTPUT_JOB]
         if len(outputs) != 1 or outputs[0] not in ((run_id, 'completed', 'success'), (run_id, 'completed', 'skipped')):
             return f'The prior attempt did not pass or skip {PRODUCT_OUTPUT_JOB}.'
-        metal = [(job['run_id'], job['status'], job['conclusion']) for job in jobs if job['name'] == METAL_OUTPUT_JOB]
-        if len(metal) > 1 or any(result not in ((run_id, 'completed', 'success'), (run_id, 'completed', 'skipped'))
-                                 for result in metal):
+        metal = [job for job in jobs if job['name'] == METAL_OUTPUT_JOB]
+        if len(metal) > 1 or any((job['run_id'], job['run_attempt'], job['status']) != (run_id, attempt, 'completed')
+                                 or job['conclusion'] not in ('success', 'skipped') for job in metal):
             return f'The prior attempt did not pass or skip {METAL_OUTPUT_JOB}.'
     for route in group['routes']:
         wrappers = ROUTE_WRAPPERS[route]

@@ -192,7 +192,8 @@ class ReportTests(unittest.TestCase):
         self.body("comment")
 
     def test_a_run_without_the_complete_suite_is_red(self):
-        for case, jobs in (("no suite", dict(suite=None)), ("the set of a landing", dict(suite="success", rest=None))):
+        for case, jobs in (("no suite", dict(suite=None)), ("the set of a landing", dict(suite="success", rest=None)),
+                           ("a green summary over a skipped rest", dict(suite="success", rest="skipped"))):
             with self.subTest(case):
                 self.github = GitHub()
                 self.tonight(**jobs)

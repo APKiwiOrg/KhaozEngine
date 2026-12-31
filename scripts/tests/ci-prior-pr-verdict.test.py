@@ -261,6 +261,10 @@ print(json.dumps(pages))
                 ('failed CI passed', dict(jobs={(10, 1): replaced('CI passed', verdict(10, 'failure'))}), 2),
                 ('failed Metal output with a green verdict', dict(jobs={(10, 1): [
                     *product_jobs(10), job(10, METAL_OUTPUT_JOB, 'failure')]}), 2),
+                ('Metal output of an older attempt', dict(runs=[run(10, attempt=2)], jobs={(10, 2): [
+                    *product_jobs(10, attempt=2), job(10, METAL_OUTPUT_JOB)]}), 2),
+                *((f'red {name} beside the selected parts', dict(jobs={(10, 1): [*product_jobs(10), job(10, name, 'failure')]}), 2)
+                  for name in ('Test: product (9)', 'Test: product Windows (9)')),
                 ('missing CI passed', dict(jobs={(10, 1): without('CI passed')}), 2),
                 ('failed Scope', dict(jobs={(10, 1): replaced('Scope', scope(10, conclusion='failure',
                                                                             step=PRODUCT_SCOPE_STEP))}), 2),

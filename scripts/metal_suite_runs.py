@@ -59,7 +59,9 @@ def complete_suite(workflow, listed):
 
 def named_suite(listed, suite, rest):
     named = {job["name"]: job for job in listed}
-    return named.get(suite) if rest in named else None
+    if rest not in named:
+        return None
+    return named[rest] if passed(named.get(suite)) and not passed(named[rest]) else named.get(suite)
 
 
 def passed(job):

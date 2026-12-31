@@ -2118,7 +2118,15 @@ def check_windows_parts(scratch):
         assert covered.exists() == bool(expected & repository.native_projects)
 
     read_project = runpy.run_path(str(ROOT / 'scripts/world_data_projects.py'))['document']
-    for name, replacement in (('foundation', None), ('catalog', {'reason': '', 'runs': 'Nightly Windows'})):
+
+    def respelled(path):
+        project = deepcopy(read_project(path))
+        for item in project.iter('PackageReference'):
+            item.set('Include', item.get('Include', '').lower())
+        return project
+
+    for name, replacement, read in (('foundation', None, read_project), ('foundation', None, respelled),
+                                    ('catalog', {'reason': '', 'runs': 'Nightly Windows'}, read_project)):
         manifest = dict(repository.manifest)
         project, = manifest[name]['roots']
         if replacement is None:
@@ -2126,7 +2134,7 @@ def check_windows_parts(scratch):
         else:
             manifest[name] = {**manifest[name], 'windowsExclusion': replacement}
         try:
-            module.audit_inventory(manifest, repository.canonical, repository.outside, read_project)
+            module.audit_inventory(manifest, repository.canonical, repository.outside, read)
         except ValueError as error:
             assert project in str(error), error
         else:

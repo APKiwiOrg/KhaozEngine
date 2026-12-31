@@ -69,8 +69,8 @@ def audit_inventory(manifest, canonical, outside, read_project):
         graph[project] = {posixpath.normpath(posixpath.join(folder, item.attrib['Include'].replace('\\', '/')))
                           for item in document.iter('ProjectReference') if 'Include' in item.attrib}
         if (
-            any(item.attrib.get('Include') == 'Microsoft.NET.Test.Sdk' for item in document.iter('PackageReference'))
-            or any(item.text == 'true' for item in document.iter('IsTestProject'))
+            any(item.attrib.get('Include', '').casefold() == 'microsoft.net.test.sdk' for item in document.iter('PackageReference'))
+            or any((item.text or '').strip().casefold() == 'true' for item in document.iter('IsTestProject'))
         ):
             tests.add(project)
     for project, dependencies in graph.items():

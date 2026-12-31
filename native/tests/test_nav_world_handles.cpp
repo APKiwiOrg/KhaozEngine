@@ -530,6 +530,43 @@ TEST_SUITE("nav_world_handles") {
         CHECK(khaoz_nav_world_budget_release(budget) == KHAOZ_OK);
     }
 
+    TEST_CASE("a retained route beside a block loses currency when its footprint loses that block") {
+        level_map flat(90, 12);
+        flat.fill(0, 0.0F);
+        const nav_test::loaded_world loaded(flat);
+        const nav_test::world_token world(loaded.pieces);
+        stream_question path(world.value(), loaded);
+        path.input.question.start = loaded.feet({0, 63, 3});
+        path.input.question.goal.anchor = loaded.feet({0, 63, 8});
+        path.input.keep_route = 1;
+        const auto delivered = path.ask();
+        REQUIRE(delivered.answer.status == KHAOZ_NAV_STATUS_COMPLETE);
+        REQUIRE(delivered.route != 0);
+        REQUIRE(delivered.answer.waypoint_count == 1);
+        const khaoz_nav_segment leg{path.input.question.start, path.input.question.goal.anchor};
+        khaoz_nav_world_verdict verdict{};
+        const auto walk = [&] {
+            REQUIRE(khaoz_nav_world_check_segments(world.value(), KHAOZ_NAV_SEGMENT_WALK, &leg, 1, &verdict) ==
+                    KHAOZ_OK);
+            return verdict.verdict;
+        };
+        uint8_t newest = 0;
+        REQUIRE(khaoz_nav_route_step(delivered.route, &newest) == KHAOZ_OK);
+        CHECK(newest == 1);
+        CHECK(walk() == KHAOZ_NAV_VERDICT_YES);
+
+        const khaoz_nav_block_place touched{1, 0};
+        khaoz_nav_refusal refusal{};
+        REQUIRE(khaoz_nav_world_change(world.value(), nullptr, 0, &touched, 1, &refusal) == KHAOZ_OK);
+        REQUIRE(refusal.present == 0);
+        REQUIRE(khaoz_nav_route_step(delivered.route, &newest) == KHAOZ_OK);
+        CHECK(newest == 0);
+        CHECK(walk() == KHAOZ_NAV_VERDICT_BLOCK);
+        CHECK(verdict.need.block.x == touched.x);
+        CHECK(verdict.need.block.z == touched.z);
+        CHECK(khaoz_nav_route_release(delivered.route) == KHAOZ_OK);
+    }
+
     TEST_CASE("a route keeps just the revisions it crosses and releases old bytes on its next step") {
         const nav_test::loaded_world loaded(strip());
         const world_input input(loaded.pieces);

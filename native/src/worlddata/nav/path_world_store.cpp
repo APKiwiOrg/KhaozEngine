@@ -187,6 +187,7 @@ world_view path_world_store::select(uint32_t body, uint32_t areas, const std::sh
     auto pin = std::allocate_shared<world_hold>(pin_allocator<world_hold>(budget_->pins_));
     pin->stream_ = shared_from_this();
     pin->kind_ = search ? hold_kind::search : hold_kind::reader;
+    pin->body_ = body;
     pin->list_ = std::move(list);
     if (same_question)
         pin->order_ = previous->pin->order_;

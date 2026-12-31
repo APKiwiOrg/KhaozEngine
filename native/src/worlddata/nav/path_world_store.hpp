@@ -32,6 +32,7 @@ class world_hold {
     friend class path_world_store;
 
     hold_kind kind_{};
+    uint32_t body_{};
     std::shared_ptr<const path_world_store> stream_;
     std::shared_ptr<const path_world> list_;
     std::vector<std::shared_ptr<const block>> blocks_;

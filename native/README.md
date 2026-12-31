@@ -3305,6 +3305,9 @@ on the loader thread. The last reference queues a list or block for disposal off
 | `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
 | `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind and the count of changes that waited |
 
+A retained route covers the blocks touched by the body's radius along its walking legs and at airborne endpoints.
+A route whose footprint already needs an unavailable block reports changed on its first step.
+
 Each view and hold has its own release call. A view of a path world also works with the start, segment, cell and
 column calls. The ordinary path batch can use it for a one-off question. Use `khaoz_nav_world_path` for a question that
 can need another block. A resume must use the same interface that started the question. The world call can also

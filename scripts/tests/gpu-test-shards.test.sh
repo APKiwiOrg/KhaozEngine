@@ -446,6 +446,11 @@ check "vulkan render-9 holds cascade and hold cadence" 1 "$(grep -c '^vulkan-nat
 check "vulkan render-11 holds the phase stop beside its named classes" 1 "$(grep -c '^vulkan-native render-11: 8 listed test methods$' "$OUTFILE")"
 check "vulkan no longer dedicates render-2 to cascade culling" 0 "$(grep -c '^vulkan-native render-2:' "$OUTFILE")"
 check "vulkan render-12 takes the unnamed classes" 1 "$(grep -c '^vulkan-native render-12: 2 listed test methods$' "$OUTFILE")"
+run check-render windows-vulkan-native "$TMPROOT/list.txt" > /dev/null
+check "Windows render-1 groups the Quality sweeps, follow camera and ghosting fixtures" 1 \
+  "$(grep -c '^windows-vulkan-native render-1: 4 listed test methods$' "$OUTFILE")"
+check "Windows render-4 groups the Native/Quality perspective sweep and reset fixture" 1 \
+  "$(grep -c '^windows-vulkan-native render-4: 2 listed test methods$' "$OUTFILE")"
 run check-render metal-native "$TMPROOT/list.txt" > /dev/null
 check "metal projects-1 holds two phase sweeps" 1 "$(grep -c '^metal-native projects-1: 2 listed test methods$' "$OUTFILE")"
 check "metal render-1 holds the remaining phase sweeps and the follow classes" 1 "$(grep -c '^metal-native render-1: 17 listed test methods$' "$OUTFILE")"

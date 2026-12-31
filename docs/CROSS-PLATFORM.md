@@ -2558,7 +2558,8 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   have a projected longest job of about 13 minutes with the shared build. The four full Metal shards
   have a projected longest job of about 24 minutes. Linux Vulkan runs its render tests serially.
   Its render shards replay at 13 to 15 minutes including setup and build. The separate `rest` job
-  took about 23 minutes in run `52967605093`. Each shard uploads its TRX files as
+  took about 23 minutes in run `52967605093`. The Windows Vulkan render shards replay at up to
+  about 56 minutes. Its `rest` job took 59 to 71 minutes across the source runs. Each shard uploads its TRX files as
   `shard-trx-<backend>-<shard>`, which carry the per-test durations for future rebalancing.
 
 Each shard restores a solution containing only its assigned test projects and their project references. Stock

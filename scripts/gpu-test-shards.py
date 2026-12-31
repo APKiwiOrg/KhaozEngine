@@ -52,7 +52,8 @@ THE BALANCE uses per-test TRX durations and the setup, build and test steps of t
     Render.Tests timings on lavapipe. The render slices replay at 13 to 15 job minutes and
     the unchanged rest job took about 23 minutes.
   * windows-vulkan-native runs serially without validation. Replay the Render.Tests timings of
-    runs 52850180287, 52869640134 and 52963765386.
+    runs 52850180287 and 52869640134 with the faster follow timings from 52963765386, then replay
+    that run directly. The render slices top out around 56 job minutes. Rest took 59 to 71.
   * vulkan-headless-windows runs both providers of a shard one after the other under strict
     validation. Runs 51286986030, 50893124345, 50680516594 and 51495694469 were normalized by
     each host's speed. Their longest method took 120 minutes, and a slice took 128 to 133.
@@ -183,14 +184,20 @@ RENDER_SLICES = {
         ("render-12", []),
     ],
     "windows-vulkan-native": [
-        ("render-1", ORTHO_Q + gpu("TemporalFollowCameraGpuTests.")),
-        ("render-2", [PERSPECTIVE_PU_FINE] + gpu("TemporalD")),
-        ("render-3", ORTHO_PU + gpu("A", "B", "G", "I", "TemporalPerspectiveFollowGpuTests.")),
-        ("render-4", [("=", PERSPECTIVE_NQ)]),
-        ("render-5", [("=", LINES), ("=", STOP)] + gpu("TemporalFollowStopGpuTests.")),
-        ("render-6", [PERSPECTIVE_PU_DISPLAY, ("=", ORTHO_N)] + gpu("D", "TemporalMovingShade")),
-        ("render-7", gpu("S", "TemporalC", "TemporalE", "TemporalF", "TemporalG", "TemporalN", "TemporalR")),
-        ("render-8", gpu("TemporalA", "TemporalM", "TemporalS", "TemporalV", "W")),
+        ("render-1", ORTHO_Q
+         + gpu("TemporalFollowCameraGpuTests.", "TemporalFollowStopGpuTests.", "TemporalG")),
+        ("render-2", [PERSPECTIVE_PU_FINE]
+         + gpu("TemporalD", "TemporalPassingBoxGpuTests.", "RendererInitializationGpuTests.",
+               "TargetOutlinePerspectiveGoldenTests.")),
+        ("render-3", ORTHO_PU + gpu("A", "B", "G", "I", "TemporalPerspectiveFollowGpuTests.",
+                                   "TemporalLitVisibilityGpuTests.")),
+        ("render-4", [("=", PERSPECTIVE_NQ)] + gpu("TemporalR", "TemporalV")),
+        ("render-5", [("=", LINES), ("=", STOP)]),
+        ("render-6", [PERSPECTIVE_PU_DISPLAY, ("=", ORTHO_N)]
+         + gpu("D", "TemporalMovingShade", "TemporalM", "TargetOutlineGoldenTests.")),
+        ("render-7", gpu("S", "TemporalC", "TemporalF", "TemporalN")),
+        ("render-8", gpu("TemporalA", "TemporalE", "TemporalS", "W", "FoliageCutPixelIdentityGpuTests.",
+                         "TemporalTextureLightGpuTests.")),
         ("render-9", []),
     ],
     # Both providers of a shard run here one after the other under strict validation.

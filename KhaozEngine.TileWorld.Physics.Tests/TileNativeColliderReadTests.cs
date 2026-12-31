@@ -23,14 +23,14 @@ public sealed class TileNativeColliderReadTests
     {
         var document = signedEdges ? TileColliderAnswerOracle.SignedEdgeWorld() : TileColliderAnswerOracle.SeamedWorld();
         var catalogs = Catalogs();
-        var original = TileWorldColliders.Build(document, catalogs);
-        var candidate = TileWorldColliders.Build(document, catalogs, options: null, capturedWorldId: null);
+        var original = TileWorldColliders.BuildManagedReference(document, catalogs);
+        var candidate = TileWorldColliders.Build(document, catalogs);
 
         Assert.Equal(original.Colliders.Count, candidate.Colliders.Count);
         var expected = TileColliderAnswerOracle.Capture(document, original);
         Assert.Equal(expected, TileColliderAnswerOracle.Capture(document, candidate));
 
-        var collected = TileWorldColliders.Build(document, catalogs, options: null, capturedWorldId: null);
+        var collected = TileWorldColliders.Build(document, catalogs);
         CollectMeshes();
         Assert.Equal(expected, TileColliderAnswerOracle.Capture(document, collected));
 
@@ -60,14 +60,26 @@ public sealed class TileNativeColliderReadTests
         (BitConverter.SingleToInt32Bits(value.X), BitConverter.SingleToInt32Bits(value.Y), BitConverter.SingleToInt32Bits(value.Z));
 
     [Fact]
+    public void EmptyWorldDoesNotNeedTheSuppliedCatalogToBeStaged()
+    {
+        var catalog = TileWorldCatalogs.LoadJson(
+            """{"materials":[{"id":1,"name":"grass","color":"#808080","kind":"Ground"}],"archetypes":[]}""",
+            null!);
+        var document = new TileWorldDocument();
+
+        Assert.Empty(TileWorldColliders.Build(document, catalog).Colliders);
+        Assert.Empty(TileWorldColliders.Build(document, catalog, "empty").Colliders);
+    }
+
+    [Fact]
     public void ARefusedNativeBoxCarriesItsAuthoredOwner()
     {
         var document = SlopedWorldWith("unmeasured", 1, 1);
         var placed = Assert.Single(document.AllObjects());
         var catalogs = Catalogs();
-        var control = Assert.Throws<TileWorldException>(() => TileWorldColliders.Build(document, catalogs));
+        var control = Assert.Throws<TileWorldException>(() => TileWorldColliders.BuildManagedReference(document, catalogs));
         var candidate = Assert.Throws<TileWorldException>(
-            () => TileWorldColliders.Build(document, catalogs, options: null, capturedWorldId: null));
+            () => TileWorldColliders.Build(document, catalogs));
 
         Assert.Equal(TileWorldRefusal.ColliderCollisionHeightMissing, candidate.Reason);
         Assert.Equal(control.ArchetypeId, candidate.ArchetypeId);
@@ -76,7 +88,7 @@ public sealed class TileNativeColliderReadTests
         Assert.Equal(control.Tile, candidate.Tile);
 
         catalogs.Archetype("unmeasured")!.CollisionHeight = 1f;
-        Assert.Contains(TileWorldColliders.Build(document, catalogs, options: null, capturedWorldId: null).Colliders,
+        Assert.Contains(TileWorldColliders.Build(document, catalogs).Colliders,
             row => row.Kind == TileColliderKind.Object);
     }
 
@@ -115,7 +127,7 @@ public sealed class TileNativeColliderReadTests
     {
         var document = FlatWorld();
         var catalogs = Catalogs();
-        var candidate = TileWorldColliders.Build(document, catalogs, options: null, capturedWorldId: "test");
+        var candidate = TileWorldColliders.Build(document, catalogs, "test");
         var ground = Assert.Single(candidate.Colliders);
         var mesh = Assert.IsType<TriangleMeshShape>(ground.Shape);
         var positions = mesh.Vertices;
@@ -123,7 +135,7 @@ public sealed class TileNativeColliderReadTests
 
         document.SetCornerHeightCm(0, 0, 0, 137);
         var updated = Assert.IsType<TriangleMeshShape>(Assert.Single(
-            TileWorldColliders.Build(document, catalogs, options: null, capturedWorldId: "test").Colliders).Shape);
+            TileWorldColliders.Build(document, catalogs, "test").Colliders).Shape);
 
         Assert.NotEqual(positions[0].Y, updated.Vertices[0].Y);
         Assert.Equal(positions, mesh.Vertices);

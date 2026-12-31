@@ -39,7 +39,7 @@ public sealed partial class TileWorldColliders
     /// <summary>
     /// Every collider in canonical order: by <see cref="TileColliderKind"/>, then region (z, then x), then anchor tile
     /// (z, then x), then object id. A wall corner lists its two edges in the order the collision baker applies them,
-    /// and an object lists its walk surfaces in catalog order.
+    /// and an object lists its walk surfaces in catalog order. A retained ground shape keeps the captured ground alive.
     /// </summary>
     public IReadOnlyList<TileCollider> Colliders { get; }
 
@@ -85,7 +85,7 @@ public sealed partial class TileWorldColliders
     /// bottom and top above that standing height instead, and one that rests on the base reaches down to the lowest
     /// ground corner under it the same way. Every box is axis-aligned except a walk surface or a collision box turned
     /// off a quarter turn.
-    /// <para>A <see cref="TileSettings.NoDraw"/> tile gets no ground triangle and no blocked box, so it is a hole in the
+    /// <para>A <see cref="TileSettings.NoDraw"/> tile gets no ground triangle, so it is a hole in the
     /// physics floor. NoDraw marks a plane whose floor is an object, the upper-floor case this round leaves
     /// out.</para>
     /// <para>The floor and water samplers, <see cref="Ground"/> and <see cref="Medium"/>, are built here from the same
@@ -112,7 +112,7 @@ public sealed partial class TileWorldColliders
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(catalogs);
         RequireTileSize(document.TileSize);
-        return BuildCore(document, catalogs, TileMovementSnapshot.ContentWorldId(document, document.Regions.Keys.ToArray()), options);
+        return BuildNative(document, catalogs, options, null);
     }
 
     /// <summary>Builds a captured ordinary movement world under the installer's authoritative world identity.</summary>
@@ -123,8 +123,54 @@ public sealed partial class TileWorldColliders
         ArgumentNullException.ThrowIfNull(catalogs);
         RequireTileSize(document.TileSize);
         if (string.IsNullOrWhiteSpace(worldId)) throw new ArgumentException("A movement world identity is required.", nameof(worldId));
-        return BuildCore(document, catalogs, worldId, options);
+        return BuildNative(document, catalogs, options, worldId);
     }
+
+    static TileWorldColliders BuildNative(TileWorldDocument document, TileWorldCatalogs catalogs,
+        TileColliderOptions? options, string? capturedWorldId)
+    {
+        options ??= new TileColliderOptions();
+        RequirePositive(options.WallThickness, nameof(TileColliderOptions.WallThickness));
+        RequirePositive(options.WalkSurfaceThickness, nameof(TileColliderOptions.WalkSurfaceThickness));
+        if (options.BlockedHeight is { } blockedHeight)
+            RequirePositive(blockedHeight, nameof(TileColliderOptions.BlockedHeight));
+
+        var regions = document.Regions.Keys.OrderBy(region => region.Rz).ThenBy(region => region.Rx).ToArray();
+        using var hold = TileNativeWorld.Of(document).HoldCurrent(regions.Length == 0 ? TileWorldCatalogs.Empty() : catalogs);
+        var rows = TileNativeColliderRows.Read(hold, regions.Length, options.WallThickness,
+            options.BlockedHeight ?? document.PlaneHeight, options.WalkSurfaceThickness);
+        var snapshot = TileNativeColliderRows.Capture(hold, regions.Length, capturedWorldId is null);
+        var captured = new TileMovementSnapshot(document, regions, snapshot);
+        var colliders = new TileCollider[rows.Rows.Length];
+        var owners = new TileColliderProvenance[rows.Rows.Length];
+        for (int i = 0; i < rows.Rows.Length; i++)
+        {
+            var row = rows.Rows[i];
+            var kind = (TileColliderKind)row.Kind;
+            PhysicsShape shape = row.Vertices is { } vertices
+                ? captured.WeakGroundMesh(row.Region, vertices, row.Indices!)
+                : new BoxShape(row.HalfExtents);
+            colliders[i] = new(kind, shape, new Pose(row.Position, row.Orientation));
+            string owner = kind switch
+            {
+                TileColliderKind.Ground => FormattableString.Invariant($"ground/{row.Region.Rx}/{row.Region.Rz}/0"),
+                TileColliderKind.Blocked => FormattableString.Invariant($"blocked/{row.Tile.Plane}/{row.Tile.X}/{row.Tile.Z}"),
+                _ => FormattableString.Invariant($"placed/{row.ObjectId}"),
+            };
+            owners[i] = new(owner, row.Minimum, row.Maximum)
+            {
+                GroundRegion = kind == TileColliderKind.Ground ? row.Region : null,
+            };
+        }
+        string worldId = capturedWorldId ?? snapshot.ContentId!;
+        var medium = new TileMediumSampler(document, catalogs, regions, worldId, captured);
+        var built = new TileWorldColliders(colliders, rows.Hash, new TileGroundSampler(document, regions), medium,
+            owners, worldId, captured, DescribeExtent(document, regions, owners, captured, medium));
+        GC.KeepAlive(rows.Rows);
+        return built;
+    }
+    internal static TileWorldColliders BuildManagedReference(TileWorldDocument document, TileWorldCatalogs catalogs)
+        => BuildCore(document, catalogs, TileMovementSnapshot.ContentWorldId(document, document.Regions.Keys.ToArray()), null);
 
     static TileWorldColliders BuildCore(TileWorldDocument document, TileWorldCatalogs catalogs,
         string worldId, TileColliderOptions? options)

@@ -18,12 +18,13 @@ internal sealed class TileMovementSnapshot
     internal float MinimumY { get; }
     internal float MaximumY { get; }
 
-    internal TileMovementSnapshot(TileWorldDocument document, RegionCoord[] regions) : this(document, regions, null)
-    {
-    }
+    internal TileMovementSnapshot(TileWorldDocument document, RegionCoord[] regions) : this(document, regions, null) { }
+
+    internal static TileMovementSnapshot Capture(TileWorldDocument document, RegionCoord[] regions) =>
+        new(document, regions, null, nativeCapture: true);
 
     internal TileMovementSnapshot(TileWorldDocument document, RegionCoord[] regions,
-        NativeTileGroundSnapshot? supplied)
+        NativeTileGroundSnapshot? supplied, bool nativeCapture = false)
     {
         _captured = new() { TileSize = document.TileSize, PlaneCount = document.PlaneCount, PlaneHeight = document.PlaneHeight };
         foreach (RegionCoord coord in regions)
@@ -39,6 +40,11 @@ internal sealed class TileMovementSnapshot
         _bounds = new(regions);
         try
         {
+            if (nativeCapture)
+            {
+                using var hold = TileNativeWorld.Of(_captured).HoldForSave();
+                supplied = TileNativeColliderRows.Capture(hold, regions.Length, contentId: false);
+            }
             _ground = supplied is { } snapshot ? new(_captured, regions, snapshot) : new(_captured, regions);
             (MinimumY, MaximumY) = supplied is { } bounds
                 ? (bounds.MinimumY, bounds.MaximumY)

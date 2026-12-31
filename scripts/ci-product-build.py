@@ -426,7 +426,6 @@ def argument_parser():
                        help='Write the Windows Release build and test solutions for this part')
     parser.add_argument('--windows-native-covered', action='store_true',
                         help='Omit native traits in projects covered by separate managed native Windows jobs')
-    parser.add_argument('--audit-inventory', action='store_true', help='Check project and scope inventories')
     parser.add_argument('--include-candidate-gate', action='store_true',
                         help='Include extra build roots for the Product CI Vulkan candidate gate')
     parser.add_argument('--native-base', default='', help='Pull request or merge group base for native stage reuse')
@@ -442,11 +441,7 @@ def main():
     parser = argument_parser()
     args = parser.parse_args()
     try:
-        repository = read_repository()
-        if args.audit_inventory:
-            audit_rules(repository.manifest, repository.graph, False)
-        else:
-            print(json.dumps(plan(args, repository)))
+        print(json.dumps(plan(args, read_repository())))
     except (KeyError, OSError, TypeError, ValueError, ET.ParseError) as error:
         parser.error(str(error))
 

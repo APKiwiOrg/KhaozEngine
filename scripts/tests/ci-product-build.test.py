@@ -1290,13 +1290,15 @@ def merge_group_scope(scratch):
         'case "$*" in\n'
         '    "--host --allow-reused-objects --rid osx-arm64 --physics-qualification "*) printf "{}\\n" > "$6" ;;\n'
         '    "--host --allow-reused-objects --rid linux-x64 --world-data") ;;\n'
+        '    "--host --allow-reused-objects --rid win-x64"*) ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
-        'printf "%s\\n" "$FIXTURE_STAGE/lib/osx-arm64"\n'
+        'printf "%s\\n" "$FIXTURE_STAGE/lib/$4"\n'
     )
     resolver.chmod(0o755)
     stage = scratch / 'reuse-stage'
-    (stage / 'lib/osx-arm64').mkdir(parents=True)
+    for rid in ('linux-x64', 'osx-arm64', 'win-x64'):
+        (stage / 'lib' / rid).mkdir(parents=True)
     (stage / 'inventory.json').touch()
     url = 'https://github.com/APKiwiOrg/KhaozEngine/actions/runs/10/attempts/2'
     tree = '2' * 40

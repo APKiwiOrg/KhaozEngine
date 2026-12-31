@@ -133,13 +133,13 @@ class LinuxCheckTests(unittest.TestCase):
     def test_pushes_head_and_dispatches_below_the_hosted_job_limit(self):
         self.assert_dispatched(self.launch())
 
-    def test_tooling_dispatch_sets_the_tooling_only_input(self):
-        self.assert_dispatched(self.launch("--tooling"), fields=("-f", "tooling-only=true"))
-
-    def test_windows_modes_dispatch_their_own_input(self):
-        for mode in ("native", "managed"):
-            with self.subTest(mode=mode):
-                self.assert_dispatched(self.launch("--windows", mode), fields=("-f", f"windows={mode}"))
+    def test_dispatch_sets_the_requested_check_input(self):
+        for arguments, field in ((("--tooling",), "tooling-only=true"),
+                                 (("--windows", "native"), "windows=native"),
+                                 (("--windows", "managed"), "windows=managed")):
+            with self.subTest(arguments=arguments):
+                (self.fixture / "starts").unlink(missing_ok=True)
+                self.assert_dispatched(self.launch(*arguments), fields=("-f", field))
 
     def test_waits_until_capacity_is_available(self):
         (self.fixture / "busy").write_text("40")

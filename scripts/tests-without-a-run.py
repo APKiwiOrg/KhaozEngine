@@ -358,6 +358,11 @@ def missing_windows_projects(evidence, projects):
     return sorted(project for project in projects if project.casefold() not in passed)
 
 
+def windows_test_projects():
+    planner = runpy.run_path(str(Path(__file__).with_name("ci-product-build.py")))
+    return [Path(project).stem for project in planner["full_windows_test_projects"]()]
+
+
 def check(folders, entries, *, windows_projects=()):
     evidence, missing = read(folders)
     if missing:
@@ -619,10 +624,7 @@ def main():
     except Unavailable as error:
         report(MISSING, [str(error), "  This says nothing about a test."], judged)
         return int(judged)
-    windows = []
-    if judged:
-        planner = runpy.run_path(str(Path(__file__).with_name("ci-product-build.py")))
-        windows = [Path(project).stem for project in planner["full_windows_test_projects"]()]
+    windows = windows_test_projects() if judged else []
     return check([args.folder / str(run) for run, _ in runs], roster["tests"], windows_projects=windows)
 
 

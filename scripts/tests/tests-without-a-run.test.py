@@ -419,7 +419,8 @@ class DownloadTests(unittest.TestCase):
             command = ["script", "landing", str(folder), "--run", "7", "--full", full, *(["--reused", reused] if reused else [])]
             roster = folder.with_name("roster.json")
             roster.write_text(json.dumps(dict(groups=[], tests=[])))
-            with patch.object(sys, "argv", command), patch.object(RULE, "ROSTER", roster):
+            with patch.object(sys, "argv", command), patch.object(RULE, "ROSTER", roster), \
+                    patch.object(RULE, "windows_test_projects", return_value=[]):
                 return RULE.main()
 
         return self.ask(action, {f"runs/{run}/{key}": listing(key, *rows) for run in (7, 8) for key, rows in

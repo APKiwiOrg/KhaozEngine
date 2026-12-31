@@ -22,6 +22,11 @@ uint32_t layer_pixel_limit(gfx::device_handle device) {
     return info.legacy.max_render_texture_dimension;
 }
 
+struct release_draw_sets {
+    std::vector<std::shared_ptr<const picture_set>>& sets;
+    ~release_draw_sets() { sets.clear(); }
+};
+
 } // namespace
 
 state::state(gfx::device device, gfx::payload_kind format)
@@ -100,7 +105,7 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
         if (index != 0)
             active_targets_[index] = layers_.acquire(layer_capacity(targets[index].size, pixel_limit_), format);
     const auto runs = plan_.runs();
-    draw_sets_.clear();
+    const release_draw_sets release{draw_sets_};
     draw_sets_.reserve(runs.size());
     for (const auto& batch : runs) {
         auto image = batch.image;
@@ -117,7 +122,7 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
         const auto& target = targets[index];
         const bool layer = index != 0;
         const auto extent = layer ? active_targets_[index].extent : target.size;
-        const view projection{2.0F / static_cast<float>(extent.width), 2.0F / static_cast<float>(extent.height), 0, 0};
+        const view projection{2.0F / static_cast<float>(extent.width), 2.0F / static_cast<float>(extent.height)};
         commands.update_buffer(view_.borrow(), 0, std::as_bytes(std::span{&projection, 1}));
         commands.set_framebuffer(layer ? active_targets_[index].framebuffer : host);
         if (layer) {
@@ -130,7 +135,7 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
         commands.set_resource_set(0, inputs);
         for (auto draw_index = target.first_run; draw_index < target.end_run; ++draw_index) {
             const auto& batch = runs[draw_index];
-            commands.set_resource_set(1, draw_sets_[draw_index]);
+            commands.set_resource_set(1, draw_sets_[draw_index]->borrow());
             // Slang rebases instance IDs on Metal. Vertex IDs carry the draw's absolute row offset.
             constexpr uint32_t vertices_per_row = 6;
             commands.draw(vertices_per_row * batch.count, 1, vertices_per_row * batch.first_instance);

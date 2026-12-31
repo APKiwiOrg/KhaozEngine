@@ -41,7 +41,7 @@ image_key layers::mask_binding(mask_reference requested) const {
     if (mask > pictures_.size())
         throw input_failure{KHAOZ_CANVAS_REASON_TABLE, source_row};
     const auto& picture = pictures_[mask - 1];
-    require_sampler(picture.sampler, source_row);
+    require_sampler(picture, source_row);
     auto& first = picture_rows_[mask - 1];
     if (first == KHAOZ_CANVAS_NO_ROW)
         first = source_row;

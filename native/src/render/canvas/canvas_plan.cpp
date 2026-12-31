@@ -49,7 +49,7 @@ image_key image_for(const display_list& display, const khaoz_canvas_row& row, ui
     auto& first = first_uses.pictures[picture - 1];
     if (first == KHAOZ_CANVAS_NO_ROW)
         first = index;
-    require_sampler(binding.sampler, index);
+    require_sampler(binding, index);
     return {binding.texture, binding.sampler, repeat};
 }
 

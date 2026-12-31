@@ -437,9 +437,11 @@ if(BUILD_TESTING)
             --test-suite=RenderFrameStorage)
         khaoz_add_doctest(render.Device.Gfx 10 ${portable} --test-suite=RenderGfx)
         khaoz_add_doctest(render.Device.CanvasInputs 2 ${portable} --test-suite=CanvasDeviceInputs)
-        khaoz_add_doctest(render.Device.CanvasMemory 1 ${portable} TARGET khaoz_canvas_memory_tests
+        khaoz_add_doctest(render.Device.CanvasMemory 1 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-suite=CanvasAllocation)
-        set_tests_properties(render.Device.CanvasInputs render.Device.CanvasMemory PROPERTIES LABELS gpu-driver)
+        khaoz_add_doctest(render.Device.CanvasLifetime 2 ${portable} --test-suite=CanvasLifetime)
+        set_tests_properties(render.Device.CanvasInputs render.Device.CanvasMemory render.Device.CanvasLifetime
+            PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)
         khaoz_add_doctest(render.Device.Resources 2 ${portable} --test-suite=RenderResources)
         set_tests_properties(render.Device.Lifetime render.Device.FramePacket render.Device.FrameStorage render.Device.Gfx

@@ -2779,7 +2779,8 @@ order from zero to one. Solid fills use one stop. Validation checks call tables 
 
 Validation finishes before recording commands. Float inputs must be finite and have magnitude at most 10,000,000.
 A refusal carries a structured reason and the first responsible row, or `KHAOZ_CANVAS_NO_ROW` for a packet or an
-unreferenced table entry.
+unreferenced table entry. `NONFINITE` identifies NaN or infinity. `RANGE` identifies a finite value outside the
+input limit. `MARGIN` identifies invalid frame margins, and `NEGATIVE_SIZE` identifies an invalid extent.
 
 Isolated layers draw before their parents and the host draws last. Unturned layers use whole device pixels with
 the complete display scale. Turned layers sample the captured image through the affine map. Isolated targets keep

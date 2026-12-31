@@ -3,6 +3,7 @@
 #include "handles.hpp"
 #include "legacy_vulkan.hpp"
 #include "recording_lifetime.hpp"
+#include "texture_release.hpp"
 #include "validation_delivery.hpp"
 
 #if defined(__APPLE__)
@@ -233,7 +234,14 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle id, khaoz_gpu_
 
 khaoz_status KHAOZ_CALL khaoz_gpu_resource_destroy(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                    khaoz_gpu_refusal* refusal) {
-    return route<KHAOZ_LEGACY_BACKENDS(resource_destroy)>(owner, refusal, id);
+    return khaoz::abi::guard([&] {
+        const texture_release_target target{.owner = owner, .texture = id};
+        const bool notify = tracked_texture_release(target);
+        const auto status = route<KHAOZ_LEGACY_BACKENDS(resource_destroy)>(owner, refusal, id);
+        if (notify && status == KHAOZ_OK)
+            notify_texture_release(target);
+        return status;
+    });
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle owner,

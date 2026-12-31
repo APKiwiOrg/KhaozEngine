@@ -229,11 +229,24 @@ TEST_SUITE("CanvasPlan") {
         const transform scaled{{1.25F, 0, 0.5F, 0}, {0, 1.25F, 0.25F, 0}};
         const auto layout = crop_layer(region, scaled, 64);
 
-        REQUIRE(layout);
+        if (!layout) {
+            FAIL("Expected a visible layer layout");
+            return;
+        }
         CHECK(layout->crop == vector{1, 1, 7, 6});
         CHECK(layout->size == layer_size{6, 5});
         CHECK(layout->content.apply({0.5F, 1}) == point{0.125F, 0.5F});
         CHECK(layout->content.apply({1.5F, 2}) == point{1.375F, 1.75F});
+    }
+
+    TEST_CASE("Layer formats preserve host alpha and provide an alpha-bearing fallback") {
+        using enum khaoz::render::gfx::pixel_format;
+        CHECK(layer_format(rgba8_unorm) == rgba8_unorm);
+        CHECK(layer_format(bgra8_unorm) == bgra8_unorm);
+        CHECK(layer_format(rgba32_float) == rgba32_float);
+        CHECK(layer_format(r8_unorm) == rgba8_unorm);
+        CHECK(layer_format(r32_float) == rgba16_float);
+        CHECK(layer_format(rg16_float) == rgba16_float);
     }
 
     TEST_CASE("An unmasked, fully opaque layer that only moves draws into its parent") {

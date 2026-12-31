@@ -93,8 +93,8 @@ void require_coordinates(std::span<const float> values, uint32_t index) {
     }
 }
 
-void require_sampler(uint32_t sampler, uint32_t index) {
-    if (sampler != KHAOZ_CANVAS_POINT && sampler != KHAOZ_CANVAS_LINEAR)
+void require_sampler(const khaoz_canvas_picture& picture, uint32_t index) {
+    if (picture.sampler != KHAOZ_CANVAS_POINT && picture.sampler != KHAOZ_CANVAS_LINEAR)
         throw input_failure{KHAOZ_CANVAS_REASON_SAMPLER, index};
 }
 
@@ -111,13 +111,13 @@ void fit_frame_margins(instance& output, point size) noexcept {
     fit(edges[1], edges[3], size[1]);
 }
 
-void snap_primitive(instance& output, const transform& mapping, const transform& inverse) noexcept {
-    output.bounds = snap_bounds(mapping, output.bounds);
+void snap_primitive(instance& output) noexcept {
+    output.bounds = snap_bounds(output.mapping, output.bounds);
     output.geometry = output.bounds;
     const point size{output.bounds[2] - output.bounds[0], output.bounds[3] - output.bounds[1]};
     output.radii = clamped_radii(output.radii, 0.5F * std::min(size[0], size[1]));
     if (output.meta[0] == KHAOZ_CANVAS_BOX && output.parameters[0] > 0) {
-        const auto pixel = device_inset(inverse, 1);
+        const auto pixel = device_inset(output.inverse, 1);
         const auto border = output.parameters[0];
         output.parameters[0] = std::max(1.0F, std::nearbyint(border / pixel[0])) * pixel[0];
         output.parameters[1] = std::max(1.0F, std::nearbyint(border / pixel[1])) * pixel[1];

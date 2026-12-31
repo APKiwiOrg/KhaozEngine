@@ -4,9 +4,11 @@
 #include "render/gfx/device.hpp"
 
 #include <array>
-#include <map>
+#include <memory>
 
 namespace khaoz::render::canvas {
+
+using picture_set = gfx::owned_handle<gfx::object_kind::resource_set>;
 
 class images {
   public:
@@ -15,15 +17,16 @@ class images {
     [[nodiscard]] gfx::layout_handle layout() const noexcept { return layout_.borrow(); }
     void require_live(const khaoz_canvas_picture& picture, uint32_t row) const;
     void release_sets_naming(gfx::texture_handle picture);
-    [[nodiscard]] gfx::set_handle prepare(image_key key, uint32_t source_row);
+    [[nodiscard]] std::shared_ptr<const picture_set> prepare(image_key key, uint32_t source_row);
     void abandon() noexcept;
 
   private:
+    struct cache;
     gfx::device device_;
     gfx::owned_handle<gfx::object_kind::resource_layout> layout_;
     gfx::owned_handle<gfx::object_kind::texture> white_;
     std::array<gfx::owned_handle<gfx::object_kind::sampler>, 4> samplers_;
-    std::map<image_key, gfx::owned_handle<gfx::object_kind::resource_set>> sets_;
+    std::shared_ptr<cache> sets_;
 };
 
 } // namespace khaoz::render::canvas

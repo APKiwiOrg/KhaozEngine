@@ -22,7 +22,6 @@ struct CanvasInstance
 struct CanvasView
 {
     float2 inverseExtent;
-    float2 origin;
 };
 
 struct CanvasFragment
@@ -164,7 +163,7 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
             }
         }
     }
-    float2 device = (point - View.origin) * View.inverseExtent;
+    float2 device = point * View.inverseExtent;
     result.position = float4(device.x - 1, 1 - device.y, 0, 1);
     result.row = row;
     return result;
@@ -173,7 +172,7 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
 float4 plainFragment(CanvasFragment input)
 {
     uint kind = input.plain & PlainKind;
-    float coverage = (input.plain & PixelEdges) != 0 ? 1 : rectCoverage(input.edges, input.position.xy + View.origin);
+    float coverage = (input.plain & PixelEdges) != 0 ? 1 : rectCoverage(input.edges, input.position.xy);
     float4 paint = input.paint;
     if (kind != Box)
     {
@@ -325,7 +324,7 @@ float4 fragmentMain(CanvasFragment input) : SV_Target0
     if (input.plain != 0)
         return plainFragment(input);
     CanvasInstance item = readInstance(input.row);
-    float2 devicePoint = input.position.xy + View.origin;
+    float2 devicePoint = input.position.xy;
     float2 p = mapPoint(item.inverseX, item.inverseY, devicePoint);
     uint kind = item.meta.x;
     bool additive = (item.meta.y & 1u) != 0;

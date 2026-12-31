@@ -33,7 +33,7 @@ class state {
     layer_targets layers_;
     std::vector<layer_target> active_targets_;
     uint32_t pixel_limit_;
-    std::vector<gfx::set_handle> draw_sets_;
+    std::vector<std::shared_ptr<const picture_set>> draw_sets_;
     std::map<std::pair<uint32_t, uint32_t>, gfx::owned_handle<gfx::object_kind::pipeline>> pipelines_;
 };
 

@@ -73,8 +73,11 @@ void scope::push_clip(const khaoz_canvas_row& row, uint32_t index) {
     static_cast<void>(make_primitive(row, index, item));
     if (current_.hidden)
         return;
-    if ((row.flags & KHAOZ_CANVAS_SNAP) != 0)
-        snap_primitive(item, current_.mapping, current_.inverse);
+    if ((row.flags & KHAOZ_CANVAS_SNAP) != 0) {
+        item.mapping = current_.mapping;
+        item.inverse = current_.inverse;
+        snap_primitive(item);
+    }
     store_clip({.bounds = item.bounds, .radii = item.radii});
 }
 
@@ -140,8 +143,10 @@ void scope::place(instance& primitive, const transform& motion, uint32_t row) co
 }
 
 void scope::place(instance& primitive, const level& placement) const {
+    primitive.mapping = placement.mapping;
+    primitive.inverse = placement.inverse;
     if ((primitive.meta[1] & KHAOZ_CANVAS_SNAP) != 0)
-        snap_primitive(primitive, placement.mapping, placement.inverse);
+        snap_primitive(primitive);
     primitive.geometry = placement.mapping.enclosing(primitive.geometry);
     primitive.scope_meta[0] = placement.clip_index;
     if (placement.clip_index != 0) {
@@ -150,8 +155,6 @@ void scope::place(instance& primitive, const level& placement) const {
             primitive.scope_meta[0] = 0;
         primitive.geometry = clipped;
     }
-    primitive.mapping = placement.mapping;
-    primitive.inverse = placement.inverse;
 }
 
 } // namespace khaoz::render::canvas

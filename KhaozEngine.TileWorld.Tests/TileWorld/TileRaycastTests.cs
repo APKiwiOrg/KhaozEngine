@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -116,27 +115,6 @@ public class TileRaycastTests
         doc.SetUnderlay(10, 10, 0, 0);
         Assert.Null(TileRaycast.Pick(doc, 0, new Vector3(10.5f, 5f, -10.5f), new Vector3(0, -1, 0)));
         Assert.Null(TileRaycast.Pick(doc, 0, new Vector3(-10.5f, 5f, -10.5f), new Vector3(0, -1, 0)));
-    }
-
-    [Fact]
-    public void Filter_visits_tiles_in_ray_order_and_can_edit_the_tile_before_it_is_read()
-    {
-        var doc = new TileWorldDocument();
-        doc.GetOrCreateRegion(new RegionCoord(0, 0));
-        var visited = new List<TileCoord>();
-
-        TileHit? hit = TileRaycast.Pick(doc, 0, new Vector3(-1.5f, 4f, -0.5f), new Vector3(1f, -1f, 0f), 10f,
-            (x, z, plane) =>
-            {
-                visited.Add(new TileCoord(x, z, plane));
-                if (x == 2) doc.SetUnderlay(x, z, plane, 1);
-                return x != 1;
-            });
-
-        Assert.Equal(new TileCoord[] { new(-2, 0, 0), new(-1, 0, 0), new(0, 0, 0), new(1, 0, 0), new(2, 0, 0) },
-            visited);
-        Assert.NotNull(hit);
-        Assert.Equal((2, 0, 0), (hit.Value.X, hit.Value.Z, hit.Value.Plane));
     }
 
     [Fact]

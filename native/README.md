@@ -3687,7 +3687,7 @@ the name gives another.
 
 Steps 19001 to 19009 replay the [walk rows](src/worlddata/tiles/walk_rows.hpp) and the reach of the catalog. The native
 side calls the kernel. The managed side reads the rows through the C export and builds the same table from the live
-document with `TileObjectPlacement`. The reach has no C export, so that side takes it from `TileWalkSurfaces`. Their
+document with `TileObjectPlacement`. The reach has no C export, so that side repeats the frozen rule. Their
 payload is operation 1 `read-walk-surfaces`, the counted worlds and the queries. Every world is published before the first
 query.
 

@@ -8386,11 +8386,36 @@ producer run, attempt, job and upload digest to the RID, ABI, digest and path of
 loaded in that canary's test host.
 
 For a local Release test build, `scripts/build-release-tests.sh` uses a supplied
-`KhaozNativeLibPath` first. Otherwise it resolves an explicit `KHAOZ_NATIVE_STAGE`, a verified
-cache entry, or a matching hosted RID part. With CMake, Ninja and a C++ compiler available, it
-can qualify a host library on a hosted miss. The physics-only and physics-plus-worlddata
-qualifiers have separate cache receipts. The wrapper stops if it cannot provide the required
-stage for a physics or world-data suite. Shared physics fixtures always construct a Jolt world.
+`KhaozNativeLibPath` first, then an explicit `KHAOZ_NATIVE_STAGE` or a matching cache entry.
+The wrapper passes `--allow-local-build` and `--allow-reused-objects` to enable a local stage from the
+native gate's dev preset for the host RID. When this worktree already has a configured build with native
+objects and its committed `native/` tree differs from the locally known `origin/main` tree, it builds
+locally before looking for a hosted part. This avoids searching hosted runs for a changed tree when most
+of the build can be reused. A cold worktree, a matching main tree, or an unknown main tree tries hosted
+parts first and builds locally on a miss.
+
+The local stage takes the gate's working build receipt if it still stands. Otherwise it runs the same
+configure and build step with all domains and the `khaoz_native` target. Both use the same worktree build
+folder and lock. The targeted build leaves the test programs and the full build receipt for the gate,
+which reuses the library's objects when it builds the remaining targets.
+
+Ninja knows only the headers that a source read last time. When a new native file could hide one of them, the
+shared build step makes Ninja compile everything again that names it. A native build is refused when a file under
+`native/` changed while it configured or compiled, even when the change was taken back, or when an object read a file
+there that Git does not know. After a build that was refused or stopped, or that somebody followed by one by hand,
+the next one compiles whatever names a file that changed since then, and keeps all other objects. It also configures
+anew, unless the last build ended well and nobody configured since.
+
+Incremental staging requires the committed `native/` tree and checks it again before publishing.
+It reuses byte checks in the worktree for files with the same committed blob and filesystem identity.
+It checks the linked exports and binary identity, then saves a copy in `khaozengine/native-host/<native-tree>/<rid>-gate-build/`
+under `XDG_CACHE_HOME` (default `~/.cache`). The receipt records the tree, RID, preset, domains, ABI,
+library SHA-256 and incremental build marker. Packing and hosted jobs use qualified stages.
+
+The qualified local fallback builds the requested domains in a fresh snapshot. It covers hosts without
+a dev preset, requests for other RIDs and callers who omit `--allow-reused-objects`. These local builds
+need CMake, Ninja and a C++ compiler. The wrapper stops if it cannot provide a required stage for a
+physics or world-data suite. Shared physics fixtures always construct a Jolt world.
 Missing or incompatible native physics fails through the typed loader refusal.
 
 ## Verified staging and packaging
@@ -8572,7 +8597,8 @@ platforms is refused by the stage lookup, and so by later runs, the local feed a
 The native build, world data and sanitizer jobs run CTest cases side by side, four at a time and three on the Mac, as
 many as the runner has processors. The `gpu.Metal.`, `render.Metal.` and Cocoa cases hold one CTest lock, so only one
 of them runs at a time, beside any others. Metal truncates the files of its shader cache while another process has
-them mapped, and windows share the window server and the pasteboard. `khaoz_add_doctest` in
+them mapped, and windows share the window server and the pasteboard. On a Mac the `gpu.Device.`, `gpu.Wait.` and
+`render.Device.` cases hold it too, because MoltenVK compiles their shaders with Metal. `khaoz_add_doctest` in
 [`Doctest.cmake`](cmake/Doctest.cmake) sets the lock by the name, and a case registered with `add_test` calls
 `khaoz_lock_mac_display`. So a new case that opens a Metal device or a Cocoa window needs one of these names. Give a
 folder that a case writes a random name, never a fixed one or one from the clock. Page heap does not stand in the way

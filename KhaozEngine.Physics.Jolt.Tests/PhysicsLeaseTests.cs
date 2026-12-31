@@ -74,10 +74,10 @@ public sealed class PhysicsLeaseTests
         world.Step(1f / 60);
         ulong token = world.NativeTokenForTests;
         ulong tick = world.CompletedTick;
-        var admitted = new TaskCompletionSource<IPhysicsQueryLease>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var disposeQueued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var verified = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var admitted = new TaskCompletionSource<IPhysicsQueryLease>();
+        var disposeQueued = new TaskCompletionSource();
+        var verified = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
 
         Task reader = Task.Factory.StartNew(() =>
         {
@@ -104,7 +104,7 @@ public sealed class PhysicsLeaseTests
         {
             IPhysicsQueryLease lease = await admitted.Task.WaitAsync(TestTimeout);
             Assert.IsAssignableFrom<IPhysicsConcurrentReadSource>(world);
-            concurrent = Task.Run(() =>
+            concurrent = DedicatedThread.Run(() =>
             {
                 using IPhysicsQueryLease second = world.AcquireQueryReadLease();
                 second.AssertCurrent();

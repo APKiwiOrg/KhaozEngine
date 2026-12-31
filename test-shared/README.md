@@ -3,8 +3,8 @@
 ## Allocation measurements
 
 Every test assembly that asserts on an allocation counter imports `AllocationMeasurement.props`.
-The import links the region, the measurement helpers, the reporting framework and the contract tests,
-and it registers `SerializedReportingTestFramework` as the assembly's xUnit framework.
+The import links the region, the measurement helpers, the reporting framework, the contract tests and the
+`DedicatedThread` they use, and it registers `SerializedReportingTestFramework` as the assembly's xUnit framework.
 Assemblies that keep an `AllocAssert` helper forward it to `AllocationMeasurement`.
 Source linking shares the measurement contract without adding engine project references.
 
@@ -75,6 +75,31 @@ one window while the measured thread allocated nothing (#1391, #1449).
 Each message is delivered on the thread that reports it, one delivery at a time across threads, so a
 collection leaves nothing queued when it finishes. The test host still flushes fewer than ten cached
 results on its own timer, which stays far inside the budget.
+
+## Work beside a test
+
+`DedicatedThread.cs` starts work on a new thread and returns it as a task, with the result or the exception of the
+work. Use it wherever a test starts work and waits a bounded time for it. A test that uses `Task.Run` there needs a
+free pool thread within that time. Other tests of the same process can hold all of them, and the pool adds new ones
+slowly, so the test fails although the product is right.
+
+- Move both sides, the work that is held and the work that releases it.
+- When the product holds its own pool thread for the test, wait for that moment with an event on a dedicated thread.
+  A signal that goes through the pool can come too late, because the held thread may be the last one.
+- An asynchronous delegate keeps its awaits on such threads too. Code that uses `ConfigureAwait(false)` and really
+  waits, such as socket or SQL Server access, still goes on in the pool. When the test itself ends such a wait, end it
+  in `DedicatedThread.Run` with a synchronous delegate. xUnit's synchronization context sends the continuation to the
+  pool. That thread has none, so a continuation that is allowed to run inline runs there, up to its next wait.
+- A timer needs the pool as well, so a delayed release sleeps on its own thread and does not use `Task.Delay`.
+- `Task.WaitAsync` on the task of a `TaskCompletionSource` with `RunContinuationsAsynchronously` ends in the pool.
+  Between two dedicated threads use a source without that option or a `ManualResetEventSlim`. For such a task of the
+  product use `DedicatedThread.WaitAsync`.
+- A test whose subject is the pool or a scheduler keeps the pool for that subject.
+- A race without a time limit may use `Task.Run`. It gets slower on a busy runner and does not fail.
+
+`AllocationMeasurement.props` links the file, because the contract tests use it. Other test projects link it
+themselves. `BoundedThread` in Game.Tests, `TestOwnedThread` in WorldData.Tests and `LeaseTestThread` here join a
+thread instead of awaiting a task. Do not add another helper of either kind.
 
 ## Renderer scene inputs
 

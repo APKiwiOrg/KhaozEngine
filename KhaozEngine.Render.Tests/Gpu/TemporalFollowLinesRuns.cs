@@ -58,13 +58,18 @@ namespace KhaozEngine.Tests.Gpu
     {
         readonly TemporalHistoryDetail _detail;
         readonly TemporalHistoryVariants<TemporalFollowLinesRuns> _variants;
+        readonly TemporalSharedScenes? _scenes;
 
         public TemporalFollowLinesRuns() : this(TemporalHistoryDetail.Display) { }
 
-        TemporalFollowLinesRuns(TemporalHistoryDetail detail, TemporalHistoryVariants<TemporalFollowLinesRuns>? variants = null)
+        internal TemporalFollowLinesRuns(TemporalSharedScenes scenes) : this(TemporalHistoryDetail.Display, scenes: scenes) { }
+
+        TemporalFollowLinesRuns(TemporalHistoryDetail detail, TemporalHistoryVariants<TemporalFollowLinesRuns>? variants = null,
+            TemporalSharedScenes? scenes = null)
         {
             _detail = detail;
-            _variants = variants ?? new TemporalHistoryVariants<TemporalFollowLinesRuns>(this, detail, (mode, pool) => new(mode, pool));
+            _scenes = scenes;
+            _variants = variants ?? new TemporalHistoryVariants<TemporalFollowLinesRuns>(this, detail, (mode, pool) => new(mode, pool, scenes));
         }
 
         internal TemporalFollowLinesRuns For(TemporalHistoryDetail detail) => _variants.For(detail);
@@ -102,7 +107,7 @@ namespace KhaozEngine.Tests.Gpu
             var floors = new byte[TemporalGhostingRuns.TrailFrames][];
             for (int age = TemporalGhostingRuns.FirstAge; age < floors.Length; age++)
             {
-                using var fx = new TemporalFixture(w, h, s => { walk.Setup(s, preset); Detail(s); });
+                using var fx = new TemporalFixture(w, h, s => { walk.Setup(s, preset); Detail(s); }, _scenes?.Device);
                 fx.SkipPhases(phase);
                 fx.SkipFrames(Last - age + 1);
                 fx.Frames(age - 1, (s, n) => walk.Draw(s, n, false, true));
@@ -181,7 +186,7 @@ namespace KhaozEngine.Tests.Gpu
 
         byte[][] Sequence(IFollowLinesWalk walk, TemporalUpscale preset, bool box, bool lines, int phase) =>
             TemporalAcceptance.Sequence(walk.W, walk.H, s => { walk.Setup(s, preset); Detail(s); },
-                (s, n) => walk.Draw(s, n, box, lines), StillFrames, Last - StillFrames + 1, phase);
+                (s, n) => walk.Draw(s, n, box, lines), StillFrames, Last - StillFrames + 1, phase, _scenes?.Device);
     }
 
     /// <summary>

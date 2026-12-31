@@ -215,13 +215,13 @@ public class AuthExchangeOutcomeTests
         // A validator doing synchronous I/O before its first await never hands back a task to wait on, so a deadline
         // applied to that task alone starts only once the block is over.
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var entered = new ManualResetEventSlim();
+        using var exited = new ManualResetEventSlim();
         var blocking = new ScriptedValidator("discord", (_, _) =>
         {
-            entered.TrySetResult();
+            entered.Set();
             release.Task.GetAwaiter().GetResult();
-            exited.TrySetResult();
+            exited.Set();
             return Task.FromResult(IdentityValidation.Verified(
                 new VerifiedIdentity("1", "discord", "Wren", new Dictionary<string, string>())));
         });
@@ -240,11 +240,12 @@ public class AuthExchangeOutcomeTests
         {
             // Start the deadline only after the queued validator enters, so scheduling delay is not mistaken for a
             // failure to answer while synchronous provider work is blocked.
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
-            clock.ExpireDeadline();
+            Assert.True(await DedicatedThread.Run(() => entered.Wait(TimeSpan.FromSeconds(15))), "The validator never started.");
+            // The validator can hold the last pool thread, and the exchange goes on in the pool when xUnit's context is set.
+            await DedicatedThread.Run(clock.ExpireDeadline);
             AuthExchangeResult result = await pending.WaitAsync(TimeSpan.FromSeconds(15));
 
-            Assert.False(exited.Task.IsCompleted);
+            Assert.False(exited.IsSet);
             Assert.Equal((AuthExchangeOutcome.Unavailable, AuthExchangeCause.ProviderTimeout),
                 (result.Outcome, result.Cause));
             Assert.Equal(0, store.Calls);
@@ -252,8 +253,8 @@ public class AuthExchangeOutcomeTests
         finally
         {
             release.TrySetResult();
-            if (entered.Task.IsCompleted)
-                await exited.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            if (entered.IsSet)
+                Assert.True(await DedicatedThread.Run(() => exited.Wait(TimeSpan.FromSeconds(15))), "The validator never ended.");
         }
     }
 

@@ -171,7 +171,7 @@ public sealed class FrameHistoryRecorderTests
             recorder.Encoder.Enqueue(Raw(recorder, recorder.Now));
             Assert.True(entered.Wait(Long));
 
-            releaser = Task.Run(() =>
+            releaser = DedicatedThread.Run(() =>
             {
                 Thread.Sleep(25);
                 release.Set();

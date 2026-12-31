@@ -73,28 +73,36 @@ void Measure(string name, int width, bool grid)
     window.BeginFrame(width, height, 1, 0, true);
     window.PendingPreparation?.GetAwaiter().GetResult();
     window.BeginFrame(width, height, 1, 0, true);
-    var parts = new List<(Vector4 Bounds, string Style, string? Text)>();
+    var parts = new List<(Vector4 Bounds, string Style, string? Text, bool Icon, bool SoftText)>();
     if (grid)
     {
         for (int pane = 0; pane < 2; pane++)
         {
             float x = 410 + pane * 570;
-            parts.Add((new(x, 145, 530, 650), "sample.panel", null));
+            parts.Add((new(x, 145, 530, 650), pane == 0 ? "sample.panel.shadow" : "sample.panel", null, false, false));
             for (int i = 0; i < 65; i++)
-                parts.Add((new(x + 20 + i % 8 * 61, 210 + i / 8 * 59, 55, 53), "sample.cell", i % 2 == 0 ? "12" : null));
+            {
+                string style = i % 4 == 1 ? "sample.frame" : i < 54 ? "sample.picture" : "sample.cell";
+                parts.Add((new(x + 20 + i % 8 * 61, 210 + i / 8 * 59, 55, 53), style,
+                    i % 2 == 1 ? "12" : null, i % 3 != 2 && i < 57, i % 4 == 3));
+            }
         }
     }
     else
     {
-        parts.Add((new(510, 170, 900, 700), "sample.panel", null));
+        parts.Add((new(0, 0, 1920, 1080), "scrim", null, false, false));
+        parts.Add((new(510, 170, 900, 700), "sample.panel", null, false, false));
         for (int i = 0; i < 28; i++)
-            parts.Add((new(560 + i % 2 * 420, 245 + i / 2 * 40, 365, 32), "sample.control", "Sample value"));
+        {
+            string style = i < 15 ? "sample.frame" : i < 22 ? "sample.picture" : "sample.cell";
+            parts.Add((new(560 + i % 2 * 420, 245 + i / 2 * 40, 365, 32), style, "Sample value", false, false));
+        }
     }
     using var oldIcon = old.Core.CreateTexture([230, 150, 120, 210], 1, 1);
     using var newIcon = themed.Core.CreateTexture([230, 150, 120, 210], 1, 1);
     var oldParts = parts.Select(part => (
         Bounds: new Rect(part.Bounds.X * scale, part.Bounds.Y * scale, part.Bounds.Z * scale, part.Bounds.W * scale),
-        part.Style,
+        part.Style, part.Icon,
         Button: new Button(new Rect(part.Bounds.X * scale, part.Bounds.Y * scale, part.Bounds.Z * scale, part.Bounds.W * scale),
             part.Text == null ? default(LocalizedText) : (LocalizedText)new StringId(part.Text), oldFont),
         Panel: new Panel(new Rect(part.Bounds.X * scale, part.Bounds.Y * scale, part.Bounds.Z * scale, part.Bounds.W * scale)))).ToArray();
@@ -104,9 +112,11 @@ void Measure(string name, int width, bool grid)
         old.Batch.Begin();
         foreach (var part in oldParts)
         {
-            if (part.Style == "sample.panel") part.Panel.Draw(old.Batch, old.White);
+            if (part.Style == "scrim")
+                old.Batch.Draw(old.White, part.Bounds, Color.FromBytes(0, 0, 0, 102));
+            else if (part.Style.StartsWith("sample.panel", StringComparison.Ordinal)) part.Panel.Draw(old.Batch, old.White);
             else part.Button.Draw(old.Batch, old.White);
-            if (part.Style == "sample.cell") old.Batch.Draw(oldIcon,
+            if (part.Icon) old.Batch.Draw(oldIcon,
                 new Rect(part.Bounds.X + 8 * scale, part.Bounds.Y + 8 * scale, 26 * scale, 26 * scale), Color.White);
         }
         old.Batch.End();
@@ -119,17 +129,18 @@ void Measure(string name, int width, bool grid)
         for (int i = 0; i < parts.Count; i++)
         {
             var part = parts[i];
-            bool panel = part.Style == "sample.panel";
+            bool panel = part.Style.StartsWith("sample.panel", StringComparison.Ordinal);
             if (panel)
             {
-                if (i != 0) paint.EndWindow();
+                if (i != 0 && grid) paint.EndWindow();
                 paint.BeginWindow(part.Bounds);
             }
             var box = paint.BeginBox(part.Bounds, frame.Assets.Styles.Style(part.Style), StyleState.Rest, window: panel);
-            if (part.Style == "sample.cell") paint.Content(box, newIcon.Handle,
+            if (part.Icon) paint.Content(box, newIcon.Handle,
                 new Vector4(part.Bounds.X + 8, part.Bounds.Y + 8, 26, 26), new(0, 0, 1, 1), linear: true);
             if (part.Text is not null)
-                frame.Paint.Text.Label(frame.Assets, box, part.Text, part.Bounds, layouts[i], ThemeTextAnchor.Centre);
+                frame.Paint.Text.Text(frame.Assets, box, frame.Assets.Styles.Text(part.SoftText ? "sample.soft" : "text.label"),
+                    part.Text, part.Bounds, layouts[i], ThemeTextAnchor.Centre);
             paint.EndBox(box);
         }
         paint.EndWindow();
@@ -166,12 +177,14 @@ static void CreateTheme(string folder)
         {
           "format": 1,
           "extends": "plain",
-          "pictures": {"edge": {"file": "edge.png", "parts": 9, "cut": [4,4,4,4]}},
-          "texts": {"sample.ink": {"parent":"text.label", "outline":{"width":1,"color":"#14181c"}, "shadow":{"offset":[1,2],"soft":2,"color":"#08090ab0"}}},
+          "pictures": {"edge": {"file": "edge.png", "parts": 9, "cut": [4,4,4,4]}, "tile": {"file": "edge.png"}},
+          "texts": {"sample.soft": {"parent":"text.label", "shadow":{"offset":[1,2],"soft":2,"color":"#08090ab0"}}},
           "styles": {
-            "sample.panel": {"parent":"window","rest":{"shadow":{"offset":[0,4],"soft":10,"color":"#00000090"},"picture":"edge","light":{"name":"edge","opacity":0.4}}},
-            "sample.cell": {"parent":"button","text":"sample.ink","rest":{"fill":"#3f474f","picture":"edge","inner":{"offset":[0,1],"soft":4,"color":"#08090ac0"}}},
-            "sample.control": {"parent":"button","text":"sample.ink","rest":{"fill":"#293e4e","shadow":{"offset":[0,2],"soft":5,"color":"#090b0d80"},"picture":"edge","light":{"name":"edge","opacity":0.3}}}
+            "sample.panel": {"parent":"window","rest":{"picture":"edge","light":{"name":"edge","opacity":0.4}}},
+            "sample.panel.shadow": {"parent":"sample.panel","rest":{"shadow":{"offset":[0,4],"soft":10,"color":"#00000090"}}},
+            "sample.cell": {"parent":"button","rest":{"fill":"#3f474f","border":"none"}},
+            "sample.frame": {"parent":"sample.cell","rest":{"picture":"edge"}},
+            "sample.picture": {"parent":"sample.cell","rest":{"picture":"tile","cover":{"name":"tile","opacity":0.3}}}
           }
         }
         """);

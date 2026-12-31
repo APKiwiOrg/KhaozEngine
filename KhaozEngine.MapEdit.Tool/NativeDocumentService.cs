@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Support;
 
@@ -68,8 +69,11 @@ public static class NativeDocumentService
         }
         catch (MapDocumentException ex)
         {
+            // The resolved map no longer knows which building gave a name.
+            string roofs = ex.SubjectKind == "roof placement"
+                ? string.Concat(MapRoofReport.Of(document, storagePath, host: null).Findings.Select(f => " " + f.Message)) : "";
             throw ex.WithSourceName(storagePath,
-                $"{context}: native document failed complete validation against resources under '{resourceRoot}'. {ex.Message}", resourceRoot: resourceRoot);
+                $"{context}: native document failed complete validation against resources under '{resourceRoot}'. {ex.Message}{roofs}", resourceRoot: resourceRoot);
         }
     }
 

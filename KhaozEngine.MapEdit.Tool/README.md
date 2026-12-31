@@ -644,7 +644,17 @@ the native surface storage closure without loading cold content into the session
 byte and semantic integrity, references and incident bookkeeping, not geometry or navigation certification.
 `WholeWorldChecked`, `WholeWorldValid`, and
 `WholeWorldErrors` report that separate pass. `Valid` includes whole-world validity only when the option was
-requested. `bake_region` freezes a scatter layer's procedural output over a world rect
+requested.
+
+A native document also gets a check of its roof names. `RoofErrors` lists every name of the map or of a standing
+building that hits no object, and with a render policy also every name of an object with an animated asset, each with
+the building that gives it. Windows of such a map are refused in the game, so `Valid` is false. `MapDocumentValidator`
+sees neither the names inside a prefab nor what is animated: only the `AnimatedAssets` of the game's render policy
+say that. Without a policy `RoofsUnchecked` says that animated objects were not checked. `map_save` writes the map
+and lists animated roofs in `Warnings`, because the policy can change without the map. It refuses a name without an
+object, as before.
+
+`bake_region` freezes a scatter layer's procedural output over a world rect
 into authored placements (`baked-<layer>-N`, an explicit ground Y, tagged `baked`) plus a covering
 exclusion scoped to that layer, so a designer can hand-tune what was procedural. `freeze_zone` is the
 whole-document terminal form: it bakes every scatter layer and companion layer across the document bounds

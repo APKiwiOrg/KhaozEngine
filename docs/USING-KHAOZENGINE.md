@@ -17427,7 +17427,10 @@ tile of a windowed document against the tile schema. `SchemaScope` reports `docu
 saved directory, including native surface byte/semantic integrity, references and incident bookkeeping.
 This is not geometry or navigation certification. `WholeWorldChecked`, `WholeWorldValid`, and `WholeWorldErrors` describe that separate
 on-disk check, which does not replace validation of unsaved loaded edits. A failed requested whole-world
-check makes the overall `Valid` result false.
+check makes the overall `Valid` result false. For a native document `RoofErrors` names every roof reference that hits
+nothing or, with the game's render policy, an object with an animated asset. `MapDocumentValidator` cannot know what is
+animated, so without a policy `RoofsUnchecked` says that this was not checked. `map_save` and the editor only warn of
+an animated roof. `MapRoofCheck.Find(source, animatedAssetIds)` is the same check for a captured source.
 
 **Native marker consumers.** `map_open(path, manifestPaths?, markerOptionsJson?)` accepts caller role vocabulary and
 the Surface owner used to read unadopted legacy spawns. `map_summary.markers` reports the effective marker total,

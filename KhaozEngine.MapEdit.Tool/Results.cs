@@ -13,8 +13,11 @@ public sealed record OpenResult(string Path, string Id, string DisplayName, MapS
 /// rect centre, and the rest of the rect renders terrain only.</summary>
 public sealed record TopDownRender(byte[] Png, bool Capped, float CoveredReach);
 
-/// <summary>Result of a save: the path written and whether it was saved.</summary>
-public sealed record SaveResult(string Path, bool Saved);
+/// <summary>Result of a save: the path written and whether it was saved. Warnings name what windows of a native map will refuse.</summary>
+public sealed record SaveResult(string Path, bool Saved)
+{
+    public IReadOnlyList<string> Warnings { get; init; } = System.Array.Empty<string>();
+}
 
 /// <summary>The loaded window of the open document: <see cref="Tiled"/> false for a monolithic or in-memory
 /// document, in which case every other field is its default. <see cref="Windowed"/> is the tiled document's
@@ -54,6 +57,10 @@ public sealed record ValidateResult(bool StructuralValid, IReadOnlyList<string> 
     public bool ClosureChecked { get; init; }
     public bool ClosureValid { get; init; }
     public IReadOnlyList<string> ClosureErrors { get; init; } = System.Array.Empty<string>();
+    /// <summary>The roof names of a native document that hit nothing or an animated object, each with who gives it.</summary>
+    public IReadOnlyList<string> RoofErrors { get; init; } = System.Array.Empty<string>();
+    /// <summary>What the check of the roof names left out and why, or null.</summary>
+    public string? RoofsUnchecked { get; init; }
 }
 
 /// <summary>A flat snapshot of the open document: identity, bounds, terrain seed and water level, the feature

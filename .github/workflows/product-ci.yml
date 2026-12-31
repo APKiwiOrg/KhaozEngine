@@ -575,7 +575,8 @@ jobs:
     needs: scope
     if: >-
       !inputs.native-library && !inputs.linux-only && !cancelled() && github.event.action != 'unlabeled' &&
-      needs.scope.result == 'success' && needs.scope.outputs.windows-test-parts != '[]'
+      needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+      needs.scope.outputs.group-reuse != 'true' && needs.scope.outputs.windows-test-parts != '[]'
     runs-on: windows-2025
     timeout-minutes: 20
     steps:

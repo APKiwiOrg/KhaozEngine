@@ -1138,6 +1138,7 @@ def load_finish(matcher, jobs):
 def full_scope_run(event, outputs=None):
     scope = {'full': 'true', 'reuse': 'false', 'group-reuse': 'false', 'native': 'true', 'candidate': 'true',
              'build': 'true', 'water': 'true', 'physics': 'true', 'segments': '[]', 'test-parts': '[1,2,3]',
+             'windows-test-parts': json.dumps(planner()[0].full_windows_test_parts()), 'windows-test-stage': 'current',
              'ready-build': 'true', 'pr-gpu': 'true', 'pr-terrain': 'true', 'pr-nav': 'true', 'pr-tooling': 'true',
              'pr-tooling-suites': '["renderer","nav","items","coverage","physics-trace"]',
              'pr-tooling-rids': '["linux-x64","osx-arm64","win-x64"]',
@@ -1155,7 +1156,7 @@ def check_unbuilt_native_consumers(matcher, jobs):
         'linux-arm64': {'native-managed-linux-arm64', 'native-physics'},
         'osx-arm64': {'water-arm64', 'native-managed-osx-arm64', 'native-gpu-osx-arm64',
                       'gpu-pr-metal', 'terrain-pr-macos', 'tooling-pr-macos'},
-        'win-x64': {'native-managed-win-x64', 'native-physics', 'gpu-pr', 'terrain-pr', 'tooling-pr'},
+        'win-x64': {'windows-tests', 'native-managed-win-x64', 'native-physics', 'gpu-pr', 'terrain-pr', 'tooling-pr'},
     }
     downstream = {'native-pack', 'native-smoke', 'native-smoke-unsupported'}
     for rid, direct_and_indirect in dependents.items():
@@ -1430,10 +1431,12 @@ def check_merge_group_jobs(scratch):
         expected = {'scope', 'test-secrets', 'base-checks', 'ci-passed'}
         if metal:
             expected.add('gpu-pr-metal')
-        assert {name for name, result in results.items() if result == 'success'} == expected
+        passed = {name for name, result in results.items() if result == 'success'}
+        assert passed == expected, (metal, renderer, passed ^ expected)
         # A landing that reuses no run still draws the tooling's device tests on a Mac.
-        results = full_scope_run('merge_group', outputs | {'group-reuse': 'false'}).with_results(jobs, {})
+        results = full_scope_run('merge_group', outputs | {'group-reuse': 'false', 'windows-test-stage': 'retained'}).with_results(jobs, {})
         assert (results['tooling-pr-macos'] == 'success') == renderer, results
+        assert results['windows-test-output'] == results['windows-tests'] == 'success', results
 
 
 def check_headless_tooling():

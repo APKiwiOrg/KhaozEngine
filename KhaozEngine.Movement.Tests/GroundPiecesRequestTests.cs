@@ -82,6 +82,20 @@ public sealed class GroundPiecesRequestTests
         Assert.Empty(pieces.World.Searches);
     }
 
+    [Fact]
+    public void AWaitingMoverRetargetsEvenWithinTheUsualCorridorTolerance()
+    {
+        using var pieces = Edge();
+        using var context = Ground();
+        var mover = new MoveToRange(pieces.Navigation);
+        Assert.Equal(RangeMoveStatus.WaitingForPath, Tick(mover, 65.1f, context));
+
+        RangeMoveStatus next = Tick(mover, 66.4f, context);
+
+        mover.Reset();
+        Assert.Equal(RangeMoveStatus.Following, next);
+    }
+
     private static PathWorldLoader Edge()
     {
         var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(128, 64, Tuning.CapsuleRadius), InOneSquare);

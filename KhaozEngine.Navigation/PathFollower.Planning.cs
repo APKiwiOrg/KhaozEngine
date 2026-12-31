@@ -15,7 +15,7 @@ public sealed partial class PathFollower
     internal readonly struct IncrementalPlanning;
 
     Vector3 _requestOrigin;
-    Vector3 _requestAnchor;
+    NavGoalRegion? _requestGoal;
 
     static readonly PathWorkBudget WholeQuestion = new(int.MaxValue);
 
@@ -41,6 +41,7 @@ public sealed partial class PathFollower
         _request.Cancel();
         _request.Result?.LetGo();
         _request = null;
+        _requestGoal = null;
     }
 
     /// <summary>Resets from a tick that has already selected its planning mode.</summary>
@@ -96,7 +97,7 @@ public sealed partial class PathFollower
             .BeginPath(position, region, radius, _config.Budget, _config.Planning?.Workspaces);
         _request = request;
         _requestOrigin = position;
-        _requestAnchor = region.Anchor;
+        _requestGoal = region;
         LeaveRoute();
         _drop = null;
         _freshRegionTerminal = false;
@@ -119,7 +120,7 @@ public sealed partial class PathFollower
         PathPlanRequest request = _request!;
         if (request.State == PathPlanState.Pending)
         {
-            if (request.WaitsForMap && _cooldown == 0f && IsOutdated(request, position, region.Anchor))
+            if (request.WaitsForMap && _cooldown == 0f && IsOutdated(request, position, region))
             {
                 CancelPlanning();
                 bool ready = BeginPlanning(position, region, radius);
@@ -141,19 +142,19 @@ public sealed partial class PathFollower
     }
 
     // A block can take any time to come, so a question that waits for one follows its goal and its body.
-    bool IsOutdated(PathPlanRequest request, Vector3 position, Vector3 anchor)
-        => Vector2.Distance(new(anchor.X, anchor.Z), new(_requestAnchor.X, _requestAnchor.Z)) > _config.GoalRetargetTolerance
-            || MathF.Abs(anchor.Y - _requestAnchor.Y) > _config.GoalRetargetVerticalTolerance
-            || !request.StartsFrom(position);
+    bool IsOutdated(PathPlanRequest request, Vector3 position, NavGoalRegion region)
+        => !ReferenceEquals(region, _requestGoal) || !request.StartsFrom(position);
 
     void Adopt(NavPath path)
     {
+        Vector3 anchor = _requestGoal!.Anchor;
         _request = null;
+        _requestGoal = null;
         _path = path;
         _freshRegionTerminal = false;
         _index = 0;
-        _plannedGoalXz = new(_requestAnchor.X, _requestAnchor.Z);
-        _plannedGoalY = _requestAnchor.Y;
+        _plannedGoalXz = new(anchor.X, anchor.Z);
+        _plannedGoalY = anchor.Y;
         _planOriginXz = new(_requestOrigin.X, _requestOrigin.Z);
         _cooldown = _config.ReplanCooldownSeconds;
     }

@@ -13,7 +13,16 @@ namespace khaoz::worlddata::nav {
 
 template <class Ground> void basic_search<Ground>::begin(const selection& selected, const search_request& request) {
     workspace_.reset();
-    ground_.select(selected, request.radius);
+    if constexpr (Ground::whole_map) {
+        ground_.select(selected, request.radius);
+    } else {
+        auto taking = selected;
+        if (!taking.reads) {
+            workspace_.reads_.begin(request.block_limit, request.close_missing);
+            taking.reads = &workspace_.reads_;
+        }
+        ground_.select(taking, request.radius);
+    }
     request_ = request;
     answer_ = {};
     phase_ = search_phase::done;

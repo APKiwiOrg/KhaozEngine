@@ -8,6 +8,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/block.cpp
     nav/block_components.cpp
     nav/block_digest.cpp
+    nav/block_reads.cpp
     nav/column_interest.cpp
     nav/endpoint_snap.cpp
     nav/exclusions.cpp
@@ -19,9 +20,12 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/map_cut.cpp
     nav/map_ground.cpp
     nav/map_input.cpp
+    nav/nav_retirement.cpp
     nav/path_world.cpp
+    nav/path_world_store.cpp
     nav/relied_blocks.cpp
     nav/rest_height.cpp
+    nav/route_blocks.cpp
     nav/route_pull.cpp
     nav/route_query.cpp
     nav/search.cpp
@@ -34,9 +38,11 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/square_read.cpp
     nav/square_write.cpp
     nav/straightening.cpp
+    nav/world_area.cpp
     nav/world_areas.cpp
     nav/world_columns.cpp
     nav/world_ground.cpp
+    nav/world_revisions.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"

@@ -1,6 +1,10 @@
 #include "route_query.hpp"
+#include "path_world_store.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <limits>
+#include <tuple>
 
 namespace khaoz::worlddata::nav {
 
@@ -13,6 +17,10 @@ template <class Ground> void ground_route<Ground>::begin(const selection& select
         cells_.push_back({cell.layer, cell.x, cell.z});
     question_.search.goal.cells = cells_;
     question_.cells = {};
+    start(selected);
+}
+
+template <class Ground> void ground_route<Ground>::start(const selection& selected) {
     result_ = {};
     state_ = route_state::running;
     if constexpr (Ground::whole_map) {
@@ -20,8 +28,11 @@ template <class Ground> void ground_route<Ground>::begin(const selection& select
             begin_search(selected);
             return;
         }
+        ground_.select(selected, question_.search.radius);
+    } else {
+        reads_.begin(question_.search.block_limit, question_.search.close_missing);
+        ground_.select({selected.owner, selected.body, selected.areas, &reads_}, question_.search.radius);
     }
-    ground_.select(selected, question.search.radius);
     if (ground_.empty()) {
         finish(route_state::finished);
         return;
@@ -30,7 +41,77 @@ template <class Ground> void ground_route<Ground>::begin(const selection& select
     stage_ = stage::admit_start;
 }
 
+template <class Ground>
+void ground_route<Ground>::take_list(const selection& selected, bool close_missing)
+    requires(!Ground::whole_map)
+{
+    question_.search.close_missing |= close_missing;
+    if (state_ == route_state::changed) {
+        start(selected);
+        return;
+    }
+    if (state_ != route_state::running && state_ != route_state::missing_block)
+        return;
+    const bool newer = selected.owner != ground_.selected().owner;
+    if (newer && !reads_.compatible(*selected.owner)) {
+        invalidate();
+        return;
+    }
+    auto taking = selected;
+    taking.reads = &reads_;
+    if (newer) {
+        reads_.take_list(*selected.owner, question_.search.close_missing);
+        ground_.take_list(taking);
+        if (endpoint_)
+            endpoint_->take_list();
+        straightening_.take_list();
+    } else {
+        reads_.set_closed(question_.search.close_missing);
+        ground_.ask_again();
+    }
+    if (stage_ == stage::search && search_)
+        search_->rebind_list(taking);
+    result_.missing = {};
+    state_ = route_state::running;
+}
+
+template <class Ground>
+void ground_route<Ground>::invalidate() noexcept
+    requires(!Ground::whole_map)
+{
+    finish(route_state::changed);
+    result_ = {};
+}
+
+namespace {
+template <class T> auto bits(T value) noexcept { return std::bit_cast<std::array<std::byte, sizeof(T)>>(value); }
+
+auto goal_values(const search_goal& goal) noexcept {
+    return std::tuple(goal.kind, bits(goal.anchor), bits(goal.target), bits(goal.half_extents), bits(goal.extent),
+                      bits(goal.range), bits(goal.target_radius), bits(goal.target_half_height), bits(goal.body_radius),
+                      bits(goal.body_half_height), bits(goal.yaw_cosine), bits(goal.yaw_sine));
+}
+} // namespace
+
+template <class Ground>
+bool ground_route<Ground>::matches(const route_question& question) const noexcept
+    requires(!Ground::whole_map)
+{
+    const auto& old = question_.search;
+    const auto& new_request = question.search;
+    return question_.straighten == question.straighten && bits(old.start) == bits(new_request.start) &&
+           bits(old.radius) == bits(new_request.radius) && bits(old.snap_radius) == bits(new_request.snap_radius) &&
+           old.cell_limit == new_request.cell_limit && old.block_limit == new_request.block_limit &&
+           old.walk_only == new_request.walk_only && goal_values(old.goal) == goal_values(new_request.goal) &&
+           std::ranges::equal(cells_, question.cells, [](node cell, const khaoz_nav_cell& asked) {
+               return cell == node{asked.layer, asked.x, asked.z};
+           });
+}
+
 template <class Ground> uint64_t ground_route<Ground>::run(uint64_t quota, route_work* meter) {
+    if constexpr (!Ground::whole_map)
+        if (state_ != route_state::running)
+            return 0;
     meter_ = meter;
     const auto limit = quota == 0 ? std::numeric_limits<uint64_t>::max() : quota;
     uint64_t spent = 0;
@@ -51,6 +132,8 @@ template <class Ground> uint64_t ground_route<Ground>::run(uint64_t quota, route
             break;
         }
     }
+    if constexpr (!Ground::whole_map)
+        result_.used_closed = reads_.used_closed();
     return spent;
 }
 
@@ -61,6 +144,8 @@ template <class Ground> void ground_route<Ground>::abandon() noexcept {
 
 template <class Ground> void ground_route<Ground>::finish(route_state state) noexcept {
     state_ = state;
+    if constexpr (!Ground::whole_map)
+        result_.used_closed = reads_.used_closed();
     stage_ = stage::done;
     search_.reset();
     endpoint_.reset();
@@ -69,8 +154,14 @@ template <class Ground> void ground_route<Ground>::finish(route_state state) noe
 }
 
 template <class Ground> std::size_t ground_route<Ground>::storage_bytes() const noexcept {
+    const auto block_storage = [&] {
+        if constexpr (Ground::whole_map)
+            return std::size_t{0};
+        else
+            return reads_.storage_bytes();
+    }();
     return workspace_.storage_bytes() - sizeof(workspace_) + straightening_.storage_bytes() +
-           cells_.capacity() * sizeof(node);
+           cells_.capacity() * sizeof(node) + block_storage;
 }
 
 template <class Ground> void ground_route<Ground>::pay(charge next, uint32_t count, uint64_t& spent) noexcept {
@@ -81,12 +172,18 @@ template <class Ground> void ground_route<Ground>::pay(charge next, uint32_t cou
 }
 
 template <class Ground> bool ground_route<Ground>::waits() noexcept {
-    if constexpr (!Ground::whole_map)
-        if (const auto missing = ground_.lacking()) {
-            result_.missing = *missing;
-            finish(route_state::missing_block);
+    if constexpr (!Ground::whole_map) {
+        if (ground_.limited()) {
+            finish(route_state::block_limit);
             return true;
         }
+        if (const auto missing = ground_.lacking()) {
+            result_.missing = *missing;
+            result_.used_closed = reads_.used_closed();
+            state_ = route_state::missing_block;
+            return true;
+        }
+    }
     return false;
 }
 
@@ -128,10 +225,17 @@ bool ground_route<Ground>::search(basic_search<Ground>& search, uint64_t quota, 
     const auto found = search.result();
     if (found.state == search_state::work_limit)
         return false;
-    if (found.state == search_state::missing_block) {
-        result_.missing = found.missing;
-        finish(route_state::missing_block);
-        return true;
+    if constexpr (!Ground::whole_map) {
+        if (found.state == search_state::missing_block) {
+            result_.missing = found.missing;
+            result_.used_closed = found.used_closed;
+            state_ = route_state::missing_block;
+            return false;
+        }
+        if (found.state == search_state::block_limit) {
+            finish(route_state::block_limit);
+            return true;
+        }
     }
     if (found.state != search_state::ready) {
         const bool cells = question_.search.goal.kind == goal_kind::cells;
@@ -175,6 +279,7 @@ void route_query::begin(const view& selected, const route_question& question) {
     if (in_world_)
         world_->abandon();
     in_world_ = false;
+    held_world_ = {};
     map_.begin(selected, question);
 }
 
@@ -183,15 +288,56 @@ void route_query::begin(const world_view& selected, const route_question& questi
         world_ = std::make_unique<ground_route<world_ground>>();
     map_.abandon();
     in_world_ = true;
+    held_world_ = selected;
+    change_reported_ = false;
     world_->begin(selected, question);
 }
 
-uint64_t route_query::run(uint64_t quota) { return in_world_ ? world_->run(quota, meter_) : map_.run(quota, meter_); }
+bool route_query::matches(const world_view& selected, const route_question& question) const noexcept {
+    return in_world_ && world_->state() != route_state::idle && held_world_.stream == selected.stream &&
+           held_world_.body == selected.body && held_world_.areas == selected.areas && world_->matches(question);
+}
+
+void route_query::take_list(const world_view& selected, bool close_missing) {
+    if (held_world_.pin && held_world_.pin->changed())
+        evict_world(*held_world_.pin);
+    if (world_->state() == route_state::finished || (world_->state() == route_state::changed && !change_reported_))
+        return;
+    change_reported_ = false;
+    world_->take_list(selected, close_missing);
+    if (world_->state() != route_state::changed)
+        held_world_ = selected;
+    else {
+        held_world_.owner.reset();
+        held_world_.pin.reset();
+    }
+}
+
+void route_query::evict_world(const world_hold& held) noexcept {
+    if (held_world_.pin.get() == &held) {
+        world_->invalidate();
+        change_reported_ = false;
+        held_world_.owner.reset();
+        held_world_.pin.reset();
+    }
+}
+
+uint64_t route_query::run(uint64_t quota) {
+    if (!in_world_)
+        return map_.run(quota, meter_);
+    if (held_world_.pin && held_world_.pin->changed())
+        evict_world(*held_world_.pin);
+    const auto spent = world_->run(quota, meter_);
+    if (held_world_.pin && held_world_.pin->changed())
+        evict_world(*held_world_.pin);
+    return spent;
+}
 
 void route_query::abandon() noexcept {
     map_.abandon();
     if (world_)
         world_->abandon();
+    held_world_ = {};
 }
 
 route_state route_query::state() const noexcept { return in_world_ ? world_->state() : map_.state(); }

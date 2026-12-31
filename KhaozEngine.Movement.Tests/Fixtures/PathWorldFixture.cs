@@ -30,7 +30,8 @@ internal static unsafe class PathWorldFixture
     private const uint AllBlocks = 0xffff;
 
     /// <summary>The path world of a whole profile with every block loaded.</summary>
-    internal static NavNativeHandle Load(GroundNavigation navigation, PathWorldPlace? chosen = null)
+    internal static NavNativeHandle Load(GroundNavigation navigation, PathWorldPlace? chosen = null,
+        NavNativeHandle? budget = null)
     {
         PhysicsNavColumns ground = navigation.Footprint.Columns;
         PhysicsNavBakeOptions options = ground.Options;
@@ -67,8 +68,10 @@ internal static unsafe class PathWorldFixture
                     origin_x = place.OriginX,
                     origin_z = place.OriginZ,
                     edge = Edge(options),
+                    budget = budget?.Token ?? 0,
                 };
                 NavNativeHandle? world = NavNativeHandle.CreateWorld(&desc, out khaoz_nav_refusal refusal);
+                GC.KeepAlive(budget);
                 Assert.Equal((0u, 0u), (refusal.present, refusal.reason));
                 Assert.NotNull(world);
                 return world;

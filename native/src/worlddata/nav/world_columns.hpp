@@ -1,5 +1,6 @@
 #pragma once
 
+#include "block_reads.hpp"
 #include "footprint.hpp"
 #include "path_world.hpp"
 
@@ -21,8 +22,8 @@ class world_columns {
     };
 
     world_columns() = default;
-    world_columns(const path_world& world, uint32_t body) noexcept
-        : world_(&world), numbers_(&world.identity().bodies[body].numbers), body_(body) {}
+    world_columns(const path_world& world, uint32_t body, block_reads* reads = nullptr) noexcept
+        : world_(&world), numbers_(&world.identity().bodies[body].numbers), body_(body), reads_(reads) {}
 
     [[nodiscard]] static constexpr bool present() noexcept { return true; }
     [[nodiscard]] const khaoz_nav_body& body() const noexcept { return *numbers_; }
@@ -74,7 +75,13 @@ class world_columns {
         return enter(block_of(x, z)) ? block_ : nullptr;
     }
 
-    [[nodiscard]] bool waits() const noexcept { return lacking_.has_value(); }
+    [[nodiscard]] bool waits() const noexcept { return lacking_.has_value() || limited(); }
+    [[nodiscard]] bool limited() const noexcept { return reads_ && reads_->limited(); }
+    [[nodiscard]] bool require(const loaded_block* found, int x, int z) const noexcept {
+        if (found)
+            return !reads_ || reads_->observe(found->place, found->facts.get());
+        return absent(block_of(x, z));
+    }
     [[nodiscard]] std::optional<block_place> lacking() const noexcept { return lacking_; }
     void ask_again() const noexcept { lacking_.reset(); }
     void miss(block_place place) const noexcept {
@@ -87,10 +94,12 @@ class world_columns {
         return (block_ && block_->place == place) || find(place, required);
     }
     [[nodiscard]] bool find(block_place place, bool required) const noexcept;
+    [[nodiscard]] bool absent(block_place place) const noexcept;
 
     const path_world* world_{};
     const khaoz_nav_body* numbers_{};
     uint32_t body_{};
+    block_reads* reads_{};
     // One question has these columns for itself, so what it saw last needs no guard.
     mutable const loaded_block* block_{};
     mutable const surface_columns* read_{};

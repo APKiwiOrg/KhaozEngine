@@ -71,6 +71,28 @@ level_map strip() {
     return map;
 }
 
+struct stream_question {
+    nav_test::search_token search;
+    std::array<khaoz_nav_waypoint, 256> waypoints;
+    khaoz_nav_world_question input{};
+
+    stream_question(khaoz_worldstore_token world, const nav_test::loaded_world& loaded) {
+        input.byte_size = sizeof(input);
+        input.abi_version = khaoz_native_abi_version();
+        input.question =
+            nav_test::point_question(world, search.value, loaded.feet({0, 2, 2}), loaded.feet({0, 136, 2}));
+        input.question.radius = 0.2F;
+        input.waypoints = waypoints.data();
+        input.waypoint_capacity = static_cast<uint32_t>(waypoints.size());
+    }
+
+    khaoz_nav_world_answer ask() const {
+        khaoz_nav_world_answer answer{};
+        REQUIRE(khaoz_nav_world_path(&input, &answer) == KHAOZ_OK);
+        return answer;
+    }
+};
+
 } // namespace
 
 TEST_SUITE("nav_world_handles") {
@@ -86,10 +108,6 @@ TEST_SUITE("nav_world_handles") {
         khaoz_nav_refusal refusal{};
         REQUIRE(khaoz_nav_world_create(&desc, &world, &refusal) == KHAOZ_OK);
         REQUIRE(refusal.present == 0);
-        REQUIRE(khaoz_nav_world_put(world, &some[1], 1, &whole, &refusal) == KHAOZ_OK);
-        REQUIRE(refusal.present == 0);
-        for (const auto blocks : some)
-            REQUIRE(khaoz_nav_blocks_release(blocks) == KHAOZ_OK);
 
         const nav_test::search_token search;
         auto question = nav_test::point_question(world, search.value, loaded.feet({0, 2, 2}), loaded.feet({0, 100, 2}));
@@ -103,6 +121,11 @@ TEST_SUITE("nav_world_handles") {
         far.resume = 1;
         CHECK(nav_test::ask(far).answer.reason == KHAOZ_NAV_REASON_NOTHING_TO_RESUME);
         far.resume = 0;
+        REQUIRE(khaoz_nav_world_view(world, 0, 0, &whole) == KHAOZ_OK);
+        REQUIRE(khaoz_nav_world_change(world, &some[1], 1, nullptr, 0, &refusal) == KHAOZ_OK);
+        REQUIRE(refusal.present == 0);
+        for (const auto blocks : some)
+            REQUIRE(khaoz_nav_blocks_release(blocks) == KHAOZ_OK);
         far.view = whole;
         const auto over_all = nav_test::ask(far);
         REQUIRE(over_all.answer.status == KHAOZ_NAV_STATUS_COMPLETE);
@@ -195,6 +218,32 @@ TEST_SUITE("nav_world_handles") {
         std::array<uint32_t, 3> starts{};
         CHECK(khaoz_nav_read_columns(world, 63, 2, 2, 1, starts.data(), nullptr, 0, &needed) ==
               KHAOZ_ERROR_UNSUPPORTED);
+        std::array<khaoz_nav_world_verdict, 3> detailed_starts{};
+        REQUIRE(khaoz_nav_world_find_starts(world, feet.data(), 3, cells.data(), detailed_starts.data()) == KHAOZ_OK);
+        for (const auto index : {0U, 2U}) {
+            CHECK(detailed_starts[index].need.present == 1);
+            CHECK(detailed_starts[index].need.block.x == 1);
+            CHECK(detailed_starts[index].need.block.z == 0);
+        }
+        CHECK(detailed_starts[1].need.present == 0);
+        std::array<khaoz_nav_world_verdict, 2> detailed_segments{};
+        REQUIRE(khaoz_nav_world_check_segments(world, KHAOZ_NAV_SEGMENT_WALK, segments.data(), 2,
+                                               detailed_segments.data()) == KHAOZ_OK);
+        CHECK(detailed_segments[0].need.present == 1);
+        CHECK(detailed_segments[0].need.block.x == 1);
+        CHECK(detailed_segments[1].need.present == 0);
+        khaoz_nav_block_need missing_cells{};
+        REQUIRE(khaoz_nav_world_list_cells(world, feet[2], 1.0F, listed.data(), 32, &needed, &missing_cells) ==
+                KHAOZ_OK);
+        CHECK(missing_cells.present == 1);
+        CHECK(missing_cells.block.x == 1);
+        CHECK(needed == 0);
+        khaoz_nav_block_need missing_columns{};
+        REQUIRE(khaoz_nav_world_read_columns(world, 63, 2, 2, 1, starts.data(), nullptr, 0, &needed,
+                                             &missing_columns) == KHAOZ_OK);
+        CHECK(missing_columns.present == 1);
+        CHECK(missing_columns.block.x == 1);
+        CHECK(needed == 0);
         CHECK(khaoz_nav_blocks_release(first) == KHAOZ_OK);
         CHECK(khaoz_nav_world_release(world) == KHAOZ_OK);
     }
@@ -284,6 +333,8 @@ TEST_SUITE("nav_world_handles") {
         uint8_t admitted = 0;
         REQUIRE(khaoz_nav_find_rests(partial, &point, 1, &rest, &admitted) == KHAOZ_OK);
         CHECK(rest.state == KHAOZ_NAV_REST_BLOCK);
+        CHECK(rest.missing.x == 1);
+        CHECK(rest.missing.z == 0);
         CHECK(admitted == KHAOZ_NAV_VERDICT_BLOCK);
         REQUIRE(khaoz_nav_find_rests(complete, &point, 1, &rest, &admitted) == KHAOZ_OK);
         CHECK(rest.state == KHAOZ_NAV_REST_FOUND);
@@ -292,5 +343,176 @@ TEST_SUITE("nav_world_handles") {
         CHECK(khaoz_nav_world_release(complete) == KHAOZ_OK);
         CHECK(khaoz_nav_blocks_release(first) == KHAOZ_OK);
         CHECK(khaoz_nav_blocks_release(both) == KHAOZ_OK);
+    }
+
+    TEST_CASE("world questions name a missing block, resume and reject another question or world") {
+        const nav_test::loaded_world loaded(strip());
+        const world_input input(loaded.pieces);
+        const auto edges = input.blocks(loaded.pieces, {0, 0}, 0b0101);
+        const auto middle = input.blocks(loaded.pieces, {0, 0}, 0b0010);
+        auto desc = input.desc;
+        desc.blocks = &edges;
+        desc.block_count = 1;
+        khaoz_worldstore_token world = 0, other = 0;
+        khaoz_nav_refusal refusal{};
+        REQUIRE(khaoz_nav_world_create(&desc, &world, &refusal) == KHAOZ_OK);
+        REQUIRE(khaoz_nav_world_create(&desc, &other, &refusal) == KHAOZ_OK);
+        stream_question path(world, loaded);
+        const auto waiting = path.ask();
+        REQUIRE(waiting.answer.state == KHAOZ_NAV_STATE_MISSING_BLOCK);
+        CHECK(waiting.missing.x == 1);
+        CHECK(waiting.missing.z == 0);
+        path.input.question.resume = 1;
+        path.input.question.view = other;
+        CHECK(path.ask().answer.reason == KHAOZ_NAV_REASON_VIEW);
+        path.input.question.view = world;
+        const auto goal = path.input.question.goal.anchor;
+        path.input.question.goal.anchor.x -= 1.0F;
+        CHECK(path.ask().answer.reason == KHAOZ_NAV_REASON_QUESTION);
+        path.input.question.goal.anchor = goal;
+        const std::array twice{middle, middle};
+        REQUIRE(khaoz_nav_world_change(world, twice.data(), 2, nullptr, 0, &refusal) == KHAOZ_OK);
+        CHECK(refusal.reason == KHAOZ_NAV_PIECE_REASON_ORDER);
+        CHECK(path.ask().answer.state == KHAOZ_NAV_STATE_MISSING_BLOCK);
+        REQUIRE(khaoz_nav_world_change(world, &middle, 1, nullptr, 0, &refusal) == KHAOZ_OK);
+        REQUIRE(refusal.present == 0);
+        const auto resumed = path.ask();
+        REQUIRE(resumed.answer.state == KHAOZ_NAV_STATE_READY);
+        CHECK(resumed.answer.status == KHAOZ_NAV_STATUS_COMPLETE);
+        const auto first = path.waypoints.front().x;
+        path.input.question.resume = 0;
+        const auto loaded_answer = path.ask();
+        CHECK(loaded_answer.answer.price == resumed.answer.price);
+        CHECK(loaded_answer.answer.waypoint_count == resumed.answer.waypoint_count);
+        CHECK(path.waypoints.front().x == first);
+        REQUIRE(khaoz_nav_blocks_release(middle) == KHAOZ_OK);
+        CHECK(khaoz_nav_world_change(world, &middle, 1, nullptr, 0, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(khaoz_nav_blocks_release(edges) == KHAOZ_OK);
+        CHECK(khaoz_nav_world_release(other) == KHAOZ_OK);
+        CHECK(khaoz_nav_world_release(world) == KHAOZ_OK);
+    }
+
+    TEST_CASE("a stopped path can close missing blocks and has a separate block limit") {
+        const nav_test::loaded_world loaded(strip());
+        const world_input input(loaded.pieces);
+        const auto edges = input.blocks(loaded.pieces, {0, 0}, 0b0101);
+        auto desc = input.desc;
+        desc.blocks = &edges;
+        desc.block_count = 1;
+        khaoz_worldstore_token world = 0;
+        khaoz_nav_refusal refusal{};
+        REQUIRE(khaoz_nav_world_create(&desc, &world, &refusal) == KHAOZ_OK);
+        stream_question path(world, loaded);
+        path.input.block_limit = 1;
+        CHECK(path.ask().answer.state == KHAOZ_NAV_STATE_BLOCK_LIMIT);
+        path.input.block_limit = 0;
+        REQUIRE(path.ask().answer.state == KHAOZ_NAV_STATE_MISSING_BLOCK);
+        path.input.question.resume = 1;
+        path.input.close_missing = 1;
+        const auto closed = path.ask();
+        CHECK(closed.answer.state == KHAOZ_NAV_STATE_READY);
+        CHECK(closed.answer.status == KHAOZ_NAV_STATUS_PARTIAL);
+        CHECK(closed.used_closed == 1);
+        path.input.question.resume = 0;
+        const auto from_start = path.ask();
+        CHECK(from_start.answer.price == closed.answer.price);
+        CHECK(from_start.answer.waypoint_count == closed.answer.waypoint_count);
+        CHECK(khaoz_nav_blocks_release(edges) == KHAOZ_OK);
+        CHECK(khaoz_nav_world_release(world) == KHAOZ_OK);
+    }
+
+    TEST_CASE("a budget revokes searches before routes and waits on a drop") {
+        const nav_test::loaded_world loaded(strip());
+        const world_input input(loaded.pieces);
+        const auto blocks = input.blocks(loaded.pieces, {0, 0}, 0b0111);
+        khaoz_worldstore_token budget = 0, world = 0, drop = 0;
+        REQUIRE(khaoz_nav_world_budget_create(0, &budget) == KHAOZ_OK);
+        auto desc = input.desc;
+        desc.blocks = &blocks;
+        desc.block_count = 1;
+        desc.budget = budget;
+        khaoz_nav_refusal refusal{};
+        REQUIRE(khaoz_nav_world_create(&desc, &world, &refusal) == KHAOZ_OK);
+
+        stream_question moving(world, loaded);
+        moving.input.keep_route = 1;
+        const auto delivered = moving.ask();
+        REQUIRE(delivered.answer.status == KHAOZ_NAV_STATUS_COMPLETE);
+        const auto route = delivered.route;
+        REQUIRE(route != 0);
+        const std::array dropping{khaoz_nav_block_place{0, 0}, khaoz_nav_block_place{1, 0}};
+        REQUIRE(khaoz_nav_drop_hold(route, dropping.data(), 2, &drop) == KHAOZ_OK);
+
+        stream_question searching(world, loaded);
+        searching.input.question.work_limit = 4;
+        REQUIRE(searching.ask().answer.state == KHAOZ_NAV_STATE_WORK_LIMIT);
+        const khaoz_nav_block_place place{1, 0};
+        const auto change = [&] {
+            REQUIRE(khaoz_nav_world_change(world, nullptr, 0, &place, 1, &refusal) == KHAOZ_OK);
+            return refusal.reason;
+        };
+        CHECK(change() == KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS);
+        searching.input.question.resume = 1;
+        CHECK(searching.ask().answer.state == KHAOZ_NAV_STATE_CHANGED);
+        uint8_t newest = 1;
+        REQUIRE(khaoz_nav_route_step(route, &newest) == KHAOZ_OK);
+        CHECK(newest == 0);
+        CHECK(change() == KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS);
+        CHECK(khaoz_nav_drop_release(drop) == KHAOZ_OK);
+        CHECK(change() == KHAOZ_NAV_PIECE_REASON_NONE);
+        searching.input.question.work_limit = 0;
+        CHECK(searching.ask().answer.state == KHAOZ_NAV_STATE_MISSING_BLOCK);
+        khaoz_nav_old_blocks counts{};
+        REQUIRE(khaoz_nav_world_budget_counts(budget, &counts) == KHAOZ_OK);
+        CHECK(counts.waiting_changes == 2);
+        CHECK(counts.bytes == 0);
+        CHECK(counts.blocks == 0);
+        CHECK(khaoz_nav_route_release(route) == KHAOZ_OK);
+        CHECK(khaoz_nav_blocks_release(blocks) == KHAOZ_OK);
+        CHECK(khaoz_nav_world_release(world) == KHAOZ_OK);
+        CHECK(khaoz_nav_world_budget_release(budget) == KHAOZ_OK);
+    }
+
+    TEST_CASE("a route keeps just the revisions it crosses and releases old bytes on its next step") {
+        const nav_test::loaded_world loaded(strip());
+        const world_input input(loaded.pieces);
+        const auto blocks = input.blocks(loaded.pieces, {0, 0}, 0b0111);
+        khaoz_worldstore_token budget = 0, world = 0;
+        REQUIRE(khaoz_nav_world_budget_create(KHAOZ_NAV_DEFAULT_OLD_BLOCK_BYTES, &budget) == KHAOZ_OK);
+        auto desc = input.desc;
+        desc.blocks = &blocks;
+        desc.block_count = 1;
+        desc.budget = budget;
+        khaoz_nav_refusal refusal{};
+        REQUIRE(khaoz_nav_world_create(&desc, &world, &refusal) == KHAOZ_OK);
+        stream_question moving(world, loaded);
+        moving.input.question.goal.anchor = loaded.feet({0, 50, 2});
+        moving.input.keep_route = 1;
+        const auto delivered = moving.ask();
+        REQUIRE(delivered.route != 0);
+        const auto route = delivered.route;
+
+        const auto remove = [&](khaoz_nav_block_place place) {
+            REQUIRE(khaoz_nav_world_change(world, nullptr, 0, &place, 1, &refusal) == KHAOZ_OK);
+            REQUIRE(refusal.present == 0);
+        };
+        uint8_t newest = 0;
+        remove({2, 0});
+        REQUIRE(khaoz_nav_route_step(route, &newest) == KHAOZ_OK);
+        CHECK(newest == 1);
+        remove({0, 0});
+        khaoz_nav_old_blocks counts{};
+        REQUIRE(khaoz_nav_world_budget_counts(budget, &counts) == KHAOZ_OK);
+        CHECK(counts.routes == 1);
+        CHECK(counts.blocks == 1);
+        CHECK(counts.bytes > 0);
+        REQUIRE(khaoz_nav_route_step(route, &newest) == KHAOZ_OK);
+        CHECK(newest == 0);
+        REQUIRE(khaoz_nav_world_budget_counts(budget, &counts) == KHAOZ_OK);
+        CHECK(counts.bytes == 0);
+        CHECK(khaoz_nav_route_release(route) == KHAOZ_OK);
+        CHECK(khaoz_nav_blocks_release(blocks) == KHAOZ_OK);
+        CHECK(khaoz_nav_world_release(world) == KHAOZ_OK);
+        CHECK(khaoz_nav_world_budget_release(budget) == KHAOZ_OK);
     }
 }

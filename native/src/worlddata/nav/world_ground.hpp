@@ -4,6 +4,7 @@
 #include "search_bound.hpp"
 #include "search_question.hpp"
 #include "segment.hpp"
+#include "world_area.hpp"
 #include "world_columns.hpp"
 
 #include <tuple>
@@ -15,6 +16,9 @@ struct world_view {
     std::shared_ptr<const path_world> owner;
     uint32_t body{};
     uint32_t areas{};
+    block_reads* reads{};
+    std::shared_ptr<const class path_world_store> stream{};
+    std::shared_ptr<class world_hold> pin{};
 };
 
 class world_ground;
@@ -42,7 +46,9 @@ class world_ground {
 
     struct footing {
         const block_body* body{};
+        const loaded_block* loaded{};
         bool guarded{}; ///< Whether the view refuses anything in this block.
+        mutable bool observed{};
     };
     struct stand {
         const block_body* body{};
@@ -50,35 +56,19 @@ class world_ground {
         stand_place at{};
         bool noted{}, guarded{};
     };
-    /// Finds the cells of a small area, one column of its blocks at a time.
-    class area_walk {
-      public:
-        area_walk() = default;
-        area_walk(const world_view& view, uint32_t area) noexcept;
-        /// Looks at no more than so many columns, and adds those that it took.
-        [[nodiscard]] std::optional<node> next(uint64_t most, uint64_t& columns) noexcept;
-        [[nodiscard]] bool over() const noexcept { return body_ == nullptr; }
-
-      private:
-        void enter(uint32_t part) noexcept;
-
-        const path_world* world_{};
-        const block_body* body_{};
-        uint32_t index_{}, area_{}, part_{};
-        direction first_{};
-        std::size_t column_{};
-        uint32_t surface_{}, end_{};
-        uint8_t rank_{}, label_{};
-    };
+    using area_walk = world_area;
 
     world_ground() = default;
     explicit world_ground(const world_view& chosen, float radius = 0.0F) noexcept { select(chosen, radius); }
     void select(const world_view& chosen, float /*radius*/) noexcept {
         view_ = chosen;
-        columns_ = world_columns(world(), view_.body);
+        columns_ = world_columns(world(), view_.body, view_.reads);
         centers_ = world().centers();
         price_ = walking_prices(centers_.cell_size);
     }
+    void take_list(const world_view& chosen) noexcept { select(chosen, 0.0F); }
+    [[nodiscard]] bool limited() const noexcept { return columns_.limited(); }
+    [[nodiscard]] bool observe(std::span<const area_part> parts) const noexcept;
     [[nodiscard]] static search_state refusal(const search_request& request) noexcept;
     [[nodiscard]] static constexpr bool empty() noexcept { return false; }
     [[nodiscard]] const path_world& world() const noexcept { return *view_.owner; }
@@ -106,8 +96,8 @@ class world_ground {
                 visit(cell, feet(cell));
     }
     template <class Visit> void for_open(int32_t sheet, const goal_box& box, Visit visit) const {
-        for (int z = box.z0; z <= box.z1; ++z)
-            for (int x = box.x0; x <= box.x1; ++x)
+        for (int z = box.z0; z <= box.z1 && !waits(); ++z)
+            for (int x = box.x0; x <= box.x1 && !waits(); ++x)
                 for_open({sheet, x, z}, visit);
     }
     [[nodiscard]] static bool before(node a, node b) noexcept {
@@ -145,14 +135,7 @@ class world_ground {
     /// The water sampled in a column, or minus infinity.
     [[nodiscard]] float water_height(direction column) const noexcept;
 
-    [[nodiscard]] uint32_t area_of(node cell) const noexcept;
-    [[nodiscard]] std::size_t small_area(uint32_t area) const noexcept {
-        return world().areas(view_.body).small_area(area);
-    }
-    [[nodiscard]] uint64_t columns_of(uint32_t area) const noexcept {
-        return uint64_t{world().areas(view_.body).at(area).parts} * block_columns;
-    }
-    [[nodiscard]] area_walk walk(uint32_t area) const noexcept { return {view_, area}; }
+    [[nodiscard]] area_part area_of(node cell) const noexcept;
 
     [[nodiscard]] bool allowed(node cell) const noexcept;
     [[nodiscard]] khaoz_nav_vector feet(node cell) const noexcept;
@@ -169,12 +152,13 @@ class world_ground {
         if (!there)
             return {};
         const auto& body = there->bodies[view_.body];
-        return {&body, view_.areas != 0 && body.refuses(view_.areas)};
+        return {&body, there, view_.areas != 0 && body.refuses(view_.areas)};
     }
     [[nodiscard]] stand open(const footing& footing, node cell) const noexcept {
-        if (!footing.body) {
-            columns_.miss(block_of(cell.x, cell.z));
-            return {};
+        if (!footing.observed) {
+            if (!columns_.require(footing.loaded, cell.x, cell.z))
+                return {};
+            footing.observed = true;
         }
         const auto at = place_in_block(cell);
         const auto surface = footing.body->surface_of(at);

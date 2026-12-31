@@ -3291,22 +3291,29 @@ centre rounds to another place than in the path world.
 
 ### Path worlds
 
-A [`path_world`](src/worlddata/nav/path_world.hpp) is a list of loaded blocks that never changes, with the frame, the
-exact edge, the bodies and the squares that exist. Putting blocks in makes a new list that shares the others with the
-old one. A search holds the list that it began on, so a newer one changes nothing for it.
+A [`path_world`](src/worlddata/nav/path_world.hpp) is an immutable list of blocks. A world publishes a replacement
+list in one operation. A route search uses one list until it stops or finishes. List construction and updates run
+on the loader thread. The last reference queues a list or block for disposal off the caller's thread.
 
 | Call | What it gives |
 | --- | --- |
-| `khaoz_nav_world_create` | A list of the blocks of some `khaoz_nav_square_read` tokens, seen by the first body |
-| `khaoz_nav_world_put` | A new list with more blocks, or with others in place of those that were there |
-| `khaoz_nav_world_view` | The same list for another body, or without some areas |
-| `khaoz_nav_world_release` | Closes one list or view. The others and a running search go on |
+| `khaoz_nav_world_create` | A world with the selected blocks from `khaoz_nav_square_read`, seen by its first body |
+| `khaoz_nav_world_change` | One update with additions, replacements and removals |
+| `khaoz_nav_world_view` | A view of the live world for a body and its excluded areas |
+| `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
+| `khaoz_nav_route_step` | Checks the retained route against the current blocks. A changed route releases its blocks |
+| `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
+| `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind and the count of changes that waited |
 
-Each token is a view like that of a map. The path, start, segment, cell and column calls take both, and one batch or one
-search can serve questions on both. A search handle keeps storage for each kind that it was used on. In a path world X
-and Z count its columns, which can be negative, and `layer` is a rank. `khaoz_nav_find_paths_on_stands` gives the column
-and the rank of each waypoint too, and whether the way there leaves the level of the waypoint before. Ranks do not say
-that: at the foot of a ramp with nothing below it both have rank 0.
+Each view and hold has its own release call. A view of a path world also works with the start, segment, cell and
+column calls. The ordinary path batch can use it for a one-off question. Use `khaoz_nav_world_path` for a question that
+can need another block. It can also give the stand of each waypoint and whether its incoming step leaves the level.
+
+A list holds blocks from one file hash per square. All resident blocks of a square must be replaced or removed together
+to adopt a different file. A loaded block is unavailable when its file relies on a digest that differs from a loaded
+neighbour. If the neighbour confirms a digest of the first file and disagrees with none of its loaded blocks, the first
+file is considered older. Without that evidence both files are unavailable. A later update can make them usable again.
+A cross-block link is checked against the landing stand's rank and resting height before the list is published.
 
 A cell is a column of the path world with the rank of a stand in it. A step leads to the rank that the note of its
 direction names, and without a note to the same rank. Over the same bake a question gives the raw route of the whole
@@ -3314,17 +3321,32 @@ map: the same cells, kinds, price bits, status and partial end. Three things can
 
 - Of two stands at the same distance from a point the lower one is taken. A whole map takes the layer with the
   smaller number.
-- A goal that cannot be reached is refused without a search only when the area of the start is small, has a label of
-  its own in every block, and costs more to search than a look at every column of its blocks. Otherwise the search
-  finds out, with the same status.
+- The area check follows outgoing joins from the start and stops at an unavailable block, a shared label, 32,768
+  stands or 64 block and label pairs. It proves that a goal cannot be reached only when walking the area and comparing
+  its stands with the goal costs less than searching. Otherwise the search finds out, with the same status.
 - So `certified` and the number of opened cells can differ, and nothing else.
 
-A column beyond the edge or in a square that does not exist is empty. A block that exists and is not loaded is only
-missed when a question has to know what lies in it: a column under a footprint, a cell of the goal, a cell that it
-opens, or, when areas are left out, the cell beside a diagonal. The search then ends with
-`KHAOZ_NAV_REASON_BLOCK`, and nothing of it can be resumed. Once the block is loaded the question starts anew on a list
-that has it. A start, a line or a place that needs such a block has the verdict `KHAOZ_NAV_VERDICT_BLOCK`, which is
-neither yes nor no.
+A column beyond the edge or in a square that does not exist is empty. A streaming question that needs an unavailable
+block stops before committing that operation and returns its coordinates. Resume supplies the same question, body,
+areas and world. It continues where it stopped on the current list. If a block it read was replaced, removed or made
+unavailable, the result is `CHANGED`. Its next resume starts the same question over. The caller can turn on
+`close_missing` before or during the question. The answer reports when it treated an unavailable block as closed.
+The distinct-block limit defaults to 256. The `BLOCK_LIMIT` state ends the question when it would need another one.
+Areas that lead into an unavailable block cannot certify that the goal is unreachable.
+
+The path world forms of the start, segment and rest calls name the unavailable block of each item that needs one.
+The world cell and column calls report the first unavailable block and write no rows for that request. The shared
+map forms keep their existing layout and status values.
+
+Each server can create a budget and share it across its worlds. Worlds without an explicit budget share the process's
+32 MiB default. An update that would exceed the limit marks the oldest affected searches changed first and then marks
+the oldest affected routes. A running search can finish its current call and a route lets go at the mover's next step.
+A drop keeps its blocks. When retained bytes would still exceed the limit, the update leaves the current list in place
+and returns the `OLD_BLOCKS` refusal. Retry after the holders release their blocks.
+
+Updates to one world are serialized. Different queries, readers, movers and the loader can run concurrently. A query
+holds no publication lock while computing. A search handle takes one caller at a time and a release lets any call that
+already acquired that handle finish.
 
 **Lines.** A footprint counts its columns from the edge, as in a whole map, so every rounding is the same. A line follows
 its level from column to column by the notes and arrives on the stand of its end or not at all. It crosses a diagonal

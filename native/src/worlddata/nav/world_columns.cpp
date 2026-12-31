@@ -4,16 +4,21 @@ namespace khaoz::worlddata::nav {
 
 bool world_columns::find(block_place place, bool required) const noexcept {
     const auto* found = world_->find(place);
-    if (!found) {
-        if (required && world_->exists(place))
-            miss(place);
+    if (!found)
+        return required ? absent(place) : false;
+    if (reads_ && !reads_->observe(place, found->facts.get()))
         return false;
-    }
     block_ = found;
     const auto& body = found->bodies[body_];
     // Heights that no captured surface has only carry the ranks.
-    read_ = body.own() == own_columns::stands ? &found->joined->facts->ground() : &body.columns();
+    read_ = body.own() == own_columns::stands ? &found->facts->ground() : &body.columns();
     return true;
+}
+
+bool world_columns::absent(block_place place) const noexcept {
+    if (world_->exists(place) && (!reads_ || (reads_->observe(place, nullptr) && !reads_->closes_missing())))
+        miss(place);
+    return false;
 }
 
 bool world_columns::row::enter(int x) noexcept {

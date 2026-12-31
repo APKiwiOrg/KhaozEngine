@@ -114,6 +114,11 @@ template <class Columns> class footprint_request {
     // Takes one operation, or up to that many columns of the current row. Returns how many it took. One that waits for
     // a column changes nothing and is not counted.
     uint32_t step(uint32_t columns = 1) noexcept;
+    void take_list() noexcept {
+        row_ = {};
+        if (next_ == operation::footprint_column)
+            row_.begin(*columns_, z_);
+    }
 
   private:
     void start() noexcept;

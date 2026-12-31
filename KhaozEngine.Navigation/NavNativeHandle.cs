@@ -10,7 +10,7 @@ namespace KhaozEngine.Navigation;
 /// <summary>Owns one native view of a navigation map or of a path world, or one native search.</summary>
 internal sealed unsafe class NavNativeHandle : SafeHandle
 {
-    private enum Kind : byte { Map, World, Search }
+    private enum Kind : byte { Map, World, Search, Budget, Route, Drop }
 
     private readonly Kind _kind;
     private long _pressure;
@@ -52,20 +52,74 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
         return owner.ReceiveWorld(status, token, refused, out refusal);
     }
 
-    /// <summary>A new list with these blocks as well, each in place of the one that was there. This one stays as it is.</summary>
-    internal NavNativeHandle? Put(ReadOnlySpan<ulong> blocks, out khaoz_nav_refusal refusal)
+    /// <summary>Publishes one addition, replacement and removal of blocks.</summary>
+    internal khaoz_nav_refusal Change(ReadOnlySpan<ulong> blocks, ReadOnlySpan<khaoz_nav_block_place> remove)
     {
-        var owner = new NavNativeHandle(Kind.World);
-        ulong token = 0;
-        khaoz_nav_refusal refused;
+        khaoz_nav_refusal refusal;
         int status;
         fixed (ulong* first = blocks)
-            status = khaoz_nav_world_put(Token, first, (uint)blocks.Length, &token, &refused);
+        fixed (khaoz_nav_block_place* removed = remove)
+            status = khaoz_nav_world_change(Token, first, (uint)blocks.Length, removed, (uint)remove.Length, &refusal);
         GC.KeepAlive(this);
-        return owner.ReceiveWorld(status, token, refused, out refusal);
+        NavNativeStatus.ThrowIfFailed(status, "world change");
+        return refusal;
     }
 
-    /// <summary>The same list of a path world for one of its bodies, without some more areas.</summary>
+    internal static NavNativeHandle CreateBudget(ulong bytes)
+    {
+        var owner = new NavNativeHandle(Kind.Budget);
+        ulong token = 0;
+        owner.Receive(khaoz_nav_world_budget_create(bytes, &token), token, "world budget");
+        return owner;
+    }
+
+    internal khaoz_nav_old_blocks OldBlocks()
+    {
+        khaoz_nav_old_blocks counts;
+        int status = khaoz_nav_world_budget_counts(Token, &counts);
+        GC.KeepAlive(this);
+        NavNativeStatus.ThrowIfFailed(status, "world budget counts");
+        return counts;
+    }
+
+    internal static NavNativeHandle? OwnRoute(ulong token)
+    {
+        if (token == 0) return null;
+        try
+        {
+            var owner = new NavNativeHandle(Kind.Route);
+            owner.SetHandle(unchecked((nint)token));
+            return owner;
+        }
+        catch
+        {
+            khaoz_nav_route_release(token);
+            throw;
+        }
+    }
+
+    internal bool RouteIsCurrent()
+    {
+        byte newest;
+        int status = khaoz_nav_route_step(Token, &newest);
+        GC.KeepAlive(this);
+        NavNativeStatus.ThrowIfFailed(status, "route step");
+        return newest != 0;
+    }
+
+    internal NavNativeHandle HoldDrop(ReadOnlySpan<khaoz_nav_block_place> places)
+    {
+        var owner = new NavNativeHandle(Kind.Drop);
+        ulong token = 0;
+        int status;
+        fixed (khaoz_nav_block_place* first = places)
+            status = khaoz_nav_drop_hold(Token, first, (uint)places.Length, &token);
+        GC.KeepAlive(this);
+        owner.Receive(status, token, "drop hold");
+        return owner;
+    }
+
+    /// <summary>The path world for one of its bodies, without some more areas.</summary>
     internal NavNativeHandle ForBody(uint body, uint excludedAreas)
     {
         var owner = new NavNativeHandle(Kind.World);
@@ -137,6 +191,9 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
         {
             Kind.World => khaoz_nav_world_release(Token),
             Kind.Search => khaoz_nav_search_release(Token),
+            Kind.Budget => khaoz_nav_world_budget_release(Token),
+            Kind.Route => khaoz_nav_route_release(Token),
+            Kind.Drop => khaoz_nav_drop_release(Token),
             _ => khaoz_nav_map_release(Token),
         } == 0;
     }

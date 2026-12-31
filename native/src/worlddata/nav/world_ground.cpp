@@ -14,55 +14,6 @@ bool rank_probe::step(const world_ground& ground, khaoz_nav_vector point) noexce
     return true;
 }
 
-world_ground::area_walk::area_walk(const world_view& view, uint32_t area) noexcept
-    : world_(view.owner.get()), index_(view.body), area_(area) {
-    enter(area);
-}
-
-void world_ground::area_walk::enter(uint32_t part) noexcept {
-    const auto& [area, next, block, cells, parts, label] = world_->areas(index_).at(part);
-    const auto& loaded = world_->blocks()[block];
-    body_ = &loaded.bodies[index_];
-    first_ = {loaded.place.x * block_side, loaded.place.z * block_side};
-    part_ = next;
-    label_ = label;
-    column_ = 0;
-    surface_ = end_ = 0;
-}
-
-std::optional<node> world_ground::area_walk::next(uint64_t most, uint64_t& columns) noexcept {
-    for (uint64_t taken = 0; body_;) {
-        while (surface_ < end_) {
-            const auto surface = surface_++;
-            if (!body_->stands(surface))
-                continue;
-            const auto rank = rank_++;
-            if (body_->component(surface) != label_)
-                continue;
-            const auto at = static_cast<int>(column_ - 1);
-            return node{rank, first_.x + at % block_side, first_.z + at / block_side};
-        }
-        if (column_ == block_columns) {
-            if (part_ == area_)
-                body_ = nullptr;
-            else
-                enter(part_);
-            continue;
-        }
-        if (taken == most)
-            break;
-        ++taken;
-        ++columns;
-        const auto [first, count] =
-            body_->columns().column(static_cast<int>(column_ % block_side), static_cast<int>(column_ / block_side));
-        ++column_;
-        surface_ = first;
-        end_ = first + count;
-        rank_ = 0;
-    }
-    return std::nullopt;
-}
-
 search_state world_ground::refusal(const search_request& request) noexcept {
     if (!finite(request.start))
         return search_state::invalid_start;
@@ -107,7 +58,21 @@ bool world_ground::refused(node cell) const noexcept {
     return !body || body->refused(body->surface_of(place_in_block(cell)), view_.areas).cell;
 }
 
-khaoz_nav_vector world_ground::feet(node cell) const noexcept { return feet(open(footing_at(cell), cell), cell); }
+khaoz_nav_vector world_ground::feet(node cell) const noexcept {
+    const auto* body = columns_.body_at(cell.x, cell.z);
+    const auto [x, z] = centers_.at(cell.x, cell.z);
+    return {x, body ? body->resting(body->surface_of(place_in_block(cell))) : std::numeric_limits<float>::quiet_NaN(),
+            z};
+}
+
+bool world_ground::observe(std::span<const area_part> parts) const noexcept {
+    if (view_.reads && !view_.reads->fits(parts.size()))
+        return false;
+    for (const auto& part : parts)
+        if (!columns_.loaded_at(part.place.x * block_side, part.place.z * block_side))
+            return false;
+    return true;
+}
 
 int32_t world_ground::level_count(khaoz_nav_vector point) const noexcept {
     const auto column = world().column_of(point.x, point.z);
@@ -129,33 +94,40 @@ bool world_ground::apart(node a, node b) const noexcept {
     if (step.x == 0 && step.z == 0)
         return a.layer != b.layer;
     const auto from = open(footing_at(a), a);
-    return !waits() && from.body->same_layer(from.surface, from.at, direction_to(step)) != b.layer;
+    return from.body && from.body->same_layer(from.surface, from.at, direction_to(step)) != b.layer;
 }
 
 bool world_ground::stair(node from, node to) const noexcept {
     const auto stand = open(footing_at(from), from);
-    return !waits() && std::ranges::any_of(links(stand), [&](const auto& link) {
-        return link.kind == KHAOZ_NAV_LINK_STAIR && target(from, link) == to;
-    });
+    return stand.body && std::ranges::any_of(links(stand), [&](const auto& link) {
+               return link.kind == KHAOZ_NAV_LINK_STAIR && target(from, link) == to;
+           });
 }
 
 std::optional<node> world_ground::walked(node from, direction step) const noexcept {
-    const auto stand = open({columns_.body_at(from.x, from.z), false}, from);
-    if (waits())
+    const auto stand = open(footing_at(from), from);
+    if (!stand.body)
         return std::nullopt;
     const auto to = direction_to(step);
-    if ((unsigned{stand.body->steps(stand.surface)} >> to & 1u) != 0)
-        return neighbour(stand, from, to);
+    if ((unsigned{stand.body->steps(stand.surface)} >> to & 1u) != 0) {
+        const auto next = neighbour(stand, from, to);
+        if (block_of(next.x, next.z) != block_of(from.x, from.z) && !columns_.loaded_at(next.x, next.z))
+            return std::nullopt;
+        return next;
+    }
     const auto rank = stand.body->same_layer(stand.surface, stand.at, to);
     if (rank == no_rank)
         return std::nullopt;
     const auto next = beside(from, to, rank);
-    return stair(from, next) ? std::optional(next) : std::nullopt;
+    return stair(from, next) &&
+                   (block_of(next.x, next.z) == block_of(from.x, from.z) || columns_.loaded_at(next.x, next.z))
+               ? std::optional(next)
+               : std::nullopt;
 }
 
 std::optional<node> world_ground::joined(node cell, direction step) const noexcept {
     const auto from = open(footing_at(cell), cell);
-    if (waits())
+    if (!from.body)
         return std::nullopt;
     const int x = cell.x + step.x;
     const int z = cell.z + step.z;
@@ -180,21 +152,19 @@ float world_ground::water_height(direction column) const noexcept {
     const auto* block = columns_.loaded_at(column.x, column.z);
     if (!block)
         return -std::numeric_limits<float>::infinity();
-    const auto water = block->joined->facts->water();
+    const auto water = block->facts->water();
     const auto index = static_cast<uint16_t>(column_index(in_block_of(column.x), in_block_of(column.z)));
     const auto at = std::ranges::lower_bound(water, index, {}, &water_facts::column);
     return at != water.end() && at->column == index ? at->height : -std::numeric_limits<float>::infinity();
 }
 
-uint32_t world_ground::area_of(node cell) const noexcept {
-    const auto* there = world().find(block_of(cell.x, cell.z));
+area_part world_ground::area_of(node cell) const noexcept {
+    const auto place = block_of(cell.x, cell.z);
+    const auto* there = world().find(place);
     if (!there)
-        return no_component;
+        return {place, not_loaded};
     const auto& body = there->bodies[view_.body];
-    const auto surface = body.surface_of(place_in_block(cell));
-    return world()
-        .areas(view_.body)
-        .area_of(static_cast<std::size_t>(there - world().blocks().data()), body.component(surface));
+    return {place, body.component(body.surface_of(place_in_block(cell)))};
 }
 
 } // namespace khaoz::worlddata::nav

@@ -40,6 +40,9 @@ double min_or_nan(double a, double b) noexcept { return std::isnan(a) || std::is
 
 template <class Ground> uint64_t basic_search<Ground>::run(uint64_t quota, search_work* work, uint64_t spent_before) {
     const auto limit = quota == 0 ? std::numeric_limits<uint64_t>::max() : quota;
+    if constexpr (!Ground::whole_map)
+        if (answer_.state == search_state::missing_block)
+            return 0;
     uint64_t spent = spent_before;
     while (phase_ != search_phase::done) {
         const auto index = static_cast<std::size_t>(phase_);
@@ -101,15 +104,21 @@ template <class Ground> uint64_t basic_search<Ground>::run(uint64_t quota, searc
             else
                 operations = walk_area(most);
         }
-        if constexpr (!Ground::whole_map)
-            if (const auto missing = ground_.lacking()) {
-                refuse(search_state::missing_block);
-                answer_.missing = *missing;
-            }
         const auto units = weight * operations;
         spent += units;
         if (work && index < counted_phases)
             (*work)[index] += units;
+        if constexpr (!Ground::whole_map) {
+            if (ground_.limited()) {
+                refuse(search_state::block_limit);
+                break;
+            }
+            if (const auto missing = ground_.lacking()) {
+                answer_.state = search_state::missing_block;
+                answer_.missing = *missing;
+                break;
+            }
+        }
     }
     return spent - spent_before;
 }
@@ -118,6 +127,9 @@ template <class Ground> search_result basic_search<Ground>::result() const noexc
     auto result = answer_;
     if (result.state == search_state::ready)
         result.route = workspace_.route_;
+    if constexpr (!Ground::whole_map)
+        if (ground_.selected().reads)
+            result.used_closed = ground_.selected().reads->used_closed();
     return result;
 }
 
@@ -125,8 +137,15 @@ template <class Ground> void basic_search<Ground>::finish(search_status status) 
     answer_.state = search_state::ready;
     answer_.status = status;
     workspace_.release_patches();
-    if constexpr (Ground::whole_map)
+    if constexpr (Ground::whole_map) {
         plain_.release();
+    } else {
+        if (ground_.selected().reads)
+            answer_.used_closed = ground_.selected().reads->used_closed();
+        walk_.release();
+        stand_ = {};
+        links_ = {};
+    }
     ground_ = {};
     phase_ = search_phase::done;
 }
@@ -136,30 +155,91 @@ template <class Ground> void basic_search<Ground>::refuse(search_state reason) n
     answer_.state = reason;
 }
 
+template <class Ground>
+bool basic_search<Ground>::take_list(const selection& selected, bool close_missing)
+    requires(!Ground::whole_map)
+{
+    const auto& old = ground_.selected();
+    if (!old.owner || &old.owner->identity() != &selected.owner->identity() || old.body != selected.body ||
+        old.areas != selected.areas || (old.owner != selected.owner && !old.reads->compatible(*selected.owner))) {
+        refuse(search_state::changed);
+        return false;
+    }
+    if (old.owner != selected.owner)
+        old.reads->take_list(*selected.owner, close_missing);
+    else
+        old.reads->set_closed(close_missing);
+    rebind_list({selected.owner, selected.body, selected.areas, old.reads});
+    return true;
+}
+
+template <class Ground>
+void basic_search<Ground>::rebind_list(const selection& selected) noexcept
+    requires(!Ground::whole_map)
+{
+    if (ground_.selected().owner != selected.owner) {
+        ground_.take_list(selected);
+        for (uint32_t i = 0; i < workspace_.used_patches_; ++i) {
+            auto& patch = workspace_.patches_[i];
+            patch.footing = ground_.footing_at(patch.origin);
+        }
+        const bool using_stand =
+            phase_ == search_phase::neighbor || phase_ == search_phase::link ||
+            (phase_ == search_phase::search_progress && progress_use_ == progress_use::popped_node);
+        stand_ = using_stand ? ground_.open(workspace_.patches_[current_.patch].footing, current_node_)
+                             : typename Ground::stand{};
+        links_ = phase_ == search_phase::link ? ground_.links(stand_) : std::span<const typename Ground::link_row>{};
+        if (phase_ == search_phase::certificate_label || phase_ == search_phase::certificate_progress ||
+            phase_ == search_phase::area)
+            walk_.take_list(ground_.world());
+        else
+            walk_.release();
+    }
+    ground_.ask_again();
+    answer_.state = search_state::work_limit;
+    answer_.missing = {};
+}
+
 template <class Ground> void basic_search<Ground>::begin_certificate() {
     phase_ = search_phase::seed;
-    area_ = ground_.area_of(start_);
-    if (area_ == no_component)
-        return;
-    const auto cells = ground_.small_area(area_);
-    if (cells == 0 || workspace_.members_.size() > certificate_comparison_limit / cells)
-        return;
-    if constexpr (!Ground::whole_map) {
+    if constexpr (Ground::whole_map) {
+        area_ = ground_.area_of(start_);
+        if (area_ == no_component)
+            return;
+        const auto cells = ground_.small_area(area_);
+        if (cells == 0 || workspace_.members_.size() > certificate_comparison_limit / cells)
+            return;
+        walk_ = ground_.walk(area_);
+    } else {
+        const auto start = ground_.area_of(start_);
+        const auto goal = ground_.area_of(workspace_.members_.front().cell);
+        if (start == goal)
+            return;
+        walk_.begin(ground_.selected(), {.start = start, .goal = goal});
+        const auto cells = walk_.cells();
+        if (cells == 0 || workspace_.members_.size() > certificate_comparison_limit / cells)
+            return;
         const auto searched = std::min<uint64_t>(cells, request_.cell_limit);
         const auto comparisons = workspace_.members_.size() * weight_of(search_phase::search_progress);
         const auto labels = workspace_.members_.size() * weight_of(search_phase::certificate_label);
-        const auto proof = ground_.columns_of(area_) * weight_of(search_phase::area) + cells * comparisons + labels;
-        if (proof >= searched * (search_weight + comparisons))
+        const auto columns = walk_.parts().size() * block_columns * weight_of(search_phase::area);
+        if (columns + cells * comparisons + labels >= searched * (search_weight + comparisons) ||
+            !ground_.observe(walk_.parts()))
             return;
     }
-    walk_ = ground_.walk(area_);
     progress_index_ = 0;
     phase_ = search_phase::certificate_label;
 }
 
 template <class Ground> void basic_search<Ground>::certificate_label() {
     const auto area = ground_.area_of(workspace_.members_[progress_index_++].cell);
-    if (area == no_component || area == area_)
+    const bool may_reach = [&] {
+        if constexpr (Ground::whole_map)
+            return area == no_component || area == area_;
+        else
+            return area.label == not_loaded || walk_.contains(area);
+    }();
+    if (may_reach)
         phase_ = search_phase::seed;
     else if (progress_index_ == workspace_.members_.size())
         begin_progress(ground_.feet(start_), progress_use::certificate_start);
@@ -273,6 +353,11 @@ template <class Ground> void basic_search<Ground>::pop() {
         return;
     workspace_.pop();
     state = cell_phase::closed;
+    if constexpr (!Ground::whole_map)
+        if (!stand_.body) {
+            next_pop();
+            return;
+        }
     current_ = next;
     current_parent_ = answer_.expanded;
     ++answer_.expanded;
@@ -282,20 +367,20 @@ template <class Ground> void basic_search<Ground>::pop() {
 }
 
 template <class Ground> void basic_search<Ground>::finish_pop() {
-    if (progress_ < closest_progress_) {
-        closest_progress_ = progress_;
-        closest_ = current_;
-    }
     if (is_goal(current_node_)) {
         reached_ = true;
         closest_ = current_;
         begin_route();
         return;
     }
-    current_price_ = workspace_.patches_[current_.patch].prices[current_.offset];
     exits_ = ground_.exits(stand_, current_node_);
     if (waits())
         return;
+    if (progress_ < closest_progress_) {
+        closest_progress_ = progress_;
+        closest_ = current_;
+    }
+    current_price_ = workspace_.patches_[current_.patch].prices[current_.offset];
     walking_ = ground_.walking(current_node_);
     direction_ = 0;
     phase_ = search_phase::neighbor;

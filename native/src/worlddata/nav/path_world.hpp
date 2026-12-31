@@ -30,14 +30,14 @@ inline constexpr uint8_t not_loaded = 255;
 
 /// A connected area of one block that a step or a link joins with one of another block.
 struct area_join {
+    uint8_t own;
     block_place to;
-    uint8_t own, other;
+    uint8_t other;
     friend auto operator<=>(const area_join&, const area_join&) = default;
 };
 
 /// A loaded block with what its steps, notes and links find in the blocks around it.
 struct joined_block {
-    std::shared_ptr<const block> facts;
     /// The blocks that it leads into, by place. The joins hold as long as these stay the same.
     std::vector<block_place> leads_to;
     std::vector<std::vector<area_join>> joins; ///< For each body.
@@ -46,49 +46,25 @@ struct joined_block {
 struct loaded_block {
     block_place place;
     const block_body* bodies;
+    std::shared_ptr<const block> facts;
     std::shared_ptr<const joined_block> joined;
 };
 
-/// The connected areas of the loaded blocks for one body, joined over the list.
-class joined_areas {
-  public:
-    struct part {
-        uint32_t area, next; ///< The parts of an area form a ring.
-        uint32_t block, cells, parts;
-        uint8_t label;
-    };
-
-    void build(const class path_world& world, uint32_t body);
-    [[nodiscard]] uint32_t area_of(std::size_t block, uint8_t label) const noexcept {
-        return parts_[first_[block] + label].area;
-    }
-    /// Its cells, or zero when it is large, shares its label or leads into a block that is not loaded.
-    [[nodiscard]] std::size_t small_area(uint32_t area) const noexcept;
-    [[nodiscard]] const part& at(uint32_t part) const noexcept { return parts_[part]; }
-    [[nodiscard]] std::size_t storage_bytes() const noexcept;
-
-  private:
-    [[nodiscard]] uint32_t root(uint32_t part) noexcept;
-    void join(uint32_t a, uint32_t b) noexcept;
-
-    std::vector<uint32_t> first_;
-    std::vector<part> parts_;
-};
-
-/// The blocks of a path world that are loaded, in a list that never changes. A search keeps the list that it began on.
-class path_world {
+/// An immutable list of the blocks resident in a path world.
+class path_world : public retired_nav {
   public:
     /// A world without a loaded block. Throws piece_refused.
     [[nodiscard]] static std::shared_ptr<const path_world> create(world_identity identity);
-    /// A new list with these blocks as well, each in place of the one that was there. Throws piece_refused.
-    [[nodiscard]] std::shared_ptr<const path_world> with(std::span<const std::shared_ptr<const block>> put) const;
+    /// Applies one edit to the inventory and checks which blocks can be used together.
+    [[nodiscard]] std::shared_ptr<const path_world> with(std::span<const std::shared_ptr<const block>> put,
+                                                         std::span<const block_place> remove = {}) const;
 
     [[nodiscard]] const world_identity& identity() const noexcept { return *identity_; }
     [[nodiscard]] std::span<const loaded_block> blocks() const noexcept { return blocks_; }
     [[nodiscard]] const loaded_block* find(block_place place) const noexcept;
+    [[nodiscard]] const loaded_block* stored(block_place place) const noexcept;
     /// Whether the world has this block, loaded or not. Beyond the edge and in other squares every column is empty.
     [[nodiscard]] bool exists(block_place place) const noexcept;
-    [[nodiscard]] const joined_areas& areas(uint32_t body) const noexcept { return areas_[body]; }
 
     /// Where the columns of a whole map of this world would begin and end.
     [[nodiscard]] const capture_extent& extent() const noexcept { return extent_; }
@@ -110,6 +86,7 @@ class path_world {
     path_world() = default;
     void check_block(const block& added) const;
     void index_blocks();
+    void check_revisions();
     [[nodiscard]] std::size_t first_slot(block_place place) const noexcept;
 
     std::shared_ptr<const world_identity> identity_;
@@ -119,10 +96,9 @@ class path_world {
     std::vector<loaded_block> blocks_;
     std::vector<uint32_t> table_;
     unsigned shift_{};
-    std::vector<joined_areas> areas_;
 };
 
 /// Follows every step, note and link of a block into others. Throws piece_refused where a stand is missing.
-[[nodiscard]] joined_block join_block(const path_world& world, std::shared_ptr<const block> facts);
+[[nodiscard]] joined_block join_block(const path_world& world, const block& facts);
 
 } // namespace khaoz::worlddata::nav

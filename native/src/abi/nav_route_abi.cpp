@@ -1,8 +1,10 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
+#include "nav_piece_input.hpp"
 #include "worlddata/nav/footprint_geometry.hpp"
 #include "worlddata/nav/ground_handles.hpp"
 #include "worlddata/nav/map_admission.hpp"
+#include "worlddata/nav/path_world_store.hpp"
 #include "worlddata/nav/route_handles.hpp"
 #include "worldstore_tokens.hpp"
 
@@ -130,18 +132,19 @@ khaoz_nav_reason start_on(const Selection& selected, route_query& query, const k
     return KHAOZ_NAV_REASON_NONE;
 }
 
-khaoz_nav_reason start_question(route_query& query, const khaoz_nav_batch& batch, const khaoz_nav_question& asked) {
+khaoz_nav_reason start_question(const std::shared_ptr<route_query>& query, const khaoz_nav_batch& batch,
+                                const khaoz_nav_question& asked) {
     if (std::shared_ptr<const view> map; acquire_view(asked.view, map) == KHAOZ_OK)
-        return start_on(*map, query, batch, asked);
-    if (std::shared_ptr<const world_view> world; acquire_world(asked.view, world) == KHAOZ_OK)
-        return start_on(*world, query, batch, asked);
+        return start_on(*map, *query, batch, asked);
+    if (world_view world; acquire_world(asked.view, world, query) == KHAOZ_OK)
+        return start_on(world, *query, batch, asked);
     return KHAOZ_NAV_REASON_VIEW;
 }
 
 khaoz_nav_answer refusal(khaoz_nav_reason reason) noexcept {
     khaoz_nav_answer answer{};
     answer.state = KHAOZ_NAV_STATE_REFUSED;
-    answer.reason = reason;
+    answer.reason = static_cast<uint32_t>(reason);
     return answer;
 }
 
@@ -183,7 +186,6 @@ khaoz_nav_answer deliver(route_query& query, const khaoz_nav_batch& batch, route
                 {x, z, query.in_world() ? static_cast<uint32_t>(layer) : uint32_t{KHAOZ_NAV_NO_RANK}}, step.new_level};
         batch.waypoints[used.written++] = {step.x, step.z, layer, waypoint_kind(step.incoming)};
     }
-    query.abandon();
     return answer;
 }
 
@@ -199,7 +201,7 @@ khaoz_nav_answer ask(const khaoz_nav_batch& batch, const khaoz_nav_question& ask
         (asked.resume == 0 && std::ranges::any_of(asked.goal.reserved, [](uint8_t byte) { return byte != 0; })))
         reason = KHAOZ_NAV_REASON_QUESTION;
     else if (asked.resume == 0)
-        reason = start_question(*query, batch, asked);
+        reason = start_question(query, batch, asked);
     else if (query->state() == route_state::idle)
         reason = KHAOZ_NAV_REASON_NOTHING_TO_RESUME;
     if (reason != KHAOZ_NAV_REASON_NONE) {
@@ -215,6 +217,8 @@ khaoz_nav_answer ask(const khaoz_nav_batch& batch, const khaoz_nav_question& ask
         break;
     case route_state::finished:
         answer = deliver(*query, batch, used);
+        if (answer.state == KHAOZ_NAV_STATE_READY)
+            query->abandon();
         break;
     case route_state::invalid_goal:
         answer = refusal(KHAOZ_NAV_REASON_GOAL);
@@ -222,6 +226,14 @@ khaoz_nav_answer ask(const khaoz_nav_batch& batch, const khaoz_nav_question& ask
         break;
     case route_state::missing_block:
         answer = refusal(KHAOZ_NAV_REASON_BLOCK);
+        query->abandon();
+        break;
+    case route_state::changed:
+        answer.state = KHAOZ_NAV_STATE_CHANGED;
+        query->abandon();
+        break;
+    case route_state::block_limit:
+        answer.state = KHAOZ_NAV_STATE_BLOCK_LIMIT;
         query->abandon();
         break;
     case route_state::invalid_cells:
@@ -233,6 +245,135 @@ khaoz_nav_answer ask(const khaoz_nav_batch& batch, const khaoz_nav_question& ask
     answer.work_spent = spent;
     owned.succeeded();
     return answer;
+}
+
+bool valid_world_spans(const khaoz_nav_world_question& input, khaoz_nav_world_answer* answer) noexcept {
+    const std::array writes{output_range(answer), output_range(input.waypoints, input.waypoint_capacity),
+                            output_range(input.stands, input.stands ? input.waypoint_capacity : 0)};
+    for (std::size_t i = 0; i < writes.size(); ++i) {
+        if (!writes[i].valid)
+            return false;
+        for (std::size_t j = 0; j < i; ++j)
+            if (writes[i].intersects(writes[j]))
+                return false;
+    }
+    return apart(&input, 1, writes) && apart(input.cells, input.cell_count, writes);
+}
+
+khaoz_nav_reason world_question(const khaoz_nav_world_question& input, const world_view& view,
+                                route_question& question) {
+    const auto& asked = input.question;
+    if (asked.resume > 1 || asked.walk_only > 1 || asked.straighten > 1 || asked.reserved != 0 ||
+        input.keep_route > 1 || input.close_missing > 1 || input.block_limit > KHAOZ_NAV_MAX_BLOCK_LIMIT ||
+        std::ranges::any_of(input.reserved, [](uint8_t byte) { return byte != 0; }) ||
+        std::ranges::any_of(asked.goal.reserved, [](uint8_t byte) { return byte != 0; }))
+        return KHAOZ_NAV_REASON_QUESTION;
+    if (const auto refused = refusal_on(view, asked); refused != KHAOZ_NAV_REASON_NONE)
+        return refused;
+    const auto& goal = asked.goal;
+    question = {{asked.start, read_goal(goal), asked.cell_limit, asked.walk_only != 0, asked.radius, asked.snap_radius,
+                 input.block_limit, input.close_missing != 0},
+                {},
+                asked.straighten != 0};
+    if (goal.kind == KHAOZ_NAV_GOAL_CELLS) {
+        if (goal.first_cell > input.cell_count || goal.cell_count > input.cell_count - goal.first_cell)
+            return KHAOZ_NAV_REASON_CELLS;
+        if (goal.cell_count != 0)
+            question.cells = {input.cells + goal.first_cell, goal.cell_count};
+    } else if (goal.kind != KHAOZ_NAV_GOAL_POINT && !valid_goal(question.search.goal)) {
+        return KHAOZ_NAV_REASON_GOAL;
+    }
+    return KHAOZ_NAV_REASON_NONE;
+}
+
+khaoz_status deliver_world(route_query& query, const khaoz_nav_world_question& input, khaoz_nav_world_answer& answer) {
+    switch (query.state()) {
+    case route_state::running:
+        answer.answer.state = KHAOZ_NAV_STATE_WORK_LIMIT;
+        break;
+    case route_state::missing_block:
+        answer.answer.state = KHAOZ_NAV_STATE_MISSING_BLOCK;
+        answer.answer.reason = KHAOZ_NAV_REASON_BLOCK;
+        answer.missing = {query.result().missing.x, query.result().missing.z};
+        break;
+    case route_state::changed:
+        answer.answer.state = KHAOZ_NAV_STATE_CHANGED;
+        query.acknowledge_change();
+        break;
+    case route_state::block_limit:
+        answer.answer.state = KHAOZ_NAV_STATE_BLOCK_LIMIT;
+        query.abandon();
+        break;
+    case route_state::finished: {
+        const auto& view = query.held_world();
+        if (input.keep_route && query.result().route.size() <= input.waypoint_capacity && view.pin) {
+            auto held = view.stream->keep_route(*view.pin, input.question.start, query.result().route);
+            if (const auto status = store_route(std::move(held), answer.route); status != KHAOZ_OK)
+                return status;
+        }
+        khaoz_nav_batch output{};
+        output.waypoints = input.waypoints;
+        output.waypoint_capacity = input.waypoint_capacity;
+        route_room room{input.stands};
+        answer.answer = deliver(query, output, room);
+        if (answer.answer.state == KHAOZ_NAV_STATE_READY)
+            query.abandon();
+        break;
+    }
+    case route_state::invalid_goal:
+        answer.answer = refusal(KHAOZ_NAV_REASON_GOAL);
+        query.abandon();
+        break;
+    case route_state::invalid_cells:
+    case route_state::idle:
+        answer.answer = refusal(KHAOZ_NAV_REASON_CELLS);
+        query.abandon();
+        break;
+    }
+    return KHAOZ_OK;
+}
+
+khaoz_status ask_world(const khaoz_nav_world_question& input, khaoz_nav_world_answer& answer) {
+    const auto refused = [&](khaoz_nav_reason reason) {
+        answer.answer = refusal(reason);
+        return KHAOZ_OK;
+    };
+    std::shared_ptr<route_query> query;
+    if (acquire_search(input.question.search, query) != KHAOZ_OK)
+        return refused(KHAOZ_NAV_REASON_SEARCH);
+    claim owned(*query);
+    if (!owned.held())
+        return refused(KHAOZ_NAV_REASON_SEARCH_BUSY);
+    const auto checked = [&](khaoz_nav_reason reason) {
+        owned.succeeded();
+        return refused(reason);
+    };
+    world_view selected;
+    const bool resume = input.question.resume != 0;
+    if (acquire_world(input.question.view, selected, query, resume) != KHAOZ_OK)
+        return checked(KHAOZ_NAV_REASON_VIEW);
+    route_question question{};
+    if (const auto reason = world_question(input, selected, question); reason != KHAOZ_NAV_REASON_NONE)
+        return checked(reason);
+    if (resume) {
+        if (query->state() == route_state::idle)
+            return checked(KHAOZ_NAV_REASON_NOTHING_TO_RESUME);
+        if (selected.stream != query->held_world().stream || selected.body != query->held_world().body ||
+            selected.areas != query->held_world().areas)
+            return checked(KHAOZ_NAV_REASON_VIEW);
+        if (!query->matches(selected, question))
+            return checked(KHAOZ_NAV_REASON_QUESTION);
+        query->take_list(selected, input.close_missing != 0);
+    } else {
+        query->begin(selected, question);
+    }
+    const auto spent = query->run(input.question.work_limit);
+    answer.used_closed = static_cast<uint8_t>(query->result().used_closed);
+    if (const auto status = deliver_world(*query, input, answer); status != KHAOZ_OK)
+        return status;
+    answer.answer.work_spent = spent;
+    owned.succeeded();
+    return KHAOZ_OK;
 }
 
 khaoz_status find_paths(khaoz_nav_batch* batch, khaoz_nav_waypoint_stand* stands, bool with_stands) {
@@ -272,6 +413,24 @@ khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch) { return fi
 
 khaoz_status KHAOZ_CALL khaoz_nav_find_paths_on_stands(khaoz_nav_batch* batch, khaoz_nav_waypoint_stand* stands) {
     return find_paths(batch, stands, true);
+}
+
+khaoz_status KHAOZ_CALL khaoz_nav_world_path(const khaoz_nav_world_question* question, khaoz_nav_world_answer* answer) {
+    const khaoz::fp::FpScope scope;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        const std::array outputs{output_range(answer)};
+        if (!valid_span(answer, 1) || !apart(question, 1, outputs))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (const auto status = khaoz::worlddata::tiles::check_descriptor(question); status != KHAOZ_OK)
+            return status;
+        if (!valid_world_spans(*question, answer))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        khaoz_nav_world_answer result{};
+        if (const auto status = ask_world(*question, result); status != KHAOZ_OK)
+            return status;
+        *answer = result;
+        return KHAOZ_OK;
+    });
 }
 
 khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token token, const khaoz_nav_vector* feet,

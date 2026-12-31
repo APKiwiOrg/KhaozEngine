@@ -22,7 +22,16 @@ struct route_question {
     bool straighten;
 };
 
-enum class route_state : uint8_t { idle, running, finished, invalid_goal, invalid_cells, missing_block };
+enum class route_state : uint8_t {
+    idle,
+    running,
+    finished,
+    invalid_goal,
+    invalid_cells,
+    missing_block,
+    changed,
+    block_limit
+};
 
 struct route_result {
     search_status status{search_status::unreachable};
@@ -34,6 +43,7 @@ struct route_result {
     // The block that exists and is not loaded, when the state names one.
     block_place missing{};
     std::span<const raw_waypoint> route;
+    bool used_closed{};
 };
 
 // One question over one kind of ground: the admission of the start and of a point goal by the captured columns when the
@@ -45,6 +55,12 @@ template <class Ground> class ground_route {
 
     // The goal is valid for the ground, and only one with columns straightens.
     void begin(const selection& selected, const route_question& question);
+    void take_list(const selection& selected, bool close_missing)
+        requires(!Ground::whole_map);
+    void invalidate() noexcept
+        requires(!Ground::whole_map);
+    [[nodiscard]] bool matches(const route_question& question) const noexcept
+        requires(!Ground::whole_map);
     uint64_t run(uint64_t quota, route_work* meter);
     void abandon() noexcept;
     [[nodiscard]] route_state state() const noexcept { return state_; }
@@ -64,11 +80,13 @@ template <class Ground> class ground_route {
     [[nodiscard]] bool search(basic_search<Ground>& search, uint64_t quota, uint64_t& spent);
     [[nodiscard]] bool straighten(uint64_t limit, uint64_t& spent);
     void pay(charge next, uint32_t count, uint64_t& spent) noexcept;
-    // Ends a question that needs a block which is not loaded.
+    // Stops a question whose current operation could not read a block.
     [[nodiscard]] bool waits() noexcept;
+    void start(const selection& selected);
     void begin_search(const selection& selected);
     void finish(route_state state) noexcept;
 
+    [[no_unique_address]] std::conditional_t<Ground::whole_map, no_block_reads, block_reads> reads_;
     Ground ground_;
     basic_workspace<Ground> workspace_;
     std::optional<basic_search<Ground>> search_;
@@ -99,6 +117,11 @@ class route_query {
 
     void begin(const view& selected, const route_question& question);
     void begin(const world_view& selected, const route_question& question);
+    [[nodiscard]] bool matches(const world_view& selected, const route_question& question) const noexcept;
+    void take_list(const world_view& selected, bool close_missing);
+    void evict_world(const class world_hold& held) noexcept;
+    void acknowledge_change() noexcept { change_reported_ = true; }
+    [[nodiscard]] const world_view& held_world() const noexcept { return held_world_; }
     // Spends whole operations up to the quota, the first one even when it is heavier. Zero runs to the end.
     uint64_t run(uint64_t quota);
     void abandon() noexcept;
@@ -114,7 +137,8 @@ class route_query {
     std::atomic_flag claimed_;
     ground_route<map_ground> map_;
     std::unique_ptr<ground_route<world_ground>> world_;
-    bool in_world_{};
+    world_view held_world_;
+    bool in_world_{}, change_reported_{};
     route_work* meter_{};
 };
 

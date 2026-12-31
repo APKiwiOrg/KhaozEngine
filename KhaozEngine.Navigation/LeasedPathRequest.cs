@@ -16,7 +16,7 @@ internal abstract class LeasedPathRequest : PathPlanRequest
 
     private protected bool HasLease => Slot >= 0;
 
-    private bool _gaveSlotUp;
+    internal bool GaveSlotUp { get; set; }
 
     /// <summary>Whether a request that waits for a part of the map can go on now.</summary>
     private protected virtual bool CanGoOn() => true;
@@ -31,7 +31,7 @@ internal abstract class LeasedPathRequest : PathPlanRequest
         finally
         {
             Slot = -1;
-            _gaveSlotUp = true;
+            GaveSlotUp = true;
         }
     }
 
@@ -43,16 +43,12 @@ internal abstract class LeasedPathRequest : PathPlanRequest
 
     private protected sealed override void AdvanceCore(PathWorkBudget budget)
     {
-        if (_gaveSlotUp)
-        {
-            if (!CanGoOn()) return;
-            _gaveSlotUp = false;
-            Workspaces.JoinAgain(this);
-            if (State != PathPlanState.Pending) return;
-        }
-        if (!HasLease) return;
         try
         {
+            if (!CanGoOn()) return;
+            if (GaveSlotUp) Workspaces.JoinAgain(this);
+            if (State != PathPlanState.Pending || !HasLease) return;
+
             int spent = 0;
             NavPath? path;
             try

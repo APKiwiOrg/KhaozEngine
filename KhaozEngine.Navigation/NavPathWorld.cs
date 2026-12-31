@@ -89,7 +89,27 @@ internal sealed class NavPathWorld : IDisposable
     /// <summary>The searches that whole questions take turns with.</summary>
     internal ConcurrentBag<NavNativeSearch> Searches { get; } = [];
 
+    internal bool IsDisposed => _world.IsClosed;
+
+    internal void RequireLive()
+    {
+        if (IsDisposed)
+            NavNativeStatus.ThrowIfFailed((int)khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE, "world");
+    }
+
     internal NavNativeHandle View(uint body, uint excludedAreas) => _world.ForBody(body, excludedAreas);
+
+    internal NavNativeSearch TakeSearch()
+        => Searches.TryTake(out NavNativeSearch? free) ? free : new NavNativeSearch();
+
+    internal void ReturnSearch(NavNativeSearch search)
+    {
+        lock (Searches)
+        {
+            if (IsDisposed) search.Dispose();
+            else Searches.Add(search);
+        }
+    }
 
     /// <summary>Adds, replaces and removes blocks at once. A refusal leaves everything as it was.</summary>
     internal khaoz_nav_refusal Change(ReadOnlySpan<ulong> blocks, ReadOnlySpan<khaoz_nav_block_place> remove)
@@ -164,7 +184,12 @@ internal sealed class NavPathWorld : IDisposable
 
     public void Dispose()
     {
-        _world.Dispose();
-        while (Searches.TryTake(out NavNativeSearch? search)) search.Dispose();
+        lock (Searches)
+        {
+            if (IsDisposed) return;
+            _world.Dispose();
+            Interlocked.Add(ref _revision, 2);
+            while (Searches.TryTake(out NavNativeSearch? search)) search.Dispose();
+        }
     }
 }

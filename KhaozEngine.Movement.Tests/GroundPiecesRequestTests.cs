@@ -44,6 +44,44 @@ public sealed class GroundPiecesRequestTests
             Tuning.CapsuleRadius, PathQueryBudget.Default, pool);
     }
 
+    [Fact]
+    public void DisposingThePoolCancelsARequestThatGaveUpItsSlot()
+    {
+        using var pieces = Edge();
+        using var context = Ground();
+        using var pool = pieces.Navigation.CreatePlanningWorkspaces(1);
+        var config = new PathFollowConfig { Planning = new(All, pool) };
+        var waiting = new MoveToRange(pieces.Navigation, config);
+        var near = new MoveToRange(pieces.Navigation, config);
+        Assert.Equal(RangeMoveStatus.WaitingForPath, Tick(waiting, 40.5f, context));
+        Tick(near, 80.5f, context);
+
+        pool.Dispose();
+
+        bool pending = waiting.PlanningPending;
+        waiting.Reset();
+        near.Reset();
+        Assert.False(pending);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWaitingMoverFailsLikeAWholeMapMoverWhenItsNativeMapIsGone(bool leased)
+    {
+        using var pieces = Edge();
+        using var context = Ground();
+        using var pool = pieces.Navigation.CreatePlanningWorkspaces(1);
+        var mover = new MoveToRange(pieces.Navigation, leased ? new() { Planning = new(All, pool) } : null);
+        Assert.Equal(RangeMoveStatus.WaitingForPath, Tick(mover, 40.5f, context));
+
+        pieces.World.Dispose();
+
+        Assert.Throws<InvalidOperationException>(() => Tick(mover, 40.5f, context));
+        Assert.False(mover.PlanningPending);
+        Assert.Empty(pieces.World.Searches);
+    }
+
     private static PathWorldLoader Edge()
     {
         var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(128, 64, Tuning.CapsuleRadius), InOneSquare);

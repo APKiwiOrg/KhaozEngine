@@ -52,12 +52,12 @@ internal sealed class GroundOwnRequest(GroundPlanner planner, GroundPathRun run)
 
     private protected override void AdvanceCore(PathWorkBudget budget)
     {
-        if (!run.CanGoOn()) return;
-        _search ??= run.Map.World.Searches.TryTake(out NavNativeSearch? free) ? free : new NavNativeSearch();
         int spent = 0;
         NavPath? path;
         try
         {
+            if (!run.CanGoOn()) return;
+            _search ??= run.Map.World.TakeSearch();
             path = Publish(planner, run.Advance(_search, 0, ref spent));
         }
         catch
@@ -78,6 +78,6 @@ internal sealed class GroundOwnRequest(GroundPlanner planner, GroundPathRun run)
             search.Dispose();
             return;
         }
-        run.Map.World.Searches.Add(search);
+        run.Map.World.ReturnSearch(search);
     }
 }

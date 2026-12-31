@@ -14,6 +14,7 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
     LeasedPathRequest?[] _owners;
     LeasedPathRequest? _firstWaiter;
     LeasedPathRequest? _lastWaiter;
+    LeasedPathRequest? _firstParked;
     int _inCall;
     long _waits;
     bool _disposed;
@@ -79,8 +80,8 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
     /// <summary>Puts a request that gave its slot up behind the others again.</summary>
     internal void JoinAgain(LeasedPathRequest request)
     {
-        if (_disposed) request.CancelOwned();
-        else Attach(request);
+        Unpark(request);
+        Attach(request);
     }
 
     // A request that waits for a part of the map keeps its slot only while nobody else needs one.
@@ -89,7 +90,7 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
         for (slot = 0; slot < _owners.Length; slot++)
             if (_owners[slot] is { WaitsForMap: true } owner)
             {
-                owner.GiveSlotUp();
+                Park(owner);
                 _owners[slot] = null;
                 return true;
             }
@@ -101,6 +102,12 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
     {
         if (request.State == PathPlanState.Pending || !ReferenceEquals(request.Workspaces, this))
             throw new ArgumentException("Only a finished request from this pool can release a lease.", nameof(request));
+
+        if (request.GaveSlotUp)
+        {
+            Unpark(request);
+            return;
+        }
 
         if (IsWaiting(request))
         {
@@ -118,6 +125,25 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
         if (!GrantNext(slot)) _free.Push(slot);
     }
 
+    void Park(LeasedPathRequest request)
+    {
+        request.GiveSlotUp();
+        request.NextWaiter = _firstParked;
+        if (_firstParked is { } first) first.PreviousWaiter = request;
+        _firstParked = request;
+    }
+
+    void Unpark(LeasedPathRequest request)
+    {
+        LeasedPathRequest? previous = request.PreviousWaiter, next = request.NextWaiter;
+        if (previous is not null) previous.NextWaiter = next;
+        else _firstParked = next;
+        if (next is not null) next.PreviousWaiter = previous;
+        request.PreviousWaiter = null;
+        request.NextWaiter = null;
+        request.GaveSlotUp = false;
+    }
+
     bool GrantNext(int slot)
     {
         if (_firstWaiter is not { } next) return false;
@@ -131,7 +157,7 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
         using var call = new PoolCall(this);
         request.RunOwnedCall(budget);
         if (_firstWaiter is null || request is not { WaitsForMap: true, Slot: >= 0 and var slot }) return;
-        request.GiveSlotUp();
+        Park(request);
         _owners[slot] = null;
         GrantNext(slot);
     }
@@ -142,6 +168,7 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
         if (_disposed) return;
         _disposed = true;
         while (_firstWaiter is { } next) next.CancelOwned();
+        while (_firstParked is { } parked) parked.CancelOwned();
         foreach (LeasedPathRequest? owner in _owners) owner?.CancelOwned();
         _free.Clear();
         _owners = Array.Empty<LeasedPathRequest>();

@@ -29,6 +29,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     /// the loader only hears what movers still want.</summary>
     internal bool CanGoOn()
     {
+        map.World.RequireLive();
         if (!Waits) return true;
         if (map.World.Revision == _revision)
         {
@@ -45,7 +46,6 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     /// <summary>Spends up to a limit of work, or all it needs for zero. Null means that it is not done.</summary>
     internal NavNativeRoute? Advance(NavNativeSearch search, uint workLimit, ref int spent)
     {
-        if (!CanGoOn()) return null;
         for (int start = 0; start < MostStarts; start++)
         {
             // Read first, so a change during the call makes the question look again.
@@ -55,6 +55,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
                 answer = search.ResumeWorld(map.World, workLimit);
             else
             {
+                var view = map.View;
                 NavNativeQuery query = map.Query(question, out NavBlockPlace? absent);
                 if (absent is { } place && missing != MissingBlocks.Close)
                 {
@@ -62,7 +63,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
                     return Lack(place);
                 }
                 _started = true;
-                answer = search.StartWorld(map.World, map.View, query, missing == MissingBlocks.Close, workLimit);
+                answer = search.StartWorld(map.World, view, query, missing == MissingBlocks.Close, workLimit);
             }
             spent = checked(spent + answer.Work);
             switch (answer.State)

@@ -25,7 +25,14 @@ internal sealed class GroundPathMap : GroundMap
 
     internal NavPathWorld World { get; }
 
-    internal NavNativeHandle View => _view;
+    internal NavNativeHandle View
+    {
+        get
+        {
+            World.RequireLive();
+            return _view;
+        }
+    }
 
     internal override NavRouteMap Routes { get; }
 
@@ -35,13 +42,13 @@ internal sealed class GroundPathMap : GroundMap
     {
     }
 
-    internal override bool AllowsSegment(Vector3 from, Vector3 to) => _view.AllowsWalk(from, to, out _);
+    internal override bool AllowsSegment(Vector3 from, Vector3 to) => View.AllowsWalk(from, to, out _);
 
     internal override bool CanWait => true;
 
     internal override bool WaitsFor(Vector3 from, Vector3 to)
     {
-        _view.AllowsWalk(from, to, out NavBlockPlace? missing);
+        View.AllowsWalk(from, to, out NavBlockPlace? missing);
         if (missing is { } place) World.Want(place);
         return missing is not null;
     }
@@ -49,16 +56,17 @@ internal sealed class GroundPathMap : GroundMap
     internal override PathPlanRequest Request(GroundPlanner planner, in GroundQuestion question)
         => new GroundOwnRequest(planner, new(this, question, planner.Missing));
 
-    internal override bool SharesStart(Vector3 first, Vector3 second) => _view.SharesStart(first, second, 0f, 0f);
+    internal override bool SharesStart(Vector3 first, Vector3 second) => View.SharesStart(first, second, 0f, 0f);
 
     internal override NavNativeRoute FindPath(in GroundQuestion question, MissingBlocks missing)
     {
         // Nobody waits within one call.
         var run = new GroundPathRun(this, question, missing == MissingBlocks.Close ? missing : MissingBlocks.Stop);
-        NavNativeSearch search = World.Searches.TryTake(out NavNativeSearch? free) ? free : new NavNativeSearch();
+        World.RequireLive();
+        NavNativeSearch search = World.TakeSearch();
         int spent = 0;
         NavNativeRoute route = run.Advance(search, 0, ref spent) ?? new(NavPath.NotLoaded, 0d, 0, false, false);
-        World.Searches.Add(search);
+        World.ReturnSearch(search);
         return route;
     }
 
@@ -77,7 +85,7 @@ internal sealed class GroundPathMap : GroundMap
         if (NavNativeQuery.TryToReach(question.Start, region, _radius, question.Budget, question.Straighten,
             out NavNativeQuery reach)) return reach;
         // Without a place to stand at the start there is no route, and the caller's function is not asked.
-        if (!_view.Stands(question.Start, out missing)) return NavNativeQuery.ToCells(reach, [], 0);
+        if (!View.Stands(question.Start, out missing)) return NavNativeQuery.ToCells(reach, [], 0);
         khaoz_nav_cell[] cells = RentCells(region.Anchor, region.HorizontalExtent, null, out int count, out missing);
         int chosen = 0;
         foreach (khaoz_nav_cell cell in cells.AsSpan(0, count))
@@ -100,7 +108,7 @@ internal sealed class GroundPathMap : GroundMap
     {
         NavWorldFrame frame = World.Frame;
         float reach = own is null ? halfExtent : MathF.Max(halfExtent, frame.CellSize);
-        khaoz_nav_cell[] all = _view.RentWorldCells(centre, reach, out count, out missing);
+        khaoz_nav_cell[] all = View.RentWorldCells(centre, reach, out count, out missing);
         if (missing is null) return all;
         ArrayPool<khaoz_nav_cell>.Shared.Return(all);
 
@@ -114,7 +122,7 @@ internal sealed class GroundPathMap : GroundMap
             for (int x = firstX >> NavWorldFrame.BlockShift; x <= lastX >> NavWorldFrame.BlockShift; x++)
             {
                 var place = new NavBlockPlace(x, z);
-                khaoz_nav_cell[] block = _view.RentWorldCells(frame.MiddleOf(place, centre.Y), frame.InnerExtent, out int listed,
+                khaoz_nav_cell[] block = View.RentWorldCells(frame.MiddleOf(place, centre.Y), frame.InnerExtent, out int listed,
                     out NavBlockPlace? absent);
                 missing ??= absent;
                 Append(ref all, ref count, block.AsSpan(0, listed));

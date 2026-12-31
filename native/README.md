@@ -7723,8 +7723,8 @@ both:
 
 - **Under the point** the drawn triangles decide. A tile without an overlay counts as whole, and a point that is off a
   triangle by at most 0.00001 of its size still belongs to it. Height and normal come from the same triangle.
-- **For the edge fade** the middle of each neighbour decides. That rule takes the stored shape even where no overlay
-  lies, and measures the distance from an edge as a cross product with a tolerance of 0.000001.
+- **For the edge fade** the middle of each neighbour decides, and only a neighbour with an overlay is asked. That rule
+  measures the distance from an edge as a cross product with a tolerance of 0.000001.
 
 One rule for both would change the material of points on a cut, or fade toward other neighbours.
 

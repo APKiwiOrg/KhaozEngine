@@ -184,6 +184,14 @@ class block_body {
     connected_areas areas_;
 };
 
+/// The stand in a column of a block that is nearest to a height, and the lower one of two at the same distance.
+struct near_stand {
+    uint8_t rank{no_rank};
+    float height{std::numeric_limits<float>::quiet_NaN()};
+    float distance{std::numeric_limits<float>::infinity()};
+};
+[[nodiscard]] near_stand nearest_stand(const block_body& body, direction column, float height) noexcept;
+
 /// What the blocks of one file share: where they are from and what the file relied on.
 struct block_source {
     digest256 hash{};
@@ -203,6 +211,10 @@ class block : public retired_nav {
     [[nodiscard]] const digest256& digest() const noexcept { return digest_; }
     [[nodiscard]] const block_source& source() const noexcept { return *source_; }
     [[nodiscard]] const surface_columns& ground() const noexcept { return *ground_; }
+    /// The columns that the footprint of a body reads. Heights that no captured surface has only carry the ranks.
+    [[nodiscard]] const surface_columns& read_by(const block_body& body) const noexcept {
+        return body.own() == own_columns::stands ? *ground_ : body.columns();
+    }
     [[nodiscard]] std::span<const water_facts> water() const noexcept { return water_; }
     [[nodiscard]] std::span<const block_body> bodies() const noexcept { return bodies_; }
     /// Without what the blocks of one file share.

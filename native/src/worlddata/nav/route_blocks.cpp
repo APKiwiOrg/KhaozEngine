@@ -102,6 +102,7 @@ std::shared_ptr<world_hold> path_world_store::keep_route(const world_hold& searc
         return {};
     auto held = std::make_shared<world_hold>();
     held->kind_ = hold_kind::route;
+    held->body_ = searched.body_;
     held->stream_ = shared_from_this();
     std::unordered_set<const block*> seen;
     for_legs(start, route, [&](khaoz_nav_segment leg) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "footprint.hpp"
+#include "line_crossings.hpp"
 
 namespace khaoz::worlddata::nav {
 
@@ -70,13 +71,6 @@ template <class Ground> class segment_request {
   private:
     enum class stage : uint8_t { from, to, sweep, crossing, done };
 
-    struct axis {
-        int direction{};
-        double next{}, stride{};
-        void start(int cell, int target, float from, float to, grid_axis grid) noexcept;
-        void crossed(int cell, int target) noexcept;
-    };
-
     [[nodiscard]] uint32_t step_endpoint(uint32_t columns) noexcept;
     [[nodiscard]] uint32_t step_sweep(uint32_t columns) noexcept;
     void finish_sweep() noexcept;
@@ -91,7 +85,7 @@ template <class Ground> class segment_request {
     footprint_request<typename Ground::column_source> sweep_;
     /// The cell that the line has reached, and the one at its end.
     node cell_{}, to_{};
-    axis x_, z_;
+    axis_crossings x_, z_;
     bool apart_{}, accepted_{};
 };
 

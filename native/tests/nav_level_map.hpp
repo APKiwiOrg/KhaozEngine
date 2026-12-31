@@ -21,8 +21,10 @@ struct level_place {
 /// Levels of walkable heights over one capture, made into a baked map.
 struct level_map {
     float cell{0.25F};
-    static constexpr float step = 0.4F;
+    double step{0.4};
     double radius{0.2};
+    double body_height{1.8};
+    float lift{}; ///< How far a body rests above each surface, as a capsule does on a slope.
 
     int width, height;
     nav::direction first{}; ///< Its first column in the world that it is a window of.
@@ -70,7 +72,10 @@ struct level_map {
     [[nodiscard]] level_map window(nav::direction from, nav::direction size) const {
         level_map part(size.x, size.z, levels.size());
         part.cell = cell;
+        part.step = step;
         part.radius = radius;
+        part.body_height = body_height;
+        part.lift = lift;
         part.first = {first.x + from.x, first.z + from.z};
         const auto inside = [&](int x, int z) { return x >= 0 && x < size.x && z >= 0 && z < size.z; };
         for (std::size_t level = 0; level < levels.size(); ++level)
@@ -148,7 +153,8 @@ struct level_map {
             const int z = from.z + nav::directions[to].z;
             if (x < 0 || z < 0 || x >= width || z >= height)
                 continue;
-            if (const float there = at({from.level, x, z}); !std::isnan(there) && std::abs(there - here) <= step)
+            if (const float there = at({from.level, x, z});
+                !std::isnan(there) && std::abs(there - here) <= static_cast<float>(step))
                 bits |= 1U << to;
         }
         return static_cast<uint8_t>(bits);
@@ -161,8 +167,12 @@ struct level_map {
             order.push_back(level);
         std::vector<std::vector<uint16_t>> clearance;
         std::vector<std::vector<uint8_t>> accepted, exits;
+        std::vector<std::vector<float>> resting;
         std::vector<khaoz_nav_layer> layers;
         for (const auto level : order) {
+            auto& lifted = resting.emplace_back(levels[level]);
+            for (float& at : lifted)
+                at += lift;
             auto& open = clearance.emplace_back();
             auto& stands = accepted.emplace_back();
             auto& leaves = exits.emplace_back();
@@ -180,7 +190,7 @@ struct level_map {
         for (std::size_t i = 0; i < order.size(); ++i)
             layers.push_back({width, height, cell, static_cast<float>(first.x) * cell,
                               static_cast<float>(first.z) * cell, 0.0F, -100.0F, 100.0F, 1.0F, 0.0F, 1.0, 0.0,
-                              clearance[i].data(), levels[order[i]].data(), nullptr, accepted[i].data(),
+                              clearance[i].data(), levels[order[i]].data(), resting[i].data(), accepted[i].data(),
                               exits[i].data()});
         auto renamed = links;
         const auto layer_of = [&](int32_t level) {
@@ -199,7 +209,7 @@ struct level_map {
         input.layers = layers.data();
         input.links = renamed.data();
         input.columns = rows.columns;
-        input.body = {radius, 1.8, 0.5, 0.4, 0, 0, 0, {}};
+        input.body = {radius, body_height, 0.5, step, 0, 0, 0, {}};
         input.layer_count = static_cast<uint32_t>(layers.size());
         input.link_count = static_cast<uint32_t>(renamed.size());
         khaoz_worldstore_token map = 0;

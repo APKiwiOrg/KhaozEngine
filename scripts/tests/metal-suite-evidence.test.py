@@ -92,7 +92,8 @@ class NativeLibraryTests(unittest.TestCase):
                     (root / "python3").chmod(0o755)
                     (root / "output").touch()
                     env = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
-                           "GITHUB_OUTPUT": str(root / "output"), "GPU_LIBRARY": str(needed).lower()}
+                           "GITHUB_OUTPUT": str(root / "output"), "GPU_LIBRARY": str(needed).lower(),
+                           "EARLY_LIBRARY": "true"}
                     result = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=env, capture_output=True)
                     self.assertEqual(22 if needed else 0, result.returncode)
                     self.assertNotIn("available", (root / "output").read_text())

@@ -1401,7 +1401,12 @@ Implementation review established the contract amendments below.
     ([#1207](https://github.com/APKiwiOrg/KhaozEngine/issues/1207)), and every follow fact started on one, the phase a
     16-frame hold ends on, among the kindest at each preset. `TemporalFollowPhaseGpuTests` runs each cell from every
     phase of its preset's sequence where the phase moves it most, and from four a quarter sequence apart elsewhere, by
-    skipping renders before the first frame so only the phase moves. The worst over the phases per preset, before and
+    skipping renders before the first frame so only the phase moves. All walks share one device, and every picture of a
+    walk shares one scene: the walk itself, the bare surface and the cold floors. A camera cut and skipped frames up to
+    the start of the jitter sequence take the scene back to an empty history before each picture, and
+    `A_restarted_scene_draws_the_pictures_of_a_new_one` holds those pictures equal to a new scene's, byte for byte. A cold
+    floor only lowers the excess, so one is drawn only for an age with a pixel over the tolerance in either region. A walk
+    over its bound and the full table draw them all. The worst over the phases per preset, before and
     after the mark above, near the edge (every pixel uncovered but those within one display pixel of the object):
     orthographic Native 5 and 5, Quality 12 and 12, Performance 23 and 23, UltraPerformance 57 and 57, perspective
     Native 5 and 2, Quality 10 and 7, Performance 12 and 11, UltraPerformance 47 and 47. Below Native that region lies

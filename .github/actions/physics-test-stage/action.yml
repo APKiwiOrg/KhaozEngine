@@ -10,6 +10,9 @@ inputs:
   stage:
     description: Optional verified stage root already present in this job.
     default: ''
+  gpu-test-inputs:
+    description: The native tree that a stage job recorded in a cross-platform-gpu run started by hand.
+    default: ''
   world-data:
     description: Require the worlddata domain in the host library.
     default: 'false'
@@ -49,6 +52,7 @@ runs:
         STAGE_SOURCE: ${{ inputs.source }}
         STAGE_RID: ${{ inputs.rid }}
         STAGE_ROOT: ${{ inputs.stage }}
+        GPU_TEST_INPUTS: ${{ inputs.gpu-test-inputs }}
         WORLD_DATA: ${{ inputs.world-data }}
         RENDER: ${{ inputs.render }}
         ALLOW_HOST_BUILD: ${{ inputs.allow-host-build }}
@@ -86,6 +90,7 @@ runs:
             exit 22 ;;
           *) echo "::error::Invalid physics stage source '$STAGE_SOURCE'"; exit 2 ;;
         esac
+        if [[ -n "$GPU_TEST_INPUTS" ]]; then args+=(--gpu-test-inputs "$GPU_TEST_INPUTS"); fi
         if [[ "$WORLD_DATA" == true ]]; then args+=(--world-data); fi
         if [[ "$RENDER" == true ]]; then args+=(--render); fi
         if [[ "$ALLOW_HOST_BUILD" == true && "$STAGE_SOURCE" == hosted && -z "$STAGE_ROOT" ]]; then

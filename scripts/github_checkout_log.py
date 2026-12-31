@@ -12,7 +12,7 @@ def job_log_rows(log):
     return rows
 
 
-def checkout_log_sha(rows, checkout_step, repository, next_step=None):
+def checkout_log_sha(rows, checkout_step, repository, next_step=None, git="/usr/bin/git"):
     starts = [index for index, row in enumerate(rows) if row == f"##[group]{checkout_step}"]
     if len(starts) != 1:
         return None
@@ -24,7 +24,7 @@ def checkout_log_sha(rows, checkout_step, repository, next_step=None):
     if f"Syncing repository: {repository}" not in checkout:
         return None
     values = [checkout[index + 1] for index in range(len(checkout) - 1)
-              if checkout[index] == "[command]/usr/bin/git log -1 --format=%H"]
+              if checkout[index] == f"[command]{git} log -1 --format=%H"]
     if len(values) == 1 and re.fullmatch(r"[0-9a-f]{40}", values[0]):
         return values[0]
     return None

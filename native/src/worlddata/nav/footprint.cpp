@@ -88,21 +88,21 @@ template <class Columns> uint32_t footprint_request<Columns>::step_columns(uint3
     const bool full = rule_ == footprint_rule::full;
     auto x = x_;
     for (uint32_t taken = 1;; ++taken, ++x) {
-        // Nearly every column holds one surface and is accepted, so its rule runs here and before the dearer geometry.
         const auto column = row_.at(x);
         const bool accepted = full && column.size() == 1 ? fits(column.surface(0), low_y_, high_y_) : accepts(column);
-        if (!accepted) {
-            x_ = x;
-            if (columns_->waits())
-                return taken - 1;
+        if (!accepted || row_.needs_read()) {
             const auto& extent = columns_->extent();
             const auto size = static_cast<double>(extent.cell_size);
             if (touches(sweep_, {extent.min_x + x * size, bottom_, size}, columns_->body().radius)) {
                 row_.require(x);
-                if (columns_->waits())
+                if (columns_->waits()) {
+                    x_ = x;
                     return taken - 1;
-                finish(false);
-                return taken;
+                }
+                if (!accepted) {
+                    finish(false);
+                    return taken;
+                }
             }
         }
         if (x == last_) {

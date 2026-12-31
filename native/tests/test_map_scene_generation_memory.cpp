@@ -3,15 +3,22 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/asset_manifest.hpp"
 #include "worlddata/map/plant_compact_budget.hpp"
+#include "worlddata/map/prefab_records.hpp"
 #include "worlddata/map/scene_demand.hpp"
 #include "worlddata/map/scene_foliage_kernel.hpp"
+#include "worlddata/map/scene_owners.hpp"
 #include "worlddata/map/scene_plant_chunk.hpp"
+#include "worlddata/map/scene_roofs.hpp"
 
 #include <doctest/doctest.h>
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 using namespace map_prefab_inventory_trace;
@@ -43,13 +50,55 @@ TEST_CASE("a plant batch charges a shared text reference only once" *
     CHECK(bytes(layer.id) < bytes(own_text));
 }
 
+TEST_CASE("the index of the roof names keeps each text once and counts it" *
+          doctest::test_suite("map_scene_generation_allocations")) {
+    constexpr std::size_t length = 4096;
+    std::array<std::string, 8> texts;
+    std::vector<prefab_reference> names;
+    for (std::size_t index = 0; index < texts.size(); ++index) {
+        texts.at(index).assign(length, static_cast<char>('a' + index));
+        names.push_back({"World", "Placement", texts.at(index)});
+    }
+    scene_owners owners;
+    scene_scan scan({.metadata_bytes = 0});
+    const auto before = counted::live_bytes();
+    counted::reset_peak_bytes();
+    scene_roof_names index;
+    // Two buildings with the same names.
+    index.add(names, owners, scan);
+    index.add(names, owners, scan);
+    prefab_set_records prefabs{};
+    prefabs.transfers = {{"old", {{"Placement", "leaf"}, texts.front(), {}, false}, true},
+                         {"old", {{"Placement", "leaf"}, texts.back(), {}, false}, false}};
+    const auto made = index.finish(&prefabs, owners);
+    // The object of a retired transfer is gone and no longer open.
+    CHECK_FALSE(made.is_missing(texts.front()));
+    CHECK(made.is_missing(texts.back()));
+    const auto charged = scan.work(true);
+    CHECK(charged.retained_bytes == 0);
+    CHECK(charged.roof_name_bytes == static_cast<std::int64_t>(texts.size() * (64 + length)));
+    // The rows of the sets around a text do not grow with it.
+    constexpr std::size_t row = 256;
+    CHECK(counted::peak_bytes() - before <=
+          static_cast<std::ptrdiff_t>(charged.roof_name_bytes) + static_cast<std::ptrdiff_t>(texts.size() * row));
+}
+
 TEST_CASE("a refused capture drops its draft and the same map can be captured again" *
           doctest::test_suite("map_scene_generation_allocations")) {
-    const auto opened = open_map::from_file("fixtures/map/maps/rooms/whole.json");
+    // The second map has a building that names a roof in a removed one.
+    std::string path = "fixtures/map/maps/rooms/whole.json";
+    float x = 0;
+    SUBCASE("a map with rooms") {}
+    SUBCASE("a map with a distant roof name") {
+        path = "fixtures/map/placement-cell-roof-gone.json";
+        x = 1010;
+    }
+    const auto opened = open_map::from_file(path);
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
     const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
     const auto lease = map.lease();
-    const auto verified = verify_assets(source(*lease.picture().root, "rooms"));
+    const auto verified =
+        verify_assets(x == 0 ? source(*lease.picture().root, "rooms") : placement_union_graph(*lease.picture().root));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
     const auto assets = std::get<std::shared_ptr<const verified_assets>>(verified);
     const auto baseline = scene_generation::capture(map, assets);
@@ -76,9 +125,9 @@ TEST_CASE("a refused capture drops its draft and the same map can be captured ag
     REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(after));
     CHECK(std::get<std::shared_ptr<const scene_generation>>(after)->digest() == generation.digest());
     scene_scope scope{};
-    scope.surfaces.minimum = {-2, -2};
-    scope.surfaces.maximum = {2, 2};
-    scope.draw = {-2, -2, -2, 2, 2, 2};
+    scope.surfaces.minimum = {x - 2, -2};
+    scope.surfaces.maximum = {x + 2, 2};
+    scope.draw = {x - 2, -2, -2, x + 2, 2, 2};
     scope.channels = scene_channels::placements;
     const auto selected = std::get<std::shared_ptr<const scene_generation>>(after);
     const auto demand = [&] { return discover_scene(map, selected, scope); };

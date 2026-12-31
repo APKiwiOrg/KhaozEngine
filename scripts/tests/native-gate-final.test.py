@@ -66,7 +66,7 @@ class Final(GateCase):
     def test_prints_the_hosted_gpu_run_that_is_still_to_start(self):
         self.assertRegex(self.first.output, "gh workflow run cross-platform-gpu.yml --ref main -f legs=vulkan-native")
         self.assertIn("native-gate: passed, 1 known failures, but the change still needs a full hosted GPU run", self.first.output)
-        self.assertIn("the entire Product CI run for the same commit to pass", self.first.output)
+        self.assertIn("Build: native-<rid>", self.first.output)
 
     def test_checks_a_commit_and_no_other_state_of_the_tree(self):
         self.fixture.append(RENDER_CPP, "int another = 1;\n")

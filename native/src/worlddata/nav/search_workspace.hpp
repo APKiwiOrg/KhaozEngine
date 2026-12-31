@@ -1,11 +1,15 @@
 #pragma once
 
+#include "block_reads.hpp"
 #include "goal_cells.hpp"
 #include "search_question.hpp"
 
 #include <algorithm>
+#include <type_traits>
 
 namespace khaoz::worlddata::nav {
+
+struct no_block_reads {};
 
 using parent_index = uint32_t;
 inline constexpr parent_index no_parent = std::numeric_limits<parent_index>::max();
@@ -61,6 +65,7 @@ template <class Ground> class basic_workspace {
     [[nodiscard]] std::size_t lookup(node origin) const noexcept;
     void grow_table();
 
+    [[no_unique_address]] std::conditional_t<Ground::whole_map, no_block_reads, block_reads> reads_;
     std::vector<patch> patches_;
     std::vector<uint32_t> table_;
     uint32_t used_patches_{};
@@ -177,7 +182,13 @@ template <class Ground> void basic_workspace<Ground>::pop() {
 }
 
 template <class Ground> std::size_t basic_workspace<Ground>::storage_bytes() const noexcept {
-    return sizeof(*this) + patches_.capacity() * sizeof(patch) + table_.capacity() * sizeof(uint32_t) +
+    const auto block_storage = [&] {
+        if constexpr (Ground::whole_map)
+            return std::size_t{0};
+        else
+            return reads_.storage_bytes();
+    }();
+    return sizeof(*this) + block_storage + patches_.capacity() * sizeof(patch) + table_.capacity() * sizeof(uint32_t) +
            queue_.capacity() * sizeof(queue_entry) + (expanded_.capacity() + chain_.capacity()) * sizeof(address) +
            members_.capacity() * sizeof(search_member) + selected_.capacity() * sizeof(node) +
            boxes_.capacity() * sizeof(candidate_box) + (decoded_.capacity() + route_.capacity()) * sizeof(raw_waypoint);

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Render3D;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 
@@ -18,7 +19,7 @@ public static class McpBootstrap
     /// process.</summary>
     public static IServiceCollection AddMapEditServices(this IServiceCollection services)
     {
-        services.AddSingleton<MapEditSession>();
+        services.AddSingleton(provider => new MapEditSession { NativeRenderHost = provider.GetService<IMapNativeRenderHost>() });
         services.AddSingleton<QueryService>();
         services.AddSingleton<WaterService>();
         services.AddSingleton<MutationService>();

@@ -45,7 +45,7 @@ METAL_WINDOWS = re.compile(r"KhaozEngine\.(Windowing|Platform|Gpu\.Metal)/|Khaoz
                            r"|native/src/(platform/(?!tests/)|gpu/metal/)|native/src/gpu/(presentation/(?!.*vulkan)|device_|frame_)"
                            r"|native/tests/(gpu|metal)_window_fixture")
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
-GUESSES = {"Tidy": 13, "LintTest": 40, "ManagedTests": 45, "ManagedBuild": 90, "RepositoryCheck": 15}
+GUESSES = {"Tidy": 13, "LintTest": 40, "ManagedTests": 45, "ManagedBuild": 90, "NativeTests": 90, "RepositoryCheck": 15}
 FILL = {"lint": 60, "test": 110}
 LINT_WORKERS = 4
 # The most projects that one part compiles from nothing.
@@ -97,8 +97,9 @@ def make_step(gate, description):
     return STEPS[description["type"]](gate, description["name"], **description["details"])
 
 
-def native_part(gate):
-    return Part("native-build", "build", [native_steps.NativeCompile(gate, "native build")])
+def native_part(gate, target=None):
+    details = {"target": target} if target else {}
+    return Part("native-build", "build", [native_steps.NativeCompile(gate, "native build", **details)])
 
 
 class Planner:
@@ -160,14 +161,13 @@ class Planner:
             notes.include_check = True
             notes.hosted.append(f"the include check, since precompiled headers hide a missing include: {job_name(self.gate.rid)}")
         groups = {group: self._pending(steps) for group, steps in groups.items()}
-        folder = self.gate.build_folder.folder.relative_to(self.gate.root).as_posix()
         # A finding here means a changed file, and what runs after it would have to run again.
         findings = (self._add_packed("checks", "lint", [step for step in groups["checks"] if step.kind == "lint"])
                     + self._add_packed("script-tests", "test", [step for step in groups["checks"] if step.kind == "test"])
                     + self._add_packed("guards", "lint", groups["guards"], workers=LINT_WORKERS)
                     + self._add_packed("lint", "lint", groups["lint"], workers=LINT_WORKERS))
         needs = [] if self.gate.options.go_on else [part.name for part in findings]
-        self._add_packed("native-tests", "test", groups["native-tests"], needs=needs, writes=[folder])
+        self._add_packed("native-tests", "test", groups["native-tests"], needs=needs)
         self._add_managed(groups["managed"], groups["gpu"], needs)
         self.plan.suites = suites.divided
         check_writes(self.plan.parts)
@@ -217,7 +217,9 @@ class Planner:
             self.plan.notes.partial.append("native tests with a GPU driver: this host has no Vulkan loader, driver and layer")
         if self.native and self.gate.is_mac:
             self.plan.notes.hosted.append(f"the window tests {', '.join(COCOA_TESTS)}: Build: native")
-        return [native_steps.NativeTests(self.gate, "native tests")] if self.native else []
+        parts = {"native tests": "others", "native tests of worlddata": "worlddata",
+                 **({"native tests on Vulkan": "vulkan"} if self.gate.vulkan else {})}
+        return [native_steps.NativeTests(self.gate, name, part=part) for name, part in parts.items()] if self.native else []
 
     def _checks(self):
         gate = self.gate

@@ -29,16 +29,19 @@ void sort_references(std::vector<prefab_reference>& rows) {
     std::ranges::sort(rows, [](const auto& a, const auto& b) { return compare_reference(a, b) < 0; });
 }
 
-ids inactive_placements(effective_authored_instances instances, std::span<const prefab_binding_transfer> transfers) {
-    ids inactive;
-    for (const auto& instance : instances)
-        for (const auto& binding : instance.bindings.entries)
-            if (binding.child.kind == "Placement" && (instance.removed || binding.removed))
-                inactive.insert(binding.world_id);
-    for (const auto& transfer : transfers)
-        if (transfer.retired && transfer.binding.child.kind == "Placement")
-            inactive.insert(transfer.binding.world_id);
-    return inactive;
+void order_roofs(std::vector<prefab_reference>& rows) {
+    const auto id_order = [](const auto& left, const auto& right) {
+        const auto id = ordinal_compare(left.id, right.id);
+        return id == 0 ? compare_reference(left, right) < 0 : id < 0;
+    };
+    std::ranges::sort(rows, [&](const auto& left, const auto& right) {
+        const auto kind = ordinal_compare(left.kind, right.kind);
+        return kind == 0 ? id_order(left, right) : kind < 0;
+    });
+    const auto duplicates =
+        std::ranges::unique(rows, {}, [](const auto& roof) { return std::pair(roof.kind, roof.id); });
+    rows.erase(duplicates.begin(), duplicates.end());
+    std::ranges::sort(rows, id_order);
 }
 
 template <typename T>
@@ -93,23 +96,23 @@ void select_roof_inventory(std::vector<prefab_reference>& rows, effective_author
                            std::span<const std::string_view> live_placements) {
     if (rows.empty())
         return;
-    const auto inactive = inactive_placements(instances, transfers);
+    ids gone;
+    visit_gone_placements(instances, transfers, [&gone](std::string_view name) { gone.insert(name); });
     const ids live(live_placements.begin(), live_placements.end());
     std::erase_if(rows, [&](const auto& roof) {
-        return roof.scope == "World" && inactive.contains(roof.id) && !live.contains(roof.id);
+        return roof.scope == "World" && gone.contains(roof.id) && !live.contains(roof.id);
     });
-    const auto id_order = [](const auto& left, const auto& right) {
-        const auto id = ordinal_compare(left.id, right.id);
-        return id == 0 ? compare_reference(left, right) < 0 : id < 0;
-    };
-    std::ranges::sort(rows, [&](const auto& left, const auto& right) {
-        const auto kind = ordinal_compare(left.kind, right.kind);
-        return kind == 0 ? id_order(left, right) : kind < 0;
-    });
-    const auto duplicates =
-        std::ranges::unique(rows, {}, [](const auto& roof) { return std::pair(roof.kind, roof.id); });
-    rows.erase(duplicates.begin(), duplicates.end());
-    std::ranges::sort(rows, id_order);
+    order_roofs(rows);
+}
+
+void select_scene_roofs(std::vector<prefab_reference>& rows, const scene_roofs& roofs,
+                        std::span<const std::string_view> live_placements) {
+    // A row in the wrong scope sorts first and stays, so it is still refused.
+    std::erase_if(rows, [&](const auto& roof) { return roof.scope == "World" && !roofs.is_missing(roof.id); });
+    for (const auto id : live_placements)
+        if (roofs.is_roof(id))
+            rows.push_back({"World", "Placement", id});
+    order_roofs(rows);
 }
 
 std::uint64_t effective_roof_intent::reference_count() const noexcept {

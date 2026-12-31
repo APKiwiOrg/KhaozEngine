@@ -299,7 +299,8 @@ function dotnet {
     def test_world_data_stage_changes_select_items_and_nav(self):
         for path in ('build/WorldDataTestStage.targets', 'scripts/world_data_projects.py',
                      'scripts/resolve-release-test-stage.sh', 'scripts/resolve-native-stage.py',
-                     'scripts/native_host_stage.py', 'native/scripts/build-qualified.py',
+                     'scripts/native_host_stage.py', 'scripts/native_compile_inputs.py',
+                     'scripts/gpu_test_library.py', 'native/scripts/build-qualified.py',
                      'native/scripts/check-native-abi.py', 'native/scripts/check-native-abi-bump.py',
                      '.github/actions/physics-test-stage/action.yml',
                      'scripts/gpu_suite_stage.py', 'native/scripts/check-stage.py',

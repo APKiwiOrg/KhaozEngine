@@ -5025,7 +5025,8 @@ Shared work adds nothing to `MaxPatchScopes`, `MaxPreparedFaces` or `MapFoliageC
 A compile that stays within them goes on to completion or to a later refusal, which can name another limit.
 Hidden roofs keep shadows and sky blocking while colour and camera blocking are disabled.
 
-A host supplies `IMapNativeRenderHost`, closure/source/proofs, policy and lighting. Native JSON transports
+A host supplies `IMapNativeRenderHost`, closure/source/proofs, policy and lighting. A host that knows its policy
+without preparing the map also implements `ResolvePolicy`, which by default calls `Resolve`. Native JSON transports
 closed request/result DTOs with checked signed-16-bit frames and explicit focus. Omitted View focus uses
 the eye, TopDown uses the shared support rule. Warm-up starts after readiness, with defaults of 16 frames
 and 1024 settle operations. A capped Preview cannot claim complete scope or whole-world coverage.
@@ -17432,7 +17433,12 @@ tile of a windowed document against the tile schema. `SchemaScope` reports `docu
 saved directory, including native surface byte/semantic integrity, references and incident bookkeeping.
 This is not geometry or navigation certification. `WholeWorldChecked`, `WholeWorldValid`, and `WholeWorldErrors` describe that separate
 on-disk check, which does not replace validation of unsaved loaded edits. A failed requested whole-world
-check makes the overall `Valid` result false.
+check makes the overall `Valid` result false. For a native document `RoofErrors` names every roof reference that hits
+nothing or, with the game's render policy, an object with an animated asset. `MapDocumentValidator` cannot know what is
+animated, so `RoofCheck` says `Checked`, `NoRenderPolicy` or `Failed` and `RoofsUnchecked` why. `Failed` makes `Valid`
+false too. `map_save` refuses a reference that hits nothing before it writes. An animated roof or a check that failed
+only warns, there and in the editor. `MapRoofCheck.Find(document, assets, animatedAssetIds)` is the same check for a
+document and its verified closure.
 
 **Native marker consumers.** `map_open(path, manifestPaths?, markerOptionsJson?)` accepts caller role vocabulary and
 the Surface owner used to read unadopted legacy spawns. `map_summary.markers` reports the effective marker total,

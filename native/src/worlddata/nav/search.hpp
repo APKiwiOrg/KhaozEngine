@@ -17,6 +17,9 @@ template <class Ground> class basic_search {
     basic_search& operator=(const basic_search&) = delete;
 
     void begin(const selection& selected, const search_request& request);
+    /// Goes on over a newer list in which nothing that it read has changed.
+    void rebind_list(const selection& selected) noexcept
+        requires(!Ground::whole_map);
     /// Spends from a quota of which the caller's earlier stages have already used spent_before.
     uint64_t run(uint64_t quota = 0, search_work* work = nullptr, uint64_t spent_before = 0);
     [[nodiscard]] search_result result() const noexcept;
@@ -70,7 +73,7 @@ template <class Ground> class basic_search {
             return false;
     }
 
-    /// Whether the ground could not answer without a block that is not loaded, which ends the search.
+    /// Whether the current operation could not read a block.
     [[nodiscard]] bool waits() const noexcept { return ground_.waits(); }
 
     void begin_certificate();

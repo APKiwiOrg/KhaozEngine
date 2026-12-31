@@ -10,20 +10,25 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 from zipfile import ZipFile
 
 from side_by_side import SideBySide
 
 fixtures = runpy.run_path(str(Path(__file__).with_name("pack-stage-fixture.py")))
-from native_stage import LIBRARIES, library_path, read_inventory, sha256, write_inventory
+from native_stage import LIBRARIES, abi_version, library_path, read_inventory, sha256, write_inventory
 
 RID = "linux-x64"
 ROOT = Path(__file__).resolve().parents[2]
 UPLOAD = fixtures["UPLOAD"]
+LOCAL_INCREMENTAL = ("--allow-local-build", "--allow-reused-objects")
 
 
-class ResolveHostTests(unittest.TestCase):
+class ResolverFixture(unittest.TestCase):
+    """A repository with a native tree, its published stages and a fake GitHub that serves them."""
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -81,9 +86,16 @@ if failures:
 if args[:2] == ['run', 'list']:
     heads = json.loads(os.environ.get('FIXTURE_HEADS', '{{}}'))
     events = json.loads(os.environ.get('FIXTURE_EVENTS', '{{}}'))
+    status = args[args.index('--status') + 1]
+    unfinished = json.loads(os.environ.get('FIXTURE_UNFINISHED', '{{}}'))
+    runs = json.loads(os.environ.get('FIXTURE_RUNS', '[42]')) if status == 'success' else unfinished.get(status, [])
+    if os.environ.get('FIXTURE_ENDS'):
+        ended = host / 'ended'
+        if ended.exists():
+            runs = sum(unfinished.values(), []) if status == 'success' else []
+        ended.touch()
     print(json.dumps([dict(databaseId=run, createdAt='2026-12-03T00:00:00Z', event=events.get(str(run), 'push'),
-                           headSha=heads.get(str(run), os.environ['FIXTURE_COMMIT'])) for run in
-                      json.loads(os.environ.get('FIXTURE_RUNS', '[42]'))]
+                           headSha=heads.get(str(run), os.environ['FIXTURE_COMMIT'])) for run in runs]
                      if os.environ.get('FIXTURE_HOSTED') == 'true' else []))
 elif args[:1] == ['api']:
     if '--include' in args:
@@ -211,6 +223,9 @@ def fake_sleep(seconds):
 sys.argv = sys.argv[1:]
 sys.path.insert(0, str(Path(sys.argv[0]).parent))
 main = runpy.run_path(sys.argv[0])['main']
+if host := os.environ.get('FIXTURE_HOST_RID'):
+    import native_host_stage
+    native_host_stage.host_rid = lambda: host
 main.__globals__.update(sleep=fake_sleep, monotonic=lambda: now, time=lambda: 1000 + now,
                         run_window_start=lambda: date(2026, 11, 25))
 subprocess.run = timed_run
@@ -234,6 +249,29 @@ sys.exit(main())
             path.chmod(0o755)
         self.env.update(CXX=str(self.binary / "c++"))
 
+    def commit_native(self, name, text):
+        (self.repo / "native" / name).write_text(text)
+        self.git("add", f"native/{name}")
+        self.git("commit", "-qm", f"Change native {name}")
+        return self.git("rev-parse", "HEAD")
+
+    def add_package(self, job, stage, name):
+        """Put a package of this stage with its receipt into the uploaded artifact, and log the new digest."""
+        archive = self.hosted / f"actions_artifacts_{job + 100}_zip"
+        log = self.hosted / f"actions_jobs_{job}_logs"
+        package = self.temp / "packing.nupkg"
+        with ZipFile(package, "w") as content:
+            for rid, library in LIBRARIES.items():
+                content.write(stage / library_path(rid), f"runtimes/{rid}/native/{library}")
+        before = sha256(archive)
+        with ZipFile(archive, "a") as artifact:
+            artifact.write(package, f"feed/{name}")
+            artifact.writestr("receipt.json", json.dumps(dict(
+                archive=name, sha256=sha256(package), source=read_inventory(stage)[RID]["source"])))
+        log.write_text(log.read_text().replace(before, sha256(archive)))
+
+
+class ResolveHostTests(ResolverFixture):
     def test_explicit_stage_wins_over_cached_stage(self):
         cache = self.temp / "cache/khaozengine/native-stage" / self.source
         shutil.copytree(self.stage, cache)
@@ -288,7 +326,8 @@ sys.exit(main())
         runner = self.temp / "metal-runner"
         runner.mkdir()
         result = subprocess.run(["bash", "-e", "-c", command], cwd=self.repo, capture_output=True, text=True,
-                                env={**self.env, "FIXTURE_HOSTED": "true", "RUNNER_TEMP": str(runner)})
+                                env={**self.env, "FIXTURE_HOSTED": "true", "RUNNER_TEMP": str(runner),
+                                     "EARLY_LIBRARY": "false"})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((runner / "metal-suite-native/libkhaoz_native.dylib").is_file())
 
@@ -316,21 +355,6 @@ sys.exit(main())
                 self.resolve(*suite, "--gpu-suite-package", str(package), hosted_only=True, code=22 if reused else 0,
                              FIXTURE_HOSTED="true", FIXTURE_COMMIT=commit)
                 self.assertEqual([not reused] * 2, [qualification.exists(), package.exists()])
-
-    def add_package(self, job, stage, name):
-        """Put a package of this stage with its receipt into the uploaded artifact, and log the new digest."""
-        archive = self.hosted / f"actions_artifacts_{job + 100}_zip"
-        log = self.hosted / f"actions_jobs_{job}_logs"
-        package = self.temp / "packing.nupkg"
-        with ZipFile(package, "w") as content:
-            for rid, library in LIBRARIES.items():
-                content.write(stage / library_path(rid), f"runtimes/{rid}/native/{library}")
-        before = sha256(archive)
-        with ZipFile(archive, "a") as artifact:
-            artifact.write(package, f"feed/{name}")
-            artifact.writestr("receipt.json", json.dumps(dict(
-                archive=name, sha256=sha256(package), source=read_inventory(stage)[RID]["source"])))
-        log.write_text(log.read_text().replace(before, sha256(archive)))
 
     def test_a_miss_names_a_ref_that_can_be_dispatched(self):
         self.git("switch", "-qc", "feature/local")
@@ -362,12 +386,6 @@ sys.exit(main())
         self.assertEqual(path, self.resolve())
         self.assertEqual((path / "libkhaoz_native.so").read_bytes(), (self.stage / library_path(RID)).read_bytes())
         self.assertFalse((self.temp / "cache/khaozengine/native-host").exists())
-
-    def commit_native(self, name, text):
-        (self.repo / "native" / name).write_text(text)
-        self.git("add", f"native/{name}")
-        self.git("commit", "-qm", f"Change native {name}")
-        return self.git("rev-parse", "HEAD")
 
     def merge_pull_request_head(self):
         head = self.commit_native("input.txt", "Pull request native inputs")
@@ -950,6 +968,87 @@ sys.exit(main())
                 self.assertEqual(self.resolve("--allow-local-build", rid=rid, FIXTURE_BUILD_REFUSED="1"), cache / "lib" / rid)
                 self.resolve(rid=rid, code=22)
 
+    def incremental_cache(self):
+        scripts = ROOT / "scripts"
+        module = scripts / "native_incremental_stage.py"
+        if module.exists():
+            shutil.copy2(module, self.repo / "scripts")
+            shutil.copytree(scripts / "native_gate", self.repo / "scripts/native_gate",
+                            ignore=shutil.ignore_patterns("__pycache__"))
+        native = self.repo / "native"
+        presets = native / "CMakePresets.json"
+        entries = json.loads(presets.read_text())
+        entries["configurePresets"].append({"name": f"{RID}-dev"})
+        presets.write_text(json.dumps(entries))
+        self.git("add", "native")
+        self.git("commit", "-qm", "Provide a development preset")
+        self.env["FIXTURE_HOST_RID"] = RID
+
+        tree = self.git("rev-parse", "HEAD:native")
+        original = self.temp / "cache/khaozengine/native-host" / tree / f"{RID}-gate-build"
+        library = original / library_path(RID)
+        library.parent.mkdir(parents=True)
+        shutil.copyfile(self.part / library_path(RID), library)
+        (original / "incremental-build.json").write_text(json.dumps(dict(
+            native_inputs=tree, rid=RID, preset=f"{RID}-dev", domains=fixtures["shipping_domains"](self.repo),
+            abi=abi_version(native), library_sha256=sha256(library), incremental=True,
+        )))
+        return original
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_incremental_cache_requires_both_local_flags(self):
+        stage = self.incremental_cache()
+        self.assertEqual(self.resolve(*LOCAL_INCREMENTAL), stage / "lib" / RID)
+        self.toolchain()
+        qualified = self.resolve("--allow-local-build")
+        self.assertNotEqual(qualified, stage / "lib" / RID)
+        self.resolve("--allow-reused-objects", code=22)
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_incremental_cache_refuses_a_stage_copied_from_another_native_tree(self):
+        stage = self.incremental_cache()
+        self.assertEqual(self.resolve(*LOCAL_INCREMENTAL), stage / "lib" / RID)
+        self.commit_native("input.txt", "New native inputs")
+        tree = self.git("rev-parse", "HEAD:native")
+        shutil.copytree(stage, stage.parent.parent / tree / stage.name)
+        self.resolve(*LOCAL_INCREMENTAL, code=21)
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_incremental_cache_cannot_supply_hosted_or_pack_stages(self):
+        stage = self.incremental_cache()
+        self.assertEqual(self.resolve(*LOCAL_INCREMENTAL), stage / "lib" / RID)
+        self.resolve(*LOCAL_INCREMENTAL, GITHUB_ACTIONS="true", code=22)
+        qualified = self.resolve(*LOCAL_INCREMENTAL, "--allow-ci-build", GITHUB_ACTIONS="true")
+        self.assertNotEqual(qualified, stage / "lib" / RID)
+        self.resolve(hosted_only=True, code=22)
+        self.resolve_local_pack(code=21, KHAOZ_NATIVE_STAGE=str(stage), FIXTURE_HOSTED="false")
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_incremental_cache_requires_clean_native_inputs(self):
+        stage = self.incremental_cache()
+        self.assertEqual(self.resolve(*LOCAL_INCREMENTAL), stage / "lib" / RID)
+        native = self.repo / "native"
+        tracked = native / "areas.txt"
+        original = tracked.read_text()
+        tracked.write_text(original + "\n")
+        self.resolve(*LOCAL_INCREMENTAL, code=21)
+        tracked.write_text(original)
+        if os.name == "posix":
+            self.assertEqual(self.resolve(*LOCAL_INCREMENTAL), stage / "lib" / RID)
+            before = tracked.stat()
+            self.git("update-index", "--assume-unchanged", "native/areas.txt")
+            tracked.write_text(original.replace("animation render", "animatioo render", 1))
+            os.utime(tracked, ns=(before.st_atime_ns, before.st_mtime_ns))
+            self.resolve(*LOCAL_INCREMENTAL, code=21)
+            tracked.write_text(original)
+            self.git("update-index", "--no-assume-unchanged", "native/areas.txt")
+            mode = tracked.stat().st_mode
+            tracked.chmod(mode | 0o111)
+            self.resolve(*LOCAL_INCREMENTAL, code=21)
+            tracked.chmod(mode)
+        (native / "untracked.cpp").touch()
+        self.resolve(*LOCAL_INCREMENTAL, code=21)
+
     def test_world_data_fallback_cannot_reuse_a_physics_only_stage(self):
         self.toolchain()
         physics = self.resolve("--allow-local-build")
@@ -1029,8 +1128,53 @@ sys.exit(main())
         self.resolve("--allow-local-build", FIXTURE_BUILD_REFUSED="1", code=25)
 
 
+class LocalStageOrder(unittest.TestCase):
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_local_stage_skips_hosted_lookup_only_for_a_warm_divergent_build(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        self.addCleanup(sys.path.pop, 0)
+        import native_host_stage as host
+        import native_incremental_stage as staging
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        tree, older = "a" * 40, "b" * 40
+        source = {"native_inputs": tree}
+        args = SimpleNamespace(rid=RID, checkout=None, allow_ci_build=False, allow_local_build=True,
+                               allow_reused_objects=True, world_data=False, render=False, same_run_stage=None,
+                               physics_qualification=None)
+        preset = f"{RID}-dev"
+        folder = root / f"native/out/build/{preset}"
+        local, hosted_stage = root / "local", root / "hosted"
+        hosted = (hosted_stage / library_path(RID)).parent
+        self.enterContext(mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(root), "GITHUB_ACTIONS": "false"}))
+        self.enterContext(mock.patch.multiple(host, NATIVE=root / "native", host_rid=lambda: RID,
+                                              require_tools=lambda rid: None,
+                                              subprocess=SimpleNamespace(check_output=lambda *args, **kwargs: "physics")))
+        self.enterContext(mock.patch.multiple(staging, development_preset=lambda *args: preset,
+                                              checked_source=lambda path: source,
+                                              abi_version=lambda path: abi_version(ROOT / "native")))
+        self.enterContext(mock.patch.object(staging.IncrementalStage, "build", return_value=local))
+
+        for build, main, expected in (("cold", older, hosted), ("configured", older, hosted),
+                                      ("warm", older, local), ("warm", tree, hosted), ("warm", None, hosted)):
+            with self.subTest(build=build, main=main):
+                if build != "cold":
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / "CMakeCache.txt").touch()
+                    (folder / "build.ninja").touch()
+                    (folder / ".ninja_log").write_text("# ninja log v7\n0\t20\t0\tworld.cpp.o\t1663719874c474b6\n")
+                if build == "warm":
+                    (folder / "world.cpp.o").touch()
+                ref = SimpleNamespace(returncode=int(main is None), stdout=main or "")
+                with mock.patch.object(staging, "subprocess", SimpleNamespace(run=lambda *args, **kwargs: ref)):
+                    result = host.resolve_host(args, None, lambda *args, **kwargs: hosted_stage,
+                                               FileNotFoundError, ConnectionError)
+                self.assertEqual(result, expected)
+
+
 def load_tests(loader, _tests, _pattern):
-    return SideBySide(loader.loadTestsFromTestCase(ResolveHostTests))
+    return unittest.TestSuite([SideBySide(loader.loadTestsFromTestCase(ResolveHostTests)),
+                               loader.loadTestsFromTestCase(LocalStageOrder)])
 
 
 if __name__ == "__main__":

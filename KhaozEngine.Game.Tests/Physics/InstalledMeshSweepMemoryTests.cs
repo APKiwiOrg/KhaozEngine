@@ -48,8 +48,8 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(SparseMesh(2048), Pose.Identity);
         using var ready = new Barrier(3);
-        Task<CapsuleSweepResult> a = Task.Run(ReadTogether);
-        Task<CapsuleSweepResult> b = Task.Run(ReadTogether);
+        Task<CapsuleSweepResult> a = DedicatedThread.Run(ReadTogether);
+        Task<CapsuleSweepResult> b = DedicatedThread.Run(ReadTogether);
         ready.SignalAndWait();
         CapsuleSweepResult[] results = await Task.WhenAll(a, b);
         HitContains(results[0], 1.25, 1.25);

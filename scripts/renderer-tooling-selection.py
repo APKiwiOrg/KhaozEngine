@@ -40,6 +40,8 @@ WORLD_DATA_STAGE_WATCHED = (
     'scripts/resolve-native-stage.py',
     'scripts/github_checkout_log.py',
     'scripts/native_host_stage.py',
+    'scripts/native_compile_inputs.py',
+    'scripts/gpu_test_library.py',
     'scripts/build-native-host-windows.ps1',
     'native/areas.txt',
     'native/exports/**',

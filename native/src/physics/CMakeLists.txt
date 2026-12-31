@@ -35,7 +35,8 @@ set_target_properties(khaoz_native_physics_objects PROPERTIES POSITION_INDEPENDE
 target_include_directories(khaoz_native_physics_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_native_physics_objects PRIVATE Jolt khaoz_native_warnings Threads::Threads)
 # Forward the objects without applying Jolt compiler settings to other domains.
-target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_native_physics_objects> $<LINK_ONLY:Jolt>)
+target_sources(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_native_physics_objects>)
+target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:Jolt>)
 
 if(MSVC)
     set(physics_precise_options /fp:precise /EHsc)

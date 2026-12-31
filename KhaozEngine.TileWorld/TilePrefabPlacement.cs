@@ -85,6 +85,7 @@ internal static class TilePrefabPlacement
                 { PrefabName = prefab.Name, MarkerName = marker.Name, Tile = new(marker.X, marker.Z, marker.Plane), Width = prefab.Width, Height = prefab.Height };
             var home = doc.RequireMarkerDestination(marker.Name, (int)wx, (int)wz, plane + marker.Plane);
             home.Markers.ThrowIfCalling();
+            if (!TileMarkerRows.AnyCalling) continue;
             foreach (var region in doc.LoadedRegions)
                 if (region.Markers.IsCalling && region.Markers.Exists(item => item.Name == marker.Name))
                     region.Markers.ThrowIfCalling();

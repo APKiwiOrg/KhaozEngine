@@ -19,7 +19,6 @@ namespace KhaozEngine.Tests.MapEditTool;
 
 /// <summary>Complete foliage wire DTOs: every density byte, position, quaternion and matrix component of a reachable
 /// preview against independent binary32 expectations, and an arbitrary pose through the direct mapping and options.</summary>
-[Collection(McpWireCollection.Name)]
 public sealed class FoliageWireTests
 {
     // The released channel salts in JitterX, JitterZ, Density, Model, Scale, Yaw and Rank order, copied here so the

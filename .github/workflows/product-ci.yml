@@ -81,7 +81,6 @@ jobs:
       group-reuse: ${{ steps.plan.outputs.group-reuse }}
       group-reuse-run: ${{ steps.plan.outputs.group-reuse-run }}
       group-reuse-required: ${{ steps.plan.outputs.group-reuse-required }}
-      group-reuse-tooling: ${{ steps.plan.outputs.group-reuse-tooling }}
       build: ${{ steps.plan.outputs.build }}
       test-parts: ${{ steps.plan.outputs.test-parts }}
       ready-build: ${{ steps.plan.outputs.ready-build }}
@@ -179,8 +178,9 @@ jobs:
             --native-base "$BASE_SHA" --scope-event merge_group --pr-event-file "$GITHUB_EVENT_PATH")
           routes=$(jq -c '[.pr_routes | to_entries[] | select(.value) | .key]' <<< "$plan")
           test_parts=$(jq -c '.test_parts' <<< "$plan")
+          suites=$(jq -c '.pr_tooling_suites' <<< "$plan")
           if vouch=$(python3 -B scripts/ci-prior-pr-verdict.py --merge-group "$GITHUB_EVENT_PATH" \
-            --routes "$routes" --product-test-parts "$test_parts" \
+            --routes "$routes" --tooling-suites "$suites" --product-test-parts "$test_parts" \
             --scope-full "$FULL" --scope-reason "$SCOPE_REASON" "$GITHUB_RUN_ID" \
             2> "$RUNNER_TEMP/vouch-refusal"); then
             echo "vouch=$vouch" >> "$GITHUB_OUTPUT"
@@ -248,8 +248,7 @@ jobs:
                 .group_reuse | [
                   "Test: secrets",
                   "Test: against the base",
-                  (if .metal then "the full Metal suite" else empty end),
-                  (if .tooling then "the macOS renderer tooling row" else empty end)
+                  (if .metal then "the Metal suite" else empty end)
                 ] as $lanes
                 | "reason=\($reason). Reused PR run \(.url) (attempt \(.attempt)) for tree \(.tree). Runs \($lanes | join(", "))."
               ' <<< "$plan"
@@ -265,7 +264,6 @@ jobs:
             echo "group-reuse=$(jq -r '.group_reuse != null' <<< "$plan")"
             echo "group-reuse-run=$(jq -r '.group_reuse.url // "" | capture("/runs/(?<run>[0-9]+)/").run' <<< "$plan")"
             echo "group-reuse-required=$(jq -r '.group_reuse.required // [] | join(" ")' <<< "$plan")"
-            echo "group-reuse-tooling=$(jq -r '.group_reuse.tooling // false' <<< "$plan")"
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
             echo "test-parts=$(jq -c 'if .reuse or .group_reuse != null then [] else .test_parts end' <<< "$plan")"
             # Whether one job compiles for the product jobs while the native library builds. Decided here only,
@@ -667,6 +665,8 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/metal-test-output
+        with:
+          plan: metal-landing
 
   water-x64:
     name: Linux x64 water
@@ -903,6 +903,7 @@ jobs:
             fi
             "$BUILD_PYTHON" -B scripts/report-sdl-build.py "$build" --rid "$RID"
           fi
+          "$BUILD_PYTHON" -B scripts/list-shipping-objects.py "$build" "$build/shipping-objects.txt"
           OFFLINE
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" --without-tests worlddata
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
@@ -946,7 +947,7 @@ jobs:
           python3 -B "$build/source/native/scripts/check-native-fp-scope.py" "$build/compile_commands.json" "--domains=$DOMAINS" --tests
           python3 -B "$build/source/native/scripts/check-native-build-flags.py" "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \
             --test-compile-commands "$build/compile_commands.json"
-          (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -LE gpu-driver -E '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest.xml")
+          (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -LE gpu-driver -j 3 -E '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest.xml")
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" "--rid=$RID" --require-cocoa --require-save-kills
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -R '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest-cocoa.xml")
@@ -996,7 +997,7 @@ jobs:
             -Dumps "$env:RUNNER_TEMP/native-dumps"
           & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Check (Join-Path $build "khaoz_native_tests.exe") -Symbols $build `
             -Dumps "$env:RUNNER_TEMP/native-dumps"
-          & $env:CTEST_EXE -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
+          & $env:CTEST_EXE -LE gpu-driver -j 4 --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
           python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS" --without-tests worlddata
 
@@ -1069,12 +1070,18 @@ jobs:
             "$PYTHON" -B "$snapshot/scripts/report-sdl-build.py" "$BUILD_DIR" --rid "$RID"
           fi
           sh "$snapshot/scripts/refresh-third-party.sh" --check
+          # The Linux build is listed in its container, because its folder belongs to root.
+          if [[ "$RUNNER_OS" != Linux ]]; then
+            "$PYTHON" -B "$snapshot/scripts/list-shipping-objects.py" "$BUILD_DIR" "$BUILD_DIR/shipping-objects.txt"
+          fi
       - name: 'Keep test results: native-results-${{ matrix.rid }}'
         if: ${{ !matrix.takeover && !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: native-results-${{ matrix.rid }}
-          path: ${{ env.BUILD_DIR }}/ctest*.xml
+          path: |
+            ${{ env.BUILD_DIR }}/ctest*.xml
+            ${{ env.BUILD_DIR }}/shipping-objects.txt
           if-no-files-found: ignore
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
@@ -1112,7 +1119,7 @@ jobs:
             ${{ env.BUILD_DIR }}/libkhaoz_native.dylib
             ${{ env.BUILD_DIR }}/libkhaoz_gpu_window_fixture.dylib
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
       - name: Archive managed native fixtures
         if: ${{ !matrix.takeover }}
@@ -1301,7 +1308,7 @@ jobs:
             -Dumps "$env:RUNNER_TEMP/native-dumps"
           & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Check (Join-Path $build "khaoz_native_tests.exe") -Symbols $build `
             -Dumps "$env:RUNNER_TEMP/native-dumps"
-          & $env:CTEST_EXE -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
+          & $env:CTEST_EXE -LE gpu-driver -j 4 --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
           python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS" --require-save-kills
       - name: Report where Windows native tests crashed
@@ -1572,7 +1579,7 @@ jobs:
     if: >-
       !cancelled() && needs.scope.result == 'success' && !inputs.linux-only && needs.scope.outputs.reuse == 'false' &&
       contains(fromJSON(needs.scope.outputs.pr-tooling-suites), 'renderer') &&
-      (needs.scope.outputs.group-reuse != 'true' || needs.scope.outputs.group-reuse-tooling == 'true') &&
+      needs.scope.outputs.group-reuse != 'true' &&
       (needs.scope.outputs.native == 'false' || needs.native-build-osx-arm64.result == 'success')
     uses: ./.github/workflows/tooling-validation.yml
     permissions:
@@ -2284,7 +2291,7 @@ jobs:
           printf 'scripts/%s.py\n' test_native_ci test_native_handoff test_native_abi test_native_abi_bump test_native_build_flags \
             test_native_fp_scope test_physics_trace_hashes test_vendored_includes test_sanitized_build \
             test_floor_audit test_native_pose_object test_stage_qualification test_native_dev_sources \
-            test_native_build_tools |
+            test_native_build_tools test_checkpoint_identity |
             xargs -n 1 -P 4 python3 -B
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             wayland-scanner --version
@@ -2294,6 +2301,7 @@ jobs:
               -DPKG_CONFIG_EXECUTABLE=/opt/native-tools/pkg-config-fixture/pkgconf
           fi
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
+          cmake --build --preset "$SANITIZER_PRESET" --target khaoz_checkpoint_identity
           python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET" --jobs 4
           python3 -B scripts/check-native-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json" \
             "--domains=$DOMAINS" --tests
@@ -2350,6 +2358,7 @@ jobs:
           export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
           git config --global --add safe.directory /src
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
+          cmake --build --preset "$SANITIZER_PRESET" --target khaoz_checkpoint_identity
           python3 -B scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET" --list-first-party --part "$PART" |
             xargs -0 -n 1 -P 4 clang-tidy -quiet -p "out/build/$SANITIZER_PRESET" --config-file="$PWD/.clang-tidy"
           OFFLINE

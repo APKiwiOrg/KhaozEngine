@@ -5,6 +5,7 @@
 #include "cover_settings.hpp"
 #include "product_read.hpp"
 #include "region_things.hpp"
+#include "resident_order.hpp"
 #include "tile_math.hpp"
 #include "walk_extents.hpp"
 
@@ -148,8 +149,7 @@ bool order_has_repeats(const version& snapshot) {
     for (std::size_t first = 0; order && first < bodies.size(); first += marks) {
         std::bitset<marks> seen;
         for (const auto region : *order) {
-            const auto body = std::ranges::lower_bound(bodies, tile_key(region_kind, region), {}, &version_entry::key);
-            const auto place = static_cast<std::size_t>(body - bodies.begin());
+            const auto place = bodies.rank(tile_key(region_kind, region));
             if (place < first || place - first >= marks)
                 continue;
             if (seen[place - first])
@@ -173,7 +173,7 @@ std::optional<block_key> find_mismatch(const version& snapshot) {
             (handed_over && !is_plain(body.key)))
             return body.key;
     if (handed_over) {
-        const auto* order = tile_part<std::vector<region_coord>>(snapshot, order_kind);
+        const auto order = order_of(snapshot);
         if (!order || order->size() != bodies.size() ||
             !std::ranges::all_of(*order, [&](region_coord coord) { return find_region(snapshot, coord) != nullptr; }))
             return tile_key(order_kind);
@@ -183,7 +183,7 @@ std::optional<block_key> find_mismatch(const version& snapshot) {
     if (const auto source = source_mismatch(snapshot))
         return source;
     constexpr auto strays = tile_key(strays_kind);
-    const bool stored = std::ranges::any_of(tile_entries(snapshot, region_kind), is_astray);
+    const bool stored = snapshot.first_candidate(tile_key(region_kind), stray_candidate, is_astray) != nullptr;
     return stored == (snapshot.find(strays) != nullptr) ? std::nullopt : std::optional(strays);
 }
 
@@ -192,19 +192,25 @@ std::optional<block_key> find_mismatch(const version& snapshot) {
 bool is_bounded_tile(float metres) noexcept { return metres >= smallest_tile && metres <= largest_tile; }
 
 bool holds_stray(const region_block& body) noexcept {
-    for (std::size_t slot = 0; slot < object_count(body); ++slot)
-        if (const auto held = object_in(body, slot)) {
-            const auto object = borrowed(held);
-            if (region_of(object.x, object.z) != body.coord)
-                return true;
-        }
-    return false;
+    return std::ranges::any_of(body.objects,
+                               [&](const auto& object) { return region_of(object.x, object.z) != body.coord; });
+}
+
+std::uint32_t handover_candidates(const region_block& body) noexcept {
+    std::uint32_t candidates = 0;
+    for (const auto& object : body.objects) {
+        if (region_of(object.x, object.z) != body.coord)
+            candidates |= stray_candidate;
+        if (static_cast<std::uint32_t>(object.plane) >= body.planes.size())
+            candidates |= interior_candidate;
+    }
+    return candidates;
 }
 
 bool stores_stray(const version& snapshot, const std::set<block_key>& replaced) {
-    return std::ranges::any_of(tile_entries(snapshot, region_kind), [&](const version_entry& entry) {
+    return snapshot.first_candidate(tile_key(region_kind), stray_candidate, [&](const version_entry& entry) {
         return !replaced.contains(entry.key) && is_astray(entry);
-    });
+    }) != nullptr;
 }
 
 bool is_readable(const version& snapshot) {
@@ -215,7 +221,7 @@ bool is_readable(const version& snapshot) {
         return false;
     const auto planes = std::max(planes_of(geometry->plane_count), 1U);
     const bool readable =
-        std::ranges::all_of(tile_entries(snapshot, region_kind), [planes](const version_entry& entry) {
+        !snapshot.first_unproved(tile_key(region_kind), 0, planes, 0, [planes](const version_entry& entry) {
             const auto* body = dynamic_cast<const region_block*>(entry.value);
             return body && holds_planes(*body, planes, [](const region_plane& plane) { return is_whole(plane); });
         });
@@ -227,12 +233,15 @@ bool is_readable(const version& snapshot) {
 std::optional<block_key> first_without_interiors(const product_view& view) {
     if (view.snapshot->remembers(version_fact::interiors_sound))
         return std::nullopt;
-    const auto bodies = tile_entries(*view.snapshot, region_kind);
-    const auto found = std::ranges::find_if_not(bodies, [&](const version_entry& entry) {
-        const auto* body = dynamic_cast<const region_block*>(entry.value);
-        return body && holds_interiors(*body, *view.catalog, planes_of(view.geometry.plane_count));
-    });
-    if (found != bodies.end())
+    constexpr std::array inputs{tile_key(geometry_kind), tile_key(catalog_kind)};
+    const auto stamp = product_generation(inputs, *view.snapshot);
+    const auto candidates = view.snapshot->remembers(version_fact::checked_rows) ? interior_candidate : 0;
+    const auto* found =
+        view.snapshot->first_unproved(tile_key(region_kind), 1, stamp, candidates, [&](const version_entry& entry) {
+            const auto* body = dynamic_cast<const region_block*>(entry.value);
+            return body && holds_interiors(*body, *view.catalog, planes_of(view.geometry.plane_count));
+        });
+    if (found)
         return found->key;
     view.snapshot->remember(version_fact::interiors_sound);
     return std::nullopt;

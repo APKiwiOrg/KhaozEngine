@@ -13,15 +13,28 @@ from .receipts import read_json, write_json
 from .steps import StepFailed, Unfinished
 from .tree import GateError
 
+SHOWN_TESTS = 50
+
 
 def result_path(run, part):
     return run / "results" / f"{part}.json"
 
 
 def read_results(run, part):
-    """What became of each step of a part, and whether the part itself came to its end."""
+    """What became of each step of a part, and whether the part came to its end. None when it never started."""
     results = read_json(result_path(run, part)) or {}
-    return results.get("steps", {}), results.get("finished", False)
+    return results.get("steps", {}), results.get("finished")
+
+
+def failure_text(step, reason, tests=()):
+    """What a failed step leaves in the output of its part, which outlives the worktree and the run in it."""
+    newline = "\n"
+    lines = [f"native-gate: {step} failed. {reason}"]
+    for test in tests[:SHOWN_TESTS]:
+        lines.append(f"  {test.name}: {test.message.strip().partition(newline)[0][:200]}")
+    if len(tests) > SHOWN_TESTS:
+        lines.append(f"  and {len(tests) - SHOWN_TESTS} more")
+    return newline.join(lines) + newline
 
 
 def run_part(gate, name, part, make_step):
@@ -42,6 +55,7 @@ def run_part(gate, name, part, make_step):
         log = logs / f"{number:02}-{re.sub(r'[^A-Za-z0-9._-]+', '-', step.name)[-80:]}.log"
         result = results[step.name] = {"state": "failed", "log": log.relative_to(gate.root).as_posix(), "seconds": 0}
         started = time.monotonic()
+        tests = ()
         try:
             if receipt := step.receipt():
                 result.update(state="unchanged", receipt=receipt_path(gate, step), passed=receipt["passed"], head=receipt["head"],
@@ -56,7 +70,7 @@ def run_part(gate, name, part, make_step):
         except Unfinished as error:
             result.update(state="unfinished", reason=str(error))
         except StepFailed as error:
-            result["reason"] = str(error)
+            result["reason"], tests = str(error), error.tests
             if error.data is not None:
                 result["data"] = error.data
         except GateError as error:
@@ -66,10 +80,13 @@ def run_part(gate, name, part, make_step):
         finally:
             result["seconds"] = round(time.monotonic() - started, 1)
             record()
+            if result["state"] == "failed" and "reason" in result:
+                print(failure_text(step.name, result["reason"], tests), end="", flush=True)
 
     # A short path, since .NET puts sockets there.
     with (part_lock(gate.state, gate.run.name) as lock, Children(lock) as gate.children,
           tempfile.TemporaryDirectory(prefix="ke-gate-", ignore_cleanup_errors=True) as gate.temporary):
+        record()
         with ThreadPoolExecutor(part["workers"]) as pool:
             list(pool.map(run, enumerate(steps, 1)))
         _write_receipts(gate, passed, make_step)

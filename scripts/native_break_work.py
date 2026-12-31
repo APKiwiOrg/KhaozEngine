@@ -1,5 +1,6 @@
 """Private scratch directories, including recovery of a run whose owner was killed."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import fcntl
 import os
@@ -55,20 +56,29 @@ def stamp(path):
 
 def contents(root, *, repair=False):
     """Snapshot without following links, including files inside read-only folders made by a test."""
-    found = {}
-    pending = [root]
-    for folder in pending:
+    def scan(folder):
         if repair and folder.stat().st_mode & 0o700 != 0o700:
             folder.chmod(folder.stat().st_mode | 0o700)
+        rows, below = {}, []
         with os.scandir(folder) as entries:
             for entry in entries:
                 if not repair and (entry.name == ".git" or folder == root and entry.name == ".worktrees"):
                     continue
                 path = Path(entry.path)
                 if entry.is_dir(follow_symlinks=False):
-                    pending.append(path)
+                    below.append(path)
                 status = entry.stat(follow_symlinks=False)
-                found[path] = status.st_ino, status.st_ctime_ns, status.st_size, status.st_mode
+                rows[path] = status.st_ino, status.st_ctime_ns, status.st_size, status.st_mode
+        return rows, below
+
+    found, level = {}, [root]
+    # A folder comes before all that is in it. The calls wait far more than they compute.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        while level:
+            scans = list(pool.map(scan, level))
+            level = [path for _, below in scans for path in below]
+            for rows, _ in scans:
+                found.update(rows)
     return found
 
 

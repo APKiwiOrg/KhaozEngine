@@ -119,12 +119,13 @@ public sealed partial class QueryService(TileEditSession session)
         return session.Read(e =>
         {
             TileCollisionMap map = e.Collision;
+            var steps = TileCollision.CardinalSteps(map, x, z, plane);
             return new CollisionInfo(x, z, plane, CollisionNames(map.Get(x, z, plane)),
                 TileCollision.IsBlocked(map, x, z, plane),
-                TileCollision.CanStep(map, x, z, plane, TileDirection.N),
-                TileCollision.CanStep(map, x, z, plane, TileDirection.E),
-                TileCollision.CanStep(map, x, z, plane, TileDirection.S),
-                TileCollision.CanStep(map, x, z, plane, TileDirection.W));
+                steps.N,
+                steps.E,
+                steps.S,
+                steps.W);
         });
     }
 

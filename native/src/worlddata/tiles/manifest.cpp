@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <exception>
 #include <iterator>
 #include <string_view>
@@ -323,7 +324,7 @@ bool validate_header(const manifest& decoded, manifest_input input, refusal_deta
         refusal.set(input, KHAOZ_TILES_REASON_WORLD_FILE_LIMIT_EXCEEDED, "planeCount");
         refusal.actual = decoded.plane_count;
         refusal.limit = file_limits::planes;
-    } else if (!(decoded.tile_size > 0.0F)) {
+    } else if (!std::isfinite(decoded.tile_size) || decoded.tile_size <= 0.0F) {
         refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_TILE_SIZE_INVALID, "tileSize");
         refusal.tile_size = decoded.tile_size;
     } else if (!decoded.id || manifest_blank(file_text(*decoded.id))) {

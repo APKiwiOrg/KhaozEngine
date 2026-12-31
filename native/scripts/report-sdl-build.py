@@ -45,9 +45,10 @@ def main():
     for path in sorted(generated_sources):
         print(f"generated/{path}")
 
-    dependencies = ninja_tool(build, "deps").decode("utf-8")
+    # The log names the same few thousand files once per object, about a million lines in a full build.
+    dependencies = set(ninja_tool(build, "deps").decode("utf-8").splitlines())
     included = set()
-    for line in dependencies.splitlines():
+    for line in dependencies:
         if not line.startswith("    "):
             continue
         path = (build / line.strip()).resolve()

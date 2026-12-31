@@ -7,5 +7,7 @@ interface ITileEditFollower
 {
     IReadOnlyList<TileDirtyRect> PreparedAreas { get; }
     void Prepare(IReadOnlyList<TileDirtyRect> named, TileEditRecord record, TileEditRecord? previous = null);
+    /// <summary>Publishes what was prepared. Without a <see cref="Complete"/> the follower takes it back.</summary>
     void Accept();
+    void Complete();
 }

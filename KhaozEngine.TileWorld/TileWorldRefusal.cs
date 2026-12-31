@@ -382,4 +382,6 @@ public enum TileWorldRefusal
     StepRunning = 10001,
     /// <summary>Refuses replay when a recorded value or destination no longer matches.</summary>
     EditConflict = 10002,
+    /// <summary>Refuses to rebake a collision map whose plane count differs from the document. Carries ActualPlaneCount and ExpectedPlaneCount.</summary>
+    CollisionPlaneCountMismatch = 10003,
 }

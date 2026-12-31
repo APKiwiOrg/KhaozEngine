@@ -165,8 +165,8 @@ nearest results first with independent per-frame caps for full ground, coarse gr
 priming may drain the gameplay ring synchronously, but decor remains budgeted so a far horizon cannot stall one
 frame.
 
-Dirty authored regions remain resident under the editor rule. The map editor may opt out of asynchronous decor
-and keep its deterministic synchronous profile. This program does not silently change editor interaction timing.
+Dirty authored regions remain resident under the editor rule. An editor that needs deterministic synchronous
+regions loads them through `TileWorldView.LoadRegion` instead of a ring.
 
 ## Boundary-preserving ground LOD
 

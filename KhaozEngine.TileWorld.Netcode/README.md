@@ -317,6 +317,9 @@ subtype. Frame `TryDecode` methods and the total item-instance reader retain the
   Its overload accepting `TilePathfinderScratch` hands that search its working memory.
   `agentSize` and `maxRadius` are validated at the top of `TryNearest` rather than left to the first search, so a
   bad argument throws whether the target is open, walled in, out of range or on another plane.
+  The rules run in C++ on the live collision map (`khaoz_tiles_find_reach`), and the public members are calls into it.
+  `Contains` builds no list, so asking it for each follower on each tick allocates nothing. `FacingToward` is geometry
+  without a map and stays in C#.
 - **`TileInteractionReach`** / **`TileInteractionReachPolicy`** - the opt-in interaction sibling of `TileReach`.
   `Default` delegates to `TileReach` answer for answer. `IncludeDiagonals` adds the four footprint corners only
   when `TileCollision.CanStep` admits the diagonal, so blocked neighbours, edge walls, corner flags and the

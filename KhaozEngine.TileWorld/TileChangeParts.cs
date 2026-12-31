@@ -92,8 +92,32 @@ internal static class TileChangeParts
     internal static bool AffectsAreas(TilePartsChange parts) =>
         parts.Before.PlaneCount != parts.After.PlaneCount ||
         !TileValueEquality.SameBits(parts.Before.TileSize, parts.After.TileSize) ||
-        !TileValueEquality.SameBits(parts.Before.PlaneHeight, parts.After.PlaneHeight) ||
-        !SameFoliage(parts.FoliageBefore, parts.FoliageAfter);
+        !TileValueEquality.SameBits(parts.Before.PlaneHeight, parts.After.PlaneHeight);
+
+    internal readonly record struct FoliageChange(TileFoliageLayer? Before, TileFoliageLayer? After, int Index, bool Moved);
+
+    /// <summary>The layers that went, changed or took another place among the others, and then the ones that came.</summary>
+    internal static List<FoliageChange> ChangedFoliage(TileFoliageLayer[] before, TileFoliageLayer[] after)
+    {
+        List<FoliageChange> changes = [];
+        if (SameFoliage(before, after)) return changes;
+        string[] sharedBefore = SharedIds(before, after), sharedAfter = SharedIds(after, before);
+        foreach (var old in before)
+        {
+            int index = Array.FindIndex(after, layer => TileFileText.Same(layer.Id, old.Id));
+            var layer = index < 0 ? null : after[index];
+            string id = TileFileText.Spelling(old.Id);
+            bool moved = layer is not null && Array.IndexOf(sharedBefore, id) != Array.IndexOf(sharedAfter, id);
+            if (moved || !SameFoliage(old, layer)) changes.Add(new(old, layer, index, moved));
+        }
+        for (int i = 0; i < after.Length; i++)
+            if (!Array.Exists(before, old => TileFileText.Same(old.Id, after[i].Id))) changes.Add(new(null, after[i], i, false));
+        return changes;
+    }
+
+    private static string[] SharedIds(TileFoliageLayer[] first, TileFoliageLayer[] second) =>
+        first.Where(layer => Array.Exists(second, other => TileFileText.Same(other.Id, layer.Id)))
+            .Select(layer => TileFileText.Spelling(layer.Id)).ToArray();
 
     internal sealed class Replay
     {
@@ -157,32 +181,16 @@ internal static class TileChangeParts
             List<Foliage> changes = [];
             if (SameFoliage(before, after)) return changes;
             var sharedBefore = SharedIds(before, after);
-            var sharedAfter = SharedIds(after, before);
-            if (!sharedBefore.AsSpan().SequenceEqual(sharedAfter)) CheckFoliageOrder(world, sharedBefore);
-            foreach (var old in before)
+            if (!sharedBefore.AsSpan().SequenceEqual(SharedIds(after, before))) CheckFoliageOrder(world, sharedBefore);
+            foreach (var change in ChangedFoliage(before, after))
             {
-                int index = Array.FindIndex(after, layer => TileFileText.Same(layer.Id, old.Id));
-                var layer = index < 0 ? null : after[index];
-                string id = TileFileText.Spelling(old.Id);
-                bool moved = layer is not null && Array.IndexOf(sharedBefore, id) != Array.IndexOf(sharedAfter, id);
-                if (!moved && SameFoliage(old, layer)) continue;
-                var current = FindFoliage(world, old.Id);
-                if (!SameFoliage(old, current)) throw TileEditConflicts.Foliage(old.Id);
-                changes.Add(new(current, index, layer, moved));
-            }
-            for (int i = 0; i < after.Length; i++)
-            {
-                var layer = after[i];
-                if (Array.Exists(before, old => TileFileText.Same(old.Id, layer.Id))) continue;
-                if (FindFoliage(world, layer.Id) is not null) throw TileEditConflicts.Foliage(layer.Id);
-                changes.Add(new(null, i, layer));
+                string id = (change.Before ?? change.After)!.Id;
+                var current = FindFoliage(world, id);
+                if (!SameFoliage(change.Before, current)) throw TileEditConflicts.Foliage(id);
+                changes.Add(new(current, change.Index, change.After, change.Moved));
             }
             return changes;
         }
-
-        private static string[] SharedIds(TileFoliageLayer[] first, TileFoliageLayer[] second) =>
-            first.Where(layer => Array.Exists(second, other => TileFileText.Same(other.Id, layer.Id)))
-                .Select(layer => TileFileText.Spelling(layer.Id)).ToArray();
 
         private static TileFoliageLayer? FindFoliage(TileWorldDocument world, string id) =>
             world.FoliageLayers.FirstOrDefault(layer => TileFileText.Same(layer.Id, id));

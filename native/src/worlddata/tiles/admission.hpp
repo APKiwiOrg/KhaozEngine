@@ -6,7 +6,6 @@
 
 #include <array>
 #include <iterator>
-#include <map>
 #include <string_view>
 
 namespace khaoz::worlddata::tiles {
@@ -41,6 +40,15 @@ struct file_region {
     bool operator==(const file_region&) const = default;
 };
 
+struct file_region_entry {
+    block_key key;
+    file_region value;
+
+    bool operator==(const file_region_entry&) const = default;
+};
+
+using file_region_table = ordered_table<file_region_entry>;
+
 struct catalog_attempt {
     uint32_t count, next;
     bool operator==(const catalog_attempt&) const = default;
@@ -52,7 +60,7 @@ struct admission {
     uint32_t selection = KHAOZ_TILES_NONE;
     std::optional<catalog_attempt> attempt;
     bool from_files = false;
-    std::map<block_key, file_region> regions;
+    file_region_table regions;
     bool operator==(const admission&) const = default;
 };
 
@@ -84,15 +92,13 @@ class region_range {
 
       private:
         friend class region_range;
-        using map_iterator = std::map<block_key, file_region>::const_iterator;
-
         explicit iterator(const region_range& range) noexcept;
         [[nodiscard]] bool next_is_loaded() const noexcept;
         void advance() noexcept;
         void seek() noexcept;
 
-        map_iterator at_{}, end_{};
-        std::span<const version_entry> loaded_, sources_;
+        file_region_table::iterator at_;
+        version::entry_range::iterator loaded_, sources_;
         std::optional<std::uint32_t> selected_;
         bool from_files_ = false;
     };
@@ -104,7 +110,7 @@ class region_range {
 
   private:
     const admission* state_;
-    std::span<const version_entry> loaded_, sources_;
+    version::entry_range loaded_, sources_;
     std::optional<std::uint32_t> selected_;
 };
 
@@ -124,7 +130,7 @@ struct admission_result {
 [[nodiscard]] const admission* admission_of(const version& snapshot);
 [[nodiscard]] const region_block* find_region(const version& snapshot, region_coord coord);
 [[nodiscard]] bool is_handed_over(const version& snapshot);
-[[nodiscard]] std::span<const version_entry> tile_entries(const version& snapshot, tile_kind kind);
+[[nodiscard]] version::entry_range tile_entries(const version& snapshot, tile_kind kind);
 [[nodiscard]] std::uint64_t binding_of(const version& snapshot);
 [[nodiscard]] std::optional<region_record> inspect_region(const version& snapshot, region_coord coord);
 [[nodiscard]] std::uint32_t state_of(const version& snapshot, region_coord coord);

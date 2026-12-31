@@ -22,7 +22,7 @@ public sealed class PropClusterNativeParityTests
     [InlineData("kit", 6f)]
     [InlineData("malformed", 0f)]
     [InlineData("malformed", 0.5f)]
-    // More than 65,535 vertices, kept and thinned, so both have wide indices and the thinned one is asked for twice.
+    // More than 65,535 vertices, kept and thinned, so both have wide indices.
     [InlineData("large", 0f)]
     [InlineData("large", 0.01f)]
     [InlineData("large", 2f)]

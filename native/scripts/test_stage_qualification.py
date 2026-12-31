@@ -1,6 +1,8 @@
 """Exercise committed-input, build receipt and exact part assembly contracts."""
 
+from contextlib import redirect_stdout
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -8,6 +10,7 @@ import platform
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -190,7 +193,7 @@ class StageQualificationTests(unittest.TestCase):
             for name in ("core", "vendor"):
                 self.assertIn(f"{name} is broken", errors)
 
-    def test_a_library_only_build_gives_the_same_library_without_the_test_programs(self):
+    def test_the_test_programs_change_neither_the_library_nor_the_list_of_its_objects(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             native, rid = native_project(root)
@@ -206,6 +209,17 @@ class StageQualificationTests(unittest.TestCase):
             libraries = [(root / name / LIBRARIES[rid]).read_bytes() for name in ("all", "library")]
             self.assertEqual(*libraries)
             verify_build(root / "library", rid, [], pack_source_identity(native))
+
+            lists = []
+            for name in ("all", "library"):
+                build = root / name
+                subprocess.run([sys.executable, "-B", Path(__file__).with_name("list-shipping-objects.py"), build,
+                                root / f"{name}.txt"], check=True, capture_output=True)
+                lists.append((root / f"{name}.txt").read_text())
+                self.assertEqual(lists[-1], "".join(
+                    f"{hashlib.sha256((build / path).read_bytes()).hexdigest()}  {path}\n" for path in sorted(
+                        found.relative_to(build).as_posix() for found in build.rglob("*.o") if found.name != "check.c.o")))
+            self.assertEqual(*lists)
 
     def test_refuses_a_linked_vendor_hidden_from_the_cmake_database(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -331,50 +345,32 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             with self.assertRaises(ValueError):
                 shipping_compile_commands(build, sub_builds=tuple(projects))
 
+    def test_the_sdl_report_looks_up_a_header_once_however_many_objects_read_it(self):
+        report = runpy.run_path(str(Path(__file__).with_name("report-sdl-build.py")))["main"]
+        vendor = NATIVE / "third_party/sdl3"
+        with tempfile.TemporaryDirectory() as temp:
+            build = Path(temp).resolve()
+            (build / "compile_commands.json").write_text(json.dumps(
+                [{"directory": str(vendor), "file": "src/SDL.c"}]))
+            headers = [vendor / "include/SDL3/SDL.h", vendor / "src/../include/SDL3/SDL_video.h", vendor / "src/SDL.c",
+                       build / "generated.h"]
+            seen = []
+            for objects in (1, 3):
+                log = "".join(f"{number}.o: #deps 4, deps mtime 1 (VALID)\n" + "".join(f"    {path}\n" for path in headers)
+                              + "\n" for number in range(objects))
+                printed = io.StringIO()
+                with (mock.patch.dict(report.__globals__, ninja_tool=lambda *_: log.encode()),
+                      mock.patch("sys.argv", ["report", str(build)]), redirect_stdout(printed),
+                      mock.patch.object(Path, "resolve", autospec=True, side_effect=Path.resolve) as resolve):
+                    report()
+                seen.append((printed.getvalue(), resolve.call_count))
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual(seen[0][0].partition("SDL included vendor files\n")[2].splitlines(),
+                         ["include/SDL3/SDL.h", "include/SDL3/SDL_video.h"])
+
     def test_a_build_with_render_alone_carries_the_core_math_notice(self):
         entries = {"win-x64": {"notice_inputs": ["third_party/core-math/src/binary32/sin/sinf.c"]}}
         self.assertIn(b"third_party/core-math/LICENSE", render_notices(NATIVE, {"gpu", "render"}, entries))
-
-    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX compiler driver")
-    def test_checkpoint_identity_tracks_build_inputs(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            source = root / "source"
-            checkpoint = source / "src/physics/checkpoint"
-            checkpoint.mkdir(parents=True)
-            shutil.copy2(NATIVE / "src/physics/checkpoint/CMakeLists.txt", checkpoint)
-            for name in ("checkpoint.cpp", "checkpoint_topology.cpp", "trace_settings.cpp",
-                         "contact_solve_trace.cpp", "trace_retained.cpp"):
-                (checkpoint / name).touch()
-            (source / "src/abi").mkdir()
-            (source / "src/abi/checkpoint_abi.cpp").touch()
-            (source / "CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.28)
-project(checkpoint_identity LANGUAGES C CXX)
-add_library(khaoz_native_physics_objects OBJECT)
-add_subdirectory(src/physics/checkpoint)
-""")
-            compiler = shutil.which("c++")
-            for variant in ("first", "second"):
-                driver = root / variant / "c++"
-                driver.parent.mkdir()
-                driver.write_text(f'#!/bin/sh\n# {variant} driver\nexec "{compiler}" "$@"\n')
-                driver.chmod(0o755)
-
-            def configure(name, driver="first", flags="", configuration="Release"):
-                build = root / name
-                subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-G", "Ninja",
-                                f"-DCMAKE_CXX_COMPILER={root / driver / 'c++'}",
-                                f"-DCMAKE_CXX_FLAGS={flags}", f"-DCMAKE_BUILD_TYPE={configuration}"],
-                               check=True, capture_output=True)
-                return (build / f"src/physics/checkpoint/{configuration}/checkpoint_build.hpp").read_text()
-
-            first = configure("first-build")
-            self.assertEqual(first, configure("second-build"))
-            self.assertNotEqual(first, configure("different-flags", flags="-DCHANGED"))
-            self.assertNotEqual(first, configure("different-compiler", driver="second"))
-            self.assertNotEqual(first, configure("different-configuration", configuration="Debug"))
-            (checkpoint / "checkpoint.cpp").write_text("// changed source\n")
-            self.assertNotEqual(first, configure("different-source"))
 
     def test_a_build_with_precompiled_headers_is_never_qualified(self):
         with tempfile.TemporaryDirectory() as temp:

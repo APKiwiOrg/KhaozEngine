@@ -5,6 +5,7 @@
 #include "manifest_rows.hpp"
 #include "region_rows.hpp"
 #include "region_source.hpp"
+#include "resident_order.hpp"
 #include "version_facts.hpp"
 
 #include <cstring>
@@ -12,15 +13,17 @@
 
 namespace khaoz::worlddata::tiles {
 namespace {
-using order = std::vector<region_coord>;
-
 template <class Write>
 void publish(document& owner, const admission& state, khaoz_tiles_publication_info& info, change_cause cause,
-             Write write) {
+             uint32_t facts, Write write) {
     try {
         write();
         owner.draft<admission_block>(tile_key(admission_kind), cause).value = state;
-        info = {state.lineage, owner.publish()->generation(), state.binding, state.selection, 0};
+        const auto snapshot = owner.prepare();
+        snapshot->remember(facts);
+        if (!owner.publish(*snapshot))
+            throw std::logic_error("A staged file version must be the newest version");
+        info = {state.lineage, snapshot->generation(), state.binding, state.selection, 0};
     } catch (...) {
         owner.discard_drafts();
         throw;
@@ -94,10 +97,12 @@ khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t 
     state.from_files = true;
     for (const auto& row : required_row(header.regions)) {
         const auto& item = required_row(row);
-        state.regions[tile_key(region_kind, {item.rx, item.rz})].membership = KHAOZ_TILES_UNLOADED;
+        state.regions.set({tile_key(region_kind, {item.rx, item.rz}), {}});
     }
     constexpr auto cause = change_cause::edit;
-    publish(owner, state, info, cause, [&] {
+    constexpr auto facts =
+        version_fact::complete | version_fact::consistent | version_fact::readable | version_fact::checked_rows;
+    publish(owner, state, info, cause, facts, [&] {
         for (const auto& row : required_row(header.regions)) {
             const auto& item = required_row(row);
             const auto key = tile_key(source_kind, {item.rx, item.rz});
@@ -118,7 +123,7 @@ khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t 
             clearance.clearance_action = std::exchange(header.clearance_action, block_action::clear);
         }
         owner.draft<tile_block<manifest>>(tile_key(manifest_kind), cause).value = std::move(header);
-        owner.draft<tile_block<order>>(tile_key(order_kind), cause);
+        owner.draft<tile_block<resident_order>>(tile_key(order_kind), cause);
     });
     return KHAOZ_OK;
 }
@@ -152,7 +157,11 @@ khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t li
     if (const auto status = parse_region(scope, input, *entry, geometry->plane_count, body, error); status != KHAOZ_OK)
         return status;
     auto next = *old;
-    auto& fields = next.regions.at(tile_key(region_kind, coord));
+    const auto key = tile_key(region_kind, coord);
+    const auto* previous = next.regions.find(key);
+    if (!previous)
+        throw std::out_of_range("The file is absent from admission");
+    auto fields = previous->value;
     if (fields.verified_original) {
         info = {lineage, current->generation(), next.binding, next.selection, 0};
         return KHAOZ_OK;
@@ -161,13 +170,25 @@ khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t li
         return denied(error, KHAOZ_TILES_INCOMPLETE_SCOPE);
     fields.membership = KHAOZ_TILES_RESIDENT;
     fields.verified_original = true;
+    next.regions.set({key, fields});
     constexpr auto cause = change_cause::residency;
     constexpr auto strays = tile_key(strays_kind);
     // The region had no body before, so no stray can go away.
-    const bool first_stray = holds_stray(body) && !current->find(strays);
-    publish(owner, next, info, cause, [&] {
-        owner.draft<region_block>(tile_key(region_kind, coord), cause) = std::move(body);
-        owner.draft<tile_block<order>>(tile_key(order_kind), cause).value.push_back(coord);
+    const bool stray = holds_stray(body);
+    const bool first_stray = stray && !current->find(strays);
+    uint32_t facts = 0;
+    for (const auto fact :
+         {version_fact::complete, version_fact::consistent, version_fact::readable, version_fact::checked_rows})
+        if (current->remembers(fact))
+            facts |= fact;
+    publish(owner, next, info, cause, facts, [&] {
+        owner.draft<region_block>(key, cause) = std::move(body);
+        owner.set_draft_candidates(key, stray ? stray_candidate : 0);
+        constexpr auto order_key = tile_key(order_kind);
+        if (tile_part<std::vector<region_coord>>(*current, order_kind))
+            owner.draft<tile_block<std::vector<region_coord>>>(order_key, cause).value.push_back(coord);
+        else
+            owner.draft<tile_block<resident_order>>(order_key, cause).value.append(coord, owner.next_generation(), 0);
         owner.draft<tile_block<source_hash>>(tile_key(source_kind, coord), cause).value.verified_original = true;
         if (first_stray)
             owner.draft<tile_block<stray_objects>>(strays, cause);
@@ -214,7 +235,7 @@ khaoz_status copy_manifest(const version& snapshot, const khaoz_tiles_manifest_b
             rows.emplace_back(manifest_region{row.key.x, row.key.z, source->text});
             flags.push_back(0);
         }
-        const auto* loaded = tile_part<order>(snapshot, order_kind);
+        const auto loaded = order_of(snapshot);
         if (!loaded)
             return KHAOZ_ERROR_INTERNAL;
         for (const auto coord : *loaded) {

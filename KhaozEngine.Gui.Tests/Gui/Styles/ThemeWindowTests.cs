@@ -163,6 +163,30 @@ public sealed class ThemeWindowTests
         Assert.Equal(development ? 1 : 0, sink.Messages.Count);
     }
 
+    [Fact]
+    public void Installing_a_first_picture_resizes_the_atlas_to_the_current_frame_factor()
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteTheme(JsonNode.Parse("""{"format":1,"extends":"plain"}""")!);
+        using var surface = new TreeViewDrawRig();
+        using var theme = new ThemeWindow(surface.Batch, fixture.Library, Main);
+        theme.BeginFrame(3840, 2160, 1, 0, steady: true);
+        Assert.Empty(theme.Assets.Styles.Theme.Pictures);
+
+        fixture.WriteTheme(JsonNode.Parse("""
+            {"format":1,"extends":"plain","pictures":{"test":{"file":"test.png","density":1}}}
+            """)!);
+        fixture.WriteFile("test.png", PngWriter.Encode(new byte[32], 4, 2));
+        _ = theme.Assets.Queue(fixture.Library, Main, 1);
+        AwaitPreparation(theme);
+        theme.BeginFrame(3840, 2160, 1, 16, steady: true);
+        AwaitPreparation(theme);
+        theme.BeginFrame(3840, 2160, 1, 32, steady: true);
+
+        Assert.Equal(2, theme.Assets.Factor);
+        Assert.Equal(8, theme.Assets.Atlas.Image(0).Layout.X.Pixels);
+    }
+
     private static void AwaitPreparation(ThemeWindow theme)
     {
         Assert.NotNull(theme.PendingPreparation);

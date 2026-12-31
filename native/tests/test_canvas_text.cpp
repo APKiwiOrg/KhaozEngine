@@ -35,6 +35,20 @@ constexpr double tie = 1.0 / 256;
 } // namespace
 
 TEST_SUITE("CanvasText") {
+    TEST_CASE("The em limit applies to either axis of a transform") {
+        const open_font font{shipped_file()};
+        for (const bool horizontal : {false, true}) {
+            CAPTURE(horizontal);
+            page input;
+            auto& mapping = input.open_scale(1);
+            mapping.extra[horizontal ? 0 : 5] = 3;
+            input.write(font.token(), u"H", {0, 0}, {256, 0, 0, 0});
+            input.add(KHAOZ_CANVAS_TRANSFORM_END);
+            plan display;
+            CHECK(refused(display, input, 1) == KHAOZ_CANVAS_REASON_TRANSFORM);
+        }
+    }
+
     TEST_CASE("All letters of a line stand on one whole pixel") {
         const open_font font{shipped_file()};
         const float ascent = text::fonts().get(font.token())->metrics(14).ascent;

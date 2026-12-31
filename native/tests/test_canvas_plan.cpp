@@ -180,6 +180,7 @@ TEST_SUITE("CanvasPlan") {
         projection.written(host, first);
         CHECK(projection.matches(host, first));
         CHECK_FALSE(projection.matches(offscreen, first));
+        CHECK_FALSE(projection.matches({host.width, 512}, first));
         CHECK_FALSE(projection.matches(host, second));
         projection.written(offscreen, first);
         CHECK_FALSE(projection.matches(host, first));
@@ -200,14 +201,17 @@ TEST_SUITE("CanvasPlan") {
         REQUIRE(display.instances().size() == 1);
         CHECK(display.instances().front().parameters[2] == share);
 
-        mixed.parameters[1] = 1.25F;
-        const std::array refused{mixed};
-        try {
-            display.read({refused});
-            FAIL_CHECK("A box color mix accepted a share above one");
-        } catch (const input_failure& failure) {
-            CHECK(failure.reason == KHAOZ_CANVAS_REASON_RANGE);
-            CHECK(failure.row == 0);
+        for (const float invalid : {-0.25F, 1.25F}) {
+            CAPTURE(invalid);
+            mixed.parameters[1] = invalid;
+            const std::array refused{mixed};
+            try {
+                display.read({refused});
+                FAIL_CHECK("A box color mix accepted a share outside its range");
+            } catch (const input_failure& failure) {
+                CHECK(failure.reason == KHAOZ_CANVAS_REASON_RANGE);
+                CHECK(failure.row == 0);
+            }
         }
     }
 

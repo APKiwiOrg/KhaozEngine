@@ -2888,11 +2888,12 @@ their graphics state again before continuing.
 `SpriteBatch` can splice canvas groups between sprite runs on a native single-sample target with one color
 attachment. The target must preserve its attachments across passes so that an isolated layer can temporarily
 use another framebuffer. Canvas rows use the device-pixel basis of the active viewport, with the remaining
-affine map applied on the canvas. Turned or reflected groups with text draw at rest and transform the composite,
-so the letter cache still sees its upright coordinates. The sprite scissor surrounds the rows in framebuffer space and is restored
-before later sprite draws. Canvas groups preserve submission order, including in a pass that opted into
+affine map applied on the canvas. Turned or reflected groups with text draw at rest and transform the composite. If a scale would exceed the
+canvas limits for an em, outline or shadow, the group draws at the largest permitted uniform scale and the
+composite applies the remaining scale. The sprite scissor surrounds the rows in framebuffer space and is restored
+before later sprite draws, including after a refused canvas recording. Canvas groups preserve submission order, including in a pass that opted into
 sprite texture grouping. A sprite-only pass keeps its existing texture-grouping behavior. Batches on the same
-recording thread borrow the same canvas for a device and output format. The last batch releases it after its GPU drain.
+recording thread borrow the same canvas for a device and output format. The last batch releases it on the recording thread after its GPU drain. A refused release can be retried.
 Consecutive canvas groups in one recording reuse the current projection when their target extent matches.
 This keeps a color pass open across alternating canvas and sprite draws that do not need an isolated target.
 
@@ -2927,7 +2928,7 @@ without known bounds does not get into the engine.
 | Numbers | A size, a spacing or a width above 10 million, a `thicken` outside its range and a negative size are refused as `RANGE`, a number that is not finite as `NONFINITE` |
 
 Use `KHAOZ_TEXT_BREAK_NO_WRAP` to keep only explicit line breaks. The width still bounds the ellipsis when
-`KHAOZ_TEXT_BREAK_ELLIPSIS` is set. The internal theme painter sets the em in device pixels, up to 256, and widens
+`KHAOZ_TEXT_BREAK_ELLIPSIS` is set. The internal theme painter sets the em in device pixels, up to 512, and widens
 strokes in device pixels, up to 16. It advances by each CSS line box and supplies a whole device-pixel baseline.
 
 The glyph-bounds query returns the scalar's own outline bounds in em units from its baseline origin. The canvas

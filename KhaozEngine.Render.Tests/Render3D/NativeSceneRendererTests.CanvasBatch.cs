@@ -100,17 +100,36 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(sprite, canvas);
 
         using var font = new NativeFont(DefaultFont.Bytes);
-        surface.Record(() =>
+        Matrix3x2 turn = new(0, 1, -1, 0, 30, 8);
+        byte[] upright = DrawText(Matrix4x4.Identity);
+        byte[] turned = DrawText(new Matrix4x4(turn));
+        byte[] fading = DrawText(Matrix4x4.Identity, turn);
+        int brightest = 0;
+        for (int y = 0; y < 24; y++)
+        for (int x = 0; x < 20; x++)
         {
-            batch.Begin(transform, SamplerMode.Point);
-            batch.OpenCanvas(out _)!.Text(font, "Hi", new Vector2(2, 3), new khaoz_text_style { size = 8 }, Vector4.One);
-            batch.End();
-        });
-        byte[] letters = surface.Read();
-        bool visible = false;
-        for (int index = 0; index < letters.Length; index += 4)
-            visible |= letters[index] > 128;
-        Assert.True(visible);
+            int value = upright[(y * surface.Width + x) * 4];
+            brightest = Math.Max(brightest, value);
+            AssertCanvasRgb(surface, turned, 29 - y, 8 + x, value, value, value);
+            int half = (value + 1) / 2;
+            AssertCanvasRgb(surface, fading, 29 - y, 8 + x, half, half, half);
+        }
+        Assert.True(brightest > 128);
+
+        byte[] DrawText(Matrix4x4 transform, Matrix3x2? fadingTurn = null)
+        {
+            surface.Record(() =>
+            {
+                batch.Begin(transform, SamplerMode.Point);
+                CanvasRows rows = batch.OpenCanvas(out _)!;
+                if (fadingTurn is { } motion)
+                    rows.BeginLayer(new Vector4(0, 0, 20, 24), 0.5f, motion, atRest: true);
+                rows.Text(font, "Hi", new Vector2(2, 3), new khaoz_text_style { size = 12 }, Vector4.One);
+                if (fadingTurn.HasValue) rows.EndLayer();
+                batch.End();
+            });
+            return surface.Read();
+        }
     }
 
     private static void CanvasBatchKeepsItsWarmStorage(IGpuDevice device)

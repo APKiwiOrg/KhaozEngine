@@ -27,8 +27,8 @@ public sealed partial class SpriteBatch
     /// <summary>Flush the current batch and close it.</summary>
     public void End()
     {
-        FlushCore();
-        _batchActive = false;
+        try { FlushCore(); }
+        finally { _batchActive = false; }
     }
 
     /// <summary>
@@ -38,7 +38,8 @@ public sealed partial class SpriteBatch
     /// </summary>
     void FlushCore()
     {
-        if (_canvas is { HasPendingRows: true } canvas)
+        _canvas?.Close();
+        if (_canvas is { Count: > 0 } canvas)
         {
             FlushCanvas(canvas);
             return;

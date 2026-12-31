@@ -28,7 +28,6 @@ internal sealed class ThemeWindow : IDisposable
     private ThemeFramePaint? _paint;
     private Mistake? _lastMistake;
     private double _clock, _nextFileCheck;
-    private float _requestedFactor;
     private bool _steady, _started, _disposed;
 
     internal ThemeWindow(SpriteBatch batch, ThemeLibrary library, string name, ILogger? log = null,
@@ -46,7 +45,6 @@ internal sealed class ThemeWindow : IDisposable
         _development = development;
         var first = PreparedTheme.Read(library, name, 1, development, [], null, keepImages: true);
         Assets = new ThemeAssets(batch.Device, first, development ? ReportNotice : null);
-        _requestedFactor = Assets.Factor;
         batch.FrameTheme = this;
     }
 
@@ -64,18 +62,17 @@ internal sealed class ThemeWindow : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!double.IsFinite(milliseconds) || milliseconds < 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
         if (!GpuRecording.CanOpen(_batch.Device)) throw new InvalidOperationException("Prepare the theme before recording the frame.");
-        ApplyReady();
+        bool applied = ApplyReady();
         _clock = milliseconds;
         _steady = steady;
 
         float factor = ThemeScreen.Factor(width, height, playerSize);
+        bool factorChanged = Assets.DrawingFactor != factor;
         Assets.FrameFactor = factor;
         Assets.Styles.Compact = ThemeScreen.IsCompact(width, height, factor);
-        if (_requestedFactor != factor)
-        {
-            _requestedFactor = factor;
-            if (Assets.Styles.Theme.Pictures.Length != 0) _ = Assets.Resize(factor);
-        }
+        if (Assets.Factor != factor && Assets.Styles.Theme.Pictures.Length != 0 &&
+            (factorChanged || applied && Assets.PendingPreparation is null))
+            _ = Assets.Resize(factor);
         if (!_started)
         {
             _started = true;
@@ -90,19 +87,24 @@ internal sealed class ThemeWindow : IDisposable
         _paint?.Boxes.BeginFrame(Assets, milliseconds, steady);
     }
 
-    private void ApplyReady()
+    private bool ApplyReady()
     {
         try
         {
-            if (Assets.ApplyReady()) _lastMistake = null;
+            if (!Assets.ApplyReady()) return false;
+            _lastMistake = null;
+            return true;
         }
         catch (ThemeRefusedException error)
         {
             var mistake = new Mistake(error.Reason, error.Theme, error.File, error.Part, error.Name,
                 error.State, error.Field, error.Value, error.Line, error.Column);
-            if (mistake == _lastMistake) return;
-            _lastMistake = mistake;
-            _log.Warn(error.Message, error);
+            if (mistake != _lastMistake)
+            {
+                _lastMistake = mistake;
+                _log.Warn(error.Message, error);
+            }
+            return false;
         }
     }
 

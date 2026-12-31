@@ -11,6 +11,7 @@ internal readonly record struct CanvasTextFormat(float Size, float Spacing, floa
 {
     internal const float CoordinateLimit = KHAOZ_TEXT_MAX_NUMBER;
     internal const float ThickenLimit = KHAOZ_TEXT_MAX_THICKEN;
+    internal const float EmLimit = KHAOZ_CANVAS_MAX_TEXT_EM;
     internal const float EdgeLimit = KHAOZ_CANVAS_MAX_TEXT_EDGE;
 
     internal khaoz_text_style Native(uint flags = 0) =>

@@ -8,8 +8,8 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_shader_stage;
 
 namespace KhaozEngine.Render2D.Internal;
 
-internal sealed class CanvasException(int status, khaoz_canvas_refusal refusal)
-    : InvalidOperationException(NativeGpuApi.Message("Record native canvas"))
+internal sealed class CanvasException(int status, khaoz_canvas_refusal refusal, string? message = null)
+    : InvalidOperationException(message ?? NativeGpuApi.Message("Record native canvas"))
 {
     internal int Status { get; } = status;
     internal khaoz_canvas_reason Reason { get; } = (khaoz_canvas_reason)refusal.reason;

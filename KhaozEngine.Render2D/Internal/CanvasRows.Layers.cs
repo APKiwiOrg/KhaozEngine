@@ -22,20 +22,23 @@ internal sealed partial class CanvasRows
         Write(transform[4..], new Vector4(matrix.M12, matrix.M22, matrix.M32, 0));
     }
 
-    internal void ReplaceTransformWithRestLayer(int index, Vector4 bounds)
+    internal void ReplaceTransformWithRestLayer(int index, Vector4 bounds, Matrix3x2 motion, float rasterScale)
     {
         ref var row = ref _rows[index];
         row.kind = (uint)KHAOZ_CANVAS_LAYER_BEGIN;
         row.flags = (uint)KHAOZ_CANVAS_AT_REST;
         row.parameters[0] = 1;
         Write(row.bounds, bounds);
-    }
+        WriteTransform(row.extra, motion);
+        if (rasterScale == 1) return;
 
-    internal bool HasTextSince(int first)
-    {
-        foreach (ref readonly var row in Written[first..])
-            if (row.kind == (uint)KHAOZ_CANVAS_TEXT) return true;
-        return false;
+        int first = index + 1;
+        int end = _count;
+        BeginTransform(Matrix3x2.CreateScale(rasterScale));
+        var transform = _rows[end];
+        Array.Copy(_rows, first, _rows, first + 1, end - first);
+        _rows[first] = transform;
+        EndTransform();
     }
 
     internal void EndLayer() => Append(KHAOZ_CANVAS_LAYER_END);

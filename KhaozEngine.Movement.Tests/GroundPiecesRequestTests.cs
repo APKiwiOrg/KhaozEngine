@@ -88,12 +88,29 @@ public sealed class GroundPiecesRequestTests
         using var pieces = Edge();
         using var context = Ground();
         var mover = new MoveToRange(pieces.Navigation);
-        Assert.Equal(RangeMoveStatus.WaitingForPath, Tick(mover, 65.1f, context));
+        // The column around 63.5 belongs to the goal and is missing. The next goal begins behind it.
+        Assert.Equal(RangeMoveStatus.WaitingForPath, Tick(mover, 64f, context));
 
-        RangeMoveStatus next = Tick(mover, 66.4f, context);
+        RangeMoveStatus next = Tick(mover, 65.3f, context);
 
         mover.Reset();
         Assert.Equal(RangeMoveStatus.Following, next);
+    }
+
+    [Fact]
+    public void AGoalThatCanBeReachedNeedsNoGroundBesideIt()
+    {
+        using var pieces = Edge();
+        using var context = Ground();
+        var mover = new MoveToRange(pieces.Navigation);
+
+        // The square of the goal ends in the loaded column around 64.5, and its rim reaches the missing one.
+        Assert.Equal(RangeMoveStatus.Following, Tick(mover, 65.1f, context));
+
+        Assert.Equal(0, pieces.LoadWanted());
+        mover.Reset();
+        Assert.Equal(GroundPursuitStatus.Ready, new GroundPursuit(pieces.Navigation).Admit(At(75.5f, 50.5f), Tuning,
+            Target(65.1f, 50.5f), new(200f, 400f, 0.5f), context).Status);
     }
 
     [Fact]

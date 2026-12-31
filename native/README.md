@@ -3388,7 +3388,7 @@ buffer. Its next resume starts the same question over.
 A search does not ask for a block that a step only touches. Before a route is delivered, each block that the body
 touches on its legs has to be there, and the question stops at the first one that is not. When it has come, the same
 route is delivered. A list notes for each block in which directions an existing block is missing, so a question asks only
-beside those.
+beside those. A goal with an extent needs the columns whose centres lie in its square, and not the blocks around them.
 
 The caller can turn on `close_missing` when a block will not come. A closed block has no ground for a stand or for a
 footprint. The question then takes no stand, step, landing or straightened line on which the body touches one, as on a map

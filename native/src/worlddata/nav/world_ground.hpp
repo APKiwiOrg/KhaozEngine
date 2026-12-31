@@ -96,6 +96,9 @@ class world_ground {
     }
     /// The columns of a box whose centres lie in a square.
     [[nodiscard]] goal_box inside(goal_box box, khaoz_nav_vector anchor, float extent) const noexcept;
+    [[nodiscard]] bool inside(node column, khaoz_nav_vector anchor, float extent) const noexcept {
+        return in_square(center(column), anchor, extent);
+    }
     /// A stand that no column has, in the middle of a goal that touches a block which is closed for not being loaded.
     [[nodiscard]] std::optional<node> closed_goal(const search_goal& goal) const noexcept;
     template <class Visit> void for_open(node column, Visit visit) const {

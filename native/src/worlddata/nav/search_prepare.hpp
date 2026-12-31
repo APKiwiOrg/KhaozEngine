@@ -172,11 +172,16 @@ template <class Ground> void basic_search<Ground>::member() {
             begin_endpoints();
         return;
     }
-    ground_.for_open(member_cell_, [&](node cell, khaoz_nav_vector feet) {
-        if (in_square(feet, goal.anchor, goal.extent) &&
-            (goal.kind == goal_kind::cells ? next_chosen(cell) : reaches(goal, feet)))
-            add_member(cell, feet);
-    });
+    // The region reaches beyond the square, where a block that is not loaded says nothing about the answer.
+    bool looks = true;
+    if constexpr (!Ground::whole_map)
+        looks = ground_.inside(member_cell_, goal.anchor, goal.extent);
+    if (looks)
+        ground_.for_open(member_cell_, [&](node cell, khaoz_nav_vector feet) {
+            if (in_square(feet, goal.anchor, goal.extent) &&
+                (goal.kind == goal_kind::cells ? next_chosen(cell) : reaches(goal, feet)))
+                add_member(cell, feet);
+        });
     if (waits())
         return;
     if (member_cell_.x < member_box_.x1) {

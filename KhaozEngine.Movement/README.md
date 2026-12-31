@@ -522,8 +522,10 @@ sliced plan can be ready on another call, because its work units differ.
   discarded mover holds no change up. A level or rest-height answer uses ranks only while their route is current.
 - A mover that needs a block which is not loaded waits for it with `WaitingForPath`, which is no stall, and the loader
   gets a list of the blocks that movers wait for, each once. While it waits it still follows its target and its own
-  body. Changes to a waiting goal can start a new request after the normal replan cooldown. A mover made to go on without missing blocks takes them for closed ground and walks as far as the loaded map
-  allows. `GroundPursuit` plans within its call and ends with `NoPath` and `GroundPursuitDetail.MapNotLoaded`.
+  body. Changes to a waiting goal can start a new request after the normal replan cooldown. Ground beside a goal is not
+  waited for, only a column whose centre lies in the square of the goal. A mover made to go on without missing blocks
+  takes them for closed ground and walks as far as the loaded map allows. `GroundPursuit` plans within its
+  call and ends with `NoPath` and `GroundPursuitDetail.MapNotLoaded`.
 - A waiting request of a planning pool keeps its workspace only while nobody else needs one. Then it gives it up and
   rejoins at the tail when the world changes. Pool disposal cancels these requests too. Ticking a mover that needs the
   disposed map fails the same way as a native whole-map query after its map has been released.

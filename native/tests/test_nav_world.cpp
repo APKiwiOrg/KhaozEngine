@@ -383,6 +383,17 @@ TEST_SUITE("nav_world") {
 
         region.goal.extent = map.cell;
         CHECK(ask(incomplete, region).found.status == search_status::partial);
+
+        // A question that waits needs the columns whose centres lie in the square, and not those around them.
+        region.close_missing = false;
+        region.goal.kind = nav::goal_kind::reach_point;
+        region.goal.body_radius = region.goal.body_half_height = 0.2F;
+        region.goal.anchor = region.goal.target = loaded.feet({0, 8, 12});
+        region.goal.extent = region.goal.range = map.cell * 0.75F;
+        CHECK(ask(incomplete, region).found.status == search_status::complete);
+        region.goal.anchor = region.goal.target = loaded.feet({0, 9, 12});
+        region.goal.extent = region.goal.range = map.cell;
+        CHECK(ask(incomplete, region).found.state == search_state::missing_block);
     }
 
     TEST_CASE("a changed list knows as much about its rim as a new one") {

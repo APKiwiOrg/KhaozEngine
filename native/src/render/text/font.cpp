@@ -15,19 +15,18 @@ std::vector<uint8_t> checked_copy(std::span<const uint8_t> file) {
 }
 
 letter_lines read_lines(const truetype& file) {
-    letter_lines result;
     const auto top = [&](char32_t code) { return file.vertical_box(file.find(code)).top; };
-    const int small = top(U'x');
-    if (small == 0)
-        return result;
-    result.reach = std::max(top(U'o') - small, 0) * 3 / 2;
-    result.add(std::min(file.vertical_box(file.find(U'p')).bottom, -1));
-    result.add(0);
-    // In many fonts the figures end between small letters and capitals.
-    std::array higher{small, top(U'7'), top(U'H'), top(U'd')};
-    std::ranges::sort(higher);
-    for (const int line : higher)
-        result.add(line);
+    letter_lines result;
+    result.flat_small = top(U'x');
+    std::array round{top(U'r'), top(U'o'), top(U'e'), top(U's'), top(U'c')};
+    std::ranges::sort(round);
+    result.round_small = std::max(round[2], result.flat_small);
+    result.reach = (result.round_small - result.flat_small) * 3 / 2;
+    result.em = file.vertical().em;
+    result.descender = file.vertical_box(file.find(U'p')).bottom;
+    result.figure = top(U'7');
+    result.capital = top(U'H');
+    result.ascender = top(U'd');
     return result;
 }
 

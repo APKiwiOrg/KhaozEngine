@@ -14,14 +14,113 @@ namespace {
 using namespace khaoz::test::text;
 namespace text = khaoz::render::text;
 
-constexpr int small_letters = 1082;
+constexpr int flat_letters = 1082;
+constexpr int round_letters = 1102;
 constexpr int capitals = 1456;
 constexpr int ascenders = 1536;
 constexpr int descenders = -416;
 
+// The lines of Noto Serif in the weights 550 and 650, both 88 percent wide, and of Rosario 600.
+constexpr text::letter_lines serif{1000, -234, 536, 547, 714, 714, 760, 16};
+constexpr text::letter_lines heavy_serif{1000, -231, 536, 548, 714, 714, 760, 18};
+constexpr text::letter_lines sans{1000, -216, 497, 509, 697, 730, 765, 18};
+// The first one again, its capitals drawn higher.
+constexpr text::letter_lines high_serif{1000, -234, 536, 547, 714, 757, 760, 16};
+
+float row_of(float size, const text::letter_lines& lines, int height) {
+    const float scale = size / static_cast<float>(lines.em);
+    return text::height_fit{lines, scale}.map(std::array{0, height}).pixels(height);
+}
+
 } // namespace
 
 TEST_SUITE("TextHeights") {
+    TEST_CASE("Small letters and capitals have as many rows as in browsers") {
+        struct measured {
+            const char* font;
+            text::letter_lines lines;
+            // From 12 to 18 pixels.
+            std::array<int, 7> small;
+            std::array<int, 7> capital;
+        };
+        const std::array fonts{
+            measured{"Noto Serif 550", serif, {7, 7, 8, 8, 9, 10, 10}, {9, 9, 10, 11, 12, 13, 13}},
+            measured{"Noto Serif 650", heavy_serif, {7, 7, 8, 9, 9, 10, 10}, {9, 9, 10, 11, 12, 13, 13}},
+            measured{"Rosario 600", sans, {6, 7, 7, 8, 8, 9, 9}, {9, 10, 10, 11, 12, 13, 13}},
+            measured{"high capitals", high_serif, {7, 7, 8, 8, 9, 10, 10}, {9, 10, 11, 11, 12, 13, 14}},
+        };
+        for (const auto& font : fonts) {
+            CAPTURE(font.font);
+            for (size_t index = 0; index < font.small.size(); ++index) {
+                const auto size = static_cast<float>(12 + index);
+                CAPTURE(size);
+                CHECK(row_of(size, font.lines, font.lines.round_small) == static_cast<float>(font.small[index]));
+                CHECK(row_of(size, font.lines, font.lines.capital) == static_cast<float>(font.capital[index]));
+            }
+        }
+    }
+
+    TEST_CASE("Up to 18 pixels what ends on no row of its own follows the line below it") {
+        for (const float size : {12.0F, 13.0F, 15.0F, 17.0F, 18.0F}) {
+            CAPTURE(size);
+            const float unit = size / 1000;
+            const float small = row_of(size, sans, sans.round_small);
+            CHECK(row_of(size, sans, sans.flat_small) == doctest::Approx(small * 497 / 509));
+            const float moved = row_of(size, sans, sans.capital) - 730 * unit;
+            CHECK(row_of(size, sans, sans.figure) == doctest::Approx(697 * unit + moved));
+            CHECK(row_of(size, sans, sans.ascender) == doctest::Approx(765 * unit + moved));
+            CHECK(row_of(size, sans, sans.descender) == doctest::Approx(-216 * unit));
+        }
+        // The size times the scale of a display may miss 18 by a rounding.
+        CHECK(row_of(18.0002F, sans, sans.figure) == doctest::Approx(row_of(18, sans, sans.figure)).epsilon(0.001));
+        CHECK(row_of(24, sans, sans.figure) == 17);
+        CHECK(row_of(24, sans, sans.ascender) == 18);
+        CHECK(row_of(24, sans, sans.descender) == -5);
+    }
+
+    TEST_CASE("No size has fewer rows than a smaller one") {
+        // The round letters of the last font end so high that only the smaller sizes round them up.
+        for (const auto& lines :
+             {serif, heavy_serif, sans, text::letter_lines{1000, -200, 500, 518, 690, 700, 740, 27}}) {
+            CAPTURE(lines.flat_small);
+            for (const int height : {lines.flat_small, lines.figure, lines.capital, lines.ascender}) {
+                CAPTURE(height);
+                // Figures and tall letters may end within a row, and then on the nearest one.
+                const float soft = height == lines.flat_small || height == lines.capital ? 0.001F : 0.5F;
+                float below = 0;
+                for (int sixteenths = 64; sixteenths < 664; ++sixteenths) {
+                    const float size = static_cast<float>(sixteenths) / 16;
+                    CAPTURE(size);
+                    const float rows = row_of(size, lines, height);
+                    CHECK(rows >= below - soft);
+                    below = std::max(below, rows);
+                }
+            }
+        }
+    }
+
+    TEST_CASE("The lines of a font come from its letters") {
+        auto file = font_file::read(shipped_file());
+        const auto lines = text::font{shipped_file()}.lines();
+        CHECK(std::array{lines.em, lines.descender, lines.flat_small, lines.round_small, lines.figure, lines.capital,
+                         lines.ascender, lines.reach} ==
+              std::array{2048, descenders, flat_letters, round_letters, capitals, capitals, ascenders, 30});
+
+        const auto set_top = [&](char32_t code, uint32_t top) {
+            const uint32_t index = text::font{shipped_file()}.find(code).index;
+            const bytes& places = file["loca"];
+            const bool wide = u16(file["head"], 50) != 0;
+            const size_t start = wide ? u32(places, size_t{4} * index) : size_t{2} * u16(places, size_t{2} * index);
+            put16(file["glyf"], start + 8, top);
+        };
+        set_top(U'7', 1300);
+        CHECK(text::font{file.write()}.lines().figure == 1300);
+        // One round letter that is drawn higher or lower does not move the others.
+        set_top(U'e', 1190);
+        set_top(U'r', 1085);
+        CHECK(text::font{file.write()}.lines().round_small == round_letters);
+    }
+
     TEST_CASE("Small text ends on whole pixels and keeps its baseline and its width") {
         const text::font face{shipped_file()};
         for (int halves = 11; halves <= 85; ++halves) {
@@ -30,34 +129,37 @@ TEST_SUITE("TextHeights") {
             const float scale = face.scale(size);
             const text::height_fit fitted{face.lines(), scale};
             const text::height_fit exact{{}, scale};
-            const auto rows = [&](int height) {
-                const float pixels = static_cast<float>(height) * scale;
-                return static_cast<int>(pixels - std::floor(pixels) >= 0.375F ? std::ceil(pixels) : std::floor(pixels));
-            };
-            const auto rows_over_small = [&](int height) {
-                const bool two = static_cast<float>(height - small_letters) * scale >= 1.5F;
-                return std::max(rows(height), two ? rows(small_letters) + 2 : 0);
-            };
             const auto capital = draw(face, U'E', fitted);
-            CHECK(capital.rows() == rows_over_small(capitals));
+            CHECK(static_cast<float>(capital.rows()) == row_of(size, face.lines(), capitals));
             CHECK(capital.box.bottom == 0);
             const auto small = draw(face, U'z', fitted);
-            CHECK(small.rows() == rows(small_letters));
             CHECK(small.box.bottom == 0);
-            CHECK(draw(face, U'd', fitted).rows() == rows_over_small(ascenders));
+            const auto round = draw(face, U'o', fitted);
+            const auto tall = draw(face, U'd', fitted);
 
             // Both bars are equally thick, so an edge between two rows would make one of them paler.
-            if (size >= 8) {
-                CHECK(std::abs(capital.ink(0, capital.column(0.5F)) -
-                               capital.ink(capital.rows() - 1, capital.column(0.5F))) < 0.02F);
-                CHECK(std::abs(small.ink(0, small.column(0.35F)) - small.ink(small.rows() - 1, small.column(0.65F))) <
-                      0.02F);
+            const auto paler = [](const drawn_letter& letter, float top, float bottom) {
+                return letter.ink(letter.rows() - 1, letter.column(bottom)) - letter.ink(0, letter.column(top));
+            };
+            if (size >= 8)
+                CHECK(std::abs(paler(capital, 0.5F, 0.5F)) < 0.02F);
+            if (size <= 18) {
+                CHECK(static_cast<float>(round.rows()) == row_of(size, face.lines(), round_letters));
+                CHECK(small.rows() == round.rows());
+                if (size >= 8)
+                    CHECK(paler(small, 0.35F, 0.65F) < 0.22F);
+            } else {
+                const auto rows = [&](int height) {
+                    return static_cast<int>(std::floor(static_cast<float>(height) * scale + 0.625F));
+                };
+                CHECK(capital.rows() == rows(capitals));
+                CHECK(small.rows() == rows(flat_letters));
+                CHECK(tall.rows() == rows(ascenders));
+                CHECK(std::abs(paler(small, 0.35F, 0.65F)) < 0.02F);
+                CHECK(round.rows() == small.rows() + 1);
+                CHECK(round.darkest(0) > 0);
+                CHECK(round.darkest(0) < 0.5F);
             }
-
-            const auto round = draw(face, U'o', fitted);
-            CHECK(round.rows() == small.rows() + 1);
-            CHECK(round.darkest(0) > 0);
-            CHECK(round.darkest(0) < 0.5F);
 
             for (const char32_t code : {U'E', U'z', U'o', U'p', U'\u00d6'}) {
                 const auto free = draw(face, code, exact);
@@ -69,6 +171,17 @@ TEST_SUITE("TextHeights") {
                 CHECK(rough.bottom >= held.box.bottom);
             }
         }
+    }
+
+    TEST_CASE("The rough box covers capitals that go up with very low small letters") {
+        const text::font face{shipped_file()};
+        auto lines = face.lines();
+        lines.flat_small = lines.round_small = 380;
+        const float scale = face.scale(12.2F);
+        const text::height_fit fitted{lines, scale};
+        const auto capital = draw(face, U'E', fitted);
+        REQUIRE(static_cast<float>(capital.rows()) > static_cast<float>(capitals) * scale + 2);
+        CHECK(face.outlines().rough_box({face.find(U'E').index, scale, fitted, 0.25F}).top <= capital.box.top);
     }
 
     TEST_CASE("Dots stay apart from the letter below them") {
@@ -93,17 +206,20 @@ TEST_SUITE("TextHeights") {
     }
 
     TEST_CASE("A height never passes another one and moves by little more than a pixel") {
-        const text::font face{shipped_file()};
-        constexpr std::array all{descenders, 0, small_letters, capitals, ascenders};
-        for (const float size : {8.0F, 10.0F, 12.0F, 14.0F, 16.5F, 20.0F, 33.0F, 42.0F}) {
-            CAPTURE(size);
-            const float scale = face.scale(size);
-            const auto heights = text::height_fit{face.lines(), scale}.map(all);
-            CHECK(heights.pixels(0) == 0);
-            CHECK(heights.pixels(descenders) == std::round(static_cast<float>(descenders) * scale));
-            for (int height = -600; height < 2000; ++height) {
-                REQUIRE(heights.pixels(height) <= heights.pixels(height + 1));
-                REQUIRE(std::abs(heights.pixels(height) - static_cast<float>(height) * scale) < 1.13F);
+        // The figures of the second font end shortly above its small letters.
+        for (const auto& lines :
+             {text::font{shipped_file()}.lines(), text::letter_lines{1000, -200, 500, 510, 528, 700, 740, 15}}) {
+            const std::array all{lines.descender, 0, lines.round_small, lines.flat_small, lines.figure, lines.capital,
+                                 lines.ascender};
+            for (int halves = 16; halves < 80; ++halves) {
+                CAPTURE(halves);
+                const float scale = static_cast<float>(halves) / 2 / static_cast<float>(lines.em);
+                const auto heights = text::height_fit{lines, scale}.map(all);
+                CHECK(heights.pixels(0) == 0);
+                for (int height = -lines.em / 4; height < lines.em; ++height) {
+                    REQUIRE(heights.pixels(height) <= heights.pixels(height + 1));
+                    REQUIRE(std::abs(heights.pixels(height) - static_cast<float>(height) * scale) < 1.2F);
+                }
             }
         }
     }
@@ -115,63 +231,49 @@ TEST_SUITE("TextHeights") {
         const auto near = [](float value) { return doctest::Approx(value).epsilon(0.0001); };
         constexpr float half = static_cast<float>(capitals) / 2;
         // Small letters grow at this size and capitals shrink, which bends what stands between.
-        CHECK(fitted.map(std::array{0, small_letters}).pixels(small_letters) == 7);
+        CHECK(fitted.map(std::array{0, round_letters}).pixels(round_letters) == 7);
         const auto capital = fitted.map(std::array{0, 700, capitals});
         CHECK(capital.pixels(capitals) == 9);
         CHECK(capital.pixels(static_cast<int>(half)) == near(4.5F));
-        CHECK(capital.pixels(small_letters) == near(9 * static_cast<float>(small_letters) / capitals));
+        CHECK(capital.pixels(round_letters) == near(9 * static_cast<float>(round_letters) / capitals));
         const auto dash = fitted.map(std::array{500, 700});
         CHECK(dash.pixels(700) == near(700 * scale));
-        // A round letter ends a little beyond its line and still belongs to it.
-        CHECK(fitted.map(std::array{-20, small_letters + 20}).pixels(small_letters) == 7);
-    }
+        // A letter that ends a little beside its line still belongs to it.
+        CHECK(fitted.map(std::array{-20, round_letters + 20}).pixels(round_letters) == 7);
+        CHECK(fitted.map(std::array{0, flat_letters}).pixels(round_letters) == 7);
 
-    TEST_CASE("Figures that end below the capitals have a line of their own") {
-        constexpr int figures = 1300;
-        const uint32_t seven = text::font{shipped_file()}.find(U'7').index;
-        auto file = font_file::read(shipped_file());
-        const bytes& places = file["loca"];
-        const bool wide = u16(file["head"], 50) != 0;
-        const size_t start = wide ? u32(places, size_t{4} * seven) : size_t{2} * u16(places, size_t{2} * seven);
-        put16(file["glyf"], start + 8, figures);
-        const text::font face{file.write()};
-        const float scale = face.scale(12);
-        const auto heights = text::height_fit{face.lines(), scale}.map(std::array{0, figures});
-        CHECK(static_cast<float>(figures) * scale == doctest::Approx(7.617F).epsilon(0.001));
-        CHECK(heights.pixels(figures) == 8);
+        // Figures so close to the capitals share their row, also where it is the next one for the capitals alone.
+        constexpr text::letter_lines close{1000, -200, 500, 510, 706, 714, 760, 15};
+        constexpr float size = 20.2F;
+        CHECK(row_of(size, close, close.figure) == 14);
+        CHECK(row_of(size, close, close.capital) == near(14 + 0.008F * size));
     }
 
     TEST_CASE("Large text, tiny text and a font without small letters keep their exact heights") {
         const auto holds_exactly = [](const text::font& face, float size) {
-            constexpr std::array all{descenders, 0, small_letters, capitals, ascenders};
+            constexpr std::array all{descenders, 0, flat_letters, capitals, ascenders};
             const auto heights = text::height_fit{face.lines(), face.scale(size)}.map(all);
-            for (const int height : {descenders, 0, small_letters, capitals, ascenders})
+            for (const int height : all)
                 CHECK(heights.pixels(height) == static_cast<float>(height) * face.scale(size));
         };
         holds_exactly(text::font{shipped_file()}, 43);
         holds_exactly(text::font{shipped_file()}, 1.25F);
 
-        auto file = font_file::read(shipped_file());
-        bytes& characters = file["cmap"];
-        const size_t start = u32(characters, 8);
-        const size_t doubled = u16(characters, start + 6);
-        size_t segment = start + 14;
-        while (u16(characters, segment) < U'x')
-            segment += 2;
-        REQUIRE(u16(characters, segment + doubled + 2) < U'x');
-        put16(characters, segment, U'w');
-        const text::font icons{file.write()};
+        const auto never_fitted = [&](const text::font& face) {
+            holds_exactly(face, 12);
+            // It grows by the same on all sides, so no line holds it either.
+            CHECK(!text::height_fit{face.lines(), face.scale(12), 20}.active());
+        };
+        const text::font icons{icon_file(true)};
         REQUIRE(!icons.has(U'x'));
         REQUIRE(icons.has(U'H'));
-        holds_exactly(icons, 12);
+        never_fitted(icons);
         CHECK(icons.capital_height(12) == doctest::Approx(static_cast<float>(capitals) * icons.scale(12)));
 
-        // Only the last letter of the segment is left, so there are no capitals and no figures either.
-        put16(characters, segment + doubled + 2, U'w');
-        const text::font alone{file.write()};
+        const text::font alone{icon_file()};
         REQUIRE(!alone.has(U'H'));
-        REQUIRE(alone.lines().count == 0);
-        holds_exactly(alone, 12);
+        REQUIRE(alone.lines().flat_small == 0);
+        never_fitted(alone);
         CHECK(alone.capital_height(12) == doctest::Approx(alone.metrics(12).ascent / 2).epsilon(0.001));
     }
 }

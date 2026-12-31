@@ -2795,16 +2795,26 @@ and nothing is filtered. Texts of several fonts or sizes in one line are placed 
 sum of a place and an ascent could put them on two rows. A place halfway between two goes right and down, also from
 1/256 of a pixel below it, so that rounding inside a layer cannot move a letter. The em of a text may have up to 512
 device pixels. Larger text and text under a turn, a slant or a mirror is refused as `TRANSFORM`. A layer at rest shows
-such text, because it draws its content first and turns the picture.
+such text, because it draws its content first and turns the picture. An em with less than a 16th of a device pixel in
+one direction is checked like any other and draws nothing, so an icon may shrink until it is gone.
 
-Small letters also end on whole pixel rows, otherwise the top edge of a line of text is a row of gray at most sizes. A
+Small text also ends on whole pixel rows, otherwise the top edge of a line of text is a row of gray at most sizes. A
 font has a line for the tops of its small letters, figures, capitals and ascenders and for the bottoms of its
-descenders. A letter is stretched or pressed between the baseline and the lines on which its own outline ends, and a
-round one still reaches a little over them. A height goes up to the next row from 0.375 of it, as in browsers. Two rows
-stay between the small letters and the lines above them, otherwise the dots of an umlaut melt into the letter. The
-baseline, the places across and all measures stay the same. A letter keeps its exact shape when an ascender has more
-than 32 rows, because one soft row is then too little of it to look soft. A font without an `x`, such as one of icons,
-is never fitted.
+descenders. A letter is stretched or pressed between the baseline and the lines on which its own outline ends.
+
+Up to a size of 18 device pixels, the rows are those of Chromium. The round small letters, the middle one of `r`, `o`,
+`e`, `s` and `c`, go up to the next row from 0.375 of it, after 0.0106 of the size is added, because a browser thickens a
+letter before it fits it. A flat `x` stays a little below them. The capitals are stretched by the same part when that
+ends within a fifth of a row from a whole one, and otherwise end on the row nearest to their own height. Figures and
+ascenders of another height than the capitals move as far as these do and may end within a row. Descenders stay exact.
+Chromium draws larger letters exactly. Here every line stands on a whole row from there on, a height goes up to the next
+row from 0.375 of it, and round letters reach a little over their line. No size has fewer rows than a smaller one, until
+an ascender has more than 32 rows. From there on a letter keeps its exact shape, because one soft row is then too little
+of it to look soft.
+
+Two rows stay between the small letters and the capitals, otherwise the dots of an umlaut melt into the letter. The
+baseline, the places across and all measures stay the same. A font without an `x`, such as one of icons, is never
+fitted.
 
 `thicken` of the style makes text heavier without another font file. It says how many pixels wider each stroke gets in
 all, half of it on each side. The outline moves outwards before it is drawn, so openings get smaller, and no place, no

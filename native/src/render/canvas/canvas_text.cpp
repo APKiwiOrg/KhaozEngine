@@ -11,6 +11,8 @@ namespace khaoz::render::canvas {
 namespace {
 
 constexpr float largest_at_rest = 512;
+// An em with less of a device pixel than this shows nothing.
+constexpr float smallest_at_rest = 1.0F / 16;
 // Many places are halfway between two, and a layer adds the same numbers in another order. A little below halfway
 // already goes on, so that a window which starts to fade does not move its letters.
 constexpr float tie = 1.0F / 256;
@@ -90,7 +92,7 @@ void text_rows::read(const khaoz_canvas_row& row, uint32_t index, const text_tar
     const source from{&tables_.texts[row.data - 1], index};
     check(from);
     named_[row.data - 1] = 1;
-    if (target.hidden || from.text->style.size == 0)
+    if (target.hidden)
         return;
     try {
         append(row, from, target);
@@ -110,6 +112,8 @@ void text_rows::append(const khaoz_canvas_row& row, const source& from, const te
     const auto [outline, soft] = edges_of(row);
     if (std::max(outline, soft) * std::max(scale_x, scale_y) > KHAOZ_CANVAS_MAX_TEXT_EDGE)
         throw input_failure{KHAOZ_CANVAS_REASON_RANGE, from.row};
+    if (style.size * std::min(scale_x, scale_y) < smallest_at_rest)
+        return;
 
     const float units = font_->scale(style.size);
     // CSS blurs with half of the radius as the deviation.

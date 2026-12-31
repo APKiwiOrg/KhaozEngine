@@ -137,7 +137,7 @@ TEST_SUITE("TextParagraph") {
         for (int round = 0; round < 400; ++round) {
             std::u16string text;
             for (uint32_t part = below(24); part != 0; --part)
-                text += parts[below(parts.size())];
+                text += parts[below(static_cast<uint32_t>(parts.size()))];
             const limits of{30.03F + static_cast<float>(below(200)), below(8), 1 + below(12), below(3)};
             paragraph whole;
             whole.add(font, text, style);
@@ -357,7 +357,8 @@ TEST_SUITE("TextParagraph") {
             change(desc, of.pieces);
             khaoz_text_paragraph_result result{};
             khaoz_text_refusal refusal{};
-            khaoz_text_break_pieces(&desc, lines.data(), lines.size(), runs.data(), run_capacity, &result, &refusal);
+            khaoz_text_break_pieces(&desc, lines.data(), static_cast<uint32_t>(lines.size()), runs.data(), run_capacity,
+                                    &result, &refusal);
             CHECK(refusal.piece == piece);
             if (piece != KHAOZ_TEXT_END)
                 CHECK(refusal.font == of.pieces[piece].font);

@@ -7,7 +7,7 @@ namespace KhaozEngine.Tests.Render3D;
 
 /// <summary>
 /// Expected pixels of text: each outline, 16 by 16 samples a pixel, on the nearest quarter pixel across and with the
-/// baseline on a whole one. The lines on which small letters end stand on whole pixels. Thicker letters hold every
+/// baseline on a whole one. Small letters and capitals end on whole pixels. Thicker letters hold every
 /// sample that is near enough to the outline, and so does the band around a letter, which has round corners here.
 /// </summary>
 internal sealed class CanvasTextReference(FontOutlines font, int width, int height)
@@ -16,6 +16,8 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
     // So little below halfway still goes on to the next place.
     const double Tie = 1.0 / 256;
     const float MostFittedRows = 32;
+    // Up to this size the heights are those of browsers.
+    const float BrowserSize = 18.001f;
 
     internal Vector4[] Pixels { get; } = new Vector4[width * height];
 
@@ -136,9 +138,11 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
     {
         bool fitted = Top('d') * unit <= MostFittedRows;
         if (!fitted && growth == 0) return height => height * unit;
+        bool browser = unit * font.Em <= BrowserSize;
+        float small = Top(browser ? 'o' : 'x');
         float reach = 1.5f * (Top('o') - Top('x'));
         var held = new List<float>();
-        foreach (float line in (float[])[-Top('p', down: true), 0, Top('x'), Top('H'), Top('d')])
+        foreach (float line in (float[])[-Top('p', down: true), 0, small, Top('H'), Top('d')])
             if (line == 0 || EndsAt(line))
                 held.Add(line);
         float[] rows = [.. held.Select(line => Row(line) + (!EndsAt(line) ? 0 : line > 0 ? -growth : growth))];
@@ -153,12 +157,28 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
 
         bool EndsAt(float line) => Ends(letter).Any(end => MathF.Abs(end - line) <= reach);
 
-        // Two rows over the small letters are left for dots and accents.
         float Row(float line)
         {
-            if (!fitted) return line * unit;
+            if (!fitted || (browser && line <= 0)) return line * unit;
+            if (browser) return line == small ? SmallRows() : CapitalRows() + (line - Top('H')) * unit;
             float row = MathF.Floor(line * unit + (line > 0 ? 0.625f : 0.5f));
-            return (line - Top('x')) * unit < 1.5f ? row : MathF.Max(row, Row(Top('x')) + 2);
+            return AboveDots(line, row, line > small ? Row(small) : 0);
+        }
+
+        // Two rows over the small letters are left for dots and accents.
+        float AboveDots(float line, float row, float below) =>
+            (line - Top('x')) * unit < 1.5f ? row : MathF.Max(row, below + 2);
+
+        float Thick(float line) => (line + 0.0106f * font.Em) * unit;
+
+        float SmallRows() => MathF.Floor(Thick(small) + 0.625f);
+
+        float CapitalRows()
+        {
+            float stretched = Thick(Top('H')) * SmallRows() / Thick(small);
+            float near = MathF.Floor(stretched + 0.5f);
+            float row = MathF.Abs(stretched - near) <= 0.2f ? near : MathF.Floor(Thick(Top('H')) + 0.5f);
+            return AboveDots(Top('H'), row, SmallRows());
         }
     }
 

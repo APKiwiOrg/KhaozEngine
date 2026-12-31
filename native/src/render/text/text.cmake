@@ -10,9 +10,9 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_text_heights.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_lines.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_text_strokes.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_edges.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_text_paragraph.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_pages.cpp")
-    khaoz_add_doctest(render.Cpu.TextEdges 6 --test-suite=TextEdges)
+    khaoz_add_doctest(render.Cpu.TextEdges 7 --test-suite=TextEdges)
     khaoz_add_doctest(render.Cpu.TextFont 10 --test-suite=TextFont)
-    khaoz_add_doctest(render.Cpu.TextHeights 6 --test-suite=TextHeights)
+    khaoz_add_doctest(render.Cpu.TextHeights 10 --test-suite=TextHeights)
     khaoz_add_doctest(render.Cpu.TextLines 8 --test-suite=TextLines)
     khaoz_add_doctest(render.Cpu.TextPages 2 --test-suite=TextPages)
     khaoz_add_doctest(render.Cpu.TextParagraph 10 --test-suite=TextParagraph)

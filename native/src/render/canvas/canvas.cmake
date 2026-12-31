@@ -14,7 +14,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_canvas_device_lifetime.cpp")
     khaoz_add_doctest(render.Cpu.CanvasAtRest 5 --test-suite=CanvasAtRest)
     khaoz_add_doctest(render.Cpu.CanvasPlan 14 --test-suite=CanvasPlan)
-    khaoz_add_doctest(render.Cpu.CanvasText 11 --test-suite=CanvasText)
+    khaoz_add_doctest(render.Cpu.CanvasText 12 --test-suite=CanvasText)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_canvas_text.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_canvas_at_rest.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_canvas_device_lifetime.cpp" TARGET_DIRECTORY khaoz_native_tests

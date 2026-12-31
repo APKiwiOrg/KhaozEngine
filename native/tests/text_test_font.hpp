@@ -166,4 +166,20 @@ class open_font {
     khaoz_text_font_token token_{};
 };
 
+// The shipped font without an "x", and without figures and capitals too unless they are asked for. It has a "w".
+inline bytes icon_file(bool capitals = false) {
+    auto file = font_file::read(shipped_file());
+    bytes& characters = file["cmap"];
+    const size_t start = u32(characters, 8);
+    const size_t doubled = u16(characters, start + 6);
+    size_t segment = start + 14;
+    while (u16(characters, segment) < U'x')
+        segment += 2;
+    REQUIRE(u16(characters, segment + doubled + 2) < U'x');
+    put16(characters, segment, U'w');
+    if (!capitals)
+        put16(characters, segment + doubled + 2, U'w');
+    return file.write();
+}
+
 } // namespace khaoz::test::text

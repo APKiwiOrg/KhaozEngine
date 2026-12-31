@@ -196,7 +196,7 @@ TEST_SUITE("TextEdges") {
         const float scale = face.scale(15);
         const float growth = face.growth(15, 0.45F);
         const text::height_fit fitted{face.lines(), scale, growth};
-        for (const char32_t code : {U'z', U'H', U'I'}) {
+        for (const char32_t code : {U'E', U'H', U'I'}) {
             CAPTURE(static_cast<uint32_t>(code));
             text::letter_shape shape{
                 .index = face.find(code).index, .scale_x = scale, .heights = fitted, .shift = 0, .growth = growth};
@@ -208,6 +208,29 @@ TEST_SUITE("TextEdges") {
             CHECK(outlined.darkest(0) == 1);
             CHECK(outlined.darkest(outlined.box.height() - 1) == 1);
         }
+    }
+
+    TEST_CASE("No size makes a letter that cannot be drawn") {
+        const text::font face{shipped_file()};
+        // At these, an edge used to end just outside of the box, or was too flat for an exact slope.
+        const std::vector<std::pair<char32_t, look>> once{
+            {U'2', {35.125F}},    {U'z', {34.75F}},        {U'\u00ae', {10}},
+            {U'\u00ae', {30, 2}}, {U'\u00ab', {30.5F, 2}}, {U'\u0152', {33.625F, 1}},
+        };
+        for (const auto& [code, edge] : once) {
+            CAPTURE(static_cast<uint32_t>(code));
+            auto shape = shape_of(face, code, edge);
+            shape.shift = 0;
+            CHECK_NOTHROW(draw(face, shape));
+        }
+        for (const float size : {0.001F, 0.05F, 0.3F, 1.0F})
+            for (const float outline : {0.0F, 1.0F})
+                for (char32_t code = U'!'; code <= U'~'; ++code) {
+                    CAPTURE(size);
+                    CAPTURE(outline);
+                    CAPTURE(static_cast<uint32_t>(code));
+                    CHECK_NOTHROW(draw(face, shape_of(face, code, {size, outline})));
+                }
     }
 
     TEST_CASE("The rough box covers an outline and a shadow") {

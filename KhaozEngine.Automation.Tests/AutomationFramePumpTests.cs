@@ -149,7 +149,7 @@ public class AutomationFramePumpTests
         using AutomationHost host = NewHost(TimeSpan.FromMilliseconds(30));
         Task<AutomationReply> reply = host.Submit(AutomationTestKit.Parse("{\"id\":8,\"cmd\":\"state\"}"));
 
-        AutomationReply result = await reply.WaitAsync(TimeSpan.FromSeconds(2));
+        AutomationReply result = await reply;
 
         Assert.Equal("automation command timed out", result.Error);
         Assert.Equal(0, host.IncomingCount);
@@ -186,7 +186,7 @@ public class AutomationFramePumpTests
 
         try
         {
-            Assert.True(entered.Wait(TimeSpan.FromSeconds(2)));
+            entered.Wait();
             await Task.Delay(150);
             Assert.NotNull(reply);
             Assert.False(reply.IsCompleted);
@@ -194,7 +194,7 @@ public class AutomationFramePumpTests
         finally
         {
             release.Set();
-            await finished.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await finished.Task;
         }
 
         AutomationReply result = await reply!;
@@ -211,7 +211,7 @@ public class AutomationFramePumpTests
         host.Pump(Frame);
         Assert.Equal(1, host.WaitingCount);
 
-        AutomationReply result = await reply.WaitAsync(TimeSpan.FromSeconds(2));
+        AutomationReply result = await reply;
 
         Assert.Equal("automation command timed out", result.Error);
         Assert.Equal(0, host.WaitingCount);

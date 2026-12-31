@@ -8,7 +8,7 @@ status=0
 run_suite() {
   local solution="obj/ci-product/$1.slnx" filter=$2
   if [[ -f "$solution" ]]; then
-    dotnet test "$solution" -c Release --no-build --no-restore --filter "$filter" \
+    dotnet test "$solution" -c Release --no-build --no-restore -maxcpucount:2 --filter "$filter" \
       --logger trx --results-directory "$results" || status=$?
   fi
 }

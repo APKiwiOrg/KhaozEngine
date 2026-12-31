@@ -531,6 +531,9 @@ sliced plan can be ready on another call, because its work units differ.
   body. Changes to a waiting goal can start a new request after the normal replan cooldown. Ground beside a goal is not
   waited for, only a column whose centre lies in the square of the goal. A mover made to go on without missing blocks
   takes them for closed ground and walks as far as the loaded map allows.
+- A goal that is a function of the caller is asked again when a block of its square is replaced before the route is
+  found, also when the search has not come there yet. An answer that found no way stays, although a block that was
+  missing in the square came in the meantime. The mover plans again after its cooldown.
 - `GroundPursuit` plans within its call. It ends with `NoPath` and `GroundPursuitDetail.MapNotLoaded` where a block is
   missing, and with `GroundPursuitDetail.MapChanged` when the map changed around each of its tries. After `MapChanged`
   a game asks again on the next tick.

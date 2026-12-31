@@ -17,6 +17,11 @@ struct old_block_counts {
     uint64_t bytes{}, blocks{}, readers{}, searches{}, routes{}, drops{}, waiting_changes{};
 };
 
+struct block_lifetime {
+    std::weak_ptr<const block> facts;
+    uint64_t since, until;
+};
+
 inline constexpr uint64_t default_old_block_bytes = KHAOZ_NAV_DEFAULT_OLD_BLOCK_BYTES;
 
 class world_hold {
@@ -50,9 +55,8 @@ class world_budget {
   private:
     friend class path_world_store;
     void record(const std::shared_ptr<world_hold>& held);
-    [[nodiscard]] bool admit(const path_world_store& stream, const path_world& next);
-    [[nodiscard]] old_block_counts count(const path_world_store* edited, const path_world* next,
-                                         bool after_requested_releases = false) const;
+    class tally;
+    [[nodiscard]] bool admit(path_world_store& stream, const path_world& next, std::span<const block_lifetime> removed);
 
     std::mutex mutex_;
     std::shared_ptr<std::pmr::synchronized_pool_resource> pins_ =
@@ -88,7 +92,10 @@ class path_world_store : public std::enable_shared_from_this<path_world_store> {
                                                         std::span<const block_place> places) const;
 
   private:
+    friend class world_budget;
+
     std::mutex writer_;
+    std::vector<block_lifetime> history_;
     std::shared_ptr<world_budget> budget_;
 #if defined(__cpp_lib_atomic_shared_ptr)
     std::atomic<std::shared_ptr<const path_world>> current_;

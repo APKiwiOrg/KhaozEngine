@@ -884,18 +884,31 @@ TEST_SUITE("nav_world") {
         const auto budget = std::make_shared<nav::world_budget>(nav::default_old_block_bytes);
         const auto first = std::make_shared<nav::path_world_store>(budget, loaded.world);
         const auto second = std::make_shared<nav::path_world_store>(budget, loaded.world);
-        auto first_reader = first->select(0, 0);
-        auto second_reader = second->select(0, 0);
+        const auto first_search = std::make_shared<nav::route_query>();
+        const auto second_search = std::make_shared<nav::route_query>();
+        auto original = first->select(0, 0, first_search);
+        auto separate = second->select(0, 0, second_search);
 
         const std::array remove_first{block_place{0, 0}};
         const std::array remove_second{block_place{1, 0}};
         REQUIRE(first->change({}, remove_first));
         REQUIRE(second->change({}, remove_second));
+        const auto old_bytes = budget->counts().bytes;
         CHECK(budget->counts().blocks == 2);
-        CHECK(budget->counts().readers == 2);
-        first_reader = {};
+        CHECK(budget->counts().searches == 2);
+
+        const std::array reloaded{loaded.pieces.blocks.at(remove_first[0])};
+        REQUIRE(first->change(reloaded, {}));
         CHECK(budget->counts().blocks == 1);
-        second_reader = {};
+        auto later = first->select(0, 0, first_search);
+        REQUIRE(first->change({}, remove_first));
+        CHECK(budget->counts().searches == 3);
+        CHECK(budget->counts().bytes == old_bytes);
+        later = {};
+        CHECK(budget->counts().bytes == old_bytes);
+        original = {};
+        CHECK(budget->counts().blocks == 1);
+        separate = {};
         CHECK(budget->counts().bytes == 0);
     }
 }

@@ -48,6 +48,7 @@ struct loaded_block {
     const block_body* bodies;
     std::shared_ptr<const block> facts;
     std::shared_ptr<const joined_block> joined;
+    uint64_t since{};
 };
 
 /// An immutable list of the blocks resident in a path world.
@@ -61,6 +62,7 @@ class path_world : public retired_nav {
 
     [[nodiscard]] const world_identity& identity() const noexcept { return *identity_; }
     [[nodiscard]] std::span<const loaded_block> blocks() const noexcept { return blocks_; }
+    [[nodiscard]] uint64_t generation() const noexcept { return generation_; }
     [[nodiscard]] const loaded_block* find(block_place place) const noexcept;
     [[nodiscard]] const loaded_block* stored(block_place place) const noexcept;
     /// Whether the world has this block, loaded or not. Beyond the edge and in other squares every column is empty.
@@ -96,6 +98,7 @@ class path_world : public retired_nav {
     std::vector<loaded_block> blocks_;
     std::vector<uint32_t> table_;
     unsigned shift_{};
+    uint64_t generation_{};
 };
 
 /// Follows every step, note and link of a block into others. Throws piece_refused where a stand is missing.

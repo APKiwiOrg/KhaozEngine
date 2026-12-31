@@ -23,6 +23,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/nav_retirement.cpp
     nav/path_world.cpp
     nav/path_world_store.cpp
+    nav/world_budget.cpp
     nav/relied_blocks.cpp
     nav/rest_height.cpp
     nav/route_blocks.cpp

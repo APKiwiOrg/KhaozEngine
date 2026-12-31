@@ -96,6 +96,7 @@ std::shared_ptr<const path_world> path_world::with(std::span<const std::shared_p
     edited_world->grid_ = grid_;
     edited_world->extent_ = extent_;
     edited_world->first_ = first_;
+    edited_world->generation_ = generation_ + 1;
 
     std::vector<block_place> edited(remove.begin(), remove.end());
     edited.reserve(edited.size() + put.size());
@@ -111,15 +112,15 @@ std::shared_ptr<const path_world> path_world::with(std::span<const std::shared_p
     edited_world->blocks_.reserve(blocks_.size() - remove.size() + put.size());
     for (const auto& row : blocks_)
         if (!std::ranges::binary_search(edited, row.place))
-            edited_world->blocks_.push_back({row.place, row.facts->bodies().data(), row.facts, row.joined});
+            edited_world->blocks_.push_back({row.place, row.facts->bodies().data(), row.facts, row.joined, row.since});
     for (const auto& added : put) {
         const auto place = added->place();
         const auto* old = stored(place);
         if (old && old->facts->source().hash == added->source().hash) {
-            edited_world->blocks_.push_back({place, old->facts->bodies().data(), old->facts, old->joined});
+            edited_world->blocks_.push_back({place, old->facts->bodies().data(), old->facts, old->joined, old->since});
         } else {
             check_block(*added);
-            edited_world->blocks_.push_back({place, added->bodies().data(), added, nullptr});
+            edited_world->blocks_.push_back({place, added->bodies().data(), added, nullptr, edited_world->generation_});
         }
     }
     std::ranges::sort(edited_world->blocks_, {}, [](const loaded_block& row) { return square_order(row.place); });

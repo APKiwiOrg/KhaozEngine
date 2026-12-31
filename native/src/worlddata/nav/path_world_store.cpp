@@ -2,9 +2,6 @@
 #include "route_query.hpp"
 
 #include <algorithm>
-#include <functional>
-#include <map>
-#include <unordered_set>
 
 namespace khaoz::worlddata::nav {
 namespace {
@@ -27,28 +24,7 @@ template <class Value> struct pin_allocator {
     }
 };
 
-bool old_for(const path_world& current, const block& facts) noexcept {
-    const auto* now = current.stored(facts.place());
-    return !now || now->facts.get() != &facts;
-}
-
-bool has_old(const path_world& current, const world_hold& held) noexcept {
-    if (held.list()) {
-        if (held.list().get() == &current)
-            return false;
-        return std::ranges::any_of(held.list()->blocks(),
-                                   [&](const auto& row) { return old_for(current, *row.facts); });
-    }
-    return std::ranges::any_of(held.blocks(), [&](const auto& facts) { return old_for(current, *facts); });
-}
-
 } // namespace
-
-old_block_counts world_budget::counts() {
-    const std::scoped_lock lock(mutex_);
-    std::erase_if(holds_, [](const auto& held) { return held.expired(); });
-    return count(nullptr, nullptr);
-}
 
 void world_budget::record(const std::shared_ptr<world_hold>& held) {
     if (holds_.size() == holds_.capacity())
@@ -58,117 +34,27 @@ void world_budget::record(const std::shared_ptr<world_hold>& held) {
     holds_.push_back(held);
 }
 
-old_block_counts world_budget::count(const path_world_store* edited, const path_world* next,
-                                     bool after_requested_releases) const {
-    old_block_counts total;
-    total.waiting_changes = waiting_changes_;
-    std::unordered_set<const block*> tallied;
-    std::unordered_set<const block_source*> sources;
-    using list_pair = std::pair<const path_world*, const path_world*>;
-    const auto order = [](list_pair a, list_pair b) {
-        const std::less<const path_world*> before;
-        return a.first == b.first ? before(a.second, b.second) : before(a.first, b.first);
-    };
-    std::map<list_pair, bool, decltype(order)> counted_lists(order);
-    for (const auto& weak : holds_) {
-        const auto held = weak.lock();
-        if (!held || (after_requested_releases && held->changed()))
-            continue;
-        const auto current = held->stream_->current();
-        const auto& newest = held->stream_.get() == edited ? *next : *current;
-        if (held->list_.get() == &newest)
-            continue;
-        bool old = false;
-        const auto add = [&](const block& facts) {
-            if (!old_for(newest, facts))
-                return;
-            old = true;
-            if (tallied.insert(&facts).second) {
-                ++total.blocks;
-                total.bytes += facts.storage_bytes();
-                const auto& source = facts.source();
-                if (sources.insert(&source).second)
-                    total.bytes += sizeof(source) + source.relied.capacity() * sizeof(relied_block) +
-                                   source.bodies.capacity() * sizeof(body_identity);
-            }
-        };
-        if (held->list_) {
-            const auto [entry, first] = counted_lists.try_emplace(std::pair(held->list_.get(), &newest), false);
-            if (first) {
-                for (const auto& row : held->list_->blocks())
-                    add(*row.facts);
-                entry->second = old;
-            } else {
-                old = entry->second;
-            }
-        } else {
-            for (const auto& facts : held->blocks_)
-                add(*facts);
-        }
-        if (!old)
-            continue;
-        switch (held->kind_) {
-        case hold_kind::reader:
-            ++total.readers;
-            break;
-        case hold_kind::search:
-            ++total.searches;
-            break;
-        case hold_kind::route:
-            ++total.routes;
-            break;
-        case hold_kind::drop:
-            ++total.drops;
-            break;
-        }
-    }
-    return total;
-}
-
-bool world_budget::admit(const path_world_store& stream, const path_world& next) {
-    std::erase_if(holds_, [](const auto& held) { return held.expired(); });
-    for (const auto& weak : holds_)
-        if (const auto held = weak.lock(); held && held->kind_ == hold_kind::search && held->changed())
-            if (const auto search = held->search_.lock())
-                search->try_evict_world(*held);
-    if (count(&stream, &next).bytes <= limit_)
-        return true;
-    using ordered_hold = std::pair<uint64_t, std::weak_ptr<world_hold>>;
-    std::vector<ordered_hold> ordered;
-    ordered.reserve(holds_.size());
-    for (const auto& weak : holds_)
-        if (const auto held = weak.lock())
-            ordered.emplace_back(held->order_, weak);
-    std::ranges::sort(ordered, {}, &ordered_hold::first);
-    for (const auto kind : {hold_kind::search, hold_kind::route})
-        for (const auto& row : ordered) {
-            const auto held = row.second.lock();
-            if (!held || held->kind_ != kind || held->changed())
-                continue;
-            const auto current = held->stream_->current();
-            if (!has_old(held->stream_.get() == &stream ? next : *current, *held))
-                continue;
-            if (count(&stream, &next, true).bytes <= limit_)
-                break;
-            held->changed_.store(true, std::memory_order_seq_cst);
-            if (kind == hold_kind::search)
-                if (const auto search = held->search_.lock())
-                    search->try_evict_world(*held);
-        }
-    if (count(&stream, &next).bytes <= limit_)
-        return true;
-    ++waiting_changes_;
-    return false;
-}
-
 bool path_world_store::change(std::span<const std::shared_ptr<const block>> put, std::span<const block_place> remove) {
     if (put.empty() && remove.empty())
         return true;
     const std::scoped_lock writer(writer_);
     const auto before = current();
     const auto next = before->with(put, remove);
+    std::vector<block_lifetime> removed;
+    removed.reserve(put.size() + remove.size());
+    const auto note = [&](block_place place) {
+        const auto* previous = before->stored(place);
+        const auto* replacement = next->stored(place);
+        if (previous && (!replacement || replacement->facts != previous->facts))
+            removed.push_back({previous->facts, previous->since, next->generation()});
+    };
+    for (const auto place : remove)
+        note(place);
+    for (const auto& added : put)
+        note(added->place());
+
     const std::scoped_lock server(budget_->mutex_);
-    if (!budget_->admit(*this, *next))
+    if (!budget_->admit(*this, *next, removed))
         return false;
 #if defined(__cpp_lib_atomic_shared_ptr)
     current_.store(next, std::memory_order_release);

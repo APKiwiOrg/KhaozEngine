@@ -3348,7 +3348,8 @@ Each server can create a budget and share it across its worlds. Worlds without a
 32 MiB default. An update that would exceed the limit marks the oldest affected searches changed first and then marks
 the oldest affected routes. A running search can finish its current call and a route lets go at the mover's next step.
 A drop keeps its blocks. When retained bytes would still exceed the limit, the update leaves the current list in place
-and returns the `OLD_BLOCKS` refusal. Retry after the holders release their blocks.
+and returns the `OLD_BLOCKS` refusal. Retry after the holders release their blocks. Each publication records the
+lifetimes of departing blocks so an older list can be charged without scanning its resident blocks.
 
 Updates to one world are serialized. Different queries, readers, movers and the loader can run concurrently. A query
 holds no publication lock while computing. A search handle takes one caller at a time and a release lets any call that

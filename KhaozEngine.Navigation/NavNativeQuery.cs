@@ -53,6 +53,9 @@ internal readonly record struct NavNativeQuery(khaoz_nav_question Question, khao
         return new(question, cells);
     }
 
+    /// <summary>Whether the goal is a list of cells, which belongs to the map that they were read from.</summary>
+    internal bool NamesCells => Question.goal.kind == (byte)KHAOZ_NAV_GOAL_CELLS;
+
     internal ReadOnlySpan<khaoz_nav_cell> ChosenCells => Cells.AsSpan(0, (int)Question.goal.cell_count);
 
     internal void ReturnCells()

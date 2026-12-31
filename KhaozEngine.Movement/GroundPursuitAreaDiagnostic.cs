@@ -6,7 +6,8 @@ namespace KhaozEngine.Movement;
 /// <summary>Distinguishes an additional area refusal from a route already refused by the baked profile.</summary>
 internal static class GroundPursuitAreaDiagnostic
 {
-    internal static GroundPursuitDetail Classify(GroundNavigation? navigation, Vector3 feet, NavGoalRegion goal,
+    /// <summary>Names the reason of a refusal, which counts when the map is still the one it was asked on.</summary>
+    internal static GroundPursuitDetail Classify(GroundNavigation? navigation, int asked, Vector3 feet, NavGoalRegion goal,
         float radius, PathQueryBudget budget, GroundPursuitDetail detail)
     {
         if (detail is GroundPursuitDetail.MapNotLoaded or GroundPursuitDetail.MapChanged ||
@@ -17,8 +18,10 @@ internal static class GroundPursuitAreaDiagnostic
         NavPath path = planner.FindPath(feet, goal, radius, budget);
         try
         {
-            return GroundPursuitRoute.Validate(path, source.Map.Routes, goal, feet, source.AllowsSegment, out _) ==
-                GroundPursuitDetail.None && path.IsCurrent ? GroundPursuitDetail.ExcludedArea : detail;
+            bool witnessed = GroundPursuitRoute.Validate(path, source.Map.Routes, goal, feet, source.AllowsSegment, out _) ==
+                GroundPursuitDetail.None && path.IsCurrent;
+            if (!source.Map.Routes.IsStill(asked)) return GroundPursuitDetail.MapChanged;
+            return witnessed ? GroundPursuitDetail.ExcludedArea : detail;
         }
         finally
         {

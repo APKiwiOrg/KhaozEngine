@@ -244,5 +244,5 @@ public sealed partial class PathFollower
     bool Reached(int index, Vector3 feet, Vector2 posXz)
         => (Vector2.Distance(posXz, _path!.Waypoints[index].Position) <= _config.AcceptRadius
                 || (_config.ConsumePassedCollinearWaypoints && PassedWaypoint(index, posXz)))
-            && (_map is null || _map.OnLevel(_path, index, _planOriginXz, feet) == NavLevelAnswer.Yes);
+            && (_map is null || _map.OnLevel(_path, index, _planOriginXz, feet) == NavRouteAnswer.Yes);
 }

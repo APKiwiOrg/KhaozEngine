@@ -64,6 +64,12 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
                 }
                 _started = true;
                 answer = search.StartWorld(map.World, view, query, missing == MissingBlocks.Close, workLimit);
+                // The search takes the newest map, where the ranks of the chosen cells can name other places.
+                if (query.NamesCells && !map.World.Revision.IsStill(_revision))
+                {
+                    answer.Route.Path?.LetGo();
+                    answer = answer with { State = NavWorldState.Changed };
+                }
             }
             spent = checked(spent + answer.Work);
             switch (answer.State)

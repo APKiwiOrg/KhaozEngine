@@ -131,10 +131,16 @@ public sealed partial class PathFollower
             // Even its final slice holds. The next owner call decides whether to adopt.
             if (_config.Planning is not null || request.Result is null) return false;
         }
-        if (request.Result is { } path && StartsFrom(request, position) && path.IsCurrent)
+        if (request.Result is { } path)
         {
-            Adopt(path);
-            return true;
+            NavRouteAnswer serves = Serves(request, path, position);
+            if (serves == NavRouteAnswer.Yes)
+            {
+                Adopt(path);
+                return true;
+            }
+            // The map changes right now. The next tick finds out.
+            if (serves == NavRouteAnswer.Unknown && path.IsCurrent) return false;
         }
 
         CancelPlanning();
@@ -144,6 +150,16 @@ public sealed partial class PathFollower
     // A block can take any time to come, so a question that waits for one follows its goal and its body.
     bool IsOutdated(PathPlanRequest request, Vector3 position, NavGoalRegion region)
         => !ReferenceEquals(region, _requestGoal) || !StartsFrom(request, position);
+
+    // Whether a finished route also begins where the body is now, on the map that the route was found on.
+    NavRouteAnswer Serves(PathPlanRequest request, NavPath path, Vector3 position)
+    {
+        if (NavNativePathRequest.SameBits(_requestOrigin, position))
+            return path.IsCurrent ? NavRouteAnswer.Yes : NavRouteAnswer.No;
+        var question = new StartQuestion(this, request, position);
+        if (!path.TryAsk(ref question)) return NavRouteAnswer.Unknown;
+        return question.Starts ? NavRouteAnswer.Yes : NavRouteAnswer.No;
+    }
 
     // A map that is gone ends the request here, because the owner gets the exception and cannot ask again.
     bool StartsFrom(PathPlanRequest request, Vector3 position)
@@ -157,6 +173,13 @@ public sealed partial class PathFollower
             CancelPlanning();
             throw;
         }
+    }
+
+    struct StartQuestion(PathFollower follower, PathPlanRequest request, Vector3 position) : INavRouteQuestion
+    {
+        internal bool Starts { get; private set; }
+
+        public void Ask() => Starts = follower.StartsFrom(request, position);
     }
 
     void Adopt(NavPath path)

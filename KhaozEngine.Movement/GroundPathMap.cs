@@ -20,7 +20,7 @@ internal sealed class GroundPathMap : GroundMap
         _body = body;
         _radius = radius;
         _view = world.View(body, excludedAreas);
-        Routes = new NavWorldRouteMap(_view);
+        Routes = new NavWorldRouteMap(world, _view);
     }
 
     internal NavPathWorld World { get; }
@@ -91,7 +91,7 @@ internal sealed class GroundPathMap : GroundMap
             out NavNativeQuery reach)) return reach;
         // Without a place to stand at the start there is no route, and the caller's function is not asked.
         if (!View.Stands(question.Start, out missing)) return NavNativeQuery.ToCells(reach, [], 0);
-        khaoz_nav_cell[] cells = RentCells(region.Anchor, region.HorizontalExtent, null, out int count, out missing);
+        khaoz_nav_cell[] cells = RentCells(region.Anchor, region.HorizontalExtent, null, out int count, out missing, out _);
         int chosen = 0;
         bool transferred = false;
         try
@@ -114,20 +114,35 @@ internal sealed class GroundPathMap : GroundMap
     internal override GroundMapCoverage FindStands(Vector3 centre, float halfExtent, List<Vector3> feet)
     {
         (int X, int Z) own = World.Frame.ColumnOf(centre.X, centre.Z);
-        khaoz_nav_cell[] cells = RentCells(centre, halfExtent, own, out int count, out NavBlockPlace? missing);
-        GroundStands.Add(cells.AsSpan(0, count), own, centre, halfExtent, feet);
-        ArrayPool<khaoz_nav_cell>.Shared.Return(cells);
-        return missing is null ? GroundMapCoverage.Whole : GroundMapCoverage.Partial;
+        for (int tries = 0; ; tries++)
+        {
+            int before = World.Revision.Now;
+            khaoz_nav_cell[] cells = RentCells(centre, halfExtent, own, out int count, out NavBlockPlace? missing,
+                out bool atOnce);
+            try
+            {
+                bool oneMap = atOnce || World.Revision.IsStill(before);
+                if (!oneMap && tries == 0) continue;
+                GroundStands.Add(cells.AsSpan(0, count), own, centre, halfExtent, feet);
+                return oneMap && missing is null ? GroundMapCoverage.Whole : GroundMapCoverage.Partial;
+            }
+            finally
+            {
+                if (cells.Length > 0) ArrayPool<khaoz_nav_cell>.Shared.Return(cells);
+            }
+        }
     }
 
-    // The cells of a square and of one more column by row, column and rank, from the blocks that are there.
+    // The cells of a square and of one more column by row, column and rank, from the blocks that are there. Taken at
+    // once they are from one map, otherwise block by block from the newest ones.
     private khaoz_nav_cell[] RentCells(Vector3 centre, float halfExtent, (int X, int Z)? own, out int count,
-        out NavBlockPlace? missing)
+        out NavBlockPlace? missing, out bool atOnce)
     {
         NavWorldFrame frame = World.Frame;
         float reach = own is null ? halfExtent : MathF.Max(halfExtent, frame.CellSize);
         khaoz_nav_cell[] all = View.RentWorldCells(centre, reach, out count, out missing);
-        if (missing is null) return all;
+        atOnce = missing is null;
+        if (atOnce) return all;
         ArrayPool<khaoz_nav_cell>.Shared.Return(all);
 
         // The call ends at the first block that is not there, and may have looked beyond the square for it.

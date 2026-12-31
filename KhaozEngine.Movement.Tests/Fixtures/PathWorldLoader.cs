@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.Movement.Fixtures;
 /// <summary>The blocks of one baked profile and the path world that they are loaded into, as a loader would.</summary>
 internal sealed unsafe class PathWorldLoader : IDisposable
 {
-    private readonly GroundNavigation _whole;
+    private GroundNavigation _whole;
     private readonly PathWorldPlace _place;
     private readonly khaoz_nav_square_body _body;
     private readonly NavNativeHandle _budget;
@@ -90,6 +90,14 @@ internal sealed unsafe class PathWorldLoader : IDisposable
         var old = new Dictionary<NavBlockPlace, byte[]>(_files);
         _files.Clear();
         return Change([.. _loaded.Where(held => !old[SquareOf(held)].AsSpan().SequenceEqual(File(SquareOf(held))))], []);
+    }
+
+    /// <summary>Replaces every loaded block with that of another profile of the same columns.</summary>
+    internal void Show(GroundNavigation other)
+    {
+        _whole = other;
+        _files.Clear();
+        Load([.. _loaded]);
     }
 
     internal khaoz_nav_refusal Change(NavBlockPlace[] places, NavBlockPlace[] remove)

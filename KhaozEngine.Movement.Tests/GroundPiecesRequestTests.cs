@@ -123,6 +123,45 @@ public sealed class GroundPiecesRequestTests
     }
 
     [Fact]
+    public void AGoalOfTheCallerIsJudgedOnTheMapThatIsSearched()
+    {
+        GroundNavigation raised = SegmentAdmissionFixture.Flat(128, 64, Tuning.CapsuleRadius, ground: 0.25f);
+        using var pieces = Edge();
+        bool changed = false;
+        var goal = new NavGoalRegion(new(80.5f, 0f, 50.5f), 0.5f, feet =>
+        {
+            if (!changed) pieces.Show(raised);
+            changed = true;
+            return feet.Y == 0f;
+        });
+
+        NavPath route = pieces.Navigation.Planner.FindPath(Start, goal, Tuning.CapsuleRadius, PathQueryBudget.Default);
+
+        route.LetGo();
+        Assert.Equal(NavPathStatus.Unreachable, route.Status);
+    }
+
+    [Fact]
+    public void AMapThatNeverStaysMakesTheFollowerAskAgainOnTheNextTick()
+    {
+        using var pieces = Edge();
+        bool changes = true;
+        var goal = new NavGoalRegion(new(80.5f, 0f, 50.5f), 0.5f, feet =>
+        {
+            if (feet.X < 80f) return false;
+            if (changes) Assert.Equal(0u, pieces.Edit(new(1, 0)).reason);
+            return true;
+        });
+        var follower = new PathFollower(new AtOnce(pieces.Navigation.Planner));
+
+        Assert.Equal(PathFollowState.WaitingForPath, follower.Tick(Start, goal, Tuning.CapsuleRadius, 0.01f).State);
+        Assert.Equal(PathFollowState.WaitingForPath, follower.Tick(Start, goal, Tuning.CapsuleRadius, 0.01f).State);
+        changes = false;
+        Assert.Equal(PathFollowState.Following, follower.Tick(Start, goal, Tuning.CapsuleRadius, 0.01f).State);
+        follower.Reset();
+    }
+
+    [Fact]
     public void ARegionPredicateOnlySeesCentresInItsSquareEvenWithBlocksMissing()
     {
         using var pieces = Edge();
@@ -178,4 +217,14 @@ public sealed class GroundPiecesRequestTests
 
     private static RangeMoveStatus Tick(MoveToRange mover, float targetX, GroundMoveContext context, float bodyX = 75.5f)
         => mover.Tick(At(bodyX, 50.5f), Tuning, Target(targetX, 50.5f), 0.5f, true, 0.6f, context).Status;
+
+    /// <summary>A planner that offers no requests.</summary>
+    private sealed class AtOnce(IRegionPathPlanner planner) : IRegionPathPlanner
+    {
+        public NavPath FindPath(Vector3 start, Vector3 goal, float agentRadius, PathQueryBudget budget)
+            => planner.FindPath(start, goal, agentRadius, budget);
+
+        public NavPath FindPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget)
+            => planner.FindPath(start, goal, agentRadius, budget);
+    }
 }

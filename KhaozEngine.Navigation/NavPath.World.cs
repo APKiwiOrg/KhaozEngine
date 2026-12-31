@@ -16,8 +16,26 @@ public sealed partial class NavPath
     /// <summary>Whether the map still has what the route was found on. A route over a whole map always does.</summary>
     internal bool IsCurrent => Stands is null ? !ReferenceEquals(this, MapChanged) : Stands.IsCurrent;
 
+    /// <summary>Whether no change ran since the route was last found current.</summary>
+    internal bool IsOnTheSameMap => Stands is null || Stands.IsOnTheSameMap;
+
+    /// <summary>Asks the map a question that belongs to this route. False when the answer is worth nothing.</summary>
+    internal bool TryAsk<TQuestion>(ref TQuestion question) where TQuestion : struct, INavRouteQuestion
+    {
+        if (Stands is not null) return Stands.TryAsk(ref question);
+        question.Ask();
+        return true;
+    }
+
     /// <summary>Ends the hold on the blocks of the route.</summary>
     internal void LetGo() => Stands?.LetGo();
+}
+
+/// <summary>One native question whose answer only counts on the map that a route was found on.</summary>
+internal interface INavRouteQuestion
+{
+    /// <summary>Asks and keeps the answer. The map may change around the call, which then asks once more.</summary>
+    void Ask();
 }
 
 /// <summary>The stands of a route over a path world and its hold on the blocks under it.</summary>
@@ -38,18 +56,34 @@ internal sealed class NavPathStands
     internal khaoz_nav_waypoint_stand[] Rows { get; }
 
     /// <summary>Whether the map still has these blocks. A route stays current until the map changes.</summary>
-    internal bool IsCurrent
+    internal bool IsCurrent => IsCurrentAt(_world.Revision.Now);
+
+    internal bool IsOnTheSameMap => _world.Revision.IsStill(_askedAt);
+
+    /// <summary>Asks at a revision where the route is current and no change runs, and once more when the map did not
+    /// stay so. False when that failed too, or when the route is no longer current.</summary>
+    internal bool TryAsk<TQuestion>(ref TQuestion question) where TQuestion : struct, INavRouteQuestion
     {
-        get
+        for (int tries = 0; tries < 2; tries++)
         {
-            if (_hold is not { } hold) return false;
-            int revision = _world.Revision.Now;
-            // A change that runs may still publish new blocks or sweep routes.
-            if (revision == _askedAt && NavMapRevision.IsSettled(revision)) return true;
-            if (_world.IsDisposed || !hold.RouteIsCurrent()) return false;
-            _askedAt = revision;
-            return true;
+            int before = _world.Revision.Now;
+            if (!NavMapRevision.IsSettled(before)) continue;
+            if (!IsCurrentAt(before)) return false;
+            question.Ask();
+            // The native side takes its list under a lock, so this read cannot move ahead of that.
+            if (_world.Revision.Now == before) return true;
         }
+        return false;
+    }
+
+    private bool IsCurrentAt(int revision)
+    {
+        if (_hold is not { } hold) return false;
+        // A change that runs may still publish new blocks or sweep routes.
+        if (revision == _askedAt && NavMapRevision.IsSettled(revision)) return true;
+        if (_world.IsDisposed || !hold.RouteIsCurrent()) return false;
+        _askedAt = revision;
+        return true;
     }
 
     internal void LetGo()

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Movement;
@@ -35,7 +36,7 @@ public sealed class GroundPiecesRouteLifetimeTests
     }
 
     [Fact]
-    public void HeightAndLevelFromAReplacedRouteAreUnknown()
+    public void HeightAndLevelAreUnknownWhileTheMapChangesAndOnceTheRouteIsReplaced()
     {
         using var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(64, 64, Tuning.CapsuleRadius),
             InOneSquare).LoadAll();
@@ -44,16 +45,77 @@ public sealed class GroundPiecesRouteLifetimeTests
         NavPath path = pieces.Navigation.Planner.FindPath(start, end, Tuning.CapsuleRadius, PathQueryBudget.Default);
         try
         {
-            Assert.True(path.IsCurrent);
+            Assert.Equal((NavRouteAnswer.Yes, NavRouteAnswer.Yes), Ask());
+            using (pieces.World.Revision.BeginChange())
+                Assert.Equal((NavRouteAnswer.Unknown, NavRouteAnswer.Unknown), Ask());
+            Assert.Equal((NavRouteAnswer.Yes, NavRouteAnswer.Yes), Ask());
+
             Assert.Equal(0u, pieces.Edit(new(0, 0)).reason);
 
-            Assert.False(map.Routes.TryRest(path, new Vector3[path.Waypoints.Count]));
-            NavLevelAnswer level = map.Routes.OnLevel(path, path.Waypoints.Count - 1, new(start.X, start.Z), end);
-            Assert.True(level is not (NavLevelAnswer.Yes or NavLevelAnswer.No));
+            Assert.Equal((NavRouteAnswer.Unknown, NavRouteAnswer.Unknown), Ask());
         }
         finally
         {
             path.LetGo();
+        }
+
+        (NavRouteAnswer Height, NavRouteAnswer Level) Ask() => (map.Routes.FindRest(path, new Vector3[path.Waypoints.Count]),
+            map.Routes.OnLevel(path, path.Waypoints.Count - 1, new(start.X, start.Z), end));
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public void AnAnswerFromAMapThatWasThereInBetweenCountsForNothing(int changes, bool answered)
+    {
+        GroundNavigation ground = SegmentAdmissionFixture.Flat(64, 64, Tuning.CapsuleRadius);
+        GroundNavigation raised = SegmentAdmissionFixture.Flat(64, 64, Tuning.CapsuleRadius, ground: 0.25f);
+        using var pieces = new PathWorldLoader(ground, InOneSquare).LoadAll();
+        NavPath path = pieces.Navigation.Planner.FindPath(new(5.5f, 0, 5.5f), new Vector3(10.5f, 0, 5.5f),
+            Tuning.CapsuleRadius, PathQueryBudget.Default);
+        try
+        {
+            var question = new HeightQuestion(pieces, ground, raised, changes);
+
+            Assert.Equal(answered, path.TryAsk(ref question));
+
+            Assert.True(path.IsCurrent);
+            if (answered) Assert.Equal(0f, question.Height);
+        }
+        finally
+        {
+            path.LetGo();
+        }
+    }
+
+    [Fact]
+    public void AStepThatAMapInBetweenRefusedLeavesTheStraightRouteAlone()
+    {
+        GroundNavigation low = SegmentAdmissionFixture.Flat(64, 64, Tuning.CapsuleRadius);
+        GroundNavigation high = SegmentAdmissionFixture.Flat(64, 64, Tuning.CapsuleRadius, ground: 3f);
+        using var pieces = new PathWorldLoader(low, InOneSquare).LoadAll();
+        using var context = Ground();
+        bool changes = false;
+        var mover = new MoveToRange(new GroundPlanner(pieces.Navigation, straighten: true, MissingBlocks.Wait), low.Graph.Space,
+            Allows, null, new RouteApproachOptions { StraightenRoutes = true });
+        Assert.Equal(RangeMoveStatus.Following, Tick());
+        NavPath route = Assert.IsType<NavPath>(mover.ActivePathForTests);
+        Assert.Same(route, mover.Straightener?.LastStraightened);
+        changes = true;
+
+        Assert.Equal(RangeMoveStatus.Following, Tick());
+
+        Assert.Same(route, mover.ActivePathForTests);
+        mover.Reset();
+
+        RangeMoveStatus Tick() => mover.Tick(At(5.5f, 5.5f), Tuning, Target(20.5f, 9.5f), 0.5f, true, 1f / 30f, context).Status;
+
+        bool Allows(Vector3 from, Vector3 to)
+        {
+            if (changes) pieces.Show(high);
+            bool allowed = pieces.Navigation.AllowsSegment(from, to);
+            if (changes) pieces.Show(low);
+            return allowed;
         }
     }
 
@@ -98,12 +160,31 @@ public sealed class GroundPiecesRouteLifetimeTests
         {
             Assert.Equal(NavPathStatus.Complete, path.Status);
             Assert.True(path.Waypoints.Count > 1);
-            Assert.Equal(NavLevelAnswer.Yes, pieces.Navigation.Map.Routes.OnLevel(
+            Assert.Equal(NavRouteAnswer.Yes, pieces.Navigation.Map.Routes.OnLevel(
                 path, path.Waypoints.Count - 1, new(start.X, start.Z), feet));
         }
         finally
         {
             path.LetGo();
+        }
+    }
+
+    /// <summary>Asks for the height of the ground, each of the first times on another map that is gone at once.</summary>
+    private struct HeightQuestion(PathWorldLoader pieces, GroundNavigation ground, GroundNavigation other, int changes)
+        : INavRouteQuestion
+    {
+        private int _changes = changes;
+
+        internal float Height { get; private set; }
+
+        public void Ask()
+        {
+            bool changes = _changes-- > 0;
+            if (changes) pieces.Show(other);
+            var feet = new List<Vector3>();
+            pieces.Navigation.FindStands(new(5.5f, 0f, 5.5f), 0f, feet);
+            Height = Assert.Single(feet).Y;
+            if (changes) pieces.Show(ground);
         }
     }
 }

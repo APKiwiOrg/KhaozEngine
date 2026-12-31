@@ -32,7 +32,7 @@ public class SurfaceHeightCallSiteTests
             "KhaozEngine.Navigation/NavSpaceRouteMap.cs:Drop:RestingHeightAt",
             "KhaozEngine.Navigation/NavSpaceRouteMap.cs:Drop:RestingHeightAt",
             // Pursuit route membership seats the actual capsule on certified physical feet, not raw surfaces.
-            "KhaozEngine.Navigation/NavSpaceRouteMap.cs:TryRest:RestingHeightAt",
+            "KhaozEngine.Navigation/NavSpaceRouteMap.cs:FindRest:RestingHeightAt",
             "KhaozEngine.Movement/PhysicsNavBake.Profiles.cs:Feet:RestingHeightAt",
             "KhaozEngine.Navigation/NavSpace.cs:CompareSurface:RestingHeightAt",
             "KhaozEngine.Movement/PhysicsNavBake.Profiles.cs:IsFloatNode:SurfaceHeightAt",

@@ -1,5 +1,4 @@
 using System;
-using System.Threading;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_nav_state;
@@ -58,7 +57,6 @@ internal sealed unsafe partial class NavNativeSearch
         _question.question.work_limit = workLimit;
         if (_stands.Length < _waypoints.Length) _stands = new khaoz_nav_waypoint_stand[_waypoints.Length];
         int spent = 0;
-        var busy = new SpinWait();
         while (true)
         {
             khaoz_nav_world_answer answer = AskWorld(view, _question, _query.ChosenCells, _waypoints, _stands,
@@ -91,9 +89,8 @@ internal sealed unsafe partial class NavNativeSearch
                     EndWorld();
                     return new(NavWorldState.Changed, default, default, spent);
                 case KHAOZ_NAV_STATE_REFUSED when answer.answer.reason == (uint)khaoz_nav_reason.KHAOZ_NAV_REASON_SEARCH_BUSY:
-                    // The loader takes an old list from this search, which it does between two of its steps.
-                    busy.SpinOnce();
-                    break;
+                    // The loader takes the old list from this search right now, and what it had read goes with that.
+                    return new(NavWorldState.Changed, default, default, spent);
                 default:
                     throw new InvalidOperationException(
                         $"The native search refused the question: {(khaoz_nav_reason)answer.answer.reason}.");

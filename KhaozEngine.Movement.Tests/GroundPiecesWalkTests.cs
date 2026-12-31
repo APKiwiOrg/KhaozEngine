@@ -75,9 +75,9 @@ public sealed class GroundPiecesWalkTests(GroundPursuitFixture scenes) : IClassF
                     Vector2 low = flat ? expected.Waypoints[leg - 1].Position : end.Position;
                     foreach (Vector3 feet in stands.Where(at => ToLeg(new(at.X, at.Z), low, end.Position) < 1.5f))
                     {
-                        NavLevelAnswer answer = whole.Map.Routes.OnLevel(expected, leg, begin, feet);
+                        NavRouteAnswer answer = whole.Map.Routes.OnLevel(expected, leg, begin, feet);
                         Assert.Equal(answer, pieces.Navigation.Map.Routes.OnLevel(route, leg, begin, feet));
-                        if (answer == NavLevelAnswer.Yes) on++;
+                        if (answer == NavRouteAnswer.Yes) on++;
                         else off++;
                     }
                 }
@@ -115,7 +115,7 @@ public sealed class GroundPiecesWalkTests(GroundPursuitFixture scenes) : IClassF
             return walk.Go(400, _ =>
             {
                 if (walk.Mover.ActivePathForTests is not { } route) return;
-                Assert.Equal(NavLevelAnswer.Yes, map.Map.Routes.OnLevel(route, walk.Mover.ActiveWaypointIndexForTests,
+                Assert.Equal(NavRouteAnswer.Yes, map.Map.Routes.OnLevel(route, walk.Mover.ActiveWaypointIndexForTests,
                     new(body.Position.X, body.Position.Z), walk.Feet));
             });
         }

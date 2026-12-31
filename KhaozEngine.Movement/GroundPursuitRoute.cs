@@ -43,19 +43,35 @@ internal sealed class GroundPursuitRoute
         var feet = new Vector3[path.Waypoints.Count];
         int walked = 0;
         while (walked < feet.Length && path.Waypoints[walked].Kind == NavWaypointKind.Walk) walked++;
-        if (!map.TryRest(path, feet.AsSpan(0, walked))) return GroundPursuitDetail.InvalidEndpoint;
+        NavRouteAnswer rests = map.FindRest(path, feet.AsSpan(0, walked));
+        if (rests != NavRouteAnswer.Yes) return Refusal(rests, GroundPursuitDetail.InvalidEndpoint);
         if (walked < feet.Length) return GroundPursuitDetail.NonWalkRoute;
         if (!goal.Contains(feet[^1])) return GroundPursuitDetail.InvalidEndpoint;
         // Validate the physical start and each kept segment, including shortcuts made by the straightener.
         Vector3 from = start;
         foreach (Vector3 to in feet)
         {
-            if (!allowsSegment(from, to)) return GroundPursuitDetail.InvalidEntry;
+            NavRouteAnswer walks = Walks(path, allowsSegment, from, to);
+            if (walks != NavRouteAnswer.Yes) return Refusal(walks, GroundPursuitDetail.InvalidEntry);
             from = to;
         }
         route = new(path, map, start, feet);
         return GroundPursuitDetail.None;
     }
+
+    private static GroundPursuitDetail Refusal(NavRouteAnswer answer, GroundPursuitDetail detail)
+        => answer == NavRouteAnswer.Unknown ? GroundPursuitDetail.MapChanged : detail;
+
+    private static NavRouteAnswer Walks(NavPath path, Func<Vector3, Vector3, bool> allowsSegment, Vector3 from, Vector3 to)
+    {
+        var question = new WalkQuestion(allowsSegment, from, to);
+        if (!path.TryAsk(ref question)) return NavRouteAnswer.Unknown;
+        return question.Allowed ? NavRouteAnswer.Yes : NavRouteAnswer.No;
+    }
+
+    /// <summary>Whether the map of the route refuses the way to the active waypoint.</summary>
+    internal bool RefusesActive(Vector3 position, Func<Vector3, Vector3, bool> allowsSegment)
+        => Walks(_path, allowsSegment, position, Active) == NavRouteAnswer.No;
 
     // A crossed waypoint may enter the next layer through segment admission. A third layer is off-route.
     // Without crossing, proximity only advances on the active layer and a refused shortcut still permits approach.
@@ -66,15 +82,17 @@ internal sealed class GroundPursuitRoute
         {
             bool passed = PassedActive(position, radius);
             if (!passed && Distance(position, Active) > radius) break;
-            NavLevelAnswer active = OnLevel(_index, position);
-            if (active != NavLevelAnswer.Yes)
+            NavRouteAnswer active = OnLevel(_index, position);
+            if (active != NavRouteAnswer.Yes)
             {
                 if (!passed) break;
-                NavLevelAnswer next = OnLevel(_index + 1, position);
-                if (next == NavLevelAnswer.No && active == NavLevelAnswer.No) return false;
-                if (next != NavLevelAnswer.Yes) break;
+                NavRouteAnswer next = OnLevel(_index + 1, position);
+                if (next == NavRouteAnswer.No && active == NavRouteAnswer.No) return false;
+                if (next != NavRouteAnswer.Yes) break;
             }
-            if (!allowsSegment(position, _feet[_index + 1])) return !passed;
+            NavRouteAnswer walks = Walks(_path, allowsSegment, position, _feet[_index + 1]);
+            if (walks == NavRouteAnswer.No) return !passed;
+            if (walks != NavRouteAnswer.Yes) break;
             _index++;
             _legOrigin = position;
         }
@@ -101,9 +119,9 @@ internal sealed class GroundPursuitRoute
 
     internal bool AtTerminal(Vector3 position, float radius)
         => _index == _feet.Length - 1 && Distance(position, Endpoint) <= radius
-            && OnLevel(_index, position) == NavLevelAnswer.Yes;
+            && OnLevel(_index, position) == NavRouteAnswer.Yes;
 
-    private NavLevelAnswer OnLevel(int index, Vector3 position)
+    private NavRouteAnswer OnLevel(int index, Vector3 position)
         => _map.OnLevel(_path, index, new(_origin.X, _origin.Z), position);
 
     internal double CorridorDistance(Vector3 position)
@@ -136,5 +154,12 @@ internal sealed class GroundPursuitRoute
     {
         double dx = (double)to.X - from.X, dz = (double)to.Z - from.Z;
         return Math.Sqrt(dx * dx + dz * dz);
+    }
+
+    private struct WalkQuestion(Func<Vector3, Vector3, bool> allowsSegment, Vector3 from, Vector3 to) : INavRouteQuestion
+    {
+        internal bool Allowed { get; private set; }
+
+        public void Ask() => Allowed = allowsSegment(from, to);
     }
 }

@@ -11,22 +11,22 @@ internal sealed class NavSpaceRouteMap(NavSpace space) : NavRouteMap
     internal override bool IsSameAs(NavRouteMap other)
         => other is NavSpaceRouteMap whole && ReferenceEquals(_space, whole._space);
 
-    internal override NavLevelAnswer OnLevel(NavPath path, int index, Vector2 begin, Vector3 feet)
-        => _space.LayerAt(feet) == path.Waypoints[index].Layer ? NavLevelAnswer.Yes : NavLevelAnswer.No;
+    internal override NavRouteAnswer OnLevel(NavPath path, int index, Vector2 begin, Vector3 feet)
+        => _space.LayerAt(feet) == path.Waypoints[index].Layer ? NavRouteAnswer.Yes : NavRouteAnswer.No;
 
-    internal override bool TryRest(NavPath path, Span<Vector3> feet)
+    internal override NavRouteAnswer FindRest(NavPath path, Span<Vector3> feet)
     {
         for (int i = 0; i < feet.Length; i++)
         {
             NavWaypoint waypoint = path.Waypoints[i];
             if ((uint)waypoint.Layer >= (uint)_space.Layers.Count ||
-                !float.IsFinite(waypoint.Position.X) || !float.IsFinite(waypoint.Position.Y)) return false;
+                !float.IsFinite(waypoint.Position.X) || !float.IsFinite(waypoint.Position.Y)) return NavRouteAnswer.No;
             NavGrid grid = _space.Layers[waypoint.Layer];
             (int x, int z) = grid.CellOf(waypoint.Position.X, waypoint.Position.Y);
-            if (grid.RestingHeightAt(x, z) is not float height || !float.IsFinite(height)) return false;
+            if (grid.RestingHeightAt(x, z) is not float height || !float.IsFinite(height)) return NavRouteAnswer.No;
             feet[i] = new(waypoint.Position.X, height, waypoint.Position.Y);
         }
-        return true;
+        return NavRouteAnswer.Yes;
     }
 
     internal override NavDropTraversal? Drop(NavPath path, int index)

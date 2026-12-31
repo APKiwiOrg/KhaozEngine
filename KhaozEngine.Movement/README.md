@@ -519,7 +519,11 @@ sliced plan can be ready on another call, because its work units differ.
   not, it plans again in the same tick, without its cooldown and without counting a stall. A square is one file, so an
   edit in a square that the route never touches leaves the route alone. The mover keeps its route on arrival. A change
   that finds too many old blocks held asks every held route whether it is still current, so an idle, arrived or
-  discarded mover holds no change up. A level or rest-height answer uses ranks only while their route is current.
+  discarded mover holds no change up.
+- An answer about a route only counts on a map that still has the blocks of the route. The path world counts its changes
+  before and after each one, so a mover reads the count around its question. If a change ran or came in between, it asks
+  once more and then takes the answer as unknown: it steers on, keeps its waypoint and decides on the next tick. It never
+  waits for the loader. The changes themselves run one after the other.
 - A mover that needs a block which is not loaded waits for it with `WaitingForPath`, which is no stall, and the loader
   gets a list of the blocks that movers wait for, each once. While it waits it still follows its target and its own
   body. Changes to a waiting goal can start a new request after the normal replan cooldown. Ground beside a goal is not
@@ -534,7 +538,7 @@ sliced plan can be ready on another call, because its work units differ.
 - A question that needs more blocks than its limit ends without a route, and the mover tries again after its cooldown.
 - A route with a drop is refused with `UnsupportedTransition`.
 - `AllowsSegment` answers false where a block is missing. `FindStands` lists the places on the loaded blocks and
-  answers `Partial` when the square reaches a missing one.
+  answers `Partial` when the square reaches a missing one, or when the map changed while it read the blocks one by one.
 
 `AllowsSegment` is a pure endpoint and segment guard. It rejects unknown, padded, off-grid and incompatible
 height endpoints, checks every footprint cell and directed crossed edge, and only admits an accepted cross-layer

@@ -111,7 +111,7 @@ public sealed class GroundPursuit
             || GroundPursuitRoute.Distance(goal.Anchor, _plannedAnchor) > _follow.GoalRetargetTolerance
             || Math.Abs((double)goal.Anchor.Y - _plannedAnchor.Y) > _follow.GoalRetargetVerticalTolerance
             || _route.CorridorDistance(feet) > _follow.CorridorTolerance
-            || !_allowsSegment(feet, _route.Active);
+            || _route.RefusesActive(feet, _allowsSegment);
         if (due)
         {
             if (_cooldown > 0 && !(terminal && !_freshTerminal))
@@ -153,12 +153,13 @@ public sealed class GroundPursuit
     // A route that is refused lets its blocks go here.
     private GroundPursuitDetail TryPlan(Vector3 feet, NavGoalRegion goal, float radius, out GroundPursuitRoute? route)
     {
+        int asked = _map.Revision;
         NavPath path = _planner.FindPath(feet, goal, radius, _budget);
         GroundPursuitDetail detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out route);
         if (!path.IsCurrent) detail = GroundPursuitDetail.MapChanged;
         if (detail == GroundPursuitDetail.None) return detail;
         path.LetGo();
-        return GroundPursuitAreaDiagnostic.Classify(_navigation, feet, goal, radius, _budget, detail);
+        return GroundPursuitAreaDiagnostic.Classify(_navigation, asked, feet, goal, radius, _budget, detail);
     }
 
     private GroundPursuitResult Steering(Vector3 feet, GroundPursuitStatus status)

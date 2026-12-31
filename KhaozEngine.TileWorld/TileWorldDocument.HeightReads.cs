@@ -26,16 +26,4 @@ public sealed partial class TileWorldDocument
         return TileLiveHeightQueries.StrictCorner(this, x, z, plane, inspectedRegions,
             out inspectedCount, out value, out missingRegion);
     }
-
-    internal bool LegacyTryReadCornerHeight(int x, int z, int plane, Span<RegionCoord> inspectedRegions,
-        out int inspectedCount, out TileCornerHeightRead value, out RegionCoord missingRegion)
-    {
-        value = default;
-        if (!TryResolveCorner(x, z, strict: true, inspectedRegions, out inspectedCount,
-            out TileRegion? region, out int index, out missingRegion)) return false;
-
-        int sourcePlane = region!.Plane(plane).Heights is null ? 0 : plane;
-        value = new TileCornerHeightRead(ReadCorner(region, plane, index) * 0.01f, region.Coord, sourcePlane);
-        return true;
-    }
 }

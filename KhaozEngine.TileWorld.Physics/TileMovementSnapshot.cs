@@ -38,7 +38,7 @@ internal sealed class TileMovementSnapshot
         }
         finally
         {
-            // Construction is the last use of the native reads before this sampler escapes.
+            // The ground keeps the one view it samples, so nothing asks the captured document again.
             _captured.Native?.End();
         }
     }

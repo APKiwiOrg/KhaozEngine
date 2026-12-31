@@ -235,7 +235,7 @@ public sealed partial class TileWorldView
             {
                 CancelChange(region, plane);
                 _publication.Withdraw((region, plane));
-                _pickInputs.MarkRegionsStale();
+                _pickInputs.MarkWaterStale(plane);
                 Queue(region, plane);
             }
     }

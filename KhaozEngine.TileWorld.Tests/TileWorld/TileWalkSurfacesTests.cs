@@ -164,7 +164,6 @@ public class TileWalkSurfacesTests
 
         Assert.False(TileWalkSurfaces.TryHeightAt(doc, TileWorldCatalogs.Greybox(), CentreX, CentreZ, 0, out float height));
         Assert.Equal(0f, height);
-        Assert.Equal(-1, TileWalkSurfaces.ReachTiles(TileWorldCatalogs.Greybox(), doc.TileSize));
     }
 
     [Fact]

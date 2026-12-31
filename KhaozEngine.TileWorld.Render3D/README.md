@@ -286,11 +286,12 @@ Collision, pathing, the raycast and the top-down painter are all unchanged:
 
 `TileWorldView.PickSurface(plane, origin, direction, maxDistance?)` is the picture-side tile pick for a game.
 The native picker compares drawable authored terrain in Gameplay regions with the exact prepared `WaterPlane`
-rectangles the view draws and the walk surfaces, then returns the nearest `TileHit`. Unloaded and `NoDraw` terrain are not
-targets. This makes an oblique click on a river name the tile under the visible water crossing rather than the
+rectangles the view draws and the walk surfaces, then returns the nearest `TileHit`. Unloaded and `NoDraw` terrain are
+not targets. This makes an oblique click on a river name the tile under the visible water crossing rather than the
 farther tile where the ray reaches the carved bed. A third candidate is the walk surfaces
 (`TileObjectArchetype.WalkSurfaces`) of objects anchored in Gameplay regions, the same residency rule `PickObjects`
-applies. A ray aimed at a bridge deck names the tile under the point on the planks. Those read the document live and use the authored archetype, not an override.
+applies. A ray aimed at a bridge deck names the tile under the point on the planks. Those read the document live and
+use the authored archetype, not an override.
 Direction does not need normalising, distance is in world metres, the maximum is inclusive, and the nearest candidate
 wins. Authored terrain wins an exact depth tie with water where it hides the plane, and a walk surface wins an exact
 tie with either, because the prop carrying it draws on top. The call does not flush pending edits. A cached water
@@ -502,11 +503,17 @@ world with a non-default plane height still has its walls meet its roofs.
 object whose drawn MODEL a ray passes through, nearest first (exact ties to the lower object id), so what a
 player can click is what they can see, a well's roof included. It is the picture-side counterpart of
 `TileRaycast` (the ground) and the footprint join (the tiles): the placement is derived through
-`TileObjectProps.AnchorPosition`/`YawRadians`, the same transform a prop draw uses, and the native picker slab-tests the box in the object's local frame using the drawn model's portable yaw. It decides nothing about clickability: hits carry the archetype id so the caller
-applies its own gates (a hidden roof, a non-interactive archetype). `TileObjectBoundsCache` is the
+`TileObjectProps.AnchorPosition`/`YawRadians`, the same transform a prop draw uses, and the native picker slab-tests
+the box in the object's local frame using the drawn model's portable yaw. It decides nothing about clickability: hits
+carry the archetype id so the caller applies its own gates (a hidden roof, a non-interactive archetype). `TileObjectBoundsCache` is the
 `BoundsSource` to hand it: the per-archetype vertex AABB measured once from the SAME `ITileMeshResolver` the
 view draws through, greybox fallback included.
-Reuse the hit list and bounds cache between picks. The picker asks the bounds source on each pick.
+Reuse the hit list and bounds cache between picks. Each pick asks the bounds source once for each archetype near the
+ray, in the order in which its search meets them, and uses that box for all objects of the archetype. A pick answers for
+the document as it was when the pick began, so what a bounds source edits counts from the next pick on. A bounds source
+may itself pick.
+`view.PickObjects` checks the Gameplay residency of each hit after that, so a region that the bounds source loads or
+unloads counts at once.
 
 The overload with trailing `TileObjectCut(field, archetypeIds)` clips each opted-in object's OBB interval
 against the field's represented cell and height boundaries. A wholly cut interval is omitted, and a partial
@@ -536,8 +543,9 @@ Cut branches cannot shorten the boom, including when its origin starts inside th
   second pick.
 - **Objects.** `PickObjects` on the observer's plane and the plane above it, where roofs stand, against every
   model box grown by the radius on each axis, which gives the boom a sphere's clearance rather than a ray's. Hits
-  are presented to `blocks` in distance order across both planes. The first eligible hit stops the boom. A box that already contains the origin is
-  skipped, so a subject pressed against a wall does not collapse its own boom.
+  are presented to `blocks` in distance order across both planes. The first eligible hit stops the boom. A box that
+  already contains the origin is skipped, so a subject pressed against a wall does not collapse its own boom. One call
+  answers for the document as it was when the call began, so what `blocks` edits counts from the next call on.
 - **Roofs.** A roof `IsRoofHidden` reports hidden never stops the boom, whatever `blocks` says, because an
   invisible ceiling must never stop a camera. The authored archetype decides, as in object picking, not a look
   override.

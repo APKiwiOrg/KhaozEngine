@@ -21,11 +21,18 @@ public sealed partial class TileWorldView
         bool _cutStale = true;
         TileNativePicker.Cut _cut;
         InteriorCutFrame _frame;
-        ulong _regionRevision = 1;
         WaterLook? _sceneDepthLook;
         float _waterPadding;
 
-        internal void MarkRegionsStale() => _regionRevision++;
+        internal void MarkRegionsStale()
+        {
+            foreach (PlaneInputs cached in _planes.Values) cached.Stale = true;
+        }
+
+        internal void MarkWaterStale(int plane)
+        {
+            if (_planes.TryGetValue(plane, out PlaneInputs? cached)) cached.Stale = true;
+        }
 
         internal void MarkArchetypesStale() => _archetypesStale = true;
         internal void MarkCutStale() => _cutStale = true;
@@ -35,14 +42,14 @@ public sealed partial class TileWorldView
             InteriorCutFrame frame = owner._scene.InteriorCutFrame;
             if (_cutStale || frame != _frame)
             {
-                _frame = frame;
                 _cut = TileNativePicker.Cut.Of(owner.AppliedInteriorCut, frame);
+                _frame = frame;
                 _cutStale = false;
             }
             return _cut;
         }
 
-        internal PlaneInputs ForPlane(TileWorldView owner, int plane, bool withWater)
+        internal PlaneInputs ForPlane(TileWorldView owner, int plane)
         {
             if (owner.GroundSurfaceRequested && !_waterPadding.Equals(owner._look.Padding))
             {
@@ -56,8 +63,7 @@ public sealed partial class TileWorldView
             }
             if (!_planes.TryGetValue(plane, out PlaneInputs? cached))
                 _planes.Add(plane, cached = new PlaneInputs());
-            if (cached.RegionRevision != _regionRevision || (withWater && !cached.HasWater))
-                cached.Refill(owner, plane, withWater, _regionRevision);
+            if (cached.Stale) cached.Refill(owner, plane);
             return cached;
         }
 
@@ -90,19 +96,18 @@ public sealed partial class TileWorldView
         readonly List<khaoz_tiles_pick_region> _regions = new();
         readonly List<khaoz_tiles_pick_water> _water = new();
 
-        internal ulong RegionRevision { get; private set; }
-        internal bool HasWater { get; private set; }
+        internal bool Stale { get; set; } = true;
         internal ReadOnlySpan<khaoz_tiles_pick_region> Regions => CollectionsMarshal.AsSpan(_regions);
         internal ReadOnlySpan<khaoz_tiles_pick_water> Water => CollectionsMarshal.AsSpan(_water);
 
-        internal void Refill(TileWorldView owner, int plane, bool withWater, ulong revision)
+        internal void Refill(TileWorldView owner, int plane)
         {
             _regions.Clear();
             _water.Clear();
             foreach (var (key, handles) in owner._loaded)
             {
                 if (handles.Residency != TileRegionResidencyState.Gameplay) continue;
-                var prepared = withWater ? owner.PreparedWaterOf(key, plane) : Array.Empty<WaterPlane>();
+                IReadOnlyList<WaterPlane> prepared = owner.PreparedWaterOf(key, plane);
                 _regions.Add(new khaoz_tiles_pick_region
                 {
                     key = new() { rx = key.Rx, rz = key.Rz },
@@ -125,17 +130,14 @@ public sealed partial class TileWorldView
                 int axis = a.key.rx.CompareTo(b.key.rx);
                 return axis != 0 ? axis : a.key.rz.CompareTo(b.key.rz);
             });
-            HasWater = withWater;
-            RegionRevision = revision;
+            // Last, because collecting water marks this plane again and a throw has to leave it marked.
+            Stale = false;
         }
     }
 
-    TileNativePicker.Scene PickScene(int plane, bool withWater)
+    TileNativePicker.Scene PickScene(int plane)
     {
-        PlaneInputs? cached = (uint)plane < (uint)_planes ? _pickInputs.ForPlane(this, plane, withWater) : null;
-        ReadOnlySpan<khaoz_tiles_pick_region> regions = cached is null ? default : cached.Regions;
-        ReadOnlySpan<khaoz_tiles_pick_water> water = cached is null || !withWater ? default : cached.Water;
-        return new(regions, water, _pickInputs.Cut(this),
-            _pickInputs.Archetypes(this), _pickInputs.Units, gameplay: true);
+        PlaneInputs cached = _pickInputs.ForPlane(this, plane);
+        return new(cached.Regions, cached.Water, _pickInputs.Cut(this), _pickInputs.Archetypes(this), _pickInputs.Units);
     }
 }

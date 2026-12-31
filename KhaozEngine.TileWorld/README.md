@@ -30,10 +30,10 @@ change. A failed materialization releases all its shares before the caller can a
 
 ## Native versions
 
-A document can have a native counterpart, a native document of its own that is made at the first use. A collision bake or
-rebake, the editor, a save and the ground, cover and interior builds of `KhaozEngine.TileWorld.Render3D` make one. The
-other public methods read the managed document and hand nothing over. The counterpart needs no owner, its handles are
-freed with the document.
+A document can have a native counterpart, a native document of its own that is made at the first use. A
+[height, ray or box](#heights-rays-and-boxes), a collision bake or rebake, the editor, a save and the picks and builds of
+`KhaozEngine.TileWorld.Render3D` make one. The other public methods read the managed document and hand nothing over. The
+counterpart needs no owner, its handles are freed with the document.
 
 The counterpart holds versions. A version is the whole world, with what its source knows of the regions that are not
 loaded, at one time of the document. Nothing changes it afterwards.
@@ -49,9 +49,9 @@ loaded, at one time of the document. Nothing changes it afterwards.
 - A refusal changes nothing that readers see. The next question hands the same edits over again.
 
 Edits, hand-overs and publications happen on the document's thread. A hold keeps its version readable after the
-counterpart has moved on, and it can be read from any thread. Bakes, rebakes and the renderer's take are the exception:
-several threads may run them on one document while nobody writes or saves it, because they take their version under a
-lock. A save takes its version under the same lock, but it also writes, so do not run one beside a bake.
+counterpart has moved on, and it can be read from any thread. Heights, rays, boxes, bakes, rebakes and the renderer's
+take are the exception: several threads may run them on one document while nobody writes or saves it, because they take
+their version under a lock. A save takes its version under the same lock, but it also writes, so do not run one beside a bake.
 
 ### Bakes, steps and the shown version
 
@@ -118,16 +118,14 @@ map. Comparison tests ask a hold of a version, or a borrow of a map, for each an
 
 | Native answer | Managed counterpart |
 | --- | --- |
-| Corner heights, legacy and strict, and bilinear heights | `TileWorldDocument` |
 | Ground cells, lattice positions and region meshes | `TileGroundTriangles` |
-| Drawn ground heights and ground rays | `TileGroundHeight` and `TileRaycast` |
-| Object placements | `TileObjectPlacement` |
-| Walk surface rows, heights and rays | `TileWalkSurfaces` |
-| The lowest corner under a range and placed collision boxes | `TileCollisionBoxes` |
+| Drawn ground heights | `TileGroundHeight` |
+| Object placements and walk surface rows | `TileObjectPlacement` |
 | Box and deck rows | The colliders of `KhaozEngine.TileWorld.Physics` |
 
-The public comparison methods in the table still read the managed document.
-[Collision](#collision-bakes), water bodies, mask cuts and clearance are answered in C++.
+The public methods in the table read the managed document. The rules of [collision](#collision-bakes), of
+[heights, rays and boxes](#heights-rays-and-boxes), of water bodies and mask cuts, and of the clearance check exist in
+C++ only.
 
 All answers of one hold or borrow are for the same version of its world or map. An edit, a new publication or a save
 changes none of them, even between the call that counts a result and the call that fills it. The next one answers for
@@ -135,6 +133,19 @@ the edit.
 A comparison leaves the dirty flags, the layers and the order of objects and tags as they were.
 
 A refused native path search keeps the scratch capacity unchanged. The managed search can raise it first.
+
+### Heights, rays and boxes
+
+`CornerHeightCm`, `CornerHeight`, `HeightAt`, `TileRaycast.Pick`, `TileWalkSurfaces` and the placed collision boxes ask
+the native world data library, so they need its worlddata domain. Every call answers for the document and the catalogs
+as they are when it begins.
+
+- The first question after an edit hands over what changed and pays for it. The next ones cost no hand-over and allocate
+  nothing. Many heights over an unchanged world are therefore cheap, and a write before each read is not.
+- A loaded region with another plane count than the document makes them throw `TileWorldException` with
+  `RegionPlaneCountMismatch`, also when that region is far from the question. Set the plane count before you add regions.
+- Several threads may ask one document while nobody writes or saves it.
+- Whole rectangles of corners are read in one question. Tools that smooth or stamp heights do that.
 
 ### Collision map storage
 
@@ -1187,7 +1198,7 @@ Unreadable roofs report `interior.roof-mesh`, and coarser vertical encoding repo
 collection. No world validation integration is implied ([#1473](https://github.com/APKiwiOrg/KhaozEngine/issues/1473)).
 
 The optional walk-surface `acceptPoint` predicate is `Func<TileObject, Vector3, bool>`. Native hits reach it
-from nearest to farthest until one is accepted. `include` runs once when the nearest candidate for an object
+from nearest to farthest until one is accepted. `include` runs once for an object, when its nearest candidate
 is reached. If a filter edits the world, the remaining candidates are read again.
 
 `TileWalkSurfaces` answers the walk surfaces two ways. `TryHeightAt(doc, catalogs, worldX, worldZ, plane, out

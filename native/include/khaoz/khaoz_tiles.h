@@ -2363,25 +2363,23 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_walk_hits(const void* view, 
                                                               khaoz_tiles_walk_candidate* candidates, uint32_t capacity,
                                                               uint32_t* required, khaoz_tiles_product_outcome* outcome);
 
-enum khaoz_tiles_pick_kind {
-    KHAOZ_TILES_PICK_SURFACE = 1,
-    KHAOZ_TILES_PICK_OBJECTS = 2,
-    KHAOZ_TILES_PICK_GAMEPLAY = 4
-};
+enum khaoz_tiles_pick_kind { KHAOZ_TILES_PICK_SURFACE = 1, KHAOZ_TILES_PICK_OBJECTS = 2 };
 
+/* The archetypes of a search are numbered in the order in which it meets them. */
 typedef struct khaoz_tiles_pick_object_slot {
     khaoz_tiles_region_coord region;
     uint32_t slot;
-    uint32_t reserved;
+    uint32_t archetype;
     int64_t object_id;
 } khaoz_tiles_pick_object_slot;
 
+/* The local box of one archetype. Without `found` its objects are not hit. */
 typedef struct khaoz_tiles_pick_box {
-    khaoz_tiles_pick_object_slot source;
     khaoz_tiles_vec3 low;
     khaoz_tiles_vec3 high;
+    uint8_t found;
     uint8_t cut;
-    uint8_t reserved[7];
+    uint8_t reserved[2];
 } khaoz_tiles_pick_box;
 
 typedef struct khaoz_tiles_pick_object_hit {
@@ -2396,19 +2394,22 @@ typedef struct khaoz_tiles_pick_result {
     uint32_t object_count;
 } khaoz_tiles_pick_result;
 
-/* Returns candidates in bounds callback order for the held version. A short buffer receives only the required count. */
+/* Searches the held version in region and slot order. A short buffer receives the first ones and the required count. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_pick_object_candidates(const void* view,
                                                                      const khaoz_tiles_ray_request* request,
                                                                      khaoz_tiles_pick_object_slot* candidates,
                                                                      uint32_t capacity, uint32_t* count,
                                                                      khaoz_tiles_product_outcome* outcome);
 
-/* Reads the requested surface and object hits. Objects use the caller's supplied local boxes from the same view. */
+/* Reads the requested surface and object hits. The candidates are those of the same view and ray, and the boxes */
+/* stand at the numbers of their archetypes. */
+/* The regions, the water and the archetypes of the scene count for the surface. The cut counts for both. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_pick(const void* view, const khaoz_tiles_ray_request* request,
                                                    uint32_t kind, const khaoz_tiles_pick_inputs* scene,
-                                                   const khaoz_tiles_pick_box* boxes, uint32_t box_count,
-                                                   khaoz_tiles_pick_object_hit* hits, uint32_t hit_capacity,
-                                                   khaoz_tiles_pick_result* result,
+                                                   const khaoz_tiles_pick_object_slot* candidates,
+                                                   uint32_t candidate_count, const khaoz_tiles_pick_box* boxes,
+                                                   uint32_t box_count, khaoz_tiles_pick_object_hit* hits,
+                                                   uint32_t hit_capacity, khaoz_tiles_pick_result* result,
                                                    khaoz_tiles_product_outcome* outcome);
 
 /* Samples the higher of the terrain and the walk surface under a body. */

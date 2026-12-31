@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
@@ -31,14 +30,13 @@ internal static unsafe class TileNativePicker
     internal readonly ref struct Scene(
         ReadOnlySpan<khaoz_tiles_pick_region> regions, ReadOnlySpan<khaoz_tiles_pick_water> water,
         Cut cut,
-        ReadOnlySpan<khaoz_tiles_pick_text_range> archetypes, ReadOnlySpan<ushort> units, bool gameplay)
+        ReadOnlySpan<khaoz_tiles_pick_text_range> archetypes, ReadOnlySpan<ushort> units)
     {
         internal readonly ReadOnlySpan<khaoz_tiles_pick_region> Regions = regions;
         internal readonly ReadOnlySpan<khaoz_tiles_pick_water> Water = water;
         internal readonly Cut Cut = cut;
         internal readonly ReadOnlySpan<khaoz_tiles_pick_text_range> Archetypes = archetypes;
         internal readonly ReadOnlySpan<ushort> Units = units;
-        internal readonly bool Gameplay = gameplay;
     }
 
     internal static TileHit? Surface(TileWorldDocument doc, TileWorldCatalogs catalogs, int plane,
@@ -48,7 +46,7 @@ internal static unsafe class TileNativePicker
         try
         {
             var request = TileLiveHeightQueries.RayRequest(plane, origin, direction, limit);
-            var result = Query(view, request, scene, KHAOZ_TILES_PICK_SURFACE, default, default);
+            var result = Query(view, request, scene, KHAOZ_TILES_PICK_SURFACE, default, default, default);
             return result.surface.found != 0 ? TileLiveHeightQueries.Hit(result.surface) : null;
         }
         finally { view.Return(); }
@@ -56,40 +54,29 @@ internal static unsafe class TileNativePicker
 
     internal static int Objects(TileWorldDocument document, TileWorldCatalogs catalogs, int plane,
         Vector3 origin, Vector3 direction, float limit, TileObjectRaycast.BoundsSource bounds,
-        List<TileObjectHit> hits, Scene scene, IReadOnlySet<string>? standaloneCut, HashSet<long>? startsInside)
+        List<TileObjectHit> hits, Cut cut, IReadOnlySet<string>? cutArchetypes, TileWorldView? view = null,
+        HashSet<long>? startsInside = null)
     {
         hits.Clear();
         startsInside?.Clear();
         if (limit <= 0f || direction.LengthSquared() <= 1e-12f) return 0;
-        var view = TileNativeWorld.Of(document).AcquireQueries(catalogs);
-        khaoz_tiles_pick_object_slot[]? rentedSlots = null;
-        khaoz_tiles_pick_box[]? rentedBoxes = null;
-        khaoz_tiles_pick_object_hit[]? rentedHits = null;
+        var world = TileNativeWorld.Of(document).AcquireQueries(catalogs);
+        var arrays = PickArrays.Take();
         try
         {
             var request = TileLiveHeightQueries.RayRequest(plane, origin, direction, limit);
-            Span<khaoz_tiles_pick_object_slot> candidates = stackalloc khaoz_tiles_pick_object_slot[16];
-            if (!Candidates(view, request, candidates, out int count))
-            {
-                rentedSlots = ArrayPool<khaoz_tiles_pick_object_slot>.Shared.Rent(count);
-                candidates = rentedSlots;
-                if (!Candidates(view, request, candidates, out count))
-                    throw new InvalidOperationException("The held pick changed its candidate count.");
-            }
-            candidates = candidates[..count];
-            Span<khaoz_tiles_pick_box> boxes = stackalloc khaoz_tiles_pick_box[16];
-            if (count > boxes.Length)
-                boxes = rentedBoxes = ArrayPool<khaoz_tiles_pick_box>.Shared.Rent(count);
-            int used = CollectBoxes(document, catalogs, bounds, standaloneCut, candidates, boxes);
-            if (used == 0) return 0;
+            var candidates = Candidates(world, request, arrays);
+            if (candidates.IsEmpty) return 0;
+            arrays.ReadArchetypes(document, catalogs, candidates, cut.Bytes.IsEmpty ? null : cutArchetypes);
+            if (!arrays.AskBounds(bounds)) return 0;
 
-            Span<khaoz_tiles_pick_object_hit> nativeHits = stackalloc khaoz_tiles_pick_object_hit[16];
-            if (used > nativeHits.Length)
-                nativeHits = rentedHits = ArrayPool<khaoz_tiles_pick_object_hit>.Shared.Rent(used);
-            var result = Query(view, request, scene, KHAOZ_TILES_PICK_OBJECTS, boxes[..used], nativeHits);
-            foreach (var hit in nativeHits[..checked((int)result.object_count)])
+            var found = arrays.HitsFor(candidates.Length);
+            var result = Query(world, request, new Scene(default, default, cut, default, default),
+                KHAOZ_TILES_PICK_OBJECTS, candidates, arrays.Boxes, found);
+            foreach (var hit in found[..checked((int)result.object_count)])
             {
-                if (document.FindObject(hit.object_id) is not { } item) continue;
+                // Asked after the bounds function, which may have loaded or unloaded a region.
+                if (document.FindObject(hit.object_id) is not { } item || view?.IsGameplayObject(item) == false) continue;
                 hits.Add(new TileObjectHit(item.Id, item.ArchetypeId, hit.distance));
                 if (hit.starts_inside != 0) startsInside?.Add(item.Id);
             }
@@ -97,58 +84,41 @@ internal static unsafe class TileNativePicker
         }
         finally
         {
-            if (rentedSlots is not null) ArrayPool<khaoz_tiles_pick_object_slot>.Shared.Return(rentedSlots);
-            if (rentedBoxes is not null) ArrayPool<khaoz_tiles_pick_box>.Shared.Return(rentedBoxes);
-            if (rentedHits is not null) ArrayPool<khaoz_tiles_pick_object_hit>.Shared.Return(rentedHits);
-            view.Return();
+            arrays.Return();
+            world.Return();
         }
     }
 
-    private static int CollectBoxes(TileWorldDocument document, TileWorldCatalogs catalogs,
-        TileObjectRaycast.BoundsSource bounds, IReadOnlySet<string>? cut,
-        ReadOnlySpan<khaoz_tiles_pick_object_slot> slots, Span<khaoz_tiles_pick_box> boxes)
+    private static ReadOnlySpan<khaoz_tiles_pick_object_slot> Candidates(TileQueryView view, khaoz_tiles_ray_request request,
+        PickArrays arrays)
     {
-        int used = 0;
-        foreach (var slot in slots)
+        while (true)
         {
-            if (document.FindObject(slot.object_id) is not { } item ||
-                catalogs.Archetype(item.ArchetypeId) is not { } archetype ||
-                !bounds(archetype, out Vector3 min, out Vector3 max)) continue;
-            boxes[used++] = new khaoz_tiles_pick_box
+            khaoz_tiles_product_outcome outcome;
+            uint count;
+            int status;
+            fixed (khaoz_tiles_pick_object_slot* into = arrays.Candidates)
+                status = khaoz_tiles_pick_object_candidates(view.Pointer, &request, into, (uint)arrays.Candidates.Length, &count, &outcome);
+            if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
             {
-                source = slot,
-                low = new() { x = min.X, y = min.Y, z = min.Z },
-                high = new() { x = max.X, y = max.Y, z = max.Z },
-                cut = cut?.Contains(item.ArchetypeId) == true ? (byte)1 : (byte)0,
-            };
-        }
-        return used;
-    }
-
-    private static bool Candidates(TileQueryView view, khaoz_tiles_ray_request request,
-        Span<khaoz_tiles_pick_object_slot> slots, out int count)
-    {
-        khaoz_tiles_product_outcome outcome;
-        uint required;
-        fixed (khaoz_tiles_pick_object_slot* into = slots)
-        {
-            int status = khaoz_tiles_pick_object_candidates(view.Pointer, &request, into, (uint)slots.Length, &required, &outcome);
-            count = checked((int)required);
-            if (status == (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) return false;
-            TileLiveHeightQueries.Check(status, in outcome);
-            return true;
+                TileLiveHeightQueries.Check(status, in outcome);
+                return arrays.Candidates.AsSpan(0, checked((int)count));
+            }
+            arrays.Candidates = new khaoz_tiles_pick_object_slot[PickArrays.Grown(checked((int)count))];
         }
     }
 
     private static khaoz_tiles_pick_result Query(TileQueryView view, khaoz_tiles_ray_request request, Scene scene,
-        khaoz_tiles_pick_kind kind, ReadOnlySpan<khaoz_tiles_pick_box> boxes, Span<khaoz_tiles_pick_object_hit> hits)
+        khaoz_tiles_pick_kind kind, ReadOnlySpan<khaoz_tiles_pick_object_slot> candidates,
+        ReadOnlySpan<khaoz_tiles_pick_box> boxes, Span<khaoz_tiles_pick_object_hit> hits)
     {
         fixed (khaoz_tiles_pick_region* regions = scene.Regions)
         fixed (khaoz_tiles_pick_water* water = scene.Water)
         fixed (khaoz_tiles_pick_text_range* archetypes = scene.Archetypes)
         fixed (ushort* units = scene.Units)
         fixed (byte* texels = scene.Cut.Bytes.Span)
-        fixed (khaoz_tiles_pick_box* from = boxes)
+        fixed (khaoz_tiles_pick_object_slot* objects = candidates)
+        fixed (khaoz_tiles_pick_box* local = boxes)
         fixed (khaoz_tiles_pick_object_hit* into = hits)
         {
             var cut = scene.Cut.Input;
@@ -164,12 +134,10 @@ internal static unsafe class TileNativePicker
             };
             khaoz_tiles_pick_result result;
             khaoz_tiles_product_outcome outcome;
-            uint flags = (uint)(scene.Gameplay ? kind | KHAOZ_TILES_PICK_GAMEPLAY : kind);
-            int status = khaoz_tiles_pick(view.Pointer, &request, flags, &input, from, (uint)boxes.Length,
-                into, (uint)hits.Length, &result, &outcome);
+            int status = khaoz_tiles_pick(view.Pointer, &request, (uint)kind, &input, objects, (uint)candidates.Length,
+                local, (uint)boxes.Length, into, (uint)hits.Length, &result, &outcome);
             TileLiveHeightQueries.Check(status, in outcome);
             return result;
         }
     }
-
 }

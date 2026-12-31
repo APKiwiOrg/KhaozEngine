@@ -3728,7 +3728,7 @@ the name gives another.
 
 Steps 19001 to 19009 replay the [walk rows](src/worlddata/tiles/walk_rows.hpp) and the reach of the catalog. The native
 side calls the kernel. The managed side reads the rows through the C export and builds the same table from the live
-document with `TileObjectPlacement`. The reach has no C export, so that side takes it from `TileWalkSurfaces`. Their
+document with `TileObjectPlacement`. The reach has no C export, so that side repeats the frozen rule. Their
 payload is operation 1 `read-walk-surfaces`, the counted worlds and the queries. Every world is published before the first
 query.
 
@@ -3778,7 +3778,7 @@ the name says otherwise. Heights that end at corner 1 1 are a layer whose last e
 
 Steps 20001 to 20008 replay the [lowest corner](src/worlddata/tiles/lowest_corner.hpp) of a range. The native side calls
 the kernel. The managed side calls the C export and compares it with `TileCollisionBoxes.LowestCornerCm`. The corners under
-world extents have no C export, so that side takes them from `TileLoadedCorners`. Their payload is operation 1
+world extents have no C export, so that side repeats the frozen rule. Their payload is operation 1
 `lowest-corner`, the counted worlds of steps 15001 to 15015 and the queries. Every world is published before the first
 query.
 
@@ -5954,7 +5954,13 @@ needed. The first product outcome ends a batch, and the caller discards its resu
 `khaoz_tiles_hold_query_view` admits and retains one version for the raw `khaoz_tiles_query_*` calls. A catalog-bound
 read context lets the same view answer walk-surface questions. The caller keeps the view until all readers have
 returned. The corner and lattice scalar calls have bounded traversal and borrow their inputs for the duration
-of the call, so the managed imports suppress the GC transition for those two calls.
+of the call, so the managed imports suppress the GC transition for those two calls. A call with a released view is not
+detected.
+
+`khaoz_tiles_query_body_height` answers the drawn ground under a point, or the bilinear height where nothing is drawn.
+With `with_walk` it answers the highest walk surface there when that is higher. It then needs a view with a catalog and
+refuses any other with `KHAOZ_ERROR_INVALID_ARGUMENT`, as the walk queries do. `khaoz_tiles_query_walk_hits` returns every
+surface that a ray lands on, nearest first, for a caller that filters them.
 
 `khaoz_tiles_lowest_corner` repeats `TileCollisionBoxes.LowestCornerCm`, the ground search under a collision box, for a
 range with both ends included. The [kernel](src/worlddata/tiles/lowest_corner.hpp) goes through the resident regions in
@@ -5974,7 +5980,7 @@ regions in it.
   even when it reaches no region.
 
 `loaded_corners` has no C export. It holds the bounding corners of all resident regions and turns world extents in double
-into a range inside them, as `TileLoadedCorners` does. An extent past the bounds stops at them, and NaN takes the lower one.
+into a range inside them. An extent past the bounds stops at them, and NaN takes the lower one.
 
 Three exports repeat [TileGroundTriangles](../KhaozEngine.TileWorld/TileGroundTriangles.cs) through one
 [native kernel](src/worlddata/tiles/ground_triangles.hpp). `khaoz_tiles_is_drawable` answers `IsDrawable`.
@@ -6061,6 +6067,38 @@ that the C# conversion gives and finds nothing.
 [vector_math.hpp](src/worlddata/tiles/vector_math.hpp) repeats the .NET 10 `Vector3` dot product, cross product, length
 and normalization with the same rounding steps. No product is fused with a sum, on any processor. The dot product adds
 x and y, then z and a zero, and the zero decides the sign of a hit at distance zero.
+
+`khaoz_tiles_pick` answers what a view or a camera points at, on a held view with a catalog. `kind` asks for the
+surface, the objects or both. The caller lends the scene for one call, and no kernel keeps any of it:
+
+| Input | Content | Counts for |
+| --- | --- | --- |
+| Regions | The Gameplay regions of one plane, sorted by signed x, then z, and whether each one draws its ground | The surface |
+| Water | The prepared rectangles that the view draws | The surface |
+| Cut | The RGBA8 field of the interior cut and its float uniforms | Both |
+| Cut archetypes | The ids that the cut applies to. An object box carries that answer in its own `cut` | The surface |
+
+The [surface](src/worlddata/tiles/pick_surface.hpp) is the nearest of three, at a distance in metres with the limit inside:
+
+- **Ground:** the ground ray over the listed regions that draw their ground, without `NoDraw` tiles.
+- **Water:** the nearest rectangle, and of two at one distance the one with the lower tile x, then z. A level ray never
+  hits water. Water wins over ground only when it is strictly nearer.
+- **Walk surface:** the nearest one of an object in a listed region whose point is not cut away. It wins a tie with both.
+
+[Objects](src/worlddata/tiles/pick_objects.hpp) take two calls, because only the caller knows the box of a model.
+`khaoz_tiles_pick_object_candidates` names the objects of the plane under the ray and up to 8 tiles beside it, in region
+and slot order, and numbers their archetypes as it meets them. The caller supplies one local box for each archetype, at
+its number, and hands the boxes and the candidates to `khaoz_tiles_pick` with the same view and ray. A candidate whose
+slot holds another object is skipped, and one whose number has no box refuses the call.
+
+- Equal keys of one region share one text, so a search looks an archetype up once for each region.
+- The ray turns once for each archetype and quarter turn, not once for each object.
+
+- Distances are in units of the length of the direction. A box entered at the limit or past it is a miss.
+- Hits come nearest first, and at one distance the lower object id comes first.
+- A cut box reports its first visible point, and none when all of it is cut away.
+- `starts_inside` says that the ray begins in the box, which the camera probe leaves out.
+- Which regions are Gameplay is not asked here. `TileWorldView` asks it for each hit after the call.
 
 A collision [flag map](src/worlddata/tiles/collision_map.hpp) is a registered document of its own, with its own
 lineage and no catalog binding. It stores one block of u16 flags per region, by plane, then Z, then X, with 4096

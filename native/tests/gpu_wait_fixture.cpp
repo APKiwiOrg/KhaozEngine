@@ -1,6 +1,5 @@
 #include "environment.hpp"
 #include "gpu/abi_u32.hpp"
-#include "gpu_wait_export.hpp"
 #include "gpu_buffer_lifetime_observer.hpp"
 #include "gpu_fixture_control.hpp"
 #include "gpu_held_submission.hpp"
@@ -14,6 +13,7 @@
 #include "gpu_setup_lifetime_observer.hpp"
 #include "gpu_timestamp_wait_profile.hpp"
 #include "gpu_upload_lifetime.hpp"
+#include "gpu_wait_export.hpp"
 #include "gpu_wait_system_loader.hpp"
 
 #include <algorithm>
@@ -2296,9 +2296,7 @@ KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_mipmap_view_state(gpu_fixture_mipmap_stat
     *out = {mipmaps.live(), mipmaps.ordered(), mipmaps.pass_broken(), mipmaps.adjacent_blits_ordered()};
 }
 
-KHAOZ_GPU_WAIT_EXPORT float gpu_fixture_sampler_lod_bias() {
-    return portability.sampler_bias();
-}
+KHAOZ_GPU_WAIT_EXPORT float gpu_fixture_sampler_lod_bias() { return portability.sampler_bias(); }
 
 KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_pipelines_share_cache() {
     const std::lock_guard lock(control);
@@ -2315,8 +2313,7 @@ KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_begun_renderings() {
     return begun_renderings;
 }
 
-KHAOZ_GPU_WAIT_EXPORT void
-gpu_fixture_setup_texture_state(gpu_fixture_setup_lifetime* out) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_setup_texture_state(gpu_fixture_setup_lifetime* out) {
     std::lock_guard lock(control);
     *out = setup_texture.state();
 }
@@ -2404,8 +2401,7 @@ KHAOZ_GPU_WAIT_EXPORT int32_t gpu_fixture_complete_submitted_work() {
     return wait_for_completion(device, completion);
 }
 
-KHAOZ_GPU_WAIT_EXPORT void
-gpu_fixture_geometry_lifetime_state(gpu_fixture_geometry_lifetime* out) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_geometry_lifetime_state(gpu_fixture_geometry_lifetime* out) {
     std::lock_guard lock(control);
     *out = geometry_observer.lifetime;
 }
@@ -2443,14 +2439,12 @@ KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_last_pipeline(gpu_fixture_pipeline_info* 
     *info = last_pipeline;
 }
 
-KHAOZ_GPU_WAIT_EXPORT void
-gpu_fixture_last_depth_rendering(gpu_fixture_depth_rendering* info) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_last_depth_rendering(gpu_fixture_depth_rendering* info) {
     std::lock_guard lock(control);
     *info = last_depth_rendering;
 }
 
-KHAOZ_GPU_WAIT_EXPORT void
-gpu_fixture_last_attachment_initialization(gpu_fixture_attachment_initialization* info) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_last_attachment_initialization(gpu_fixture_attachment_initialization* info) {
     std::lock_guard lock(control);
     *info = last_attachment_initialization;
 }
@@ -2550,14 +2544,13 @@ PFN_vkVoidFunction instance_dispatch(VkInstance instance, const char* name) {
 
 } // namespace
 
-KHAOZ_GPU_WAIT_EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
-vkGetInstanceProcAddr(VkInstance instance, const char* name) {
+KHAOZ_GPU_WAIT_EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance,
+                                                                                     const char* name) {
     std::lock_guard lock(control);
     return instance_dispatch(instance, name);
 }
 
-KHAOZ_GPU_WAIT_EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
-vkGetDeviceProcAddr(VkDevice device, const char* name) {
+KHAOZ_GPU_WAIT_EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char* name) {
     if (device != VK_NULL_HANDLE)
         return device_dispatch(device, name);
 
@@ -2602,21 +2595,18 @@ gpu_fixture_compiler_scenario(khaoz::gpu::test::pipeline_executable_profile::enu
     executables.scenario(value);
 }
 
-KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_compiler_float(double value) {
-    executables.float_statistic(value);
-}
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_compiler_float(double value) { executables.float_statistic(value); }
 
-KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_compiler_loss(uint32_t step) {
-    executables.lose_at(step);
-}
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_compiler_loss(uint32_t step) { executables.lose_at(step); }
 
-KHAOZ_GPU_WAIT_EXPORT VkResult
-gpu_fixture_compiler_properties(VkPipeline pipeline, uint32_t* count, VkPipelineExecutablePropertiesKHR* rows) {
+KHAOZ_GPU_WAIT_EXPORT VkResult gpu_fixture_compiler_properties(VkPipeline pipeline, uint32_t* count,
+                                                               VkPipelineExecutablePropertiesKHR* rows) {
     return executables.properties(pipeline, count, rows);
 }
 
-KHAOZ_GPU_WAIT_EXPORT VkResult gpu_fixture_compiler_statistics(
-    VkPipeline pipeline, uint32_t executable, uint32_t* count, VkPipelineExecutableStatisticKHR* rows) {
+KHAOZ_GPU_WAIT_EXPORT VkResult gpu_fixture_compiler_statistics(VkPipeline pipeline, uint32_t executable,
+                                                               uint32_t* count,
+                                                               VkPipelineExecutableStatisticKHR* rows) {
     VkPipelineExecutableInfoKHR info{};
     info.pipeline = pipeline;
     info.executableIndex = executable;

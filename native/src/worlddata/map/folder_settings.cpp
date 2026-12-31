@@ -166,9 +166,10 @@ folder_settings::folder_settings(const folder_bytes& file, std::string_view map_
     for (const auto row : surfaces_)
         surface_digests_.push_back({text_member(object_of(row), "id"), surface_settings_digest(scope, row)});
     finish(surface_digests_);
-    budget.release(working);
+    // This check builds texts out of the line again, so the room stays charged until it is done.
     if (!row_form::settings(members_, budget))
         refuse(folder_fault::malformed);
+    budget.release(working);
 }
 
 void folder_settings::read_members(std::string_view map_id, folder_budget& budget) {

@@ -111,13 +111,23 @@ bool same_surface(std::string_view text, folder_budget& budget) {
     return !canonical_object(text).find("semanticSha256") && same_object(type_named("MapSurfaceRef"), text, budget);
 }
 
-/// An object without some of its members, open at its end for more.
-std::string open_object(const canonical_object& object, std::span<const std::string_view> left_out = {}) {
-    std::string text("{");
+/// An object without some of its members, open at its end for more. It takes no more memory than its text.
+std::string open_object(std::string_view row, std::span<const std::string_view> left_out = {}) {
+    const canonical_object object(row);
+    std::string text;
+    text.reserve(row.size());
+    text.push_back('{');
     for (const auto& member : object.members())
         if (!names_contain(left_out, member.name))
             text.append(text.size() == 1 ? "\"" : ",\"").append(member.name).append("\":").append(member.value);
     return text;
+}
+
+/// Whether a check holds for each element of a list. The room for the elements is charged first.
+template <typename Check> bool all_in_list(std::string_view list, folder_budget& budget, const Check& check) {
+    const auto count = canonical_cells(list, {});
+    const budget_room room(budget, count * sizeof(std::string_view));
+    return std::ranges::all_of(canonical_items(list, count), check);
 }
 
 std::string joined(std::span<const std::string_view> rows) {
@@ -200,16 +210,17 @@ bool layer_members_in_place(const canonical_object& layer) {
 
 row_form::row_form(const canonical_object& settings) {
     if (const auto prefabs = settings.find("prefabs"))
-        prefabs_ = open_object(canonical_object(*prefabs));
+        prefabs_ = open_object(*prefabs);
     if (const auto intent = settings.find("buildingIntent"))
-        intent_ = open_object(canonical_object(*intent));
+        intent_ = open_object(*intent);
     if (const auto foliage = settings.find("foliage")) {
+        foliage_ = open_object(*foliage, std::array<std::string_view, 1>{"layers"});
         const canonical_object set(*foliage);
-        foliage_ = open_object(set, std::array<std::string_view, 1>{"layers"});
-        for (const auto row : canonical_items(set.at("layers"))) {
-            const canonical_object layer(row);
-            layers_.push_back({canonical_int64(layer.at("number")).value_or(0), open_object(layer, own_layer_members)});
-        }
+        const auto count = canonical_cells(set.at("layers"), {});
+        layers_.reserve(count);
+        for (const auto row : canonical_items(set.at("layers"), count))
+            layers_.push_back(
+                {canonical_int64(canonical_object(row).at("number")).value_or(0), open_object(row, own_layer_members)});
     }
 }
 
@@ -357,11 +368,11 @@ bool row_form::settings(const canonical_object& settings, folder_budget& budget)
     if (!same_block(read_support_recipe, settings.at("supportRecipe"), budget))
         return false;
     // A floor with a span of its own stands in a square.
-    if (!std::ranges::all_of(canonical_items(settings.at("surfaces")), [&](std::string_view row) {
+    if (!all_in_list(settings.at("surfaces"), budget, [&](std::string_view row) {
             return !canonical_object(row).find("indoorSpan") && same_surface(row, budget);
         }))
         return false;
-    if (!std::ranges::all_of(canonical_items(settings.at("nativeAssets")), [&](std::string_view row) {
+    if (!all_in_list(settings.at("nativeAssets"), budget, [&](std::string_view row) {
             return same_object(type_named("MapAssetRef"), row, budget) && safe_path(canonical_object(row).at("path"));
         }))
         return false;
@@ -369,7 +380,7 @@ bool row_form::settings(const canonical_object& settings, folder_budget& budget)
         resolver && !same_object(type_named("MapResolverIdentityDoc"), *resolver, budget))
         return false;
     if (const auto water = settings.find("water"))
-        if (!same_block(read_water, open_object(canonical_object(*water)).append(R"(,"bodies":[]})"), budget))
+        if (!same_block(read_water, open_object(*water).append(R"(,"bodies":[]})"), budget))
             return false;
     if (settings.find("prefabs") || settings.find("buildingIntent") || settings.find("foliage")) {
         const row_form form(settings);
@@ -380,10 +391,10 @@ bool row_form::settings(const canonical_object& settings, folder_budget& budget)
             !same_block(read_building_intent,
                         form.intent_ + R"(,"roofLinks":[],"roofGroups":[],"lights":[],"markers":[]})", budget))
             return false;
-        if (const auto foliage = settings.find("foliage"))
-            for (const auto row : canonical_items(canonical_object(*foliage).at("layers")))
-                if (!layer_members_in_place(canonical_object(row)))
-                    return false;
+        if (const auto foliage = settings.find("foliage");
+            foliage && !all_in_list(canonical_object(*foliage).at("layers"), budget,
+                                    [](std::string_view row) { return layer_members_in_place(canonical_object(row)); }))
+            return false;
         for (const auto& layer : form.layers_)
             if (!same_block(read_foliage,
                             form.foliage_ + R"(,"layers":[)" + layer.text +

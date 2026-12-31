@@ -64,3 +64,18 @@ def reconcile(expected, rows):
             "unexpected": sorted((actual - expected).elements()),
             "non_unique_executions": sorted(identity or "" for identity, count in executions.items()
                                             if not identity or count != 1)}
+
+
+def census_errors(census, shown=10):
+    """The annotations of a census, one for each test that the list and the results count differently."""
+    counts = {}
+    for side, key in enumerate(("missing", "unexpected")):
+        for assembly, method, *_ in census[key]:
+            counts.setdefault((assembly, method), [0, 0])[side] += 1
+    lines = [f"{assembly}, {method}: {listed} listed without a result, {ran} results that were not listed"
+             for (assembly, method), (listed, ran) in sorted(counts.items())]
+    if census["non_unique_executions"]:
+        lines.append(f"{len(census['non_unique_executions'])} execution ids are empty or appear twice")
+    if len(lines) > shown:
+        lines[shown:] = [f"{len(lines) - shown} more in the census of the receipt"]
+    return [f"::error title=TEST_CENSUS_MISMATCH::{line}" for line in lines]

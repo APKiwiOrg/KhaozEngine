@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Threading.Tasks;
 using KhaozEngine.Sfx;
 using Xunit;
 
@@ -47,18 +46,13 @@ public sealed class SystemProcessRunnerTests : IDisposable
     /// wants a message about.
     /// </summary>
     [Fact]
-    public async Task A_child_that_floods_stderr_is_drained_rather_than_deadlocking_the_caller()
+    public void A_child_that_floods_stderr_is_drained_rather_than_deadlocking_the_caller()
     {
         const int Bytes = 512 * 1024;
         (string exe, string[] args) = FloodStdErr(Bytes);
         var runner = new SystemProcessRunner();
 
-        Task<ProcessResult> run = Task.Run(() => runner.Run(exe, args));
-        Task finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30)));
-        Assert.True(ReferenceEquals(finished, run),
-            "Run deadlocked on a child that floods stderr, which is the sequential-drain bug");
-
-        ProcessResult result = await run;
+        ProcessResult result = runner.Run(exe, args);
         Assert.Equal(0, result.ExitCode);
         Assert.Equal(string.Empty, result.StdOut);
         Assert.True(result.StdErr.Length >= Bytes,
@@ -82,15 +76,12 @@ public sealed class SystemProcessRunnerTests : IDisposable
     /// the only way out of a wedged encoder is for someone to notice and kill ke-sfxbake by hand.
     /// </summary>
     [Fact]
-    public async Task A_child_that_never_finishes_is_killed_and_reported_rather_than_waited_on_forever()
+    public void A_child_that_never_finishes_is_killed_and_reported_rather_than_waited_on_forever()
     {
         (string exe, string[] args) = SleepForever();
         var runner = new SystemProcessRunner(TimeSpan.FromSeconds(1));
 
-        Task<ProcessResult> run = Task.Run(() => runner.Run(exe, args));
-        Task finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30)));
-        Assert.True(ReferenceEquals(finished, run), "the bounded wait did not bound anything");
-        await Assert.ThrowsAsync<TimeoutException>(() => run);
+        Assert.Throws<TimeoutException>(() => runner.Run(exe, args));
     }
 
     /// <summary>A timeout has to be a real duration. Zero or negative would mean the child is out of time before

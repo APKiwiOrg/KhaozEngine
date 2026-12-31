@@ -19,8 +19,9 @@ from native_break_work import Workspace
 DEV_BUILD = dev_sources.DEV_BUILD
 GUARDED_SUFFIXES = {".cpp", ".h", ".hpp"}
 # CTest would read the result, prepare the environment or order the tests in ways that this tool does not follow.
+# RUN_SERIAL and RESOURCE_LOCK hold by themselves, because it runs one test at a time.
 NOT_FOLLOWED = {"PASS_REGULAR_EXPRESSION", "FAIL_REGULAR_EXPRESSION", "SKIP_REGULAR_EXPRESSION", "SKIP_RETURN_CODE",
-                "WILL_FAIL", "ENVIRONMENT_MODIFICATION", "RUN_SERIAL", "RESOURCE_LOCK", "DISABLED",
+                "WILL_FAIL", "ENVIRONMENT_MODIFICATION", "DISABLED",
                 "FIXTURES_REQUIRED", "FIXTURES_SETUP", "FIXTURES_CLEANUP", "TIMEOUT_AFTER_MATCH",
                 "RESOURCE_GROUPS", "TIMEOUT_SIGNAL_NAME", "TIMEOUT_SIGNAL_GRACE_PERIOD"}
 DOCTEST_RESULT = "[doctest] Status:"

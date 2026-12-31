@@ -310,7 +310,7 @@ namespace KhaozEngine.Showcase
         protected override void OnRenderWorld(Frame frame)
         {
             base.OnRenderWorld(frame);
-            if (_scenes.Active is Room3D) ShowcaseQualification.Rendered(Scene.LastFrameRenderer?.ToString());
+            if (_scenes.Active is Room3D) ShowcaseQualification.Rendered(Scene);
         }
 #endif
 

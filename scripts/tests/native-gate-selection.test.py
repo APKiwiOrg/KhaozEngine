@@ -2,7 +2,7 @@
 
 import unittest
 
-from native_gate_fixture import DOCUMENTS, HERE, ON_NATIVE, ORDINARY, SUITES, GateCase, lint, without
+from native_gate_fixture import DOCUMENTS, HERE, ON_NATIVE, ORDINARY, SUITES, TOOLING, GateCase, lint, without
 from required_test_lists import DATA_FILES, MODULES, REQUIRED, SCRIPT
 
 
@@ -82,7 +82,10 @@ class Selection(GateCase):
         self.assertEqual(self.listed(*HERE).keys(), DOCUMENTS)
         self.fixture.append("KhaozEngine.Updates.Tool/Tool.cs", "class More { }\n")
         run = self.fixture.gate("--list", *HERE)
-        self.assertRegex(run.output, r"the compile of 1 projects .*: Linux x64 product\n  the tests of the repository's scripts: ")
+        self.assertRegex(run.output, r"the tests of 1 projects outside the solution, .*: Probe \(no workflow\)\n"
+                                     r"  the compile of 2 projects .*: Linux x64 product\n  the tests of the repository's scripts: ")
+        self.fixture.append(f"{TOOLING}/Unrelated.cs", "// More.\n")
+        self.assertIn("Probe (no workflow), ScriptProbe.Tests (tooling-validation.yml)", self.fixture.gate("--list", *HERE).output)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,48 @@
+name: Windows native validation
+description: Compile the pinned Windows native library and optionally exercise its CTest suites.
+inputs:
+  mode:
+    description: Shipping library and tests, native tests, worlddata tests, or library only.
+    required: true
+  cmake:
+    description: Previously installed CMake, or empty to install the pinned tools.
+    default: ''
+  ctest:
+    description: Previously installed CTest.
+    default: ''
+  ninja:
+    description: Previously installed Ninja.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Read the Windows build recipe
+      id: recipe
+      shell: bash
+      run: |
+        recipe=$(python -B native/scripts/native_build_recipe.py shipping)
+        jq -ce '.include[] | select(.rid == "win-x64")' <<< "$recipe" > "$RUNNER_TEMP/native-windows-recipe.json"
+        echo "preset=$(jq -r '.preset' "$RUNNER_TEMP/native-windows-recipe.json")" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.cmake == ''
+      with:
+        path: ${{ runner.temp }}/native-build-tool-archives
+        key: native-build-tool-archives-win-x64-${{ hashFiles('native/ci/build-recipe.json') }}
+    - name: Install and verify recipe build tools
+      id: tools
+      if: inputs.cmake == ''
+      shell: bash
+      run: |
+        python -B native/scripts/install-build-tools.py win-x64 "$RUNNER_TEMP/native-build-tools" \
+          --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
+    - name: Compile and validate Windows native output
+      shell: pwsh
+      env:
+        MODE: ${{ inputs.mode }}
+        PRESET: ${{ steps.recipe.outputs.preset }}
+        CMAKE_EXE: ${{ inputs.cmake || steps.tools.outputs.cmake }}
+        CTEST_EXE: ${{ inputs.ctest || steps.tools.outputs.ctest }}
+        NINJA_EXE: ${{ inputs.ninja || steps.tools.outputs.ninja }}
+        KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
+        KE_SAVE_KILLS: '1'
+      run: scripts/native-windows-ci.ps1 -Mode $env:MODE

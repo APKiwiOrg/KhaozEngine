@@ -114,6 +114,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - An edit, its undo, a dirty check and a marker lookup of a tile world cost the same however many regions are loaded. One
   painted tile walked all of them before. The first edit of a document still does, and so does a change of its plane count,
   tile size or plane height.
+- The native copy of the objects or markers of a region is freed as soon as its last holder gives it back. Three doors that
+  turned in every tick of a server with 36 regions caused ten full garbage collections in 1,000 ticks. Now they cause none.
 - A save of a tile world frees its lock when it ends, also when the process started a child while the save ran.
 - **Breaking.** A tile world whose `tileSize` is infinite is refused when it is read. Such a file could be written by hand
   only.
@@ -258,8 +260,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
   Vulkan and Metal backends do. A device without one, such as a test double, keeps the managed renderer and logs
   that once.
-  - The way back is `GameAppOptions.Renderer = RendererKind.Managed` or `KE_RENDERER=managed`.
-  - A `Render3DSnapshot` capture of one frame draws two, a golden bake needs `KE_RENDERER=managed`, a refused frame
+  - The way back is the variable `KE_RENDERER=managed`. It is temporary and goes with the managed renderer.
+  - A `Render3DSnapshot` capture of one frame draws two, a golden bake draws with the native renderer, a refused frame
     throws `NativeRendererException`, `PassObserver` reports only the scene begin and equipment coverage answers
     `UnsupportedAdapter`. [Moving to the native renderer](docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer)
     lists the rest.
@@ -402,6 +404,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `khaoz_producers_foliage_patches` keeps its buffers and checks them before the layout. It asks for room for every
     instance in both.
   - Merging more than 2,147,483,647 vertices or indices of props throws `OutOfMemoryException`, also without a weld cell.
+- Native ABI 66 adds pieces of a ground path map to the `nav` area. `khaoz_nav_square_write` and
+  `khaoz_nav_square_read` turn a square of a baked map into a file and back into blocks, `khaoz_nav_world_create`,
+  `khaoz_nav_world_put` and `khaoz_nav_world_view` make path worlds of loaded blocks, and the questions of ABI 63 answer
+  on them too. `khaoz_nav_find_paths_on_stands` also names the stand of each waypoint, and `khaoz_nav_rest_heights` and
+  `khaoz_nav_find_rests` give the height of a resting body between cell centres. No public managed type uses them yet, and
+  the format of the file is still open.
+  - Links of one cell are tried by kind and then by the place and height of their target, no longer by layer number.
+    That decides between routes of one price. No recorded route changed.
+  - `khaoz_nav_read_columns` answers `KHAOZ_ERROR_UNSUPPORTED` when a rectangle holds more than 4,294,967,295 surfaces.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -620,31 +631,28 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `CharacterAvatar.TryLoadGltf` throws when the native library is missing or incompatible, instead of falling back as if the
   rig were broken. (#1996)
 - Added the native 3D renderer for the C++ Vulkan and Metal devices.
-  `RendererKind` selects it or the managed one through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
-  and `KE_RENDERER` does the same. It records rigid meshes with albedo, normal, roughness and emissive
-  maps, directional key shadows (cascades and their handoff, low sun, contact shadows and fixed capture
-  domains), blob shadows, ground decals, clustered point lights with point shadows, directional
-  indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid
-  and skinned motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
-  material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views),
-  dissolving rigid instances and their shadows, props, splat terrain and its shadow rule, tile ground with and without
-  relief, foliage with its shadows, the interior cut, skinned meshes with GPU or CPU skinning, their key and
-  point shadows and their motion, silhouettes and target outlines of rigid and skinned meshes, water planes with
-  procedural waves or the FFT ocean on the flat, focused and clipmap grids and bounded water surfaces, with
-  bound optics fields, bathymetry, column light, the refracted light on rigid and skinned receivers below
-  the surface and its caustics, the starfield, solid
-  or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
-  distortion field, display and textured billboards, beams, trails, overlay meshes, procedural and flipbook
-  particles with their motion sheets, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
-  source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also
-  after MSAA and as the fallback where MSAA is unsupported), the edge pass, the final blit, display
-  and depth-tested debug lines, display fills and solid or frozen crossfade screen transitions natively, matching the managed
-  renderer's output on both candidates.
-  Everything a scene loads while it is selected lives in the native renderer alone, and the scene creates no
+  `KE_RENDERER=managed` selects the managed one instead. The native renderer records rigid meshes with albedo, normal,
+  roughness and emissive maps, directional key shadows (cascades and their handoff, low sun, contact shadows and fixed
+  capture domains), blob shadows, ground decals, clustered point lights with point shadows, directional indirect
+  light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid and skinned motion,
+  temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the material mip bias,
+  pixel counts and the History, Disocclusion, Reactive and Shimmer debug views), dissolving rigid instances and their
+  shadows, props, splat terrain and its shadow rule, tile ground with and without relief, foliage with its shadows,
+  the interior cut, skinned meshes with GPU or CPU skinning, their key and point shadows and their motion, silhouettes
+  and target outlines of rigid and skinned meshes, water planes with procedural waves or the FFT ocean on the flat,
+  focused and clipmap grids and bounded water surfaces, with bound optics fields, bathymetry, column light, the
+  refracted light on rigid and skinned receivers below the surface and its caustics, the starfield, solid or stylized
+  sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the distortion field, display and
+  textured billboards, beams, trails, overlay meshes, procedural and flipbook particles with their motion sheets, the
+  HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final source, bloom, the HDR tonemap with color
+  grade looks, palette quantization and dither, FXAA (also after MSAA and as the fallback where MSAA is unsupported),
+  the edge pass, the final blit, display and depth-tested debug lines, display fills and solid or frozen crossfade
+  screen transitions natively, matching the managed renderer's output on both candidates.
+  Everything a native scene loads lives in the native renderer alone, and the scene creates no
   GPU object of the managed renderer beside it. A frame is refused only for lit visibility and for a live mesh or skin whose
   material maps name a texture the scene does not hold. It raises `NativeRendererException` with
   `NativeRendererRefusal.FeatureUnported` and the `NativeRendererFeature` it needs, before any command
-  reaches the list. `Scene3D.LastFrameRenderer` identifies the most recent recording attempt.
+  reaches the list.
   `Scene3D.ColorGradeFailure` reports native grade look failures, `NativeRendererAssetKind.GradeLook`
   identifies them, and `Scene3D.PointLightClusters` reports the native cluster grid.
   `Scene3D.ResolvedPointShadows` and the point fields of `Scene3D.LastShadowPassDiagnostics` report
@@ -720,6 +728,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   library, off the frame thread. One `Draw` applies at most about 8 MiB of ground and cover, ground first, so dense
   cover can appear some frames after its ground. The longest frame of a border crossing with 25,600 plants a region
   takes 1.3 ms instead of 10.8 ms on an Apple M2 Max (#2449).
+- The native ground cover of a region reuses tile data and corner normals across its plants, which are the same in every
+  bit as before. With 25,600 plants it takes less time than the managed build on every x64 machine measured.
+- Native calls clear the upper halves of the vector registers, which .NET 10 can leave in use. On Linux with Intel
+  processors the plants of the first 60 to 70 regions of a process took about three times as long because of that.
 - The interior cut of a tile world is made in the native library from the published world. After an edit or a load the
   scene thread compares one number instead of digesting and copying the world, which takes 0.02 ms instead of 70 ms with
   30 regions and 4,500 objects. An unchanged field is not published again.
@@ -770,17 +782,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - With `Scene3D.EnableTiming` a native scene fills `Scene3D.PassTimingsMs` with the CPU time each group of passes takes
   to prepare and record. `WaterSyncMs` is zero there, because the native ocean never waits. A `Scene3D.PassObserver`
   sees only the scene begin on a native scene.
-- `KE_RENDERER` also takes `managed`, an empty value counts as unset, and an unknown one is logged once and ignored.
-  `Render3DPreview` has a constructor with a `RendererKind`, and `GameApp3D.CreatePreview` makes a preview with the
-  renderer of the app.
+- `KE_RENDERER` takes `managed` or `native`, an empty value counts as unset, and an unknown one is logged once and
+  ignored.
 - `NativeRendererException.Message` names the feature, the asset, the program and the native reason after its text. The
   crash report of a `GameApp3D` names the renderer of its scene.
 - `Render3DSnapshot.CaptureWithGpuTime`, `Render3DSnapshot.CaptureSequenceWithGpuTime` and
   `TileWorldSnapshot.CapturePerspectiveSequenceWithGpuTime` fill `Render3DCapture.GpuTimeMs` with the GPU time of the scene,
-  or null where the device cannot tell it. `Render3DCapture.Renderer` names the renderer of every capture.
-- On a native scene equipment coverage answers with `CoverageFailureCode.UnsupportedAdapter`, and
-  `Scene3D.DebugReadSplatAlbedoMip` refuses with `NativeRendererRefusal.SplatAlbedoReadbackRequiresManaged`. A textured
-  billboard whose texture was unloaded before the draw is skipped, where the managed renderer throws.
+  or null where the device cannot tell it.
+- On a native scene equipment coverage answers with `CoverageFailureCode.UnsupportedAdapter`. A textured billboard whose
+  texture was unloaded before the draw is skipped, where the managed renderer throws.
 - Calls that prepare, advance, cancel or release an upload, and `LoadSurfaceMaps`, `UnloadSurfaceMaps` and
   `UnloadSharedTexture`, refuse off the thread of a native scene before they change anything, so its owner can repeat them.
 - A refused point shadow growth on a native scene keeps its diagnostics when the host logger or its clock
@@ -928,7 +938,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 65 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 66 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -1179,7 +1189,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Jolt creation reports `PhysicsBackendUnavailableReason.MissingEvidenceRecords` when a native library
   with the matching ABI version fails the probe for required leaf evidence or live origin records.
 - `JoltWorldOptions.Default` reserves 65,536 bodies instead of 4,096, so a tile world that installs one body per
-  collider (5,880 for Grimhollow's Hollowmere) fits the default. Pair, contact and scratch budgets are unchanged, and
+  collider (9,328 for Grimhollow's Hollowmere) fits the default. Pair, contact and scratch budgets are unchanged, and
   a body past the configured limit still refuses with `PhysicsWorldFailureReason.InsufficientCapacity`.
   [#2102](https://github.com/APKiwiOrg/KhaozEngine/issues/2102)
 - The Jolt world maintains its broadphase while bodies install, so queries on a dense installation before the first
@@ -1235,7 +1245,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   before or after packing, installation refuses the mesh with `MeshCookingTriangleLoss`.
 - Jolt audits primitive placement against the exact normalized authored rotations, including compound leaves
   and base-aligned cylinders. Installation refuses a bound above 1 mm with `ShapeGeometryAuditFailed`.
-- Jolt checkpoints restore into a fresh world on the same build. PhysicsTrace compares canonical
+- Jolt checkpoints restore into a fresh world on the same build. That identity covers what physics and Jolt are
+  compiled from and how, so a checkpoint survives a change elsewhere in the engine. A development build and a
+  shipping build have identities of their own, and `WrongBuild` says so. PhysicsTrace compares canonical
   body, contact, query and solver traces for ordered replay. [Checkpoint area](native/README.md#checkpoint-area)
 - Native Jolt checkpoint schema 10 retains the authored installation frame and bounds rebase replay to one
   pending shift. Restore recertifies saved placement and verifies the managed envelope against the native origin.

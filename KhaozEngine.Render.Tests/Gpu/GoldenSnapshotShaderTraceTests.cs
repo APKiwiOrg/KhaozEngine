@@ -38,7 +38,15 @@ public sealed class GoldenSnapshotShaderTraceTests(ITestOutputHelper output)
         {
             // The trace sees the shaders the managed renderer asks the device for.
             Environment.SetEnvironmentVariable("KE_RENDERER", "managed");
-            trace.Run(new GoldenSnapshotTests(output).Golden3D_TexturedMesh);
+            trace.Run(() =>
+            {
+                var golden = new GoldenSnapshotTests(output);
+                // The native renderer owns this grid, so a bake leaves this picture out.
+                if (GoldenCompare.Bakes)
+                    golden.CaptureTexturedMesh();
+                else
+                    golden.Golden3D_TexturedMesh();
+            });
         }
         finally
         {

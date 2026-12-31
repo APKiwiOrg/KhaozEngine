@@ -57,7 +57,8 @@ class SelectionTests(unittest.TestCase):
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
     def test_a_renderer_step_is_skipped_only_where_it_has_no_job(self):
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
-        allowed = {'headless': "github.event_name != 'pull_request' || matrix.os != 'macos-26'",
+        allowed = {'headless': '${{ !contains(fromJSON(\'["pull_request","merge_group"]\'), github.event_name) '
+                               "|| matrix.os != 'macos-26' }}",
                    'fft': "runner.os != 'Windows'", 'controls': "runner.os != 'Windows'"}
         for step, condition in allowed.items():
             with self.subTest(step=step):
@@ -307,6 +308,8 @@ function dotnet {
                      'native/scripts/native_pdb_lines.py', 'native/scripts/native_pose_object.py',
                      'native/scripts/native_sub_builds.py', 'native/scripts/native_separate_tests.py',
                      'native/cmake/ClangClSubBuild.cmake',
+                     'native/scripts/check-checkpoint-reads.py', 'native/scripts/checkpoint_commands.py',
+                     'native/scripts/checkpoint_includes.py', 'native/scripts/write_checkpoint_identity.py',
                      'native/scripts/ninja_qualification.py'):
             for event in ('push', 'pull_request'):
                 for suite in ('items', 'nav'):

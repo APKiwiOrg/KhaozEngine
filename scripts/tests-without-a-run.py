@@ -5,11 +5,13 @@ import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import cache
 from http.client import HTTPException
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -31,6 +33,9 @@ MISSING = "The result files of this landing are missing"
 PR_MISSING = "The results of this pull request run are not complete"
 SETUP = "The check for tests without a run is not set up"
 CTEST = "CTest"
+SOLUTION = Path(__file__).resolve().parents[1] / "KhaozEngine.slnx"
+# The switch that the skip reason of every test names which draws.
+GPU_SWITCH = "KE_GPU_TESTS"
 # What vstest leaves beside its results to name the last test of a crashed host.
 BLAME = "TestSequence"
 VERDICT = "CI passed"
@@ -347,7 +352,18 @@ def gap_remedies():
     ]
 
 
-def check(folders, entries):
+def missing_windows_projects(evidence, projects):
+    passed = {project.casefold() for (project, _), jobs in evidence.ran_in.items()
+              if any(re.fullmatch(r"Test: product Windows \([1-9][0-9]*\)", job) for job in jobs)}
+    return sorted(project for project in projects if project.casefold() not in passed)
+
+
+def windows_test_projects():
+    planner = runpy.run_path(str(Path(__file__).with_name("ci-product-build.py")))
+    return [Path(project).stem for project in planner["full_windows_test_projects"]()]
+
+
+def check(folders, entries, *, windows_projects=()):
     evidence, missing = read(folders)
     if missing:
         report(MISSING, [*missing, "  This says nothing about a test."], evidence.judged)
@@ -368,7 +384,10 @@ def check(folders, entries):
             *gap_remedies()], True)
     if stale:
         report(f"scripts/{ROSTER.name} is out of date", stale, True)
-    return int(bool(unlisted or stale))
+    windows_gaps = missing_windows_projects(evidence, windows_projects)
+    if windows_gaps:
+        report("Projects with no passing Windows product tests", windows_gaps, True)
+    return int(bool(unlisted or stale or windows_gaps))
 
 
 def landing_capabilities(landing):
@@ -393,6 +412,17 @@ def landing_capabilities(landing):
     return by_reason
 
 
+@cache
+def drawing_projects():
+    planner = runpy.run_path(str(Path(__file__).with_name("gpu-test-shards.py")))
+    return {Path(path).stem for path in planner["gpu_test_projects"](SOLUTION)}
+
+
+def landing_takes(reason, project):
+    """Whether a landing draws the tests of this project. It finds them in the source, so the last one says nothing of a new one."""
+    return GPU_SWITCH in reason and project in drawing_projects()
+
+
 def warn(title, message):
     print(f"::warning title={title}::" + escaped_annotation(message))
 
@@ -406,7 +436,7 @@ def check_pull_request(current, landing, entries):
         project, name = test
         if project not in projects:
             unknown_projects[project].append(name)
-        elif not any(project in capabilities[reason]
+        elif not any(project in capabilities[reason] or capabilities[reason] and landing_takes(reason, project)
                      for reasons in current.skipped.get(test, {}).values() for reason in reasons):
             gaps.append(test)
         elif test in landing.known:
@@ -594,7 +624,8 @@ def main():
     except Unavailable as error:
         report(MISSING, [str(error), "  This says nothing about a test."], judged)
         return int(judged)
-    return check([args.folder / str(run) for run, _ in runs], roster["tests"])
+    windows = windows_test_projects() if judged else []
+    return check([args.folder / str(run) for run, _ in runs], roster["tests"], windows_projects=windows)
 
 
 if __name__ == "__main__":

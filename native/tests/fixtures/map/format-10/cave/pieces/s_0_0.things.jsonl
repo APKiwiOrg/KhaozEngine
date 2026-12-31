@@ -1,0 +1,11 @@
+{"formatVersion":10,"map":"cave","piece":"things","x":0,"z":0}
+
+{"placement":{"id":"roof","kind":"roof","x":4.5,"z":4,"y":13,"yaw":0,"scale":1,"tags":[],"numericId":"1","assetId":"tree"}}
+
+{"roof":{"scope":"World","kind":"Placement","id":"roof"}}
+
+{"roofLink":{"id":"loft-roof","roof":{"scope":"World","kind":"Placement","id":"roof"},"rooms":[{"scope":"World","kind":"Record","id":"loft"}],"groups":[],"aboveY":13}}
+
+{"storey":{"payloadVersion":1,"id":"loft-floor","name":"Loft","instanceId":null}}
+
+{"end":true}

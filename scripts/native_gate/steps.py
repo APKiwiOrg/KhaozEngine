@@ -22,9 +22,10 @@ STEP_ENVIRONMENT = {"KE_UPDATE_GOLDENS": "0", "KE_GPU_TESTS": None, "SDL_VIDEO_D
 class StepFailed(Exception):
     """A step that ran and did not pass."""
 
-    def __init__(self, reason, *, data=None):
+    def __init__(self, reason, *, data=None, tests=()):
         super().__init__(reason)
         self.data = data
+        self.tests = tests
 
 
 class Unfinished(Exception):

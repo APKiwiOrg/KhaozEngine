@@ -96,6 +96,10 @@ class Campaign:
         for part in KIT["PRODUCT_TEST_PARTS"]:
             self.job("product", f"Test: product ({part})", ["Build", "Test: product"],
                      [f"product-ci-linux-x64-{part}"])
+        self.job("product", "Build: Windows product test output", ["Build"], ["windows-test-output"], "windows-2025")
+        for part in KIT["WINDOWS_TEST_PARTS"]:
+            self.job("product", f"Test: product Windows ({part})", ["Test: product Windows"],
+                     [f"product-ci-win-x64-{part}"], "windows-2025")
         self.job("product", "Test: tooling", ["Test: tooling"])
         self.job("product", "Linux x64 water", ["Build", "Test: water-kernel", "Test: water-census"])
         self.job("product", "Test: native-lint", ["Check native sources offline", "Check generated bindings",
@@ -254,7 +258,6 @@ class Campaign:
         self.staged_image(folder, "osx-arm64", "metal-suite-native-osx-arm64")
         self.job("all", "Build: Linux x64 native stage", uploads=["vulkan-suite-native-linux-x64"])
         self.job("all", "Verify native stage for the Metal candidate", uploads=["metal-suite-native-osx-arm64"])
-        self.job("all", "Build: Metal window fixture", uploads=["metal-cocoa-test-fixture"], runner="macos-26")
         for backend, os, runner, scopes in (
                 ("vulkan-native", "ubuntu-latest", "ubuntu-24.04", VULKAN_SCOPES),
                 ("metal-native", "macos-26", "macos-26", ["rest", "projects-1", "render-1", "render-2"])):

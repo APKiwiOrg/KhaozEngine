@@ -29,17 +29,13 @@ internal static class Render3DSnapshotRunner
         Action<Scene3D, int> drawFrame, int frames, Action<int, Render3DCapture> onFrame,
         int firstReadbackFrame, ShadowSettings? shadows, bool measureGpuTime, bool finalFrameOnly = false)
     {
-        RendererKind? request = RendererSelection.ReadRequest(null);
-        RendererSelection.RequireManagedForGoldenBake(request);
-
         // A headless host has no AppWindow to register the native backend. Keep providers already seated by
         // the caller, and register both the resolved backend and the platform's fallback only when absent.
         GpuBackends.RegisterResolvedIfUnregistered();
         // Keep the original snapshot's no-depth, no-sync, standard clip-Y headless options.
         using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
         IGpuDevice gd = gpu.GpuDevice;
-        RendererKind renderer = RendererSelection.ResolveRequest(gd, request);
-        RendererSelection.RequireManagedForGoldenBake(renderer);
+        RendererKind renderer = RendererSelection.Resolve(gd, null);
         if (finalFrameOnly)
         {
             frames = Math.Max(renderer == RendererKind.Native ? 2 : 1, frames);

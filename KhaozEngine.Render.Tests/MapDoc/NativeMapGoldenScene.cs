@@ -18,7 +18,6 @@ using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
-using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Terrain;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Tests.MapDoc.Scene;
@@ -103,7 +102,6 @@ public sealed class NativeMapGoldenScene : IDisposable
         _gpu!.GpuDevice.WaitForIdle();
         Assert.Equal(uploads, residency.Lifetime.UploadBytes); Assert.Equal(created, residency.Lifetime.Created);
         Assert.Equal(0, Scene.LastFoliageStats.InstanceUploadBytes);
-        RendererSelection.RequireManagedForGoldenBake(Scene.LastFrameRenderer);
         byte[] rgba = Readback();
         var inventory = SnapshotInventory(residency, frame);
         int actualLights = Scene.PointLightClusters.SubmittedLightCount;

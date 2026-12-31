@@ -11,7 +11,8 @@ from packed_gpu_refusals import CASES
 
 SCRIPTS = Path(__file__).resolve().parent
 SHARDS = runpy.run_path(str(SCRIPTS / "gpu-test-shards.py"))
-PRODUCT_TEST_PARTS = runpy.run_path(str(SCRIPTS / "ci-product-build.py"))["full_test_parts"]()
+PRODUCT_PLANNER = runpy.run_path(str(SCRIPTS / "ci-product-build.py"))
+PRODUCT_TEST_PARTS = PRODUCT_PLANNER["full_test_parts"]()
 VULKAN = read_json(SCRIPTS / "vulkan-suite-roster.json")
 METAL = read_json(SCRIPTS / "metal-suite-roster.json")
 PACKED = "desktop-packed"
@@ -47,6 +48,11 @@ def product():
     for part in PRODUCT_TEST_PARTS:
         yield Row("product", f"tests/{part}", f"Test: product ({part})", "linux-x64", tier="Release",
                   artifacts=(f"product-ci-linux-x64-{part}",), steps=("Build", "Test: product"))
+    yield Row("product", "windows-test-output", "Build: Windows product test output", "win-x64",
+              tier="Release", steps=("Build",), runner="windows-2025")
+    for part in PRODUCT_PLANNER["full_windows_test_parts"]():
+        yield Row("product", f"windows-tests/{part}", f"Test: product Windows ({part})", "win-x64", tier="Release",
+                  artifacts=(f"product-ci-win-x64-{part}",), steps=("Test: product Windows",), runner="windows-2025")
     yield Row("product", "tooling", "Test: tooling", "linux-x64", tier="scripts", steps=("Test: tooling",))
     yield Row("product", "water", "Linux x64 water", "linux-x64", tier="Release",
               steps=("Build", "Test: water-kernel", "Test: water-census"))
@@ -102,8 +108,6 @@ def matrix():
               artifacts=("vulkan-suite-native-linux-x64",))
     yield Row("all", "metal-stage", "Verify native stage for the Metal candidate", "osx-arm64",
               artifacts=("metal-suite-native-osx-arm64",))
-    yield Row("all", "cocoa-fixture", "Build: Metal window fixture", "osx-arm64", artifacts=("metal-cocoa-test-fixture",),
-              runner="macos-26")
     for api, rid, label, runner, tier in (
             ("vulkan", "linux-x64", "ubuntu-latest", "ubuntu-24.04", "strict"),
             ("metal", "osx-arm64", "macos-26", "macos-26", "push")):

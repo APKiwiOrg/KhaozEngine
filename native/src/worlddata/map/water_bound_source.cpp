@@ -102,7 +102,7 @@ bound_source_result read_water_bound_faces(const fp::FpScope& scope, const map_e
         return water_bound_faces{{}, plan.compatibility};
 
     const membership_context_limits context_limits{static_cast<std::size_t>(limits.context_patches),
-                                                   static_cast<std::size_t>(limits.context_faces), nullptr, false,
+                                                   static_cast<std::size_t>(limits.context_faces), false,
                                                    scene_bound_preparation(scene)};
     auto prepared =
         membership_bound_context::prepare(view, plan.cells, context_limits, std::move(planner).take_validation(),

@@ -34,6 +34,7 @@ OTHER_TREE = '3' * 40
 QUEUE_REF = f'refs/heads/gh-readonly-queue/main/pr-{PR}-{BASE}'
 PRODUCT_SCOPE_STEP = 'Resolve build and test roots'
 OUTPUT_JOB = 'Build: product test output'
+METAL_OUTPUT_JOB = 'Build: Metal test output'
 FULL_PARTS = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))['full_test_parts']()
 REPOSITORY = dict(id=1, full_name=REPO)
 FORK = dict(id=2, full_name='someone/KhaozEngine')
@@ -224,6 +225,9 @@ print(json.dumps(pages))
                                         (WORKFLOW, ('tooling',), dict(suites=('coverage',), jobs={(10, 1): no_mac_tooling})),
                                         (WORKFLOW, ('gpu',), dict(scope_full='true', scope_reason=workflow_full,
                                                                   parts=FULL_PARTS)),
+                                        *((WORKFLOW, ('gpu',), dict(jobs={(10, 1): [
+                                            *product_jobs(10), job(10, METAL_OUTPUT_JOB, result)]}))
+                                          for result in ('success', 'skipped')),
                                         *((workflow, (), {}) for workflow, _ in STANDALONE_VERDICTS)):
             with self.subTest(workflow=workflow, routes=routes, scope=list(scope)):
                 result = self.group_lookup(workflow=workflow, routes=routes, **scope)
@@ -250,6 +254,8 @@ print(json.dumps(pages))
                  dict(runs=[run(10, attempt=2)], jobs={(10, 2): [scope(10, step=PRODUCT_SCOPE_STEP),
                                                                  *without('Scope', attempt=2)]}), 2),
                 ('failed CI passed', dict(jobs={(10, 1): replaced('CI passed', verdict(10, 'failure'))}), 2),
+                ('failed Metal output with a green verdict', dict(jobs={(10, 1): [
+                    *product_jobs(10), job(10, METAL_OUTPUT_JOB, 'failure')]}), 2),
                 ('missing CI passed', dict(jobs={(10, 1): without('CI passed')}), 2),
                 ('failed Scope', dict(jobs={(10, 1): replaced('Scope', scope(10, conclusion='failure',
                                                                             step=PRODUCT_SCOPE_STEP))}), 2),

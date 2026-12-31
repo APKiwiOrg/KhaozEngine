@@ -651,7 +651,7 @@ jobs:
           retention-days: 1
 
   metal-test-output:
-    name: 'Build: Metal test output'
+    name: 'Build: Metal landing test output'
     needs: scope
     if: >-
       github.event_name == 'merge_group' && !inputs.linux-only && needs.scope.outputs.reuse == 'false' &&
@@ -667,6 +667,25 @@ jobs:
       - uses: ./.github/actions/metal-test-output
         with:
           plan: metal-landing
+
+  metal-pr-test-output:
+    name: 'Build: Metal test output'
+    needs: scope
+    if: >-
+      github.event_name == 'pull_request' && !inputs.linux-only &&
+      needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-gpu == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/metal-test-output
+        with:
+          plan: metal-landing
+          retention-days: '3'
 
   water-x64:
     name: Linux x64 water
@@ -1518,6 +1537,7 @@ jobs:
       pr-stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
       legs: metal-native
       metal-test-output: ${{ needs.metal-test-output.result == 'success' }}
+      metal-test-output-run: ${{ needs.scope.outputs.group-reuse-run }}
 
   terrain-pr:
     name: Terrain format
@@ -2502,7 +2522,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, tooling, gpu-test-output, metal-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64]
+    needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, tooling, gpu-test-output, metal-test-output, metal-pr-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64]
     if: ${{ always() && !inputs.tooling-only }}
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
@@ -2615,7 +2635,7 @@ jobs:
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
                 steps.carried-skips.outputs.jobs ||
                 inputs.native-library && steps.library-skips.outputs.jobs ||
-                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15} {16} {17}',
+                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15} {16} {17} {18}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' || needs.scope.outputs.test-parts == '[]') && 'product-tests' || '',
                 (needs.scope.outputs.ready-build != 'true' || github.event.action == 'unlabeled') && 'product-test-output' || '',
@@ -2636,11 +2656,15 @@ jobs:
                 needs.scope.outputs.pr-full != 'true' && (github.event_name != 'merge_group' ||
                 needs.scope.outputs.reuse == 'true' || needs.scope.outputs.pr-gpu != 'true') &&
                 'metal-test-output' || '',
+                contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) &&
+                needs.scope.outputs.pr-full != 'true' && (github.event_name != 'pull_request' ||
+                needs.scope.outputs.reuse == 'true' || needs.scope.outputs.pr-gpu != 'true') &&
+                'metal-pr-test-output' || '',
                 contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-full != 'true' &&
                 'native-object-bytes-linux-x64 native-object-bytes-linux-arm64' || '') || '' }}
           allow-skipped-always: >-
             ${{ !inputs.native-library && (inputs.linux-only || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-                '["gpu-pr","GPU","gpu-pr-metal","GPU Metal","terrain-pr","Terrain format","terrain-pr-macos","Terrain format macOS","tooling-pr","Tooling validation","tooling-pr-macos","Tooling validation macOS","metal-test-output","Build: Metal test output","base-checks","Test: against the base","native-object-bytes-linux-x64","Test: native-object-bytes-linux-x64","native-object-bytes-linux-arm64","Test: native-object-bytes-linux-arm64"]' ||
+                '["gpu-pr","GPU","gpu-pr-metal","GPU Metal","terrain-pr","Terrain format","terrain-pr-macos","Terrain format macOS","tooling-pr","Tooling validation","tooling-pr-macos","Tooling validation macOS","metal-test-output","Build: Metal landing test output","metal-pr-test-output","Build: Metal test output","base-checks","Test: against the base","native-object-bytes-linux-x64","Test: native-object-bytes-linux-x64","native-object-bytes-linux-arm64","Test: native-object-bytes-linux-arm64"]' ||
                 needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
           full: >-
             ${{ (inputs.linux-only || inputs.native-library || needs.scope.outputs.reuse == 'true' || needs.scope.outputs.group-reuse == 'true') && 'false' ||

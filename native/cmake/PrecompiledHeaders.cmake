@@ -43,12 +43,12 @@ function(khaoz_precompile_target_headers target)
     endif()
 
     get_target_property(libraries ${target} LINK_LIBRARIES)
-    set(header standard.hpp)
+    set(header precompiled/standard.hpp)
     if("khaoz_native_gpu_deps" IN_LIST libraries)
-        set(header gpu.hpp)
+        set(header precompiled/gpu.hpp)
     endif()
     target_precompile_headers(${target} PRIVATE
-        "$<$<COMPILE_LANGUAGE:CXX>:${PROJECT_SOURCE_DIR}/cmake/precompiled/${header}>")
+        "$<$<COMPILE_LANGUAGE:CXX>:${PROJECT_SOURCE_DIR}/cmake/${header}>")
 
     # Every user of the header needs the options it was parsed with, so the smaller groups build without one.
     list(GET "${shared}" 0 source)

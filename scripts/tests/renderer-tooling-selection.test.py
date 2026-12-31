@@ -308,6 +308,8 @@ function dotnet {
                      'native/scripts/native_pdb_lines.py', 'native/scripts/native_pose_object.py',
                      'native/scripts/native_sub_builds.py', 'native/scripts/native_separate_tests.py',
                      'native/cmake/ClangClSubBuild.cmake',
+                     'native/scripts/check-checkpoint-reads.py', 'native/scripts/checkpoint_commands.py',
+                     'native/scripts/checkpoint_includes.py', 'native/scripts/write_checkpoint_identity.py',
                      'native/scripts/ninja_qualification.py'):
             for event in ('push', 'pull_request'):
                 for suite in ('items', 'nav'):

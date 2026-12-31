@@ -561,7 +561,7 @@ def cmd_expand(_args):
     if renderer not in ("ordinary", "native", "both"):
         fail(f"unsupported renderer: {renderer}")
     if bake and renderer != "ordinary":
-        fail("A golden bake takes the ordinary suite, which it draws with the managed renderer")
+        fail("A golden bake takes the ordinary suite alone")
     render_filter = os.environ.get("RENDER_FILTER", "")
     selection = implementation("VULKAN_IMPLEMENTATION", event)
     metal_selection = implementation("METAL_IMPLEMENTATION", event)

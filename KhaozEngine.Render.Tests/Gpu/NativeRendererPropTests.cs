@@ -74,15 +74,15 @@ public sealed class NativeRendererPropTests(ITestOutputHelper output)
     // An applied cluster copies the streams that its job finished. Loading its merged mesh works them out again, and
     // the two have to agree in colour, shadow and extruded hull, with narrow indices and with wide ones.
     [NativeRendererCandidateTheory]
-    [InlineData(RendererKind.Managed)]
-    [InlineData(RendererKind.Native)]
-    public void AnAppliedClusterDrawsWhatItsMergedMeshDraws(RendererKind kind)
+    [InlineData(RendererArm.Managed)]
+    [InlineData(RendererArm.Native)]
+    public void AnAppliedClusterDrawsWhatItsMergedMeshDraws(RendererArm kind)
     {
         using var gpu = OpenCandidate();
         using var preview = new Render3DPreview(gpu.GpuDevice, 208, 128, new ShadowSettings
         {
             Mode = ShadowMode.ShadowMap, ShadowMapResolution = 512, ShadowCascadeCount = 2,
-        }, kind);
+        }, (RendererKind)kind);
         Scene3D scene = preview.Scene;
         scene.Post.UseSmoothPreset();
         scene.Post.Quality.AntiAliasing = AntiAliasing.Off;

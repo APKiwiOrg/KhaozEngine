@@ -25,7 +25,7 @@ from pathlib import Path
 from compile_commands import compile_arguments, read_compile_commands
 from native_isa import CMAKE_PCH_HEADERS, audit_clang_pch
 from native_file_readers import FileReaders
-from ninja_qualification import checkpoint_hashes, ninja_program, ninja_tool
+from ninja_qualification import ninja_program, ninja_tool
 
 include_guard = import_module("check-vendored-includes")
 
@@ -177,8 +177,6 @@ class Changes:
         self.units = [Unit(entry, records) for entry in entries
                       if Path(entry["file"]).name not in CMAKE_PCH_HEADERS]
         self.objects = {unit.object for unit in self.units}
-        # A hash of a whole file includes nothing.
-        self.hashes = {path.resolve() for path in checkpoint_hashes(build)}
         self.manifest = set(manifest_inputs(build))
         self.commands = (build / "build.ninja").read_text(encoding="utf-8")
         read = self.inputs()
@@ -213,7 +211,7 @@ class Changes:
         if str(path) not in self.commands:
             return set()
         made = ninja_tool(self.build, "query", str(path)).decode("utf-8").partition("  outputs:\n")[2].split()
-        return {name for name in made if (self.build / name).resolve() not in self.objects | self.hashes}
+        return {name for name in made if (self.build / name).resolve() not in self.objects}
 
     def judge(self, path):
         """Return the units that have to parse for this path, and why that does not show enough."""

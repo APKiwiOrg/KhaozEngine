@@ -31,11 +31,11 @@ namespace KhaozEngine.Game
         /// knobs, issue #27): e.g. <c>base(options, new ShadowSettings { Mode = ShadowMode.ShadowMap, ShadowCascadeCount
         /// = 4 })</c>. All other shadow tuning stays runtime-mutable on <see cref="Scene"/>.Post.</summary>
         protected GameApp3D(in GameAppOptions options, ShadowSettings? initialShadows = null)
-            : base(ValidateRendererOption(options))
+            : base(ForgetRenderer(options))
         {
             try
             {
-                _surface3D = new Render3DSurface(Window, initialShadows, options.Renderer);
+                _surface3D = new Render3DSurface(Window, initialShadows);
             }
             catch (NativeRendererException failure)
             {
@@ -54,12 +54,10 @@ namespace KhaozEngine.Game
             _render = _surface3D.Render;
         }
 
-        static GameAppOptions ValidateRendererOption(in GameAppOptions options)
+        // The base opens the window, and a report of its failure must not name the renderer of an earlier app.
+        static GameAppOptions ForgetRenderer(in GameAppOptions options)
         {
             CrashReport.Note("renderer", null);
-            if (options.Renderer is { } renderer && !Enum.IsDefined(renderer))
-                throw new ArgumentOutOfRangeException(nameof(GameAppOptions.Renderer), renderer,
-                    "Choose the managed or native renderer.");
             return options;
         }
 
@@ -67,10 +65,6 @@ namespace KhaozEngine.Game
         protected Render3DSurface Surface3D => _surface3D;
         /// <summary>The 3D scene (<see cref="Surface3D"/>.Scene).</summary>
         protected Scene3D Scene => _surface3D.Scene;
-
-        /// <summary>Create a preview on the window's device that uses this app's scene renderer.</summary>
-        protected Render3DPreview CreatePreview(int width, int height, ShadowSettings? shadows = null)
-            => new(Window, width, height, shadows, Scene.SelectedRenderer);
 
         /// <summary>Submit 3D instances. The scene has joined the window frame's submission when this runs. Runs in
         /// the frame's PRE-RECORD phase (after <c>OnUpdate</c>, before the frame's command list opens), so it sees this

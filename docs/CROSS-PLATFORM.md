@@ -726,7 +726,7 @@ The tooling call builds its own library on a miss.
 [`nightly-windows.yml`](../.github/workflows/nightly-windows.yml) runs at 21:25 UTC and by hand. It calls
 `windows-vulkan-native` for `rest`, all nine render parts, and the eight focused native renderer parts with their receipt.
 It uses the verified Windows Product CI library and no Mac runner. It starts in the quiet CI window near the Mac run,
-with about two hours for the longest Windows part before landing traffic picks up.
+with about 100 minutes of tests in the longest Windows part before landing traffic picks up.
 
 ### Nightly results
 
@@ -2463,7 +2463,7 @@ subset and a bake write none. There the setup installs the pinned driver and lib
 
 The leg's managed shards arm no validation layer and install none. The Linux leg runs the same suite on the same
 backend under `strict` every week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
-against 98 without it (run `51439446144`), and the longest shard already takes about two hours.
+against 98 without it (run `51439446144`), and the longest shard already takes about 100 minutes.
 
 The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. It never writes them, so
 a bake dispatch leaves it out. A default run leaves the native candidate contracts and the renderer rows to the other
@@ -2561,7 +2561,7 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   late sets the time of a slice. The four shards are estimated at 25 to 29 minutes for the longest job at the median
   class order, and the three of a merge group at 17 to 20 with the shared build and 20 to 23 when each Mac compiles. The basis is in the header of `scripts/gpu-test-shards.py`.
   `ShadowCascadeCullPerfGpuTests.A_small_caster_fixture_draws_fewer_instances_with_culling` now uses a
-  small near/far fixture and fixed draw-count observations. It runs in Windows' catch-all `render-4` and
+  small near/far fixture and fixed draw-count observations. It runs in Windows' catch-all `render-9` and
   Vulkan's S-prefix `render-9`. Its dedicated Windows `render-1` and Vulkan `render-2` slices are removed,
   with every remaining shard name preserved. Each shard uploads its TRX files as
   `shard-trx-<backend>-<shard>`, which carry the per-test durations to re-balance from.

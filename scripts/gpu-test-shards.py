@@ -79,12 +79,11 @@ The shapes differ by backend:
     The slices take 738, 975 and 804 seconds at the median landing. projects-1 adds about 100 seconds of ordinary
     tests and a larger build, render-2 the window contracts of about 155 seconds. With 90 seconds of setup the longest
     job of the seven is estimated at 17 to 20 minutes with the shared build and at 20 to 23 when the Mac compiles.
-  * windows-vulkan-native runs serialised without validation. The table balances the geometric mean of the strict
-    times of run 51286986030 and the unvalidated ones of run 51462038270, about 875 minutes for Render.Tests.
-    Two TemporalFollowPhaseGpuTests sweeps of 102 and 113 minutes have a slice each. Each has one method per history
-    detail, which stay together here. The other seven slices take 86 to 98 minutes. Hosted runners differ, the
-    follow lines sweep took 43 minutes in one run and 60 in the other, so a slice can pass two hours. The
-    non-Render projects take 39 minutes together and stay on rest.
+  * windows-vulkan-native runs serialised without validation. The table balances runs 52850180287 and 52869640134,
+    716 and 741 minutes for Render.Tests, by replaying each test on it. The longest slice takes 94 and 100 minutes
+    there. The four longest methods are TemporalFollowPhaseGpuTests sweeps of 38 to 64 minutes in the slower run.
+    Hosted runners differ, the same slice took 101 minutes in one run and 136 in the other. The non-Render projects
+    take about an hour and stay on rest.
   * managed-vulkan-native runs the same tests the same way as vulkan-native and uses that table. The times
     above were measured while the managed 3D renderer was the default, so they are its own.
   * vulkan-headless-windows runs both providers of a shard one after the other under strict validation. Its table
@@ -211,12 +210,12 @@ RENDER_SLICES = {
         ("render-12", []),
     ],
     "windows-vulkan-native": [
-        ("render-1", ORTHO_Q),
-        ("render-2", PERSPECTIVE_PU),
-        ("render-3", ORTHO_PU + gpu("A", "B", "G", "I")),
-        ("render-4", [("=", PERSPECTIVE_NQ)] + gpu("TemporalFollowCameraGpuTests.")),
+        ("render-1", ORTHO_Q + gpu("TemporalFollowCameraGpuTests.")),
+        ("render-2", [PERSPECTIVE_PU_FINE] + gpu("TemporalD")),
+        ("render-3", ORTHO_PU + gpu("A", "B", "G", "I", "TemporalPerspectiveFollowGpuTests.")),
+        ("render-4", [("=", PERSPECTIVE_NQ)]),
         ("render-5", [("=", LINES), ("=", STOP)] + gpu("TemporalFollowStopGpuTests.")),
-        ("render-6", [("=", ORTHO_N)] + gpu("D", "TemporalMovingShade", "TemporalPerspectiveFollowGpuTests.")),
+        ("render-6", [PERSPECTIVE_PU_DISPLAY, ("=", ORTHO_N)] + gpu("D", "TemporalMovingShade")),
         ("render-7", gpu("S", "TemporalC", "TemporalE", "TemporalF", "TemporalG", "TemporalN", "TemporalR")),
         ("render-8", gpu("TemporalA", "TemporalM", "TemporalS", "TemporalV", "W")),
         ("render-9", []),

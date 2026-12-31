@@ -1824,6 +1824,9 @@ def check_metal_reused_archive(scratch):
         "Download the managed Metal shard from the PR run", "Check the PR archive tree before using the managed Metal shard",
         "Download the managed Metal shard", "Stage the managed output and verified Mac library", "Build the shard in Release"))
     assert steps.index(fetch) < steps.index(verify) < steps.index(stage)
+    prebuilt_steps = [step for step in steps if step.get("name") in (
+        "Select the shard build inputs", "Test: native physics canary")]
+    assert len(prebuilt_steps) == 2
     archive_dir = scratch / "metal-test-output"
     archive_dir.mkdir()
     archive = archive_dir / "render.tar.zst"
@@ -1842,17 +1845,19 @@ def check_metal_reused_archive(scratch):
             archive.write_bytes(b"managed output")
         if tree is not None:
             marker.write_text(tree + "\n")
-        updates, summary = scratch / "env", scratch / "summary"
+        updates, summary = scratch / "outputs", scratch / "summary"
         updates.write_text("")
         summary.write_text("")
         env = {key: context.text(value) for key, value in select["env"].items()}
         decision = subprocess.run(["bash", "-c", select["run"]], check=True, capture_output=True, text=True, cwd=ROOT,
                                   env={**os.environ, **env, "METAL_TEST_OUTPUT": "render", "RUNNER_TEMP": str(scratch),
-                                       "GITHUB_ENV": str(updates), "GITHUB_STEP_SUMMARY": str(summary)})
+                                       "GITHUB_OUTPUT": str(updates), "GITHUB_STEP_SUMMARY": str(summary)})
         for line in updates.read_text().splitlines():
             key, value = line.split("=", 1)
-            context.values[f"env.{key}"] = value
+            context.values[f"steps.{verify['id']}.outputs.{key}"] = value
         assert (context.runs(stage), context.runs(build)) == (use, not use), ("tree check and local fallback", case)
+        for candidate in prebuilt_steps:
+            assert context.value(candidate["env"]["PREBUILT"]) == use, (case, candidate["name"])
         lines = decision.stdout.splitlines()
         assert len(lines) == 1 and summary.read_text() == decision.stdout and lines[0].startswith("Metal tests: ") and (
             run_id in lines[0] and ("fetched" if use else "compiled") in lines[0]), (
@@ -1871,7 +1876,7 @@ def check_metal_reused_archive(scratch):
     script = verify["run"]
     for case, removed, guard in (
         (different, ' || [[ "$archive_tree" != "$tree" ]]', "tree check and local fallback"),
-        (missing, 'echo \'METAL_TEST_OUTPUT=\' >> "$GITHUB_ENV"', "tree check and local fallback"),
+        (missing, 'echo \'fallback=true\' >> "$GITHUB_OUTPUT"', "tree check and local fallback"),
         (matching, '''printf 'Metal tests: %s\\n' "$message" | tee -a "$GITHUB_STEP_SUMMARY"''',
          "one Metal test source line in the log and job summary"),
     ):

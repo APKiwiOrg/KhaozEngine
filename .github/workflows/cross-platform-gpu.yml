@@ -990,6 +990,7 @@ jobs:
           run-id: ${{ inputs.metal-test-output-run }}
 
       - name: Check the PR archive tree before using the managed Metal shard
+        id: pr-metal-tree
         if: env.METAL_TEST_OUTPUT != '' && inputs.metal-test-output-run != ''
         shell: bash
         env:
@@ -1007,7 +1008,7 @@ jobs:
             reason=''
           fi
           if [[ -n "$reason" ]]; then
-            echo 'METAL_TEST_OUTPUT=' >> "$GITHUB_ENV"
+            echo 'fallback=true' >> "$GITHUB_OUTPUT"
             message="compiled here, because $reason (run $PR_RUN)"
           else
             message="fetched from run $PR_RUN, tree $tree"
@@ -1016,11 +1017,11 @@ jobs:
 
       # Only one primary shard per OS saves the slangc download because every job on that OS shares its cache key.
       - uses: ./.github/actions/slangc-cache
-        if: env.METAL_TEST_OUTPUT == ''
+        if: env.METAL_TEST_OUTPUT == '' || steps.pr-metal-tree.outputs.fallback == 'true'
         with:
           save: ${{ matrix.osPrimary == '1' }}
       - uses: ./.github/actions/shader-stage-cache
-        if: env.METAL_TEST_OUTPUT == ''
+        if: env.METAL_TEST_OUTPUT == '' || steps.pr-metal-tree.outputs.fallback == 'true'
 
       # local-feed is git-ignored (dev inner-loop); create it so the nuget.config 'local' source resolves.
       - run: mkdir -p local-feed
@@ -1063,6 +1064,7 @@ jobs:
           PLAN: ${{ matrix.plan }}
           SHARD: ${{ matrix.shard }}
           NATIVE_RENDERER: ${{ matrix.nativeRenderer }}
+          PREBUILT: ${{ env.METAL_TEST_OUTPUT != '' && steps.pr-metal-tree.outputs.fallback != 'true' }}
         run: |
           target=KhaozEngine.slnx
           if [ "$NATIVE_RENDERER" = true ]; then
@@ -1070,7 +1072,7 @@ jobs:
           elif [ -n "$SHARD" ]; then
             mkdir -p TestResults
             target=TestResults/gpu-build.slnx
-            if [ -n "$METAL_TEST_OUTPUT" ]; then
+            if [ "$PREBUILT" = true ]; then
               python3 -B scripts/metal-test-output.py check-workspace
               python3 -B scripts/metal-test-output.py solution "$PLAN" "$SHARD" "$target"
             else
@@ -1171,7 +1173,7 @@ jobs:
           path: ${{ runner.temp }}/metal-test-output
 
       - name: Stage the managed output and verified Mac library
-        if: env.METAL_TEST_OUTPUT != ''
+        if: env.METAL_TEST_OUTPUT != '' && steps.pr-metal-tree.outputs.fallback != 'true'
         shell: bash
         env:
           BUILD_TARGET: ${{ steps.build-inputs.outputs.target }}
@@ -1182,7 +1184,7 @@ jobs:
 
       # Build the shard's test roots and their references, never another shard's test projects (#1472).
       - name: Build the shard in Release
-        if: env.METAL_TEST_OUTPUT == ''
+        if: env.METAL_TEST_OUTPUT == '' || steps.pr-metal-tree.outputs.fallback == 'true'
         run: |
           if [ "$GPU_BACKEND" = vulkan-native ]; then
             sh scripts/print-processor-facts.sh
@@ -1204,9 +1206,11 @@ jobs:
         if: >-
           env.PHYSICS_STAGE_REQUIRED == 'true' && !matrix.nativeRenderer
         shell: bash
+        env:
+          PREBUILT: ${{ env.METAL_TEST_OUTPUT != '' && steps.pr-metal-tree.outputs.fallback != 'true' }}
         run: |
           args=()
-          if [ -n "$METAL_TEST_OUTPUT" ]; then args+=(--no-build); fi
+          if [ "$PREBUILT" = true ]; then args+=(--no-build); fi
           sh scripts/test-native-physics-stage.sh "${args[@]}"
 
       - name: Prepare the Windows Vulkan provider

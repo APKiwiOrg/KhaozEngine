@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -120,6 +121,8 @@ class page_sources {
     [[nodiscard]] const chain_row& chain(std::string_view reference) const;
     /// The transform of a floor as the exact bytes of its row, by the exact bytes of its id.
     [[nodiscard]] std::optional<std::string_view> moved_floor(std::string_view floor) const noexcept;
+    /// The whole row that moves a record, by the exact bytes of its id.
+    [[nodiscard]] std::optional<std::string_view> moved_record(std::string_view record) const noexcept;
 
   private:
     void keep(std::uint64_t bytes);
@@ -127,6 +130,8 @@ class page_sources {
     void read_transforms(const square_pieces& square);
     void read_buildings(const square_pieces& square, folder_buildings& buildings);
     void read_chains(std::size_t at, const square_pieces& square);
+    void read_outside_floors(const fp::FpScope& scope, const map_pieces& pieces, folder_buildings& buildings);
+    void keep_wanted(const standing_parts& parts, std::set<std::string, std::less<>>& wanted);
     void read_seats(const fp::FpScope& scope, const map_pieces& pieces);
 
     folder_budget& budget_;
@@ -137,6 +142,7 @@ class page_sources {
     std::map<std::string, lattice_frame, std::less<>> frames_;
     std::map<anchored_name, chain_row> chains_;
     std::map<std::string_view, std::string_view> moved_floors_;
+    std::map<std::string_view, std::string_view> moved_records_;
 };
 
 /// An object as its row describes it. Its texts live as long as the reading.

@@ -440,6 +440,78 @@ TEST_CASE("a chunk short of samples, scopes or faces ends its plant window and l
     }
 }
 
+TEST_CASE("each face of a chunk takes 2560 of the bytes that are left" *
+          doctest::test_suite("map_scene_plant_window")) {
+    const auto source = open_scene({"shore", "whole"});
+    plant_run reference(source, shore_scope());
+    REQUIRE(reference.window.advance() == window_state::working);
+    std::size_t largest = 0;
+    std::int64_t faces = 0, held = 0;
+    for (std::size_t piece = 1; reference.window.state() == window_state::working; ++piece) {
+        const auto before = reference.held(), prepared = reference.window.admitted().prepared_faces;
+        reference.window.advance();
+        const auto more = static_cast<std::int64_t>(reference.window.admitted().prepared_faces - prepared);
+        if (more > faces) {
+            largest = piece;
+            faces = more;
+            held = static_cast<std::int64_t>(before);
+        }
+    }
+    REQUIRE(faces > 0);
+    for (const std::int64_t missing : {0, 1}) {
+        CAPTURE(missing);
+        window_limits limits;
+        limits.scene.demand.prepared_bytes = held + 2560 * faces - missing;
+        plant_run run(source, shore_scope(), limits);
+        for (std::size_t piece = 0; piece < largest; ++piece)
+            REQUIRE(run.window.advance() == window_state::working);
+        CHECK((run.window.advance() == window_state::refused) == (missing != 0));
+    }
+}
+
+TEST_CASE("a declared limit of bytes holds for all chunks of a window together" *
+          doctest::test_suite("map_scene_plant_window")) {
+    // Without the plants of the first chunk, the last one needs the most.
+    auto text = file("fixtures/map/maps/shore/whole.json");
+    constexpr std::string_view end = "},\n";
+    const auto chunk = text.find("          {\n            \"x\": 0,");
+    REQUIRE(chunk != std::string::npos);
+    text.erase(chunk, text.find(end, chunk) + end.size() - chunk);
+    const auto source = open_scene({"shore", "memory", text});
+    const auto scope = shore_scope();
+
+    window_inputs inputs(*source.map, source.generation, scope, {});
+    scene_foliage_discovery_work work;
+    const auto capture = capture_window_plants(inputs, window_plant_limits{}.owner_candidates, work);
+    const auto least_for = [&](const window_plant_key& key) {
+        std::int64_t refused = -1, enough = 1'000'000;
+        while (enough - refused > 1) {
+            scene_plant_limits limits;
+            limits.bytes = refused + (enough - refused) / 2;
+            const auto made = generate_scene_plant_chunk(*capture.kernel, capture.layers[key.layer], key.chunk, limits);
+            (made.status == plant_status::complete ? enough : refused) = limits.bytes;
+        }
+        return enough;
+    };
+    plant_run reference(source, scope);
+    REQUIRE(reference.finish() == window_state::whole);
+    const auto& chunks = reference.plants.rows()->chunks;
+    REQUIRE(chunks.size() > 1);
+    std::int64_t before = 0;
+    const auto alone = least_for(chunks.back()->key);
+    for (const auto& other : std::span(chunks).first(chunks.size() - 1)) {
+        CHECK(least_for(other->key) <= alone);
+        before += static_cast<std::int64_t>(other->charge.bytes());
+    }
+    for (const auto bytes : {alone, alone + before}) {
+        CAPTURE(bytes);
+        window_limits limits;
+        limits.plants.declared.emplace().bytes = bytes;
+        plant_run run(source, scope, limits);
+        CHECK((run.finish() == window_state::whole) == (bytes > alone));
+    }
+}
+
 TEST_CASE("a window reads map.json at its start and at its end, and a change before the end refuses it" *
           doctest::test_suite("map_scene_plant_window")) {
     map_trace::scratch_folder folder;

@@ -1,3 +1,4 @@
+#include "map_folder_copy.hpp"
 #include "map_folder_fixture.hpp"
 #include "map_prefab_inventory_trace.hpp"
 
@@ -193,12 +194,14 @@ TEST_CASE("an edit changes only the digests that cover it" * doctest::test_suite
         edit{"wall side", R"("facing":0)", R"("facing":1)", {"rooms"}},
         edit{"light power", R"("intensity":1)", R"("intensity":2)", {"lights"}},
         edit{"ground height", "AAAAAAAAAAAAAAAAZAAAAA==", "AAAAAAAAAAAAAAAAyAAAAA==", {"ground"}},
-        // The cell in base64: underlay 1 to 2, overlay 2 to 3, Blocked off, FeatherOverlay off, overlay 2 to 0.
+        // The cell in base64: underlay 1 to 2, overlay 2 to 3, Blocked off, FeatherOverlay off, overlay 2 to 0, NoDraw
+        // on.
         edit{"ground material", "AQACAAIBEQA=", "AgACAAIBEQA=", {"paint"}},
         edit{"overlay material", "AQACAAIBEQA=", "AQADAAIBEQA=", {"paint"}},
         edit{"walking flag", "AQACAAIBEQA=", "AQACAAIBEAA=", {"ground"}},
         edit{"feather", "AQACAAIBEQA=", "AQACAAIBAQA=", {"paint"}},
         edit{"cut without an overlay", "AQACAAIBEQA=", "AQAAAAIBEQA=", {"ground", "paint"}},
+        edit{"hidden cell", "AQACAAIBEQA=", "AQACAAIBGQA=", {"ground"}},
     };
     const khaoz::fp::FpScope scope;
     const auto before = digest_square_kinds(scope, example_square(), {});
@@ -229,6 +232,11 @@ TEST_CASE("an edit changes only the digests that cover it" * doctest::test_suite
         const auto digests = digest_square_kinds(scope, example_square(), paint);
         CHECK(changed_kinds(before, digests) == std::set<std::string>{"ground"});
         CHECK_FALSE(digests[static_cast<std::size_t>(square_kind::ground)]);
+        // There a cell that is not drawn paints nothing.
+        auto hidden = example_square();
+        const auto patch = changed(std::string(example_patch), {"AQACAAIBEQA=", "AQACAAIBGQA="});
+        hidden.patches.front() = patch;
+        CHECK(changed_kinds(digests, digest_square_kinds(scope, hidden, paint)) == std::set<std::string>{"paint"});
     }
     SUBCASE("a square without a row has no digest") {
         for (const auto& digest : digest_square_kinds(scope, {}, {}))
@@ -423,6 +431,25 @@ TEST_CASE("the models page holds the digests of the models in use" * doctest::te
     }
     CHECK(maps == 4);
     CHECK(prefabs == 3);
+}
+
+TEST_CASE("the floors that a prefab file holds itself belong to its solid digest" *
+          doctest::test_suite("map_folder_digests")) {
+    const khaoz::fp::FpScope scope;
+    constexpr std::string_view scene = "packed-local";
+    const auto table = read_bytes("fixtures/map/prefab-inventory.tsv");
+    const auto lines = split(table, '\n');
+    const auto line = std::ranges::find_if(lines, [&](std::string_view text) { return split(text, '\t')[1] == scene; });
+    REQUIRE(line != lines.end());
+    const auto opened = open_map::from_memory(split(*line, '\t')[2]);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto lease = std::get<std::unique_ptr<open_map>>(opened)->lease();
+    const auto verified = verify_assets(map_prefab_inventory_trace::source(*lease.picture().root, scene));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+    model_digests models(scope, *std::get<std::shared_ptr<const verified_assets>>(verified));
+    // A second writer has made these.
+    CHECK(models.prefab_solid("house") == "84ab73576436c4d1d2162efb2a3f395d");
+    CHECK(models.prefab_boxes("house") == "217124e73de087ae6a26be38e1b536a0");
 }
 
 TEST_CASE("every thing of the public maps gives its written digest" * doctest::test_suite("map_folder_digests")) {

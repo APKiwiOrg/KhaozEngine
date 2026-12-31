@@ -105,15 +105,22 @@ class reach_finder {
     void add_buildings(std::span<const standing_parts> buildings) {
         each(thing_list::instance, [&](std::size_t at, std::string_view row) {
             auto box = buildings[at].box;
+            const auto cover = [&](const scene_box& part) { box = box ? scene_union(*box, part) : part; };
+            std::vector<posed_floor> floors;
+            for (const auto& [floor, points] : buildings[at].outside) {
+                const auto pose = sources_.pose("Surface", floor);
+                cover(widened_box({sources_.frame(floor), points, pose}));
+                if (pose)
+                    floors.emplace_back(floor, *pose);
+            }
             for (const auto& light : buildings[at].lights) {
                 const auto pose = scene_value(compose_pose(scope_, sources_.seat(light.owner), light.local));
-                const auto lit = light_box(light.position, light.radius, pose);
-                box = box ? scene_union(*box, lit) : lit;
+                cover(light_box(light.position, light.radius, pose));
             }
             if (!box)
                 return;
             add({thing_kind::instance, canonical_object(row).at("id")}, widened_area(*box),
-                [&] { return digests_->instance(row); });
+                [&] { return digests_->instance(row, floors); });
         });
     }
 
@@ -207,9 +214,12 @@ class reach_finder {
         // A digest with its node of the map.
         if (!budget_.charge(128))
             throw budget_exceeded{};
-        const auto& square = pieces_.squares[chain.square];
-        const budget_room room(budget_, rows_room(square));
-        const auto rows = rows_of(square);
+        // Of its square a chain takes only the row that moves it, so many chains never read the square again.
+        square_rows rows;
+        if (const auto moved = sources_.moved_record(canonical_object(chain.row).at("id")))
+            rows.things[static_cast<std::size_t>(thing_list::transform)].push_back(*moved);
+        // A point takes less room than the text that names its floor.
+        const budget_room room(budget_, 512 + 2 * chain.row.size());
         return chains_.emplace(chain.row.data(), thing_digests(scope_, rows).record(chain.row, digest_sources()))
             .first->second;
     }

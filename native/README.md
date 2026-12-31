@@ -7448,8 +7448,10 @@ digits in the place of walls. `map.json` goes the same way when the map opens.
 `write_pages` takes `map.json`, all pieces and the checked models, and never looks at an old page. It writes nothing to a
 disk. The code of format 9 says what a building, an object with floors or a light covers. A position is computed as
 `MapEffectiveTransform.Compose` does it, from the binary32 numbers of the rows, so packing or unpacking a building
-changes no place. A name of nothing that lives is `missing_target`, and a name or a number that is there twice is
-`number_refused`, both at the row. The rows of one square at a time stand in the types of format 9. The budget is charged
+changes no place. A name of nothing that lives is `missing_target`, with `names` for the row and for what it looks for,
+and a name or a number that is there twice is `number_refused`, both at the row. `folder_homes` also knows the floors,
+rooms and lights that the model of an object brings: `home_row::object` names that object, and no page gets such a name.
+One patch in the files of two squares and an object far outside of its square are left to a rebuild. The rows of one square at a time stand in the types of format 9. The budget is charged
 for them, for what stays of every row and for the text of each page before it grows. `write_pages` makes the pages of
 the whole map at once, so its time and memory grow with the world. A world of 4,200 dense squares without plants, 9,165
 files, takes 15 to 21 s on a hosted Linux runner and 32 to 40 s on Windows, with less than 0.8 GB of memory. Only a
@@ -7458,7 +7460,7 @@ conversion or a rebuild does that, never a player who opens a map.
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.
 
-`worlddata.MapFolderDigests` holds every name against a written answer, sixteen single edits against the kinds that
+`worlddata.MapFolderDigests` holds every name against a written answer, seventeen single edits against the kinds that
 they may change, the digest of every thing in the six public maps, and all digests in the pages of these maps in
 `tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
 parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
@@ -7466,7 +7468,10 @@ loads their squares, changes the rows and every value of `map.json`, and `worldd
 Each expects the fault, the file and the line. `worlddata.MapFolderWriting` writes every file of the same maps again
 and compares the bytes. `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
-its marker must keep its place. `worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects
+its marker must keep its place. `worlddata.MapFolderBorder` does the same with a made-up map whose things reach over the
+border of two regions: walls on floors outside, things on the floor that a model brings, lines, openings and lights.
+`MapFolderBorderTraceTests` writes its rows, the points of its things and what format 9 finds in each square.
+`worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects
 and four floors, and lets the writer make its pages. It opens them, loads a window of 42 squares and finds names and
 numbers among many pages. `worlddata.MapFolderMemory` compares what is charged with what is allocated and lets every
 allocation fail once. It also opens three made-up worlds with 256 to 9,216 squares. Opening reads two files in each of

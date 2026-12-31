@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <iterator>
 #include <new>
 #include <utility>
@@ -120,6 +121,18 @@ std::string open_object(std::string_view row, std::span<const std::string_view> 
     for (const auto& member : object.members())
         if (!names_contain(left_out, member.name))
             text.append(text.size() == 1 ? "\"" : ",\"").append(member.name).append("\":").append(member.value);
+    return text;
+}
+
+/// The parts one after the other, in a text that never takes more memory than they need.
+std::string glued(std::initializer_list<std::string_view> parts) {
+    std::size_t size = 0;
+    for (const auto part : parts)
+        size += part.size();
+    std::string text;
+    text.reserve(size);
+    for (const auto part : parts)
+        text.append(part);
     return text;
 }
 
@@ -380,16 +393,16 @@ bool row_form::settings(const canonical_object& settings, folder_budget& budget)
         resolver && !same_object(type_named("MapResolverIdentityDoc"), *resolver, budget))
         return false;
     if (const auto water = settings.find("water"))
-        if (!same_block(read_water, open_object(*water).append(R"(,"bodies":[]})"), budget))
+        if (!same_block(read_water, glued({water->substr(0, water->size() - 1), R"(,"bodies":[]})"}), budget))
             return false;
     if (settings.find("prefabs") || settings.find("buildingIntent") || settings.find("foliage")) {
         const row_form form(settings);
         if (settings.find("prefabs") &&
-            !same_block(read_prefab_set, form.prefabs_ + R"(,"instances":[],"transfers":[]})", budget))
+            !same_block(read_prefab_set, glued({form.prefabs_, R"(,"instances":[],"transfers":[]})"}), budget))
             return false;
         if (settings.find("buildingIntent") &&
             !same_block(read_building_intent,
-                        form.intent_ + R"(,"roofLinks":[],"roofGroups":[],"lights":[],"markers":[]})", budget))
+                        glued({form.intent_, R"(,"roofLinks":[],"roofGroups":[],"lights":[],"markers":[]})"}), budget))
             return false;
         if (const auto foliage = settings.find("foliage");
             foliage && !all_in_list(canonical_object(*foliage).at("layers"), budget,
@@ -397,8 +410,8 @@ bool row_form::settings(const canonical_object& settings, folder_budget& budget)
             return false;
         for (const auto& layer : form.layers_)
             if (!same_block(read_foliage,
-                            form.foliage_ + R"(,"layers":[)" + layer.text +
-                                R"(,"exceptionMasks":[],"ownerSupports":[],"chunks":[]}]})",
+                            glued({form.foliage_, R"(,"layers":[)", layer.text,
+                                   R"(,"exceptionMasks":[],"ownerSupports":[],"chunks":[]}]})"}),
                             budget))
                 return false;
     }

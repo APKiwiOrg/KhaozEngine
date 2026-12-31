@@ -103,6 +103,10 @@ TEST_CASE("a name without a target is refused at the row that holds it") {
              text_change{R"("yaw":0,"scale":1,"tags":[],"supportBinding":{"kind":"Space","spaceId":"a/room")",
                          R"("yaw":0,"scale":1,"tags":[],"supportBinding":{"kind":"Space","spaceId":"a/loft")"},
              text_change{R"("numericId":"116","assetId":"item")", R"("numericId":"116","assetId":"iten")"},
+             // The attachment of the deck has taken its floor over, so the model brings no other one.
+             text_change{
+                 R"("supportBinding":{"kind":"Surface","surfaceId":"prefab/b/Surface/deck%2Fdeck-support%2Ffloor")",
+                 R"("supportBinding":{"kind":"Surface","surfaceId":"b/deck/deck-support/floor")"},
              text_change{R"("id":"tower","resourceId":"tower")", R"("id":"tower","resourceId":"spire")"},
              text_change{R"("instanceId":"bath","binding":{"child":{"kind":"Light")",
                          R"("instanceId":"balh","binding":{"child":{"kind":"Light")"},
@@ -112,11 +116,20 @@ TEST_CASE("a name without a target is refused at the row that holds it") {
              text_change{R"("rooms":[{"scope":"World","kind":"Record","id":"a/room")",
                          R"("rooms":[{"scope":"World","kind":"Record","id":"a/loft")"},
              text_change{R"("paintTargetSurfaceId":"exterior")", R"("paintTargetSurfaceId":"interior")"},
-             // The name of a removed building is kept, and nothing that lives has it.
              text_change{R"({"roof":{"scope":"World","kind":"Placement","id":"bath/roof")",
-                         R"({"roof":{"scope":"World","kind":"Placement","id":"canopy/roof")"},
+                         R"({"roof":{"scope":"World","kind":"Placement","id":"bath/reef")"},
+             // The name of a removed building is kept, and nothing that lives has it.
+             text_change{R"("roof":{"scope":"World","kind":"Placement","id":"bath/roof"},"rooms")",
+                         R"("roof":{"scope":"World","kind":"Placement","id":"canopy/roof"},"rooms")"},
          })
         check(yard, models, "pieces/s_0_-1.things.jsonl", lost);
+    // The room around a building by its name and by its patch, and a medium of map.json.
+    check(yard, models, "pieces/s_0_-1.things.jsonl",
+          {R"("parentSpace":{"id":"exterior",)", R"("parentSpace":{"id":"interior",)"});
+    check(yard, models, "pieces/s_0_-1.things.jsonl",
+          {R"("parentSpace":{"id":"exterior","anchor":{"surfaceId":"exterior","slotX":"0")",
+           R"("parentSpace":{"id":"exterior","anchor":{"surfaceId":"exterior","slotX":"1")"});
+    check(yard, models, "pieces/s_0_-1.things.jsonl", {R"("medium":"bath/water")", R"("medium":"mud")"});
     check(cave, models_of("cave"), "pieces/s_0_0.ground.jsonl",
           {R"("lowerChain":{"id":"back-wall-lower")", R"("lowerChain":{"id":"back-wall-loser")"});
 }
@@ -213,13 +226,159 @@ TEST_CASE("a name and a number stand once in a whole map") {
         CHECK(failure.line.has_value());
     };
     check({R"("id":"post")", R"("id":"crate")"}, std::nullopt);
+    // A floor of map.json, and an area of another square.
+    check({R"("surface":{"id":"ledge")", R"("surface":{"id":"exterior")"}, std::nullopt);
+    check({R"("name":"pond")", R"("name":"green")"}, std::nullopt);
     check({R"("numericId":"117")", R"("numericId":"116")"}, 116);
+    // A removed building keeps this one for another name.
+    check({R"("numericId":"117")", R"("numericId":"114")"}, 114);
     // One above the old mark, one above the mark of a square, and one of a square that is not there.
     check({R"("numericId":"117")", R"("numericId":"119")"}, 119);
     for (const square_place giver : {square_place{0, -1}, square_place{-32768, -32768}}) {
         const auto number = number_of({giver, 1}).value_or(0);
         check({R"("numericId":"117")", "\"numericId\":\"" + std::to_string(number) + "\""}, number);
     }
+}
+
+TEST_CASE("an object, a spawn and an area have a name that a person can see") {
+    const map_copy copy("yard");
+    const auto models = models_of("yard");
+    struct named_row {
+        std::string_view file;
+        std::string_view start;
+        std::string_view name;
+    };
+    constexpr std::string_view west = "pieces/s_-1_-1.things.jsonl", east = "pieces/s_0_-1.things.jsonl";
+    for (const auto& [file, start, name] : {named_row{west, R"({"placement":{"id":)", R"("post")"},
+                                            {west, R"({"area":{"order":1,"name":)", R"("pond")"},
+                                            {east, R"({"spawn":{"id":)", R"("rat")"},
+                                            {east, R"({"playerSpawn":{"id":)", R"("gate")"}}) {
+        CAPTURE(start);
+        const auto before = copy.read(file);
+        const auto old = std::string(start).append(name);
+        const auto line = std::ranges::count(before.substr(0, before.find(old)), '\n') + 1;
+        for (const std::string_view blank : {R"("")", R"(" ")", R"("\t\u00A0\u2003\u3000")"}) {
+            CAPTURE(blank);
+            copy.write({file, changed(before, {old, std::string(start).append(blank)})});
+            const auto answer = pages_of(copy.path(""), models);
+            const auto& failure = refused(answer);
+            CHECK(failure.fault == folder_fault::malformed);
+            CHECK(folder_path(failure.file) == file);
+            CHECK(failure.line == static_cast<std::uint64_t>(line));
+        }
+        // A space without a width is a letter for format 9.
+        copy.write({file, changed(before, {old, std::string(start).append(R"("\u200B")")})});
+        CHECK(std::holds_alternative<written_files>(pages_of(copy.path(""), models)));
+        copy.write({file, before});
+    }
+}
+
+TEST_CASE("a transform and an attachment stand beside a living owner") {
+    const map_copy copy("yard");
+    const auto models = models_of("yard");
+    constexpr std::string_view file = "pieces/s_0_-1.things.jsonl";
+    const auto before = copy.read(file);
+    const auto line_of = [](std::string_view text, std::size_t at) {
+        return static_cast<std::uint64_t>(std::ranges::count(text.substr(0, at), '\n') + 1);
+    };
+    // Puts one more transform in its place among the others.
+    const auto with_transform = [&](std::string_view kind, std::string_view owner) {
+        constexpr std::string_view start = R"({"transform":{"kind":")";
+        const auto head = [&](std::string_view of, std::string_view id) {
+            return std::string(start).append(of).append(R"(","ownerId":")").append(id).append("\"");
+        };
+        const auto made = head(kind, owner);
+        auto at = before.find(start);
+        while (before.substr(at, start.size()) == start &&
+               before.substr(at, before.find(",\"transform\"", at) - at) < made)
+            at = before.find("\n\n", at) + 2;
+        auto text = before;
+        text.insert(at, made + R"(,"transform":{"x":5,"y":1,"z":-7,"yawRadians":0.25,"scale":1},"sourceDigest":")" +
+                            std::string(64, 'a') + "\"}}\n\n");
+        return std::pair(text, at);
+    };
+    struct owned_row {
+        std::string_view kind;
+        std::string_view owner;
+        bool stands;
+    };
+    // Format 9 lets each of these through. It moves only the first two and the floor of map.json, and that floor
+    // would stand in things.
+    for (const auto& [kind, owner, stands] :
+         {owned_row{"Placement", "crate", true},
+          {"Light", "beacon", true},
+          {"Surface", "exterior", false},
+          // Children of a packed building, one by its own name and one that a model brings.
+          {"Placement", "a/roof", false},
+          {"Surface", "prefab/a/Surface/deck%2Fdeck-support%2Ffloor", false},
+          // The child of a removed building, a building, a thing of another kind and a thing of another square.
+          {"Placement", "canopy/roof", false},
+          {"Placement", "tower", false},
+          {"Marker", "crate", false},
+          {"Placement", "post", false},
+          {"Placement", "ghost", false},
+          {"WaterMedium", "ghost", false}}) {
+        CAPTURE(kind);
+        CAPTURE(owner);
+        const auto [text, at] = with_transform(kind, owner);
+        copy.write({file, text});
+        const auto answer = pages_of(copy.path(""), models);
+        CHECK(std::holds_alternative<written_files>(answer) == stands);
+        if (stands)
+            continue;
+        const auto& failure = refused(answer);
+        CHECK(failure.fault == folder_fault::missing_target);
+        CHECK(failure.line == line_of(text, at));
+        REQUIRE(failure.names);
+        CHECK(failure.names->thing == named_thing{"transform", std::string(owner)});
+        REQUIRE(failure.names->target);
+        CHECK(failure.names->target->name == owner);
+        CHECK(failure.names->target->kind == (kind == "Placement" ? "placement"
+                                              : kind == "Surface" ? "surface"
+                                              : kind == "Marker"  ? "marker"
+                                                                  : "medium"));
+    }
+
+    constexpr std::string_view attachment = R"({"attachment":{"placementId":"b/deck","resourceId":"deck-support")";
+    const auto row = before.find(attachment);
+    for (const std::string_view owner : {"canopy/roof", "ghost", "post", "tower", "tower/deck"}) {
+        CAPTURE(owner);
+        const auto other = std::string(R"({"attachment":{"placementId":")").append(owner);
+        copy.write({file, changed(before, {attachment, other + R"(","resourceId":"deck-support")"})});
+        const auto answer = pages_of(copy.path(""), models);
+        const auto& failure = refused(answer);
+        CHECK(failure.fault == folder_fault::missing_target);
+        CHECK(failure.line == line_of(before, row));
+        REQUIRE(failure.names);
+        CHECK(failure.names->thing == named_thing{"attachment", "deck-support"});
+        CHECK(failure.names->target == named_thing{"placement", std::string(owner)});
+    }
+    // Once retired it names nothing, so its object and its children can be gone.
+    auto retired = before.substr(row, before.find('\n', row) - row);
+    const auto size = retired.size();
+    retired = changed(std::move(retired), {R"("placementId":"b/deck")", R"("placementId":"ghost")"});
+    retired = changed(std::move(retired), {R"("worldId":"prefab/b/)", R"("worldId":"prefab/ghost/)"});
+    retired.insert(retired.size() - 2, R"(,"retired":true)");
+    copy.write({file, std::string(before).replace(row, size, retired)});
+    const auto answer = pages_of(copy.path(""), models);
+    if (const auto* failure = std::get_if<folder_failure>(&answer))
+        FAIL_CHECK(describe(*failure));
+}
+
+TEST_CASE("a roof that is gone may stay in the list of the roofs, and leads nowhere") {
+    const map_copy copy("yard");
+    constexpr std::string_view file = "pieces/s_-1_-1.things.jsonl", post = R"({"placement":{"id":"post")";
+    const auto before = copy.read(file);
+    const auto row = before.find(post);
+    const auto end = before.find("\n\n", row) + 2;
+    // The object of the removed building stood in the other square.
+    copy.write(
+        {file, std::string(before).insert(end, R"({"roof":{"scope":"World","kind":"Placement","id":"canopy/roof"}})"
+                                               "\n\n")});
+    const auto answer = pages_of(copy.path(""), models_of("yard"));
+    if (const auto* failure = std::get_if<folder_failure>(&answer))
+        FAIL(describe(*failure));
+    CHECK(rows_with(answer, folder_kind::reach, "canopy/roof").empty());
 }
 
 TEST_CASE("a removed building names nothing") {
@@ -330,10 +489,13 @@ TEST_CASE("a transform keeps its binary64 value, and an object carries its light
 
 TEST_CASE("a building has the same marker packed and unpacked, where binary32 rounds its place") {
     const map_copy copy("yard");
+    constexpr std::string_view room_outside = "pieces/s_0_-4.ground.jsonl";
+    const auto ground = copy.read(room_outside);
     std::filesystem::remove_all(copy.path("pieces"));
     std::filesystem::create_directory(copy.path("pieces"));
+    copy.write({room_outside, ground});
     const auto models = models_of("yard");
-    const auto text = read_bytes("fixtures/map/unpacked-marker.tsv");
+    const auto text = read_bytes("fixtures/map/unpacked-marker.tsv"), settings = copy.read("map.json");
     const auto page_row = [&](std::string_view state, folder_kind kind, std::string_view part,
                               const text_change& change = {}) {
         square_rows rows;
@@ -342,6 +504,10 @@ TEST_CASE("a building has the same marker packed and unpacked, where binary32 ro
                 for (std::size_t list = 0; list < thing_list_names.size(); ++list)
                     if (thing_list_names[list] == cells[1])
                         rows.things[list].push_back(cells[2]);
+        // Packed, the building brings this medium itself.
+        copy.write({"map.json", state == "packed"
+                                    ? changed(settings, {R"("key": "bath/water")", R"("key": "pond/water")"})
+                                    : settings});
         folder_budget budget;
         copy.write({"pieces/s_0_-1.things.jsonl", changed(write_things({0, -1}, "\"yard\"", 0, rows, budget), change)});
         const auto answer = pages_of(copy.path(""), models);
@@ -353,6 +519,10 @@ TEST_CASE("a building has the same marker packed and unpacked, where binary32 ro
     };
     constexpr std::string_view marker = R"(["marker","bath/entry")";
     const auto packed = page_row("packed", folder_kind::places, marker);
+    // Beside a medium of the same name in map.json the building is refused.
+    copy.write({"map.json", settings});
+    const auto twice = pages_of(copy.path(""), models);
+    CHECK(refused(twice).fault == folder_fault::number_refused);
     CHECK(page_row("unpacked", folder_kind::places, marker) == packed);
     // Computed from the binary32 numbers of the building. Their decimal texts would give 4.491554280037548.
     CHECK(packed == R"(["marker","bath/entry","Bath entry","entrance",null,true,4.491554188015396,1,)"

@@ -43,7 +43,7 @@ template <typename Value> const Value& given(const folder_answer<std::optional<V
 
 /// The failure in an answer. Without one the test goes on, so that a table of changes names every one that is accepted.
 template <typename Value> const folder_failure& refused(const folder_answer<Value>& answer) {
-    static constexpr folder_failure nothing{folder_fault::out_of_memory, {folder_kind::places, {-1, -1}}};
+    static const folder_failure nothing{folder_fault::out_of_memory, {folder_kind::places, {-1, -1}}};
     const auto* found = std::get_if<folder_failure>(&answer);
     if (found == nullptr)
         FAIL_CHECK("nothing was refused");

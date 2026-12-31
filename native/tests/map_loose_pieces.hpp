@@ -5,11 +5,13 @@
 
 #include "worlddata/map/folder_page_set.hpp"
 #include "worlddata/map/open_map.hpp"
+#include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/verified_assets.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -86,6 +88,36 @@ inline std::shared_ptr<const verified_assets> models_of(std::string_view name) {
     auto verified = verify_assets(map_prefab_inventory_trace::source(*lease.picture().root, name));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
     return std::get<std::shared_ptr<const verified_assets>>(std::move(verified));
+}
+
+/// The models of the yard after somebody has edited these files and has put them into the manifest again.
+inline std::shared_ptr<const verified_assets>
+yard_models_with(const std::map<std::string_view, std::string>& edited_files) {
+    const auto file = [](std::string_view path) {
+        return read_bytes(std::filesystem::path("fixtures/map/maps/yard") / path);
+    };
+    const auto hash = [](std::string_view text) { return hex_text(sha256(std::as_bytes(std::span(text)))); };
+    constexpr std::string_view root = "assets/manifest";
+    auto manifest = file(root);
+    for (const auto& [path, text] : edited_files)
+        manifest = changed(std::move(manifest), {hash(file(path)), hash(text)});
+    const auto manifest_hash = hash(manifest);
+    const std::array roots{std::optional(asset_reference_input{"manifest", root, manifest_hash, 1})};
+    auto verified = verify_assets(map_prefab_inventory_trace::graph(roots, [&](const asset_reference& row) {
+        const auto edited = edited_files.find(row.path);
+        return row.path == root ? manifest : edited == edited_files.end() ? file(row.path) : edited->second;
+    }));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+    return std::get<std::shared_ptr<const verified_assets>>(std::move(verified));
+}
+
+/// The text with every one of these parts replaced.
+inline std::string changed_everywhere(std::string text, const text_change& change) {
+    auto at = text.find(change.from);
+    REQUIRE(at != std::string::npos);
+    for (; at != std::string::npos; at = text.find(change.from, at + change.to.size()))
+        text.replace(at, change.from.size(), change.to);
+    return text;
 }
 
 } // namespace khaoz::worlddata::map::test_folder

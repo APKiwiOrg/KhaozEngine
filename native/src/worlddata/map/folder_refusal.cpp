@@ -5,8 +5,10 @@
 #include "root_digest.hpp"
 #include "scene_capture_checks.hpp"
 
+#include <memory>
 #include <new>
 #include <stdexcept>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 
@@ -67,7 +69,14 @@ void refuse_row(const row_place& place, folder_fault fault, std::optional<std::i
     folder_failure failure{fault, place.file};
     failure.line = place.line();
     failure.number = number;
-    throw folder_refused(failure);
+    throw folder_refused(std::move(failure));
+}
+
+void refuse_missing(const row_place& place, failure_names names) {
+    folder_failure failure{folder_fault::missing_target, place.file};
+    failure.line = place.line();
+    failure.names = std::make_shared<const failure_names>(std::move(names));
+    throw folder_refused(std::move(failure));
 }
 
 void refuse_caught(const row_place& place) {
@@ -76,7 +85,7 @@ void refuse_caught(const row_place& place) {
                             failure.fault == folder_fault::missing_target;
     if (of_the_row && !failure.line)
         failure.line = place.line();
-    throw folder_refused(failure);
+    throw folder_refused(std::move(failure));
 }
 
 } // namespace khaoz::worlddata::map

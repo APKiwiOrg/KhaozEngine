@@ -3,6 +3,7 @@
 #include "folder_hash.hpp"
 #include "folder_shapes.hpp"
 #include "map_text.hpp"
+#include "prefab_child_codec.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -88,9 +89,19 @@ std::string thing_digests::placement(std::string_view row) const {
     });
 }
 
-std::string thing_digests::instance(std::string_view row) const {
-    return thing_digest(scope_, "instance",
-                        [&](form_writer& out) { write_instance_shape(out, canonical_object(row)); });
+std::string thing_digests::instance(std::string_view row, std::span<const posed_floor> floors) const {
+    return thing_digest(scope_, "instance", [&](form_writer& out) {
+        write_instance_shape(out, canonical_object(row));
+        if (floors.empty())
+            return;
+        out.array([&] {
+            for (const auto& [floor, pose] : floors)
+                out.array([&] {
+                    out.text(floor);
+                    prefab_wire::write_effective_transform(out, pose);
+                });
+        });
+    });
 }
 
 std::string thing_digests::light(std::string_view row) const {

@@ -2,6 +2,7 @@
 
 #include "folder_digests.hpp"
 #include "normal_form.hpp"
+#include "resource_transforms.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -22,6 +23,9 @@ struct thing_sources {
     std::function<std::string(std::string_view reference)> chain;
 };
 
+/// A floor outside of a building under the points of its records, and the pose that has moved the floor.
+using posed_floor = std::pair<std::string_view, effective_transform>;
+
 /// The digests of the things of one square, which another square keeps when they reach into it.
 class thing_digests {
   public:
@@ -29,7 +33,7 @@ class thing_digests {
     thing_digests(const fp::FpScope& scope, const square_rows& square);
 
     [[nodiscard]] std::string placement(std::string_view row) const;
-    [[nodiscard]] std::string instance(std::string_view row) const;
+    [[nodiscard]] std::string instance(std::string_view row, std::span<const posed_floor> floors = {}) const;
     [[nodiscard]] std::string light(std::string_view row) const;
     [[nodiscard]] std::string water(std::string_view row) const;
     [[nodiscard]] std::string patch(std::string_view row) const;

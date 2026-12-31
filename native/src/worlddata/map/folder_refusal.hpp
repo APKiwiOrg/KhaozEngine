@@ -10,12 +10,13 @@
 #include <exception>
 #include <optional>
 #include <system_error>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 
 /// Carries an answer out of the reading of one file.
 struct folder_refused final : std::exception {
-    explicit folder_refused(folder_failure answer) noexcept : detail(answer) {}
+    explicit folder_refused(folder_failure answer) noexcept : detail(std::move(answer)) {}
     folder_failure detail;
 };
 
@@ -43,6 +44,8 @@ struct row_place {
 
 [[noreturn]] void refuse_row(const row_place& place, folder_fault fault,
                              std::optional<std::int64_t> number = std::nullopt);
+/// Refuses a row that names something which does not exist.
+[[noreturn]] void refuse_missing(const row_place& place, failure_names names);
 /// Throws the answer about a row for the exception that is being handled.
 [[noreturn]] void refuse_caught(const row_place& place);
 

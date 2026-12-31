@@ -111,6 +111,11 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 - **`area.order` is a number that people may leave gaps in.** It keeps the order of the areas, because that order breaks ties. No other list needs one: masks have no order, and owners are looked up by name.
 - **A row names no other square.** A reference without an anchor (`MapPrefabReference`) stays as it is, and the reach page says where it leads.
 - A water row over 64 KiB is refused.
+- **A transform and an attachment need their owner beside them,** alive and with a row of its own in the same square. The child of a standing building has none, nor has what a model brings, and a floor with a transform stands in `things` and never in `map.json`. Only a medium of `map.json` may have a transform here too. Everything else is `missing_target`. Format 9 lets such a row stand, but it moves nothing in a scene, and a full resolution refuses some of them.
+- **An attachment with `retired` names nothing.** Its object and its children may be gone.
+- **A water row takes a medium of `map.json`.** The medium of a building belongs to that building alone.
+- **The id of an object, a spawn and a player spawn and the name of an area are not blank.** An area has its name alone in the whole map, because people and scripts find it by that name.
+- **`rebuild` looks for two more faults, which a maker of pages takes as they are:** one patch in the files of two squares, and an object far outside of the square that holds it.
 
 ### Numbers of objects
 
@@ -177,7 +182,7 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 | Thing | Its box |
 |---|---|
 | placement | `MapSceneResourceBounds`, with its widening. **Also the floors and lights that its model brings** (`supportResourceIds`, `lightResourceIds`), unless an attachment took them over |
-| building | **all children after its own changes** (`MapPrefabMaterializationOverrides.Reconcile`): added, replaced, moved, given another model, without the removed ones. Each with the pose it really has, also a captured one. For placements their models with floors and lights. Also surfaces, water, lights, markers, prisms and the points of all other records. A removed building has no row |
+| building | **all children after its own changes** (`MapPrefabMaterializationOverrides.Reconcile`): added, replaced, moved, given another model, without the removed ones. Each with the pose it really has, also a captured one. For placements their models with floors and lights. Also surfaces, water, lights, markers, prisms and the points of all other records, **also those on a floor outside of the building**, where the transform of that floor puts them. A removed building has no row |
 | light | its radius, around the pose of its transform, else of its owner |
 | water, prism, footprint, opening, patch | the exact area. The upper border is outside, so a lake that ends on a border is not listed behind it |
 | chain, strip, portal, seam | the exact box of the points, for a strip and a portal with their chains. A line exactly on a border counts on both sides |
@@ -188,17 +193,19 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 - **No row has a height.** An object without `y` stands on what is under it, and that can be ground, a floor or another object. An edit there would otherwise change rows in other squares.
 - **A room is in no reach row,** and neither is a link, because they have no place of their own. A reader follows the anchor to the square of the room.
 - **The reader of a window returns the list of squares that it read** for shapes, heights and rooms. A path file keeps the digests of those squares. This also covers ground whose patch belongs to a third square.
-- `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, also inside the changes of a building, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`, also one that another floor paints. A removed building names nothing, and a name that is only kept is no target. An anchor on a floor of `map.json` needs no row, the square follows from the slot.
+- `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, also inside the changes of a building, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`, also one that another floor paints. A removed building names nothing, and a name that is only kept is no target. An anchor on a floor of `map.json` needs no row, the square follows from the slot, and the record must stand in that very patch.
+- **The floors, rooms and lights that the model of an object brings are targets too,** under `<object>/<resource>/<child>` as in format 9, unless an attachment row took them over. They stand in the square of the object, and `ref` names that square. **They are in no row of `ids`,** because `ids` holds what the files of the map say. A name out of a model would make a page wrong when only the model changes.
+- **A `roof` row may name an object that is gone,** as long as its name is kept. Format 9 leaves it in the list, so it gets no `ref` row and is no error. Every other row needs a target that lives.
 - **Plant chunks are not listed.** A reader widens its window by one chunk and the largest plant, and reads the plant files of the regions that it then touches.
 
-**`places`**, limit 16 MiB. `[kind,id,name,role,archetypeId,enabled,x,y,z,squareX,squareZ]`, sorted by square, then kind, id, name. Kinds are `marker`, `spawn`, `playerSpawn`, `area`. Markers are listed where they really stand: moved by their transform, and for a building after its own changes. `y` is the height as written, or null. An area has only its name and its square. A server reads all of these at start, so they are also the way from a place name to a square.
+**`places`**, limit 16 MiB. `[kind,id,name,role,archetypeId,enabled,x,y,z,squareX,squareZ]`, sorted by square, then kind, id, name. Kinds are `marker`, `spawn`, `playerSpawn`, `area`. Markers are listed where they really stand: moved by their transform, and for a building after its own changes. `y` is the height as written, or null. An area has only its name and its square. `squareX` and `squareZ` name the square that holds the row, also when a building stands in it and its marker beside it. A server reads all of these at start, so they are also the way from a place name to a square.
 
 **`ids`**, limit 4 MiB. `[id,kind,x,z]`, sorted by id, kind. Kinds are `placement`, `instance`, `light`, `marker`, `spawn`, `playerSpawn`, `roofLink`, `roofGroup`, `storey`, `water`, `surface` (the floors in `things`), `record`, `medium`, and the children of every building under their world names.
 - **A name that is only kept free has a fifth member `"kept"`.** These are the names of removed children, removed buildings and transfers, unless something living has the name. A new id must avoid them too, as `MapPrefabBindings` does.
 - The bucket of a name is the first 4 bytes, big endian, of its SHA-256 in UTF-8, modulo `idBuckets`. A child whose name starts with the name of its building and `/`, or with `prefab/`, the escaped name of the building and `/`, stands in the bucket of that **first part**, everything else in the bucket of its own name. The second form is the one that `MapPrefabBindings.WorldId` makes. So a new building changes one file, not one for each child.
 - To find a name, look in its own bucket, then in the buckets of the name cut at each `/`, from the last to the first. Names that only share a first part are spread evenly.
 - `idBuckets` is the smallest power of two with at most 2,048 rows for each bucket on average.
-- **The same kind and id twice is an error.** The same few buckets answer that for a new id.
+- **The same kind and id twice is an error.** The same few buckets answer that for a new id. A floor or a medium of `map.json` counts too, and so does what the model of an object brings.
 
 **Numbers.** `[number,kind,id,x,z]`, sorted by number, with `"kept"` at the end as in `ids`. `x` and `z` say where the object stands now.
 - `r_<x>_<z>.numbers`, limit 16 MiB: the numbers that were **made** in this region. The number itself says which file that is.
@@ -244,7 +251,7 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | `kemap/rooms/1` (16) | for each patch with records: surface, slot x, slot z, records without `materialId`. Then `[id,instanceId]` of storeys, floors in `things`, transforms of surfaces and records | path files | the colour of a wall, the name of a storey |
 | `kemap/looks/1` (16) | `[id,kind,tags]` of placements, `[id,resourceSha256,overrides]` of standing buildings, `[surface,slotX,slotZ,id,materialId]` of strips, `[id,renderMaterial]` of bodies, roofs, roof links, roof groups | drawing | places and shapes |
 | `kemap/plants/1` (16) | `[layer number,x,z,density hash]` by layer, z, x, then owners, masks | plants | ground, layer settings |
-| `kemap/paint/1` (16) | for each patch: surface, slot x, slot z, window as in ground, `presence`, cells with the flags cut down to `FeatherOverlay` and the topology set to 0 | drawing | heights, walking flags |
+| `kemap/paint/1` (16) | for each patch: surface, slot x, slot z, window as in ground, `presence`, cells with the flags cut down to `FeatherOverlay`, for the role `PaintOverride` to that and `NoDraw`, and the topology set to 0 | drawing | heights, walking flags |
 | `kemap/lights/1` (16) | lights, light attachments, transforms of lights | drawing | all else |
 | `kemap/game/1` (16) | `[id,kind,tags,numericId]` of placements, `[id,removed,unpacked,bindings]` of all buildings, transfers, markers, spawns, player spawns, areas, `[id,name]` of storeys, transforms of markers | servers | shapes and looks |
 | `kemap/thing/1` (16) | the kind of the row, then the parts in the table below | reach page | looks, numbers |
@@ -280,7 +287,7 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | Thing | Parts after the kind |
 |---|---|
 | placement | its row as in solid, its support attachments, its transform |
-| building | its row as in solid |
+| building | its row as in solid, then `[floor,transform]` of each floor outside of it under its own points, when a transform, another building or a model places that floor. Left out when there is none |
 | water | its row as in water, its transform |
 | patch | its ground row, the row of its floor when that is in `things`, the transform of the floor |
 | record | its row, its transform, the `kemap/thing/1` of each chain that a strip or a portal names, in the order `lowerChain`, `upperChain`, `bandBottom`, `bandTop`, then `[floor,transform]` of each moved floor under its own points |
@@ -341,7 +348,7 @@ For every file, in this order:
 | not asked for yet | not loaded, its own answer beside empty, missing and damaged |
 | piece gone | `missing` |
 | a number above its mark, or an old mark of 2^52 or more | `number_refused`, with the number and the square |
-| a row names something that does not exist | `missing_target`, with the file and the line of the row. Whoever makes pages finds it, and so does `rebuild`. The reader of a window does not look for it |
+| a row names something that does not exist | `missing_target`, with the file, the line and the name of the row, and the name that it looks for. Whoever makes pages finds it, and so does `rebuild`. The reader of a window does not look for it |
 | cut file | `wrong_length`. `rebuild` finds it as `cut`, by the missing end line |
 | piece of another map or another square | `wrong_hash` or `wrong_length`. `rebuild` says `other_map` or `other_owner` |
 | piece of an older or newer save, a merge, a hand edit | `wrong_hash` or `wrong_length` |

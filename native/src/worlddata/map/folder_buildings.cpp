@@ -52,11 +52,12 @@ class folder_buildings::observer {
 
     /// Adds what depends on more than one child.
     void finish(const effective_enumeration& all) {
-        for (const auto& [floor, points] : points_) {
-            const auto found = floors_.find(floor);
-            if (found == floors_.end())
-                reject(refusal(refusal_reason::reference_missing).surface_id(std::string_view(floor)));
-            add_box(widened_box({found->second.first, points, found->second.second}));
+        for (auto& [floor, points] : points_) {
+            const auto found = parts_.floors.find(floor);
+            if (found == parts_.floors.end())
+                parts_.outside.emplace(floor, std::move(points));
+            else
+                add_box(widened_box({found->second.frame, std::move(points), found->second.pose}));
         }
         for (const auto& [key, light] : lights_) {
             const auto hanging = std::ranges::find(all.light_frames, key, &effective_light_frame::light);
@@ -97,7 +98,7 @@ class folder_buildings::observer {
                  marker->archetype_id ? std::optional<std::string>(*marker->archetype_id) : std::nullopt,
                  marker->enabled, marker->position, pose});
         } else if (const auto* surface = std::get_if<prefab_surface_child>(&world.value)) {
-            floors_.emplace(key, std::pair(frame_of(surface->surface.frame), pose));
+            parts_.floors.emplace(key, standing_parts::standing_floor{frame_of(surface->surface.frame), pose});
         } else if (const auto* record = std::get_if<prefab_record_child>(&world.value)) {
             for (const auto& row : record->envelope.data().records)
                 add_points(points_, row);
@@ -109,7 +110,6 @@ class folder_buildings::observer {
     folder_buildings& owner_;
     standing_parts& parts_;
     floor_points points_;
-    std::map<std::string, std::pair<lattice_frame, effective_transform>, std::less<>> floors_;
     std::map<std::string, standing_light, std::less<>> lights_;
     std::exception_ptr thrown_;
 };
@@ -119,10 +119,16 @@ std::uint64_t standing_parts::retained_bytes() const noexcept {
     constexpr std::uint64_t node = 128;
     std::uint64_t bytes = 2 * (markers.size() * sizeof(marker) + lights.size() * sizeof(hanging_light) +
                                models.size() * sizeof(std::string)) +
-                          (seats.size() + 1) * node;
+                          (seats.size() + floors.size() + outside.size() + 3) * node;
     const auto add = [&](const std::string& text) { bytes += text.capacity() + 1; };
     for (const auto& [name, pose] : seats)
         add(name);
+    for (const auto& [name, floor] : floors)
+        add(name);
+    for (const auto& [name, points] : outside) {
+        add(name);
+        bytes += points.capacity() * sizeof(lattice_address);
+    }
     for (const auto& model : models)
         add(model);
     for (const auto& light : lights)
@@ -209,12 +215,20 @@ scene_box folder_buildings::object(const prefab_placement& object, const effecti
         for (const auto& resource : *resources)
             text += text_of(resource);
     const budget_room room(budget, row_form::typed_bytes(text));
+    const auto parts = object_parts(object, pose, attachments);
+    if (!parts.outside.empty())
+        reject(refusal(refusal_reason::reference_missing).surface_id(std::string_view(parts.outside.begin()->first)));
+    return parts.box.value_or(point);
+}
+
+standing_parts folder_buildings::object_parts(const prefab_placement& object, const effective_transform& pose,
+                                              std::span<const prefab_attachment_transfer> attachments) {
     const standalone_transform moved{"Placement", object.id, pose, {}};
     effective_authored_rows rows;
     rows.placements = std::span(&object, 1);
     rows.transforms = std::span(&moved, 1);
     rows.attachments = attachments;
-    return collect(std::move(rows)).box.value_or(point);
+    return collect(std::move(rows));
 }
 
 } // namespace khaoz::worlddata::map

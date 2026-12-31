@@ -168,6 +168,13 @@ TEST_CASE("posed plant rows keep the bits of the managed corners in every form" 
     }
     check_forms(scope, large_row(1e38F));
     const auto past = large_row(std::numeric_limits<float>::max());
-    check_forms(scope, past);
-    CHECK_FALSE(past.bounds(scope, lanes::form::two_step).has_value());
+    // The corners with the low z alone, and a row that stands behind good ones.
+    auto below_all = large_row(1);
+    below_all.models.front().minimum.z = -std::numeric_limits<float>::max();
+    auto behind = scattered_rows(1);
+    behind.add(past.models.front(), past.transforms.front());
+    for (const auto& rows : {past, below_all, behind}) {
+        check_forms(scope, rows);
+        CHECK_FALSE(rows.bounds(scope, lanes::form::two_step).has_value());
+    }
 }

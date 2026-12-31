@@ -295,10 +295,11 @@ void write_ground_row(form_writer& out, const canonical_object& patch) {
     });
 }
 
-void write_paint_row(form_writer& out, const canonical_object& patch) {
+void write_paint_row(form_writer& out, const canonical_object& patch, bool paints) {
     patch_cells cells(patch);
+    const auto kept = paints ? feather_flag | no_draw_flag : feather_flag;
     for (std::size_t at = 0; at < cells.cells.size(); at += cell_bytes) {
-        cells.cells[at + 6] &= std::byte{feather_flag};
+        cells.cells[at + 6] &= static_cast<std::byte>(kept);
         cells.cells[at + 7] = std::byte{0};
     }
     out.array([&] {

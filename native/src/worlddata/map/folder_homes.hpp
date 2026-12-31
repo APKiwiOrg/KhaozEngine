@@ -6,7 +6,9 @@
 #include "folder_pages.hpp"
 
 #include <cstdint>
+#include <deque>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -17,22 +19,31 @@ struct home_row {
     id_entry entry;
     /// The first part, which all children of a building share, or the whole name.
     std::string_view group;
+    bool from_building = false;
+    /// The exact bytes of the patch key for a record of a patch, else nothing.
+    std::string_view anchor{};
+    /// The quoted id of the object whose model brings this floor, room or light, else nothing. Such a name is in no
+    /// page, because it changes with the model and not with the map.
+    std::string_view object{};
 };
 
 /// Everything that has a name of its own, and all numbers, each in the order of the pages.
 struct name_table {
     std::vector<home_row> ids;
     std::vector<number_entry> numbers;
+    /// The names that no row holds.
+    std::deque<std::string> texts;
 
     /// The home of a name by its kind and the exact bytes of the quoted text, kept ones too.
     [[nodiscard]] const id_entry* find(thing_kind kind, std::string_view id) const;
+    [[nodiscard]] const home_row* home_for(thing_kind kind, std::string_view id) const;
 };
 
-/// Throws folder_refused for a name or a number that is there twice, and for a number that its square has not given.
-/// The budget keeps the charge for the rows.
-[[nodiscard]] name_table find_names(const map_pieces& pieces, folder_budget& budget);
+/// Throws folder_refused for a name or a number that is there twice, for a blank name of an object, a spawn or an area,
+/// and for a number that its square has not given. The budget keeps the charge for the rows.
+[[nodiscard]] name_table find_names(const map_pieces& pieces, const verified_assets& models, folder_budget& budget);
 /// The names in the rows of each square that stand in another one. Throws folder_refused for a name of nothing that
-/// lives.
+/// lives, and for a transform or an attachment whose owner is not in its square.
 [[nodiscard]] std::vector<name_entry> find_references(const map_pieces& pieces, const name_table& names,
                                                       folder_budget& budget);
 

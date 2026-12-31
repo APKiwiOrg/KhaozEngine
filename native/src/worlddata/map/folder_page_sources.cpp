@@ -98,6 +98,7 @@ page_sources::page_sources(const fp::FpScope& scope, const map_pieces& pieces, f
                                [&] { return buildings.building(instances[row], budget); });
         }
     }
+    read_outside_floors(scope, pieces, buildings);
     read_seats(scope, pieces);
 }
 
@@ -128,6 +129,8 @@ void page_sources::read_transforms(const square_pieces& square) {
         const canonical_object text(rows[at]);
         if (text.at("kind") == R"("Surface")")
             moved_floors_.emplace(text.at("ownerId"), text.at("transform"));
+        else if (text.at("kind") == R"("Record")")
+            moved_records_.emplace(text.at("ownerId"), rows[at]);
     }
 }
 
@@ -152,6 +155,49 @@ void page_sources::read_chains(std::size_t at, const square_pieces& square) {
             add_points(row.points, typed.data().records[record]);
             chains_.emplace(anchored_name{text.at("key"), canonical_object(records[record]).at("id")}, std::move(row));
         }
+    }
+}
+
+void page_sources::keep_wanted(const standing_parts& parts, std::set<std::string, std::less<>>& wanted) {
+    for (const auto& [name, floor] : parts.floors)
+        if (wanted.erase(name) != 0) {
+            keep(2 * (node_bytes + name.size()));
+            frames_.emplace(name, floor.frame);
+            poses_.emplace(std::pair(std::string("Surface"), name), floor.pose);
+        }
+}
+
+void page_sources::read_outside_floors(const fp::FpScope& scope, const map_pieces& pieces,
+                                       folder_buildings& buildings) {
+    // Only few walls stand on a floor of another building or of a model, so only those floors stay.
+    std::set<std::string, std::less<>> wanted;
+    for (const auto& square : buildings_)
+        for (const auto& building : square)
+            for (const auto& [floor, points] : building.outside)
+                if (!frames_.contains(floor)) {
+                    keep(node_bytes + floor.size());
+                    wanted.insert(floor);
+                }
+    for (auto& square : buildings_)
+        for (auto& building : square) {
+            keep_wanted(building, wanted);
+            building.floors.clear();
+        }
+    if (wanted.empty())
+        return;
+    for (const auto& square : pieces.squares) {
+        const auto rows = square.of(thing_list::placement);
+        for (std::size_t at = 0; at < rows.size(); ++at)
+            at_row(square.row_of(thing_list::placement, at), [&] {
+                const object_row object(scope, rows[at]);
+                const auto start = object.id + "/";
+                if (const auto floor = wanted.lower_bound(start); floor == wanted.end() || !floor->starts_with(start))
+                    return;
+                const auto parts =
+                    buildings.object_parts(object.value, pose("Placement", object.id).value_or(object.seat()), {});
+                const budget_room room(budget_, parts.retained_bytes());
+                keep_wanted(parts, wanted);
+            });
     }
 }
 
@@ -217,6 +263,11 @@ const chain_row& page_sources::chain(std::string_view reference) const {
 std::optional<std::string_view> page_sources::moved_floor(std::string_view floor) const noexcept {
     const auto found = moved_floors_.find(floor);
     return found == moved_floors_.end() ? std::nullopt : std::optional(found->second);
+}
+
+std::optional<std::string_view> page_sources::moved_record(std::string_view record) const noexcept {
+    const auto found = moved_records_.find(record);
+    return found == moved_records_.end() ? std::nullopt : std::optional(found->second);
 }
 
 } // namespace khaoz::worlddata::map

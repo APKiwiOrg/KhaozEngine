@@ -38,13 +38,21 @@ struct standing_parts {
         prefab_vector position;
         float radius;
     };
+    struct standing_floor {
+        lattice_frame frame;
+        effective_transform pose;
+    };
 
-    /// Everything but the hanging lights.
+    /// Everything but the hanging lights and the points on floors outside.
     std::optional<scene_box> box;
     std::vector<marker> markers;
     std::vector<hanging_light> lights;
     /// Where each object stands, by its name in the world.
     std::map<std::string, effective_transform, std::less<>> seats;
+    /// The floors of the building by their names in the world.
+    std::map<std::string, standing_floor, std::less<>> floors;
+    /// Points of records on floors of the world or of other buildings.
+    floor_points outside;
     std::vector<std::string> models;
 
     [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
@@ -62,6 +70,9 @@ class folder_buildings {
     /// The pose is the one of the object, and the attachments are those that no longer come from its model.
     [[nodiscard]] scene_box object(const prefab_placement& object, const effective_transform& pose,
                                    std::span<const prefab_attachment_transfer> attachments, folder_budget& budget);
+    /// The same for an object whose model brings floors or lights, with all its parts.
+    [[nodiscard]] standing_parts object_parts(const prefab_placement& object, const effective_transform& pose,
+                                              std::span<const prefab_attachment_transfer> attachments);
     [[nodiscard]] const verified_assets& assets() const noexcept { return *assets_; }
 
   private:

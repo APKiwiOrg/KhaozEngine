@@ -2466,8 +2466,8 @@ subset and a bake write none. There the setup installs the pinned driver and lib
 The `rest` shard builds `KhaozEngine.Gpu.Vulkan.Tests` with its Release inputs and runs its headless contracts afterward.
 It installs the same validation layer as the Windows native renderer parts and enables `strict` only for the provider contracts.
 The contracts leave out the native GPU and window fixtures and the two startup theories that mix fixture-dependent and fixture-free cases.
-The `windows-vulkan-contracts-<attempt>` artifact has the discovery inventory, results and provider receipt. A failed case, an
-empty suite or a discovery row without a result fails the shard.
+The `windows-vulkan-contracts-<attempt>` artifact has the discovery inventory and provider receipt. The shard's test
+results artifact includes the provider TRX. A failed case, an empty suite or a discovery row without a result fails the shard.
 
 The ordinary test suite on this leg runs with validation off. The Linux leg runs the same suite on the same
 backend under `strict` every week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)

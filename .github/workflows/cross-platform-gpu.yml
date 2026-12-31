@@ -1858,12 +1858,15 @@ jobs:
             TestResults/*.trx
           if-no-files-found: error
 
-      - name: 'Keep test results: windows-vulkan-contracts-${{ github.run_attempt }}'
+      - name: Upload the Windows Vulkan provider receipt
         if: always() && matrix.windowsVulkanContracts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: windows-vulkan-contracts-${{ github.run_attempt }}
-          path: TestResults/windows-vulkan-contracts/
+          path: |
+            TestResults/windows-vulkan-contracts/receipt.json
+            TestResults/windows-vulkan-contracts/discovery.jsonl
+            TestResults/windows-vulkan-contracts/observations
           retention-days: 7
           if-no-files-found: ignore
 
@@ -2228,6 +2231,7 @@ jobs:
           path: |
             TestResults/*.trx
             TestResults/metal-window-contracts/*.trx
+            TestResults/windows-vulkan-contracts/*.trx
           retention-days: 7
           if-no-files-found: ignore
           overwrite: ${{ github.run_attempt > 1 }}

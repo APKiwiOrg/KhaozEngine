@@ -93,6 +93,9 @@ def canvas_cases(backend):
         f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}ThemeDrawsLightInsideAFadingWindow",
         f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}ThemeDrawsTheLayersInOrder",
         f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}ThemeFramesRetainTheirEndsAndRepeatPeriod",
+        f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}ThemeTextClipsAtTheCssBaseline",
+        f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}ThemeIconsUseTheirOutlineAndStatePaint",
+        f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}ThemeFillsMixBeforeApplyingCoverage",
         f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}ThemeReloadKeepsItsLastGoodImage",
     )
 

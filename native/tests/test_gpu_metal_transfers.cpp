@@ -192,7 +192,8 @@ TEST_SUITE("GpuMetal") {
         region.x = region.y = 1;
         constexpr std::array<std::byte, 5> payload{std::byte{14}, std::byte{61}, std::byte{28}, std::byte{47},
                                                    std::byte{250}};
-        ok(khaoz_gpu_texture_update(device.owner, staging, &region, payload.data(), payload.size(), nullptr));
+        ok(khaoz_gpu_texture_update(device.owner, staging, &region, payload.data(),
+                                    static_cast<uint32_t>(payload.size()), nullptr));
         khaoz_gpu_texture_mapping mapped{};
         ok(khaoz_gpu_texture_try_map(device.owner, staging, 0, read_mode, &mapped, nullptr));
         REQUIRE(mapped.data != nullptr);
@@ -220,7 +221,8 @@ TEST_SUITE("GpuMetal") {
         SUBCASE("Private upload") {
             constexpr std::array<std::byte, 5> payload{};
             const auto region = first_texel();
-            status = khaoz_gpu_texture_update(device.owner, native, &region, payload.data(), payload.size(), &refusal);
+            status = khaoz_gpu_texture_update(device.owner, native, &region, payload.data(),
+                                              static_cast<uint32_t>(payload.size()), &refusal);
         }
         SUBCASE("Staging upload") {
             const auto list = device.list();

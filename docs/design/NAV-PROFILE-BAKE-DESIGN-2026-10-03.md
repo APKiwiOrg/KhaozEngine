@@ -47,8 +47,7 @@ Format and ownership constraints:
   the footprint, so a persisted profile must carry the columns as well as the graph.
 - One profile worker owns its movement context. Concurrent contact workers require concurrent-read
   providers and an authenticated build snapshot. [Parallel contact design](PARALLEL-CONTACT-NAVIGATION-BAKE-2026-10-14.md)
-- `TileWorldColliders.Hash` already digests the colliders, but its own documentation warns that a walk surface yawed
-  off a quarter turn can hash differently on x64 and ARM64.
+- `TileWorldColliders.Hash` digests the colliders, including turned walk surfaces.
 
 ## Goals
 
@@ -459,8 +458,7 @@ as runtime movement, including the movement query view, as `PhysicsNavBake` alre
 
 Source digests are the game's inputs, labelled for diagnosis. Recommended for a tile world: the world document files
 in a canonical order, collider options, the catalog rows that drive colliders, heights and medium, and a value naming
-the classifier policy and its tables. Use authored inputs rather than `TileWorldColliders.Hash` when the world holds
-walk surfaces yawed off a quarter turn, because that hash is not promised equal across x64 and ARM64.
+the classifier policy and its tables.
 
 The digests must cover every input a proof reads, not only the colliders: the ground height and normal providers,
 the clamp bounds, the medium and the classifier. Normalise line endings to LF before digesting text, so a Windows

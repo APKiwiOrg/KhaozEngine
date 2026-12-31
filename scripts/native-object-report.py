@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Maintain the native object caches after a library run, taking the findings of that run as untrusted data."""
+"""Maintain main's object and shader caches, taking library findings as untrusted data."""
 
 import argparse
 from datetime import datetime
@@ -11,12 +11,15 @@ import subprocess
 import sys
 import tempfile
 
-from native_object_policy import (CACHE_JOBS, COMPARE_JOB, COMPARED_RIDS, EQUAL_STEP, FINDING, LIBRARY_RUNS, LINUX_RIDS,
-                                  MAC_RID, SWITCH_LABEL, cache_prefix, library_runs, names)
+from native_object_policy import (CACHE_JOBS, COMPARE_JOB, COMPARED_RIDS, EQUAL_STEP, FINDING, KEPT_CACHE_ENTRIES,
+                                  LIBRARY_RUNS, LINUX_RIDS, MAC_RID, SANITIZER_CACHE_PREFIX, SHADER_CACHE_PREFIXES,
+                                  SWITCH_LABEL, cache_prefix,
+                                  library_runs, names)
 
-KEPT_ENTRIES = 2
 STATUSES = ("equal", "different", "no-partner", "unreadable")
 SHA = re.compile(r"[0-9a-f]{40}")
+MAIN_REF = "refs/heads/main"
+CACHE_LIST = f"actions/caches?ref={MAIN_REF}&sort=created_at&direction=desc&per_page=100"
 
 
 def gh(*args):
@@ -70,37 +73,68 @@ def read_findings(folder, head, problems):
     return findings
 
 
-def trim_caches(differing, ended, problems):
-    """Keep the two newest entries of each prefix. Of a platform whose library differed keep only what came after its run."""
-    for job in CACHE_JOBS:
-        for rid in (*LINUX_RIDS, *([MAC_RID] if job == "build" and MAC_RID in differing else [])):
-            prefix = cache_prefix(job, rid)
-            try:
-                listed = api(f"actions/caches?key={prefix}&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100")
-                entries = [entry for entry in listed["actions_caches"] if entry["key"].startswith(prefix)]
-                for entry in ([entry for entry in entries if entry["created_at"] <= ended] if rid in differing
-                              else entries[KEPT_ENTRIES:]):
-                    api(f"actions/caches/{int(entry['id'])}", "-X", "DELETE")
-            except (subprocess.CalledProcessError, ValueError, TypeError, KeyError) as error:
-                problems.append(f"Could not trim the caches of {prefix}: {error}")
-
-
-def trim_promoted_mac(promoted):
-    prefix = cache_prefix("build", MAC_RID)
-    key = re.compile(rf"{prefix}[0-9a-f]{{64}}-[0-9]+")
-    ref = "refs/heads/main"
-    pages = api(f"actions/caches?key={prefix}&ref={ref}&per_page=100", "--paginate", "--slurp")
+def cached_entries():
+    pages = api(CACHE_LIST, "--paginate", "--slurp")
     entries = [entry for page in pages for entry in page["actions_caches"]]
     ids = {entry["id"] for entry in entries}
     if ({page["total_count"] for page in pages} != {len(entries)} or len(ids) != len(entries)
             or any(type(identifier) is not int or identifier < 1 for identifier in ids)):
-        raise ValueError("The Mac cache listing is incomplete or inconsistent")
-    matching = sorted((datetime.fromisoformat(entry["created_at"]), entry["id"], entry["key"])
-                      for entry in entries if entry["ref"] == ref and key.fullmatch(entry["key"]))
-    if not matching or matching[-1][2] != promoted:
-        raise ValueError("The promoted Mac object cache is not the newest entry on main")
-    for _, identifier, _ in matching[:-1]:
-        api(f"actions/caches/{int(identifier)}", "-X", "DELETE")
+        return None
+    return [entry for entry in entries if entry["ref"] == MAIN_REF]
+
+
+def cache_deletions(entries, differing, ended, problems):
+    suffix = r"[0-9a-f]{64}-[0-9]+"
+    families = {cache_prefix(job, rid): (suffix, rid) for job in CACHE_JOBS for rid in LINUX_RIDS}
+    families[cache_prefix("build", MAC_RID)] = (suffix, MAC_RID)
+    families.update(dict.fromkeys(SHADER_CACHE_PREFIXES, (suffix, None)))
+    families[SANITIZER_CACHE_PREFIX] = (r"[0-9]+", None)
+    deletes = []
+    for prefix, (suffix, rid) in families.items():
+        key = re.compile(re.escape(prefix) + suffix)
+        try:
+            matching = [(datetime.fromisoformat(entry["created_at"]), entry["id"])
+                        for entry in entries if key.fullmatch(entry["key"])]
+            if rid in differing:
+                cutoff = datetime.fromisoformat(ended)
+                deletes.extend(identifier for created, identifier in matching if created <= cutoff)
+            else:
+                deletes.extend(identifier for _, identifier in sorted(matching, reverse=True)[KEPT_CACHE_ENTRIES:])
+        except (ValueError, TypeError, KeyError) as error:
+            problems.append(f"Could not plan cache deletions for {prefix}: {error}")
+    return deletes
+
+
+def delete_cache(identifier):
+    command = ["gh", "api", "--include", "-X", "DELETE", f"repos/{repository()}/actions/caches/{identifier}"]
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode:
+        status = re.match(r"HTTP/\S+ ([0-9]{3})(?:\s|$)", result.stdout)
+        if status is None:
+            raise ValueError(f"gh exited with code {result.returncode}")
+        if status[1] != "404":
+            raise ValueError(f"GitHub returned HTTP {status[1]}")
+
+
+def trim_caches(differing, ended, problems):
+    try:
+        entries = cached_entries()
+        if entries is None:
+            message = "The cache listing is incomplete or inconsistent. Skipping deletion."
+            if differing:
+                problems.append(message)
+            else:
+                print(f"native-object-report: {message}", file=sys.stderr)
+            return
+        deletes = cache_deletions(entries, differing, ended, problems)
+    except (subprocess.CalledProcessError, OSError, ValueError, TypeError, KeyError) as error:
+        problems.append(f"Could not trim the caches: {error}")
+        return
+    for identifier in deletes:
+        try:
+            delete_cache(identifier)
+        except (OSError, ValueError) as error:
+            problems.append(f"Could not delete cache {identifier}: {error}")
 
 
 def last_equal_commit(rid, run_id):
@@ -110,7 +144,7 @@ def last_equal_commit(rid, run_id):
             continue
         for job in api(f"actions/runs/{int(run['id'])}/jobs?per_page=100")["jobs"]:
             if job["name"] == f"{COMPARE_JOB}{rid}" and any(
-                    step["name"] == EQUAL_STEP and step["conclusion"] == "success" for step in job["steps"]):
+                    step["name"] == EQUAL_STEP and step["conclusion"] == "success" for step in job.get("steps", [])):
                 return run["head_sha"]
     return None
 
@@ -167,24 +201,15 @@ def open_switch(rid, finding, run_id):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("findings", type=Path, nargs="?")
-    mode.add_argument("--promoted-mac")
+    parser.add_argument("findings", type=Path)
     args = parser.parse_args()
-    if args.promoted_mac:
-        try:
-            trim_promoted_mac(args.promoted_mac)
-        except (subprocess.CalledProcessError, ValueError, TypeError, KeyError) as error:
-            print(f"native-object-report: {error}", file=sys.stderr)
-            return 1
-        return 0
-    run_id = int(os.environ["LIBRARY_RUN_ID"])
-    head = os.environ["LIBRARY_HEAD_SHA"]
+    run_id = int(value) if (value := os.environ.get("LIBRARY_RUN_ID")) else None
     refused, problems = [], []
-    findings = read_findings(args.findings, head, refused) if args.findings.is_dir() else {}
+    findings = (read_findings(args.findings, os.environ["LIBRARY_HEAD_SHA"], refused)
+                if run_id and args.findings.is_dir() else {})
     differing = {rid: finding for rid, finding in findings.items() if finding["status"] == "different"}
     # The caches go first, so a switch that cannot be opened still leaves nothing to reuse.
-    trim_caches(differing, os.environ["LIBRARY_ENDED"], problems)
+    trim_caches(differing, os.environ.get("LIBRARY_ENDED"), problems)
     for rid, finding in differing.items():
         try:
             open_switch(rid, finding, run_id)
@@ -192,7 +217,7 @@ def main():
             problems.append(f"Could not open the switch of {rid}: {error}")
     for problem in refused + problems:
         print(f"native-object-report: {problem}", file=sys.stderr)
-    if not problems:
+    if run_id and not problems:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
             stream.write("done=true\n")
     return 1 if refused + problems else 0

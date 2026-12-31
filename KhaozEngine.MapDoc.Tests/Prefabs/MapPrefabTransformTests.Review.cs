@@ -249,7 +249,7 @@ public sealed partial class MapPrefabTransformTests
     }
 
     [Fact]
-    public void EffectiveIndoorSpan_RefusesAnUnreadPatchOnATurnedSurface()
+    public void EffectiveIndoorSpan_PassesOverASlotWithoutAPatchOnATurnedSurface()
     {
         const string spanSurfaceId = "turned-span";
         var doc = CaveFixtures.IndoorRow();
@@ -272,11 +272,21 @@ public sealed partial class MapPrefabTransformTests
         var view = MapScopedSurfaces.Acquire(new MapEffectiveSurfaceSource(context), complete.Scope, []);
         var point = new MapExactPoint(new(1, 2), new(1, 1), new(-1, 2));
 
-        Assert.Equal(MapMembershipStatus.Resolved, new MapSpaceMembership(complete).QueryExact(point).Status);
+        var whole = new MapSpaceMembership(complete).QueryExact(point);
+        Assert.Equal(MapMembershipStatus.Resolved, whole.Status);
         Assert.Equal(MapAcquireStatus.Complete, view.Status);
         Assert.Equal(MapPatchStatus.Present, view.Patch(readKey).Status);
-        Assert.Equal(MapPatchStatus.Unloaded, view.Patch(new(spanSurfaceId, 0, 0)).Status);
-        Assert.Equal(MapMembershipStatus.MissingGeometry, new MapSpaceMembership(view).QueryExact(point).Status);
+        var unread = new MapPatchKey(spanSurfaceId, 0, 0);
+        Assert.Equal(MapPatchStatus.Unloaded, view.Patch(unread).Status);
+        var windowed = new MapSpaceMembership(view).QueryExact(point);
+        Assert.Equal((MapMembershipStatus.Resolved, whole.SpaceId), (windowed.Status, windowed.SpaceId));
+        Assert.Equal(whole.DomainKeys, windowed.DomainKeys);
+
+        // A limit of height may hide a patch, so the same slot is not known to be empty.
+        var limited = MapScopedSurfaces.Acquire(new MapEffectiveSurfaceSource(context), complete.Scope with { MinY = -1000 }, []);
+        var refused = new MapSpaceMembership(limited).QueryExact(point);
+        Assert.Equal((MapAcquireStatus.Complete, MapMembershipStatus.MissingGeometry), (limited.Status, refused.Status));
+        Assert.Equal((unread, MapPatchStatus.Unloaded), (refused.Finding?.Patch, refused.Finding?.PatchStatus));
     }
 
     [Fact]

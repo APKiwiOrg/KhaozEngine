@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from native_object_fixture import GH, SCRIPTS
 from native_macos_toolchain import MacToolchain
-from native_object_cache import QualifiedObjectCache
+from native_object_cache import QualifiedObjectCache, mac_cache_files
 
 ROOT = SCRIPTS.parent
 
@@ -102,6 +102,10 @@ def main():
         cold = temp / "cold-results"
         keep_evidence(build, cold)
         assert receipt(build)["reused_objects"] == 0
+        entries = mac_cache_files(objects)
+        assert entries, "The cold build left no entries in the pinned ccache layout"
+        print(f"Mac object cache has {len(entries):,} entries and {sum(path.stat().st_size for path in entries):,} bytes.",
+              flush=True)
         backup = build.with_name(f"{build.name}.cold")
         assert not backup.exists(), backup
         build.rename(backup)

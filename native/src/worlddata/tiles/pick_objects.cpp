@@ -37,10 +37,10 @@ std::optional<search_area> search_for(const fp::FpScope& scope, const ray_reques
     const float x1 = world_to_tile_x(scope, origin.x + direction.x * reach, tile_size);
     const float z0 = world_to_tile_z(scope, origin.z, tile_size);
     const float z1 = world_to_tile_z(scope, origin.z + direction.z * reach, tile_size);
-    const auto west = truncate_i32(std::floor(minimum_f32(x0, x1)));
-    const auto east = truncate_i32(std::ceil(maximum_f32(x0, x1)));
-    const auto south = truncate_i32(std::floor(minimum_f32(z0, z1)));
-    const auto north = truncate_i32(std::ceil(maximum_f32(z0, z1)));
+    const auto west = floor_i32(minimum_f32(x0, x1));
+    const auto east = ceil_i32(maximum_f32(x0, x1));
+    const auto south = floor_i32(minimum_f32(z0, z1));
+    const auto north = ceil_i32(maximum_f32(z0, z1));
     const auto start_x = wrap_add(west, -pad);
     const auto start_z = wrap_add(south, -pad);
     const auto width = wrap_add(wrap_add(east, wrap_multiply(west, -1)), 2 * pad + 1);

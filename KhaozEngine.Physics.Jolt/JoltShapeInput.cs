@@ -93,17 +93,19 @@ internal sealed class JoltShapeInput
 
     private khaoz_shape_kind AddMesh(TriangleMeshShape mesh)
     {
-        foreach (Vector3 point in mesh.Vertices)
+        Vector3[] vertices = mesh.Vertices;
+        int[] indices = mesh.Indices;
+        foreach (Vector3 point in vertices)
         {
             if (!float.IsFinite(point.X) || !float.IsFinite(point.Y) || !float.IsFinite(point.Z))
                 throw new ArgumentException("A triangle mesh vertex must be finite.", nameof(mesh));
             _vertices.Add(PhysicsBatch.Vector(point));
         }
-        if (mesh.Indices.Length % 3 != 0)
+        if (indices.Length % 3 != 0)
             throw new ArgumentException("A triangle mesh must provide complete index triples.", nameof(mesh));
-        foreach (int index in mesh.Indices)
+        foreach (int index in indices)
         {
-            if ((uint)index >= (uint)mesh.Vertices.Length)
+            if ((uint)index >= (uint)vertices.Length)
                 throw new ArgumentOutOfRangeException(nameof(mesh), "A triangle index is outside the vertex array.");
             _indices.Add((uint)index);
         }

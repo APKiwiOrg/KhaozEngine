@@ -3,6 +3,7 @@
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -13,12 +14,17 @@ from native_macos_toolchain import LANGUAGES
 from native_stage import sha256
 
 
+def mac_cache_files(folder):
+    return sorted(path for path in folder.glob("[0-9a-f]/**/*") if path.is_file()
+                  and re.fullmatch(r"[0-9a-f]{40}", "".join(path.relative_to(folder).parts)))
+
+
 def mac_cache_digest(folder):
-    files = sorted(folder.glob("[0-9a-f]/**/*R"))
+    files = mac_cache_files(folder)
     if not files or any(not path.is_file() or path.resolve() != path.absolute() for path in files):
         raise ValueError("Mac object cache has missing or invalid entries")
     records = ((path.relative_to(folder).as_posix(), sha256(path)) for path in files)
-    return hashlib.sha256("\n".join(f"{digest}  {path}" for path, digest in records).encode()).hexdigest()
+    return hashlib.sha256("\0".join(f"{digest}  {path}" for path, digest in records).encode()).hexdigest()
 
 
 class QualifiedObjectCache:
@@ -50,12 +56,12 @@ class QualifiedObjectCache:
             self.environment.update(CCACHE_COMPILERCHECK="string:" + mac_toolchain.record["digest"],
                                     CCACHE_EXTRAFILES=str(prefix), CCACHE_SLOPPINESS="pch_defines,time_macros")
         if compile_all:
-            self.environment["CCACHE_RECACHE"] = "1"
+            self.environment.update(CCACHE_RECACHE="1", CCACHE_COMPRESSLEVEL="9")
 
     def configure(self):
         return [f"-DCMAKE_{language}_COMPILER_LAUNCHER:FILEPATH={self.launcher}" for language in self.languages]
 
-    def reused_objects(self):
+    def object_counts(self):
         if not self.stats.is_file():
             raise ValueError("ccache did not record per-build statistics")
         output = subprocess.check_output([self.launcher, "--print-log-stats"], env=self.environment, text=True)
@@ -64,10 +70,18 @@ class QualifiedObjectCache:
         preprocessed = int(counts["preprocessed_cache_hit"])
         if direct != 0 or preprocessed < 0 or (self.compile_all and preprocessed != 0):
             raise ValueError("ccache statistics violate the qualified object reuse policy")
-        return preprocessed
+        return preprocessed, int(counts["cache_miss"])
 
 
 if __name__ == "__main__":
-    folder = Path(sys.argv[1])
-    if (folder / "cache.sha256").read_text() != mac_cache_digest(folder):
+    folder = Path(sys.argv[1]).resolve()
+    if len(sys.argv) == 3:
+        cutoff = Path(sys.argv[2]).stat().st_mtime_ns
+        used = {path for path in mac_cache_files(folder) if path.stat().st_mtime_ns > cutoff}
+        if not used:
+            sys.exit("The Mac build left no cache objects to upload")
+        for path in folder.rglob("*"):
+            if path.is_file() and path not in used:
+                path.unlink()
+    elif (folder / "cache.sha256").read_text() != mac_cache_digest(folder):
         sys.exit("Mac object cache digest differs from the promoted archive")

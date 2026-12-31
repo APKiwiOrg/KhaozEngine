@@ -1,12 +1,6 @@
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Numerics;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using KhaozEngine.Physics;
 using KhaozEngine.Locomotion;
 
@@ -39,7 +33,7 @@ public sealed partial class TileWorldColliders
     /// <summary>
     /// Every collider in canonical order: by <see cref="TileColliderKind"/>, then region (z, then x), then anchor tile
     /// (z, then x), then object id. A wall corner lists its two edges in the order the collision baker applies them,
-    /// and an object lists its walk surfaces in catalog order.
+    /// and an object lists its walk surfaces in catalog order. A retained ground shape keeps the captured ground alive.
     /// </summary>
     public IReadOnlyList<TileCollider> Colliders { get; }
 
@@ -47,11 +41,7 @@ public sealed partial class TileWorldColliders
     /// SHA-256 over every collider in order: its kind byte, its shape as <see cref="PropCollisionFormat.Write"/>
     /// writes it, and its pose as seven little-endian floats (position x, y, z, then orientation x, y, z, w). The same
     /// world and catalogs hash equal on every rebuild and reload, whatever order the regions were created or loaded
-    /// in. Across machines the hash is exact for the ground meshes and every box on a quarter turn, none of which
-    /// uses trigonometry. A walk surface on an object turned off a whole number of quarter turns, or a collision box
-    /// when its object's turn or its own whole turn is off one, takes its centre or orientation from
-    /// <see cref="MathF"/> trigonometry, which .NET does not promise is bit-identical across x64 and ARM64, so such a
-    /// world can hash differently on another architecture. Each read returns a fresh copy.
+    /// in. Turned walk surfaces and collision boxes use the engine's portable trigonometry. Each read returns a fresh copy.
     /// </summary>
     public byte[] Hash => (byte[])_hash.Clone();
 
@@ -89,7 +79,7 @@ public sealed partial class TileWorldColliders
     /// bottom and top above that standing height instead, and one that rests on the base reaches down to the lowest
     /// ground corner under it the same way. Every box is axis-aligned except a walk surface or a collision box turned
     /// off a quarter turn.
-    /// <para>A <see cref="TileSettings.NoDraw"/> tile gets no ground triangle and no blocked box, so it is a hole in the
+    /// <para>A <see cref="TileSettings.NoDraw"/> tile gets no ground triangle, so it is a hole in the
     /// physics floor. NoDraw marks a plane whose floor is an object, the upper-floor case this round leaves
     /// out.</para>
     /// <para>The floor and water samplers, <see cref="Ground"/> and <see cref="Medium"/>, are built here from the same
@@ -100,6 +90,7 @@ public sealed partial class TileWorldColliders
     /// <param name="options">Thicknesses and the blocked height, defaults when null.</param>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> or <paramref name="catalogs"/> is
     /// null.</exception>
+    /// <exception cref="TileWorldException">The tile size is zero, negative or nonfinite. Carries <see cref="TileWorldRefusal.ManifestTileSizeInvalid"/>, <see cref="TileWorldException.Field"/> set to <c>tileSize</c> and <see cref="TileWorldException.TileSize"/>.</exception>
     /// <exception cref="TileColliderOptionsRangeException"><see cref="TileColliderOptions.WallThickness"/>,
     /// <see cref="TileColliderOptions.WalkSurfaceThickness"/> or a set <see cref="TileColliderOptions.BlockedHeight"/>
     /// is not a finite number above 0. Carries <see cref="TileColliderOptionsRefusal.OptionNotFinitePositive"/>,
@@ -115,38 +106,64 @@ public sealed partial class TileWorldColliders
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(catalogs);
-        return Build(document, catalogs, TileMovementSnapshot.ContentWorldId(document, document.Regions.Keys.ToArray()), options);
+        RequireTileSize(document.TileSize);
+        return BuildCore(document, catalogs, options, null);
     }
 
     /// <summary>Builds a captured ordinary movement world under the installer's authoritative world identity.</summary>
+    /// <exception cref="TileWorldException">The tile size is zero, negative or nonfinite. Carries <see cref="TileWorldRefusal.ManifestTileSizeInvalid"/>, <see cref="TileWorldException.Field"/> set to <c>tileSize</c> and <see cref="TileWorldException.TileSize"/>.</exception>
     public static TileWorldColliders Build(TileWorldDocument document, TileWorldCatalogs catalogs,
         string worldId, TileColliderOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(catalogs);
+        RequireTileSize(document.TileSize);
         if (string.IsNullOrWhiteSpace(worldId)) throw new ArgumentException("A movement world identity is required.", nameof(worldId));
+        return BuildCore(document, catalogs, options, worldId);
+    }
+
+    static TileWorldColliders BuildCore(TileWorldDocument document, TileWorldCatalogs catalogs,
+        TileColliderOptions? options, string? capturedWorldId)
+    {
         options ??= new TileColliderOptions();
         RequirePositive(options.WallThickness, nameof(TileColliderOptions.WallThickness));
         RequirePositive(options.WalkSurfaceThickness, nameof(TileColliderOptions.WalkSurfaceThickness));
         if (options.BlockedHeight is { } blockedHeight)
             RequirePositive(blockedHeight, nameof(TileColliderOptions.BlockedHeight));
 
-        RegionCoord[] regions = document.Regions.Keys.OrderBy(c => c.Rz).ThenBy(c => c.Rx).ToArray();
-        TileObject[] placed = TileColliderBuilder.PlacedObjects(document, regions);
-        var colliders = new List<TileCollider>();
-        var provenance = new List<TileColliderProvenance>();
-        TileColliderBuilder.AddGround(document, regions, colliders, provenance);
-        TileColliderBuilder.AddWalls(document, catalogs, placed, options.WallThickness, colliders, provenance);
-        TileColliderBuilder.AddBlocked(document, regions, options.BlockedHeight ?? document.PlaneHeight, colliders, provenance);
-        TileColliderBuilder.AddObjects(document, catalogs, placed, colliders, provenance);
-        TileColliderBuilder.AddWalkSurfaces(document, catalogs, placed, options.WalkSurfaceThickness, colliders, provenance);
-
-        TileCollider[] ordered = colliders.ToArray();
-        var captured = new TileMovementSnapshot(document, regions);
+        var regions = document.Regions.Keys.OrderBy(region => region.Rz).ThenBy(region => region.Rx).ToArray();
+        using var hold = TileNativeWorld.Of(document).HoldCurrent(regions.Length == 0 ? TileWorldCatalogs.Empty() : catalogs);
+        var rows = TileNativeColliderRows.Read(hold, options.WallThickness,
+            options.BlockedHeight ?? document.PlaneHeight, options.WalkSurfaceThickness);
+        var snapshot = TileNativeColliderRows.Capture(hold, capturedWorldId is null);
+        var captured = new TileMovementSnapshot(document, regions, snapshot);
+        var colliders = new TileCollider[rows.Rows.Length];
+        var owners = new TileColliderProvenance[rows.Rows.Length];
+        for (int i = 0; i < rows.Rows.Length; i++)
+        {
+            var row = rows.Rows[i];
+            var kind = (TileColliderKind)row.Kind;
+            PhysicsShape shape = row.Vertices is { } vertices
+                ? captured.WeakGroundMesh(row.Region, vertices, row.Indices!)
+                : new BoxShape(row.HalfExtents);
+            colliders[i] = new(kind, shape, new Pose(row.Position, row.Orientation));
+            string owner = kind switch
+            {
+                TileColliderKind.Ground => FormattableString.Invariant($"ground/{row.Region.Rx}/{row.Region.Rz}/0"),
+                TileColliderKind.Blocked => FormattableString.Invariant($"blocked/{row.Tile.Plane}/{row.Tile.X}/{row.Tile.Z}"),
+                _ => FormattableString.Invariant($"placed/{row.ObjectId}"),
+            };
+            owners[i] = new(owner, row.Minimum, row.Maximum)
+            {
+                GroundRegion = kind == TileColliderKind.Ground ? row.Region : null,
+            };
+        }
+        string worldId = capturedWorldId ?? snapshot.ContentId!;
         var medium = new TileMediumSampler(document, catalogs, regions, worldId, captured);
-        TileColliderProvenance[] owners = provenance.ToArray();
-        return new TileWorldColliders(ordered, HashOf(ordered), new TileGroundSampler(document, regions), medium,
+        var built = new TileWorldColliders(colliders, rows.Hash, new TileGroundSampler(document, regions), medium,
             owners, worldId, captured, DescribeExtent(document, regions, owners, captured, medium));
+        GC.KeepAlive(rows.Rows);
+        return built;
     }
 
     /// <summary>
@@ -200,63 +217,10 @@ public sealed partial class TileWorldColliders
             { OptionName = option };
     }
 
-    static byte[] HashOf(TileCollider[] colliders)
+    static void RequireTileSize(float tileSize)
     {
-        const int headerBytes = 7;
-        const int vectorBytes = 3 * sizeof(float);
-        const int poseBytes = 7 * sizeof(float);
-        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using var fallback = new MemoryStream();
-        Span<byte> record = stackalloc byte[headerBytes + vectorBytes + poseBytes];
-        Span<byte> pose = record[(headerBytes + vectorBytes)..];
-        BinaryPrimitives.WriteUInt32LittleEndian(record[1..], PropCollisionFormat.Magic);
-        record[5] = PropCollisionFormat.Version;
-        bool packedMesh = BitConverter.IsLittleEndian && Unsafe.SizeOf<Vector3>() == vectorBytes;
-        foreach (TileCollider collider in colliders)
-        {
-            record[0] = (byte)collider.Kind;
-            WritePose(pose, collider.Pose);
-            if (collider.Shape is BoxShape box)
-            {
-                record[6] = PropCollisionFormat.KindBox;
-                BinaryPrimitives.WriteSingleLittleEndian(record[7..], box.HalfExtents.X);
-                BinaryPrimitives.WriteSingleLittleEndian(record[11..], box.HalfExtents.Y);
-                BinaryPrimitives.WriteSingleLittleEndian(record[15..], box.HalfExtents.Z);
-                sha.AppendData(record);
-                continue;
-            }
-
-            if (packedMesh && collider.Shape is TriangleMeshShape mesh)
-            {
-                record[6] = PropCollisionFormat.KindTriangleMesh;
-                Span<byte> count = record.Slice(headerBytes, sizeof(int));
-                BinaryPrimitives.WriteInt32LittleEndian(count, mesh.Vertices.Length);
-                sha.AppendData(record[..(headerBytes + sizeof(int))]);
-                sha.AppendData(MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()));
-                BinaryPrimitives.WriteInt32LittleEndian(count, mesh.Indices.Length);
-                sha.AppendData(count);
-                sha.AppendData(MemoryMarshal.AsBytes(mesh.Indices.AsSpan()));
-            }
-            else
-            {
-                sha.AppendData(record[..1]);
-                fallback.SetLength(0);
-                PropCollisionFormat.Write(collider.Shape, fallback);
-                sha.AppendData(fallback.GetBuffer(), 0, (int)fallback.Length);
-            }
-            sha.AppendData(pose);
-        }
-        return sha.GetHashAndReset();
-    }
-
-    static void WritePose(Span<byte> bytes, Pose pose)
-    {
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[0..], pose.Position.X);
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[4..], pose.Position.Y);
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[8..], pose.Position.Z);
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[12..], pose.Orientation.X);
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[16..], pose.Orientation.Y);
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[20..], pose.Orientation.Z);
-        BinaryPrimitives.WriteSingleLittleEndian(bytes[24..], pose.Orientation.W);
+        if (!(float.IsFinite(tileSize) && tileSize > 0f))
+            throw new TileWorldException(TileWorldRefusal.ManifestTileSizeInvalid, "Tile size must be finite and positive.")
+            { Field = "tileSize", TileSize = tileSize };
     }
 }

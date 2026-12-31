@@ -44,7 +44,8 @@ TOOLING_VERIFY = "tools/ScriptProbe.Verify"
 TOOLING_VERIFY_DEPENDENCY = "tools/ScriptProbe.Support"
 COPIED = ("scripts/ci-product-build.py", "scripts/world_data_projects.py", "scripts/build-release-tests.sh",
           "scripts/resolve-release-test-stage.sh", "build/WorldDataTestStage.targets",
-          "scripts/check_conventions.py", "scripts/required_test_lists.py", "scripts/csharp_test_source.py", "scripts/managed_test_index.py")
+          "scripts/check_conventions.py", "scripts/required_test_lists.py", "scripts/csharp_test_source.py", "scripts/managed_test_index.py",
+          "native/scripts/clang-tidy.sh")
 # Questions a run asks over and over are answered without starting Python.
 TOOL = """#!/bin/sh
 case "$*" in

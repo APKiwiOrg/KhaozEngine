@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import runpy
 import shutil
 import subprocess
@@ -428,34 +429,50 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             git(root, "add", "native")
             git(root, "commit", "-qm", "Install cache inputs")
             build = root / "build"
+            objects = root / "objects"
+            filled_objects = root / "filled-objects"
 
-            def compile_fixture(*, compile_all=False):
-                BUILD(rid, "fixture", build, [], native, objects=root / "objects", compile_all=compile_all, ccache=ccache)
+            def compile_fixture(cache, *, compile_all=False):
+                BUILD(rid, "fixture", build, [], native, objects=cache, compile_all=compile_all, ccache=ccache)
                 receipt = json.loads((build / "qualified-build.json").read_text())
                 objects = {name: hashlib.sha256(path.read_bytes()).hexdigest()
                            for name, path in LIST_OBJECTS(build.resolve()).items()}
                 shutil.rmtree(build)
                 return receipt, objects
 
-            cold, cold_objects = compile_fixture()
+            cold, cold_objects = compile_fixture(objects)
             self.assertEqual(cold["reused_objects"], 0)
-            warm, warm_objects = compile_fixture()
+            warm, warm_objects = compile_fixture(objects)
             expected = 5 if rid == "osx-arm64" else 2
             self.assertEqual(warm["reused_objects"], expected)
             self.assertEqual(warm_objects, cold_objects)
-            fresh, fresh_objects = compile_fixture(compile_all=True)
+            fresh, fresh_objects = compile_fixture(filled_objects, compile_all=True)
             self.assertEqual(fresh["reused_objects"], 0)
             self.assertEqual(fresh_objects, cold_objects)
+            if rid == "osx-arm64":
+                self.assertEqual(warm["cache_misses"], 0)
+                self.assertGreater(fresh["cache_misses"], 0)
             if rid != "osx-arm64":
                 self.assertEqual(warm["build_library_sha256"], cold["build_library_sha256"])
                 self.assertEqual(fresh["build_library_sha256"], cold["build_library_sha256"])
+            self.assertEqual(compile_fixture(objects, compile_all=True)[0]["reused_objects"], 0)
+            entry = next((path for path in filled_objects.rglob("*") if path.is_file() and
+                          re.fullmatch(r"[0-9a-f]{40}", "".join(path.relative_to(filled_objects).parts))), None)
+            self.assertIsNotNone(entry, "Compile-all must store a ccache object in the empty cache")
+            header = subprocess.check_output([ccache, "--inspect", entry], text=True).splitlines()
+            self.assertIn("Compression level: 9", header)
+            reused_after_fill, reused_objects = compile_fixture(filled_objects)
+            self.assertEqual(reused_after_fill["reused_objects"], expected)
+            self.assertEqual(reused_objects, fresh_objects)
+            if rid != "osx-arm64":
+                self.assertEqual(reused_after_fill["build_library_sha256"], fresh["build_library_sha256"])
 
             wrapper = root / "unreadable-stats" / "ccache"
             wrapper.parent.mkdir()
             wrapper.write_text(f'#!/bin/sh\n[ "$1" != "--print-log-stats" ] || exit 1\nexec "{ccache}" "$@"\n')
             wrapper.chmod(0o755)
             with self.assertRaises(subprocess.CalledProcessError):
-                BUILD(rid, "fixture", build, [], native, objects=root / "objects", ccache=wrapper)
+                BUILD(rid, "fixture", build, [], native, objects=objects, ccache=wrapper)
             self.assertFalse((build / "qualified-build.json").exists())
 
     def test_macos_fingerprint_changes_with_the_xcode_compiler_or_sdk(self):

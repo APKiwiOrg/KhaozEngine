@@ -60,7 +60,9 @@ if (-not $SkipTestHostStage) {
     python -B scripts/vulkan-suite-evidence.py stage $library --rid win-x64
 }
 if ($env:GITHUB_ENV) {
-    'KE_WINDOWS_VULKAN_TESTS=1' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+    # Mesa has no shader cache on disk for Windows, so new devices compile again, and optimising costs more than it saves.
+    # https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-25.2.5/meson.build#L969
+    'KE_WINDOWS_VULKAN_TESTS=1', 'GALLIVM_PERF=nopt' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 }
 Get-Content $manifest
 $driverDigest = (Get-FileHash $driver).Hash.ToLowerInvariant()

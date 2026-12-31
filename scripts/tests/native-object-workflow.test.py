@@ -10,12 +10,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 ROOT = SCRIPTS.parent
 sys.path[:0] = [str(SCRIPTS), str(Path(__file__).resolve().parent)]
 import native_object_policy as policy
-from packed_gpu_gate_workflows import Document
+from packed_gpu_gate_workflows import Document, STATUS, status_checked
 
 ScopedRun = runpy.run_path(str(Path(__file__).with_name("ci-product-build.test.py")))["ScopedRun"]
 PRODUCT = Document("product-ci.yml", (ROOT / ".github/workflows/product-ci.yml").read_text(encoding="utf-8")).read()
@@ -120,6 +121,41 @@ class ReuseTests(unittest.TestCase):
                 options = object_options(build["run"], "", mac_seed="true", restored=setting, intact=valid)
                 self.assertEqual(not expected, "--compile-all" in options)
 
+    def test_mac_build_donates_only_when_it_fills_new_cache_entries(self):
+        job = "native-build-osx-arm64"
+        trim = step(job, "id", "mac-seed")
+        upload, = (action for action in JOBS[job]["steps"]
+                   if action.get("with", {}).get("name") == "native-objects-build-osx-arm64")
+        for misses in (0, 1):
+            with self.subTest(misses=misses), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                checkout = root / "checkout"
+                checkout.mkdir()
+                scripts = checkout / "native/scripts"
+                scripts.parent.mkdir()
+                scripts.symlink_to(ROOT / "native/scripts", target_is_directory=True)
+                receipt = checkout / "qualified-build.json"
+                receipt.write_text(json.dumps({"cache_misses": misses}))
+                cache = root / "mac-native-objects"
+                used, old = (cache / "a/b" / (letter * 38) for letter in ("c", "d"))
+                used.parent.mkdir(parents=True)
+                for file in (used, old):
+                    file.write_text("cached")
+                marker = root / "mac-build-start"
+                marker.touch()
+                os.utime(marker, (2, 2))
+                os.utime(old, (2, 2))
+                output, summary = (root / name for name in ("output", "summary"))
+                output.touch()
+                subprocess.run(["bash", "-eo", "pipefail", "-c", trim["run"]], check=True, cwd=checkout,
+                               env={**os.environ, "BUILD_DIR": ".", "RUNNER_TEMP": directory,
+                                    "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary)})
+                values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                run = ScopedRun({"steps.mac-seed.outputs.ready": values.get("ready")})
+                self.assertEqual(bool(misses), run.holds(run.condition(upload["if"])))
+                self.assertEqual(not misses, old.exists())
+                self.assertTrue(used.exists())
+
     def test_no_run_but_a_library_run_on_main_saves_an_object_cache(self):
         saves = [(name, item) for name, job in JOBS.items() for item in job.get("steps", [])
                  if "actions/cache" in item.get("uses", "") and "cache/restore" not in item["uses"]
@@ -157,13 +193,15 @@ def object_options(script, mode, *, compile_all="", mac_seed="false", restored="
     start = script.index("objects=()")
     end = script.index("\n", script.index('"${objects[@]}"', start))
     with tempfile.TemporaryDirectory() as directory:
+        checkout = Path(directory) / "checkout"
+        checkout.mkdir()
         builder = Path(directory) / "builder"
         builder.write_text('#!/bin/sh\nfor argument; do printf "%s\\n" "$argument"; done\n')
         builder.chmod(0o755)
         checker = ROOT / "native/scripts/native_object_cache.py"
         if restored == "true":
             cache = Path(directory) / "mac-native-objects"
-            cached = cache / "a/b/testR"
+            cached = cache / ("a/b/" + "c" * 38)
             cached.parent.mkdir(parents=True)
             cached.write_bytes(b"compiled")
             digest = subprocess.check_output([sys.executable, "-B", "-c",
@@ -180,7 +218,7 @@ def object_options(script, mode, *, compile_all="", mac_seed="false", restored="
                "CACHE_CHECK": str(checker), "PYTHON": sys.executable}
         command = ('python3() { if [[ "$2" == native/scripts/native_object_cache.py ]]; then\n'
                    '  "$PYTHON" -B "$CACHE_CHECK" "$3"\nelse\n  "$BUILD_PYTHON" "$@"\nfi; }\n' + script[start:end])
-        passed = subprocess.check_output(["bash", "-euo", "pipefail", "-c", command], env=env, cwd=directory,
+        passed = subprocess.check_output(["bash", "-euo", "pipefail", "-c", command], env=env, cwd=checkout,
                                          text=True).splitlines()
     first = next((index for index, argument in enumerate(passed) if argument == "--objects"), len(passed))
     return passed[first:]
@@ -336,6 +374,28 @@ class CacheTestToolTests(unittest.TestCase):
         forwarded = set(re.findall(r"(?<=-e )\w+", check["run"]))
         self.assertLessEqual({"KHAOZ_NATIVE_TEST_CCACHE", "GITHUB_ACTIONS"}, forwarded)
 
+    def test_only_a_daily_main_run_that_did_not_pass_purges_sanitizer_objects(self):
+        path = ROOT / ".github/workflows/native-sanitizer-cache.yml"
+        workflow = Document(path.name, path.read_text(encoding="utf-8")).read()
+        self.assertEqual(policy.SANITIZER_CACHE_PREFIX, workflow["env"]["KEY"])
+        restore = step("native-sanitized", "name", "Restore sanitizer objects")
+        self.assertEqual(policy.SANITIZER_CACHE_PREFIX, restore["with"]["restore-keys"])
+        purge, = [item for item in workflow["jobs"]["objects"]["steps"] if "DELETE" in item.get("run", "")]
+        for event, ref, status, expected in (
+            ("schedule", "main", "failure", True),
+            ("schedule", "main", "success", False),
+            ("schedule", "main", "cancelled", True),
+            ("workflow_dispatch", "main", "failure", False),
+            ("push", "main", "failure", False),
+            ("schedule", "other", "failure", False),
+        ):
+            with self.subTest(event=event, ref=ref, status=status):
+                run = ScopedRun({"github.event_name": event, "github.ref": f"refs/heads/{ref}", "job.status": status})
+                condition = run.condition(purge["if"])
+                with patch.dict(STATUS, failure=status == "failure", cancelled=status == "cancelled"):
+                    allowed = run.holds(condition) and (status_checked(condition) or status == "success")
+                self.assertEqual(expected, allowed)
+
 
 class MaintenanceWorkflowTests(unittest.TestCase):
     GH = """#!{python}
@@ -401,22 +461,29 @@ print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci
         self.assertEqual(policy.CLEAN_TITLE, ScopedRun({"inputs.native-library": True}).text(PRODUCT["run-name"]))
         self.assertEqual("", ScopedRun({}).text(PRODUCT["run-name"]))
 
-    def test_any_finished_run_of_product_ci_wakes_the_job_and_hands_it_nothing(self):
-        # A library run is started by a workflow's own token, and the end of such a run wakes nothing.
-        self.assertEqual({"workflows": [PRODUCT["name"]], "types": ["completed"]}, self.workflow["on"]["workflow_run"])
+    def test_finished_product_and_shader_runs_wake_maintenance_without_handing_it_data(self):
+        workflows = [PRODUCT["name"], "Shader stage cache"]
+        self.assertEqual({"workflows": workflows, "types": ["completed"]}, self.workflow["on"]["workflow_run"])
         self.assertTrue(self.holds("maintain", {"github.event_name": "workflow_run"}))
         self.assertFalse(self.holds("dispatch", {"github.event_name": "workflow_run"}))
         self.assertNotIn("github.event.", json.dumps(self.job))
         checkout, = [step for step in self.job["steps"] if step.get("uses", "").startswith("actions/checkout@")]
         self.assertFalse({"ref", "repository"} & checkout["with"].keys())
 
-    def test_nothing_after_the_look_runs_when_nothing_is_due(self):
-        look, *rest = self.job["steps"]
-        self.assertEqual("due", look["id"])
-        for run, done, expected in (("", "", 0), ("900", "true", len(rest)), ("900", "", len(rest) - 1)):
-            values = ScopedRun({"steps.due.outputs.run": run, "steps.report.outputs.done": done})
-            self.assertEqual(expected, sum(values.holds(values.condition(step["if"])) for step in rest))
-        mark = ScopedRun({"steps.due.outputs.run": "2", "steps.due.outputs.attempt": "1"}).text(rest[-1]["with"]["name"])
+    def test_maintenance_trims_without_a_library_run_but_only_a_due_run_uses_artifacts(self):
+        steps = self.job["steps"]
+        checkout, = [step for step in steps if "actions/checkout@" in step.get("uses", "")]
+        download, = [step for step in steps if "actions/download-artifact@" in step.get("uses", "")]
+        upload, = [step for step in steps if "actions/upload-artifact@" in step.get("uses", "")]
+        report, = [step for step in steps if step.get("id") == "report"]
+        for run, done, use_download, use_upload in (
+            ("", "", False, False), ("900", "", True, False), ("900", "true", True, True),
+        ):
+            with self.subTest(run=run, done=done):
+                values = ScopedRun({"steps.due.outputs.run": run, "steps.report.outputs.done": done})
+                for step, expected in ((checkout, True), (report, True), (download, use_download), (upload, use_upload)):
+                    self.assertEqual(expected, values.holds(values.condition(step.get("if", True))))
+        mark = ScopedRun({"steps.due.outputs.run": "2", "steps.due.outputs.attempt": "1"}).text(upload["with"]["name"])
         self.assertIsNone(self.due([(2, {})], {mark.removeprefix("native-library-done-"): self.OWN}))
 
     def test_one_job_at_a_time_and_none_is_cancelled_while_it_works(self):

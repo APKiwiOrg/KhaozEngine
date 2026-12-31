@@ -77,7 +77,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     target_only = ["--target", "khaoz_native"] if library_only else []
     # One failed run then shows the errors of every source.
     subprocess.run([cmake, "--build", str(build), *target_only, "--", "-k", "0"], cwd=snapshot, env=environment, check=True)
-    reused_objects = cache.reused_objects() if cache else 0
+    reused_objects, cache_misses = cache.object_counts() if cache else (0, 0)
     verify_contents(snapshot.parent, tracked)
     if shipping_compile_commands(build, sub_builds=sub_builds, **audit) != commands:
         raise ValueError("Ninja's native compile commands changed during the build")
@@ -101,6 +101,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     }
     if mac_toolchain:
         receipt["mac_toolchain"] = mac_toolchain.record
+        receipt["cache_misses"] = cache_misses
     if pinned_llvm:
         receipt["worldmath_llvm"] = worldmath_llvm_identity(rid, domains, target)
     if pose_object is not None:

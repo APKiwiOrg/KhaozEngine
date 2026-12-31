@@ -9,13 +9,15 @@ internal readonly record struct ThemePictureAxis(int MarginStart, int CutStart, 
     internal int Inner => Pixels - MarginStart - MarginEnd;
 
     internal static ThemePictureAxis Create(float size, float marginStart, float marginEnd, float cutStart, float cutEnd,
-        float factor, bool repeat)
+        float factor, bool repeat, bool raster = false)
     {
         int firstMargin = Round(marginStart * factor), lastMargin = Round(marginEnd * factor);
         int firstCut = Math.Max(firstMargin, Round(cutStart * factor));
         int lastCut = Math.Max(lastMargin, Round(cutEnd * factor));
         double middle = (double)size + marginStart + marginEnd - Math.Max(cutStart, marginStart) - Math.Max(cutEnd, marginEnd);
-        int middlePixels = Round(Math.Max(0, middle) * factor);
+        int middlePixels = raster
+            ? Math.Max(0, Round(((double)size + marginStart + marginEnd) * factor) - firstCut - lastCut)
+            : Round(Math.Max(0, middle) * factor);
         if (repeat || firstCut + middlePixels + lastCut == firstMargin + lastMargin)
             middlePixels = Math.Max(1, middlePixels);
         return new(firstMargin, firstCut, middlePixels, lastCut, lastMargin);
@@ -41,7 +43,7 @@ internal readonly record struct ThemePictureAxis(int MarginStart, int CutStart, 
         return edges;
     }
 
-    internal static int Round(double pixels) => (int)Math.Round(Math.Min(pixels, int.MaxValue / 8d));
+    private static int Round(double pixels) => (int)ThemePixels.Round(Math.Min(pixels, int.MaxValue / 8d));
 }
 
 internal readonly record struct ThemePictureLayout(ThemePictureAxis X, ThemePictureAxis Y, bool RepeatX, bool RepeatY)
@@ -51,14 +53,14 @@ internal readonly record struct ThemePictureLayout(ThemePictureAxis X, ThemePict
     internal Vector2 Inner => new(X.Inner, Y.Inner);
     internal Vector2 Period => new(RepeatX ? X.Middle : 0, RepeatY ? Y.Middle : 0);
 
-    internal static ThemePictureLayout Create(ThemePicture picture, float factor)
+    internal static ThemePictureLayout Create(ThemePicture picture, float factor, bool raster = false)
     {
         bool repeatX = picture.RepeatsMiddle && picture.Parts > 1 && picture.Direction != PartsDirection.OneAboveTheOther;
         bool repeatY = picture.RepeatsMiddle && picture.Parts > 1 && picture.Direction != PartsDirection.SideBySide;
-        ThemeEdges margin = picture.Margin, cut = picture.Cut;
+        ThemeEdges margin = picture.Margin, cut = picture.Parts > 1 ? picture.Cut : default;
         return new(
-            ThemePictureAxis.Create(picture.Size.X, margin.Left, margin.Right, cut.Left, cut.Right, factor, repeatX),
-            ThemePictureAxis.Create(picture.Size.Y, margin.Top, margin.Bottom, cut.Top, cut.Bottom, factor, repeatY),
+            ThemePictureAxis.Create(picture.Size.X, margin.Left, margin.Right, cut.Left, cut.Right, factor, repeatX, raster),
+            ThemePictureAxis.Create(picture.Size.Y, margin.Top, margin.Bottom, cut.Top, cut.Bottom, factor, repeatY, raster),
             repeatX, repeatY);
     }
 }

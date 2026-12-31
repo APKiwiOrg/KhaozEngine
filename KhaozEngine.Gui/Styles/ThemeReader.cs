@@ -28,8 +28,8 @@ internal static class ThemeReader
 
         ThemeValues ordinary = ThemeValues.Ordinary(document), compact = ordinary.Compact(document);
         Dictionary<string, int> fontRows = Rows(document.Fonts.Keys);
-        ImmutableArray<ThemeFont> fonts = [.. document.Fonts.Select(static font =>
-            new ThemeFont(font.Key, font.Value.Folder.Find(font.Value.File.Value, ThemeLimit.FontBytes, font.Value.File.Place)))];
+        ImmutableArray<ThemeFont> fonts = [.. document.Fonts.Select(font =>
+            new ThemeFont(font.Key, font.Value.Folder.Find(font.Value.File.Value, ThemeLimit.FontBytes, font.Value.File.Place, stamps)))];
         int iconFont = IconFont(document, fontRows, part);
         ThemePicture[] pictures = PictureLoader.Load(document.Pictures, stamps);
         var builder = new TableBuilder(styles, texts, pictures, Rows(document.Pictures.Keys), fontRows);

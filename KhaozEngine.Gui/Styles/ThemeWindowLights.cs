@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Numerics;
 using KhaozEngine.Render2D.Internal;
 
@@ -19,12 +20,19 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
     private readonly List<Clip> _clips = [];
     private readonly List<Light> _pending = [];
     private int _clip = NoClip;
+    private bool _reportedOpenScope;
 
     internal void BeginFrame()
     {
-        if (_windows.Count != 0 || _clip != NoClip)
-            throw new InvalidOperationException("The previous frame still has an open window or scroll area.");
+        if (!_reportedOpenScope && (_windows.Count != 0 || _clip != NoClip))
+        {
+            Debug.WriteLine("The previous theme frame left a window or clip open.");
+            _reportedOpenScope = true;
+        }
+        _windows.Clear();
         _clips.Clear();
+        _pending.Clear();
+        _clip = NoClip;
     }
 
     internal void BeginWindow(Vector4 bounds) => _windows.Add(new(bounds, _pending.Count, _clip));
@@ -48,8 +56,15 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
 
     internal void Add(in PlacedPicture picture, Vector4 bounds, float opacity, int second, float share, bool window)
     {
-        if (_windows.Count == 0) throw new InvalidOperationException("Lights need an open window.");
         _pending.Add(new(picture, bounds, opacity, second, share, _clip, window));
+    }
+
+    internal void EndBox(ThemeAtlas atlas, ThemePictureDrawing pictures, float factor, double clock, bool steady)
+    {
+        if (_windows.Count != 0) return;
+        foreach (Light light in _pending)
+            pictures.Draw(atlas, light.Picture, light.Bounds, factor, clock, steady, light.Opacity, CanvasRows.Additive, light.Second, light.Share);
+        _pending.Clear();
     }
 
     internal void EndWindow(ThemeAtlas atlas, ThemePictureDrawing pictures, float factor, double clock, bool steady)

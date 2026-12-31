@@ -16,14 +16,45 @@ internal readonly record struct ThemeAtlasRect(int X, int Y, int Width, int Heig
 
 internal sealed class ThemeAtlasPage(int side)
 {
-    private List<ThemeAtlasRect> _free = [new(0, 0, side, side)];
+    private int _width = Math.Min(32, side), _height = Math.Min(32, side);
+    private List<ThemeAtlasRect> _free = [new(0, 0, Math.Min(32, side), Math.Min(32, side))];
 
     internal int Width { get; private set; }
     internal int Height { get; private set; }
 
-    internal bool TryPlace(ReadOnlySpan<ThemeAtlasRect> cards, Span<ThemeAtlasRect> placements)
+    internal bool TryPlace(ReadOnlySpan<ThemeAtlasRect> cards, Span<ThemeAtlasRect> placements, bool grow)
     {
-        var free = new List<ThemeAtlasRect>(_free);
+        var spaces = new List<ThemeAtlasRect>(_free);
+        int width = _width, height = _height;
+        while (!Place(spaces, cards, placements))
+        {
+            if (!grow || width == side && height == side) return false;
+            if (width <= height && width < side || height == side)
+            {
+                int next = Math.Min(side, width * 2);
+                spaces.Add(new(width, 0, next - width, height));
+                width = next;
+            }
+            else
+            {
+                int next = Math.Min(side, height * 2);
+                spaces.Add(new(0, height, width, next - height));
+                height = next;
+            }
+            if (Width == 0)
+            {
+                spaces.Clear();
+                spaces.Add(new(0, 0, width, height));
+            }
+        }
+        _width = width;
+        _height = height;
+        return true;
+    }
+
+    private bool Place(List<ThemeAtlasRect> spaces, ReadOnlySpan<ThemeAtlasRect> cards, Span<ThemeAtlasRect> placements)
+    {
+        var free = new List<ThemeAtlasRect>(spaces);
         int width = Width, height = Height;
         for (int i = 0; i < cards.Length; i++)
         {

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 using namespace khaoz::render::canvas;
 
@@ -110,6 +111,49 @@ TEST_SUITE("CanvasPlan") {
         } catch (const input_failure& failure) {
             CHECK(failure.reason == KHAOZ_CANVAS_REASON_RANGE);
             CHECK(failure.row == 1);
+        }
+
+        for (const uint32_t slot : {10u, 11u}) {
+            CAPTURE(slot);
+            rows[1] = painted;
+            rows[1].extra[slot] = 1.25F;
+            try {
+                display.read({rows, fills, pictures});
+                FAIL_CHECK("Picture paint accepted an out-of-range effect");
+            } catch (const input_failure& failure) {
+                CHECK(failure.reason == KHAOZ_CANVAS_REASON_RANGE);
+                CHECK(failure.row == 1);
+            }
+        }
+
+        auto with_stop = mix;
+        with_stop.stop_count = 1;
+        auto with_picture = mix;
+        with_picture.picture = 1;
+        auto with_share = mix;
+        with_share.tile[0] = 1.25F;
+        auto gradient = mix;
+        gradient.kind = KHAOZ_CANVAS_FILL_LINEAR;
+        gradient.stop_count = 1;
+        auto mixed_box = box({1, 2, 3, 4});
+        mixed_box.fill = 1;
+        for (const auto& [row, fill] :
+             {std::pair{painted, with_stop}, std::pair{painted, with_picture}, std::pair{painted, with_share},
+              std::pair{painted, gradient}, std::pair{mixed_box, mix}}) {
+            CAPTURE(row.kind);
+            CAPTURE(fill.kind);
+            CAPTURE(fill.stop_count);
+            CAPTURE(fill.picture);
+            CAPTURE(fill.tile[0]);
+            rows[1] = row;
+            const std::array rejected{fill};
+            try {
+                display.read({rows, rejected, pictures});
+                FAIL_CHECK("An incompatible picture paint fill was accepted");
+            } catch (const input_failure& failure) {
+                CHECK(failure.reason == KHAOZ_CANVAS_REASON_FILL);
+                CHECK(failure.row == 1);
+            }
         }
     }
 

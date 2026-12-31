@@ -11,8 +11,8 @@ internal readonly record struct ThemeBlend(StyleState From, StyleState To, Style
 internal struct ThemeTransition
 {
     private StyleState _from, _to, _current;
-    private double _start;
-    private float _initial, _duration;
+    private double _lastTime, _share;
+    private float _duration;
     private bool _initialized;
 
     internal ThemeBlend Advance(StyleState state, float duration, double now)
@@ -21,35 +21,31 @@ internal struct ThemeTransition
         {
             _initialized = true;
             _from = _to = _current = state;
+            _lastTime = now;
+            _share = 1;
             return ThemeBlend.At(state);
         }
 
-        float share = Share(now);
+        if (_from != _to && _duration > 0)
+        {
+            double elapsed = Math.Max(0, now - _lastTime) / _duration;
+            _share = Math.Clamp(_share + (_current == _to ? elapsed : -elapsed), 0, 1);
+        }
+        _lastTime = now;
         if (state != _current)
         {
-            if (state != _from && state != _to || Settled(share))
+            if (state != _from && state != _to || Settled())
             {
-                _from = share < 0.5f ? _from : _to;
+                _from = _share < 0.5 ? _from : _to;
                 _to = state;
-                share = 0;
+                _share = 0;
             }
             _current = state;
-            _initial = share;
             _duration = duration;
-            _start = now;
         }
 
-        if (_from == _to) return ThemeBlend.At(state);
-        if (_current == _to && share >= 1 || _current == _from && share <= 0) return ThemeBlend.At(state);
-        return new(_from, _to, _current, share);
+        return Settled() ? ThemeBlend.At(state) : new(_from, _to, _current, (float)_share);
     }
 
-    private bool Settled(float share) => _from == _to || (_current == _to ? share >= 1 : share <= 0);
-
-    private float Share(double now)
-    {
-        if (_from == _to || _duration == 0) return 1;
-        double elapsed = Math.Max(0, now - _start) / _duration;
-        return (float)Math.Clamp(_initial + (_current == _to ? elapsed : -elapsed), 0, 1);
-    }
+    private bool Settled() => _from == _to || (_current == _to ? _share >= 1 : _share <= 0);
 }

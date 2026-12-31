@@ -15,24 +15,34 @@ internal sealed class ThemeFolder(string theme, string root)
     internal string Theme { get; } = theme;
 
     /// <summary>Finds a file and checks its path, its kind and its length before anything opens it.</summary>
-    internal ThemeFile Find(string path, ThemeLimit limit, ThemePlace place)
+    internal ThemeFile Find(string path, ThemeLimit limit, ThemePlace place, List<ThemeFileStamp>? stamps = null)
     {
         if (path.Length > ThemeLimits.PathLength) throw ThemeRefusedException.Past(place, ThemeLimit.PathLength, path.Length);
         int parts = path.AsSpan().Count('/') + 1;
         if (parts > ThemeLimits.PathParts) throw ThemeRefusedException.Past(place, ThemeLimit.PathParts, parts);
         if (!ThemePath.IsPlain(path))
             throw ThemeRefusedException.At(place, ThemeRefusal.PathForm, "the path of a file must be plain and lie below the folder of the theme.");
+        var file = new ThemeFile(root, path, limit, place);
         try
         {
-            return Walk(path, limit, place);
+            Walk(path, limit, place);
+            stamps?.Add(file.Stamp());
+            return file;
+        }
+        catch (ThemeRefusedException error)
+        {
+            stamps?.Add(file.RefusedStamp(error.Reason));
+            throw;
         }
         catch (Exception error) when (IsRefusedBySystem(error))
         {
-            throw Unreadable(error, path, place);
+            ThemeRefusedException refusal = Unreadable(error, path, place);
+            stamps?.Add(file.RefusedStamp(refusal.Reason));
+            throw refusal;
         }
     }
 
-    private ThemeFile Walk(string path, ThemeLimit limit, ThemePlace place)
+    private void Walk(string path, ThemeLimit limit, ThemePlace place)
     {
         string[] parts = path.Split('/');
         string folder = root;
@@ -46,7 +56,6 @@ internal sealed class ThemeFolder(string theme, string root)
         if (entry is not FileInfo info || (info.Attributes & FileAttributes.Device) != 0)
             throw ThemeRefusedException.OfFile(place, ThemeRefusal.FileNotPlain, path, "this is no file.");
         ThemeFile.CheckLength(info.Length, limit, path, place);
-        return new ThemeFile(root, path, limit, place);
     }
 
     internal static bool IsRefusedBySystem(Exception error) => error is IOException or UnauthorizedAccessException or SecurityException;

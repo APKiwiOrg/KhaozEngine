@@ -17,8 +17,7 @@ internal static class PictureLoader
         int index = 0;
         foreach ((string name, RawPicture raw) in raws)
         {
-            ThemeFile file = raw.Folder.Find(raw.File.Value, ThemeLimit.PictureBytes, raw.File.Place);
-            stamps?.Add(file.Stamp());
+            ThemeFile file = raw.Folder.Find(raw.File.Value, ThemeLimit.PictureBytes, raw.File.Place, stamps);
             (int width, int height) = ReadSides(file, raw);
             pixels += (long)width * height;
             if (pixels > ThemeLimits.PicturePixels) throw ThemeRefusedException.Past(raw.Place, ThemeLimit.PicturePixels, pixels, file.RelativePath);

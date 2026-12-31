@@ -9,8 +9,8 @@ internal readonly record struct ThemeBox(Vector4 Bounds, Vector4 Radii, Vector2 
 
 internal sealed class ThemeDrawing(CanvasRows rows)
 {
-    private const uint Snap = CanvasRows.Snap;
     private readonly ThemeBoxPaint _paint = new(rows);
+    private readonly ThemeFillPaint _fills = new(rows);
     private readonly ThemePictureDrawing _pictures = new(rows);
     private readonly ThemeWindowLights _lights = new(rows);
     private ThemeStyles _styles = null!;
@@ -70,12 +70,14 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         ref readonly StyleLook from = ref _styles.Look(draw.Style, draw.Blend.From);
         ref readonly StyleLook to = ref _styles.Look(draw.Style, draw.Blend.To);
         Front(draw, from, to);
-        if (!draw.Focus) return;
-
-        ref readonly StyleLook focus = ref _styles.Look(draw.Style, StyleState.Focus);
-        var overlay = draw with { Radii = ThemeBoxPaint.Scaled(focus.Radius, _factor), Blend = ThemeBlend.At(StyleState.Focus) };
-        Back(overlay, focus, focus);
-        Front(overlay, focus, focus);
+        if (draw.Focus)
+        {
+            ref readonly StyleLook focus = ref _styles.Look(draw.Style, StyleState.Focus);
+            var overlay = draw with { Radii = ThemeBoxPaint.Scaled(focus.Radius, _factor), Blend = ThemeBlend.At(StyleState.Focus) };
+            Back(overlay, focus, focus);
+            Front(overlay, focus, focus);
+        }
+        _lights.EndBox(_atlas, _pictures, _factor, _clock, _steady);
     }
 
     internal void Box(Vector4 bounds, StyleNumber style, StyleState state, bool focus = false, bool window = false) =>
@@ -107,13 +109,13 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         }
 
         Vector4 full = Pixels(bounds);
-        float cut = MathF.Round(full.Z * value);
-        if (cut > 0)
-        {
-            rows.BeginClip(full with { Z = cut }, flags: Snap);
-            Box(bounds, fill, state);
-            rows.EndClip();
-        }
+        float cut = ThemePixels.Round(full.Z * value);
+        ref readonly StyleLook look = ref _styles.Look(fill, state);
+        Vector4 moved = Pixels(bounds + new Vector4(look.Move, 0, 0));
+        Vector4 clip = ThemeBarClip.Bounds(moved, full.X + cut, look, _styles.Table, _atlas, _factor);
+        _lights.BeginScroll(clip, default);
+        Box(bounds, fill, state);
+        _lights.EndScroll();
         float x = (full.X + cut) / _factor - frontSize.X * 0.5f;
         float y = bounds.Y + (bounds.W - frontSize.Y) * 0.5f;
         Box(new(x, y, frontSize.X, frontSize.Y), front, state);
@@ -125,7 +127,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         ThemeTable table = _styles.Table;
         if (from.Shadow.Count + to.Shadow.Count != 0)
             _paint.Shadows(table, draw.Bounds, draw.Radii, from.Shadow, to.Shadow, Strength(from), Strength(to), share, _factor, inner: false);
-        _paint.Fill(table, draw.Bounds, draw.Radii, from.Fill, to.Fill, share);
+        _fills.Draw(table, draw.Bounds, draw.Radii, from.Fill, to.Fill, share);
         Pictures(draw, from.Picture, to.Picture, from.PictureMixesWith.Has(draw.Blend.To), fade: false);
     }
 
@@ -195,11 +197,5 @@ internal sealed class ThemeDrawing(CanvasRows rows)
 
     private float Strength(in StyleLook look) => look.Pulse.Strength(_clock, _steady);
 
-    private Vector4 Pixels(Vector4 bounds)
-    {
-        Vector4 scaled = bounds * _factor;
-        float x = MathF.Round(scaled.X), y = MathF.Round(scaled.Y);
-        float width = MathF.Round(scaled.X + scaled.Z) - x, height = MathF.Round(scaled.Y + scaled.W) - y;
-        return new(x, y, scaled.Z > 0 ? Math.Max(1, width) : 0, scaled.W > 0 ? Math.Max(1, height) : 0);
-    }
+    private Vector4 Pixels(Vector4 bounds) => ThemePixels.Bounds(bounds, _factor);
 }

@@ -14,7 +14,6 @@ internal sealed class ThemePictureDrawing(CanvasRows rows)
         ref readonly ThemeAtlasImage image = ref atlas.Image(placed.Picture);
         Vector4 bounds = Place(box, placed, image.Picture, image.Layout, factor);
         if (bounds.Z <= 0 || bounds.W <= 0) return;
-        uint texture = rows.Tables.Picture(atlas.Texture(image.Page), linear: false);
         Vector4 uv = image.Frame(clock, steady);
         uint mix = 0;
         if (secondPicture >= 0 && secondPicture != placed.Picture)
@@ -24,19 +23,28 @@ internal sealed class ThemePictureDrawing(CanvasRows rows)
         }
         var paint = new CanvasPicturePaint(0, 0, mix, Premultiplied: true);
         Vector4 tint = new(1, 1, 1, opacity);
+        ThemePictureLayout raster = image.Raster ?? image.Layout;
         Vector4 cuts = image.Layout.Cuts;
-        if (cuts == Vector4.Zero && image.Layout.Period == Vector2.Zero)
+        Vector2 tile = image.Layout.Period;
+        if (image.Picture.Parts == 1 || cuts == Vector4.Zero && tile == Vector2.Zero)
         {
+            bool linear = bounds.Z != raster.X.Pixels || bounds.W != raster.Y.Pixels;
+            uint texture = rows.Tables.Picture(atlas.Texture(image.Page), linear);
             rows.Picture(bounds, uv, tint, texture, flags: flags | CanvasRows.Snap, paint: paint);
             return;
         }
 
-        float left = cuts.X / image.Layout.X.Pixels, top = cuts.Y / image.Layout.Y.Pixels;
-        var source = new Vector4(left, top, Math.Min(1 - left, cuts.Z / image.Layout.X.Pixels),
-            Math.Min(1 - top, cuts.W / image.Layout.Y.Pixels));
-        Vector2 tile = image.Layout.Period;
-        rows.Frame(bounds, uv, tint, texture, source, cuts, tile, flags | CanvasRows.Snap | (tile != Vector2.Zero ? CanvasRows.RepeatFrame : 0), paint);
+        uint frame = rows.Tables.Picture(atlas.Texture(image.Page), raster != image.Layout ||
+            Stretches(bounds.Z, image.Layout.X, tile.X) || Stretches(bounds.W, image.Layout.Y, tile.Y));
+        Vector4 stored = raster.Cuts;
+        float left = stored.X / raster.X.Pixels, top = stored.Y / raster.Y.Pixels;
+        var source = new Vector4(left, top, Math.Min(1 - left, stored.Z / raster.X.Pixels),
+            Math.Min(1 - top, stored.W / raster.Y.Pixels));
+        rows.Frame(bounds, uv, tint, frame, source, cuts, tile, flags | CanvasRows.Snap | (tile != Vector2.Zero ? CanvasRows.RepeatFrame : 0), paint);
     }
+
+    private static bool Stretches(float size, ThemePictureAxis axis, float repeat) =>
+        size < axis.CutStart + axis.CutEnd || repeat == 0 && size != axis.Pixels;
 
     internal void Content(IGpuTexture texture, Vector4 bounds, Vector4 uv, in ThemeContent content, bool linear)
     {
@@ -62,10 +70,10 @@ internal sealed class ThemePictureDrawing(CanvasRows rows)
 
         ThemeEdges layer = placed.Over, margin = picture.Margin;
         Vector4 margins = layout.Margins;
-        float left = MathF.Round(x - (layer.Left - margin.Left) * factor) - margins.X;
-        float top = MathF.Round(y - (layer.Top - margin.Top) * factor) - margins.Y;
-        float right = (ownWidth ? MathF.Round(x) + width : MathF.Round(x + width + (layer.Right - margin.Right) * factor)) + margins.Z;
-        float bottom = (ownHeight ? MathF.Round(y) + height : MathF.Round(y + height + (layer.Bottom - margin.Bottom) * factor)) + margins.W;
+        float left = ThemePixels.Round(x - (layer.Left - margin.Left) * factor) - margins.X;
+        float top = ThemePixels.Round(y - (layer.Top - margin.Top) * factor) - margins.Y;
+        float right = (ownWidth ? ThemePixels.Round(x) + width : ThemePixels.Round(x + width + (layer.Right - margin.Right) * factor)) + margins.Z;
+        float bottom = (ownHeight ? ThemePixels.Round(y) + height : ThemePixels.Round(y + height + (layer.Bottom - margin.Bottom) * factor)) + margins.W;
         return new(left, top, right - left, bottom - top);
     }
 }

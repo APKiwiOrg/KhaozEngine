@@ -30,8 +30,7 @@ internal static class ThemeStack
 
     private static ThemeDocument ReadOne(ThemeFolder folder, List<ThemeFileStamp>? stamps)
     {
-        ThemeFile file = folder.Find(ThemeLibrary.FileName, ThemeLimit.ThemeBytes, new ThemePlace(folder.Theme));
-        stamps?.Add(file.Stamp());
+        ThemeFile file = folder.Find(ThemeLibrary.FileName, ThemeLimit.ThemeBytes, new ThemePlace(folder.Theme), stamps);
         return ThemeDocumentReader.Read(file.ReadAll(), folder);
     }
 }

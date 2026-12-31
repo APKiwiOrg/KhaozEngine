@@ -66,6 +66,11 @@ public sealed partial class NativeSceneRendererTests
         rows.Picture(new(3, 6, 2, 2), red, new(0.5f, 1, 1, 1), image, new CanvasPicturePaint(0, 0.5f, Premultiplied: true));
         rows.Picture(new(6, 6, 2, 2), red, Vector4.One, image, new CanvasPicturePaint(0, -0.5f, Premultiplied: true));
         rows.Picture(new(9, 6, 2, 2), red, new Vector4(1, 1, 1, 0.5f), image, new CanvasPicturePaint(0, 0, Premultiplied: true));
+        rows.Picture(new(0, 9, 2, 2), red, Vector4.One, image, new CanvasPicturePaint(0, 1, Premultiplied: true));
+        rows.Picture(new(3, 9, 2, 2), blue, Vector4.One, image, new CanvasPicturePaint(1, 0, Premultiplied: true));
+        rows.Picture(new(6, 9, 2, 2), red, Vector4.One, image, new CanvasPicturePaint(1, 0));
+        rows.Picture(new(9, 9, 2, 2), red, Vector4.One, image, new CanvasPicturePaint(0, 1, Premultiplied: true),
+            flags: CanvasRows.Additive);
 
         byte[] pixels = ReadThemeRows(device, rows);
         for (int i = 0; i < shares.Length; i++)
@@ -79,6 +84,10 @@ public sealed partial class NativeSceneRendererTests
         ThemePixel(pixels, 3, 6, new(96, 0, 0, 128));
         ThemePixel(pixels, 6, 6, new(64, 0, 0, 128));
         ThemePixel(pixels, 9, 6, new(64, 0, 0, 64));
+        ThemePixel(pixels, 0, 9, new(128, 0, 0, 128));
+        ThemePixel(pixels, 3, 9, new(4.6208f, 4.6208f, 4.6208f, 64));
+        ThemePixel(pixels, 6, 9, new(13.66f, 13.66f, 13.66f, 128));
+        ThemePixel(pixels, 9, 9, new(128, 0, 0, 0));
     }
 
     private static void ThemeDrawsLightInsideAFadingWindow(IGpuDevice device)
@@ -221,10 +230,10 @@ public sealed partial class NativeSceneRendererTests
                 draw.Box(new(0, 2 + row * 4, widths[row], 2), style, StyleState.Rest);
 
             byte[] pixels = ReadThemeRows(device, rows, imageWidth, 32);
-            int cap = (int)MathF.Round(scale), period = (int)MathF.Round(2 * scale);
+            int cap = (int)MathF.Floor(scale + 0.5f), period = (int)MathF.Floor(2 * scale + 0.5f);
             for (int row = 0; row < widths.Length; row++)
             {
-                int y = (int)MathF.Round((2 + row * 4) * scale), width = (int)MathF.Round(widths[row] * scale);
+                int y = (int)MathF.Floor((2 + row * 4) * scale + 0.5f), width = (int)MathF.Floor(widths[row] * scale + 0.5f);
                 ThemePixel(pixels, cap - 1, y, new(255, 0, 0, 255), stride: imageWidth);
                 ThemePixel(pixels, width - cap, y, new(0, 0, 255, 255), stride: imageWidth);
                 ThemePixel(pixels, width, y, Vector4.Zero, stride: imageWidth);
@@ -235,6 +244,22 @@ public sealed partial class NativeSceneRendererTests
                 }
             }
         }
+
+        folder.Write("""
+            "pictures":{"rail":{"file":"rail.png","density":1,"parts":3,"cut":[2,0,2,0]}},
+            "styles":{"box":{"rest":{"picture":"rail"}}}
+            """);
+        using var stretched = new ThemeAssets(device, folder.Prepare());
+        var stretchedRows = new CanvasRows();
+        var drawing = new ThemeDrawing(stretchedRows);
+        drawing.BeginFrame(stretched, 0, steady: false);
+        drawing.Box(new(0, 0, 16, 1), stretched.Styles.Style("box"), StyleState.Rest);
+        byte[] read = ReadThemeRows(device, stretchedRows);
+        ThemePixel(read, 1, 0, new(255, 0, 0, 255));
+        ThemePixel(read, 2, 0, new(0, 255, 0, 255));
+        ThemePixel(read, 7, 0, new(0, 255, 85, 255));
+        ThemePixel(read, 13, 0, new(0, 255, 255, 255));
+        ThemePixel(read, 14, 0, new(0, 0, 255, 255));
     }
 
     private static byte[] ReadThemeRows(IGpuDevice device, CanvasRows rows, int width = 16, int height = 16)

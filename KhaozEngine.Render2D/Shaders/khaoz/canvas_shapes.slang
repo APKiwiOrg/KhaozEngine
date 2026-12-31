@@ -90,26 +90,40 @@ public float4 premultiply(float4 color, float coverage, bool additive)
     return float4(color.rgb * alpha, additive ? 0 : alpha);
 }
 
-float frameAxis(float value, float extent, float2 dst, float2 src, float repeatExtent)
+float frameAxis(float value, float extent, float2 dst, float2 src, float repeatExtent, float inset)
 {
+    float low, high, fraction;
     if (value < dst.x)
-        return src.x * value / max(dst.x, 0.000001);
-    if (value >= extent - dst.y)
-        return 1 - src.y * (extent - value) / max(dst.y, 0.000001);
-
-    float offset = value - dst.x;
-    float fraction = repeatExtent > 0
-        ? frac(offset / repeatExtent)
-        : offset / max(extent - dst.x - dst.y, 0.000001);
-    return src.x + (1 - src.x - src.y) * fraction;
+    {
+        low = 0;
+        high = src.x;
+        fraction = value / max(dst.x, 0.000001);
+    }
+    else if (value >= extent - dst.y)
+    {
+        low = 1 - src.y;
+        high = 1;
+        fraction = 1 - (extent - value) / max(dst.y, 0.000001);
+    }
+    else
+    {
+        low = src.x;
+        high = 1 - src.y;
+        float offset = value - dst.x;
+        fraction = repeatExtent > 0
+            ? frac(offset / repeatExtent)
+            : offset / max(extent - dst.x - dst.y, 0.000001);
+    }
+    float halfPixel = min(inset, (high - low) * 0.5);
+    return clamp(lerp(low, high, fraction), low + halfPixel, high - halfPixel);
 }
 
-public float2 frameUv(float2 p, float2 extent, float4 source, float4 destination, float2 tile, uint flags)
+public float2 frameUv(float2 p, float2 extent, float4 source, float4 destination, float2 tile, uint flags, float2 inset)
 {
     bool horizontalEdge = p.y < destination.y || p.y >= extent.y - destination.w;
     bool verticalEdge = p.x < destination.x || p.x >= extent.x - destination.z;
     float repeatX = (flags & (horizontalEdge ? 8u : 16u)) != 0 ? tile.x : 0;
     float repeatY = (flags & (verticalEdge ? 8u : 16u)) != 0 ? tile.y : 0;
-    return float2(frameAxis(p.x, extent.x, destination.xz, source.xz, repeatX),
-        frameAxis(p.y, extent.y, destination.yw, source.yw, repeatY));
+    return float2(frameAxis(p.x, extent.x, destination.xz, source.xz, repeatX, inset.x),
+        frameAxis(p.y, extent.y, destination.yw, source.yw, repeatY, inset.y));
 }

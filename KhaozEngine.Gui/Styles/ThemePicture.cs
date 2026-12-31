@@ -24,8 +24,8 @@ internal sealed record ThemePicture(string Name, ThemeFile File, int PixelWidth,
 {
     /// <summary>Whether both pictures cover the same pieces of the same box, so that one row can mix them.</summary>
     internal bool HasShapeOf(ThemePicture other) =>
-        ReferenceEquals(this, other) || (Size == other.Size && Margin == other.Margin && Parts == other.Parts && Cut == other.Cut
-            && RepeatsMiddle == other.RepeatsMiddle && Frames == other.Frames);
+        ReferenceEquals(this, other) || (Size == other.Size && Margin == other.Margin && Parts == other.Parts && Frames == other.Frames
+            && (Parts == 1 || (Cut == other.Cut && RepeatsMiddle == other.RepeatsMiddle)));
 }
 
 /// <summary>How a placed picture gets its size.</summary>

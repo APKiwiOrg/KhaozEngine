@@ -11,7 +11,7 @@ internal static class ThemePictureResampler
     {
         int width = image.Width / picture.Frames.Columns, height = image.Height / picture.Frames.Rows;
         int sourceX = frame % picture.Frames.Columns * width, sourceY = frame / picture.Frames.Columns * height;
-        ThemeEdges margin = picture.Margin, cut = picture.Cut;
+        ThemeEdges margin = picture.Margin, cut = picture.Parts > 1 ? picture.Cut : default;
         double[] xEdges = layout.X.SampleEdges(width, picture.Density, margin.Left, margin.Right, cut.Left, cut.Right);
         double[] yEdges = layout.Y.SampleEdges(height, picture.Density, margin.Top, margin.Bottom, cut.Top, cut.Bottom);
         for (int y = 0; y < layout.Y.Pixels; y++)
@@ -64,5 +64,5 @@ internal static class ThemePictureResampler
         return sum;
     }
 
-    private static byte Quantize(float channel) => (byte)Math.Clamp(MathF.Round(channel), 0, 255);
+    private static byte Quantize(float channel) => (byte)Math.Clamp(ThemePixels.Round(channel), 0, 255);
 }

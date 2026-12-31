@@ -8,6 +8,8 @@ namespace KhaozEngine.Gui.Styles;
 
 internal readonly record struct ThemeAtlasImage(ThemePicture Picture, ThemePictureLayout Layout, int Page, Vector4[] Frames)
 {
+    internal ThemePictureLayout? Raster { get; init; }
+
     internal Vector4 Frame(double milliseconds, bool steady)
     {
         if (steady || Frames.Length == 1) return Frames[0];
@@ -32,12 +34,16 @@ internal sealed record ThemeAtlasData(ThemeAtlasImage[] Images, ThemeAtlasPixels
         if (!float.IsFinite(factor) || factor <= 0) throw new ArgumentOutOfRangeException(nameof(factor));
         var images = new ThemeAtlasImage[theme.Pictures.Length];
         var layouts = new ThemePictureLayout[images.Length];
+        var rasters = new ThemePictureLayout[images.Length];
         var placements = new ThemeAtlasRect[images.Length][];
+        List<int>[] groups = [.. new ThemeAtlasGroups(theme).Groups()];
+        foreach (List<int> group in groups)
+            SetLayouts(theme, factor, maxSide, group, layouts, rasters);
         long total = 0;
         for (int i = 0; i < images.Length; i++)
         {
             ThemePicture picture = theme.Pictures[i];
-            ThemePictureLayout layout = layouts[i] = ThemePictureLayout.Create(picture, factor);
+            ThemePictureLayout layout = rasters[i];
             if (layout.X.Pixels + 2 > maxSide || layout.Y.Pixels + 2 > maxSide) throw CannotFit(picture.File);
             total += (layout.X.Pixels + 2L) * (layout.Y.Pixels + 2L) * picture.Frames.Count;
             if (total > MaxPixels) throw CannotFit(picture.File);
@@ -47,16 +53,18 @@ internal sealed record ThemeAtlasData(ThemeAtlasImage[] Images, ThemeAtlasPixels
         var pages = new List<ThemeAtlasPage>();
         var sources = new List<ThemeFile>();
         int[] pageOf = new int[images.Length];
-        foreach (Card[] group in Cards(theme, layouts))
+        foreach (Card[] group in Cards(theme, groups, rasters))
         {
             ThemeAtlasRect[] sizes = Array.ConvertAll(group, static card => card.Rect);
             var placed = new ThemeAtlasRect[sizes.Length];
-            int page = pages.FindIndex(page => page.TryPlace(sizes, placed));
+            int page = pages.FindIndex(page => page.TryPlace(sizes, placed, grow: false));
+            if (page < 0)
+                page = pages.FindIndex(page => page.TryPlace(sizes, placed, grow: true));
             if (page < 0)
             {
                 ThemeFile first = theme.Pictures[group[0].Picture].File;
                 var fresh = new ThemeAtlasPage(maxSide);
-                if (!fresh.TryPlace(sizes, placed)) throw CannotFit(first);
+                if (!fresh.TryPlace(sizes, placed, grow: true)) throw CannotFit(first);
                 page = pages.Count;
                 pages.Add(fresh);
                 sources.Add(first);
@@ -92,15 +100,30 @@ internal sealed record ThemeAtlasData(ThemeAtlasImage[] Images, ThemeAtlasPixels
             {
                 ThemeAtlasRect rect = placements[i][frame];
                 frames[frame] = rect.Uv(page.Width, page.Height);
-                ThemePictureResampler.Write(picture, layouts[i], decoded, frame, page.Pixels, page.Width, rect);
+                ThemePictureResampler.Write(picture, rasters[i], decoded, frame, page.Pixels, page.Width, rect);
             }
-            images[i] = new(picture, layouts[i], pageOf[i], frames);
+            images[i] = new(picture, layouts[i], pageOf[i], frames) { Raster = rasters[i] };
         }
         return new(images, output);
     }
 
-    private static IEnumerable<Card[]> Cards(Theme theme, ThemePictureLayout[] layouts) =>
-        new ThemeAtlasGroups(theme).Groups()
+    private static void SetLayouts(Theme theme, float factor, int maxSide, List<int> group,
+        ThemePictureLayout[] layouts, ThemePictureLayout[] rasters)
+    {
+        float rasterFactor = factor;
+        foreach (int i in group)
+        {
+            ThemePicture picture = theme.Pictures[i];
+            ThemePictureLayout layout = layouts[i] = ThemePictureLayout.Create(picture, factor);
+            if (layout.X.Pixels + 2 > maxSide || layout.Y.Pixels + 2 > maxSide)
+                rasterFactor = Math.Min(rasterFactor, picture.Density);
+        }
+        foreach (int i in group)
+            rasters[i] = rasterFactor == factor ? layouts[i] : ThemePictureLayout.Create(theme.Pictures[i], rasterFactor, raster: true);
+    }
+
+    private static IEnumerable<Card[]> Cards(Theme theme, List<int>[] groups, ThemePictureLayout[] layouts) =>
+        groups
             .Select(group => group.SelectMany(picture => Enumerable.Range(0, theme.Pictures[picture].Frames.Count)
                 .Select(frame => new Card(picture, frame, new(0, 0, layouts[picture].X.Pixels + 2, layouts[picture].Y.Pixels + 2))))
                 .OrderByDescending(card => Math.Max(card.Rect.Width, card.Rect.Height))

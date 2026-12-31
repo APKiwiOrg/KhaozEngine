@@ -391,9 +391,18 @@ float4 fragmentMain(CanvasFragment input) : SV_Target0
     {
         float2 extent = item.bounds.zw - item.bounds.xy;
         float2 relative = clamp(p - item.bounds.xy, 0, extent);
-        float2 location = kind == Frame
-            ? frameUv(relative, extent, item.extra[0], item.extra[1], item.extra[2].xy, item.meta.y)
-            : relative / extent;
+        float2 location = relative / extent;
+        if (kind == Frame)
+        {
+            float2 inset = 0;
+            if ((item.meta.y & PremultipliedPicture) != 0)
+            {
+                uint width, height;
+                Picture.GetDimensions(width, height);
+                inset = 0.5 / max(float2(width, height) * item.parameters.zw, 1);
+            }
+            location = frameUv(relative, extent, item.extra[0], item.extra[1], item.extra[2].xy, item.meta.y, inset);
+        }
         if ((item.meta.y & (PicturePaint | PremultipliedPicture)) != 0)
             return paintPicture(item, location, coverage.x, additive);
         return premultiply(item.color * Picture.SampleLevel(PictureSampler,

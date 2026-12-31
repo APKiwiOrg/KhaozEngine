@@ -1464,6 +1464,8 @@ Three parts lie side by side when left and right are cut more than top and botto
 the other way round. Equal cuts are refused, because they do not tell the direction. The size of a picture is one frame
 without its margin. On a side with a cut the margin is not larger than the cut. A middle that repeats is at least one pixel
 of the file in each direction that it repeats.
+One-part pictures ignore `cut`. A stretched part uses linear sampling held inside that part. Parts drawn at their
+prepared pixel size retain their texels.
 
 ### Styles
 
@@ -1481,6 +1483,8 @@ Layers stand inside a state:
 | `border` | `width`, `color`, `sides` as a list of `left`, `top`, `right` and `bottom`, and `outside`. `width` and `color` are needed |
 
 `"none"` takes a layer away. An empty list is refused. A list replaces the list of the parent as a whole.
+For shadows and text shadows, `soft` is the CSS blur radius. The Gaussian standard deviation is half that length.
+When a layer has two shadows, its first shadow lies on top.
 
 The block of a picture has `name`, `at`, `over`, `move` and `opacity`:
 
@@ -1500,6 +1504,7 @@ The program supplies one clock for all pulses. In steady mode, pulses stay at `h
 
 A `border` with `sides` stays on these sides and has square corners, also when the style has a `radius`. The radius then
 shapes only the fill. Without `sides` the line goes round the box and follows the radius.
+An `outside` value on a full border expands the box and its outer corner radii by the same length.
 
 Every layer and every setting falls back on its own: this state, `rest` of the same style, this state of the parent, `rest`
 of the parent, and so on up to `box`. `selected.hover` also takes `selected` of each style before its `rest`. `content` and
@@ -1513,19 +1518,26 @@ too, or take it away with `"none"`.
 
 `change` is the time in which one state turns into another. Colours, borders and shadows change softly. The pictures of a
 layer are mixed pair by pair when both states have the same number of them, and each pair has the same size, margin,
-`parts`, `cut`, `middle`, `frames`, `at`, `over` and `move`. Only `opacity` may differ. When they cannot be mixed, a `picture`
+`parts`, `frames`, `at`, `over`, `move` and, for multi-part pictures, `cut` and `middle`. When they cannot be mixed, a `picture`
 changes at once, and a `cover` or a `light` fades out while that of the new state fades in, also from and to `"none"`.
+Same-direction gradients combine their stops when the result fits in eight stops. Other pairs of opaque fills keep
+the old fill below the fading new fill. Translucent fills that need two draws and borders that change sides draw
+both with their respective shares, as covers do.
 
 The picture atlas is prepared on a worker for the current display factor. The engine opens PNGs through the theme's
 file reader, checks their decoded dimensions and resamples in premultiplied colour. The box inside a picture's
-margin, the cuts and repeated lengths land on device pixels. A group of pictures that can mix shares one texture.
+margin, the cuts and repeated lengths land on device pixels. Pixel halves round toward the higher pixel.
+A group of pictures that can mix shares one texture. If enlargement would exceed the texture side limit, the group
+uses the limiting picture's file density for storage and stretches to the display size when drawn.
 If a group cannot fit, or a file or texture fails, the currently drawing theme stays active and the refusal names a file.
-The program can check the modification time and length of the active theme files and their pictures to pick up edits.
+The program checks file modification time and length for edits, including files from a refused reload. A request
+made during preparation replaces any waiting request and starts after the active preparation is consumed.
 
 The canvas draws the shadow, fill and pictures before widget content, then the inner shadow, border, cover and
-focus layers. Additive lights draw at the end of the window. The window bounds and scroll clips limit lights inside
-the window. Its own light can extend beyond the window bounds. A window fade includes these lights when the window
-and its lights are recorded together in the same canvas layer.
+focus layers. Additive lights draw at the end of their window, including the own light of an inner window. A box
+outside a window draws its lights at the end of the box. Window bounds and scroll clips limit lights inside a window.
+Its own light can extend beyond the window bounds. A window fade includes these lights when the window and its lights
+are recorded together in the same canvas layer. A partial bar cuts only the right edge of the fill and its light.
 
 ### Text styles
 

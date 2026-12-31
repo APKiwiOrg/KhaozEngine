@@ -41,7 +41,7 @@ internal sealed class TreeViewDrawRig : IDisposable
         _device.Dispose();
     }
 
-    sealed class Device : IGpuDevice
+    internal sealed class Device : IGpuDevice
     {
         public GpuBackendKind Backend => GpuBackendKind.Vulkan;
         public GpuCapabilities Capabilities { get; } = new(false, true, "Row recorder",
@@ -93,14 +93,15 @@ internal sealed class TreeViewDrawRig : IDisposable
         public void Dispose() { }
     }
 
-    sealed class Texture(uint width, uint height) : IGpuTexture
+    internal sealed class Texture(uint width, uint height) : IGpuTexture
     {
         public uint Width => width;
         public uint Height => height;
         public uint MipLevels => 1;
         public uint SampleCount => 1;
         public GpuPixelFormat Format => GpuPixelFormat.R8G8B8A8UNorm;
-        public void Dispose() { }
+        internal bool IsDisposed { get; private set; }
+        public void Dispose() => IsDisposed = true;
     }
 
     sealed class Handle : IGpuSampler, IGpuResourceLayout, IGpuResourceSet, IGpuShaderSet, IGpuPipeline

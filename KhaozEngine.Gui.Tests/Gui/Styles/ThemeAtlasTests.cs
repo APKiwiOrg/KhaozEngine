@@ -27,6 +27,39 @@ public sealed class ThemeAtlasTests
         Assert.Equal(expected, page.Pixels[^4..]);
     }
 
+    [Fact]
+    public void A_picture_that_would_overflow_when_enlarged_keeps_its_file_raster()
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteSmall(Main, json => Set(json, "pictures/a", """{"file":"test.png","density":1}"""));
+        fixture.WriteFile("test.png", PngWriter.Encode(new byte[4 * 8 * 3], 8, 3));
+
+        ThemeAtlasData atlas = ThemeAtlasData.Build(fixture.Read(), 2, maxSide: 16);
+        ThemeAtlasImage image = Assert.Single(atlas.Images);
+        ThemeAtlasPixels page = Assert.Single(atlas.Pages);
+        Assert.Equal(16, image.Layout.X.Pixels);
+        Assert.Equal(6, image.Layout.Y.Pixels);
+        Assert.Equal((10, 5), (page.Width, page.Height));
+    }
+
+    [Fact]
+    public void A_small_group_does_not_pack_against_an_empty_maximum_side()
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteSmall(Main, json =>
+        {
+            Set(json, "pictures/a", """{"file":"wide.png","density":1}""");
+            Set(json, "pictures/b", """{"file":"tall.png","density":1}""");
+            Set(json, "pictures/c", """{"file":"tall.png","density":1}""");
+            Set(json, "pictures/d", """{"file":"wide.png","density":1}""");
+        });
+        fixture.WriteFile("wide.png", PngWriter.Encode(new byte[4 * 28 * 6], 28, 6));
+        fixture.WriteFile("tall.png", PngWriter.Encode(new byte[4 * 6 * 28], 6, 28));
+        ThemeAtlasPixels page = Assert.Single(ThemeAtlasData.Build(fixture.Read(), 1).Pages);
+
+        Assert.InRange(page.Width * page.Height, 4 * 30 * 8, 32 * 64);
+    }
+
     [Theory]
     [InlineData(0, false, 0)]
     [InlineData(100, false, 1)]

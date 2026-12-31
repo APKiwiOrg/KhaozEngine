@@ -37,6 +37,32 @@ internal sealed class ThemeFile
         }
     }
 
+    internal ThemeFileStamp RefusedStamp(ThemeRefusal reason)
+    {
+        try
+        {
+            return Stamp() with { Refusal = reason };
+        }
+        catch (ThemeRefusedException)
+        {
+            return new(this, 0, default, reason);
+        }
+    }
+
+    internal bool IsCurrent(ThemeFileStamp previous)
+    {
+        try
+        {
+            if (previous.Refusal is not null)
+                _ = new ThemeFolder(_place.Theme, _root).Find(RelativePath, _limit, _place);
+            return Stamp() == previous;
+        }
+        catch (ThemeRefusedException error)
+        {
+            return RefusedStamp(error.Reason) == previous;
+        }
+    }
+
     /// <summary>Opens the file for reading. Its length is within the limit of its kind.</summary>
     internal FileStream Open()
     {
@@ -107,7 +133,7 @@ internal sealed class ThemeFile
     }
 }
 
-internal readonly record struct ThemeFileStamp(ThemeFile File, long Length, DateTime LastWrite)
+internal readonly record struct ThemeFileStamp(ThemeFile File, long Length, DateTime LastWrite, ThemeRefusal? Refusal = null)
 {
-    internal bool IsCurrent() => File.Stamp() == this;
+    internal bool IsCurrent() => File.IsCurrent(this);
 }

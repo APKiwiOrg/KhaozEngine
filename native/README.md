@@ -2779,6 +2779,8 @@ reference. Its geometry is the second UV rectangle and `tile[0]` is the share of
 Both UV rectangles use the texture and sampler in `data` and share the row's geometry and frame cuts.
 The shader mixes premultiplied RGB and alpha before applying tint, coverage and target blending.
 `PICTURE_PREMULTIPLIED` (256) selects input already stored as premultiplied RGBA for either sampled rectangle.
+For a premultiplied frame, sampling stays half a source texel inside the selected part so linear filtering cannot
+read the adjacent part.
 
 Clip, transform and layer ends close the innermost scope of the same kind. The combined nesting limit is 32.
 A group with a collapsed transform still validates its rows and contributes no drawing. The snap flag on a box,

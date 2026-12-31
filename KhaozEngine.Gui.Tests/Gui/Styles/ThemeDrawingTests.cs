@@ -33,15 +33,16 @@ public sealed class ThemeDrawingTests
         PlacedPicture placed = theme.Ordinary.Pictures(theme.Ordinary.Look(0, StyleState.Rest).Picture)[0];
         var box = new Vector4(5, 8, 101, 45);
         Vector4 drawn = ThemePictureDrawing.Place(box, placed, picture, layout, factor);
-        Assert.Equal(MathF.Round(box.X - 2 * factor), drawn.X + MathF.Round(factor));
-        Assert.Equal(MathF.Round(box.Y - 3 * factor), drawn.Y + MathF.Round(2 * factor));
-        Assert.Equal(MathF.Round(box.X + box.Z + 3 * factor), drawn.X + drawn.Z - MathF.Round(factor));
-        Assert.Equal(MathF.Round(10 * factor), drawn.W - 2 * MathF.Round(2 * factor));
-        Assert.Equal(MathF.Round(4 * factor), layout.Period.X);
+        Assert.Equal(MathF.Floor(box.X - 2 * factor + 0.5f), drawn.X + MathF.Floor(factor + 0.5f));
+        Assert.Equal(MathF.Floor(box.Y - 3 * factor + 0.5f), drawn.Y + MathF.Floor(2 * factor + 0.5f));
+        Assert.Equal(MathF.Floor(box.X + box.Z + 3 * factor + 0.5f), drawn.X + drawn.Z - MathF.Floor(factor + 0.5f));
+        Assert.Equal(MathF.Floor(10 * factor + 0.5f), drawn.W - 2 * MathF.Floor(2 * factor + 0.5f));
+        Assert.Equal(MathF.Floor(4 * factor + 0.5f), layout.Period.X);
     }
 
     [Theory]
     [InlineData(0, 0, false)]
+    [InlineData(0.001f, 0, true)]
     [InlineData(0.01f, 1, true)]
     [InlineData(0.5f, 50, true)]
     [InlineData(0.99f, 99, true)]
@@ -65,7 +66,7 @@ public sealed class ThemeDrawingTests
         {
             Assert.Equal(4, rows.Written.Length);
             Assert.Equal((uint)KHAOZ_CANVAS_CLIP_BEGIN, rows.Written[0].kind);
-            Assert.Equal(cut, rows.Written[0].bounds[2]);
+            Assert.Equal(5 + cut, rows.Written[0].bounds[0] + rows.Written[0].bounds[2]);
             Assert.Equal(100, rows.Written[1].bounds[2]);
             Assert.Equal(5 + cut - 2, rows.Written[^1].bounds[0]);
         }
@@ -95,6 +96,17 @@ public sealed class ThemeDrawingTests
         Assert.Equal(expected, hover);
         if (!third)
             Assert.Equal(expected / 2, transition.Advance(StyleState.Rest, 100, now + now / 2).Share);
+    }
+
+    [Fact]
+    public void A_clock_reset_resumes_progress_from_the_last_share()
+    {
+        var transition = new ThemeTransition();
+        transition.Advance(StyleState.Rest, 100, 60000);
+        transition.Advance(StyleState.Hover, 100, 60000);
+        Assert.Equal(0.25f, transition.Advance(StyleState.Hover, 100, 60025).Share);
+        Assert.Equal(0.25f, transition.Advance(StyleState.Hover, 100, 0).Share);
+        Assert.Equal(0.5f, transition.Advance(StyleState.Hover, 100, 25).Share);
     }
 
     [Theory]

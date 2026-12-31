@@ -55,10 +55,12 @@ struct loaded_block {
 class path_world : public retired_nav {
   public:
     /// A world without a loaded block. Throws piece_refused.
-    [[nodiscard]] static std::shared_ptr<const path_world> create(world_identity identity);
+    [[nodiscard]] static std::shared_ptr<const path_world> create(world_identity identity,
+                                                                  std::weak_ptr<nav_retirement> queue = {});
     /// Applies one edit to the inventory and checks which blocks can be used together.
     [[nodiscard]] std::shared_ptr<const path_world> with(std::span<const std::shared_ptr<const block>> put,
-                                                         std::span<const block_place> remove = {}) const;
+                                                         std::span<const block_place> remove = {},
+                                                         std::weak_ptr<nav_retirement> queue = {}) const;
 
     [[nodiscard]] const world_identity& identity() const noexcept { return *identity_; }
     [[nodiscard]] std::span<const loaded_block> blocks() const noexcept { return blocks_; }

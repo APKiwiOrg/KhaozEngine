@@ -14,7 +14,7 @@ class path_world_store;
 enum class hold_kind : uint8_t { reader, search, route, drop };
 
 struct old_block_counts {
-    uint64_t bytes{}, blocks{}, readers{}, searches{}, routes{}, drops{}, waiting_changes{};
+    uint64_t bytes{}, blocks{}, readers{}, searches{}, routes{}, drops{}, waiting_changes{}, deferred_bytes{};
 };
 
 struct block_lifetime {
@@ -26,6 +26,7 @@ inline constexpr uint64_t default_old_block_bytes = KHAOZ_NAV_DEFAULT_OLD_BLOCK_
 
 class world_hold {
   public:
+    ~world_hold();
     [[nodiscard]] bool changed() const noexcept { return changed_.load(std::memory_order_seq_cst); }
     [[nodiscard]] const std::shared_ptr<const path_world>& list() const noexcept { return list_; }
     [[nodiscard]] std::span<const std::shared_ptr<const block>> blocks() const noexcept { return blocks_; }
@@ -51,6 +52,8 @@ class world_budget {
   public:
     explicit world_budget(uint64_t limit) : limit_(limit) {}
     [[nodiscard]] old_block_counts counts();
+    [[nodiscard]] const std::shared_ptr<nav_retirement>& retirement() const noexcept { return retirement_; }
+    void drain() const noexcept { retirement_->drain(); }
 
   private:
     friend class path_world_store;
@@ -63,6 +66,7 @@ class world_budget {
         std::make_shared<std::pmr::synchronized_pool_resource>();
     std::vector<std::weak_ptr<world_hold>> holds_;
     const uint64_t limit_;
+    std::shared_ptr<nav_retirement> retirement_ = std::make_shared<nav_retirement>();
     uint64_t waiting_changes_{}, next_order_{1};
 };
 
@@ -88,11 +92,13 @@ class path_world_store : public std::enable_shared_from_this<path_world_store> {
     [[nodiscard]] std::shared_ptr<world_hold> keep_route(const world_hold& searched, khaoz_nav_vector start,
                                                          std::span<const raw_waypoint> route) const;
     [[nodiscard]] bool route_is_current(const world_hold& route) const;
+    void drain() const noexcept { budget_->drain(); }
     [[nodiscard]] std::shared_ptr<world_hold> keep_drop(const world_hold& route,
                                                         std::span<const block_place> places) const;
 
   private:
     friend class world_budget;
+    friend class world_hold;
 
     std::mutex writer_;
     std::vector<block_lifetime> history_;

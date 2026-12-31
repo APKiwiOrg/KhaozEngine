@@ -120,9 +120,9 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_create(const khaoz_nav_world_desc* desc,
         else if (const auto status = budgets.acquire(desc->budget, budget); status != KHAOZ_OK)
             return status;
         return refusing(*refusal, [&] {
-            auto made = path_world::create(identity_of(*desc));
+            auto made = path_world::create(identity_of(*desc), budget->retirement());
             if (!blocks.empty())
-                made = made->with(blocks);
+                made = made->with(blocks, {}, budget->retirement());
             return store_world({std::make_shared<path_world_store>(std::move(budget), std::move(made)), 0, 0}, *world);
         });
     });
@@ -147,11 +147,13 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_change(khaoz_worldstore_token world, con
         removed.reserve(remove_count);
         for (const auto place : std::span(remove, remove_count))
             removed.push_back({place.x, place.z});
-        return refusing(*refusal, [&] {
+        const auto status = refusing(*refusal, [&] {
             if (!held->stream->change(added, removed))
                 refuse_piece(KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS, {KHAOZ_NAV_PIECE_BLOCKS});
             return KHAOZ_OK;
         });
+        held->stream->drain();
+        return status;
     });
 }
 
@@ -241,13 +243,33 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_budget_counts(khaoz_worldstore_token bud
             return status;
         const auto found = held->counts();
         *counts = {found.bytes,  found.blocks, found.readers,        found.searches,
-                   found.routes, found.drops,  found.waiting_changes};
+                   found.routes, found.drops,  found.waiting_changes, found.deferred_bytes};
+        return KHAOZ_OK;
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_nav_world_budget_drain(khaoz_worldstore_token budget) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        std::shared_ptr<world_budget> held;
+        if (budget == 0)
+            held = default_budget();
+        else if (const auto status = budgets.acquire(budget, held); status != KHAOZ_OK)
+            return status;
+        held->drain();
         return KHAOZ_OK;
     });
 }
 
 khaoz_status KHAOZ_CALL khaoz_nav_world_budget_release(khaoz_worldstore_token budget) {
-    return khaoz::abi::guard([&] { return budgets.erase(budget); });
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        std::shared_ptr<world_budget> held;
+        if (const auto status = budgets.acquire(budget, held); status != KHAOZ_OK)
+            return status;
+        if (const auto status = budgets.erase(budget); status != KHAOZ_OK)
+            return status;
+        held->drain();
+        return KHAOZ_OK;
+    });
 }
 
 khaoz_status KHAOZ_CALL khaoz_nav_route_step(khaoz_worldstore_token route, uint8_t* newest) {

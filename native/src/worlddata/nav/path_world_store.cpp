@@ -26,6 +26,13 @@ template <class Value> struct pin_allocator {
 
 } // namespace
 
+world_hold::~world_hold() {
+    if (!blocks_.empty()) {
+        const block_retirement_scope defer(*stream_->budget_->retirement());
+        blocks_.clear();
+    }
+}
+
 void world_budget::record(const std::shared_ptr<world_hold>& held) {
     if (holds_.size() == holds_.capacity())
         std::erase_if(holds_, [](const auto& row) { return row.expired(); });
@@ -39,7 +46,7 @@ bool path_world_store::change(std::span<const std::shared_ptr<const block>> put,
         return true;
     const std::scoped_lock writer(writer_);
     const auto before = current();
-    const auto next = before->with(put, remove);
+    const auto next = before->with(put, remove, budget_->retirement());
     std::vector<block_lifetime> removed;
     removed.reserve(put.size() + remove.size());
     const auto note = [&](block_place place) {

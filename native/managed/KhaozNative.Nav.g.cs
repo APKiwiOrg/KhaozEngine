@@ -814,6 +814,9 @@ internal partial struct khaoz_nav_old_blocks
 
     [NativeTypeName("uint64_t")]
     public ulong waiting_changes;
+
+    [NativeTypeName("uint64_t")]
+    public ulong deferred_bytes;
 }
 
 internal unsafe partial struct khaoz_nav_world_desc
@@ -1055,6 +1058,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_nav_world_budget_counts([NativeTypeName("khaoz_worldstore_token")] ulong budget, khaoz_nav_old_blocks* counts);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_world_budget_drain([NativeTypeName("khaoz_worldstore_token")] ulong budget);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

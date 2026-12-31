@@ -237,7 +237,8 @@ std::vector<std::shared_ptr<const block>> make_blocks(const square_facts& facts,
     std::vector<std::shared_ptr<const block>> blocks;
     for (std::size_t i = 0; i < facts.blocks.size(); ++i)
         if ((chosen >> i & 1u) != 0)
-            blocks.push_back(retire_nav(new block(facts.blocks[i], facts.place(i), facts.digests[i], source)));
+            blocks.push_back(retire_nav(new block(facts.blocks[i], facts.place(i), facts.digests[i], source),
+                                        block_retirement_scope::current));
     return blocks;
 }
 

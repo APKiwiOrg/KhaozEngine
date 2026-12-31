@@ -236,12 +236,16 @@ class world_budget::tally {
 };
 
 old_block_counts world_budget::counts() {
+    const block_retirement_scope defer(*retirement_);
     const std::scoped_lock lock(mutex_);
     std::erase_if(holds_, [](const auto& held) { return held.expired(); });
-    return tally(*this, nullptr, nullptr, {}).live(waiting_changes_);
+    auto counts = tally(*this, nullptr, nullptr, {}).live(waiting_changes_);
+    counts.deferred_bytes = retirement_->bytes();
+    return counts;
 }
 
 bool world_budget::admit(path_world_store& stream, const path_world& next, std::span<const block_lifetime> removed) {
+    const block_retirement_scope defer(*retirement_);
     std::erase_if(holds_, [](const auto& held) { return held.expired(); });
     if (holds_.empty()) {
         stream.history_.clear();

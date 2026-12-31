@@ -1,74 +1,40 @@
 #include "nav_retirement.hpp"
 
-#include <atomic>
-#include <condition_variable>
-#include <mutex>
-#include <thread>
 #include <utility>
 
 namespace khaoz::worlddata::nav {
 namespace {
-
-class retirement_queue;
-constinit std::atomic<retirement_queue*> active{nullptr};
-
-class retirement_queue {
-  public:
-    retirement_queue() : worker_([this] { collect(); }) { active.store(this, std::memory_order_release); }
-
-    ~retirement_queue() {
-        active.store(nullptr, std::memory_order_release);
-        {
-            const std::scoped_lock lock(mutex_);
-            stopping_ = true;
-        }
-        ready_.notify_one();
-        worker_.join();
-    }
-
-    void put(retired_nav* object) noexcept {
-        {
-            const std::scoped_lock lock(mutex_);
-            object->next = first_;
-            first_ = object;
-        }
-        ready_.notify_one();
-    }
-
-  private:
-    void collect() noexcept {
-        std::unique_lock lock(mutex_);
-        for (;;) {
-            ready_.wait(lock, [this] { return first_ || stopping_; });
-            auto* list = std::exchange(first_, nullptr);
-            if (!list)
-                return;
-            lock.unlock();
-            while (list) {
-                auto* object = list;
-                list = object->next;
-                object->destroy(object);
-            }
-            lock.lock();
-        }
-    }
-
-    std::mutex mutex_;
-    std::condition_variable ready_;
-    retired_nav* first_{};
-    bool stopping_{};
-    std::thread worker_;
-};
-
-} // namespace
-
-void enable_nav_retirement() { static retirement_queue queue; }
-
-void retire_nav_object(retired_nav* object) noexcept {
-    if (auto* queue = active.load(std::memory_order_acquire))
-        queue->put(object);
-    else
-        object->destroy(object);
+constinit thread_local nav_retirement* block_queue{};
 }
+
+nav_retirement::~nav_retirement() { drain(); }
+
+void nav_retirement::put(retired_nav* object, uint64_t bytes) noexcept {
+    object->bytes = bytes;
+    bytes_.fetch_add(bytes, std::memory_order_relaxed);
+    auto* head = pending_.load(std::memory_order_relaxed);
+    do {
+        object->next = head;
+    } while (!pending_.compare_exchange_weak(head, object, std::memory_order_release, std::memory_order_relaxed));
+}
+
+void nav_retirement::drain() noexcept {
+    uint64_t drained = 0;
+    auto* object = pending_.exchange(nullptr, std::memory_order_acquire);
+    while (object) {
+        auto* next_object = object->next;
+        drained += object->bytes;
+        object->destroy(object);
+        object = next_object;
+    }
+    bytes_.fetch_sub(drained, std::memory_order_relaxed);
+}
+
+block_retirement_scope::block_retirement_scope(nav_retirement& queue) noexcept
+    : previous_(std::exchange(block_queue, &queue)) {}
+
+block_retirement_scope::~block_retirement_scope() { block_queue = previous_; }
+
+nav_retirement* block_retirement_scope::current() noexcept { return block_queue; }
 
 } // namespace khaoz::worlddata::nav

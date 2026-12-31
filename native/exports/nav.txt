@@ -21,6 +21,7 @@ khaoz_nav_square_read
 khaoz_nav_square_write
 khaoz_nav_world_budget_counts
 khaoz_nav_world_budget_create
+khaoz_nav_world_budget_drain
 khaoz_nav_world_budget_release
 khaoz_nav_world_change
 khaoz_nav_world_check_segments

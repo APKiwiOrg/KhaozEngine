@@ -63,7 +63,7 @@ bool leads_into(const joined_block& block, std::span<const block_place> changed)
 
 } // namespace
 
-std::shared_ptr<const path_world> path_world::create(world_identity identity) {
+std::shared_ptr<const path_world> path_world::create(world_identity identity, std::weak_ptr<nav_retirement> queue) {
     const auto& [cell_size, origin_x, origin_z, edge] = identity.frame;
     const std::array numbers{cell_size, origin_x, origin_z, edge.min_x, edge.min_z, edge.max_x, edge.max_z};
     if (!std::ranges::all_of(numbers, [](float number) { return std::isfinite(number); }) || !(cell_size > 0.0F))
@@ -73,7 +73,7 @@ std::shared_ptr<const path_world> path_world::create(world_identity identity) {
     check_squares(identity.squares);
     const auto x = columns_along({edge.min_x, edge.max_x, origin_x, cell_size});
     const auto z = columns_along({edge.min_z, edge.max_z, origin_z, cell_size});
-    const auto world = retire_nav(new path_world);
+    const auto world = retire_nav(new path_world, [queue = std::move(queue)] { return queue.lock(); });
     auto& grid = world->grid_.grid;
     grid.width = x.count;
     grid.height = z.count;
@@ -90,8 +90,9 @@ std::shared_ptr<const path_world> path_world::create(world_identity identity) {
 }
 
 std::shared_ptr<const path_world> path_world::with(std::span<const std::shared_ptr<const block>> put,
-                                                   std::span<const block_place> remove) const {
-    const auto edited_world = retire_nav(new path_world);
+                                                   std::span<const block_place> remove,
+                                                   std::weak_ptr<nav_retirement> queue) const {
+    const auto edited_world = retire_nav(new path_world, [queue = std::move(queue)] { return queue.lock(); });
     edited_world->identity_ = identity_;
     edited_world->grid_ = grid_;
     edited_world->extent_ = extent_;

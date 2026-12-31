@@ -3293,7 +3293,8 @@ centre rounds to another place than in the path world.
 
 A [`path_world`](src/worlddata/nav/path_world.hpp) is an immutable list of blocks. A world publishes a replacement
 list in one operation. A route search uses one list until it stops or finishes. List construction and updates run
-on the loader thread. The last reference queues a list or block for disposal off the caller's thread.
+on the loader thread. Releasing the last reference to a published list or a held block queues its storage on
+the associated budget. An update drains the queue outside the publication locks, including an empty update.
 
 | Call | What it gives |
 | --- | --- |
@@ -3303,7 +3304,8 @@ on the loader thread. The last reference queues a list or block for disposal off
 | `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
 | `khaoz_nav_route_step` | Checks the retained route against the current blocks. A changed route releases its blocks |
 | `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
-| `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind and the count of changes that waited |
+| `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal |
+| `khaoz_nav_world_budget_drain` | Frees queued storage on the loader, using the default budget when passed zero |
 
 A retained route covers the blocks touched by the body's radius along its walking legs and at airborne endpoints.
 A route whose footprint already needs an unavailable block reports changed on its first step.

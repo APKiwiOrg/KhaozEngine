@@ -72,7 +72,7 @@ void text_rows::read(const khaoz_canvas_row& row, uint32_t index, const text_tar
     const source from{&tables_.texts[row.data - 1], index};
     check(from);
     named_[row.data - 1] = 1;
-    if (target.hidden)
+    if (target.hidden || from.text->style.size == 0)
         return;
     try {
         append(row, from, target);
@@ -107,15 +107,20 @@ void text_rows::append(const khaoz_canvas_row& row, const source& from, const te
         if (letter.shape.index == 0)
             return;
         const auto [whole, quarter] = nearest_quarter(left + letter.x * scale_x);
+        const auto corners_of = [&](const text::letter_box& box) -> vector {
+            return {whole + static_cast<float>(box.left), baseline + static_cast<float>(box.top),
+                    whole + static_cast<float>(box.right), baseline + static_cast<float>(box.bottom)};
+        };
         const auto* place = pages_.find(letters, letter.shape, quarter);
-        const auto box = place ? place->box : letters.box(letters.shape(letter.shape.index, quarter));
-        const vector corners{whole + static_cast<float>(box.left), baseline + static_cast<float>(box.top),
-                             whole + static_cast<float>(box.right), baseline + static_cast<float>(box.bottom)};
+        if (!place) {
+            if (!has_area(intersect({corners_of(letters.rough_box(letter.shape, quarter)), clip.bounds})))
+                return;
+            place = &pages_.add(letters, letter.shape, quarter);
+        }
+        const auto corners = corners_of(place->box);
         item.geometry = intersect({corners, clip.bounds});
         if (!has_area(item.geometry))
             return;
-        if (!place)
-            place = &pages_.add(letters, letter.shape, quarter, box);
         if (++letters_ > KHAOZ_CANVAS_MAX_LETTERS)
             throw input_failure{KHAOZ_CANVAS_REASON_COUNT, from.row};
         item.bounds = corners;

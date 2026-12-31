@@ -181,8 +181,8 @@ TEST_SUITE("CanvasText") {
             const double quarters = std::floor(((20 + (double{wide} - advance)) * scale + tie) * 4 + 0.5);
             const double whole = std::floor(quarters / 4);
             const float units = face->scale(style.size) * scale;
-            const auto box =
-                face->outlines().box({face->find(last).index, units, units, static_cast<float>(quarters / 4 - whole)});
+            const auto box = face->outlines().box(
+                {face->find(last).index, units, {face->lines(), units}, static_cast<float>(quarters / 4 - whole)});
             return whole + box.left;
         };
         for (const uint32_t flags :

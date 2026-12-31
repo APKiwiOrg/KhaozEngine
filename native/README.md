@@ -2792,10 +2792,21 @@ exactly what `khaoz_text_measure` measures with that style and breaks no line.
 Text at rest is drawn from the outline at its size in device pixels, after every group that moves or scales it. The
 baseline stands on a whole device pixel and each letter on the nearest quarter of a pixel across, so a texel is a pixel
 and nothing is filtered. A place halfway between two goes right and down, also from 1/256 of a pixel below it, so that
-rounding inside a layer cannot move a letter. A letter is drawn once for each size and quarter and kept in pages of one byte a pixel, 1024
-pixels wide and high. No place of a page is written twice. A page that was not used for 240 recordings goes back as a
-whole, and the frames that still show it hold its texture. The pool holds 16 pages. A recording that needs more gets
-them, and `letter_pages_over_limit` says how many. Letters outside the clip or the target take no room.
+rounding inside a layer cannot move a letter.
+
+Small letters also end on whole pixel rows, otherwise the top edge of a line of text is a row of gray at most sizes. A
+font has a line for the tops of its small letters, figures, capitals and ascenders and for the bottoms of its
+descenders. A letter is stretched or pressed between the baseline and the lines on which its own outline ends, and a
+round one still reaches a little over them. A height goes up to the next row from 0.375 of it, as in browsers. Two rows
+stay between the small letters and the lines above them, otherwise the dots of an umlaut melt into the letter. The
+baseline, the places across and all measures stay the same. A letter keeps its exact shape when an ascender has more
+than 32 rows, because one soft row is then too little of it to look soft. A font without an `x`, such as one of icons,
+is never fitted.
+
+A letter is drawn once for each size and quarter and kept in pages of one byte a pixel, 1024 pixels wide and high. No
+place of a page is written twice. A page that was not used for 240 recordings goes back as a whole, and the frames that
+still show it hold its texture. The pool holds 16 pages. A recording that needs more gets them, and
+`letter_pages_over_limit` says how many. Letters outside the clip or the target take no room.
 
 A box, a picture and the letters of one page can share a draw, because the page is bound beside the picture.
 

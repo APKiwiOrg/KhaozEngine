@@ -3,6 +3,7 @@ render.Cpu.CanvasPlan
 render.Cpu.CanvasText
 render.Cpu.CanvasWarmMemory
 render.Cpu.TextFont
+render.Cpu.TextHeights
 render.Cpu.TextLines
 render.Cpu.TextMemory
 render.Cpu.Packers

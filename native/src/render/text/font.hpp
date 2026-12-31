@@ -38,6 +38,8 @@ class font {
     [[nodiscard]] float scale(float size) const noexcept;
     [[nodiscard]] khaoz_text_metrics metrics(float size) const noexcept;
     [[nodiscard]] const truetype& outlines() const noexcept { return file_; }
+    // Empty for a font without small letters, such as one of icons.
+    [[nodiscard]] const letter_lines& lines() const noexcept { return lines_; }
 
   private:
     [[nodiscard]] glyph read(char32_t code) const;
@@ -50,6 +52,7 @@ class font {
     // Searching the pair lookup of a font takes ten times as long as the rest of measuring a letter.
     std::array<int16_t, size_t{glyph::ascii_count} * glyph::ascii_count> ascii_pairs_;
     int figure_advance_{};
+    letter_lines lines_;
 };
 
 } // namespace khaoz::render::text

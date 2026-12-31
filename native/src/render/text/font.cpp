@@ -4,6 +4,7 @@
 #include "font_tables.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace khaoz::render::text {
 namespace {
@@ -11,6 +12,23 @@ namespace {
 std::vector<uint8_t> checked_copy(std::span<const uint8_t> file) {
     check_tables(file);
     return {file.begin(), file.end()};
+}
+
+letter_lines read_lines(const truetype& file) {
+    letter_lines result;
+    const auto top = [&](char32_t code) { return file.vertical_box(file.find(code)).top; };
+    const int small = top(U'x');
+    if (small == 0)
+        return result;
+    result.reach = std::max(top(U'o') - small, 0) * 3 / 2;
+    result.add(std::min(file.vertical_box(file.find(U'p')).bottom, -1));
+    result.add(0);
+    // In many fonts the figures end between small letters and capitals.
+    std::array higher{small, top(U'7'), top(U'H'), top(U'd')};
+    std::ranges::sort(higher);
+    for (const int line : higher)
+        result.add(line);
+    return result;
 }
 
 bool is_control(char32_t code) { return code < 0x20 || (code >= 0x7f && code < 0xa0); }
@@ -30,6 +48,7 @@ font::font(std::span<const uint8_t> file) : bytes_(checked_copy(file)), file_(by
         const glyph& right = latin_[U' ' + pair % glyph::ascii_count];
         ascii_pairs_[pair] = static_cast<int16_t>(file_.kerning(left.index, right.index));
     }
+    lines_ = read_lines(file_);
 }
 
 glyph font::read(char32_t code) const {

@@ -52,18 +52,23 @@ class letter_pages {
     class letters {
       public:
         letters(std::shared_ptr<const font> face, const letter_size& size) noexcept
-            : face_(std::move(face)), size_(size) {}
+            : face_(std::move(face)), scale_x_(size.scale_x), heights_(face_->lines(), size.scale_y) {}
 
-        [[nodiscard]] letter_shape shape(uint16_t index, uint32_t quarter) const noexcept {
-            return {index, size_.scale_x, size_.scale_y, static_cast<float>(quarter) / shifts};
+        // Covers the letter, and is cheap enough for one that does not show.
+        [[nodiscard]] letter_box rough_box(glyph shape, uint32_t quarter) const {
+            return face_->outlines().rough_box(drawn(shape, quarter));
         }
-        [[nodiscard]] letter_box box(const letter_shape& shape) const { return face_->outlines().box(shape); }
 
       private:
         friend class letter_pages;
 
+        [[nodiscard]] letter_shape drawn(glyph shape, uint32_t quarter) const noexcept {
+            return {shape.index, scale_x_, heights_, static_cast<float>(quarter) / shifts};
+        }
+
         std::shared_ptr<const font> face_;
-        letter_size size_;
+        float scale_x_;
+        height_fit heights_;
         std::unordered_map<uint32_t, placed_letter> places_;
         uint64_t last_use_{};
     };
@@ -71,7 +76,7 @@ class letter_pages {
     [[nodiscard]] letters& open(const letter_size& size, const std::shared_ptr<const font>& face);
     // The letter if it is on a page, which then stays for this recording.
     [[nodiscard]] const placed_letter* find(const letters& from, glyph shape, uint32_t quarter);
-    [[nodiscard]] const placed_letter& add(letters& to, glyph shape, uint32_t quarter, const letter_box& box);
+    [[nodiscard]] const placed_letter& add(letters& to, glyph shape, uint32_t quarter);
 
     // Ends a call into the given recording: old pages go back, and the pages above the limit that no longer matter.
     void retire(uint64_t recording);

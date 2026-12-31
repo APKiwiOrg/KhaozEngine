@@ -142,7 +142,7 @@ internal sealed class FontOutlines
                 pen = next;
             }
         }
-        lines.Add((pen, closed[0].Place));
+        if (pen != closed[0].Place) lines.Add((pen, closed[0].Place));
     }
 
     float[] Coordinates(byte[] flags, ref int read, int small, int same)

@@ -3084,6 +3084,7 @@ which are the physics objects, Jolt and the core ABI objects that physics calls:
 - The source files and every header of ours or of Jolt that those commands can read, including forced and precompiled
   headers. The walk follows literal includes in every conditional branch.
 - The compiler binary, version and target, the SDK settings and the build configuration.
+- The linker flags and the link options of `khaoz_native`. Its list of objects does not count.
 
 The same inputs and preset give the same identity in any folder. The dev preset has its own identity because its
 precompiled headers change the compiler commands and supply additional source text. Changes to map, render, GPU,
@@ -3095,15 +3096,23 @@ and new literal includes in a tracked file count without a configure. A configur
 after a file was replaced with another that kept the same or an older modification time. Use a fresh build to ship
 after such a replacement since Ninja can still reuse objects that it considers current.
 
-Unsupported directives such as macro includes and `__has_include` stop the build, as does a quoted include that
-the step cannot resolve. The coverage check below catches project or generated files the compiler found through
-search paths outside that walk.
+The step stops the build where it cannot follow what a compiler reads:
+
+- a macro include, `__has_include`, a trigraph and each other unusual directive, and a quoted include that it cannot
+  resolve
+- a file or folder outside the checkout and the build, in a command or an include
+- a definition that holds the path of the checkout, because the value leaves that path out
+- an environment variable such as `CPATH` or `CL` that adds folders or options which no command shows
+
+The headers of the compiler and its SDK count by their version and settings, not by their contents. The coverage check
+below catches project or generated files the compiler found through search paths outside that walk.
 
 Two checks hold that nothing is left out:
 
 - [`check-checkpoint-reads.py`](scripts/check-checkpoint-reads.py) checks the primary sources from the compile database
   and the headers Ninja records. It requires the dependency from `checkpoint.cpp` to the identity header and refuses
-  generated inputs other than that header and the CMake precompiled-header files for the three targets. Every
+  headers from `/usr/local/include` and generated inputs other than that header and the CMake precompiled-header files
+  for the three targets. Every
   qualified physics build runs it, as does the native gate.
 - The test program `khaoz_native_physics_allocation` links these objects and no others. A call from them into another
   source of ours does not link. Add the target of that source to the rules, the program and the check.

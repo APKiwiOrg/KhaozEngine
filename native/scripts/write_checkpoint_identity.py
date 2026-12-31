@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
 
-from checkpoint_commands import checkpoint_commands
+from checkpoint_commands import DEFINITIONS, HIDDEN_SETTINGS, SYSTEM_SETTINGS, checkpoint_commands
 from checkpoint_includes import literal_includes
 
 # A virus scanner can hold each open for 20 ms, and one core reads the text of all files in a second.
@@ -18,7 +18,8 @@ READERS = 8
 
 
 def path_normalizer(root, build):
-    prefixes = sorted(((root.as_posix(), "<source>"), (build.as_posix(), "<build>")),
+    # No argument can hold the first character of these names.
+    prefixes = sorted(((root.as_posix(), "\0source"), (build.as_posix(), "\0build")),
                       key=lambda entry: -len(entry[0]))
     replacements = []
     for prefix, name in prefixes:
@@ -44,22 +45,37 @@ def command_inputs(commands, root, build, identity, normalize):
     is_file = cache(Path.is_file)
 
     @cache
-    def resolve(name, places):
+    def look(name, places):
         candidates_to_check = candidates(name, places)
         present = [path for path in candidates_to_check if path == identity or is_file(path)]
         inputs = tuple(path for path in present if path != identity and (path in pch or path.is_relative_to(root) and
                        (root.is_relative_to(build) or not path.is_relative_to(build))))
-        return inputs, bool(present)
+        outside = next((path for path in present if not path.is_relative_to(root) and not path.is_relative_to(build)), None)
+        return inputs, bool(present), outside
+
+    def resolve(name, places, reader):
+        inputs, present, outside = look(name, places)
+        if outside:
+            raise ValueError(f"{reader} includes {outside}, which is outside the checkout and the build, so the checkpoint identity "
+                             "cannot follow it. Copy the file into the checkout and include it from there.")
+        return inputs, present
 
     for command in commands:
         if not command.source.is_relative_to(root) and command.source not in pch:
             raise ValueError(f"{command.source}: checkpoint source is outside the source tree")
+        if outside := command.outside(root, build):
+            raise ValueError(f"The compile command of {command.source} names {outside[0]}, which is outside the checkout and the "
+                             "build, so the checkpoint identity cannot follow it. Move it into the checkout or drop the option.")
+        for argument in command.arguments:
+            if argument.startswith(DEFINITIONS) and normalize(argument) != argument:
+                raise ValueError(f"The compile command of {command.source} defines {argument}. The checkpoint identity leaves the path "
+                                 "of the checkout out, so give the code a path relative to it.")
         folders, forced = command.paths
         queue.append((command.source, folders))
         if command.pch_header:
             queue.append((command.pch_header, folders))
         for header in forced:
-            found, _ = resolve(header, (command.directory, command.source.parent, *folders))
+            found, _ = resolve(header, (command.directory, command.source.parent, *folders), command.source)
             queue.extend((path, folders) for path in found)
         recipes.append((normalize(command.source.as_posix()), command.target, normalize(command.output.as_posix()),
                         normalize(command.entry["directory"]), tuple(map(normalize, command.arguments))))
@@ -80,9 +96,10 @@ def command_inputs(commands, root, build, identity, normalize):
             for path, folders in queue:
                 for name, quoted in files[path][1]:
                     places = (path.parent, *folders) if quoted else folders
-                    found, present = resolve(name, places)
+                    found, present = resolve(name, places, path)
                     if not present and quoted:
-                        raise ValueError(f'{path}: no checkpoint include folder contains "{name}"')
+                        raise ValueError(f'{path} includes "{name}", which no include folder of its commands holds. Add the '
+                                         "folder to the target, or write angle brackets for a header of the system.")
                     following.extend((include, folders) for include in found)
             queue = following
     return sorted(recipes), {path: digest for path, (digest, _) in files.items()}
@@ -102,11 +119,15 @@ def depfile_path(path):
 
 
 def write_identity(root, build, folder, configuration, compiler, *, multi_config):
+    if hidden := [name for name in HIDDEN_SETTINGS if os.environ.get(name)]:
+        raise ValueError(f"The environment sets {', '.join(hidden)}, which changes what a compiler reads without a trace in its command. "
+                         "Unset it and build again, or the checkpoint identity could be the one of another build.")
     normalize = path_normalizer(root, build)
     output = folder / "checkpoint_build.hpp"
     commands = checkpoint_commands(build, configuration, multi_config=multi_config)
     recipes, files = command_inputs(commands, root, build, output, normalize)
-    settings = normalize((folder / "checkpoint_settings.txt").read_text(encoding="utf-8"))
+    settings = [normalize((folder / name).read_text(encoding="utf-8")) for name in ("checkpoint_settings.txt", "checkpoint_link.txt")]
+    settings += [f"{name}={os.environ.get(name, '')}" for name in SYSTEM_SETTINGS]
     digests = sorted((normalize(path.as_posix()), digest) for path, digest in files.items())
     with compiler.open("rb") as binary:
         compiler_digest = hashlib.file_digest(binary, "sha256").hexdigest()

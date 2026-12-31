@@ -29,13 +29,20 @@ foreach(configuration IN ITEMS ${checkpoint_configurations} "")
     cmake_path(APPEND CMAKE_CURRENT_BINARY_DIR "${configuration}" OUTPUT_VARIABLE folder)
     # Refresh every configure so Ninja cannot reuse a hash after a file is replaced with an older one.
     file(WRITE "${folder}/checkpoint_settings.txt" "${checkpoint_settings}")
+    # A linker option can choose another function or change the arithmetic of the whole library.
+    string(TOUPPER "${configuration}" suffix)
+    file(GENERATE OUTPUT "${folder}/checkpoint_link.txt"
+        CONTENT "${CMAKE_SHARED_LINKER_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS_${suffix}}
+$<$<TARGET_EXISTS:khaoz_native>:$<JOIN:$<TARGET_PROPERTY:khaoz_native,LINK_OPTIONS>,\n>>\n"
+        CONDITION "$<CONFIG:${configuration}>")
     add_custom_command(OUTPUT "${folder}/checkpoint_build.hpp"
         COMMAND "${CMAKE_COMMAND}" "-DROOT=${PROJECT_SOURCE_DIR}" "-DBUILD=${PROJECT_BINARY_DIR}"
             "-DCOMPILER=${CMAKE_CXX_COMPILER}" "-DFOLDER=${folder}" "-DCONFIGURATION=${configuration}"
             "-DMULTI_CONFIG=${checkpoint_multi_config}" "-DPYTHON=${Python3_EXECUTABLE}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/write_identity.cmake"
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/write_identity.cmake" "${CMAKE_CXX_COMPILER}"
-            "${PROJECT_BINARY_DIR}/compile_commands.json" "${folder}/checkpoint_settings.txt" "${Python3_EXECUTABLE}"
+            "${PROJECT_BINARY_DIR}/compile_commands.json" "${folder}/checkpoint_settings.txt"
+            "${folder}/checkpoint_link.txt" "${Python3_EXECUTABLE}"
             "${checkpoint_scripts}/write_checkpoint_identity.py" "${checkpoint_scripts}/checkpoint_commands.py"
             "${checkpoint_scripts}/checkpoint_includes.py" "${checkpoint_scripts}/compile_commands.py"
         DEPFILE "${folder}/checkpoint_build.d"

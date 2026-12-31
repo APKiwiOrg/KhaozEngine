@@ -13,7 +13,16 @@ TARGETS = ("khaoz_native_core_objects.dir", "khaoz_native_physics_objects.dir", 
 PCH_SOURCE = "cmake_pch.hxx.cxx"
 PCH_HEADER = "cmake_pch.hxx"
 INCLUDE_FOLDERS = ("-isystem", "-iquote", "-idirafter", "-imsvc", "-external:I", "/external:I", "-I", "/I")
-FORCED_HEADERS = ("-include", "-FI", "/FI")
+FORCED_HEADERS = ("-include", "-imacros", "-FI", "/FI")
+# Elsewhere /U is the start of /Users.
+DEFINITIONS = ("-D", "-U", "/D", "/U") if os.name == "nt" else ("-D", "-U")
+TOOLCHAIN_FOLDERS = ("-isysroot", "--sysroot")
+ABSOLUTE = re.compile(r"([A-Za-z]:[\\/].*)" if os.name == "nt" else r"(?:^|^-[A-Za-z-]+|[=,:])(/.*)")
+# With one of these a compiler reads or does what its command does not show.
+HIDDEN_SETTINGS = ("CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "COMPILER_PATH", "GCC_EXEC_PREFIX", "CCC_OVERRIDE_OPTIONS",
+                   "CL", "_CL_")
+# These name the headers of the system, so their value counts.
+SYSTEM_SETTINGS = ("SDKROOT", "INCLUDE")
 
 
 def windows_arguments(command):
@@ -85,6 +94,15 @@ class CheckpointCommand:
                     forced.append(value)
                 break
         return tuple(folders), tuple(forced)
+
+    def outside(self, *roots):
+        """The files and folders that the command names outside these folders, the compiler and its SDK aside."""
+        named = list(self.paths[0])
+        for previous, argument in zip(self.arguments, self.arguments[1:]):
+            if (previous not in TOOLCHAIN_FOLDERS and not argument.startswith((*DEFINITIONS, *TOOLCHAIN_FOLDERS))
+                    and (match := ABSOLUTE.search(argument))):
+                named.append(Path(os.path.abspath(match[1])))
+        return [path for path in named if not any(path.is_relative_to(root) for root in roots) and path.exists()]
 
 
 def checkpoint_commands(build, configuration, *, multi_config=False):

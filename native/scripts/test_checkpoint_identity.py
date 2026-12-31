@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from native_source import NATIVE
 from ninja_qualification import compiler_dependencies, shipping_compile_commands
@@ -21,9 +22,9 @@ RULES = ("CMakeLists.txt", "write_identity.cmake")
 WRITER = ("write_checkpoint_identity.py", "checkpoint_commands.py", "checkpoint_includes.py", "compile_commands.py")
 # Saved checkpoints hold such a value, so rules that give another one for the tree and the settings below lose them.
 KNOWN = {
-    "Ninja": {"Release": "2c7361a77c10eaceedeb69d3e646b5381107b796214c3666d74ed2ed57a375da"},
-    "Ninja Multi-Config": {"Debug": "5d5d20867a42b422ddc4eb3411aa0bbd05946a231888100bcda53443ed5d1098",
-                           "Release": "5e41adb67bd079daf56ff306f0c21af3b3f12c79fc808c7d3a780b5d9c32334e"},
+    "Ninja": {"Release": "5e1073681ae8967c1f5109f9a1872c18b402772e0e477b75844a53f177d7ec16"},
+    "Ninja Multi-Config": {"Debug": "c31c3bb272bc8e71b88f73390ebc198bf3a7737f32c6c20969ba4df14e0bce9b",
+                           "Release": "357062d97e81ebff4f213ba3cac1ce4a3bbfd264e9b858beb9d96fb74ab14011"},
 }
 TARGETS = """add_library(khaoz_native_core_objects OBJECT src/abi/last_error.cpp)
 include(cmake/Rules.cmake)
@@ -97,6 +98,7 @@ add_subdirectory(src/physics)
 add_subdirectory(src/map)
 add_library(khaoz_native SHARED src/map/map.cpp $<TARGET_OBJECTS:khaoz_native_core_objects>
     $<TARGET_OBJECTS:khaoz_native_physics_objects> $<TARGET_OBJECTS:Jolt>)
+target_link_options(khaoz_native PRIVATE ${LINKED})
 """
 LINKED_PHYSICS = """add_library(khaoz_native_physics_objects OBJECT world.cpp)
 target_include_directories(khaoz_native_physics_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -205,6 +207,11 @@ class CheckpointIdentity(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(prefix="ke-identity-")
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        for name in ("SDKROOT", "INCLUDE"):
+            os.environ.pop(name, None)
 
     def known(self):
         known = KnownBuild(self.root, "Ninja", "-DCMAKE_BUILD_TYPE=Release")
@@ -247,11 +254,12 @@ class CheckpointIdentity(unittest.TestCase):
         known, first = self.known()
         for line in ("#include LATE_HEADER", "# include\tLATE(1)", '#include "gone.hpp"',
                      "/* leading */ #include HEADER", '%:include <vector>', '#/**/include <vector>',
-                     '#inc\\\nlude <vector>', '#include_next <vector>', '#embed "forced.hpp"',
+                     '#inc\\\nlude <vector>', '#include_next <vector>', '#embed "forced.hpp"', "// ??/\n#include <vector>",
+                     f'#include "{Path(__file__).as_posix()}"',
                      "#if __has_include(<vector>)\n#endif"):
             with self.subTest(line):
                 write_tree(known.source, {DEEP: f"{COVERED[DEEP]}{line}\n"})
-                with self.assertRaises(AssertionError):
+                with self.assertRaisesRegex(AssertionError, re.escape(DEEP)):
                     known.identities()
         write_tree(known.source, {DEEP: COVERED[DEEP]})
         self.assertEqual(known.identities(), first)
@@ -321,6 +329,42 @@ class CheckpointIdentity(unittest.TestCase):
                 self.assertNotEqual(first, linked.identity())
 
     @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
+    def test_what_the_commands_do_not_show_is_refused_or_counts(self):
+        linked = LinkedBuild(self.root / "tree")
+        write_tree(self.root, {"outside/file.hpp": "#define VALUE 1\n"})
+        outside = self.root / "outside"
+        linked.configure()
+        first = linked.identity()
+        for name in ("CPATH", "CPLUS_INCLUDE_PATH", "CCC_OVERRIDE_OPTIONS", "CL"):
+            with self.subTest(name), mock.patch.dict(os.environ, {name: str(outside)}):
+                linked.configure()
+                with self.assertRaisesRegex(AssertionError, rf"\b{name}\b"):
+                    linked.identity()
+        for option, named in ((f"SHELL:-imacros {outside}/file.hpp", f"{outside}/file.hpp"), (f"-I{outside}", outside),
+                              (f"SHELL:-isystem {outside}", outside), ("-I../../outside", outside),
+                              (f"--include-directory={outside}", outside), (f'-DTEXT="{linked.source}/a"', "-DTEXT=")):
+            with self.subTest(option):
+                linked.configure(f"-DLATE={option}")
+                with self.assertRaisesRegex(AssertionError, re.escape(str(named))):
+                    linked.identity()
+        for option, environment in (("-DLINKED=LINKER:-alias,_first,_selected", {}), ("-DCMAKE_SHARED_LINKER_FLAGS=-ffast-math", {}),
+                                    ("-DLATE=", {"SDKROOT": "/other.sdk"})):
+            with self.subTest(option, **environment), mock.patch.dict(os.environ, environment):
+                linked.configure("-DLATE=", "-DLINKED=", "-DCMAKE_SHARED_LINKER_FLAGS=", "-DCMAKE_OSX_SYSROOT=", option)
+                self.assertNotEqual(first, linked.identity())
+        linked.configure("-DLATE=", "-DLINKED=", "-DCMAKE_SHARED_LINKER_FLAGS=")
+        self.assertEqual(first, linked.identity())
+
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
+    def test_the_check_refuses_a_header_that_only_the_compiler_found(self):
+        linked = LinkedBuild(self.root)
+        write_tree(linked.source, {"hidden/missed.hpp": "", "src/physics/world.cpp": "#include <missed.hpp>\n"})
+        linked.configure(f"-DLATE=--include-directory={linked.source}/hidden")
+        linked.compile()
+        with self.assertRaisesRegex(ValueError, "hidden/missed[.]hpp"):
+            CHECK(linked.build, linked.source)
+
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
     def test_a_generated_header_outside_the_cmake_target_folder_is_refused(self):
         linked = LinkedBuild(self.root)
         write_tree(linked.source, {"src/map/CMakeLists.txt":
@@ -371,16 +415,21 @@ if output.suffix == ".hpp":
         with self.assertRaisesRegex(ValueError, r"checkpoint[.]cpp"):
             CHECK(build, source)
 
-        (build / "emit.py").write_text(emit +
-            f'if output.name == "checkpoint.cpp.obj":\n    print("Note: including file: {header}")\n')
+        emit += f'if output.name == "checkpoint.cpp.obj":\n    print("Note: including file: {header}")\n'
+        (build / "emit.py").write_text(emit)
         (build / entries[1]["output"]).unlink()
         subprocess.run([ninja], cwd=build, check=True, capture_output=True)
         self.assertEqual(CHECK(build, source), len(paths))
         (source / "jolt.cpp").write_text("#include <vector>\n")
-        (build / entries[2]["output"]).unlink()
-        subprocess.run([ninja], cwd=build, check=True, capture_output=True)
-        with self.assertRaisesRegex(ValueError, r"jolt[.]cpp"):
-            CHECK(build, source)
+        for read, refused in ((None, r"jolt[.]cpp"), ("source/native/jolt.cpp", r"jolt[.]cpp"),
+                              ("/usr/local/include/vector", "/usr/local/include/vector")):
+            with self.subTest(read):
+                note = f'if output.name == "jolt.cpp.obj":\n    print("Note: including file: {read}")\n' if read else ""
+                (build / "emit.py").write_text(emit + note)
+                (build / entries[2]["output"]).unlink()
+                subprocess.run([ninja], cwd=build, check=True, capture_output=True)
+                with self.assertRaisesRegex(ValueError, refused):
+                    CHECK(build, source)
 
     @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
     def test_when_the_step_runs_it_reads_a_same_time_and_size_replacement(self):

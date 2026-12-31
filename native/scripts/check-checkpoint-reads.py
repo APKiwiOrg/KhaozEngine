@@ -17,6 +17,8 @@ from native_source import NATIVE
 from ninja_qualification import CHECKPOINT, compiled_outputs, compiler_dependency_records
 
 HEADER = "checkpoint_build.hpp"
+# Compilers search this folder by themselves, and what lies there is no part of them.
+LOCAL_HEADERS = Path("/usr/local/include")
 
 
 def check_checkpoint_reads(build, native=NATIVE, *, tracked=None):
@@ -47,7 +49,7 @@ def check_checkpoint_reads(build, native=NATIVE, *, tracked=None):
         paths = {path.resolve() for path in paths}
         if source == checkpoint and header not in paths:
             raise ValueError(f"{source}: Ninja did not record the read of {header}")
-        if not paths and (command.paths[1] or any(literal_includes(source, source.read_bytes()))):
+        if not paths - {source} and (command.paths[1] or any(literal_includes(source, source.read_bytes()))):
             raise ValueError(f"{source}: Ninja recorded no headers for a source with includes")
         read.update(paths)
         read.add(source)
@@ -56,7 +58,7 @@ def check_checkpoint_reads(build, native=NATIVE, *, tracked=None):
     for path in sorted(read - generated):
         built = path.is_relative_to(build) and not (native.is_relative_to(build) and path.is_relative_to(native))
         added = tracked is not None and path.is_relative_to(native) and path.relative_to(native.parent).as_posix() not in tracked
-        if built or added or path not in covered and path.is_relative_to(native.parent):
+        if built or added or path.is_relative_to(LOCAL_HEADERS) or path not in covered and path.is_relative_to(native.parent):
             left_out.append(str(path))
     if left_out:
         raise ValueError("The checkpoint identity leaves out what its objects read:\n" + "\n".join(left_out))

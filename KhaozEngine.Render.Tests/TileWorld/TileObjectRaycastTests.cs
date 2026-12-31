@@ -290,26 +290,37 @@ public class TileObjectRaycastTests
         Assert.Equal(4f, hits[1].Distance - hits[0].Distance, 4);
     }
 
-    [Fact]
-    public void A_pick_answers_for_the_world_before_its_bounds_source_edits_it()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the order of the cut set edits instead
+    public void A_pick_answers_for_the_world_before_its_bounds_source_or_cut_set_edits_it(bool inCut)
     {
         var doc = new TileWorldDocument();
         doc.GetOrCreateRegion(default);
-        TileObject gone = doc.AddObject("wall", 10, 10, 0, 0), renamed = doc.AddObject("wall", 14, 10, 0, 0);
-        bool Edits(TileObjectArchetype archetype, out Vector3 min, out Vector3 max)
+        TileObject gone = doc.AddObject("wall", 10, 10, 0, 0), renamed = doc.AddObject("tree", 14, 10, 0, 0);
+        void Edit()
         {
             doc.RemoveObject(gone.Id);
-            renamed.ArchetypeId = "tree";
+            renamed.ArchetypeId = "bush";
+        }
+        bool Box(TileObjectArchetype archetype, out Vector3 min, out Vector3 max)
+        {
+            if (!inCut) Edit();
             return TallBox(archetype, out min, out max);
         }
+        var opted = new SortedSet<string>(["none"], Comparer<string>.Create((left, right) =>
+        {
+            if (inCut) Edit();
+            return string.CompareOrdinal(left, right);
+        }));
         var hits = new List<TileObjectHit>();
-        void Pick(TileObjectRaycast.BoundsSource bounds) =>
-            TileObjectRaycast.Pick(doc, Catalogs, 0, new Vector3(5f, 1f, -10.5f), Vector3.UnitX, 20f, bounds, hits);
+        void Pick(TileObjectCut cut) =>
+            TileObjectRaycast.Pick(doc, Catalogs, 0, new Vector3(5f, 1f, -10.5f), Vector3.UnitX, 20f, Box, hits, cut);
 
-        Pick(Edits);
-        Assert.Equal([(gone.Id, "wall"), (renamed.Id, "wall")], hits.Select(h => (h.ObjectId, h.ArchetypeId)));
-        Pick(TallBox);
-        Assert.Equal([(renamed.Id, "tree")], hits.Select(h => (h.ObjectId, h.ArchetypeId)));
+        Pick(new TileObjectCut(CutField(4f), opted));
+        Assert.Equal([(gone.Id, "wall"), (renamed.Id, "tree")], hits.Select(h => (h.ObjectId, h.ArchetypeId)));
+        Pick(default);
+        Assert.Equal([(renamed.Id, "bush")], hits.Select(h => (h.ObjectId, h.ArchetypeId)));
     }
 
     [Fact]

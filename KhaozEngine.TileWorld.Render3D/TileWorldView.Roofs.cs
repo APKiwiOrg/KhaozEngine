@@ -40,6 +40,12 @@ public sealed partial class TileWorldView
         return RoofRule.IsHidden(footprint, plane);
     }
 
+    internal bool HidesRoofsOn(int plane)
+    {
+        EnsureInterior();
+        return RoofRule.AnyHiddenOn(plane);
+    }
+
     // Queues one region-plane's roofs: the visible ones through the ordinary prop path, the hidden ones as
     // shadow-only casters at the same focus and the same draw radius, so a roof outside the radius is queued in
     // neither. Returns the visible count and adds the shadow-only count to the frame's running total, because

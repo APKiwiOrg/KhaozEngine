@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Render3D;
 
@@ -25,8 +24,8 @@ namespace KhaozEngine.TileWorld.Render3D;
 /// origin is skipped, so a subject pressed against a wall does not collapse its own boom. An archetype the filter
 /// rejects never stops the boom, and neither does a roof <see cref="TileWorldView.IsRoofHidden"/> reports hidden,
 /// because an invisible ceiling must never stop a camera.</para>
-/// <para>The authored archetype decides, as in object picking, not a look override. Reuses one hit list and one
-/// bounds delegate, so a call allocates nothing of its own. Not thread-safe, like the view it reads.</para>
+/// <para>The authored archetype decides, as in object picking, not a look override. Reuses its arrays and one bounds
+/// delegate, so a call allocates nothing of its own. Not thread-safe, like the view it reads.</para>
 /// </remarks>
 public sealed class TileWorldCameraProbe : ICameraBoomProbe
 {
@@ -34,10 +33,7 @@ public sealed class TileWorldCameraProbe : ICameraBoomProbe
     readonly TileObjectRaycast.BoundsSource _bounds;
     readonly TileObjectRaycast.BoundsSource _inflated;
     readonly Func<TileObjectArchetype, bool> _blocks;
-    readonly List<TileObjectHit> _hits = new();
-    readonly List<TileObjectHit> _upperHits = new();
-    readonly HashSet<long> _inside = new();
-    readonly HashSet<long> _upperInside = new();
+    readonly TileCameraPick _objects;
     float _radius;
 
     // A surface hit this near the pivot is a start contact, the ground the pivot stands on, not an obstruction.
@@ -50,7 +46,7 @@ public sealed class TileWorldCameraProbe : ICameraBoomProbe
     /// <param name="bounds">The model box per archetype, normally <see cref="TileObjectBoundsCache.TryGetBounds"/>
     /// over the resolver the view draws with.</param>
     /// <param name="blocks">Which archetypes stop the camera. Tags are game content, so the engine names none. What
-    /// this function edits counts from the next call of <see cref="Reach"/> on.</param>
+    /// this function or <paramref name="bounds"/> edits counts from the next call of <see cref="Reach"/> on.</param>
     public TileWorldCameraProbe(TileWorldView view, TileObjectRaycast.BoundsSource bounds,
                                 Func<TileObjectArchetype, bool> blocks)
     {
@@ -58,6 +54,7 @@ public sealed class TileWorldCameraProbe : ICameraBoomProbe
         _bounds = bounds ?? throw new ArgumentNullException(nameof(bounds));
         _blocks = blocks ?? throw new ArgumentNullException(nameof(blocks));
         _inflated = Inflated;
+        _objects = new TileCameraPick(view);
     }
 
     /// <inheritdoc />
@@ -69,38 +66,8 @@ public sealed class TileWorldCameraProbe : ICameraBoomProbe
             reach = MathF.Min(reach, MathF.Max(0f, surface - radius));
 
         _radius = radius;
-        _view.PickObjectsWithContainment(plane, origin, direction, length, _inflated, _hits, _inside);
-        if (plane + 1 < _view.Document.PlaneCount)
-            _view.PickObjectsWithContainment(plane + 1, origin, direction, length, _inflated, _upperHits, _upperInside);
-        else
-            _upperHits.Clear();
-        return MathF.Min(reach, BlockingDistance(length));
+        return MathF.Min(reach, _objects.Nearest(plane, origin, direction, length, _inflated, _blocks));
     }
-
-    private float BlockingDistance(float length)
-    {
-        var doc = _view.Document;
-        var catalogs = _view.Catalogs;
-        int lower = 0, upper = 0;
-        while (lower < _hits.Count || upper < _upperHits.Count)
-        {
-            bool takeLower = upper == _upperHits.Count ||
-                (lower < _hits.Count && Before(_hits[lower], _upperHits[upper]));
-            TileObjectHit hit = takeLower ? _hits[lower++] : _upperHits[upper++];
-            HashSet<long> containing = takeLower ? _inside : _upperInside;
-            if (hit.Distance <= 0f || containing.Contains(hit.ObjectId) ||
-                catalogs.Archetype(hit.ArchetypeId) is not { } archetype || !_blocks(archetype))
-                continue;
-            if (archetype.IsRoof && (doc.FindObject(hit.ObjectId) is not { } item ||
-                _view.IsRoofHidden(TileFootprint.Of(archetype, item.X, item.Z, item.Rotation), item.Plane)))
-                continue;
-            return hit.Distance;
-        }
-        return length;
-    }
-
-    private static bool Before(in TileObjectHit left, in TileObjectHit right) =>
-        left.Distance < right.Distance || (left.Distance == right.Distance && left.ObjectId < right.ObjectId);
 
     private float? SurfaceDistance(int plane, Vector3 origin, Vector3 direction, float length)
     {

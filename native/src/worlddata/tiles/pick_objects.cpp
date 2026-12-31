@@ -225,7 +225,8 @@ std::vector<object_pick_hit> pick_objects(const fp::FpScope& scope, const produc
     std::vector<pick_archetype> archetypes(scene.boxes.size());
     std::vector<object_pick_hit> hits;
     const region_block* body = nullptr;
-    for (const auto& candidate : scene.candidates) {
+    for (std::uint32_t index = 0; index < scene.candidates.size(); ++index) {
+        const auto& candidate = scene.candidates[index];
         const auto& box = scene.boxes[candidate.archetype];
         if (box.found == 0)
             continue;
@@ -244,13 +245,12 @@ std::vector<object_pick_hit> pick_objects(const fp::FpScope& scope, const produc
         const auto& place = held.row();
         const object_ref item{place.id, place.x, place.z, place.plane, place.rotation, {}, {}};
         if (const auto hit = hit_box(scope, view, ray, cut, item, archetype, *row, box, outcome))
-            hits.push_back(
-                {place.id, region_of(place.x, place.z), candidate.archetype, hit->distance, hit->starts_inside});
+            hits.push_back({place.id, region_of(place.x, place.z), index, hit->distance, hit->starts_inside});
         if (outcome.failed())
             return {};
     }
     std::ranges::sort(hits, [](const auto& left, const auto& right) {
-        return std::tie(left.distance, left.id) < std::tie(right.distance, right.id);
+        return std::tie(left.distance, left.id, left.candidate) < std::tie(right.distance, right.id, right.candidate);
     });
     return hits;
 }

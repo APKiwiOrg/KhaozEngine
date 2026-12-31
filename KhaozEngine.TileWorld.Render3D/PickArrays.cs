@@ -10,14 +10,25 @@ internal sealed class PickArrays
 {
     [ThreadStatic] private static PickArrays? _kept;
 
+    private khaoz_tiles_pick_object_slot[] _candidates = new khaoz_tiles_pick_object_slot[64];
     private string[] _keys = new string[16];
     private TileObjectArchetype?[] _archetypes = new TileObjectArchetype?[16];
     private khaoz_tiles_pick_box[] _boxes = new khaoz_tiles_pick_box[16];
     private khaoz_tiles_pick_object_hit[] _hits = new khaoz_tiles_pick_object_hit[64];
-    private int _used;
+    private int _found, _used;
 
-    internal khaoz_tiles_pick_object_slot[] Candidates { get; set; } = new khaoz_tiles_pick_object_slot[64];
+    internal ReadOnlySpan<khaoz_tiles_pick_object_slot> Candidates => _candidates.AsSpan(0, _found);
     internal ReadOnlySpan<khaoz_tiles_pick_box> Boxes => _boxes.AsSpan(0, _used);
+
+    /// <summary>Room for one hit of each candidate.</summary>
+    internal Span<khaoz_tiles_pick_object_hit> Hits
+    {
+        get
+        {
+            if (_hits.Length < _found) _hits = new khaoz_tiles_pick_object_hit[Grown(_found)];
+            return _hits.AsSpan(0, _found);
+        }
+    }
 
     /// <summary>A pick inside of a bounds function finds none kept and gets arrays of its own.</summary>
     internal static PickArrays Take()
@@ -29,28 +40,34 @@ internal sealed class PickArrays
 
     internal void Return()
     {
-        Array.Clear(_keys, 0, _used);
-        Array.Clear(_archetypes, 0, _used);
-        _used = 0;
+        Clear();
         _kept = this;
     }
 
-    internal static int Grown(int count) => (int)Math.Min(BitOperations.RoundUpToPowerOf2((uint)count), (uint)Array.MaxLength);
-
-    internal Span<khaoz_tiles_pick_object_hit> HitsFor(int candidates)
+    internal void Clear()
     {
-        if (_hits.Length < candidates) _hits = new khaoz_tiles_pick_object_hit[Grown(candidates)];
-        return _hits.AsSpan(0, candidates);
+        Array.Clear(_keys, 0, _used);
+        Array.Clear(_archetypes, 0, _used);
+        _found = _used = 0;
     }
 
-    /// <summary>The key of an archetype as the objects of the search name it.</summary>
-    internal string KeyOf(uint archetype) => _keys[archetype];
+    /// <summary>The key and the archetype of a candidate, as they were when the search ran.</summary>
+    internal string KeyOf(uint candidate) => _keys[_candidates[candidate].archetype];
+    internal TileObjectArchetype? ArchetypeOf(uint candidate) => _archetypes[_candidates[candidate].archetype];
 
-    /// <summary>Reads the archetypes of a search, each at its first candidate. Ids are not asked, because an edited one can lead to nothing or to another object.</summary>
-    internal void ReadArchetypes(TileWorldDocument document, TileWorldCatalogs catalogs,
-        ReadOnlySpan<khaoz_tiles_pick_object_slot> candidates, IReadOnlySet<string>? cut)
+    /// <summary>All the room there is, for the search to fill.</summary>
+    internal khaoz_tiles_pick_object_slot[] RoomFor(int candidates)
     {
-        foreach (ref readonly var candidate in candidates)
+        if (_candidates.Length < candidates) _candidates = new khaoz_tiles_pick_object_slot[Grown(candidates)];
+        return _candidates;
+    }
+
+    /// <summary>Takes over a search and reads its archetypes, each at its first candidate. Ids are not asked, because an edited one can lead to nothing or to another object.</summary>
+    internal void Read(int found, TileWorldDocument document, TileWorldCatalogs catalogs)
+    {
+        Clear();
+        _found = found;
+        foreach (ref readonly var candidate in Candidates)
         {
             if (candidate.archetype != _used) continue;
             if (_used == _boxes.Length)
@@ -59,27 +76,35 @@ internal sealed class PickArrays
                 Array.Resize(ref _archetypes, _used * 2);
                 Array.Resize(ref _boxes, _used * 2);
             }
-            string key = document.GetRegion(new(candidate.region.rx, candidate.region.rz))!.Objects[(int)candidate.slot].ArchetypeId;
+            string key = ObjectOf(document, candidate).ArchetypeId;
             _keys[_used] = key;
-            _archetypes[_used] = catalogs.Archetype(key);
-            _boxes[_used++].cut = cut?.Contains(key) == true ? (byte)1 : (byte)0;
+            _archetypes[_used++] = catalogs.Archetype(key);
         }
     }
 
-    /// <summary>Asks for the box of each archetype once. False when none has one.</summary>
-    internal bool AskBounds(TileObjectRaycast.BoundsSource bounds)
+    /// <summary>Right only until a function of the game runs, because it reads the live document.</summary>
+    internal static TileObject ObjectOf(TileWorldDocument document, in khaoz_tiles_pick_object_slot candidate) =>
+        document.GetRegion(new(candidate.region.rx, candidate.region.rz))!.Objects[(int)candidate.slot];
+
+    /// <summary>Asks once for each archetype whether the cut counts for it and which box it has. False when none has one.</summary>
+    internal bool AskBounds(IReadOnlySet<string>? cut, TileObjectRaycast.BoundsSource bounds)
     {
         bool any = false;
         for (int i = 0; i < _used; i++)
         {
             Vector3 min = default, max = default;
             bool found = _archetypes[i] is { } archetype && bounds(archetype, out min, out max);
-            ref var box = ref _boxes[i];
-            box.found = found ? (byte)1 : (byte)0;
-            box.low = new() { x = min.X, y = min.Y, z = min.Z };
-            box.high = new() { x = max.X, y = max.Y, z = max.Z };
+            _boxes[i] = new khaoz_tiles_pick_box
+            {
+                low = new() { x = min.X, y = min.Y, z = min.Z },
+                high = new() { x = max.X, y = max.Y, z = max.Z },
+                found = found ? (byte)1 : (byte)0,
+                cut = found && cut?.Contains(_keys[i]) == true ? (byte)1 : (byte)0,
+            };
             any |= found;
         }
         return any;
     }
+
+    private static int Grown(int count) => (int)Math.Min(BitOperations.RoundUpToPowerOf2((uint)count), (uint)Array.MaxLength);
 }

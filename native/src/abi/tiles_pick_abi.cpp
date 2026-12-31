@@ -19,7 +19,7 @@ using namespace khaoz::worlddata::tiles;
 khaoz_tiles_pick_object_hit hit_record(const object_pick_hit& hit) noexcept {
     return {hit.id,
             {hit.region.rx, hit.region.rz},
-            hit.archetype,
+            hit.candidate,
             hit.distance,
             static_cast<std::uint8_t>(hit.starts_inside),
             {}};

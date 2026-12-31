@@ -40,14 +40,15 @@ Cells are at most 25 cm and divide `TileSize`. A 4096-cell cap logs `interior.wi
 `TileWorldViewOptions.Log` receives each source issue once, including wall, roof and `interior.step` diagnostics.
 `ITileWorldScene.SetInteriorCut` defaults to a no-op, with forwarding in `Scene3DTileWorldScene`.
 
-The field has the texels of `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, except for these:
+The native library collects the rooms and roofs and makes the field.
+[The interior rules](../KhaozEngine.TileWorld/README.md#pathing-raycast-prefabs) say what counts as a room.
 
 - Roofs and walls follow the live catalog, as ground does.
 - A room whose ceiling is below its floor, or whose two sides round to one value far from zero, is left out and logs
-  `interior.room`. The managed builder throws when such a room touches the window, and otherwise counts its heights.
+  `interior.room`.
 - A roof with a placed triangle that is not finite is unreadable. Its room keeps the ceiling and it logs
-  `interior.roof-mesh`. The managed builder throws when a room in the window takes that roof.
-- A world that only the managed collector can read has no cut and logs `interior.managed-only` once. That is a tile
+  `interior.roof-mesh`.
+- A world that the native collector does not take has no cut and logs `interior.managed-only` once. That is a tile
   size outside 0.001 to 1,000 m, a region that lacks a plane or has a short layer, or a roof on a plane that the
   world lacks. A field from before the change is dropped.
 
@@ -103,8 +104,8 @@ so it can be asked about an id that no vertex names.
   `Tangent.z` is the brightness jitter. `Tangent.w` is 0 for ordinary ground or the optional overlay slot
   plus 1 for feathered overlays. Slots per tile rather than per triangle keep the ground continuous: a corner shared by four tiles is one-hot on the same material from all of them, and a
   shared edge interpolates the same pair from either side.
-- **The corner material is the most-shared visible underlay.** `TileGroundMesher.CornerMaterial(doc, x, z,
-  plane)` counts the up-to-four tiles sharing a lattice corner and takes the id most of them carry, ties broken
+- **The corner material is the most-shared visible underlay.** The mesher counts the up-to-four tiles sharing a
+  lattice corner and takes the id most of them carry, ties broken
   by the LOWER id so every tile touching the corner picks the same one. Void tiles and underlays hidden by an
   unmarked full overlay are excluded, which keeps an exact overlay edge from grading into its hidden material. A
   `NoDraw` tile still contributes its underlay, so the ground does not step at the edge of a hole punched for an
@@ -112,7 +113,7 @@ so it can be asked about an id that no vertex names.
   material set's layer slot, and an id the set does not carry lands on its reserved `MissingSlot`, whose layer is
   the magenta `TileGroundMesher.MissingMaterialColor`, so a dangling id is visible rather than invisible. The
   default `IdentitySlotMap` maps every id to itself, for a caller that has not built a set yet.
-- **Jitter is per vertex, averaged at the corner.** `TileGroundMesher.CornerJitter` is the mean of
+- **Jitter is per vertex, averaged at the corner.** `Tangent.z` is the mean of
   `TileColors.Jitter` (a deterministic multiplier hashed from the world tile coordinate, plus or minus 4 percent
   by default, `JitterAmplitude` 0 disables it) over the same visible underlays, so the OSRS brightness variation stays soft
   across a corner instead of stepping per tile. It is a MULTIPLIER: no jitter is 1, and a vertex carrying 0
@@ -124,8 +125,7 @@ so it can be asked about an id that no vertex names.
   `ColourDigitInvalid`. Malformed strings carry `ColourText`, and a bad digit also carries `CharacterIndex`
   and `Character`. A null colour carries no identifiers. That pair is the GPU-free
   colour surface, for a caller that wants a tile's colour without the textured pipeline behind it: a minimap, a
-  2D painter, a tool query. The vertices do not carry it any more, and the mesher itself only calls
-  `TileColors.Jitter`.
+  2D painter, a tool query. The vertices do not carry it any more.
 - **Hard overlays use exact authored triangles.** The tile is cut by the shared
   `TileTriangulation.Triangulate` (two triangles for a plain tile or a diagonal half, four for a corner cut) and
   each triangle either names the overlay's slot in all four lanes at weight (1, 0, 0, 0) or is left to the tile's

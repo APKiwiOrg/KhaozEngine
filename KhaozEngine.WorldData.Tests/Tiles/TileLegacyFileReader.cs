@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using KhaozEngine.Serialization;
+using KhaozEngine.Tests.TileWorld;
 using KhaozEngine.TileWorld;
 using static KhaozEngine.TileWorld.TileWorldFile;
 
@@ -100,7 +101,7 @@ internal static class TileLegacyFileReader
             TileFoliageLayerDto dto = rows[index];
             try
             {
-                TileFoliageLayer layer = FoliageFromDto(dto, index);
+                TileFoliageLayer layer = TileFoliageRows.Layer(dto, index);
                 if (!ids.Add(layer.Id))
                     throw new TileFoliageArgumentException(TileWorldRefusal.FoliageLayerDuplicate,
                         TileFoliageLayer.InvalidMessage($"layer '{layer.Id}' is listed twice"), null)

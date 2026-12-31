@@ -394,6 +394,23 @@ internal static class SourceInventory
             "4495a3d3a3fd414ae333ff8714d3baa8cf2fa0f06ed91ea63bc994394630e456", Newer: true),
     ];
 
+    private const string CollectorNamespace = "namespace KhaozEngine.TileWorld;\n",
+        MovedNamespace = "namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;\n\nusing KhaozEngine.TileWorld;\n";
+
+    /// <summary>The pinned files that the product no longer has. They stand beside this one, with <see cref="MovedNamespace"/> for their namespace line.</summary>
+    private static readonly string[] MovedSources =
+        ["KhaozEngine.TileWorld/TileWorldInteriors.cs", "KhaozEngine.TileWorld/TileInteriorRoofSamples.cs"];
+
+    /// <summary>A moved file with its first namespace line again, or null for a pin whose file still stands at its path.</summary>
+    internal static byte[]? MovedBytes(Pin pin, string root)
+    {
+        if (!MovedSources.Contains(pin.Path)) return null;
+        string[] parts = File.ReadAllText(Path.Combine(root, Path.GetDirectoryName(WitnessFile)!, Path.GetFileName(pin.Path)))
+            .ReplaceLineEndings("\n").Split(MovedNamespace);
+        return parts.Length == 2 ? Encoding.UTF8.GetBytes(string.Join(CollectorNamespace, parts))
+            : throw new InvalidDataException($"{pin.Path} moved without its one namespace line.");
+    }
+
     internal static void VerifyCollector(IReadOnlyList<string[]> source, string root)
     {
         foreach (Excerpt excerpt in CollectorExcerpts)

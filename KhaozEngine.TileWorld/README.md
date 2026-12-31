@@ -187,9 +187,8 @@ Public `TilePathfinder` calls search the live map through `khaoz_tiles_find_path
 `TilePathfinderScratch` to reuse the window arrays and buffers. Each worker needs its own scratch. Returned paths
 own their steps and stay valid after the scratch is reused.
 
-`TilePathBridgeTests` compare those answers with the native snapshot path exports through `TilePathAdapter`.
-The adapter uses a borrowed copy of the flags and the same scratch's distance and parent arrays. A search on
-the live map that opens a window invalidates the adapter's previous walk.
+`TilePathBridgeTests` in `KhaozEngine.WorldData.Tests` compare those answers with the native snapshot path exports.
+Their `TilePathAdapter` uses a borrowed copy of the flags and arrays of its own.
 
 ### Clearance snapshot
 
@@ -1158,14 +1157,14 @@ above the ground by up to half the tile's rise: reeds on a river's sloped rim by
 carve, walk surface with it, because the deck is authored against the centre sample. A piece that has to meet
 sloped ground carries its own skirt or foundation below y 0.
 
-`TileWorldInteriors(detached, catalogs, meshes)` implements the Primitives `IInteriorSource` seam.
-`Collect(window)` returns simple rectangle volumes, source-wide encoding and issue strings, with structured
-issues also on `LastIssues`. The cell size divides `TileSize`, at most 25 cm (`CellSizeFor`). Indoor columns
+The native library collects the rooms and roofs of a world for the interior cut of
+`KhaozEngine.TileWorld.Render3D`, which has no headless call. A test of the C++ collector compares it with
+`TileWorldInteriors`, a C# collector in `KhaozEngine.WorldData.Tests` that no package holds. Rooms are simple
+rectangles of tiles. The cell size of the field divides `TileSize`, at most 25 cm. Indoor columns
 keep only their lowest contiguous run of retained indoor planes, never bridging an outdoor gap or a storey
 excluded by a wall check. Roofs apply only if that run reaches the column's highest indoor plane.
-`TileInteriorRoofSamples` uses `ClearanceSamples.Build(mesh, cellSize / 2f)`, not the clearance distance field.
-The core clips the retained source mesh triangles to each field cell and takes their exact minimum height.
-`CeilingY` is the fallback where no roof triangle intersects, including unreadable roofs and courtyards.
+The raster clips the roof triangles to each field cell and takes their exact minimum height.
+The ceiling is the fallback where no roof triangle intersects, including unreadable roofs and courtyards.
 On the highest plane the fallback ceiling is the corner height plus `PlaneHeight`. Inner-edge and diagonal
 boundary walls leave affected tiles uncut and report `interior.wall-inner-edge` or `interior.diagonal-wall`.
 Unreadable roofs report `interior.roof-mesh`, and coarser vertical encoding reports `interior.step` at
@@ -1273,9 +1272,9 @@ None of its members takes catalogs.
 - `LatticePosition(doc, worldX, worldZ, plane, point, originX, originZ)` places one `TileLatticePoint` relative to a
   tile corner. A corner is taken as it stands and a mid-edge point is the midpoint of its two corners, so every copy
   of a shared corner is bit-identical across tiles and regions.
-- `TileGroundHeight.TrySample(doc, worldX, worldZ, plane, out height)` samples those triangles at a world position
-  in metres and returns false where the tile draws no ground. `TileWorldDocument.HeightAt` supplies bilinear
-  lattice heights for callers such as prop placement and presentation over undrawn tiles.
+- `TileWorldDocument.HeightAt` supplies bilinear lattice heights for callers such as prop placement. For the height
+  of the triangles at a point, ask `TileDocumentGroundHeight` in `KhaozEngine.TileWorld.Netcode`. It takes tile
+  units and gives the bilinear height where `IsDrawable` is false.
 - `Build(doc, region, plane)` returns a `TileGroundMesh` of one region-plane: `Region`, `Plane`, region-local
   `Positions` with three fresh points per triangle, and `Indices` running 0, 1, 2 and on. A region-plane with no
   drawable tile has both arrays empty. Tiles marked `FeatherOverlay` draw smaller triangles in the mesher, on this

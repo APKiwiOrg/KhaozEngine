@@ -84,10 +84,10 @@ internal sealed class TileGroundReferenceCornerCache
         _options.SmoothNormals ? TileGroundMesher.CornerNormal(_doc, cornerX, cornerZ, _plane) : Vector3.UnitY;
 
     float ComputeJitter(int cornerX, int cornerZ) =>
-        TileGroundMesher.CornerJitter(_doc, cornerX, cornerZ, _plane, _options.JitterAmplitude);
+        TileGroundReferenceCorners.Jitter(_doc, cornerX, cornerZ, _plane, _options.JitterAmplitude);
 
     int ComputeSlot(int cornerX, int cornerZ) =>
-        _options.Slots.SlotOf(TileGroundMesher.CornerMaterial(_doc, cornerX, cornerZ, _plane));
+        _options.Slots.SlotOf(TileGroundReferenceCorners.Material(_doc, cornerX, cornerZ, _plane));
 
     // The entry for a corner of this region-plane's own lattice. A corner outside it, which no current caller
     // asks for, and every corner when memoising is off, answer false and are computed directly.

@@ -210,8 +210,8 @@ public class TileGroundMesherTests
         doc.SetCornerHeightCm(x + 1, z, 0, 100);
         GltfMesh mesh = Require(doc, 0);
 
-        float west = TileGroundMesher.CornerJitter(doc, x, z, 0);
-        float east = TileGroundMesher.CornerJitter(doc, x + 1, z, 0);
+        float west = FindCorner(mesh, doc, x, z).Tangent.Z;
+        float east = FindCorner(mesh, doc, x + 1, z).Tangent.Z;
         Assert.NotEqual(west, east);
 
         float midX = TileWorldSpace.WorldX(x + 0.5f, doc.TileSize);

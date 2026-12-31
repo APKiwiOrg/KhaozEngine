@@ -15394,8 +15394,8 @@ no `TileSettings.NoDraw`). Public `TryDescribe` keeps that exclusion, hands back
 `LatticePosition` places one lattice point, and `Build(doc, region, plane)` returns a `TileGroundMesh` of every
 full-detail triangle in a region-plane, three region-local positions per triangle with indices 0, 1, 2 and on.
 None of them takes catalogs: an overlay id that is not 0 cuts its tile whether or not the catalogs define it.
-`TileGroundHeight.TrySample(doc, worldX, worldZ, plane, out height)` samples the full-detail triangles in world
-metres and returns false where the tile draws no ground.
+The height of those triangles at a point comes from `TileDocumentGroundHeight` in `KhaozEngine.TileWorld.Netcode`. It
+takes tile units and gives the bilinear height where `IsDrawable` is false.
 `TileWaterBodies.Collect(doc, catalogs, region, plane)` returns each water body as a `TileWaterBody(Rects,
 SurfaceY)`, with world tile rects and the still surface `SurfaceDropMetres` under the body's rim, and `IsWater`
 answers for one tile. The mesher's full-detail positions and the water planes are built from these rules, so the
@@ -15432,7 +15432,7 @@ re-centre even within the same region ring. This offline settle completes the re
 frame-count waits or sleeps. With no reader or no opted-in layer there is no field. Unset options preserve
 existing capture output. Use `AlwaysVisible` and `AlwaysHidden` roof modes for before and after captures.
 
-`TileWorldInteriors` derives simple polygons from indoor tiles, safe wall boundaries and roof meshes.
+The native library derives simple polygons from indoor tiles, safe wall boundaries and roof meshes.
 A column keeps its lowest contiguous run of retained indoor planes, so no cut crosses an excluded storey or
 an outdoor gap. Roof triangles clipped to each cell supply its exact minimum top. Missing geometry uses the
 ceiling, and cells must be wholly inside
@@ -15447,7 +15447,7 @@ applied one. A moved window supersedes a build under way. An edit waits until th
 is edited in every frame shows its cut in steps, and a capture shows the newest world. `AppliedInteriorCut` and the
 scene field publish together. Before the first result both picture and picks are uncut. While re-centring they keep
 the previous field until its replacement arrives. Replacing `InteriorMeshes` or changing layers clears stale fields.
-A world that only the managed collector can read has no cut: a tile size outside 0.001 to 1,000 m, a region that
+A world that the native collector does not take has no cut: a tile size outside 0.001 to 1,000 m, a region that
 lacks a plane or has a short layer, or a roof on a plane that the world lacks.
 `TileWorldViewOptions.Log` receives each source issue once: `interior.wall-inner-edge`, `interior.diagonal-wall`, `interior.roof-mesh`,
 `interior.step`, `interior.room` for a room that is left out because its ceiling lies below its floor or two of its

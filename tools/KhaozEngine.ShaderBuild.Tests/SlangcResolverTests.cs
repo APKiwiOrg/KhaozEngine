@@ -116,8 +116,8 @@ public sealed class SlangcResolverTests : IDisposable
         var handler = new RendezvousHandler(archive, parties: 2);
 
         var paths = await Task.WhenAll(
-            Task.Run(() => Resolve(pins, handler)),
-            Task.Run(() => Resolve(pins, handler)));
+            DedicatedThread.Run(() => Resolve(pins, handler)),
+            DedicatedThread.Run(() => Resolve(pins, handler)));
 
         Assert.Equal(paths[0], paths[1]);
         Assert.True(File.Exists(paths[0]));
@@ -303,7 +303,7 @@ public sealed class SlangcResolverTests : IDisposable
     // Holds every download until all parties have asked, so both resolves miss the cache and race the publish.
     private sealed class RendezvousHandler(byte[] body, int parties) : HttpMessageHandler
     {
-        private readonly TaskCompletionSource _allArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _allArrived = new();
         private int _arrived;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

@@ -138,7 +138,13 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavail
         raise ValueError(f"The CI host build needs RID {host_rid()}, not {rid}")
     if args.allow_local_build and native != NATIVE:
         raise ValueError("The local physics build requires the resolver's own checkout")
-    source = pack_source_identity(native)
+    allow_local = args.allow_local_build and os.environ.get("GITHUB_ACTIONS") != "true"
+    preset = None
+    if allow_local and args.allow_reused_objects:
+        from native_incremental_stage import IncrementalStage, checked_source, development_preset
+
+        preset = development_preset(native, rid, host_rid())
+    source = checked_source(native) if preset else pack_source_identity(native)
     domains = domain_set(subprocess.check_output(
         [sys.executable, "-B", str(NATIVE / "scripts/check-native-abi.py"), "--root", str(native.parent),
          "--list-domains"], text=True,
@@ -172,7 +178,6 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavail
         if stage.exists() or stage.is_symlink():
             return shipping_library(stage, rid, domains, source, native,
                                     allow_reused_objects=args.allow_reused_objects)
-    allow_local = args.allow_local_build and os.environ.get("GITHUB_ACTIONS") != "true"
     local_domains = {"physics"}
     suffix = rid
     if args.world_data:
@@ -185,13 +190,25 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavail
     local = cache / "native-host" / native_inputs / suffix
     if (allow_local or ci_build) and local.exists():
         return local_library(local, rid, source, local_domains, native)
-    try:
-        stage = hosted_stage(part, domains, source, rid=rid, native=native,
-                             allow_reused_objects=args.allow_reused_objects)
-    except (stage_unavailable, github_unavailable) as error:
-        if not (ci_build or (allow_local and isinstance(error, stage_unavailable))):
-            raise
-        print(f"native-stage: {error} Qualifying the {rid} host library.", file=sys.stderr)
-        archives = cache / "native-build-tool-archives" if ci_build else None
-        return build_local_library(local, rid, source, local_domains, native=native, archive_cache=archives)
-    return (stage / library_path(rid)).parent
+    incremental = IncrementalStage(local.parent, rid, source, domains, native, preset) if preset else None
+    if incremental and incremental.path.exists():
+        return incremental.read()
+    if incremental and incremental.prefers_build():
+        reason = "This worktree has native objects and its native tree differs from origin/main."
+    else:
+        try:
+            stage = hosted_stage(part, domains, source, rid=rid, native=native,
+                                 allow_reused_objects=args.allow_reused_objects)
+        except (stage_unavailable, github_unavailable) as error:
+            if not (ci_build or (allow_local and isinstance(error, stage_unavailable))):
+                raise
+            reason = str(error)
+        else:
+            return (stage / library_path(rid)).parent
+    if incremental:
+        print(f"native-stage: {reason} Building the {rid} host library with the native gate.", file=sys.stderr)
+        require_tools(rid)
+        return incremental.build()
+    print(f"native-stage: {reason} Qualifying the {rid} host library.", file=sys.stderr)
+    archives = cache / "native-build-tool-archives" if ci_build else None
+    return build_local_library(local, rid, source, local_domains, native=native, archive_cache=archives)

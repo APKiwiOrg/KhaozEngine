@@ -17,9 +17,11 @@ namespace KhaozEngine.Tests.Gpu
     /// wall on the frame the box uncovered the pixel. HDR is off, the sharpen is at its default, and the measured
     /// values in the comments are Metal on Apple silicon.
     /// </summary>
-    public sealed partial class TemporalFollowCameraGpuTests(TemporalFollowCameraRuns runs, ITestOutputHelper output)
-        : IClassFixture<TemporalFollowCameraRuns>
+    public sealed partial class TemporalFollowCameraGpuTests(TemporalFollowRuns follow, ITestOutputHelper output)
+        : IClassFixture<TemporalFollowRuns>
     {
+        TemporalFollowCameraRuns Runs => follow.Ortho;
+
         /// <summary>The walk the table prints by age, in display pixels a frame. It lands the previous position of a
         /// trailing pixel on the boundary between two stored texels, one the box's and one the wall's.</summary>
         const float WalkPixels = 2.5f;
@@ -187,7 +189,7 @@ namespace KhaozEngine.Tests.Gpu
         public void A_followed_keyed_box_leaves_no_trail_on_the_wall_it_uncovers(TemporalUpscale preset, float speed,
             TemporalHistoryDetail detail)
         {
-            CrossingTrail t = runs.For(detail).Run(preset, speed);
+            CrossingTrail t = Runs.For(detail).Run(preset, speed);
             int bound = Bound(preset, speed, t.Total.Checked, detail)!.Value;
             string ctx = $"{Describe(t)}, bound {bound}";
             output.WriteLine(ctx);
@@ -213,7 +215,7 @@ namespace KhaozEngine.Tests.Gpu
             // A qualified receipt needs a device observed by this case.
             var measurements = MetalSuiteObservation.EvidenceDirectory is { Length: > 0 }
                 ? new TemporalFollowCameraRuns()
-                : runs;
+                : Runs;
             CrossingTrail t = measurements.For(detail).BeyondSpill(preset, speed);
             int bound = SpillBound(preset, speed, t.Total.Checked, detail)!.Value;
             string ctx = $"{Describe(t)}, bound {bound}";
@@ -240,7 +242,7 @@ namespace KhaozEngine.Tests.Gpu
             foreach (float speed in Speeds)
                 foreach (TemporalUpscale preset in Presets)
                 {
-                    CrossingTrail c = runs.Run(preset, speed);
+                    CrossingTrail c = Runs.Run(preset, speed);
                     TrailTally t = c.Total, two = c.Age(TemporalGhostingRuns.FirstAge);
                     float internalPixels = speed / TemporalSettings.DisplayOverInternal(preset);
                     output.WriteLine($"| {speed} | {preset} | {internalPixels:0.00} | {t.Checked} | {t.Excess} "
@@ -251,17 +253,17 @@ namespace KhaozEngine.Tests.Gpu
             foreach (float speed in Speeds)
                 foreach (TemporalUpscale preset in Presets)
                 {
-                    CrossingTrail b = runs.BeyondSpill(preset, speed);
+                    CrossingTrail b = Runs.BeyondSpill(preset, speed);
                     output.WriteLine($"{b.Name}: trail {b.Total}, reach {b.Reach} px");
                 }
             foreach (TemporalUpscale preset in new[] { TemporalUpscale.Native, TemporalUpscale.Quality })
             {
-                CrossingTrail c = runs.Run(preset, WalkPixels);
+                CrossingTrail c = Runs.Run(preset, WalkPixels);
                 output.WriteLine(Describe(c));
                 for (int age = TemporalGhostingRuns.FirstAge; age < TemporalGhostingRuns.TrailFrames; age++)
                     output.WriteLine($"{c.Name}, age {age}: {c.Age(age)}");
             }
-            output.WriteLine($"every run: {runs.Seconds:0.0} s");
+            output.WriteLine($"every run: {Runs.Seconds:0.0} s");
         }
     }
 }

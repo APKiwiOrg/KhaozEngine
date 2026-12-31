@@ -2,7 +2,7 @@
 
 import unittest
 
-from native_gate_fixture import DOCUMENTS, EVERY_SOURCE, LOADS_THE_LIBRARY, ON_NATIVE, ROSTERS, SUITES, WHOLE_TREE, GateCase, lint
+from native_gate_fixture import DOCUMENTS, EVERY_SOURCE, LOADS_THE_LIBRARY, NATIVE_TESTS, ON_NATIVE, ROSTERS, SUITES, WHOLE_TREE, GateCase, lint
 from native_gate.parts import read_results
 from native_gate.receipts import read_json
 from native_gate.run import run_planned_part
@@ -35,14 +35,14 @@ class Receipts(GateCase):
     def test_a_comment_in_a_header_reruns_the_lint_of_its_readers_and_no_test(self):
         self.fixture.append("native/src/render/render.hpp", "// A comment.\n")
         chosen = self.chosen()
-        self.assertFalse(chosen & {*SUITES, "native tests"})
+        self.assertFalse(chosen & (SUITES | NATIVE_TESTS))
         self.assertEqual({name for name in chosen if name.startswith("tidy")}, lint("src/render/render.cpp", "tests/test_render.cpp"))
 
     def test_changed_native_code_reruns_what_loads_it(self):
         for path in ("native/src/render/render.hpp", "native/tests/gpu_wait_fixture.cpp"):
             with self.subTest(path):
                 self.fixture.append(path, "int another = 1;\n")
-                self.assertEqual(self.chosen() & {*SUITES, "native tests"}, {*LOADS_THE_LIBRARY, "native tests"})
+                self.assertEqual(self.chosen() & (SUITES | NATIVE_TESTS), LOADS_THE_LIBRARY | NATIVE_TESTS)
                 self.fixture.restore()
 
     def test_a_changed_project_file_or_setting_reruns_what_reads_it(self):

@@ -107,9 +107,9 @@ public sealed class GuiThemeScopeTests
         {
             GuiTheme.Default = GuiTheme.Crisp;
             using var parent = GuiTheme.Use(GuiTheme.Legacy);
-            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Task child = Task.Run(async () =>
+            var changed = new TaskCompletionSource();
+            var observed = new TaskCompletionSource();
+            Task child = DedicatedThread.Run(async () =>
             {
                 Assert.Equal(GuiTheme.Legacy.Surface, GuiTheme.Default.Surface);
                 parent.Dispose();
@@ -120,7 +120,7 @@ public sealed class GuiThemeScopeTests
                 await observed.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 Assert.Equal(9, GuiTheme.Default.CornerRadius);
             });
-            Task sibling = Task.Run(async () =>
+            Task sibling = DedicatedThread.Run(async () =>
             {
                 await changed.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 Assert.Equal(GuiTheme.Legacy.Surface, GuiTheme.Default.Surface);

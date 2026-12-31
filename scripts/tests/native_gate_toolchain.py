@@ -39,7 +39,7 @@ def fail(message):
 
 def included(source, native):
     files = [source]
-    for name in re.findall(r'#include "([^"]+)"', source.read_text()):
+    for name in re.findall(r'#(?:include|import|define PICK) "([^"]+)"', source.read_text()):
         path = next(path for path in (source.parent / name, native / "include" / name) if path.exists())
         files += included(path, native)
     return files
@@ -102,8 +102,13 @@ def ninja(native, folder):
     log = folder / ".ninja_log"
     known = json.loads(log.read_text()) if log.exists() else {}
     before = dict(known)
+    selected = {path: product for path, product in products().items()
+                if "--target" not in ARGUMENTS or product[1] == after("--target")}
+    outputs = {object_of(source) for _, _, sources in selected.values() for source in sources}
     for entry in json.loads((folder / "compile_commands.json").read_text()):
         output, target = entry["output"], folder / entry["output"]
+        if output not in outputs:
+            continue
         command, read = known.get(output, (None, []))
         if command == entry["arguments"] and target.exists() and not is_newer(map(Path, read), target):
             continue
@@ -114,25 +119,28 @@ def ninja(native, folder):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(f"{' '.join(entry['arguments'][1:-4])}\n{text}")
         known[output] = [entry["arguments"], [str(file) for file in files]]
-    for path, (_, _, members) in products().items():
+    for path, (_, _, members) in selected.items():
         objects = [folder / object_of(source) for source in members]
         if not (folder / path).exists() or is_newer(objects, folder / path):
             (folder / path).write_text("".join(file.read_text() for file in objects))
             known[path] = [members, []]
-    if known != before or not log.exists() or is_newer([folder / path for path in products()], log):
+    if known != before or not log.exists() or is_newer([folder / path for path in selected], log):
         log.write_text(json.dumps(known))
     (folder / "deps.txt").write_text("".join(
-        f"{output}: #deps {len(files)}, deps mtime 1 (VALID)\n" + "".join(f"    {file}\n" for file in files) + "\n"
+        f"{output}: #deps {len(files)}, deps mtime {(folder / output).stat().st_mtime_ns} (VALID)\n" + "".join(f"    {file}\n" for file in files) + "\n"
         for output, (_, files) in known.items() if files))
 
 
 def ctest():
-    built = (Path(after("--test-dir")) / "khaoz_native_tests").read_text()
+    build = re.fullmatch(r'subdirs\("(.+)"\)\n', (Path(after("--test-dir")) / "CTestTestfile.cmake").read_text())[1]
+    built = (Path(build) / "khaoz_native_tests").read_text()
+    name = "render.Device" if "-L" in ARGUMENTS else "render.Cpu"
     outcome = "" if "TEST_FAULT" not in built else "<failure/>"
-    device = "" if "NO_DEVICE_TEST" in built else '<testcase name="render.Device" status="run" />'
-    Path(after("--output-junit")).write_text(
-        f'<testsuite><testcase name="render.Cpu" status="run">{outcome}</testcase>{device}</testsuite>')
-    return fail("render.Cpu failed") if outcome else None
+    case = f'<testcase name="{name}" status="run">{outcome}</testcase>'
+    if "-L" in ARGUMENTS and "NO_DEVICE_TEST" in built:
+        case = ""
+    Path(after("--output-junit")).write_text(f"<testsuite>{case}</testsuite>")
+    return fail(f"{name} failed") if outcome else None
 
 
 def dotnet_build(solution):

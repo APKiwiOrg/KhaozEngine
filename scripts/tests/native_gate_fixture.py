@@ -11,11 +11,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.append(str(ROOT / "native/scripts"))
 from check_conventions import CHECKS
 from native_gate.gate import STATE, Gate, Options
 from native_gate.jobs import InOrder
@@ -415,9 +417,10 @@ class Repository:
     def build(self, final, **environment):
         """Run the native build alone, or accept its receipt."""
         self.calls.write_text("")
-        with (self.inside(self.environment(**environment)), run_lock(self.root / STATE, "build"),
+        run = f"build-{time.monotonic_ns()}"
+        with (self.inside(self.environment(**environment)), run_lock(self.root / STATE, run),
               contextlib.redirect_stdout(io.StringIO())):
-            gate = Gate(self.root, Options(base="HEAD", final=final), "build")
+            gate = Gate(self.root, Options(base="HEAD", final=final), run)
             return _build_native(gate, Inside(self.root), Summary(gate))
 
     def plan(self, base="HEAD", **options):
@@ -470,7 +473,8 @@ LOADS_THE_LIBRARY = SUITES - {"Plain.Tests ordinary"}
 ROSTERS = {"Vulkan renderer roster", "Vulkan renderer faults roster"}
 NATIVE_CHECKS = {"build flags", "floating point scope", "checkpoint inputs", "native interface", "library interface",
                  "generated bindings"}
-ON_NATIVE = {"native tests", "format", *NATIVE_CHECKS}
+NATIVE_TESTS = {"native tests", "native tests on Vulkan"}
+ON_NATIVE = {*NATIVE_TESTS, "format", *NATIVE_CHECKS}
 MAC_SOURCES = lint("src/gpu/metal/device.cpp", "src/platform/host.cpp")
 EVERY_SOURCE = MAC_SOURCES | lint("src/abi/abi_version.cpp", "src/audio/audio.cpp", "src/gpu/gpu.cpp", "src/gpu/vulkan/device.cpp",
                                   "src/physics/world.cpp", "src/render/render.cpp", "tests/fixture.cpp", "tests/gpu_wait_fixture.cpp",
@@ -523,3 +527,57 @@ class GateCase(unittest.TestCase):
 
     def build(self, final=False, **environment):
         self.assertTrue(self.fixture.build(final, **environment))
+
+
+SHADOW = "native/src/render/shadowed.h"
+
+
+class StageCase(GateCase):
+    """Builds the host library of the branch as the resolver does, each test from an empty build folder."""
+
+    def setUp(self):
+        super().setUp()
+        header = "native/include/khaoz/khaoz_abi_version.h"
+        self.fixture.write(header, (ROOT / header).read_text())
+        self.fixture.append(RENDER_CPP, "int stage_input = 1;\n")
+        self.fixture.commit("Stage inputs")
+        self.enterContext(self.fixture.inside())
+        self.enterContext(mock.patch("native_gate.jobs.choose_runner", lambda root, ci, stdout: Inside(root, stdout)))
+        self.enterContext(mock.patch("native_incremental_stage.check_binary_identity"))
+        self.stages = self.fixture.folder / "stages"
+        self.start_over()
+
+    def start_over(self):
+        for left in (self.fixture.root / "native/out", self.stages):
+            shutil.rmtree(left, ignore_errors=True)
+
+    def stage(self):
+        from native_incremental_stage import IncrementalStage, checked_source
+
+        native = self.fixture.root / "native"
+        source = checked_source(native)
+        cache = self.stages / source["native_inputs"]
+        domains = ["audio", "gpu", "physics", "render"]
+        return IncrementalStage(cache, "osx-arm64", source, domains, native, "macos-arm64-dev")
+
+    def in_build_folder(self):
+        """The library that the last build linked, which the stand-in tools name for the machine they run on."""
+        return next((self.fixture.root / DEV_BUILD).glob("libkhaoz_native.*"))
+
+    def by_hand(self, *command):
+        subprocess.run(["cmake", *command, "--preset", "macos-arm64-dev"], cwd=self.fixture.root / "native", check=True,
+                       env=self.fixture.environment(), capture_output=True)
+
+    def configure_other_flags(self):
+        cache = self.fixture.root / DEV_BUILD / "CMakeCache.txt"
+        cache.write_text(cache.read_text() + "FLAGS:STRING=-DBY_HAND\n")
+        self.by_hand("-DKHAOZ_NATIVE_DOMAINS=audio;gpu;physics;render")
+
+    def undisturbed(self):
+        """The library of a branch with two headers, one of which hides another."""
+        for name in ("shadowed", "found"):
+            self.fixture.write(f"native/include/{name}.h", f"int {name}_further_away = 1;\n")
+            self.fixture.append(RENDER_CPP, f'#include "{name}.h"\n')
+        self.fixture.write(SHADOW, "int shadowed_beside = 1;\n")
+        self.fixture.commit("Two headers, one of which hides another")
+        return (self.stage().build() / "libkhaoz_native.dylib").read_text()

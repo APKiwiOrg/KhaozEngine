@@ -59,6 +59,20 @@ struct plant_chunk_summary_result {
 
 inline constexpr std::size_t plant_range_rows = 128;
 
+[[nodiscard]] bool valid_plant_extent(const plant_model_extent& extent) noexcept;
+
+/// The name of a generated chunk among the ids of the placements.
+[[nodiscard]] std::string plant_chunk_name(std::string_view layer, foliage::coord key);
+
+/// Whose rows a digest covers. The matrices of a placement count from its anchor.
+struct plant_rows_owner {
+    std::string_view name;
+    bool placement;
+    plant_anchor anchor;
+};
+
+[[nodiscard]] std::string plant_rows_digest(const plant_rows_owner& owner, const plant_columns& columns);
+
 /// The whole metres at or below the lowest translation on each axis, or none past the range of the anchor.
 [[nodiscard]] std::optional<plant_anchor> plant_rows_anchor(std::span<const tiles::world_matrix> rows) noexcept;
 

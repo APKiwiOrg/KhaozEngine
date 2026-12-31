@@ -1,6 +1,6 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_session_folder.hpp"
-#include "worlddata/map/plant_chunk_summary.hpp"
+#include "worlddata/map/placed_plants.hpp"
 
 #include <doctest/doctest.h>
 
@@ -8,6 +8,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -131,4 +132,36 @@ TEST_CASE("a chunk summary agrees with the managed foliage batch and handoff" *
     }
     CHECK(summaries > 0);
     CHECK(handoffs > 0);
+}
+
+TEST_CASE("a plant model needs an extent that has its units and holds all of it" *
+          doctest::test_suite("map_plant_chunk_summary")) {
+    asset_descriptor asset;
+    asset.id = "fir";
+    asset.source_units_to_metres = .5F;
+    asset.render_bounds = {{-1, 0, -2}, {1, 4, 2}};
+    asset.lod_bounds = {{-1, 0, -2}, {1, 5, 2}};
+    const plant_model_extent exact{"fir", {-1, 0, -2}, {1, 5, 2}, .5F, .25F};
+    CHECK(plant_extent_fits(asset, exact, .25));
+    // Each change breaks one rule.
+    constexpr auto nan = std::numeric_limits<float>::quiet_NaN();
+    const std::array<void (*)(plant_model_extent&), 12> changes{
+        [](plant_model_extent& extent) { extent.units_to_metres = 1; },
+        [](plant_model_extent& extent) { extent.minimum.x = -.5F; },
+        [](plant_model_extent& extent) { extent.minimum.y = .5F; },
+        [](plant_model_extent& extent) { extent.minimum.z = -1.5F; },
+        [](plant_model_extent& extent) { extent.maximum.x = .5F; },
+        [](plant_model_extent& extent) { extent.maximum.y = 3; },
+        [](plant_model_extent& extent) { extent.maximum.y = 4.5F; },
+        [](plant_model_extent& extent) { extent.maximum.z = 1.5F; },
+        [](plant_model_extent& extent) { extent.maximum.z = std::numeric_limits<float>::infinity(); },
+        [](plant_model_extent& extent) { extent.motion_padding = .5F; },
+        [](plant_model_extent& extent) { extent.motion_padding = -.25F; },
+        [](plant_model_extent& extent) { extent.motion_padding = nan; }};
+    for (std::size_t row = 0; row < changes.size(); ++row) {
+        CAPTURE(row);
+        auto changed = exact;
+        changes[row](changed);
+        CHECK_FALSE(plant_extent_fits(asset, changed, .25));
+    }
 }

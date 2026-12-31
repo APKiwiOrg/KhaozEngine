@@ -42,9 +42,12 @@ std::vector<khaoz::worlddata::digest256> stamps_of(const map_placement_trace::wi
     for (const auto& cell : rows->cells)
         stamps.push_back(cell.stamp);
     if (const auto* plants = run.plants->rows()) {
-        stamps.reserve(stamps.size() + plants->chunks.size());
-        for (const auto& chunk : plants->chunks)
+        stamps.reserve(stamps.size() + 2 * plants->chunks.size());
+        for (const auto& chunk : plants->chunks) {
             stamps.push_back(khaoz::worlddata::sha256(std::as_bytes(std::span(chunk->digest))));
+            if (chunk->summary)
+                stamps.push_back(khaoz::worlddata::sha256(std::as_bytes(std::span(chunk->summary->digest))));
+        }
     }
     return stamps;
 }
@@ -75,27 +78,16 @@ std::vector<std::size_t> chosen_allocations(std::span<const std::size_t> pieces)
     return chosen;
 }
 
-} // namespace
-
-TEST_CASE("a window of cells and plants that runs out of memory gives everything back" *
-          doctest::test_suite("map_placement_window_allocations")) {
-    const auto lines = window_rows();
-    const auto line =
-        std::ranges::find_if(lines, [](const auto& row) { return row.starts_with("shore\tborder\tcluster+plants\t"); });
-    REQUIRE(line != lines.end());
-    const auto fields = map_prefab_inventory_trace::columns<22>(*line, '\t');
-    auto source = map_placement_trace::open_window(fields[0], true);
-    // The smallest window that still has both kinds of cells and a chunk with plants.
-    source.scope.draw = {1, -4, 0, 2, 4, 1};
-    source.scope.surfaces.minimum = {1, 0};
-    source.scope.surfaces.maximum = {2, 1};
+/// Makes one window again and again, each time without one of the chosen allocations.
+void fail_each_allocation(std::span<const std::string_view> fields, const map_placement_trace::opened_window& source,
+                          std::size_t cells) {
     std::vector<khaoz::worlddata::digest256> whole;
     std::vector<std::size_t> pieces;
     // The first run fills what the process keeps, the second one counts.
     for (int run = 0; run < 2; ++run) {
         pieces.clear();
         pieces.reserve(64);
-        const map_placement_trace::window_choice choice(fields);
+        const map_placement_trace::window_choice choice(fields, *source.generation);
         auto before = counted::scalar_allocations();
         map::window_preparation window(*source.document, source.generation, source.scope, choice.limits,
                                        choice.products);
@@ -109,13 +101,14 @@ TEST_CASE("a window of cells and plants that runs out of memory gives everything
         count();
         REQUIRE(window.state() == map::window_state::whole);
         whole = stamps_of(choice);
-        REQUIRE(choice.placements->rows()->cells.size() == 2);
+        REQUIRE(choice.placements->rows()->cells.size() == cells);
+        REQUIRE_FALSE(choice.plants->rows()->chunks.empty());
     }
     // A cache of the ground may fail and leave the rows as they are, so a window may also be whole after a failure.
     std::size_t refusals = 0;
     for (const auto allowed : chosen_allocations(pieces)) {
         CAPTURE(allowed);
-        const map_placement_trace::window_choice choice(fields);
+        const map_placement_trace::window_choice choice(fields, *source.generation);
         const auto baseline = counted::live_allocations();
         bool failed = false;
         {
@@ -142,16 +135,39 @@ TEST_CASE("a window of cells and plants that runs out of memory gives everything
     CHECK(refusals > 0);
 }
 
+} // namespace
+
+TEST_CASE("a window of cells and plants that runs out of memory gives everything back" *
+          doctest::test_suite("map_placement_window_allocations")) {
+    const auto lines = window_rows();
+    // Cells of both kinds with a chunk of plants, then a cell beside a placement that is drawn as a plant.
+    for (const std::string_view start :
+         {"shore\tborder\tcluster+plants\t", "shore-two-layers\tfull\tcluster-placed+plants\t"}) {
+        CAPTURE(start);
+        const auto line = std::ranges::find_if(lines, [start](const auto& row) { return row.starts_with(start); });
+        REQUIRE(line != lines.end());
+        const auto fields = map_prefab_inventory_trace::columns<23>(*line, '\t');
+        auto source = map_placement_trace::open_window(fields[0], fields[1] == "border", fields[2]);
+        if (fields[0] == "shore") {
+            // The smallest window that still has both kinds of cells and a chunk with plants.
+            source.scope.draw = {1, -4, 0, 2, 4, 1};
+            source.scope.surfaces.minimum = {1, 0};
+            source.scope.surfaces.maximum = {2, 1};
+        }
+        fail_each_allocation(fields, source, fields[0] == "shore" ? 2 : 1);
+    }
+}
+
 TEST_CASE("the products of a window account for the storage they keep" *
           doctest::test_suite("map_placement_window_allocations")) {
     std::size_t whole = 0;
     for (const auto& line : window_rows()) {
-        const auto fields = map_prefab_inventory_trace::columns<22>(line, '\t');
+        const auto fields = map_prefab_inventory_trace::columns<23>(line, '\t');
         CAPTURE(fields[0]);
         CAPTURE(fields[1]);
         CAPTURE(fields[2]);
-        const auto source = map_placement_trace::open_window(fields[0], fields[1] == "border");
-        map_placement_trace::window_choice choice(fields);
+        const auto source = map_placement_trace::open_window(fields[0], fields[1] == "border", fields[2]);
+        map_placement_trace::window_choice choice(fields, *source.generation);
         map::window_preparation window(*source.document, source.generation, source.scope, choice.limits,
                                        choice.products);
         if (map_placement_trace::finish(window) != map::window_state::whole)

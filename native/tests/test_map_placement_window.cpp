@@ -13,6 +13,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 namespace {
@@ -37,11 +38,15 @@ std::string refused(const map::window_failure& failure) {
         text << '-';
     }
     text << "\t-\t-\t-\t-\t-\t";
-    if (failure.detail && !failure.detail->layer_id().view().empty() && !failure.detail->asset_id().view().empty())
+    if (failure.detail && failure.detail->reason == map::refusal_reason::identity_duplicate)
+        text << failure.detail->owner_id().view();
+    else if (failure.detail && failure.detail->reason == map::refusal_reason::asset_descriptor_mismatch)
+        text << failure.detail->asset_id().view();
+    else if (failure.detail && !failure.detail->layer_id().view().empty() && !failure.detail->asset_id().view().empty())
         text << failure.detail->layer_id().view() << ',' << failure.detail->asset_id().view();
     else
         text << '-';
-    text << "\t-\t-\t-\t-\t-";
+    text << "\t-\t-\t-\t-\t-\t-";
     return text.str();
 }
 
@@ -98,6 +103,35 @@ void add_details(std::ostream& text, const map::window_placement_rows& product) 
     constexpr std::array<std::string_view, 3> names{"Ordinary", "Cluster", "Animated"};
     joined(text, product.routes, ',',
            [&](const map::placement_route& route) { text << names.at(static_cast<std::size_t>(route)); });
+}
+
+void add_groups(std::ostream& text, const map::window_plant_rows* plants) {
+    bool first = true;
+    if (plants != nullptr)
+        for (const auto& chunk : plants->chunks) {
+            if (!chunk->summary)
+                continue;
+            if (!std::exchange(first, false))
+                text << ';';
+            const auto& [anchor, box, ranges, digest] = *chunk->summary;
+            const bool placed = !chunk->placement.empty();
+            text << (placed ? chunk->placement
+                            : map::plant_chunk_name(plants->layers[chunk->key.layer], chunk->key.chunk))
+                 << ':' << std::string_view(digest).substr(0, 16) << ':';
+            const std::array corners{box.min_x, box.min_y, box.min_z, box.max_x, box.max_y, box.max_z};
+            joined(text, corners, ',', [&](const double& value) { text << std::bit_cast<std::uint64_t>(value); });
+            const auto& view = chunk->view;
+            CHECK(view.anchor == std::array{anchor.x, anchor.y, anchor.z});
+            CHECK((view.space == khaoz::worlddata::plant_space::anchor_local) == placed);
+            if (placed) {
+                const auto& place = view.transforms[0].rows[3];
+                REQUIRE(ranges.size() == 1);
+                CHECK(std::array{ranges[0].min_x, ranges[0].min_z, ranges[0].max_x, ranges[0].max_z} ==
+                      std::array{place[0], place[2], place[0], place[2]});
+            }
+        }
+    if (first)
+        text << '-';
 }
 
 std::string serialized(const map::window_placement_rows& product, const map::window_plant_rows* plants) {
@@ -168,6 +202,8 @@ std::string serialized(const map::window_placement_rows& product, const map::win
     }
     text << "\t-\t" << planted(plants) << '\t';
     add_details(text, product);
+    text << '\t';
+    add_groups(text, plants);
     return text.str();
 }
 
@@ -184,15 +220,15 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
     std::optional<std::array<khaoz::worlddata::digest256, 2>> two_layer_stamps;
     std::optional<khaoz::worlddata::digest256> roof_door;
     while (std::getline(input, line)) {
-        const auto fields = trace::columns<22>(line, '\t');
+        const auto fields = trace::columns<23>(line, '\t');
         CAPTURE(fields[0]);
         CAPTURE(fields[1]);
         CAPTURE(fields[2]);
         CAPTURE(fields[3]);
-        const auto source = map_placement_trace::open_window(fields[0], fields[1] == "border");
+        const auto source = map_placement_trace::open_window(fields[0], fields[1] == "border", fields[2]);
         int reads = 0;
         source.document->observe_file({&reads, [](void* count) { ++*static_cast<int*>(count); }});
-        const map_placement_trace::window_choice choice(fields);
+        const map_placement_trace::window_choice choice(fields, *source.generation);
         map::window_preparation window(*source.document, source.generation, source.scope, choice.limits,
                                        choice.products);
         const auto state = map_placement_trace::finish(window);
@@ -224,7 +260,7 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
                 cell_stamps = stamps;
             ++overlapping_windows;
         }
-        if (fields[0] == "shore-union") {
+        if (fields[0] == "shore-union" && !fields[2].ends_with("+plants")) {
             REQUIRE(product != nullptr);
             const auto& rows = product->rows;
             const auto door = std::ranges::find(rows, "door", &map::placement_render_row::id);
@@ -255,5 +291,5 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
         ++count;
     }
     CHECK(overlapping_windows > 1);
-    CHECK(count == 56);
+    CHECK(count == 67);
 }

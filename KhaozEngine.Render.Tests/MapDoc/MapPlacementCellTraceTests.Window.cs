@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
@@ -23,7 +24,7 @@ public sealed partial class MapPlacementCellTraceTests
     [Fact]
     public void PlacementWindowInventoryMatchesManagedCellsAndMemberOrder()
     {
-        var rows = new List<string> { "map\twindow\tpolicy\tlimits\tpeak\tscopes\tfaces\tresources\tstep\tstatus\tcapacity\tcells\tplacements\troofs\tdomains\troof-indexes\trefusal-ids\tplants\tlayers\twelds\tcell-bounds\troutes" };
+        var rows = new List<string> { "map\twindow\tpolicy\tlimits\tpeak\tscopes\tfaces\tresources\tstep\tstatus\tcapacity\tcells\tplacements\troofs\tdomains\troof-indexes\trefusal-ids\tplants\tlayers\twelds\tcell-bounds\troutes\tplant-groups" };
         foreach (string name in new[] { "cave", "rooms", "shore" })
         {
             string folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "maps", name);
@@ -56,6 +57,20 @@ public sealed partial class MapPlacementCellTraceTests
         var unionScene = Open(unionSource, unionAssets);
         Add("shore-union", true, "cluster", unionScene, Policy("tree", 30, []));
         Add("shore-union", true, "ordinary", unionScene, new([], 256));
+        using (var named = Named("bank/0/0"))
+        using (var beside = Named("bank/-1/0"))
+        {
+            foreach (string label in new[] { "ordinary-placed", "cluster-placed", "ordinary-moving", "ordinary-untiered" })
+                Planted("shore-union", unionSource, label);
+            // The extents refuse before the first chunk is made, a name only after the last one.
+            Planted("shore-union", unionSource, "ordinary-placed-small", samples: 0);
+            Planted("shore-union", unionSource, "ordinary-small", samples: 0);
+            Planted("shore-union-named", named, "ordinary");
+            Planted("shore-union-named", named, "ordinary", samples: 0);
+            Planted("shore-union-named", named, "ordinary-small");
+            // A chunk off the raster grows nothing, so its name is free.
+            Planted("shore-union-beside", beside, "ordinary", border: false);
+        }
         var twoLayers = new MapPlacementPolicy([
             new("props", new HashSet<string> { "tree" }, [], 0, 256, 30, 0, 0, true),
             new("landscape", new HashSet<string> { "ordinary-tree" }, [], 0, 256, 30, 0, 0, true)
@@ -81,11 +96,20 @@ public sealed partial class MapPlacementCellTraceTests
                         new("landscape", new HashSet<string> { "ordinary-tree" }, [], 0, 256, 0, 0, 0, false),
                         new("props", new HashSet<string> { "tree" }, [], 0, 256, 0, 0, 0, false)
                     ], 256));
-                    Add(variant, false, "cluster-placed", Open(documents, unionAssets), Policy("tree", 30, []), animated: "ordinary-tree");
+                    foreach (bool plants in new[] { false, true })
+                        Add(variant, false, "cluster-placed", Open(documents, unionAssets), Policy("tree", 30, []), animated: "ordinary-tree", plants: plants);
                 }
             }
         }
         Compare("placement-cell-windows.tsv", rows);
+
+        MapDocumentSource Named(string chunk) => MapDocumentSource.FromDocument(MapDocumentFile.LoadText(
+            File.ReadAllText(Path.Combine(root, "placement-cell-roof-union.json")).Replace("\"id\": \"door\"", $"\"id\": \"{chunk}\"", StringComparison.Ordinal)));
+
+        void Planted(string name, MapDocumentSource documents, string label, long? samples = null, bool border = true) =>
+            Add(name, border, label, Open(documents, unionAssets, new(Samples: samples)),
+                label.StartsWith("cluster", StringComparison.Ordinal) ? Policy("tree", 30, []) : new([], 256),
+                animated: label.Contains("placed", StringComparison.Ordinal) ? "ordinary-tree" : null, plants: true);
 
         // Plants and cells on one ledger. Each pair of ceilings shows which of two refusals comes first.
         void Joined(MapDocumentSource documents, MapAssetClosure assets)
@@ -130,6 +154,7 @@ public sealed partial class MapPlacementCellTraceTests
             var source = opened.Source;
             var admission = new MapSceneAdmission(source.Data.Limits);
             var scope = border ? MapScenesWindow.Border(name) : MapScenesWindow.Full;
+            if (label.Contains("placed", StringComparison.Ordinal)) scope = scope with { MotionPaddingMetres = .25 };
             var ends = new Dictionary<string, WindowEnd>(StringComparer.Ordinal);
             string step = "scene", ids = "-";
             long samples = 0;
@@ -145,7 +170,7 @@ public sealed partial class MapPlacementCellTraceTests
                 return new(admission.PreparedFaces, ends, status == "CompleteForScope" ? answer : null);
             }
             WindowRun Refused(object status, MapSceneCapacity? capacity) =>
-                Row($"{status}", WindowCapacity(capacity), "-\t-\t-\t-\t-", "-", "-\t-\t-\t-");
+                Row($"{status}", WindowCapacity(capacity), "-\t-\t-\t-\t-", "-", "-\t-\t-\t-\t-");
             try
             {
                 var acquired = MapSceneAcquisition.Run(source, scope, admission);
@@ -173,8 +198,12 @@ public sealed partial class MapPlacementCellTraceTests
                     Assert.Contains(cells.Cells, c => c.RoofIds.Contains("door"));
                 }
                 End("plant_rows");
-                using var readers = new MapFoliageRenderCache.Readers();
-                string rowsOfPlants = context is null ? "-" : PlantRows(source, context, admission, readers, out samples);
+                using var assets = MapRenderAssets.Borrow(source.Data.Assets,
+                    source.Data.Assets.Assets.Select(a => new MapRenderAsset(a.Id, [new MapRenderLod(0, a.MeshResourceId, [])], a)));
+                using var batch = context is null ? null : NativeMapFoliage.Prepare(window, context, assets, PlantPolicy(source.Data.Assets, label), routing);
+                var groups = batch?.GroupsForTests ?? [];
+                samples = groups.Where(g => !g.Explicit).Sum(g => (long)g.Cover.Count);
+                string rowsOfPlants = PlantRows(batch, groups);
                 End("window_roofs");
                 var primaryRoofs = ordinary.Any(p => window.CapturedBuildingIntent.Roofs.Any(r => r.Id == p.PlacementId))
                     ? WindowRoofs(window, admission)
@@ -207,11 +236,16 @@ public sealed partial class MapPlacementCellTraceTests
                     NativeMapPlacements.Bounds(window.Source.Data.Assets.GetAsset(p.AssetId), NativeMapPlacements.Pose(c.Scene, p))).Aggregate((a, b) => a.Union(b)))).DefaultIfEmpty("-"));
                 string routes = string.Join(',', window.Placements.Select(p => $"{routing.Entries[p.PlacementId]}").DefaultIfEmpty("-"));
                 return Row("CompleteForScope", "-", $"{summaries}\t{placements}\t{roofIds}\t{domains}\t{indices}", rowsOfPlants,
-                    $"{layers}\t{welds}\t{bounds}\t{routes}");
+                    $"{layers}\t{welds}\t{bounds}\t{routes}\t{string.Join(';', groups.Select(g => $"{g.OwnerId}:{g.Digest[..16]}:{Box(g.Bounds)}").DefaultIfEmpty("-"))}");
             }
             catch (MapSceneSourceException error) { return Refused(error.Status, error.Capacity); }
             catch (MapSceneCapacityException error) { return Refused(MapSceneStatus.CapacityExceeded, error.Capacity); }
             catch (MapRenderAssetRefusal error) { return Refused(error.Status, null); }
+            catch (MapDocumentException error) when (error.Reason is MapDocumentRefusal.AssetDescriptorMismatch or MapDocumentRefusal.IdentityDuplicate)
+            {
+                ids = error.OwnerId ?? error.AssetId!;
+                return Refused(MapSceneStatus.Invalid, null);
+            }
         }
     }
 
@@ -253,34 +287,30 @@ public sealed partial class MapPlacementCellTraceTests
         return (Assert.IsType<MapSceneSource>(captured.Source), ceilings);
     }
 
-    /// <summary>The loop of <c>NativeMapFoliage.Prepare</c>, whose decoded models serve only what follows the rows.</summary>
-    static string PlantRows(MapSceneSource source, MapWindowFoliageContext context, MapSceneAdmission admission,
-        MapFoliageRenderCache.Readers readers, out long count)
+    /// <summary>All boxes of each asset with an eighth of a unit to spare. A label may take that from one asset, leave the LOD boxes out or add motion.</summary>
+    static NativeFoliagePolicy PlantPolicy(MapAssetClosure closure, string label)
     {
-        var cache = MapFoliageRenderCache.For(context);
-        var declared = source.Data.Limits.Preparation?.Foliage;
-        var requested = declared ?? new MapFoliageLimits();
-        var rows = new List<string>();
-        count = 0;
-        foreach (var layer in ((IMapFoliageInputs)context).Foliage?.Layers ?? [])
-            foreach (var key in context.ChunksFor(layer.Id))
+        string small = label.EndsWith("placed-small", StringComparison.Ordinal) ? "ordinary-tree" : label.EndsWith("small", StringComparison.Ordinal) ? "tree" : "";
+        float padding = label.Contains("placed", StringComparison.Ordinal) || label.Contains("moving", StringComparison.Ordinal) ? .25f : 0;
+        return new(MapFrozenFoliageOptions.Capture(new() { UseGpuBatches = true, FadeMode = GroundCoverFadeMode.HeightScale }),
+            closure.Assets.ToDictionary(a => a.Id, a =>
             {
-                if (MapFoliageDistribution.KnownOffRaster(layer, MapFoliageDistribution.Rectangle(layer, key))) continue;
-                long available = admission.RemainingPreparedBytes;
-                var limits = requested with
-                {
-                    MaxPrepareScopes = Math.Min(declared?.MaxPrepareScopes ?? int.MaxValue, admission.RemainingPatchScopes),
-                    MaxFaces = checked((int)Math.Min(declared?.MaxFaces ?? int.MaxValue, Math.Min(admission.RemainingPreparedFaces, available / 2560))),
-                    MaxQuerySamples = requested.MaxQuerySamples - count,
-                    MaxQueryRetainedBytes = Math.Min(declared?.MaxQueryRetainedBytes ?? long.MaxValue, available),
-                    ChargePreparation = bytes => MapFoliageGenerationAdmission.Charge(admission, bytes),
-                };
-                var batch = readers.Add(cache.Acquire(layer.Id, key, limits, admission, null, requested.MaxQueryRetainedBytes));
-                count += batch.Count;
-                rows.Add(FormattableString.Invariant($"{layer.Id}/{key.X}/{key.Z}:{batch.Count}:{batch.DependencyDigest[..16]}"));
-            }
-        cache.Publish(admission, null, requested.MaxQueryRetainedBytes);
-        return string.Join(',', rows.DefaultIfEmpty("-"));
+                var box = a.RenderBounds;
+                if (a.LodBounds is { } lod && !label.EndsWith("untiered", StringComparison.Ordinal))
+                    box = new(Vector3.Min(box.Min, lod.Min), Vector3.Max(box.Max, lod.Max));
+                return new MapFoliageModelExtent(a.Id, new(box.Min - new Vector3(a.Id == small ? -.015625f : .125f, .125f, .125f), box.Max + new Vector3(.125f)),
+                    a.SourceUnitsToMetres, padding);
+            }, StringComparer.Ordinal));
+    }
+
+    static string PlantRows(MapNativeFoliageBatch? batch, MapNativeFoliageGroup[] groups)
+    {
+        var counts = groups.ToDictionary(g => g.OwnerId, g => g.Cover.Count, StringComparer.Ordinal);
+        return string.Join(',', (batch?.GenerationKeys ?? []).Select(key =>
+        {
+            string owner = FormattableString.Invariant($"{key.LayerId}/{key.Chunk.X}/{key.Chunk.Z}");
+            return FormattableString.Invariant($"{owner}:{counts.GetValueOrDefault(owner)}:{key.DependencyDigest[..16]}");
+        }).DefaultIfEmpty("-"));
     }
 
     static MapRoofEvaluationBuffer WindowRoofs(MapScopedScene window, MapSceneAdmission admission)

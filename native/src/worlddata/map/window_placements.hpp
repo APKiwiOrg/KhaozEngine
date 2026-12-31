@@ -45,6 +45,10 @@ class window_placements final : public window_product {
 
     /// Null until the window is whole.
     [[nodiscard]] const window_placement_rows* rows() const noexcept { return whole() ? rows_.get() : nullptr; }
+    /// For a product of the same window whose step comes after the placements.
+    [[nodiscard]] std::span<const placement_route> routes() const noexcept {
+        return rows_ ? std::span<const placement_route>(rows_->routes) : std::span<const placement_route>{};
+    }
 
   private:
     struct selection;

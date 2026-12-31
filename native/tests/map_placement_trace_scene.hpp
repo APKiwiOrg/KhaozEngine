@@ -6,6 +6,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdint>
@@ -56,18 +57,30 @@ inline captured_scene capture(std::string_view path, const map::scene_scope& sco
     return {std::move(document), std::move(result)};
 }
 
+/// The union map with its door named like a chunk of the first layer.
+inline std::string named_chunk(std::string_view chunk) {
+    auto text = map_prefab_inventory_trace::file("fixtures/map/placement-cell-roof-union.json");
+    constexpr std::string_view door = R"("id": "door")";
+    for (auto at = text.find(door); at != std::string::npos; at = text.find(door))
+        text.replace(at, door.size(), std::string(R"("id": ")").append(chunk).append("\""));
+    return text;
+}
+
 struct opened_window {
     std::unique_ptr<map::open_map> document;
     std::shared_ptr<const map::scene_generation> generation;
     map::scene_scope scope;
 };
 
-inline opened_window open_window(std::string_view name, bool border) {
-    const bool roof_union = name == "shore-union";
+/// The window that the name, the size and the policy of a row stand for.
+inline opened_window open_window(std::string_view name, bool border, std::string_view policy = {}) {
+    const bool named = name == "shore-union-named" || name == "shore-union-beside";
+    const bool roof_union = name == "shore-union" || named;
     const bool two_layers = name == "shore-two-layers" || name == "shore-moved-member";
     const bool painted = name == "shore-painted";
     auto opened =
-        roof_union ? map::open_map::from_file("fixtures/map/placement-cell-roof-union.json")
+        named        ? map::open_map::from_memory(named_chunk(name == "shore-union-named" ? "bank/0/0" : "bank/-1/0"))
+        : roof_union ? map::open_map::from_file("fixtures/map/placement-cell-roof-union.json")
         : two_layers || painted
             ? map::open_map::from_file(std::string("fixtures/map/placement-cell-").append(name).append(".json"))
             : map::open_map::from_folder(std::string("fixtures/map/maps/").append(name).append("/tiled"));
@@ -88,6 +101,8 @@ inline opened_window open_window(std::string_view name, bool border) {
         scope.surfaces.minimum = {static_cast<float>(scope.draw.min_x), static_cast<float>(scope.draw.min_z)};
         scope.surfaces.maximum = {static_cast<float>(scope.draw.max_x), static_cast<float>(scope.draw.max_z)};
     }
+    if (policy.find("placed") != std::string_view::npos)
+        scope.motion_padding = .25;
     return {std::move(document), std::get<std::shared_ptr<const map::scene_generation>>(std::move(captured)), scope};
 }
 
@@ -111,8 +126,8 @@ inline map::placement_routing_policy routing(std::string_view policy) {
         return {unclustered, {}};
     if (policy == "cluster-welded")
         return {welded, {}};
-    if (policy == "cluster-placed")
-        return {choices.first(1), ordinary_tree};
+    if (policy.find("placed") != std::string_view::npos)
+        return {choices.first(policy.starts_with("cluster") ? 1 : 0), ordinary_tree};
     if (policy.starts_with("cluster"))
         return {choices.first(1), policy.starts_with("cluster-animated") ? std::span<const std::string_view>(tree)
                                                                          : std::span<const std::string_view>{}};
@@ -144,9 +159,11 @@ class ballast final : public map::window_product {
 /// The products and the ceilings that one row of placement-cell-windows.tsv names.
 class window_choice {
   public:
-    explicit window_choice(std::span<const std::string_view> row)
-        : limits(scene_limits(row)), placements(std::make_unique<map::window_placements>(routing(row[2]))),
-          plants(std::make_unique<map::window_plants>(plant_limits(row))) {
+    window_choice(std::span<const std::string_view> row, const map::scene_generation& generation)
+        : limits(scene_limits(row)), extents(extents_of(generation.assets().graph(), row[2])),
+          placements(std::make_unique<map::window_placements>(routing(row[2]))),
+          plants(std::make_unique<map::window_plants>(
+              plant_limits(row), map::window_plant_assembly{extents, {true, false}, *placements})) {
         products.push_back(placements.get());
         if (row[2].ends_with("+plants"))
             products.push_back(plants.get());
@@ -155,6 +172,7 @@ class window_choice {
     }
 
     map::scene_acquisition_limits limits;
+    std::vector<map::plant_model_extent> extents;
     std::unique_ptr<map::window_placements> placements;
     std::unique_ptr<map::window_plants> plants;
     ballast full;
@@ -179,6 +197,27 @@ class window_choice {
         if (!row[2].ends_with("+plants"))
             result.demand.prepared_bytes = static_cast<std::int64_t>(trace_number(row[4]));
         return result;
+    }
+    /// All boxes of each asset with an eighth of a unit to spare. A row may take that from one asset, leave the LOD
+    /// boxes out or add motion.
+    static std::vector<map::plant_model_extent> extents_of(const map::asset_graph& assets, std::string_view policy) {
+        const auto has = [policy](std::string_view part) { return policy.find(part) != std::string_view::npos; };
+        const std::string_view small = has("placed-small") ? "ordinary-tree" : has("small") ? "tree" : "";
+        std::vector<map::plant_model_extent> rows;
+        for (const auto* asset : assets.assets()) {
+            auto [low, high] = asset->render_bounds;
+            if (asset->lod_bounds && !has("untiered"))
+                for (std::size_t axis = 0; axis < 3; ++axis) {
+                    low[axis] = std::min(low[axis], asset->lod_bounds->minimum[axis]);
+                    high[axis] = std::max(high[axis], asset->lod_bounds->maximum[axis]);
+                }
+            rows.push_back({asset->id,
+                            {low[0] - (asset->id == small ? -.015625F : .125F), low[1] - .125F, low[2] - .125F},
+                            {high[0] + .125F, high[1] + .125F, high[2] + .125F},
+                            asset->source_units_to_metres,
+                            has("placed") || has("moving") ? .25F : 0});
+        }
+        return rows;
     }
     static map::window_plant_limits plant_limits(std::span<const std::string_view> row) {
         map::window_plant_limits result;

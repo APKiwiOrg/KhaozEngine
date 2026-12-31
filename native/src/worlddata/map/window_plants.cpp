@@ -2,8 +2,10 @@
 
 #include "membership_byte_sizes.hpp"
 #include "scene_foliage_kernel.hpp"
+#include "scene_generation.hpp"
 #include "scene_preparation_inventory.hpp"
 #include "window_bytes.hpp"
+#include "window_placements.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -34,6 +36,14 @@ window_status window_status_of(plant_status status) noexcept {
         return window_status::invalid;
     }
     return window_status::invalid;
+}
+
+std::uint64_t summary_bytes(const plant_chunk_summary& summary) {
+    return sizeof(plant_chunk_summary) + list_bytes(summary.ranges) + text_bytes(summary.digest);
+}
+
+plant_model_rules model_rules(window_inputs& window, const window_plant_assembly& assembly) {
+    return {window.generation()->assets().graph(), assembly.extents, window.scope().motion_padding};
 }
 
 scene_foliage_window plan(window_inputs& window, std::int32_t owner_candidates,
@@ -113,11 +123,31 @@ bool window_plants::advance(window_step step, window_inputs& window) {
         made_.reserve(capture_->chunks.size());
         return true;
     }
-    if (made_.size() < capture_->chunks.size())
-        make_chunk(window);
-    if (made_.size() < capture_->chunks.size())
-        return false;
+    if (assembly_) {
+        if (!assemble(window, *assembly_))
+            return false;
+    } else {
+        if (made_.size() < capture_->chunks.size())
+            make_chunk(window);
+        if (made_.size() < capture_->chunks.size())
+            return false;
+    }
     finish_rows();
+    return true;
+}
+
+bool window_plants::assemble(window_inputs& window, const window_plant_assembly& assembly) {
+    if (made_.empty())
+        require_models(window, assembly);
+    if (made_.size() < capture_->chunks.size()) {
+        make_chunk(window);
+        return false;
+    }
+    if (summed_ < made_.size()) {
+        summarize(window, assembly, *made_[summed_++]);
+        return false;
+    }
+    place(window, assembly);
     return true;
 }
 
@@ -146,6 +176,25 @@ scene_plant_limits window_plants::chunk_limits(window_inputs& window) const {
     return limits;
 }
 
+void window_plants::require_models(window_inputs& window, const window_plant_assembly& assembly) const {
+    const auto rules = model_rules(window, assembly);
+    for (const auto& name : capture_->layers) {
+        const auto* layer = capture_->kernel->captured_layer(name);
+        // A layer without a stored chunk grows nothing here, so its models may be unknown.
+        if (layer == nullptr || layer->advertised.empty())
+            continue;
+        for (const auto& model : layer->description->models)
+            static_cast<void>(require_plant_model(rules, model.asset_id));
+    }
+    const auto routes = assembly.placements.routes();
+    if (routes.empty())
+        return;
+    const std::span placements(window.scene().scene->product().seating().placements);
+    for (std::size_t at = 0; at < routes.size(); ++at)
+        if (routes[at] == placement_route::animated)
+            static_cast<void>(require_plant_model(rules, placements[at].asset.value_or("")));
+}
+
 void window_plants::make_chunk(window_inputs& window) {
     const auto key = capture_->chunks[made_.size()];
     auto batch =
@@ -163,6 +212,67 @@ void window_plants::make_chunk(window_inputs& window) {
     chunk_bytes_ += charge.bytes();
     made_.push_back(std::make_shared<window_plant_chunk>(
         window_plant_chunk{std::move(charge), key, std::move(batch.columns), batch.work, std::move(batch.digest)}));
+}
+
+void window_plants::summarize(window_inputs& window, const window_plant_assembly& assembly,
+                              window_plant_chunk& chunk) const {
+    // The managed batch never sees a chunk off the raster, so a placement may have its name.
+    if (chunk.work.prepare_scopes == 0)
+        return;
+    const std::string_view layer = capture_->layers[chunk.key.layer];
+    const auto& [x, z] = chunk.key.chunk;
+    const auto text = plant_chunk_name(layer, chunk.key.chunk);
+    const std::string_view name(text);
+    const auto& placements = window.scene().scene->product().seating().placements;
+    if (std::ranges::binary_search(placements, name, ordinal_less{}, &effective_resolved_placement::id))
+        throw window_refused(window_status::invalid, refusal(refusal_reason::identity_duplicate)
+                                                         .owner_id(name)
+                                                         .layer_id(layer)
+                                                         .foliage_chunk_x(x)
+                                                         .foliage_chunk_z(z));
+    auto made = summarize_plant_chunk(chunk.columns, layer, chunk.key.chunk, assembly.extents, assembly.math);
+    // Only missing memory ends a summary this way.
+    if (made.status == plant_status::capacity_exceeded)
+        throw window_refused(window_status::out_of_memory, refusal(refusal_reason::out_of_memory));
+    if (made.status != plant_status::complete)
+        throw window_refused(
+            window_status_of(made.status),
+            refusal(refusal_reason::acquisition_incomplete).layer_id(layer).foliage_chunk_x(x).foliage_chunk_z(z));
+    if (!made.summary)
+        return;
+    chunk.charge.reserve(summary_bytes(*made.summary));
+    chunk.summary = std::make_unique<const plant_chunk_summary>(std::move(*made.summary));
+}
+
+void window_plants::place(window_inputs& window, const window_plant_assembly& assembly) {
+    const auto rules = model_rules(window, assembly);
+    const auto routes = assembly.placements.routes();
+    const auto count = made_.size() + static_cast<std::size_t>(std::ranges::count(routes, placement_route::animated));
+    auto list = window.ledger().begin();
+    list.reserve(count * sizeof(made_[0]));
+    made_.reserve(count);
+    const auto& product = window.scene().scene->product();
+    const std::span placements(product.seating().placements);
+    for (std::size_t at = 0; at < routes.size(); ++at) {
+        if (routes[at] != placement_route::animated)
+            continue;
+        const auto& placement = placements[at];
+        auto [columns, summary] = make_placed_plant(require_plant_model(rules, placement.asset.value_or("")), placement,
+                                                    placement_pose(product.transforms(), placement), assembly.math);
+        std::string id(placement.id);
+        auto charge = window.ledger().begin();
+        charge.reserve(sizeof(window_plant_chunk) + membership_byte_sizes::shared_control +
+                       list_bytes(columns.transforms) + list_bytes(columns.ranks) + list_bytes(columns.model_indices) +
+                       text_list_bytes(columns.models) + text_bytes(id) + summary_bytes(summary));
+        made_.push_back(std::make_shared<window_plant_chunk>(
+            window_plant_chunk{std::move(charge),
+                               {},
+                               std::move(columns),
+                               {},
+                               {},
+                               std::move(id),
+                               std::make_unique<const plant_chunk_summary>(std::move(summary))}));
+    }
 }
 
 void window_plants::number_models() {
@@ -193,7 +303,8 @@ void window_plants::finish_rows() {
     rows_->chunks.reserve(made_.size());
     for (auto& chunk : made_) {
         const auto& columns = chunk->columns;
-        const auto anchor = plant_rows_anchor(columns.transforms);
+        const auto anchor =
+            chunk->summary ? std::optional(chunk->summary->anchor) : plant_rows_anchor(columns.transforms);
         if (!anchor)
             throw window_refused(window_status::not_representable, refusal(refusal_reason::geometry_not_representable));
         chunk->view = {columns.transforms,
@@ -201,7 +312,7 @@ void window_plants::finish_rows() {
                        columns.model_indices,
                        chunk->models,
                        {anchor->x, anchor->y, anchor->z},
-                       worlddata::plant_space::world};
+                       chunk->placement.empty() ? worlddata::plant_space::world : worlddata::plant_space::anchor_local};
         rows_->chunks.push_back(std::move(chunk));
     }
     made_ = decltype(made_)();

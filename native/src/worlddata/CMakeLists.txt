@@ -1908,10 +1908,10 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
     map/plant_binding_band.cpp map/plant_compact_budget.cpp map/plant_dependencies.cpp
     map/plant_ledger.cpp map/scene_plant_area.cpp map/scene_plant_chunk.cpp map/scene_plant_input.cpp
     map/scene_manifest.cpp map/window_inputs.cpp map/window_owner.cpp map/window_plants.cpp map/window_preparation.cpp
-    map/plant_chunk_summary.cpp map/plant_row_bounds.cpp
+    map/placed_plants.cpp map/plant_chunk_summary.cpp map/plant_row_bounds.cpp
     map/flat_array_digest.cpp)
 set_property(SOURCE map/scene_foliage_kernel.cpp map/scene_foliage_clearance.cpp map/scene_plant_area.cpp map/scene_plant_chunk.cpp
-    map/plant_chunk_summary.cpp map/plant_row_bounds.cpp
+    map/placed_plants.cpp map/plant_chunk_summary.cpp map/plant_row_bounds.cpp
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     set(foliage_kernel_test "${PROJECT_SOURCE_DIR}/tests/test_map_scene_foliage_kernel.cpp")
@@ -1928,7 +1928,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapScenePlantWindow 4 --test-suite=map_scene_plant_window)
     set(plant_summary_test "${PROJECT_SOURCE_DIR}/tests/test_map_plant_chunk_summary.cpp")
     target_sources(khaoz_native_worlddata_tests PRIVATE "${plant_summary_test}")
-    khaoz_add_doctest(worlddata.MapPlantChunkSummary 1 --test-suite=map_plant_chunk_summary)
+    khaoz_add_doctest(worlddata.MapPlantChunkSummary 2 --test-suite=map_plant_chunk_summary)
     set(plant_bounds_test "${PROJECT_SOURCE_DIR}/tests/test_map_plant_row_bounds.cpp")
     target_sources(khaoz_native_worlddata_tests PRIVATE "${plant_bounds_test}")
     set_property(SOURCE "${plant_bounds_test}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})

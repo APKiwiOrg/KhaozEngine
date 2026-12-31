@@ -5330,6 +5330,12 @@ the products are whole and no longer change.
 last chunk. Then the models of all chunks get their numbers in one table, in ordinal order, and each chunk its view.
 Every chunk of a whole window carries its own charge, so it can go before the window or stay after it.
 
+With a `window_plant_assembly` the window follows `NativeMapFoliage.Prepare`. Before the first chunk every model that
+may grow in the window or stands in it needs its asset and an extent that fits. After the last chunk each one gets its
+summary, one for each piece. A placement may not be named like a chunk (`layer/x/z`), which is only known then. Last,
+every placement on the animated route becomes a chunk of one row, whose matrix counts from its own anchor.
+`worlddata.MapPlacementWindowSeeds` compares the digest and the box of each of them with the managed batch.
+
 `window_owner` holds the rows of a whole window behind a token of the kind `prepared_window`. The renderer and the
 producers read them through `khaoz/worlddata/prepared_window.hpp`: `share_plant_chunk` shares one chunk without a copy.
 The rows never change, so any thread may read a share. It keeps its chunk after the window has dropped it and after
@@ -5532,7 +5538,7 @@ canonical cell roof inventories. The optional roof index addresses the row's eva
 contains that placement. A row names its layer by its number in the policy. A cell has the box around its members, and
 where the layer welds its merged mesh, also the place of each member in floats of the map. The routes of all placements
 stand beside the rows, since an animated placement has none.
-`worlddata.MapPlacementWindowSeeds` compares 56 windows with the managed preparation, 33 of
+`worlddata.MapPlacementWindowSeeds` compares 67 windows with the managed preparation, 44 of
 them with cells and plants on one ledger: the rows, the counts, the byte peak and the first of two refusals.
 `worlddata.MapPlacementWindowAllocations` compares the storage that the products of each window hold with their
 charge. It also fails the allocations of a window with cells and plants, each one near the ends of a piece and some

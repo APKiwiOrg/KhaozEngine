@@ -21,13 +21,6 @@ bool finite(float3 value) noexcept {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
-bool valid(const plant_model_extent& extent) noexcept {
-    const auto &low = extent.minimum, &high = extent.maximum;
-    return std::isfinite(extent.units_to_metres) && extent.units_to_metres > 0 &&
-           std::isfinite(extent.motion_padding) && extent.motion_padding >= 0 && finite(low) && finite(high) &&
-           low.x <= high.x && low.y <= high.y && low.z <= high.z;
-}
-
 bool affine(const tiles::world_matrix& transform) noexcept {
     for (const auto& row : transform.rows)
         for (const auto value : row)
@@ -52,7 +45,7 @@ std::optional<std::vector<const plant_model_extent*>> extents_of(const std::vect
     std::vector<const plant_model_extent*> sorted;
     sorted.reserve(extents.size());
     for (const auto& extent : extents) {
-        if (blank(extent.asset_id) || !valid(extent))
+        if (blank(extent.asset_id) || !valid_plant_extent(extent))
             return std::nullopt;
         sorted.push_back(&extent);
     }
@@ -104,29 +97,45 @@ plant_chunk_summary_result summarize(const fp::FpScope& scope, const plant_colum
         return {plant_status::not_representable};
     summary.anchor = *anchor;
 
-    std::string owner(layer);
-    owner.append("/").append(std::to_string(key.x)).append("/").append(std::to_string(key.z));
+    const auto name = plant_chunk_name(layer, key);
+    summary.digest = plant_rows_digest({name, false, summary.anchor}, columns);
+    return {plant_status::complete, std::move(summary)};
+}
+
+} // namespace
+
+bool valid_plant_extent(const plant_model_extent& extent) noexcept {
+    const auto &low = extent.minimum, &high = extent.maximum;
+    return std::isfinite(extent.units_to_metres) && extent.units_to_metres > 0 &&
+           std::isfinite(extent.motion_padding) && extent.motion_padding >= 0 && finite(low) && finite(high) &&
+           low.x <= high.x && low.y <= high.y && low.z <= high.z;
+}
+
+std::string plant_chunk_name(std::string_view layer, foliage::coord key) {
+    std::string name(layer);
+    name.append("/").append(std::to_string(key.x)).append("/").append(std::to_string(key.z));
+    return name;
+}
+
+std::string plant_rows_digest(const plant_rows_owner& owner, const plant_columns& columns) {
     flat_array_digest digest;
     digest.quoted("kemap/native-foliage-rows/3");
-    digest.quoted(owner);
-    digest.literal("false");
-    digest.integer(0);
-    for (const auto axis : {summary.anchor.x, summary.anchor.y, summary.anchor.z})
+    digest.quoted(owner.name);
+    digest.literal(owner.placement ? "true" : "false");
+    digest.integer(owner.placement ? 1 : 0);
+    for (const auto axis : {owner.anchor.x, owner.anchor.y, owner.anchor.z})
         digest.integer(axis);
     for (const auto& model : columns.models)
         digest.quoted(model);
-    for (std::size_t row = 0; row < rows; ++row) {
+    for (std::size_t row = 0; row < columns.transforms.size(); ++row) {
         for (const auto& matrix_row : columns.transforms[row].rows)
             for (const auto value : matrix_row)
                 digest.bits(value);
         digest.bits(columns.ranks[row]);
         digest.integer(columns.model_indices[row]);
     }
-    summary.digest = digest.finish();
-    return {plant_status::complete, std::move(summary)};
+    return digest.finish();
 }
-
-} // namespace
 
 std::optional<plant_anchor> plant_rows_anchor(std::span<const tiles::world_matrix> rows) noexcept {
     if (rows.empty())

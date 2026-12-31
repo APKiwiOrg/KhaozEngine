@@ -279,9 +279,11 @@ collider_list_size count_colliders(const version& world) {
                 size.rows += 2;
                 break;
             case collision_kind::solid:
-            case collision_kind::diagonal:
-                size.rows += collides_by_boxes(*archetype) ? archetype->collision_boxes->size() : 1U;
+            case collision_kind::diagonal: {
+                const auto& boxes = archetype->collision_boxes;
+                size.rows += boxes ? std::max(std::size_t{1}, boxes->size()) : 1U;
                 break;
+            }
             default:
                 break;
             }

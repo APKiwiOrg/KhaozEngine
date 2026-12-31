@@ -34,14 +34,14 @@ region_object placed(std::int64_t id, const char* key, tile_coord tile) {
     return object;
 }
 
-catalog_archetype solid(const char* key, float height) {
+catalog_archetype solid(const char* key, std::optional<float> height) {
     auto entry = walkable(std::string(key), {1, 1}, std::nullopt);
     entry.collision = collision_kind::solid;
     entry.collision_height = height;
     return entry;
 }
 
-test::product_input collider_world(region_coord region = {0, 0}) {
+test::product_input collider_world(region_coord region = {0, 0}, std::optional<float> low_height = 1.0F) {
     constexpr std::size_t side = region_edge;
     const auto tile = [&](std::int32_t at) {
         return tile_coord{region.rx * region_edge + at, region.rz * region_edge + at, 0};
@@ -68,7 +68,7 @@ test::product_input collider_world(region_coord region = {0, 0}) {
     auto dropped = solid("dropped", 1.0F);
     dropped.collision_boxes.emplace().push_back(catalog_box{});
     return test::catalog_world({std::move(body)},
-                               {std::move(wall), solid("low", 1.0F), solid("high", 2.0F),
+                               {std::move(wall), solid("low", low_height), solid("high", 2.0F),
                                 walkable(std::string("deck"), {1, 1}, test::walk::slots{deck(0.5F), rejected_deck}),
                                 std::move(dropped)});
 }
@@ -202,10 +202,8 @@ TEST_SUITE("tiles_colliders") {
     }
 
     TEST_CASE("collider export reports missing height identifiers and rejects invalid options") {
-        auto input = collider_world({-1, -1});
-        input.catalog.value().archetypes.at(1).collision_height.reset();
         test::product_document document;
-        const auto held = document.publish(input);
+        const auto held = document.publish(collider_world({-1, -1}, std::nullopt));
         std::array<khaoz_tiles_collider_row, 8> rows{};
         std::array<khaoz_tiles_vec3, 6> positions{};
         std::array<std::int32_t, 6> indices{};

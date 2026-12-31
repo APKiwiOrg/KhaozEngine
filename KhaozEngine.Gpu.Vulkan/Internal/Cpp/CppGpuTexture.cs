@@ -1,8 +1,10 @@
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal sealed class CppGpuTexture(CppGpuDevice owner, ulong handle, GpuTextureDescription description)
-    : CppGpuResource(owner, handle, "texture"), IGpuTexture
+    : CppGpuResource(owner, handle, "texture"), IGpuTexture, INativeGpuToken
 {
+    ulong INativeGpuToken.NativeToken => HandleOrZero;
+
     public uint Width => description.Width;
     public uint Height => description.Height;
     public uint MipLevels => description.MipLevels;

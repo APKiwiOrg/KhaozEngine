@@ -23,6 +23,7 @@ namespace KhaozEngine.Tests.Gpu
         static readonly (string Assembly, string Family)[] FamilyRoster =
         [
             ("KhaozEngine.Gpu", "scaledCopy"),
+            ("KhaozEngine.Render2D", "canvas"),
             ("KhaozEngine.Render2D", "sprite"),
             ("KhaozEngine.Render3D", "ao"),
             ("KhaozEngine.Render3D", "coverage"),

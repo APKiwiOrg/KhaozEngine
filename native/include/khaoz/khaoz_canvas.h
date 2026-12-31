@@ -13,7 +13,24 @@ extern "C" {
 
 typedef uint64_t khaoz_canvas_token;
 
-enum khaoz_canvas_kind { KHAOZ_CANVAS_BOX = 1 };
+enum khaoz_canvas_kind {
+    KHAOZ_CANVAS_BOX = 1,
+    KHAOZ_CANVAS_PICTURE,
+    KHAOZ_CANVAS_FRAME,
+    KHAOZ_CANVAS_ARC,
+    KHAOZ_CANVAS_TRIANGLES
+};
+
+enum khaoz_canvas_flags {
+    KHAOZ_CANVAS_ADDITIVE = 1u,
+    KHAOZ_CANVAS_SNAP = 2u,
+    KHAOZ_CANVAS_REPEAT_EDGES = 8u,
+    KHAOZ_CANVAS_REPEAT_CENTER = 16u
+};
+
+enum khaoz_canvas_sampler { KHAOZ_CANVAS_POINT = 0, KHAOZ_CANVAS_LINEAR = 1 };
+
+enum khaoz_canvas_fill_kind { KHAOZ_CANVAS_FILL_SOLID = 0, KHAOZ_CANVAS_FILL_LINEAR, KHAOZ_CANVAS_FILL_RADIAL };
 
 enum khaoz_canvas_reason {
     KHAOZ_CANVAS_REASON_NONE = 0,
@@ -27,8 +44,30 @@ enum khaoz_canvas_reason {
     KHAOZ_CANVAS_REASON_TARGET,
     KHAOZ_CANVAS_REASON_PROGRAM,
     KHAOZ_CANVAS_REASON_GPU,
-    KHAOZ_CANVAS_REASON_ALLOCATION
+    KHAOZ_CANVAS_REASON_ALLOCATION,
+    KHAOZ_CANVAS_REASON_FLAGS,
+    KHAOZ_CANVAS_REASON_TABLE,
+    KHAOZ_CANVAS_REASON_TEXTURE,
+    KHAOZ_CANVAS_REASON_SAMPLER,
+    KHAOZ_CANVAS_REASON_FILL
 };
+
+typedef struct khaoz_canvas_picture {
+    khaoz_gpu_handle texture;
+    uint32_t sampler;
+    uint32_t reserved;
+} khaoz_canvas_picture;
+
+typedef struct khaoz_canvas_fill {
+    uint32_t kind;
+    uint32_t stop_count;
+    uint32_t picture;
+    uint32_t reserved;
+    float geometry[4];
+    float tile[4];
+    float offsets[8];
+    float colors[32];
+} khaoz_canvas_fill;
 
 typedef struct khaoz_canvas_row {
     uint32_t kind;
@@ -58,6 +97,10 @@ typedef struct khaoz_canvas_record_desc {
     uint32_t height;
     const khaoz_canvas_row* rows;
     uint32_t row_count;
+    uint32_t fill_count;
+    const khaoz_canvas_fill* fills;
+    const khaoz_canvas_picture* pictures;
+    uint32_t picture_count;
 } khaoz_canvas_record_desc;
 
 typedef struct khaoz_canvas_result {

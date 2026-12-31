@@ -26,7 +26,7 @@ WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/product-ci.yml"
 SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
 REQUIRED_TEST_GATE = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))
 # The required cases of each renderer suite. The number catches a test that is lost without notice.
-RENDERER_CASES = 1177
+RENDERER_CASES = 1187
 CHECK_RESULTS = REQUIRED_TEST_GATE["check_results"]
 RENDER_FAULT_SUITE = "managed-gpu-render-faults"
 RENDER_FAULT_PARTS = ("1", "2", "3")
@@ -70,6 +70,15 @@ RENDER_STEEP_NAMES = (
 )
 
 WINDOWS_WINDOW_CASE = "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life"
+
+
+def canvas_cases(backend):
+    scene = f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.{backend}Canvas"
+    return (
+        *(f"{scene}PreservesBoxCoverageAndOrder(scale: {scale})" for scale in (1, 1.25, 1.5, 2)),
+        *(f'{scene}ShapesMatchCpuReference(shape: "{shape}")'
+          for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills")),
+    )
 
 
 def results(suite, names, skipped=None, message=""):
@@ -717,6 +726,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneMirrorsSupportedAssetsAndKeepsGapLoads",
             "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneMirrorsSkinnedMeshesAndTheirViews",
             "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
+            *canvas_cases("Vulkan"),
         ]
         names = [case, *scene_cases]
         self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))
@@ -776,6 +786,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                                  f"{suite} now holds {len(cases)} required cases. When the change means to add or remove "
                                  f"tests, set RENDERER_CASES in native/scripts/test_native_ci.py to {len(cases)}")
                 self.assertIn(scissor_handoff, cases)
+                backend = "Metal" if suite == "metal-native-renderer" else "Vulkan"
+                for case in canvas_cases(backend):
+                    self.assertIn(case, cases)
                 self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 22)
                 self.assertEqual(sum("NativeRendererParticleTests." in case for case in cases), 18)
                 for contract in (settings_parity, temporal_settings_parity, tile_edit):

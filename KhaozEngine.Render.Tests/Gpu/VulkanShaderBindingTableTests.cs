@@ -208,6 +208,7 @@ namespace KhaozEngine.Tests.Gpu
 
         static readonly (string Assembly, string Program, string Variant, string Pipeline)[] BundledProgramPipelines =
         [
+            ("KhaozEngine.Render2D", "canvas", "", "Canvas"),
             ("KhaozEngine.Render2D", "sprite", "", "SpriteBatch"),
             ("KhaozEngine.Render2D", "sprite.masked", "", "SpriteBatch masked"),
             ("KhaozEngine.Gpu", "scaledCopy", "", "GpuScaledCopy"),

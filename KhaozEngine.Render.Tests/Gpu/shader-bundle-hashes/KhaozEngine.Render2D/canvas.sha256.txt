@@ -1,0 +1,9 @@
+# SHA-256 of each KhaozEngine.Render2D/canvas program, variant, stage and payload.
+# Every CI host compares against this file.
+# Regenerate only with scripts/update-shader-bundle-hashes.sh, after the goldens pass.
+canvas|vertex|spirv a57a3a6d9b1110bef267fab00a9ccb549a070984d632a8fda71ed4c2e432c17c
+canvas|vertex|msl f5ccd8b6f146464a4e14cb3b545b78710ce6c2ad033f800b176e026df1bb1104
+canvas|vertex|hlsl b44c57e19bb5ebced1113d0ecd5dbb51dc475008312a8dd7ac5a74ee810f6cf0
+canvas|fragment|spirv 76408b1edd9ebca8f740139a3535ef1f852b0788c5111816aaac27859fd48b83
+canvas|fragment|msl ecdf1393073431a85409a30142266b26b083e2dd5fa6241821cd9bce204085f9
+canvas|fragment|hlsl bba00b9c1eaaa3acbe4888e772877a36eafab314b99ed8c8eff6eb949e3f590b

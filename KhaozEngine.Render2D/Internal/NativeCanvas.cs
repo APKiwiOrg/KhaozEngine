@@ -79,13 +79,16 @@ internal sealed unsafe class NativeCanvas : IDisposable
     }
 
     internal khaoz_canvas_result Record(IGpuCommandList commands, IGpuFramebuffer framebuffer, CanvasRows rows)
-        => Record(commands, framebuffer, rows.Written);
+        => Record(commands, framebuffer, rows.Written, rows.Tables.Fills, rows.Tables.Pictures);
 
     internal khaoz_canvas_result Record(IGpuCommandList commands, IGpuFramebuffer framebuffer,
-        ReadOnlySpan<khaoz_canvas_row> rows)
+        ReadOnlySpan<khaoz_canvas_row> rows, ReadOnlySpan<khaoz_canvas_fill> fills = default,
+        ReadOnlySpan<khaoz_canvas_picture> pictures = default)
     {
         ObjectDisposedException.ThrowIf(_token == 0, this);
         fixed (khaoz_canvas_row* data = rows)
+        fixed (khaoz_canvas_fill* fillsData = fills)
+        fixed (khaoz_canvas_picture* picturesData = pictures)
         {
             var desc = new khaoz_canvas_record_desc
             {
@@ -97,6 +100,10 @@ internal sealed unsafe class NativeCanvas : IDisposable
                 height = framebuffer.Height,
                 rows = data,
                 row_count = (uint)rows.Length,
+                fills = fillsData,
+                fill_count = (uint)fills.Length,
+                pictures = picturesData,
+                picture_count = (uint)pictures.Length,
             };
             khaoz_canvas_result result;
             khaoz_canvas_refusal refusal;

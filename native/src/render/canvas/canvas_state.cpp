@@ -3,12 +3,15 @@
 #include "render/gfx/error.hpp"
 #include "render/gfx/recorder.hpp"
 
+#include <algorithm>
+
 namespace khaoz::render::canvas {
 namespace {
 
 constexpr auto graphics = gfx::shader_stage::vertex | gfx::shader_stage::fragment;
 constexpr std::array layout_elements{gfx::layout_element{gfx::resource_kind::structured_read, graphics},
-                                     gfx::layout_element{gfx::resource_kind::uniform_buffer, graphics}};
+                                     gfx::layout_element{gfx::resource_kind::uniform_buffer, graphics},
+                                     gfx::layout_element{gfx::resource_kind::structured_read, graphics}};
 
 } // namespace
 
@@ -16,6 +19,7 @@ state::state(gfx::device device, gfx::payload_kind format)
     : resources(device), programs(device, resources, format), gpu_(device), owner_(std::this_thread::get_id()),
       layout_(gpu_.create_layout(layout_elements)),
       instances_({sizeof(instance), 64, gfx::buffer_usage::structured_read}),
+      fills_({sizeof(khaoz_canvas_fill), 8, gfx::buffer_usage::structured_read}), pictures_(gpu_),
       view_(gpu_.create_buffer(sizeof(view), gfx::buffer_usage::uniform)) {}
 
 gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape) {
@@ -37,31 +41,41 @@ gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape) {
                                                   gfx::blend_factor::one, gfx::blend_factor::inverse_source_alpha,
                                                   gfx::blend_operation::add, gfx::blend_factor::one,
                                                   gfx::blend_factor::inverse_source_alpha}};
-    const std::array layouts{layout_.borrow()};
+    const std::array layouts{layout_.borrow(), pictures_.layout()};
     gfx::pipeline_desc desc{.program = native_program, .layouts = layouts, .colors = colors};
     if (key.second != UINT32_MAX)
         desc.depth = gfx::depth_attachment{static_cast<gfx::pixel_format>(key.second)};
     return pipelines_.emplace(key, gpu_.create_pipeline(desc)).first->second.borrow();
 }
 
-void state::resize_instances(size_t count) {
-    if (instances_.held() && instances_.capacity() >= count)
-        return;
-    static_cast<void>(instances_.reserve(gpu_, count));
+void state::resize_inputs(std::span<const instance> instances, std::span<const khaoz_canvas_fill> fills) {
     try {
-        const auto bytes = static_cast<uint32_t>(instances_.capacity() * sizeof(instance));
-        const std::array bindings{gfx::resource_binding{instances_.buffer().id(), 0, bytes},
-                                  gfx::resource_binding{view_.borrow().id(), 0, sizeof(view)}};
+        const bool grew_instances = instances_.reserve(gpu_, instances.size());
+        const bool grew_fills = fills_.reserve(gpu_, std::max(fills.size(), size_t{1}));
+        if (!grew_instances && !grew_fills)
+            return;
+        const auto instance_bytes = static_cast<uint32_t>(instances_.capacity() * sizeof(instance));
+        const auto fill_bytes = static_cast<uint32_t>(fills_.capacity() * sizeof(khaoz_canvas_fill));
+        const std::array bindings{gfx::resource_binding{instances_.buffer().id(), 0, instance_bytes},
+                                  gfx::resource_binding{view_.borrow().id(), 0, sizeof(view)},
+                                  gfx::resource_binding{fills_.buffer().id(), 0, fill_bytes}};
         set_ = gpu_.create_set(layout_.borrow(), bindings);
         instances_.publish();
+        fills_.publish();
     } catch (...) {
         instances_.discard();
+        fills_.discard();
         throw;
     }
 }
 
 void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& result) {
-    plan_.read({desc.rows, desc.row_count});
+    const display_list display{
+        {desc.rows, desc.row_count}, {desc.fills, desc.fill_count}, {desc.pictures, desc.picture_count}};
+    plan_.read(display);
+    const auto picture_rows = plan_.picture_rows();
+    for (size_t i = 0; i < picture_rows.size(); ++i)
+        pictures_.require_live(display.pictures[i], picture_rows[i]);
     const gfx::recorder commands{gpu_.borrow(), gfx::command_handle{desc.commands}};
     commands.require_recording();
     khaoz_gpu_framebuffer_info shape{};
@@ -78,9 +92,16 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     if (instances.empty())
         return;
     const auto screen = pipeline(shape);
-    resize_instances(instances.size());
+    resize_inputs(instances, display.fills);
+    const auto runs = plan_.runs();
+    draw_sets_.clear();
+    draw_sets_.reserve(runs.size());
+    for (const auto& batch : runs)
+        draw_sets_.push_back(pictures_.prepare(batch.image, batch.first_image_row));
     const view projection{2.0F / static_cast<float>(desc.width), 2.0F / static_cast<float>(desc.height), 0, 0};
     commands.update_buffer(instances_.buffer(), 0, std::as_bytes(instances));
+    if (!display.fills.empty())
+        commands.update_buffer(fills_.buffer(), 0, std::as_bytes(display.fills));
     commands.update_buffer(view_.borrow(), 0, std::as_bytes(std::span{&projection, 1}));
 
     const gfx::framebuffer_handle target{desc.framebuffer};
@@ -88,13 +109,20 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     commands.set_full_scissor();
     commands.set_pipeline(screen);
     commands.set_resource_set(0, set_.borrow());
-    commands.draw(6, static_cast<uint32_t>(instances.size()));
-    commands.set_framebuffer(target);
-    result.draws = 1;
+    for (size_t index = 0; index < runs.size(); ++index) {
+        const auto& batch = runs[index];
+        commands.set_resource_set(1, draw_sets_[index]);
+        // Slang rebases instance IDs on Metal. Vertex IDs carry the draw's absolute row offset.
+        constexpr uint32_t vertices_per_row = 6;
+        commands.draw(vertices_per_row * batch.count, 1, vertices_per_row * batch.first_instance);
+    }
+    result.draws = static_cast<uint32_t>(runs.size());
 }
 
 void state::abandon() noexcept {
     instances_.abandon();
+    fills_.abandon();
+    pictures_.abandon();
     layout_.abandon();
     view_.abandon();
     set_.abandon();

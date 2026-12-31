@@ -4,20 +4,19 @@ using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Render2D.Internal;
 
-internal sealed class CanvasRows
+internal sealed partial class CanvasRows
 {
     khaoz_canvas_row[] _rows = [];
     int _count;
 
     internal ReadOnlySpan<khaoz_canvas_row> Written => _rows.AsSpan(0, _count);
 
-    internal void Clear() => _count = 0;
+    internal CanvasTables Tables { get; } = new();
 
-    internal void Box(Vector4 bounds, Vector4 color)
+    internal void Clear()
     {
-        ref var row = ref Append(khaoz_canvas_kind.KHAOZ_CANVAS_BOX);
-        Write(row.bounds, bounds);
-        Write(row.color, color);
+        _count = 0;
+        Tables.Clear();
     }
 
     internal static void Write(Span<float> destination, Vector4 value)

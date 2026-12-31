@@ -89,6 +89,8 @@ namespace KhaozEngine.Tests.Gpu
                 ["SpriteBatch.texture"] = L(T("Tex"), S("Samp")),
                 ["SpriteBatch.maskedTexture"] = L(T("Tex"), S("Samp"), T("Mask"), S("MaskSamp")),
                 ["SpriteBatch.vp"] = L(U("Vp", V, dynamic: true)),
+                ["Canvas.rows"] = L(Ro("Instances", VF), U("View", VF), Ro("Fills", VF)),
+                ["Canvas.picture"] = L(T("Picture", VF), S("PictureSampler", VF)),
 
                 // Gpu/GpuScaledCopy.cs, the frame capture downscale. Fragment-stage, no uniform buffer.
                 ["GpuScaledCopy"] = L(T("Src"), S("Samp")),
@@ -305,6 +307,7 @@ namespace KhaozEngine.Tests.Gpu
             // Render2D/SpriteBatch.cs:214, both the alpha and the additive pipeline through one Describe(blend).
             ("SpriteBatch", ["SpriteBatch.texture", "SpriteBatch.vp"]),
             ("SpriteBatch masked", ["SpriteBatch.maskedTexture", "SpriteBatch.vp"]),
+            ("Canvas", ["Canvas.rows", "Canvas.picture"]),
 
             // Gpu/GpuScaledCopy.cs, the frame capture downscale.
             ("GpuScaledCopy", ["GpuScaledCopy"]),
@@ -443,8 +446,8 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void EveryShippedPipeline_StaysWithinTheRequiredMinimumDynamicUniformBuffers()
         {
-            Assert.Equal(87, ShippedLayouts.Count);
-            Assert.Equal(115, ShippedPipelines.Count);
+            Assert.Equal(89, ShippedLayouts.Count);
+            Assert.Equal(116, ShippedPipelines.Count);
             Assert.Equal(ShippedPipelines.Count,
                 ShippedPipelines.Select(p => p.Pipeline).Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(ShippedLayouts.Keys.Order(StringComparer.Ordinal),

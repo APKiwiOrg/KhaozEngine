@@ -1,0 +1,107 @@
+#include "canvas_primitive.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace khaoz::render::canvas {
+namespace {
+
+vector copy(const float* values) noexcept { return {values[0], values[1], values[2], values[3]}; }
+
+bool nonnegative(float value) noexcept { return value >= 0; }
+
+vector edge_bounds(const vector& size) noexcept { return {size[0], size[1], size[0] + size[2], size[1] + size[3]}; }
+
+vector clamped_radii(const vector& radii, float limit) noexcept {
+    return {std::min(radii[0], limit), std::min(radii[1], limit), std::min(radii[2], limit), std::min(radii[3], limit)};
+}
+
+bool make_arc(uint32_t index, instance& output) {
+    auto& [inner, outer, start, sweep] = output.parameters;
+    if (inner < 0 || outer < inner)
+        throw input_failure{KHAOZ_CANVAS_REASON_NEGATIVE_SIZE, index};
+    const auto x = output.bounds[0];
+    const auto y = output.bounds[1];
+    output.geometry = {x - outer, y - outer, x + outer, y + outer};
+    return outer > inner && sweep != 0;
+}
+
+bool make_triangle(instance& output) {
+    const auto [ax, ay, bx, by] = output.bounds;
+    const auto cx = output.radii[0];
+    const auto cy = output.radii[1];
+    output.geometry = {std::min({ax, bx, cx}), std::min({ay, by, cy}), std::max({ax, bx, cx}), std::max({ay, by, cy})};
+    return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) != 0;
+}
+
+void check_frame(const instance& output, uint32_t index) {
+    const auto& source = output.extra[0];
+    const auto& dest = output.extra[1];
+    const auto& tile = output.extra[2];
+    if (!std::ranges::all_of(source, nonnegative) || !std::ranges::all_of(dest, nonnegative) ||
+        source[0] + source[2] > 1 || source[1] + source[3] > 1 || dest[0] + dest[2] > output.bounds[2] ||
+        dest[1] + dest[3] > output.bounds[3] || tile[0] < 0 || tile[1] < 0)
+        throw input_failure{KHAOZ_CANVAS_REASON_NEGATIVE_SIZE, index};
+}
+
+} // namespace
+
+bool finite(float coordinate) noexcept { return std::isfinite(coordinate) && std::abs(coordinate) <= coordinate_limit; }
+
+bool make_primitive(const khaoz_canvas_row& row, uint32_t index, instance& output) {
+    if (!std::ranges::all_of(row.bounds, finite) || !std::ranges::all_of(row.color, finite) ||
+        !std::ranges::all_of(row.radii, finite) || !std::ranges::all_of(row.parameters, finite) ||
+        !std::ranges::all_of(row.extra, finite))
+        throw input_failure{KHAOZ_CANVAS_REASON_NONFINITE, index};
+
+    output = {.bounds = copy(row.bounds),
+              .geometry = {},
+              .radii = copy(row.radii),
+              .color = copy(row.color),
+              .parameters = copy(row.parameters),
+              .extra = {copy(row.extra), copy(row.extra + 4), copy(row.extra + 8)},
+              .meta = {row.kind, row.flags, row.fill, row.data}};
+    if (row.kind == KHAOZ_CANVAS_ARC)
+        return make_arc(index, output);
+    if (row.kind == KHAOZ_CANVAS_TRIANGLES)
+        return make_triangle(output);
+
+    const float width = row.bounds[2];
+    const float height = row.bounds[3];
+    if (width < 0 || height < 0 || !std::ranges::all_of(row.radii, nonnegative))
+        throw input_failure{KHAOZ_CANVAS_REASON_NEGATIVE_SIZE, index};
+    if (row.kind == KHAOZ_CANVAS_BOX && row.parameters[0] < 0)
+        throw input_failure{KHAOZ_CANVAS_REASON_NEGATIVE_SIZE, index};
+    if (row.kind == KHAOZ_CANVAS_FRAME)
+        check_frame(output, index);
+    output.radii = clamped_radii(output.radii, 0.5F * std::min(width, height));
+    output.bounds = edge_bounds(output.bounds);
+    output.geometry = output.bounds;
+    return width > 0 && height > 0;
+}
+
+void require_fill(const khaoz_canvas_fill& fill, uint32_t index) {
+    if (fill.kind > KHAOZ_CANVAS_FILL_RADIAL || fill.stop_count == 0 || fill.stop_count > 8 ||
+        (fill.kind == KHAOZ_CANVAS_FILL_SOLID && fill.stop_count != 1))
+        throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};
+    if (!std::ranges::all_of(fill.geometry, finite) || !std::ranges::all_of(fill.tile, finite) ||
+        !std::ranges::all_of(std::span{fill.colors, size_t{4} * fill.stop_count}, finite))
+        throw input_failure{KHAOZ_CANVAS_REASON_NONFINITE, index};
+    const auto axis_x = fill.geometry[2];
+    const auto axis_y = fill.geometry[3];
+    if ((fill.kind == KHAOZ_CANVAS_FILL_LINEAR && axis_x == 0 && axis_y == 0) ||
+        (fill.kind == KHAOZ_CANVAS_FILL_RADIAL && (axis_x <= 0 || axis_y <= 0)) ||
+        (fill.picture && (fill.tile[2] <= 0 || fill.tile[3] <= 0)))
+        throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};
+
+    float prior = -1;
+    for (const float stop : std::span{fill.offsets, fill.stop_count}) {
+        if (!finite(stop))
+            throw input_failure{KHAOZ_CANVAS_REASON_NONFINITE, index};
+        if (stop <= prior || stop < 0 || stop > 1)
+            throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};
+        prior = stop;
+    }
+}
+
+} // namespace khaoz::render::canvas

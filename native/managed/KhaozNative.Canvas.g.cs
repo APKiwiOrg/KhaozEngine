@@ -6,6 +6,31 @@ namespace KhaozEngine.Native.Interop;
 internal enum khaoz_canvas_kind
 {
     KHAOZ_CANVAS_BOX = 1,
+    KHAOZ_CANVAS_PICTURE,
+    KHAOZ_CANVAS_FRAME,
+    KHAOZ_CANVAS_ARC,
+    KHAOZ_CANVAS_TRIANGLES,
+}
+
+internal enum khaoz_canvas_flags
+{
+    KHAOZ_CANVAS_ADDITIVE = ((int)(1U)),
+    KHAOZ_CANVAS_SNAP = ((int)(2U)),
+    KHAOZ_CANVAS_REPEAT_EDGES = ((int)(8U)),
+    KHAOZ_CANVAS_REPEAT_CENTER = ((int)(16U)),
+}
+
+internal enum khaoz_canvas_sampler
+{
+    KHAOZ_CANVAS_POINT = 0,
+    KHAOZ_CANVAS_LINEAR = 1,
+}
+
+internal enum khaoz_canvas_fill_kind
+{
+    KHAOZ_CANVAS_FILL_SOLID = 0,
+    KHAOZ_CANVAS_FILL_LINEAR,
+    KHAOZ_CANVAS_FILL_RADIAL,
 }
 
 internal enum khaoz_canvas_reason
@@ -22,6 +47,74 @@ internal enum khaoz_canvas_reason
     KHAOZ_CANVAS_REASON_PROGRAM,
     KHAOZ_CANVAS_REASON_GPU,
     KHAOZ_CANVAS_REASON_ALLOCATION,
+    KHAOZ_CANVAS_REASON_FLAGS,
+    KHAOZ_CANVAS_REASON_TABLE,
+    KHAOZ_CANVAS_REASON_TEXTURE,
+    KHAOZ_CANVAS_REASON_SAMPLER,
+    KHAOZ_CANVAS_REASON_FILL,
+}
+
+internal partial struct khaoz_canvas_picture
+{
+    [NativeTypeName("khaoz_gpu_handle")]
+    public ulong texture;
+
+    [NativeTypeName("uint32_t")]
+    public uint sampler;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
+internal partial struct khaoz_canvas_fill
+{
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+
+    [NativeTypeName("uint32_t")]
+    public uint stop_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint picture;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [NativeTypeName("float[4]")]
+    public _geometry_e__FixedBuffer geometry;
+
+    [NativeTypeName("float[4]")]
+    public _tile_e__FixedBuffer tile;
+
+    [NativeTypeName("float[8]")]
+    public _offsets_e__FixedBuffer offsets;
+
+    [NativeTypeName("float[32]")]
+    public _colors_e__FixedBuffer colors;
+
+    [InlineArray(4)]
+    public partial struct _geometry_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _tile_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(8)]
+    public partial struct _offsets_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(32)]
+    public partial struct _colors_e__FixedBuffer
+    {
+        public float e0;
+    }
 }
 
 internal partial struct khaoz_canvas_row
@@ -124,6 +217,18 @@ internal unsafe partial struct khaoz_canvas_record_desc
 
     [NativeTypeName("uint32_t")]
     public uint row_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint fill_count;
+
+    [NativeTypeName("const khaoz_canvas_fill *")]
+    public khaoz_canvas_fill* fills;
+
+    [NativeTypeName("const khaoz_canvas_picture *")]
+    public khaoz_canvas_picture* pictures;
+
+    [NativeTypeName("uint32_t")]
+    public uint picture_count;
 }
 
 internal partial struct khaoz_canvas_result

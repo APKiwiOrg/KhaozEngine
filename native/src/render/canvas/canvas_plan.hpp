@@ -1,32 +1,12 @@
 #pragma once
 
-#include "khaoz/khaoz_canvas.h"
+#include "canvas_primitive.hpp"
 
-#include <array>
-#include <exception>
+#include <compare>
 #include <span>
 #include <vector>
 
 namespace khaoz::render::canvas {
-
-inline constexpr float coordinate_limit = 1.0e7F;
-
-struct input_failure final : std::exception {
-    explicit input_failure(khaoz_canvas_reason reason, uint32_t row = KHAOZ_CANVAS_NO_ROW) noexcept
-        : reason(reason), row(row) {}
-
-    [[nodiscard]] const char* what() const noexcept override { return "The canvas refused its input"; }
-
-    khaoz_canvas_reason reason;
-    uint32_t row;
-};
-
-using vector = std::array<float, 4>;
-
-struct alignas(16) instance {
-    vector bounds;
-    vector color;
-};
 
 struct alignas(16) view {
     float inverse_width;
@@ -35,17 +15,43 @@ struct alignas(16) view {
     float origin_y;
 };
 
-static_assert(sizeof(khaoz_canvas_row) == 128);
-static_assert(sizeof(instance) == 32);
+struct image_key {
+    khaoz_gpu_handle texture{};
+    uint32_t sampler{};
+    uint32_t repeat{};
+
+    auto operator<=>(const image_key&) const = default;
+};
+
+struct run {
+    image_key image;
+    uint32_t first_instance;
+    uint32_t count;
+    uint32_t first_image_row;
+};
+
+struct display_list {
+    std::span<const khaoz_canvas_row> rows;
+    std::span<const khaoz_canvas_fill> fills{};
+    std::span<const khaoz_canvas_picture> pictures{};
+};
+
 static_assert(sizeof(view) == 16);
 
 class plan {
   public:
-    void read(std::span<const khaoz_canvas_row> rows);
+    void read(const display_list& display);
+    [[nodiscard]] std::span<const uint32_t> picture_rows() const noexcept { return picture_rows_; }
     [[nodiscard]] std::span<const instance> instances() const noexcept { return instances_; }
+    [[nodiscard]] std::span<const run> runs() const noexcept { return runs_; }
 
   private:
+    void append(instance item, image_key image, uint32_t source_row);
+
     std::vector<instance> instances_;
+    std::vector<run> runs_;
+    std::vector<uint32_t> picture_rows_;
+    std::vector<uint32_t> fill_rows_;
 };
 
 } // namespace khaoz::render::canvas

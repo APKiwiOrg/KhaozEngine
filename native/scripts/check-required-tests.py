@@ -2041,6 +2041,10 @@ REQUIRED = {
             f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasPreservesBoxCoverageAndOrder(scale: {scale})"
             for scale in (1, 1.25, 1.5, 2)
         ),
+        *(
+            f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasShapesMatchCpuReference(shape: "{shape}")'
+            for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills")
+        ),
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneMirrorsSupportedAssetsAndKeepsGapLoads",
@@ -2051,6 +2055,10 @@ REQUIRED = {
         *(
             f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasPreservesBoxCoverageAndOrder(scale: {scale})"
             for scale in (1, 1.25, 1.5, 2)
+        ),
+        *(
+            f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasShapesMatchCpuReference(shape: "{shape}")'
+            for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills")
         ),
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",

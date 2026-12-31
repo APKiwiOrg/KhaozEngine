@@ -72,8 +72,10 @@ internal sealed unsafe partial class CppMetalFactory
 }
 
 internal sealed class CppMetalTexture(CppMetalDevice owner, ulong handle, in GpuTextureDescription description)
-    : CppMetalResource(owner, handle, "texture"), IGpuTexture
+    : CppMetalResource(owner, handle, "texture"), IGpuTexture, INativeGpuToken
 {
+    ulong INativeGpuToken.NativeToken => HandleOrZero;
+
     internal GpuTextureDescription Description { get; } = description;
     public uint Width => Description.Width;
     public uint Height => Description.Height;

@@ -1,6 +1,20 @@
 #include "canvas_passes.hpp"
 
 namespace khaoz::render::canvas {
+namespace {
+
+bool plain_row(const instance& item) noexcept {
+    if (item.scope_meta[0] != 0 || !axis_aligned(item.inverse))
+        return false;
+    if (item.meta[0] == layer_composite)
+        return item.meta[3] == 0;
+    if (item.radii != vector{})
+        return false;
+    return item.meta[0] == KHAOZ_CANVAS_PICTURE ||
+           (item.meta[0] == KHAOZ_CANVAS_BOX && item.parameters[0] == 0 && item.meta[2] == 0);
+}
+
+} // namespace
 
 void passes::begin(layer_size host) {
     pending_.clear();
@@ -45,6 +59,7 @@ void passes::batch(const draw& item, uint32_t first_run) {
     }
     ++current.count;
     instances_.push_back(item.item);
+    instances_.back().scope_meta[1] = plain_row(item.item);
 }
 
 void passes::finish() {

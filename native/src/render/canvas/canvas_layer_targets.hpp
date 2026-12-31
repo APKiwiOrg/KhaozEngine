@@ -2,6 +2,7 @@
 
 #include "render/gfx/device.hpp"
 
+#include <memory>
 #include <vector>
 
 namespace khaoz::render::canvas {
@@ -28,7 +29,7 @@ class layer_targets {
   public:
     explicit layer_targets(gfx::device device) noexcept : device_(device) {}
 
-    void begin(images& bindings);
+    void begin(images& bindings, const std::weak_ptr<const void>& recording = {});
     [[nodiscard]] layer_target acquire(layer_size size, gfx::pixel_format format);
     [[nodiscard]] uint64_t bytes() const noexcept { return bytes_; }
     void abandon() noexcept;
@@ -40,6 +41,7 @@ class layer_targets {
         gfx::owned_handle<gfx::object_kind::texture> picture;
         gfx::owned_handle<gfx::object_kind::framebuffer> framebuffer;
         uint64_t last_use;
+        uint64_t last_call;
 
         [[nodiscard]] layer_target target() const noexcept { return {picture.borrow(), framebuffer.borrow(), size}; }
         [[nodiscard]] uint64_t bytes() const noexcept;
@@ -47,7 +49,9 @@ class layer_targets {
 
     gfx::device device_;
     std::vector<image> images_;
+    std::vector<std::weak_ptr<const void>> recordings_;
     uint64_t epoch_{};
+    uint64_t call_{};
     uint64_t bytes_{};
 };
 

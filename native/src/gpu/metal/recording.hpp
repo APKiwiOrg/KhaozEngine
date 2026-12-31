@@ -93,6 +93,7 @@ struct recording {
 
     const khaoz_gpu_handle command_id;
     std::shared_ptr<command_slot> slot;
+    std::shared_ptr<const void> lifetime;
     std::vector<texture_upload> uploads;
     upload_pool::recording buffer_uploads;
     NS::SharedPtr<MTL::CommandBuffer> commands;

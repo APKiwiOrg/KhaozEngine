@@ -25,6 +25,7 @@ internal static partial class CanvasShapeReference
         "fill-modes" => FillModes(rows, texture),
         "picture-corners" => PictureCorners(rows, texture),
         "clips" => Clips(rows),
+        "unsnapped-clip-edges" => UnsnappedClipEdges(rows),
         "transforms" => Transforms(rows),
         "snapping" => Snapping(rows),
         "snapped-shadow-clip" => SnappedShadowAndClip(rows),

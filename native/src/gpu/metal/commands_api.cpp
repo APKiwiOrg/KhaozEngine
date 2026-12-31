@@ -23,7 +23,7 @@ std::weak_ptr<const void> khaoz::metal::recording_lifetime(command_recording_que
     const device_activity::lease active(owner->activity());
     if (!active)
         refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", query.owner);
-    return list_for(query.owner, query.commands)->require_recording(query.commands).slot;
+    return list_for(query.owner, query.commands)->require_recording(query.commands).lifetime;
 }
 
 // The legacy ABI accepts opaque handles and fixed-width offsets in this order.

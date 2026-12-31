@@ -2790,9 +2790,12 @@ unreferenced table entry. `NONFINITE` identifies NaN or infinity. `RANGE` identi
 input limit. `MARGIN` identifies invalid frame margins, and `NEGATIVE_SIZE` identifies an invalid extent.
 
 Isolated layers draw before their parents and the host draws last. Unturned layers use whole device pixels with
-the complete display scale. Turned layers sample the captured image through the affine map. Isolated targets keep
+the complete display scale. Their origins are even device pixels, preserving midpoint rounding when a snapped
+edge is drawn inside the layer. Turned layers sample the captured image through the affine map. Isolated targets keep
 the host color format when it has alpha. Other formats use RGBA8 or RGBA16F according to the host's numeric type.
-The pool groups image extents in steps and returns idle images to the device. In-flight recordings retain their images.
+The pool groups image extents in steps and returns idle images to the device. For aging, all canvas calls into one
+command-list recording count once, including when the backend submits part of that recording early. In-flight
+recordings retain their images.
 `layer_pool_bytes` reports the bytes of image storage held by the pool. Full-opacity unmasked translation groups draw
 directly. A successful nonempty call leaves the host framebuffer bound with a full viewport and scissor. Callers bind
 their graphics state again before continuing.

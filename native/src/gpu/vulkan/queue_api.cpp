@@ -1,5 +1,6 @@
 #include "dispatch.hpp"
 #include "gpu/legacy_vulkan.hpp"
+#include "gpu/recording_lifetime.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -45,6 +46,12 @@ std::shared_ptr<recording> open_recording(device& owner) {
 }
 
 } // namespace
+
+std::weak_ptr<const void> khaoz::vulkan::recording_lifetime(gpu::command_recording_query query) {
+    const auto owner = device_for(query.owner);
+    const std::lock_guard lock(owner->mutex);
+    return require_recording(query.owner, query.commands);
+}
 
 khaoz_status khaoz::vulkan::legacy::commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
                                                     khaoz_gpu_refusal* refusal) {

@@ -37,8 +37,11 @@ TEST_SUITE("CanvasPlan") {
         const auto items = display.instances();
         REQUIRE(items.size() == 3);
         CHECK(items[0].scope_meta[0] == 0);
+        CHECK(items[0].scope_meta[1] != 0);
         CHECK(items[1].scope_meta[0] != 0);
+        CHECK(items[1].scope_meta[1] == 0);
         CHECK(items[2].scope_meta[0] != 0);
+        CHECK(items[2].scope_meta[1] == 0);
     }
 
     TEST_CASE("Drawable rows preserve order and turn box sizes into edges") {
@@ -215,8 +218,8 @@ TEST_SUITE("CanvasPlan") {
         CHECK(execution[1] == 1);
         CHECK(execution[2] == 0);
         CHECK(targets[0].size == layer_size{10, 9});
-        CHECK(targets[1].size == layer_size{9, 8});
-        CHECK(targets[2].size == layer_size{6, 6});
+        CHECK(targets[1].size == layer_size{10, 9});
+        CHECK(targets[2].size == layer_size{6, 7});
         const auto batches = display.runs();
         REQUIRE(batches.size() == 3);
         CHECK(batches[0].image.layer == 0);
@@ -233,10 +236,10 @@ TEST_SUITE("CanvasPlan") {
             FAIL("Expected a visible layer layout");
             return;
         }
-        CHECK(layout->crop == vector{1, 1, 7, 6});
-        CHECK(layout->size == layer_size{6, 5});
-        CHECK(layout->content.apply({0.5F, 1}) == point{0.125F, 0.5F});
-        CHECK(layout->content.apply({1.5F, 2}) == point{1.375F, 1.75F});
+        CHECK(layout->crop == vector{0, 0, 7, 6});
+        CHECK(layout->size == layer_size{7, 6});
+        CHECK(layout->content.apply({0.5F, 1}) == point{1.125F, 1.5F});
+        CHECK(layout->content.apply({1.5F, 2}) == point{2.375F, 2.75F});
     }
 
     TEST_CASE("Layer formats preserve host alpha and provide an alpha-bearing fallback") {

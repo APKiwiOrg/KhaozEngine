@@ -6,8 +6,6 @@
 namespace khaoz::render::canvas {
 namespace {
 
-constexpr uint32_t composite_row = 0x100u;
-
 vector source_bounds(const khaoz_canvas_row& row) {
     return {row.bounds[0], row.bounds[1], row.bounds[0] + row.bounds[2], row.bounds[1] + row.bounds[3]};
 }
@@ -130,7 +128,7 @@ void layers::close(uint32_t index) {
                             static_cast<float>(visible.height) * inverse_height};
     composite.extra[1] = {0.5F * inverse_width, 0.5F * inverse_height, 0, 0};
     composite.color = {1, 1, 1, layer.opacity};
-    composite.meta[0] = composite_row;
+    composite.meta[0] = layer_composite;
     composite.meta[3] = layer.image.mask != 0;
     if (layer.device_pixels)
         scopes_.place_device(composite);

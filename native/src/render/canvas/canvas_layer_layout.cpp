@@ -21,8 +21,8 @@ std::optional<layer_layout> crop_layer(const layer_region& region, const transfo
         return static_cast<uint32_t>(std::clamp(std::ceil(scaled_extent), 1.0F, static_cast<float>(pixel_limit)));
     };
     if (axis_aligned(display)) {
-        const auto x = std::floor(visible[0]);
-        const auto y = std::floor(visible[1]);
+        const auto x = 2 * std::floor(visible[0] * 0.5F);
+        const auto y = 2 * std::floor(visible[1] * 0.5F);
         const layer_size size{pixels(visible[2] - x), pixels(visible[3] - y)};
         auto content = display;
         content.x[2] -= x;

@@ -39,7 +39,7 @@ std::uint64_t upper_half() noexcept {
 
 } // namespace
 
-TEST_CASE("guard clears the upper register halves that a caller left in use") {
+TEST_CASE("guard clears the upper register halves that a caller left in use" * doctest::test_suite("abi_registers")) {
     if (!khaoz::abi::processor_has_avx) {
         khaoz::test::skip_case("This processor has no AVX.");
         return;

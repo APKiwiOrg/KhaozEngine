@@ -18,6 +18,11 @@ target_link_libraries(khaoz_native_tests PRIVATE khaoz_native_objects khaoz_nati
 include("${PROJECT_SOURCE_DIR}/cmake/Doctest.cmake")
 
 khaoz_add_doctest(khaoz_native_abi nonempty --test-suite=abi)
+if(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    khaoz_add_doctest(abi.GuardClearsTheUpperRegisterHalves 1 --test-suite=abi_registers)
+    # A processor without AVX skips, which the required tests refuse on a hosted job.
+    set_tests_properties(abi.GuardClearsTheUpperRegisterHalves PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 khaoz_add_doctest(doctest.RefusesEmptySelection nonempty --test-suite=abi --test-case=khaoz-missing-case)
 set_tests_properties(doctest.RefusesEmptySelection PROPERTIES WILL_FAIL TRUE)
 

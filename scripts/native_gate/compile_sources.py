@@ -9,7 +9,6 @@ from .steps import StepFailed
 class CompileSources:
     def __init__(self, gate):
         self.root = gate.root
-        self.build = gate.build_folder.folder
         self.record = gate.run / "native-compile-start.json"
         self.started = read_json(self.record)
 
@@ -34,6 +33,4 @@ class CompileSources:
 
     def check_ctime(self, path, ctime):
         if self.started is not None and (ctime is None or ctime > self.started):
-            (self.build / ".ninja_log").unlink(missing_ok=True)
-            (self.build / "CMakeCache.txt").unlink(missing_ok=True)
             raise StepFailed(f"{path} changed during the native compile. Commit or restore the native changes and run it again.")

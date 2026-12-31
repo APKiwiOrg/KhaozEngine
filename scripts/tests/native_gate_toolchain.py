@@ -39,7 +39,7 @@ def fail(message):
 
 def included(source, native):
     files = [source]
-    for name in re.findall(r'#include "([^"]+)"', source.read_text()):
+    for name in re.findall(r'#(?:include|import) "([^"]+)"', source.read_text()):
         path = next(path for path in (source.parent / name, native / "include" / name) if path.exists())
         files += included(path, native)
     return files

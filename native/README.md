@@ -8015,9 +8015,10 @@ configure and build step with all domains and the `khaoz_native` target. Both us
 folder and lock. The targeted build leaves the test programs and the full build receipt for the gate,
 which reuses the library's objects when it builds the remaining targets.
 
-When a new native file could shadow an existing literal include, the shared build step makes Ninja revisit
-the files that include that name. It records the start of the first compile across build slices. If a
-native input changes after that point, the build fails and invalidates its outputs for the next run.
+Ninja knows only the headers that a source read last time. When a new native file could hide one of them, the
+shared build step makes Ninja compile every file again that includes that name. If a native file changes while the
+library compiles, even when the change is taken back, the build fails and the next one compiles what that file
+reaches. It keeps all other objects.
 
 Incremental staging requires the committed `native/` tree and checks it again before publishing.
 It reuses byte checks in the worktree for files with the same committed blob and filesystem identity.

@@ -1,5 +1,6 @@
 """Steps that build the native library, run its tests and check it, and the guards of the repository."""
 
+from functools import partial
 import os
 import re
 import shutil
@@ -58,7 +59,7 @@ class NativeCompile(Step):
         try:
             # Ninja builds everything that its log does not name.
             renew(gate, gate.preset, paths, digest(self.compiler(gate)), list(folder.glob(".ninja_log")),
-                  added_readers=include_readers)
+                  readers=partial(include_readers, gate.tree))
             self._configure(log, folder)
             left = budget - (time.monotonic() - started) if budget else None
             if budget and left < budget / 3:

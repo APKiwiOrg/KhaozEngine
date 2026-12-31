@@ -52,6 +52,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_sample_ground(khaoz_worldstore_token lease, 
 }
 
 khaoz_status KHAOZ_CALL khaoz_tiles_read_heights(khaoz_worldstore_token lease, const khaoz_tiles_read_context* context,
+                                                 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Wire widths.
                                                  std::uint32_t kind, std::int32_t plane,
                                                  const khaoz_tiles_height_point* points, std::uint32_t count,
                                                  khaoz_tiles_height_result* heights,
@@ -62,12 +63,13 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_heights(khaoz_worldstore_token lease, c
         const std::array destinations{output_range(heights, count)};
         if (!clear_product_records(inputs, destinations, outcome, refusal) || kind > KHAOZ_TILES_HEIGHT_WALK)
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        const auto need = kind == KHAOZ_TILES_HEIGHT_WALK ? product_need::catalog : product_need::world;
+        const auto height_kind = static_cast<khaoz_tiles_height_kind>(kind);
+        const auto need = height_kind == KHAOZ_TILES_HEIGHT_WALK ? product_need::catalog : product_need::world;
         const auto evaluate = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
             const auto view = product_view_of(*owner, need);
             const std::span source(points, count);
             const std::span destination(heights, count);
-            switch (kind) {
+            switch (height_kind) {
             case KHAOZ_TILES_HEIGHT_LATTICE:
                 read_heights<bilinear_height>(scope, view, plane, source, destination, failure);
                 break;

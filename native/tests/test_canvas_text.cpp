@@ -2,6 +2,7 @@
 #include "render/text/font_registry.hpp"
 #include "render/text/pen.hpp"
 #include "text_test_font.hpp"
+#include "text_test_letter.hpp"
 
 #include <doctest/doctest.h>
 
@@ -19,6 +20,7 @@ namespace {
 
 using namespace khaoz::render::canvas;
 namespace text = khaoz::render::text;
+using khaoz::test::text::draw;
 using khaoz::test::text::font_file;
 using khaoz::test::text::open_font;
 using khaoz::test::text::put16;
@@ -181,9 +183,9 @@ TEST_SUITE("CanvasText") {
             const double quarters = std::floor(((20 + (double{wide} - advance)) * scale + tie) * 4 + 0.5);
             const double whole = std::floor(quarters / 4);
             const float units = face->scale(style.size) * scale;
-            const auto box = face->outlines().box(
-                {face->find(last).index, units, {face->lines(), units}, static_cast<float>(quarters / 4 - whole)});
-            return whole + box.left;
+            const text::letter_shape shape{
+                face->find(last).index, units, {face->lines(), units}, static_cast<float>(quarters / 4 - whole)};
+            return whole + draw(*face, shape).box.left;
         };
         for (const uint32_t flags :
              {uint32_t{0}, uint32_t{KHAOZ_TEXT_NO_KERNING}, uint32_t{KHAOZ_TEXT_EQUAL_FIGURES},
@@ -233,6 +235,34 @@ TEST_SUITE("CanvasText") {
                 CHECK(std::abs(thick.bounds[0] + thick.bounds[2] - exact.bounds[0] - exact.bounds[2]) <= 1);
             }
             CHECK(font.measure(line, {16, 0, 0.5F, 0}) == font.measure(line, {16, 0, 0, 0}));
+        }
+    }
+
+    TEST_CASE("An outline and a shadow lie around the letters that they belong to") {
+        const open_font font{shipped_file()};
+        for (const float scale : {1.0F, 2.0F}) {
+            CAPTURE(scale);
+            page input;
+            input.open_scale(scale);
+            // Its width is a whole number of pixels, and the deviation of its blur is half of its radius.
+            input.write(font.token(), u"HI", {20, 8}, {16, 0, 0, 0});
+            input.write(font.token(), u"HI", {20, 8}, {16, 0, 0, 0}).parameters[0] = 3;
+            input.write(font.token(), u"HI", {20, 9}, {16, 0, 0, 0}).parameters[1] = 4;
+            input.add(KHAOZ_CANVAS_TRANSFORM_END);
+            plan display;
+            display.read(input.list());
+            const auto letters = display.instances();
+            REQUIRE(letters.size() == 6);
+            for (size_t index = 0; index < 2; ++index) {
+                for (size_t side = 0; side < 4; ++side) {
+                    const float outwards = side < 2 ? -scale : scale;
+                    const float down = side % 2 == 1 ? scale : 0;
+                    CHECK(letters[2 + index].bounds[side] == letters[index].bounds[side] + 3 * outwards);
+                    CHECK(letters[4 + index].bounds[side] == letters[index].bounds[side] + 6 * outwards + down);
+                }
+            }
+            CHECK(display.letters().use().pages == 1);
+            CHECK(display.letters().use().bytes == uint64_t{1024} * 1024);
         }
     }
 
@@ -343,6 +373,24 @@ TEST_SUITE("CanvasText") {
         CHECK(with([](page& input) { input.texts[1].start = 4; }) == KHAOZ_CANVAS_REASON_TEXT);
         CHECK(with([](page& input) { input.texts[1].unit_count = 0xffffffff; }) == KHAOZ_CANVAS_REASON_TEXT);
         CHECK(with([](page& input) { input.texts[1].font = 0; }) == KHAOZ_CANVAS_REASON_FONT);
+
+        for (const size_t edge : {size_t{0}, size_t{1}}) {
+            const auto with_edge = [&](float value) {
+                return with([&](page& input) { input.rows[1].parameters[edge] = value; });
+            };
+            CHECK(with_edge(endless) == KHAOZ_CANVAS_REASON_NONFINITE);
+            CHECK(with_edge(-0.1F) == KHAOZ_CANVAS_REASON_RANGE);
+            CHECK(with_edge(32) == KHAOZ_CANVAS_REASON_NONE);
+            CHECK(with_edge(32.1F) == KHAOZ_CANVAS_REASON_RANGE);
+            for (const float value : {16.0F, 16.1F}) {
+                page scaled;
+                scaled.open_scale(2);
+                scaled.write(font.token(), u"A", {5, 5}, {20, 0, 0, 0}).parameters[edge] = value;
+                scaled.add(KHAOZ_CANVAS_TRANSFORM_END);
+                CHECK(refused(display, scaled, 1) ==
+                      (value == 16 ? KHAOZ_CANVAS_REASON_NONE : KHAOZ_CANVAS_REASON_RANGE));
+            }
+        }
 
         page collapsed;
         collapsed.open_scale(0);

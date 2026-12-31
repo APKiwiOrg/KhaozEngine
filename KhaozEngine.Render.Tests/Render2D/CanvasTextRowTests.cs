@@ -1,0 +1,41 @@
+using System.Linq;
+using System.Numerics;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Render2D;
+using KhaozEngine.Render2D.Internal;
+using KhaozEngine.Tests.Native;
+using Xunit;
+
+namespace KhaozEngine.Tests.Render2D;
+
+public sealed class CanvasTextRowTests
+{
+    static readonly Vector4 Ink = new(1, 0.9f, 0.8f, 1), Dark = new(0.1f, 0, 0, 1), Clear = new(1, 1, 1, 0);
+
+    [NativeFact]
+    public void A_shadow_and_an_outline_lie_under_the_whole_text_and_share_it()
+    {
+        khaoz_canvas_row[] rows = Rows(new CanvasTextOutline(2, Dark), new CanvasTextShadow(new Vector2(1, 3), 4, Dark));
+        Assert.Equal([(6f, 10f, 2f, 4f), (5f, 7f, 2f, 0f), (5f, 7f, 0f, 0f)],
+            rows.Select(row => (row.bounds[0], row.bounds[1], row.parameters[0], row.parameters[1])));
+        Assert.Equal([Dark.X, Dark.X, Ink.X], rows.Select(row => row.color[0]));
+        Assert.All(rows, row => Assert.Equal(1u, row.data));
+    }
+
+    [NativeFact]
+    public void An_outline_or_a_shadow_that_would_not_show_is_no_row()
+    {
+        Assert.Single(Rows(default, default));
+        Assert.Single(Rows(new CanvasTextOutline(0, Dark), new CanvasTextShadow(Vector2.One, 3, Clear)));
+        khaoz_canvas_row[] rows = Rows(new CanvasTextOutline(2, Clear), new CanvasTextShadow(Vector2.One, 3, Dark));
+        Assert.Equal([0f, 0f], rows.Select(row => row.parameters[0]));
+    }
+
+    static khaoz_canvas_row[] Rows(CanvasTextOutline outline, CanvasTextShadow shadow)
+    {
+        using var font = new NativeFont(DefaultFont.Bytes);
+        var rows = new CanvasRows();
+        rows.Text(font, "Text", new Vector2(5, 7), new khaoz_text_style { size = 14 }, Ink, outline, shadow);
+        return rows.Written.ToArray();
+    }
+}

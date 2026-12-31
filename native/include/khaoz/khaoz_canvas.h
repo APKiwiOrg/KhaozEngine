@@ -13,6 +13,8 @@ extern "C" {
 #define KHAOZ_CANVAS_MAX_ROWS 65536u
 #define KHAOZ_CANVAS_MAX_NESTING 32u
 #define KHAOZ_CANVAS_MAX_LETTERS 1048576u
+/* The widest outline and the softest shadow of a text, in device pixels. */
+#define KHAOZ_CANVAS_MAX_TEXT_EDGE 32u
 
 typedef uint64_t khaoz_canvas_token;
 

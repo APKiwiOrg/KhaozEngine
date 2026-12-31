@@ -2,6 +2,7 @@ render.Abi.Descriptors
 render.Cpu.CanvasPlan
 render.Cpu.CanvasText
 render.Cpu.CanvasWarmMemory
+render.Cpu.TextEdges
 render.Cpu.TextFont
 render.Cpu.TextHeights
 render.Cpu.TextLines

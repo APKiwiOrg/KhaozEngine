@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Render3D;
 /// <summary>
 /// Expected pixels of text: each outline, 16 by 16 samples a pixel, on the nearest quarter pixel across and with the
 /// baseline on a whole one. The lines on which small letters end stand on whole pixels. Thicker letters hold every
-/// sample that is near enough to the outline.
+/// sample that is near enough to the outline, and so does the band around a letter, which has round corners here.
 /// </summary>
 internal sealed class CanvasTextReference(FontOutlines font, int width, int height)
 {
@@ -20,7 +20,8 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
     internal Vector4[] Pixels { get; } = new Vector4[width * height];
 
     internal void Text(string text, Vector2 place, float size, Vector4 color, Vector2 scale, Vector2 move,
-        float opacity = 1, bool additive = false, Func<Vector2, bool>? clip = null, float thicken = 0)
+        float opacity = 1, bool additive = false, Func<Vector2, bool>? clip = null, float thicken = 0,
+        float outline = 0, float soft = 0)
     {
         var group = new Vector4[width * height];
         double unit = size / (double)font.Em;
@@ -30,7 +31,14 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
         {
             int letter = font.Letter(character);
             double left = Math.Floor(((place.X + pen) * scale.X + move.X + Tie) * 4 + 0.5) / 4;
-            Letter(group, letter, new Vector2((float)left, baseline), scale * (float)unit, color, scale * thicken / 2);
+            float[] ink = new float[width * height];
+            Letter(ink, letter, new Vector2((float)left, baseline), scale * (float)unit, scale * thicken / 2, scale * outline);
+            if (soft != 0) ink = Blurred(Blurred(ink, soft / 2 * scale.X, 1), soft / 2 * scale.Y, width);
+            for (int index = 0; index < group.Length; index++)
+            {
+                float alpha = color.W * ink[index];
+                group[index] = new Vector4(color.X * alpha, color.Y * alpha, color.Z * alpha, alpha) + group[index] * (1 - alpha);
+            }
             pen += font.Advance(letter) * unit;
         }
         for (int index = 0; index < group.Length; index++)
@@ -42,11 +50,26 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
         }
     }
 
-    void Letter(Vector4[] group, int letter, Vector2 pen, Vector2 unit, Vector4 color, Vector2 growth)
+    // A bell curve in one direction, whose neighbours are this many pixels away.
+    static float[] Blurred(float[] ink, float deviation, int step)
+    {
+        int far = (int)MathF.Ceiling(4 * deviation);
+        float[] weights = [.. Enumerable.Range(-far, 2 * far + 1).Select(away => MathF.Exp(-away * away / (2 * deviation * deviation)))];
+        float sum = weights.Sum();
+        var result = new float[ink.Length];
+        for (int index = 0; index < ink.Length; index++)
+        for (int away = -far; ink[index] != 0 && away <= far; away++)
+            if (index + away * step is int near && near >= 0 && near < ink.Length)
+                result[near] += ink[index] * weights[away + far] / sum;
+        return result;
+    }
+
+    void Letter(float[] ink, int letter, Vector2 pen, Vector2 unit, Vector2 thicker, Vector2 outline)
     {
         var lines = font.Lines(letter);
         if (lines.Count == 0) return;
-        Func<float, float> rows = Rows(lines, unit.Y, growth.Y);
+        Func<float, float> rows = Rows(lines, unit.Y, thicker.Y);
+        Vector2 growth = thicker + outline;
         Vector2 low = new(float.MaxValue), high = new(float.MinValue);
         for (int index = 0; index < lines.Count; index++)
         {
@@ -103,11 +126,7 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
                 }
             }
             for (int x = left; x < right; x++)
-            {
-                float alpha = color.W * inside[x - left] / (Samples * Samples);
-                ref Vector4 pixel = ref group[y * width + x];
-                pixel = new Vector4(color.X * alpha, color.Y * alpha, color.Z * alpha, alpha) + pixel * (1 - alpha);
-            }
+                ink[y * width + x] = inside[x - left] / (float)(Samples * Samples);
         }
     }
 

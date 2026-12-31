@@ -49,16 +49,10 @@ const placed_letter* letter_pages::find(const letters& from, glyph shape, uint32
 }
 
 const placed_letter& letter_pages::add(letters& to, glyph shape, uint32_t quarter) {
-    const truetype& outlines = to.face_->outlines();
-    const letter_shape drawn = to.drawn(shape, quarter);
-    const letter_box box = outlines.box(drawn);
     const size_t first = fresh_pixels_.size();
-    const auto bytes = static_cast<size_t>(box.width()) * static_cast<size_t>(box.height());
     fresh_.reserve(fresh_.size() + 1);
-    fresh_pixels_.resize(first + bytes);
     try {
-        outlines.draw(drawn, box, std::span{fresh_pixels_}.subspan(first));
-        const placed_letter place = reserve(box);
+        const placed_letter place = reserve(to.face_->outlines().draw(to.drawn(shape, quarter), fresh_pixels_));
         const auto entry = to.places_.insert_or_assign(letter_key(shape, quarter), place).first;
         fresh_.push_back({place, first});
         return entry->second;

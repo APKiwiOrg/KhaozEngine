@@ -31,13 +31,15 @@ struct drawn_letter {
     }
 };
 
+inline drawn_letter draw(const render::text::font& face, const render::text::letter_shape& shape) {
+    drawn_letter result{};
+    result.box = face.outlines().draw(shape, result.pixels);
+    return result;
+}
+
 inline drawn_letter draw(const render::text::font& face, char32_t code, const render::text::height_fit& heights,
                          float growth = 0) {
-    const render::text::letter_shape shape{face.find(code).index, heights.scale(), heights, 0.25F, growth};
-    drawn_letter result{face.outlines().box(shape), {}};
-    result.pixels.resize(static_cast<size_t>(result.box.width()) * static_cast<size_t>(result.box.height()));
-    face.outlines().draw(shape, result.box, result.pixels);
-    return result;
+    return draw(face, {face.find(code).index, heights.scale(), heights, 0.25F, growth});
 }
 
 } // namespace khaoz::test::text

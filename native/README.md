@@ -2768,7 +2768,7 @@ bottom right and bottom left. Array field indices in the table start at zero.
 | Triangles | One triangle per row. `bounds` holds positions A and B. `radii.xy` holds position C, and `radii.zw` holds UV A. `parameters` holds UV B and UV C. `color` is color A. `extra[0..7]` holds colors B and C. `data` can name a picture. |
 | Shadow | `bounds` and `radii` describe the original box. `parameters` gives x and y offset, spread and Gaussian sigma, all in author units. Flags choose inset or outer knockout. `color` is the shadow tint. |
 | Clip begin and end | The begin row takes `bounds` and `radii`. The shader intersects nested clips. |
-| Text | One line of text, one instance for each letter that shows. `bounds.xy` is its left end at the height of the ascent, as for `SpriteBatch.DrawString`. `color` is the ink. `data` names an entry of the text table. |
+| Text | One line of text, one instance for each letter that shows. `bounds.xy` is its left end at the height of the ascent, as for `SpriteBatch.DrawString`. `color` is the ink. `data` names an entry of the text table. `parameters[0]` draws the letters with a band of this width around them, and `parameters[1]` blurs them with this radius. |
 | Transform begin and end | `extra[0..2]` and `extra[4..6]` on the begin row contain the two affine rows. Each row has x coefficient, y coefficient and translation. |
 | Layer begin and end | The begin row clips its content to `bounds`. `parameters[0]` is opacity from zero to one. `extra` carries the same affine fields as a transform. A nonzero `data` selects a picture whose alpha masks the composite. |
 
@@ -2812,10 +2812,21 @@ keeps its weight at every scale. A stroke gains at most a 24th of the size, beca
 fill up beyond that in small text. Browsers on macOS thicken text too, light text on dark by about 0.45 pixels at 13 to
 18 pixels and dark text on light by about 0.15.
 
-A letter is drawn once for each size, quarter and `thicken` and kept in pages of one byte a pixel, 1024 pixels wide and high. No
-place of a page is written twice. A page that was not used for 240 recordings goes back as a whole, and the frames that
-still show it hold its texture. The pool holds 16 pages. A recording that needs more gets them, and
-`letter_pages_over_limit` says how many. Letters outside the clip or the target take no room.
+An outline and a shadow are rows of their own under the letters, and `CanvasRows.Text` writes them in the right order:
+the shadow of the whole text, its outline, then the letters, so no outline lies on the ink of a neighbour. The three
+rows name one entry of the text table, and text without an outline or a shadow is one row as before. The band goes
+around the letter with its fitted heights and its `thicken`, has sharp corners up to four times its width as in
+browsers, and may fill a hole. The blur is the bell curve of `text-shadow` in CSS, whose deviation is half of the
+radius. It follows the band, so a shadow row with both numbers is the shadow of the outlined letter. Neither may
+exceed 32 device pixels, otherwise the row is refused as `RANGE`. The rows of a text overlap letter by letter, so an
+outline that is not opaque gets darker where two letters meet, and a shadow between two letters is a little lighter
+than in a browser, which blurs all of them at once. Chromium on macOS draws a band about half a device pixel narrower
+on each side than `-webkit-text-stroke` asks for. This one is as wide as asked.
+
+A letter is drawn once for each size, quarter, `thicken`, outline and blur and kept in pages of one byte a pixel, 1024
+pixels wide and high. No place of a page is written twice. A page that was not used for 240 recordings goes back as a
+whole, and the frames that still show it hold its texture. The pool holds 16 pages. A recording that needs more gets
+them, and `letter_pages_over_limit` says how many. Letters outside the clip or the target take no room.
 
 A box, a picture and the letters of one page can share a draw, because the page is bound beside the picture.
 

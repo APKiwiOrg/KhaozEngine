@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 namespace khaoz::render::text {
 
@@ -28,6 +29,9 @@ struct letter_shape {
     float shift;
     // How far every edge moves outwards, in font units.
     float growth{};
+    // The band around the grown letter, and the deviation of the blur that follows, both in font units.
+    float outline{};
+    float blur{};
 };
 
 // Whole pixels from the pen on the baseline, downwards.
@@ -58,9 +62,8 @@ class truetype {
     [[nodiscard]] vertical_extent vertical_box(uint32_t letter) const;
     // Covers the letter however its heights are fitted. It takes a fraction of the time of the exact box.
     [[nodiscard]] letter_box rough_box(const letter_shape& letter) const;
-    [[nodiscard]] letter_box box(const letter_shape& letter) const;
-    // One byte a pixel, the part of it that the outline covers.
-    void draw(const letter_shape& letter, const letter_box& box, std::span<uint8_t> pixels) const;
+    // Adds one byte a pixel, the part of it that the letter covers, row by row.
+    [[nodiscard]] letter_box draw(const letter_shape& letter, std::vector<uint8_t>& pixels) const;
 
   private:
     struct reader;

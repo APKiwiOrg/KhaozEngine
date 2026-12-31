@@ -285,6 +285,25 @@ TEST_SUITE("TextFont") {
         CHECK(refusal_of(file.write()).reason == KHAOZ_TEXT_REASON_FONT_DATA);
     }
 
+    TEST_CASE("Glyph bounds use em units and do not substitute for missing scalars") {
+        const open_font font{shipped_file()};
+        khaoz_text_glyph_bounds glyph{};
+        khaoz_text_refusal refusal{};
+        REQUIRE(khaoz_text_font_glyph_bounds(font.token(), U'x', &glyph, &refusal) == KHAOZ_OK);
+        CHECK(glyph.left < glyph.right);
+        CHECK(glyph.right < 1);
+        CHECK(glyph.top < -0.3F);
+        CHECK(glyph.top > -1);
+
+        REQUIRE(khaoz_text_font_glyph_bounds(font.token(), 0x10ffff, &glyph, &refusal) == KHAOZ_OK);
+        CHECK(glyph.left == 0);
+        CHECK(glyph.right == 0);
+        CHECK(glyph.top == 0);
+        CHECK(glyph.bottom == 0);
+        CHECK(khaoz_text_font_glyph_bounds(font.token(), 0xd800, &glyph, &refusal) != KHAOZ_OK);
+        CHECK(refusal.reason == KHAOZ_TEXT_REASON_RANGE);
+    }
+
     TEST_CASE("Each wrong argument is refused with its own reason") {
         const bytes shipped = shipped_file();
         const open_font font{shipped};

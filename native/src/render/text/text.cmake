@@ -9,7 +9,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_text_font.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_text_heights.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_lines.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_text_strokes.cpp")
-    khaoz_add_doctest(render.Cpu.TextFont 10 --test-suite=TextFont)
+    khaoz_add_doctest(render.Cpu.TextFont 11 --test-suite=TextFont)
     khaoz_add_doctest(render.Cpu.TextHeights 6 --test-suite=TextHeights)
     khaoz_add_doctest(render.Cpu.TextLines 9 --test-suite=TextLines)
     khaoz_add_doctest(render.Cpu.TextStrokes 6 --test-suite=TextStrokes)

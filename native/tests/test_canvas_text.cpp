@@ -317,6 +317,29 @@ TEST_SUITE("CanvasText") {
         CHECK(display.runs()[1].count == 2);
     }
 
+    TEST_CASE("An exact-height glyph does not borrow the fitted glyph from the same page") {
+        const open_font font{shipped_file()};
+        khaoz_text_glyph_bounds bounds{};
+        REQUIRE(khaoz_text_font_glyph_bounds(font.token(), U'x', &bounds, nullptr) == KHAOZ_OK);
+        const auto top_at = [&](float size, uint32_t flags, plan& display) {
+            page input;
+            input.write(font.token(), u"x", {10, 32 - text::fonts().get(font.token())->metrics(size).ascent},
+                        {size, 0, 0, flags});
+            display.read(input.list());
+            REQUIRE(display.instances().size() == 1);
+            return display.instances()[0].bounds[1];
+        };
+        plan display;
+        bool changed = false;
+        for (float size : {10.0F, 11.0F, 12.0F, 13.0F, 14.0F, 15.0F, 16.0F, 17.0F, 18.0F}) {
+            const float fitted = top_at(size, 0, display);
+            const float exact = top_at(size, KHAOZ_TEXT_NO_HEIGHT_FIT, display);
+            CHECK(exact == std::floor(32 + bounds.top * size + 1.0F / 128));
+            changed = changed || fitted != exact;
+        }
+        CHECK(changed);
+    }
+
     TEST_CASE("A text row that cannot be drawn names its reason and its row") {
         const open_font font{shipped_file()};
         plan display;
@@ -338,7 +361,7 @@ TEST_SUITE("CanvasText") {
         CHECK(with([](page& input) { input.texts[1].style.thicken = endless; }) == KHAOZ_CANVAS_REASON_NONFINITE);
         CHECK(with([](page& input) { input.texts[1].style.thicken = -0.1F; }) == KHAOZ_CANVAS_REASON_RANGE);
         CHECK(with([](page& input) { input.texts[1].style.thicken = 16.1F; }) == KHAOZ_CANVAS_REASON_RANGE);
-        CHECK(with([](page& input) { input.texts[1].style.flags = 16; }) == KHAOZ_CANVAS_REASON_FLAGS);
+        CHECK(with([](page& input) { input.texts[1].style.flags = 32; }) == KHAOZ_CANVAS_REASON_FLAGS);
         CHECK(with([](page& input) { input.texts[1].start = 2; }) == KHAOZ_CANVAS_REASON_TEXT);
         CHECK(with([](page& input) { input.texts[1].start = 4; }) == KHAOZ_CANVAS_REASON_TEXT);
         CHECK(with([](page& input) { input.texts[1].unit_count = 0xffffffff; }) == KHAOZ_CANVAS_REASON_TEXT);

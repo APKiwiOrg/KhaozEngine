@@ -105,4 +105,6 @@ internal enum ThemeRefusal
     FileChanged,
     /// <summary>The native renderer could not open the font.</summary>
     FontDecode,
+    /// <summary>The icon font has no outline for the mapped letter.</summary>
+    IconGlyphMissing,
 }

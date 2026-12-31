@@ -42,6 +42,8 @@ internal sealed class Theme
     /// <summary>The index of the font of the icons, -1 for a theme without icons.</summary>
     internal int IconFont { get; }
 
+    internal IEnumerable<RawIcon> Icons => _icons.Values;
+
     internal ThemeTable Ordinary { get; }
 
     /// <summary>The table for a small window. The rows are the same as in the ordinary one.</summary>

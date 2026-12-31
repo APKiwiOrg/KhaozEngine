@@ -2878,6 +2878,10 @@ Use `KHAOZ_TEXT_BREAK_NO_WRAP` to keep only explicit line breaks. The width stil
 `KHAOZ_TEXT_BREAK_ELLIPSIS` is set. The internal theme painter sets the em in device pixels, up to 256, and widens
 strokes in device pixels, up to 16. It advances by each CSS line box and supplies a whole device-pixel baseline.
 
+The glyph-bounds query returns the scalar's own outline bounds in em units from its baseline origin. The canvas
+style flag `KHAOZ_TEXT_NO_HEIGHT_FIT` selects exact-height glyphs with separate cached outlines. The theme uses both
+to center icon glyphs without fitting their heights or growing their strokes.
+
 `khaoz_text_break` follows `TextLayout.Wrap`. A line breaks at a run of spaces, at `\n` and at `\r\n`. The spaces at a
 break belong to no line. A longer run of spaces inside a line counts as one space unless `BREAK_KEEP_SPACES` is set. A
 word that is too wide keeps its own line, or is cut between two characters with `BREAK_LONG_WORDS`. Without kerning,

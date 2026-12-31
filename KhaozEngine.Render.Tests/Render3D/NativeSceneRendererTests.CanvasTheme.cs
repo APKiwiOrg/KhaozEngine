@@ -302,11 +302,11 @@ public sealed partial class NativeSceneRendererTests
         internal void Picture(string name, byte[] rgba) =>
             System.IO.File.WriteAllBytes(File(name + ".png"), PngWriter.Encode(rgba, 1, 1));
 
-        internal void Write(string contents)
+        internal void Write(string contents, string fonts = """{"plain":{"file":"font.ttf"}}""")
         {
             System.IO.File.WriteAllBytes(File("font.ttf"), KhaozEngine.Render2D.DefaultFont.Bytes);
             System.IO.File.WriteAllText(File("theme.json"), $$$"""
-                {"format":1,"fonts":{"plain":{"file":"font.ttf"}},
+                {"format":1,"fonts":{{{fonts}}},
                 "texts":{"text":{"font":"plain","size":16,"line":1,"color":"#ffffff"}},
                 {{{contents}}}
                 }

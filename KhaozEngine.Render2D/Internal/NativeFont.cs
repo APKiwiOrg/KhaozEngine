@@ -58,6 +58,14 @@ internal sealed unsafe class NativeFont : IDisposable
         return new(metrics.ascent, metrics.descent);
     }
 
+    internal Vector4 GlyphBounds(int scalar)
+    {
+        khaoz_text_glyph_bounds bounds;
+        khaoz_text_refusal refusal;
+        Check(khaoz_text_font_glyph_bounds(Token, (uint)scalar, &bounds, &refusal), refusal);
+        return new(bounds.left, bounds.top, bounds.right, bounds.bottom);
+    }
+
     internal float Measure(ReadOnlySpan<char> text, khaoz_text_style style)
     {
         fixed (char* units = text)

@@ -137,6 +137,22 @@ khaoz_status KHAOZ_CALL khaoz_text_font_metrics(khaoz_text_font_token font_token
     });
 }
 
+khaoz_status KHAOZ_CALL khaoz_text_font_glyph_bounds(khaoz_text_font_token font_token, uint32_t scalar,
+                                                     khaoz_text_glyph_bounds* bounds, khaoz_text_refusal* refusal) {
+    return call(font_token, refusal, [&] {
+        const auto face = fonts().get(font_token);
+        if (!bounds)
+            throw refused{KHAOZ_TEXT_REASON_DESCRIPTOR};
+        if (scalar > 0x10ffff || (scalar >= 0xd800 && scalar <= 0xdfff))
+            throw refused{KHAOZ_TEXT_REASON_RANGE};
+        const auto& outlines = face->outlines();
+        const auto box = outlines.unit_box(outlines.find(static_cast<char32_t>(scalar)));
+        const float units = face->scale(1);
+        *bounds = {static_cast<float>(box.left) * units, static_cast<float>(box.top) * units,
+                   static_cast<float>(box.right) * units, static_cast<float>(box.bottom) * units};
+    });
+}
+
 khaoz_status KHAOZ_CALL khaoz_text_measure(khaoz_text_font_token font_token, const khaoz_text_style* style,
                                            const uint16_t* text, uint32_t unit_count, float* width,
                                            khaoz_text_refusal* refusal) {

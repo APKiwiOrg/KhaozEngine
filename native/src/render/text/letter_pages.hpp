@@ -23,6 +23,7 @@ struct letter_size {
     float scale_x;
     float scale_y;
     float growth;
+    bool exact_heights{};
 
     auto operator<=>(const letter_size&) const = default;
 };
@@ -54,7 +55,7 @@ class letter_pages {
       public:
         letters(std::shared_ptr<const font> face, const letter_size& size) noexcept
             : face_(std::move(face)), scale_x_(size.scale_x), growth_(size.growth),
-              heights_(face_->lines(), size.scale_y, size.growth) {}
+              heights_(size.exact_heights ? letter_lines{} : face_->lines(), size.scale_y, size.growth) {}
 
         // Covers the letter, and is cheap enough for one that does not show.
         [[nodiscard]] letter_box rough_box(glyph shape, uint32_t quarter) const {

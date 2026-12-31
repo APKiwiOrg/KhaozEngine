@@ -33,8 +33,8 @@ void check_style(const khaoz_text_style& style, uint32_t row) {
         throw input_failure{KHAOZ_CANVAS_REASON_NEGATIVE_SIZE, row};
     if (style.thicken < 0 || style.thicken > KHAOZ_TEXT_MAX_THICKEN)
         throw input_failure{KHAOZ_CANVAS_REASON_RANGE, row};
-    constexpr uint32_t known =
-        uint32_t{KHAOZ_TEXT_NO_KERNING} | KHAOZ_TEXT_EQUAL_FIGURES | KHAOZ_TEXT_COLLAPSE_SPACES | KHAOZ_TEXT_ELLIPSIS;
+    constexpr uint32_t known = uint32_t{KHAOZ_TEXT_NO_KERNING} | KHAOZ_TEXT_EQUAL_FIGURES | KHAOZ_TEXT_COLLAPSE_SPACES |
+                               KHAOZ_TEXT_ELLIPSIS | KHAOZ_TEXT_NO_HEIGHT_FIT;
     if ((style.flags & ~known) != 0)
         throw input_failure{KHAOZ_CANVAS_REASON_FLAGS, row};
 }
@@ -92,8 +92,10 @@ void text_rows::append(const khaoz_canvas_row& row, const source& from, const te
         throw input_failure{KHAOZ_CANVAS_REASON_TRANSFORM, from.row};
 
     const float units = font_->scale(style.size);
-    auto& letters = pages_.open(
-        {from.text->font, units * scale_x, units * scale_y, font_->growth(style.size, style.thicken)}, font_);
+    auto& letters =
+        pages_.open({from.text->font, units * scale_x, units * scale_y, font_->growth(style.size, style.thicken),
+                     (style.flags & KHAOZ_TEXT_NO_HEIGHT_FIT) != 0},
+                    font_);
     const float left = row.bounds[0] * scale_x + mapping.x[2];
     const float baseline =
         std::floor((row.bounds[1] + font_->metrics(style.size).ascent) * scale_y + mapping.y[2] + tie + 0.5F);

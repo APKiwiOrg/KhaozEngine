@@ -21,7 +21,8 @@ enum khaoz_text_flags {
     KHAOZ_TEXT_NO_KERNING = 1u,
     KHAOZ_TEXT_EQUAL_FIGURES = 2u,
     KHAOZ_TEXT_COLLAPSE_SPACES = 4u,
-    KHAOZ_TEXT_ELLIPSIS = 8u
+    KHAOZ_TEXT_ELLIPSIS = 8u,
+    KHAOZ_TEXT_NO_HEIGHT_FIT = 16u
 };
 
 enum khaoz_text_break_options {
@@ -79,6 +80,14 @@ typedef struct khaoz_text_metrics {
     float line_height;
 } khaoz_text_metrics;
 
+/* Outline bounds in em units from the baseline origin, with y downwards. */
+typedef struct khaoz_text_glyph_bounds {
+    float left;
+    float top;
+    float right;
+    float bottom;
+} khaoz_text_glyph_bounds;
+
 typedef struct khaoz_text_break_desc {
     uint32_t size;
     uint32_t version;
@@ -116,6 +125,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_text_font_create(const khaoz_text_font_d
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_text_font_destroy(khaoz_text_font_token font, khaoz_text_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_text_font_metrics(khaoz_text_font_token font, float size,
                                                           khaoz_text_metrics* metrics, khaoz_text_refusal* refusal);
+/* The scalar's own outline bounds. An absent or empty glyph has a zero box. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_text_font_glyph_bounds(khaoz_text_font_token font, uint32_t scalar,
+                                                               khaoz_text_glyph_bounds* bounds,
+                                                               khaoz_text_refusal* refusal);
+
 /* Measures UTF-16 text on one line. A line break in it is a control character and has no width. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_text_measure(khaoz_text_font_token font, const khaoz_text_style* style,
                                                      const uint16_t* text, uint32_t unit_count, float* width,

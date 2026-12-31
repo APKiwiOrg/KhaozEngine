@@ -1566,6 +1566,13 @@ or factor changes. A hard line break is retained even with wrapping off. Text is
 mark omitted text at the line limit or the available height. Text shadow and outline values remain available to the
 future canvas drawing.
 
+### Icons
+
+The worker also checks that each icon name maps to an outline in the icon font. A one-color icon uses the box's ink
+and follows its content tint, greyscale, brightness, opacity and move. The outline is centered in the given square.
+Its horizontal origin snaps to the nearest quarter pixel and its baseline to the nearest whole pixel. Its outline
+keeps the font's original height and stroke weight.
+
 ### Names that a theme does not have
 
 An unknown style looks like its longest known part, so `button.primary.large` looks like `button.primary`, and otherwise

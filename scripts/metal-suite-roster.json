@@ -52,6 +52,7 @@
   ],
   "candidate_prefixes": [
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeTextClipsAtTheCssBaseline",
+    "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeIconsUseTheirOutlineAndStatePaint",
     "KhaozEngine.Tests.Gpu.TemporalDetailExactCostGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.",
     "KhaozEngine.Tests.Gpu.ComputeBufferOrderingGpuTests.",

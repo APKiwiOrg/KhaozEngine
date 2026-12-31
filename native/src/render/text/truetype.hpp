@@ -56,6 +56,7 @@ class truetype {
     [[nodiscard]] int kerning(uint32_t left, uint32_t right) const;
     // Zero for index zero and for a letter without an outline.
     [[nodiscard]] vertical_extent vertical_box(uint32_t letter) const;
+    [[nodiscard]] letter_box unit_box(uint32_t letter) const;
     // Covers the letter however its heights are fitted. It takes a fraction of the time of the exact box.
     [[nodiscard]] letter_box rough_box(const letter_shape& letter) const;
     [[nodiscard]] letter_box box(const letter_shape& letter) const;

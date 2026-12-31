@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render2D.Internal;
@@ -48,6 +49,8 @@ internal sealed class ThemeAssets : IDisposable
     internal float Factor { get; private set; }
 
     internal NativeFont Font(int index) => _fonts[index];
+    internal Vector2 IconCentre(int letter) => _fonts.IconCentre(letter);
+    internal float IconAscent => _fonts.IconAscent;
 
     /// <summary>Prepares a theme, or queues it to start when ApplyReady consumes the active preparation.</summary>
     internal Task Queue(ThemeLibrary library, string name, float factor)

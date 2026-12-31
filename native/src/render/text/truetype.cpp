@@ -206,6 +206,14 @@ vertical_extent truetype::vertical_box(uint32_t letter) const {
     return result;
 }
 
+letter_box truetype::unit_box(uint32_t letter) const {
+    extent units{};
+    if (letter == 0 || stbtt_GetGlyphBox(&reader_->font, static_cast<int>(letter), &units.left, &units.bottom,
+                                         &units.right, &units.top) == 0)
+        return {};
+    return {units.left, -units.top, units.right, -units.bottom};
+}
+
 fine_outline truetype::reader::outline(const letter_shape& letter, call_memory& memory) const {
     stbtt_fontinfo opened = font;
     opened.userdata = &memory;

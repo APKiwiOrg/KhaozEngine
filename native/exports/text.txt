@@ -1,5 +1,6 @@
 khaoz_text_break
 khaoz_text_font_create
 khaoz_text_font_destroy
+khaoz_text_font_glyph_bounds
 khaoz_text_font_metrics
 khaoz_text_measure

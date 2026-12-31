@@ -8,6 +8,7 @@ internal enum khaoz_text_flags
     KHAOZ_TEXT_EQUAL_FIGURES = ((int)(2U)),
     KHAOZ_TEXT_COLLAPSE_SPACES = ((int)(4U)),
     KHAOZ_TEXT_ELLIPSIS = ((int)(8U)),
+    KHAOZ_TEXT_NO_HEIGHT_FIT = ((int)(16U)),
 }
 
 internal enum khaoz_text_break_options
@@ -88,6 +89,17 @@ internal partial struct khaoz_text_metrics
     public float line_height;
 }
 
+internal partial struct khaoz_text_glyph_bounds
+{
+    public float left;
+
+    public float top;
+
+    public float right;
+
+    public float bottom;
+}
+
 internal unsafe partial struct khaoz_text_break_desc
 {
     [NativeTypeName("uint32_t")]
@@ -159,6 +171,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_text_font_metrics([NativeTypeName("khaoz_text_font_token")] ulong font, float size, khaoz_text_metrics* metrics, khaoz_text_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_text_font_glyph_bounds([NativeTypeName("khaoz_text_font_token")] ulong font, [NativeTypeName("uint32_t")] uint scalar, khaoz_text_glyph_bounds* bounds, khaoz_text_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

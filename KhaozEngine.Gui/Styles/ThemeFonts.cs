@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Threading;
 using KhaozEngine.Render2D.Internal;
 
@@ -29,9 +30,28 @@ internal sealed class ThemeFonts : IDisposable
     private readonly Face[] _faces;
     private int _owners = 1;
 
-    private ThemeFonts(Face[] faces) => _faces = faces;
+    private readonly Dictionary<int, Vector2> _iconCentres = [];
+
+    private ThemeFonts(Face[] faces, Theme theme)
+    {
+        _faces = faces;
+        if (theme.IconFont < 0) return;
+        NativeFont face = faces[theme.IconFont].Font;
+        IconAscent = face.VerticalMetrics(1).X;
+        foreach (RawIcon icon in theme.Icons)
+        {
+            if (_iconCentres.ContainsKey(icon.Letter)) continue;
+            Vector4 bounds = face.GlyphBounds(icon.Letter);
+            if (bounds.Z <= bounds.X || bounds.W <= bounds.Y)
+                throw ThemeRefusedException.OfFile(icon.Place, ThemeRefusal.IconGlyphMissing,
+                    theme.Fonts[theme.IconFont].File.RelativePath, "the icon font has no outline for this letter.");
+            _iconCentres.Add(icon.Letter, new((bounds.X + bounds.Z) * 0.5f, (bounds.Y + bounds.W) * 0.5f));
+        }
+    }
 
     internal NativeFont this[int index] => _faces[index].Font;
+    internal float IconAscent { get; }
+    internal Vector2 IconCentre(int letter) => _iconCentres[letter];
 
     internal static ThemeFonts Read(Theme theme, List<ThemeFileStamp> stamps, ThemeFonts? previous)
     {
@@ -46,7 +66,7 @@ internal sealed class ThemeFonts : IDisposable
                 faces[count] = kept?.Retain() ?? Open(stamp);
                 count++;
             }
-            return new ThemeFonts(faces);
+            return new ThemeFonts(faces, theme);
         }
         catch
         {

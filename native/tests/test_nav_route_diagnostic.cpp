@@ -152,7 +152,7 @@ void time_calls(const real_map& real, const std::vector<pair_case>& pairs) {
                 for (const auto& question : questions) {
                     search_goal goal{};
                     goal.anchor = question.goal.anchor;
-                    query->begin(held, {{question.start, goal, question.cell_limit, false}, {}, true});
+                    query->begin(*held, {{question.start, goal, question.cell_limit, false}, {}, true});
                     static_cast<void>(query->run(0));
                 }
         });

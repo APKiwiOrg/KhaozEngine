@@ -1,0 +1,82 @@
+name: Nightly Windows
+
+on:
+  schedule:
+    # The fewest landings and pull requests come between 20 and 22 UTC.
+    - cron: '25 21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A second run waits, so two runs never write to the issue together.
+concurrency:
+  group: nightly-windows-${{ github.ref }}
+  queue: max
+
+jobs:
+  changes:
+    name: Scope
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.due.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: due
+        name: Look for a green nightly run at this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/nightly.py windows due
+
+  vulkan:
+    name: Vulkan
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    uses: ./.github/workflows/cross-platform-gpu.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      pr-stage-source: ''
+      legs: windows-vulkan-native
+      renderer: both
+
+  report:
+    name: Report
+    needs: [changes, vulkan]
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    concurrency:
+      group: nightly-report-main
+      queue: max
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - id: checkout
+        if: ${{ always() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - id: cancellation
+        name: Record cancellation status
+        if: ${{ cancelled() }}
+        run: echo "cancelled=true" >> "$GITHUB_OUTPUT"
+      - name: Report the current run and audit both schedules
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANCELLED: ${{ steps.cancellation.outputs.cancelled }}
+          DUE: ${{ needs.changes.outputs.run }}
+          GREEN: ${{ needs.changes.result == 'success' && needs.vulkan.result == 'success' }}
+        run: python3 -B scripts/nightly.py windows report

@@ -318,8 +318,6 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         auto& patch = result.patches_[i];
         if (!std::ranges::any_of(patch.mask.rows, [](auto row) { return row != 0; }))
             return std::nullopt;
-        if (limits.compiled_faces != nullptr)
-            *limits.compiled_faces += per_patch[i];
         if (const auto& progress = limits.progress; progress.patch != nullptr)
             progress.patch(progress.state, *result.validated_.find(i), patch.mask);
         if (const auto& preparation = limits.preparation; preparation)
@@ -350,8 +348,6 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     else
         result.openings_.reserve(opening_sets);
     for (const auto& [reference, request] : opening_requests) {
-        if (limits.compiled_faces != nullptr)
-            *limits.compiled_faces += request.faces;
         if (const auto& progress = limits.progress; progress.opening != nullptr)
             progress.opening(progress.state, request.faces);
         if (const auto& preparation = limits.preparation; preparation) {

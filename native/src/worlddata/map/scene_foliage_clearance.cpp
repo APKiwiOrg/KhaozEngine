@@ -4,6 +4,7 @@
 #include "effective_annotation_geometry.hpp"
 #include "membership_cold_input.hpp"
 #include "plant_dependencies.hpp"
+#include "plant_ledger.hpp"
 #include "plant_pose_geometry.hpp"
 #include "plant_space.hpp"
 #include "scene_capture_checks.hpp"
@@ -163,8 +164,8 @@ foliage_masks scene_foliage_kernel::masks_in(const foliage::layer& layer, foliag
 
 std::optional<plant_owner> scene_foliage_kernel::owner_for(const fp::FpScope& fp, const foliage::layer& layer,
                                                            scene_dependency_key key, const plant_limits& limits,
-                                                           plant_work& work,
-                                                           plant_dependency_parts* dependencies) const {
+                                                           plant_work& work, plant_dependency_parts* dependencies,
+                                                           plant_ledger* ledger) const {
     const auto found = owner_rows_.find(key);
     if (found == owner_rows_.end())
         return std::nullopt;
@@ -206,10 +207,17 @@ std::optional<plant_owner> scene_foliage_kernel::owner_for(const fp::FpScope& fp
     const auto view = product_->bind_building_intent(facts.view());
     const membership_cold_view prepared(view);
     const exact_xz xz{point.x, point.z};
-    std::size_t charged = 0;
+    plant_face_count compiled{work.faces, ledger};
+    const membership_context_progress progress{
+        &compiled,
+        [](void* state, const validated_ground& ground, const cell_mask& cells) {
+            static_cast<const plant_face_count*>(state)->add(count_faces(ground, cells));
+        },
+        [](void* state, std::size_t faces) {
+            static_cast<const plant_face_count*>(state)->add(static_cast<std::int64_t>(faces));
+        }};
     auto bounds =
-        prepare_plant_bounds(fp, prepared, {xz, xz}, static_cast<std::size_t>(limits.faces - work.faces), &charged);
-    work.faces += static_cast<std::int64_t>(charged);
+        prepare_plant_bounds(fp, prepared, {xz, xz}, static_cast<std::size_t>(limits.faces - work.faces), progress);
     if (const auto* failure = std::get_if<plant_failure>(&bounds)) {
         if (failure->refusal == refusal_reason::out_of_memory)
             throw std::bad_alloc();

@@ -407,6 +407,9 @@ long as the space or graph. A grid of 1000 by 1000 cells with every tenth cell c
 0.1 s, and a dungeon of three floors with 4,320 cells takes 59 bytes a cell and 0.1 ms. The managed grids stay beside
 the copy. (Measured on 30 December 2026 on an Apple M2 Max, the middle of ten rounds.)
 
+The same internal handle can own a [path world](../native/README.md#path-worlds) in place of a map: the loaded blocks of
+a map that is too large for one copy. A search over it gives the routes of the whole map. No public type offers it yet.
+
 The constructor refuses what the copy cannot hold. A grid whose cell size or origin is not finite, a link of an unknown
 kind and a Stair or Drop without a price in `float` each throw `ArgumentException`. So does a graph of another space.
 

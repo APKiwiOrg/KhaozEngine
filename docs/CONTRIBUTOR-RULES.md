@@ -169,6 +169,9 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   A changed theory row value requires a test run to detect. A listed test must not stand behind `#if`. The same script refuses a test of a native category
   whose attribute skips by operating system alone, because the native suites refuse a skipped case on that system.
   Use `[WindowsNativeFact]` or a discoverer that collects the test only where it runs.
+- The rows of a theory are known before the run. Leave `DisableDiscoveryEnumeration` out and use data that xUnit can
+  serialize. Otherwise the test list has one entry and the run many results, and the full GPU suites refuse that,
+  because a missing row would go unnoticed. `scripts/ci-product-trx.py` finds such a test in the pull request.
 - A test that needs private state uses an internal `<Thing>ForTests` seam beside the type, never reflection.
   A seam returns the narrowest thing the test reads: a value, a count, an identity predicate or token, a
   snapshot copy or a genuine read-only view. It never returns a live mutable collection behind an
@@ -379,10 +382,9 @@ fallback full scope, a newer failed attempt, a retained-stage miss or any lookup
 in full. The rules are in
 [Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
 
-`Nightly Mac` runs the complete Metal suite and the headless renderer tooling suite on a Mac at 21:10 UTC, when `main` has
-changed since its last green run. A red run opens an issue with the label `nightly-mac-red` that names the red jobs and
-the commits since that green run, and the next green run closes it. See
-[Nightly Mac run](CROSS-PLATFORM.md#nightly-mac-run).
+`Nightly Mac` runs the complete Metal and headless renderer tooling suites at 21:10 UTC. `Nightly Windows` runs the
+complete Windows Vulkan suite at 21:25 UTC. Each runs its tests when main has changed since its last green result.
+Red, cancelled or missing nights are recorded in that platform's issue. See [Nightly results](CROSS-PLATFORM.md#nightly-results).
 
 Product CI runs the managed native tests in `Test: native-managed-<rid>` against the shipping stage
 and fixture archive uploaded by `Build: native-<rid>`. Each RID has its own build and managed test job
@@ -421,8 +423,10 @@ image comparator for ordinary source tests.
 
 The [shared Metal test build](CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) sets
 `KhaozNativeStageLater=true` to compile the reduced Release solution while the native build runs.
-It compiles under the hosted Mac checkout path to preserve `CallerFilePath` fixture lookup. Each Mac
-restores its shard solution and selects and stages the verified `osx-arm64` library under the
+It compiles under the hosted Mac checkout path to preserve `CallerFilePath` fixture lookup. Each shard
+of a reused landing fetches the archive from the vouching PR run, checks its tree record and compiles
+locally if the archive is unavailable or its tree cannot be verified. Each Mac restores its shard
+solution and selects and stages the verified `osx-arm64` library under the
 [native stage rules for test builds](../native/README.md#verified-staging-and-packaging).
 `dotnet test --no-build` still checks the output library and required domains before starting VSTest.
 
@@ -448,6 +452,16 @@ from the required Product CI run.
 
 With `--tooling` it starts only `Test: tooling`, which runs the whole script manifest and gives no Product CI
 verdict. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
+
+Use `python3 -B scripts/linux-check.py --windows native` for an MSVC compile or native CTest failure.
+Use `python3 -B scripts/linux-check.py --windows managed` for a managed Windows failure. The latter
+builds and runs the Windows product parts selected by the branch diff. Both use hosted Windows
+runners, with an Ubuntu scope job for the managed check.
+
+The hosted full managed checks took about 12 to 14 minutes with a retained native stage. The
+native check took about 28 minutes with its two CTest jobs running in parallel.
+[Managed check timing](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/52880785964)
+and [native check timing](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/52876294049).
 
 ### Hosted timing
 

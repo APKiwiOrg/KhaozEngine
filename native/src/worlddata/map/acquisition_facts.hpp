@@ -34,9 +34,8 @@ class acquisition_facts {
     [[nodiscard]] bool complete() const noexcept { return unavailable_.empty(); }
     [[nodiscard]] const auto& footprints() const noexcept { return footprints_; }
     [[nodiscard]] const auto& acquired_reads() const noexcept { return reads_; }
-    [[nodiscard]] std::span<const effective_surface* const> captured_surfaces() const noexcept {
-        return capture_order_;
-    }
+    /// In the order of their ids, as the managed facts keep them.
+    [[nodiscard]] const auto& captured_surfaces() const noexcept { return surfaces_; }
     [[nodiscard]] acquisition_keys empty_reservations(const acquisition_keys& reservations) const;
     void publish(map_effective_view& view, const acquisition_window& window);
 
@@ -55,7 +54,6 @@ class acquisition_facts {
 
     std::set<std::string, ordinal_less> strings_;
     std::map<std::string_view, captured_surface, ordinal_less> surfaces_;
-    std::vector<const effective_surface*> capture_order_;
     std::map<patch_key_view, patch_answer, surface_detail::key_less> reads_;
     std::map<std::string_view, patch_key_view, ordinal_less> record_ids_;
     std::map<std::string_view, const space_footprint*, ordinal_less> footprints_;

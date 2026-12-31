@@ -189,7 +189,6 @@ void acquisition_facts::add_surface(const effective_surface& value, bool borrowe
             span.domain_tags = tags;
         }
     }
-    capture_order_.push_back(&owned);
 }
 
 void acquisition_facts::read(patch_answer answer, bool digest_vouched) {
@@ -301,7 +300,6 @@ void acquisition_facts::publish(map_effective_view& view, const acquisition_wind
     for (const auto& [id, anchor] : record_ids_)
         record_rows_.push_back({{id, anchor}, window.record_pose(id)});
     std::ranges::sort(record_rows_, acquisition_record_order{}, &space_record_read::reference);
-    decltype(capture_order_){}.swap(capture_order_);
     surfaces_.clear();
     reads_.clear();
     record_ids_.clear();

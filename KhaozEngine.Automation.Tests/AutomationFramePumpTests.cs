@@ -21,6 +21,11 @@ public class AutomationFramePumpTests
         ? AutomationOptions.Off with { CommandTimeout = value }
         : AutomationOptions.Off);
 
+    static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+    static AutomationHost NewHost(ManualClock clock) =>
+        new(AutomationOptions.Off with { CommandTimeout = Deadline }) { Clock = clock };
+
     static readonly InputState Frame = AutomationTestKit.Real(position: new Vector2(1, 2));
 
     [Fact]
@@ -149,7 +154,7 @@ public class AutomationFramePumpTests
         using AutomationHost host = NewHost(TimeSpan.FromMilliseconds(30));
         Task<AutomationReply> reply = host.Submit(AutomationTestKit.Parse("{\"id\":8,\"cmd\":\"state\"}"));
 
-        AutomationReply result = await reply.WaitAsync(TimeSpan.FromSeconds(2));
+        AutomationReply result = await reply;
 
         Assert.Equal("automation command timed out", result.Error);
         Assert.Equal(0, host.IncomingCount);
@@ -158,46 +163,24 @@ public class AutomationFramePumpTests
     [Fact]
     public async Task TimeoutDoesNotClaimAnExecutingSynchronousVerbWasCancelled()
     {
-        using AutomationHost host = NewHost(TimeSpan.FromMilliseconds(50));
-        using var entered = new ManualResetEventSlim();
-        using var release = new ManualResetEventSlim();
+        var clock = new ManualClock();
+        using AutomationHost host = NewHost(clock);
+        Task<AutomationReply>? reply = null;
+        int deadlines = 0;
+        bool openAfterTheDeadline = false;
         host.Register("slow", _ =>
         {
-            entered.Set();
-            release.Wait(TimeSpan.FromSeconds(5));
+            deadlines = clock.Advance(Deadline);
+            openAfterTheDeadline = !reply!.IsCompleted;
             return new JsonObject { ["done"] = true };
         });
-        Task<AutomationReply>? reply = null;
-        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var pump = new Thread(() =>
-        {
-            try
-            {
-                // Submit on the running pump thread so queue scheduling cannot consume the timeout.
-                reply = host.Submit(AutomationTestKit.Parse(
-                    "{\"id\":9,\"cmd\":\"call\",\"name\":\"slow\"}"));
-                host.Pump(Frame);
-                finished.SetResult();
-            }
-            catch (Exception exception) { finished.SetException(exception); }
-        })
-        { IsBackground = true };
-        pump.Start();
 
-        try
-        {
-            Assert.True(entered.Wait(TimeSpan.FromSeconds(2)));
-            await Task.Delay(150);
-            Assert.NotNull(reply);
-            Assert.False(reply.IsCompleted);
-        }
-        finally
-        {
-            release.Set();
-            await finished.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        }
+        reply = host.Submit(AutomationTestKit.Parse("{\"id\":9,\"cmd\":\"call\",\"name\":\"slow\"}"));
+        host.Pump(Frame);
 
-        AutomationReply result = await reply!;
+        Assert.Equal(1, deadlines);
+        Assert.True(openAfterTheDeadline);
+        AutomationReply result = await reply;
         Assert.True(result.IsSuccess);
         Assert.True(result.Ok!["done"]!.GetValue<bool>());
     }
@@ -205,15 +188,17 @@ public class AutomationFramePumpTests
     [Fact]
     public async Task ExpiredStepIsRemovedFromTheWaitList()
     {
-        using AutomationHost host = NewHost(TimeSpan.FromMilliseconds(30));
+        var clock = new ManualClock();
+        using AutomationHost host = NewHost(clock);
         Task<AutomationReply> reply = host.Submit(AutomationTestKit.Parse(
             "{\"id\":10,\"cmd\":\"step\",\"frames\":1000}"));
         host.Pump(Frame);
         Assert.Equal(1, host.WaitingCount);
 
-        AutomationReply result = await reply.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(1, clock.Advance(Deadline));
 
-        Assert.Equal("automation command timed out", result.Error);
+        Assert.True(reply.IsCompleted);
+        Assert.Equal("automation command timed out", (await reply).Error);
         Assert.Equal(0, host.WaitingCount);
     }
 

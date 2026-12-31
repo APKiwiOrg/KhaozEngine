@@ -14,7 +14,7 @@ permissions:
 # A second run waits, so two runs never write to the issue together.
 concurrency:
   group: nightly-mac-${{ github.ref }}
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   changes:
@@ -34,7 +34,7 @@ jobs:
         name: Look for a green nightly run at this commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/nightly-mac.py due
+        run: python3 -B scripts/nightly.py mac due
 
   # The two calls also run after a Scope that failed, because only a clear answer saves the Mac the work.
   metal:
@@ -67,35 +67,33 @@ jobs:
   report:
     name: Report
     needs: [changes, metal, tooling]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.run != 'false' }}
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    concurrency:
+      group: nightly-report-main
+      queue: max
     permissions:
       contents: read
       actions: read
       issues: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        if: ${{ always() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: Open, extend or close the issue of the nightly run
+      - id: cancellation
+        name: Record cancellation status
+        if: ${{ cancelled() }}
+        run: echo "cancelled=true" >> "$GITHUB_OUTPUT"
+      - name: Report the current run and audit both schedules
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          CANCELLED: ${{ steps.cancellation.outputs.cancelled }}
+          DUE: ${{ needs.changes.outputs.run }}
           GREEN: ${{ needs.changes.result == 'success' && needs.metal.result == 'success' && needs.tooling.result == 'success' }}
-        run: python3 -B scripts/nightly-mac.py report
-
-  # A job that ran into its time limit does not cancel the run, so a hang stays a red night.
-  cancelled:
-    name: Cancelled
-    needs: [changes, metal, tooling]
-    if: ${{ cancelled() }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Say that the run has no result
-        run: >-
-          echo "This run was cancelled. It counts as neither green nor red, and the issue stays as it is."
-          >> "$GITHUB_STEP_SUMMARY"
+        run: python3 -B scripts/nightly.py mac report

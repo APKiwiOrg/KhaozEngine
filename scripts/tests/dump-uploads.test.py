@@ -16,6 +16,9 @@ DUMP_NAME = re.compile(r"\.[mh]?dmp\b", re.IGNORECASE)
 VALUE = r"""(?:"[^"]*"|'[^']*'|[^\s,"']+)"""
 RESULTS_FOLDER = re.compile(rf"--results-directory[ =]({VALUE})")
 PAGE_HEAP_FOLDERS = re.compile(rf"windows-page-heap\.ps1[\s\S]*?-Dumps\s+({VALUE}(?:,\s*{VALUE})*)")
+DUMPS_OPTION = re.compile(rf"-Dumps\s+({VALUE}(?:,\s*{VALUE})*)")
+LOCAL_ACTION = re.compile(r"\./(\.github/actions/[\w-]+)/?")
+SCRIPT = re.compile(r"(?<![\w-])((?:native/)?scripts/[\w-]+\.(?:ps1|sh))\b")
 TEST_PLATFORM_DUMP = re.compile(r"--blame-(?:crash|hang)\b(?!-dump-type none)")
 # The folder of these cannot be read from a workflow, so a file that uses one is listed with the reason why it may.
 ELSEWHERE = re.compile(r"--blame-(?:crash|hang)\b|DbgEnableMiniDump|LocalDumps|core_pattern|MiniDumpWriteDump|"
@@ -50,6 +53,12 @@ def dump_folders(env, run):
         yield from RESULTS_FOLDER.findall(run) or [RESULTS]
     for folders in PAGE_HEAP_FOLDERS.findall(run):
         yield from re.findall(VALUE, folders)
+    for script in SCRIPT.findall(run):
+        if script in KNOWN or not (ROOT / script).is_file():
+            continue
+        if "windows-page-heap.ps1" in (text := (ROOT / script).read_text(encoding="utf-8")):
+            for folders in DUMPS_OPTION.findall(text):
+                yield from re.findall(VALUE, folders)
     if env.get("VULKAN_SUITE_DIAGNOSTIC"):
         yield RESULTS
     if env.get("KE_POOL_WATCH_DUMP"):
@@ -65,10 +74,19 @@ def jobs(workflow):
     return workflow.get("jobs") or {"action": workflow.get("runs", {})}
 
 
+def every_step(body):
+    """The steps of a job, with those of the repository's own actions in place of the step that uses one."""
+    for step in body.get("steps") or []:
+        if local := LOCAL_ACTION.fullmatch(step.get("uses") or ""):
+            yield from every_step(read(ROOT / local[1] / "action.yml")["runs"])
+        else:
+            yield step
+
+
 def public_dumps(name, workflow):
     """Everything that can make a dump public, or that this test cannot judge, as text that names the job."""
     for job, body in jobs(workflow).items():
-        steps = body.get("steps") or []
+        steps = list(every_step(body))
         environments = [{**(workflow.get("env") or {}), **(body.get("env") or {}), **(step.get("env") or {})} for step in steps]
         folders = {plain(folder) for step, env in zip(steps, environments) for folder in dump_folders(env, step.get("run") or "")}
         files = [f"{folder}/{inner}{dump}" for folder in sorted(folders) for inner in ("", "attachment/") for dump in DUMPS]
@@ -143,6 +161,8 @@ class DumpUploadTests(unittest.TestCase):
                 (False, "out/report", page_heap), (True, "TestResults/pool/", {"env": pool}),
                 (False, "TestResults/pool/", {"env": {**pool, "KE_POOL_WATCH_DUMP": ""}}),
                 (True, "TestResults", {"env": {"VULKAN_SUITE_DIAGNOSTIC": "page-heap"}}),
+                (True, "${{ runner.temp }}/native-dumps", {"uses": "./.github/actions/native-windows-test"}),
+                (False, "${{ runner.temp }}/native-stage", {"uses": "./.github/actions/native-windows-test"}),
                 (False, "coverage", {}), (False, "score.trx", {})):
             with self.subTest(path=path, step=step):
                 upload = {"uses": "actions/upload-artifact@0", "with": {"path": f"kept.txt\n{path}"}}

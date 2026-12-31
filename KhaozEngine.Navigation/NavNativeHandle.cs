@@ -7,13 +7,15 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Navigation;
 
-/// <summary>Owns one native view of a navigation map, or one native search.</summary>
+/// <summary>Owns one native view of a navigation map or of a path world, or one native search.</summary>
 internal sealed unsafe class NavNativeHandle : SafeHandle
 {
-    private readonly bool _search;
+    private enum Kind : byte { Map, World, Search }
+
+    private readonly Kind _kind;
     private long _pressure;
 
-    private NavNativeHandle(bool search) : base(IntPtr.Zero, ownsHandle: true) => _search = search;
+    private NavNativeHandle(Kind kind) : base(IntPtr.Zero, ownsHandle: true) => _kind = kind;
 
     public override bool IsInvalid => handle == IntPtr.Zero;
 
@@ -22,7 +24,7 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
     /// <summary>Makes a map and tells the collector of the memory it holds outside its heap.</summary>
     internal static NavNativeHandle CreateMap(khaoz_nav_map_desc* desc, long bytes)
     {
-        var owner = new NavNativeHandle(search: false);
+        var owner = new NavNativeHandle(Kind.Map);
         ulong token = 0;
         int status = khaoz_nav_map_create(desc, &token);
         owner.Receive(status, token, "map");
@@ -32,7 +34,7 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
 
     internal NavNativeHandle Exclude(uint areas)
     {
-        var owner = new NavNativeHandle(search: false);
+        var owner = new NavNativeHandle(Kind.Map);
         ulong token = 0;
         int status = khaoz_nav_map_exclude(Token, areas, &token);
         GC.KeepAlive(this);
@@ -40,9 +42,43 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
         return owner;
     }
 
+    /// <summary>Makes the list of loaded blocks that the description names. A refusal gives no list.</summary>
+    internal static NavNativeHandle? CreateWorld(khaoz_nav_world_desc* desc, out khaoz_nav_refusal refusal)
+    {
+        var owner = new NavNativeHandle(Kind.World);
+        ulong token = 0;
+        khaoz_nav_refusal refused;
+        int status = khaoz_nav_world_create(desc, &token, &refused);
+        return owner.ReceiveWorld(status, token, refused, out refusal);
+    }
+
+    /// <summary>A new list with these blocks as well, each in place of the one that was there. This one stays as it is.</summary>
+    internal NavNativeHandle? Put(ReadOnlySpan<ulong> blocks, out khaoz_nav_refusal refusal)
+    {
+        var owner = new NavNativeHandle(Kind.World);
+        ulong token = 0;
+        khaoz_nav_refusal refused;
+        int status;
+        fixed (ulong* first = blocks)
+            status = khaoz_nav_world_put(Token, first, (uint)blocks.Length, &token, &refused);
+        GC.KeepAlive(this);
+        return owner.ReceiveWorld(status, token, refused, out refusal);
+    }
+
+    /// <summary>The same list of a path world for one of its bodies, without some more areas.</summary>
+    internal NavNativeHandle ForBody(uint body, uint excludedAreas)
+    {
+        var owner = new NavNativeHandle(Kind.World);
+        ulong token = 0;
+        int status = khaoz_nav_world_view(Token, body, excludedAreas, &token);
+        GC.KeepAlive(this);
+        owner.Receive(status, token, "world view");
+        return owner;
+    }
+
     internal static NavNativeHandle CreateSearch()
     {
-        var owner = new NavNativeHandle(search: true);
+        var owner = new NavNativeHandle(Kind.Search);
         ulong token = 0;
         int status = khaoz_nav_search_create(&token);
         owner.Receive(status, token, "search");
@@ -60,7 +96,8 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
         GC.KeepAlive(this);
         NavNativeStatus.ThrowIfFailed(status, "start");
         // A point without a start cell reports layer -1, and two such points do not match.
-        return admitted[0] != 0 && admitted[1] != 0 && cells[0].layer >= 0 &&
+        const byte Yes = (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES;
+        return admitted[0] == Yes && admitted[1] == Yes && cells[0].layer >= 0 &&
             cells[0].layer == cells[1].layer && cells[0].x == cells[1].x && cells[0].z == cells[1].z;
     }
 
@@ -80,6 +117,13 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
         return cells;
     }
 
+    private NavNativeHandle? ReceiveWorld(int status, ulong token, khaoz_nav_refusal refused, out khaoz_nav_refusal refusal)
+    {
+        refusal = refused;
+        Receive(status, token, "world");
+        return refused.present == 0 ? this : null;
+    }
+
     private void Receive(int status, ulong token, string what)
     {
         SetHandle(unchecked((nint)token));
@@ -89,6 +133,11 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
     protected override bool ReleaseHandle()
     {
         if (_pressure > 0) GC.RemoveMemoryPressure(_pressure);
-        return (_search ? khaoz_nav_search_release(Token) : khaoz_nav_map_release(Token)) == 0;
+        return _kind switch
+        {
+            Kind.World => khaoz_nav_world_release(Token),
+            Kind.Search => khaoz_nav_search_release(Token),
+            _ => khaoz_nav_map_release(Token),
+        } == 0;
     }
 }

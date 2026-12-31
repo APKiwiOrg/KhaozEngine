@@ -1,6 +1,7 @@
 #include "plant_instances.hpp"
 
 #include "abi/abi_version.hpp"
+#include "plant_ledger.hpp"
 #include "plant_retention.hpp"
 #include "scene_plant_input.hpp"
 
@@ -82,6 +83,8 @@ class preparation {
             return *refused;
         ground_.emplace(std::move(*std::get_if<plant_ground>(&ground)));
         auto clearance = plant_clearance::prepare(scope, *ground_, {.cache_answers = options.cache_clearance}, &work);
+        if (chunk.ledger != nullptr && !chunk.ledger->settle())
+            return plant_status::capacity_exceeded;
         if (const auto* refused = std::get_if<plant_failure>(&clearance))
             return *refused;
         clearance_.emplace(std::move(*std::get_if<plant_clearance>(&clearance)));

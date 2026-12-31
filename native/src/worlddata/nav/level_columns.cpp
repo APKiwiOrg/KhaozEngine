@@ -1,6 +1,7 @@
 #include "level_columns.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace khaoz::worlddata::nav {
@@ -14,6 +15,17 @@ body_size level_columns::size_of(const path_world& list, uint32_t body) noexcept
     const double lift = numbers.radius * (std::sqrt(1.0 + 2.0 * steepest * steepest) - 1.0);
     // Half the room keeps the middle of a column clear for a body that does not quite rest there.
     return {std::max(static_cast<float>(numbers.step), least), room, std::min(static_cast<float>(lift), room * 0.5F)};
+}
+
+bool level_columns::beside_closed(direction column) noexcept {
+    if (!closes_)
+        return false;
+    // The columns at the corners lie in all the blocks around.
+    constexpr std::array corners{direction{-1, -1}, direction{1, -1}, direction{-1, 1}, direction{1, 1}};
+    return std::ranges::any_of(corners, [&](direction to) {
+        const auto place = block_of(column.x + to.x, column.z + to.z);
+        return !at({column.x + to.x, column.z + to.z}) && world_->exists(place);
+    });
 }
 
 void level_columns::enter(block_place place) noexcept {

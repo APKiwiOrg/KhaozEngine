@@ -264,6 +264,19 @@ level_map over_edge() {
     return map;
 }
 
+struct low_floors {
+    float cell, apart;
+};
+
+/// Two floors with little more between them than the body needs.
+level_map low_room(const low_floors& floors) {
+    auto map = storeys();
+    map.cell = floors.cell;
+    set_body(map, {0.15, 0.4});
+    map.fill(1, floors.apart);
+    return map;
+}
+
 /// A strip of its own level lies beside the ground, a step higher.
 level_map strip_beside_ground() {
     level_map map(24, 9, 2);
@@ -830,8 +843,23 @@ std::vector<case_field> height_cases() {
              {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 3.0F, 1.3F, unsaid_yes},
              {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 2.5F, 1.3F, unsaid_no},
              {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.41F, 1.3F, unsaid_no},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.625F, 0.4F, 1.375F, no},
              {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.39F, 1.3F, no},
              {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 0.0F, 1.3F, no},
+             // It hangs on the rim, over the column where a search from there starts.
+             {{node{0, 2, 5}, {0, 10, 5}}, 2.625F, 2.993F, 1.3F, yes},
+         }},
+        {"low room",
+         low_room({0.25F, 0.45F}),
+         {
+             {{node{0, 2, 4}, {0, 10, 4}}, 2.74F, 0.21F, 1.125F, yes},
+             {{node{1, 2, 4}, {1, 10, 4}}, 2.74F, 0.21F, 1.125F, no},
+         }},
+        {"low room, where the ground has a hollow that the bake does not know",
+         low_room({0.5F, 0.53F}),
+         {
+             {{node{0, 2, 4}, {0, 10, 4}}, 5.0F, 0.248F, 2.0F, yes},
+             {{node{1, 2, 4}, {1, 10, 4}}, 5.0F, 0.248F, 2.0F, no},
          }},
         {"on a rail between two decks",
          behind_rail(3.3F, false),
@@ -893,6 +921,35 @@ level_map without_ground(level_map map, nav_test::nav::direction first, std::spa
     return map;
 }
 
+/// Compares each row with a world that has no ground there, and counts the rows that lack a block.
+std::size_t closed_like_no_ground(const case_field& field, nav_test::nav::direction first,
+                                  std::span<const khaoz_nav_block_place> gone) {
+    CAPTURE(field.name);
+    const nav_test::level_world world(field.map, first);
+    std::vector<khaoz_nav_leg_body> bodies;
+    bodies.reserve(field.rows.size());
+    for (const auto& row : field.rows)
+        bodies.push_back(world.body(row.leg, world.at(row.x, row.y, row.z)));
+    world.change(gone);
+    const nav_test::level_world judge(without_ground(field.map, first, gone), first);
+    std::size_t lacking = 0;
+    for (const auto& body : bodies) {
+        CAPTURE(body.feet.x);
+        CAPTURE(body.feet.y);
+        CAPTURE(body.feet.z);
+        std::array asked{body, body};
+        asked[1].close_missing = 1;
+        std::array<khaoz_nav_world_verdict, 2> said{};
+        khaoz_nav_world_verdict right{};
+        REQUIRE(khaoz_nav_world_check_levels(world.token(), asked.data(), 2, said.data()) == KHAOZ_OK);
+        REQUIRE(khaoz_nav_world_check_levels(judge.token(), &body, 1, &right) == KHAOZ_OK);
+        lacking += static_cast<std::size_t>(said[0].verdict == nav_test::lacks);
+        CHECK(said[1].verdict == right.verdict);
+        CHECK(said[1].need.present == 0);
+    }
+    return lacking;
+}
+
 } // namespace
 
 TEST_SUITE("nav_world_levels") {
@@ -918,7 +975,7 @@ TEST_SUITE("nav_world_levels") {
                           ((row.right & unsaid) != 0 ? nav_test::unsure : row.right));
                 }
             }
-            CHECK(asked == 256);
+            CHECK(asked == 262);
             // So many bodies are on their level and walk on towards the waypoint, which lies on a stand.
             CHECK(on_the_level == 38);
         }
@@ -928,34 +985,17 @@ TEST_SUITE("nav_world_levels") {
         const auto first = nav_test::places[2];
         const auto fields = height_cases();
         std::size_t lacking = 0;
-        for (std::size_t i = 0; i < fields.size(); ++i) {
-            const auto& field = fields[i];
-            CAPTURE(field.name);
-            const nav_test::level_world world(field.map, first);
-            // The map lies over a corner of four blocks. One of them is missing, or all the others are.
-            std::vector<khaoz_nav_block_place> gone{{0, 0}, {1, 0}, {0, 1}, {1, 1}};
-            std::ranges::rotate(gone, gone.begin() + static_cast<std::ptrdiff_t>(i % 4));
-            gone.resize(i / 4 % 2 == 0 ? 1 : 3);
-            std::vector<khaoz_nav_leg_body> bodies;
-            bodies.reserve(field.rows.size());
-            for (const auto& row : field.rows)
-                bodies.push_back(world.body(row.leg, world.at(row.x, row.y, row.z)));
-            world.change(gone);
-            const nav_test::level_world judge(without_ground(field.map, first, gone), first);
-            for (auto& body : bodies) {
-                CAPTURE(body.feet.x);
-                CAPTURE(body.feet.y);
-                CAPTURE(body.feet.z);
-                std::array<khaoz_nav_world_verdict, 3> said{};
-                REQUIRE(khaoz_nav_world_check_levels(world.token(), &body, 1, &said[0]) == KHAOZ_OK);
-                REQUIRE(khaoz_nav_world_check_levels(judge.token(), &body, 1, &said[1]) == KHAOZ_OK);
-                body.close_missing = 1;
-                REQUIRE(khaoz_nav_world_check_levels(world.token(), &body, 1, &said[2]) == KHAOZ_OK);
-                lacking += static_cast<std::size_t>(said[0].verdict == nav_test::lacks);
-                CHECK(said[2].verdict == said[1].verdict);
-                CHECK(said[2].need.present == 0);
+        // The map lies over a corner of four blocks. One of them is missing, or all the others are.
+        for (const std::size_t missing : {1U, 3U})
+            for (std::ptrdiff_t turn = 0; turn < 4; ++turn) {
+                std::vector<khaoz_nav_block_place> gone{{0, 0}, {1, 0}, {0, 1}, {1, 1}};
+                std::ranges::rotate(gone, gone.begin() + turn);
+                gone.resize(missing);
+                CAPTURE(missing);
+                CAPTURE(turn);
+                for (const auto& field : fields)
+                    lacking += closed_like_no_ground(field, first, gone);
             }
-        }
         CHECK(lacking > 50);
     }
 }

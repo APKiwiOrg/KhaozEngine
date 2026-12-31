@@ -40,8 +40,10 @@ class feet_column {
     [[nodiscard]] float floor_under(uint32_t surface) const noexcept { return body_->columns().height(surface); }
     /// A stand with steps to all sides rests as its floor slopes, so its height at rest says it.
     [[nodiscard]] bool slope_known(float floor) const noexcept {
-        return any_stand(
-            [&](uint8_t, uint32_t surface) { return floor_under(surface) == floor && body_->steps(surface) == 0xff; });
+        return any_stand([&](uint8_t, uint32_t surface) {
+                   return floor_under(surface) == floor && body_->steps(surface) == 0xff;
+               }) &&
+               !columns_->beside_closed(column_);
     }
     /// On open ground a stand has its column for itself.
     [[nodiscard]] bool open() const noexcept { return floors().count == 1 && surfaces().count == 1; }

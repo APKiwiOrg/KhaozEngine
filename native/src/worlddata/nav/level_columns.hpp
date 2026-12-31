@@ -48,6 +48,8 @@ class level_columns {
         lacking_.reset();
         known_ = known_ && found_;
     }
+    /// Whether a block that counts as closed begins beside this column. The steps of a stand still lead there.
+    [[nodiscard]] bool beside_closed(direction column) noexcept;
     /// For the next question. A closed block has no stand and no floor.
     void close_missing(bool close) noexcept { closes_ = close; }
 

@@ -322,6 +322,7 @@ TEST_SUITE("nav_world_levels") {
         int room = 0, tilt = 0;
         float size = 0.0F;
         std::istringstream(chosen) >> room >> size >> tilt;
+        std::size_t swept = 0;
         for (const auto& [body, tilted, few, every] : sweeps)
             for (const float cell : {0.25F, 0.5F}) {
                 if (all && (body.room != room || tilted != (tilt != 0) || cell != size))
@@ -329,6 +330,7 @@ TEST_SUITE("nav_world_levels") {
                 CAPTURE(body.room);
                 CAPTURE(tilted);
                 CAPTURE(cell);
+                ++swept;
                 const auto fields = fields_for(body, tilted, all);
                 CHECK(fields.size() == (all ? every : few));
                 field_counts counts;
@@ -349,5 +351,6 @@ TEST_SUITE("nav_world_levels") {
                               << " unsure on the level " << counts.unsure << " on the slope beside a wall "
                               << counts.sloping << " refused by its own stand " << counts.sloping_refused << '\n';
             }
+        CHECK(swept == (all ? 1 : 2 * sweeps.size()));
     }
 }

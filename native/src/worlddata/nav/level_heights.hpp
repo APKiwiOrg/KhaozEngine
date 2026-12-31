@@ -16,9 +16,7 @@ enum class level_answer : uint8_t {
     unsure = KHAOZ_NAV_VERDICT_UNSURE ///< Nothing in the column of the feet says it.
 };
 
-/// Whether feet rest on this stand of their column by the height at rest at their very point: nearer to it than to
-/// every other stand there, and than to anywhere else that the body could be. Unsure when only the slope of another
-/// floor, which no stand tells, keeps it from a yes. No when a block lacks.
+/// Whether feet rest on this stand and nowhere else in their column. No when a block lacks.
 [[nodiscard]] level_answer rests_on(level_columns& columns, direction column, khaoz_nav_vector feet,
                                     stand_here stand) noexcept;
 

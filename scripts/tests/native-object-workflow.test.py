@@ -93,7 +93,7 @@ class ReuseTests(unittest.TestCase):
         saves = [(name, item) for name, job in JOBS.items() for item in job.get("steps", [])
                  if "actions/cache" in item.get("uses", "") and "cache/restore" not in item["uses"]
                  and "native-objects" in item["with"]["key"]]
-        self.assertEqual(set(COMPARES), {name for name, _ in saves})
+        self.assertEqual({*COMPARES, MAC_COMPARE}, {name for name, _ in saves})
         for name, save in saves:
             self.assertEqual("${{ runner.temp }}/native-objects", save["with"]["path"])
             for event in EVENTS:
@@ -102,9 +102,11 @@ class ReuseTests(unittest.TestCase):
                         for status in ("equal", "no-partner", "different", "unreadable", None):
                             run = dispatched(library, **{
                                 "github.event_name": event, "github.ref": ref, "steps.compare.outputs.status": status,
+                                "env.RID": JOBS[name]["env"]["RID"],
                                 **{f"needs.{need}.result": "success" for need in JOBS[name]["needs"]}})
                             saved = run.runs(JOBS[name]) and run.holds(run.condition(save.get("if", True)))
-                            expected = library and ref == "refs/heads/main" and status in ("equal", "no-partner")
+                            expected = (name in COMPARES and library and ref == "refs/heads/main"
+                                        and status in ("equal", "no-partner"))
                             self.assertEqual(expected, saved, (name, event, library, ref, status))
 
     def test_the_cache_keys_of_the_save_match_those_of_the_restores(self):

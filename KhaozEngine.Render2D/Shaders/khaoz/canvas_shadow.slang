@@ -59,3 +59,9 @@ public float gaussianRoundedBox(float2 p, float4 box, float4 radii, float sigma)
     return saturate(middle + integrateSection(p, box, radii, sigma, x.x, left)
         + integrateSection(p, box, radii, sigma, right, x.y));
 }
+
+
+public float gaussianStraightEdge(float2 edge)
+{
+    return (gaussianCDF(edge.y) - gaussianCDF(edge.x)) * (gaussianCDF(4) - gaussianCDF(-4));
+}

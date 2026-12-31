@@ -33,6 +33,11 @@ struct CanvasFragment
     nointerpolation float4 edges : TEXCOORD4;
     nointerpolation float4 paint : TEXCOORD5;
     nointerpolation float4 source : TEXCOORD6;
+    nointerpolation uint way : TEXCOORD7;
+    nointerpolation float4 second : TEXCOORD8;
+    nointerpolation float3 adjustment : TEXCOORD9;
+    nointerpolation float4 frameData : TEXCOORD10;
+    nointerpolation float4 frameRange : TEXCOORD11;
     float4 position : SV_Position;
 };
 
@@ -40,6 +45,7 @@ struct CanvasFragment
 [[vk::binding(1, 0)]] ConstantBuffer<CanvasView> View;
 [[vk::binding(2, 0)]] ByteAddressBuffer Fills;
 [[vk::binding(3, 0)]] ByteAddressBuffer Clips;
+[[vk::binding(4, 0)]] ByteAddressBuffer Quads;
 [[vk::binding(0, 1)]] Texture2D<float4> Picture;
 [[vk::binding(1, 1)]] SamplerState PictureSampler;
 [[vk::binding(2, 1)]] Texture2D<float4> MaskPicture;
@@ -58,6 +64,15 @@ static const uint PixelEdges = 512u;
 static const uint PlainAdditive = 1024u;
 static const uint PicturePaint = 128u;
 static const uint PremultipliedPicture = 256u;
+static const uint PlainQuad = 1;
+static const uint FrameQuad = 2;
+static const uint PictureQuad = 3;
+static const uint ColorQuad = 4;
+static const uint GradientQuad = 5;
+static const uint ShadowYQuad = 6;
+static const uint FrameSampleQuad = 7;
+static const uint PictureSampleQuad = 8;
+static const uint FramePartShift = 16u;
 
 [ForceInline]
 uint absoluteVertexIndex(uint vertex)
@@ -93,6 +108,56 @@ CanvasInstance readInstance(uint row)
     return item;
 }
 
+void pictureQuad(inout CanvasFragment result, uint offset, uint4 meta, float2 point, uint part, float4 parameters)
+{
+    float4 bounds = asfloat(Instances.Load4(offset));
+    float2 local = mapPoint(asfloat(Instances.Load4(offset + 176u)), asfloat(Instances.Load4(offset + 192u)), point);
+    float2 relative = local - bounds.xy;
+    result.source = asfloat(Instances.Load4(offset + 64u));
+    result.plain = meta.y;
+    result.paint = asfloat(Instances.Load4(offset + 48u));
+    if (result.way == FrameQuad || result.way == FrameSampleQuad)
+    {
+        uint2 section = uint2(part & 3u, (part >> 2) & 3u);
+        float4 margins = asfloat(Instances.Load4(offset + 80u));
+        float2 low = select(section == 0, 0, select(section == 1, margins.xy, 1 - margins.zw));
+        float2 high = select(section == 2, 1, select(section == 1, 1 - margins.zw, margins.xy));
+        float2 fraction = (relative - parameters.xy) / parameters.zw + float2(section == 2);
+        result.uv = lerp(low, high, fraction);
+        float2 inset = 0;
+        if ((meta.y & PremultipliedPicture) != 0)
+        {
+            uint width, height;
+            Picture.GetDimensions(width, height);
+            inset = min(0.5 / max(float2(width, height) * result.source.zw, 1), (high - low) * 0.5);
+        }
+        result.edges = float4(low + inset, high - inset);
+        if (result.way == FrameSampleQuad)
+        {
+            result.plain |= part << FramePartShift;
+            result.frameData = parameters;
+            result.frameRange = float4(low, high);
+        }
+    }
+    else
+    {
+        result.uv = relative / (bounds.zw - bounds.xy);
+        result.edges = float4(0, 0, 1, 1);
+    }
+    if ((meta.y & PicturePaint) != 0)
+    {
+        result.adjustment.xy = asfloat(Instances.Load2(offset + 120u));
+        if (meta.z != 0)
+        {
+            uint fill = (meta.z - 1u) * 208u;
+            result.adjustment.z = asfloat(Fills.Load(fill + 32u));
+            result.second = asfloat(Fills.Load4(fill + 16u));
+        }
+    }
+}
+
+float4 getFill(uint number, float4 plain, float2 p);
+
 [shader("vertex")]
 CanvasFragment vertexMain(uint vertex : SV_VertexID)
 {
@@ -101,7 +166,10 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
         float2(0, 0), float2(1, 1), float2(0, 1)
     };
     vertex = absoluteVertexIndex(vertex);
-    uint row = vertex / 6u;
+    uint quadOffset = (vertex / 6u) * 48u;
+    float4 quadBounds = asfloat(Quads.Load4(quadOffset));
+    uint4 quadInfo = Quads.Load4(quadOffset + 16u);
+    uint row = quadInfo.x;
     vertex %= 6u;
     uint offset = row * 224u;
     uint4 meta = Instances.Load4(offset + 128u);
@@ -113,6 +181,11 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
     result.edges = 0;
     result.paint = 0;
     result.source = 0;
+    result.way = quadInfo.y;
+    result.second = 0;
+    result.adjustment = 0;
+    result.frameData = 0;
+    result.frameRange = 0;
     float2 point;
     if (meta.x == Triangles)
     {
@@ -128,10 +201,32 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
     else
     {
         float4 edges = asfloat(Instances.Load4(offset + 16u));
-        float2 first = floor(edges.xy);
-        float2 last = ceil(edges.zw);
+        float2 first = quadBounds.xy;
+        float2 last = quadBounds.zw;
         point = lerp(first, last, corners[vertex]);
-        if (Instances.Load(offset + 212u) != 0)
+        if (result.way == FrameQuad || result.way == PictureQuad ||
+            result.way == FrameSampleQuad || result.way == PictureSampleQuad)
+            pictureQuad(result, offset, meta, point, quadInfo.z, asfloat(Quads.Load4(quadOffset + 32u)));
+        if (result.way == ColorQuad)
+            result.color = asfloat(Quads.Load4(quadOffset + 32u));
+        if (result.way == GradientQuad)
+        {
+            float2 p = mapPoint(asfloat(Instances.Load4(offset + 176u)), asfloat(Instances.Load4(offset + 192u)), point);
+            result.color = getFill(meta.z, color, p);
+            if ((meta.y & 1u) != 0)
+                result.color.a = 0;
+        }
+        if (result.way == ShadowYQuad)
+        {
+            float4 inverseY = asfloat(Instances.Load4(offset + 192u));
+            float local = dot(inverseY.xyz, float3(point, 1));
+            float4 source = asfloat(Instances.Load4(offset + 80u));
+            float sigma = asfloat(Instances.Load(offset + 76u));
+            result.uv = (source.yw - local) / sigma;
+            result.paint = color;
+            result.plain = meta.y & 1u;
+        }
+        if (result.way == PlainQuad)
         {
             result.edges = edges;
             result.plain = meta.x;
@@ -207,6 +302,60 @@ float4 samplePicture(float4 source, float2 location, bool premultiplied)
     return pixel;
 }
 
+float4 tintPicture(float4 pixel, float4 tint, float2 adjustment, float coverage, bool paint, bool additive)
+{
+    pixel.rgb *= tint.rgb;
+    if (paint)
+    {
+        float luminance = dot(pixel.rgb, float3(0.2126, 0.7152, 0.0722));
+        pixel.rgb = lerp(pixel.rgb, luminance.xxx, adjustment.x);
+        pixel.rgb = min(pixel.rgb * (1 + adjustment.y), pixel.aaa);
+    }
+    pixel *= tint.a * coverage;
+    if (additive)
+        pixel.a = 0;
+    return pixel;
+}
+
+float4 shortPicture(CanvasFragment input)
+{
+    uint flags = input.plain;
+    bool additive = (flags & 1u) != 0;
+    float2 uv = input.uv;
+    if (input.way == FrameSampleQuad || input.way == PictureSampleQuad)
+    {
+        uint offset = input.row * 224u;
+        float4 bounds = asfloat(Instances.Load4(offset));
+        float2 p = mapPoint(asfloat(Instances.Load4(offset + 176u)), asfloat(Instances.Load4(offset + 192u)),
+            input.position.xy);
+        float2 relative = clamp(p - bounds.xy, 0, bounds.zw - bounds.xy);
+        if (input.way == FrameSampleQuad)
+        {
+            uint part = flags >> FramePartShift;
+            uint2 section = uint2(part & 3u, (part >> 2) & 3u);
+            float2 fraction = (relative - input.frameData.xy) / input.frameData.zw;
+            fraction = select(section == 2, 1 + fraction, fraction);
+            fraction = select(bool2((part & 16u) != 0, (part & 32u) != 0), frac(fraction), fraction);
+            uv = lerp(input.frameRange.xy, input.frameRange.zw, fraction);
+        }
+        else
+            uv = relative / (bounds.zw - bounds.xy);
+    }
+    float2 location = clamp(uv, input.edges.xy, input.edges.zw);
+    if ((flags & (PicturePaint | PremultipliedPicture)) == 0)
+        return premultiply(input.paint * Picture.SampleLevel(PictureSampler,
+            input.source.xy + input.source.zw * location, 0), 1, additive);
+    bool premultiplied = (flags & PremultipliedPicture) != 0;
+    float share = input.adjustment.z;
+    float4 pixel = samplePicture(input.source, location, premultiplied);
+    if (share > 0)
+    {
+        float4 second = samplePicture(input.second, location, premultiplied);
+        pixel = share == 1 ? second : lerp(pixel, second, share);
+    }
+    return tintPicture(pixel, input.paint, input.adjustment.xy, 1, (flags & PicturePaint) != 0, additive);
+}
+
 float4 paintPicture(CanvasInstance item, float2 location, float coverage, bool additive)
 {
     bool premultiplied = (item.meta.y & PremultipliedPicture) != 0;
@@ -223,17 +372,7 @@ float4 paintPicture(CanvasInstance item, float2 location, float coverage, bool a
             pixel = share == 1 ? second : lerp(pixel, second, share);
         }
     }
-    pixel.rgb *= item.color.rgb;
-    if (paint)
-    {
-        float luminance = dot(pixel.rgb, float3(0.2126, 0.7152, 0.0722));
-        pixel.rgb = lerp(pixel.rgb, luminance.xxx, item.extra[2].z);
-        pixel.rgb = min(pixel.rgb * (1 + item.extra[2].w), pixel.aaa);
-    }
-    pixel *= item.color.a * coverage;
-    if (additive)
-        pixel.a = 0;
-    return pixel;
+    return tintPicture(pixel, item.color, item.extra[2].zw, coverage, paint, additive);
 }
 
 int classifyShape(float value, float radius)
@@ -360,11 +499,25 @@ float shadowCoverage(CanvasInstance item, float2 devicePoint, float2 p)
     return coverage / (samples * samples);
 }
 
+float4 shortFragment(CanvasFragment input)
+{
+    if (input.way == ColorQuad || input.way == GradientQuad)
+        return input.color;
+    if (input.way == ShadowYQuad)
+        return premultiply(input.paint, gaussianStraightEdge(input.uv), input.plain != 0);
+    if (input.way == PlainQuad)
+        return plainFragment(input);
+    return shortPicture(input);
+}
+
 [shader("fragment")]
 float4 fragmentMain(CanvasFragment input) : SV_Target0
 {
-    if (input.plain != 0)
-        return plainFragment(input);
+#if defined(KHAOZ_CANVAS_SHORT)
+    return shortFragment(input);
+#else
+    if (input.way != 0)
+        return shortFragment(input);
     CanvasInstance item = readInstance(input.row);
     float2 devicePoint = input.position.xy;
     float2 p = mapPoint(item.inverseX, item.inverseY, devicePoint);
@@ -387,7 +540,10 @@ float4 fragmentMain(CanvasFragment input) : SV_Target0
         return premultiply(color, coverage.x, additive);
     }
     if (kind == Letter)
-        return premultiply(item.color, coverage.x * letterCoverage(devicePoint, item.parameters.xy), additive);
+    {
+        float letterShape = item.scopeMeta.x == 0 ? rectCoverage(item.geometry, devicePoint) : coverage.x;
+        return premultiply(item.color, letterShape * letterCoverage(devicePoint, item.parameters.xy), additive);
+    }
     if (kind == LayerComposite)
     {
         float2 uv = (p - item.bounds.xy) / (item.bounds.zw - item.bounds.xy);
@@ -431,4 +587,5 @@ float4 fragmentMain(CanvasFragment input) : SV_Target0
     if (kind == Box && border.x > 0)
         return fill * coverage.y + premultiply(item.extra[0], coverage.x - coverage.y, additive);
     return fill * coverage.x;
+#endif
 }

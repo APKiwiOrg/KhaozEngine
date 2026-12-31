@@ -19,19 +19,23 @@ void uploads::reserve(slot& storage, const upload_rows& rows) {
         const bool instances = storage.instances.reserve(gpu_, rows.instances.size());
         const bool fills = storage.fills.reserve(gpu_, std::max(rows.fills.size(), size_t{1}));
         const bool clips = storage.clips.reserve(gpu_, std::max(rows.clips.size(), size_t{1}));
-        if (!instances && !fills && !clips)
+        const bool quads = storage.quads.reserve(gpu_, rows.quads.size());
+        if (!instances && !fills && !clips && !quads)
             return;
         const std::array bindings{bind(storage.instances, sizeof(instance)),
                                   gfx::resource_binding{view_.id(), 0, view_bytes_},
-                                  bind(storage.fills, sizeof(khaoz_canvas_fill)), bind(storage.clips, sizeof(clip))};
+                                  bind(storage.fills, sizeof(khaoz_canvas_fill)), bind(storage.clips, sizeof(clip)),
+                                  bind(storage.quads, sizeof(quad))};
         storage.set = gpu_.create_set(layout_, bindings);
         storage.instances.publish();
         storage.fills.publish();
         storage.clips.publish();
+        storage.quads.publish();
     } catch (...) {
         storage.instances.discard();
         storage.fills.discard();
         storage.clips.discard();
+        storage.quads.discard();
         throw;
     }
 }
@@ -57,6 +61,7 @@ gfx::set_handle uploads::write(gfx::command_handle commands, const upload_rows& 
     update(storage.instances, std::as_bytes(rows.instances));
     update(storage.fills, std::as_bytes(rows.fills));
     update(storage.clips, std::as_bytes(rows.clips));
+    update(storage.quads, std::as_bytes(rows.quads));
     if (direct)
         storage.recording = lifetime.token;
     return storage.set.borrow();
@@ -67,6 +72,7 @@ void uploads::abandon() noexcept {
         storage.instances.abandon();
         storage.fills.abandon();
         storage.clips.abandon();
+        storage.quads.abandon();
         storage.set.abandon();
     }
 }

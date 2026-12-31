@@ -130,6 +130,16 @@ TEST_CASE("a file that a save has not renamed yet is found and counted") {
     // A staged file is checked like any other.
     copy.write({name, changed(copy.read(name), {"\"tower\"", "\"spire\""})});
     CHECK(refused(map.read(file, square->things.value_or(file_ref{}), budget)).fault != folder_fault::missing);
+
+    // A save can rename the file between the first two looks, so the last one is again at the file under its own name.
+    const map_copy both("yard");
+    const auto old = both.read(piece), wanted = changed(old, {"\"tower\"", "\"spire\""});
+    both.save(piece, wanted);
+    both.write({piece, old});
+    both.write({std::string(piece) + "." + hex_text(sha256(std::as_bytes(std::span(wanted)))) + ".new", "{}"});
+    const auto failure = first_failure(both, piece);
+    CHECK(failure.fault == folder_fault::wrong_hash);
+    CHECK(failure.found_sha256 == sha256(std::as_bytes(std::span(old))));
 }
 
 TEST_CASE("a save since the opening is told apart from damage") {

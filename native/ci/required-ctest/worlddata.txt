@@ -283,5 +283,7 @@ worlddata.MapFolderDamage
 worlddata.MapFolderSquares
 worlddata.MapFolderWriting
 worlddata.MapFolderPages
+worlddata.MapFolderBorder
 worlddata.MapFolderDense
+worlddata.MapFolderNames
 worlddata.MapFolderMemory

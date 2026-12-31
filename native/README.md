@@ -144,8 +144,17 @@ SDK. `--database-only` skips the parse:
 
 ```sh
 python3 -B scripts/check-native-dev-sources.py --database-only
-clang-tidy -quiet -p out/build/macos-arm64-dev/lint --config-file=.clang-tidy src/gpu/vulkan/device.cpp
+CLANG_TIDY=/opt/homebrew/opt/llvm/bin/clang-tidy \
+  sh scripts/clang-tidy.sh -p out/build/macos-arm64-dev/lint src/gpu/vulkan/device.cpp
 ```
+
+`scripts/clang-tidy.sh` starts it with our configuration and with our own rules, which need a switch that clang-tidy
+calls experimental. Without the switch they are left out in silence. `test_tidy_rules.py` goes red when a new version no
+longer knows the switch or a rule.
+
+`custom-size-into-fewer-bits` finds a `size_t` that goes into fewer bits without a cast. MSVC refuses it (C4267), also
+for a constant such as the size of a `std::array`, where `-Wshorten-64-to-32` keeps silent. Write the cast. Where a size
+can really be too large, check it first.
 
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
@@ -7547,11 +7556,12 @@ logging to print a specific underlying render stream.
 | `folder_lines`, `folder_cells` | the one canonical form of a line, checked without taking memory for it |
 | `folder_pages`, `folder_name_pages`, `folder_settings` | the start page and all other pages, and `map.json` |
 | `folder_numbers` | which square has given a number |
-| `map_folder` | opens a map, gives its pages and finds a name or a number |
+| `map_folder` | opens a map, gives its pages, finds a name or a number and compares the models |
 | `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
 | `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
 | `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the owners of lights, and what a building brings after its own changes |
+| `folder_child_links` | every name that a child of a building or of a model holds |
 | `folder_areas`, `folder_reach` | the squares and the box in centimetres that a thing touches, and the rows of all that reaches into another square |
 | `folder_homes` | the square of every name and number, and the names that a square uses from another one |
 | `folder_page_set` | `write_pages`, which makes every page from the pieces, the start page last |
@@ -7563,6 +7573,11 @@ between. `used()` is what the open map and its pages hold, `peak()` the most at 
 the budget as it was. A refusal is a `folder_failure` with the fault, the file, the expected and the found length and
 hash, and the line. An empty answer always means that no page names such a file. `staged_files()` counts files that still
 have the name of a save that did not finish, `reads()` the files and bytes that were read.
+
+`map_folder::check_models` compares the boxes of every model on the page `models` with those of the caller. It answers
+`models_changed` with the first model that differs, and `missing_target` with a model that the caller does not have.
+Until it finds no difference `models_unchecked()` is true. Nothing calls it yet, and a map without models opens and reads
+as before.
 
 `over_budget` and `out_of_memory` say something about this moment and nothing about the file. `folder_refusal` turns
 every exception into an answer, so each way in which a library or a system reports a lack of memory ends there. A wrong
@@ -7584,8 +7599,13 @@ digits in the place of walls. `map.json` goes the same way when the map opens.
 `write_pages` takes `map.json`, all pieces and the checked models, and never looks at an old page. It writes nothing to a
 disk. The code of format 9 says what a building, an object with floors or a light covers. A position is computed as
 `MapEffectiveTransform.Compose` does it, from the binary32 numbers of the rows, so packing or unpacking a building
-changes no place. A name of nothing that lives is `missing_target`, and a name or a number that is there twice is
-`number_refused`, both at the row. The rows of one square at a time stand in the types of format 9. The budget is charged
+changes no place. A name of nothing that lives is `missing_target`, with `names` for the row and for what it looks for,
+and a name or a number that is there twice is `number_refused`, both at the row. `folder_homes` also knows the floors,
+rooms and lights that the model of an object brings: `home_row::object` names that object, and no page gets such a name.
+`each_child_link` gives every name that a living child of a building or a model holds. `page_sources` goes from each of
+them that stands outside, a floor, a chain or the owner of a light, to its home and looks there. Only an object whose
+model names something in the world, and a building that somebody asks, is spread a second time.
+One patch in the files of two squares and an object far outside of its square are left to a rebuild. The rows of one square at a time stand in the types of format 9. The budget is charged
 for them, for what stays of every row and for the text of each page before it grows. `write_pages` makes the pages of
 the whole map at once, so its time and memory grow with the world. A world of 4,200 dense squares without plants, 9,165
 files, takes 15 to 21 s on a hosted Linux runner and 32 to 40 s on Windows, with less than 0.8 GB of memory. Only a
@@ -7594,7 +7614,7 @@ conversion or a rebuild does that, never a player who opens a map.
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.
 
-`worlddata.MapFolderDigests` holds every name against a written answer, sixteen single edits against the kinds that
+`worlddata.MapFolderDigests` holds every name against a written answer, seventeen single edits against the kinds that
 they may change, the digest of every thing in the six public maps, and all digests in the pages of these maps in
 `tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
 parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
@@ -7602,7 +7622,13 @@ loads their squares, changes the rows and every value of `map.json`, and `worldd
 Each expects the fault, the file and the line. `worlddata.MapFolderWriting` writes every file of the same maps again
 and compares the bytes. `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
-its marker must keep its place. `worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects
+its marker must keep its place. `worlddata.MapFolderBorder` does the same with a made-up map whose things reach over the
+border of two regions: walls on floors outside, things on the floor that a model brings, lines, openings and lights.
+`MapFolderBorderTraceTests` writes its rows, the points of its things and what format 9 finds in each square.
+`MapFolderNameTraceTests` writes more than sixty small maps with a good or a bad name: whether format 9 saves, captures,
+shows and resolves each, and what format 10 answers. `worlddata.MapFolderNames` makes the pages of all of them, and of
+maps in which the file of a building or of a support holds the name.
+`worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects
 and four floors, and lets the writer make its pages. It opens them, loads a window of 42 squares and finds names and
 numbers among many pages. `worlddata.MapFolderMemory` compares what is charged with what is allocated and lets every
 allocation fail once. It also opens three made-up worlds with 256 to 9,216 squares. Opening reads two files in each of
@@ -8411,7 +8437,12 @@ only protects the files already there. Have a child write to a temporary directo
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each `Test: native-managed-<rid>` waits for its own
-`Build: native-<rid>` and runs the listed projects against that shipping library. The build also uploads the `native-managed-fixtures-<rid>` tar
+`Build: native-<rid>` and runs the listed projects against that shipping library. On macOS the
+managed and physics projects are compiled together on Linux at the Mac workspace path for
+`CallerFilePath` fixture lookup. The Mac checks the archive against the checkout tree and refuses
+missing test assemblies. It verifies the native stage for the current commit, copies its library
+beside each test assembly and under `runtimes/osx-arm64/native`, and checks both copies against the
+verified inventory before running VSTest. The native build also uploads the `native-managed-fixtures-<rid>` tar
 with the fixture libraries, tile ordinal executable and `CMakeCache.txt`. The tar preserves the
 executable mode on Unix and lasts as long as the shipping stage, so a retry after seven days needs
 the native build again. A path followed by `physics` runs in `native-physics` on Linux and Windows
@@ -8502,7 +8533,8 @@ The Linux build recipe installs [ccache 4.14.4](https://github.com/ccache/ccache
 from the SHA-256-pinned static archive for its RID. ccache is a build tool outside the stage toolchain
 identity. Pass `build-qualified.py --objects DIR` to reuse compiled objects. The build takes the
 installed ccache from `PATH` or an explicit `--ccache` path. Use `--compile-all` with `--objects`
-to compile every object and populate the cache. The build runs with direct mode off and checks the
+to compile every object and populate the cache at ccache compression level 9. Compression changes
+storage only, so an ordinary build can reuse the same object keys. The build runs with direct mode off and checks the
 compiler by content. Its preprocessor adds a digest of the arguments, expanded text and source and
 header bytes, including system headers, to the data that [ccache compares](https://ccache.dev/manual/4.14.4.html#_the_preprocessor_mode).
 The compiler audits remove only the configured ccache launcher.
@@ -8542,8 +8574,9 @@ failed the result is `unreadable`, unless another run differs.
 `no-partner` means that no run holds such a library. A run that built none, one whose artifact expired and one
 from a fork hold none. A run that does hold one and cannot be read, such as after a missing log, a changed log
 format or an artifact that differs from its logged digest, makes the result `unreadable`, unless another run
-differs. The job is then red and saves nothing, but no cache is deleted and no switch opens. Rerun the failed job
-to repair it, within the day for which the compiled objects are kept, or dispatch a new library run.
+differs. The job is then red and saves nothing. Maintenance can still trim old generations. An unreadable
+finding triggers neither a difference purge nor a switch issue. Rerun the failed job within the day for which the
+compiled objects are kept, or dispatch a new library run.
 
 ```sh
 gh workflow run product-ci.yml --ref main -f native-library=true
@@ -8567,19 +8600,34 @@ group of its ref and replaces a waiting run too, so rerun a job when none waits,
 GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run.
 
 The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
-such a run. So the second job, `Deploy: native object caches`, runs whenever any Product CI run ends, of a pull
-request too. It takes nothing from that run. Its first step needs no checkout and asks GitHub for the finished
-library runs of `main` and for the artifact `native-library-done-<run>-<attempt>`, with which the job marks each
-one it is done with. It takes the oldest one after the last mark, and ends there when none is due. A rerun of a
-library run counts only while no newer one is done. One job works at a time.
+such a run. The second job, `Deploy: native object caches`, wakes when Product CI or Shader stage cache completes.
+It takes nothing from the run that woke it. It asks GitHub for the finished library runs of `main` and for the
+artifact `native-library-done-<run>-<attempt>`, with which the job marks each one it is done with. It takes the
+oldest one after the last mark. A rerun counts only while no newer one is done. One job works at a time.
 
-It then reads the `native-object-compare-<rid>` artifacts of the library run as data. It keeps the two newest cache
-entries of each job and platform. When a `status` says `different` it deletes all entries of that platform from
-before the end of that run and opens the switch issue, or comments on the open one, with the differing files and
-every landing since the last good comparison of a library run. A comparison is good when the bytes were equal to
+Maintenance keeps the newest archive on `main` for each Linux object job and platform, each shader runner OS
+and architecture, and the sanitizer objects, even when no library is due. An incomplete or failed cache listing
+leaves the archives alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
+difference purge is due. A failed list request leaves the job red. An archive already removed counts as deleted.
+A due library run also supplies its `native-object-compare-<rid>` artifacts as data. When a `status` says
+`different` it deletes all entries of that platform created at or before the end of that run and opens the switch
+issue, or comments on the open one, with the differing files and every landing since the last good comparison of
+a library run. A comparison is good when the bytes were equal to
 those of the landing and a run of the landing reused objects, since any other says nothing about the cache. It
 reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
 no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
+
+The repository budgets 8.5 GB for lasting caches and 10 GB during fills. The budget uses the measured Linux
+archives before higher compression, around 2.50 GB for one generation of the four jobs. Sanitizer objects use
+around 0.45 GB for their newest generation, shader stages use 0.12 GB, Windows NuGet uses 1.29 GB and the other
+caches use 0.84 GB. The planned macOS generation has 0.65 GB of room and brings the projected lasting total
+to 5.86 GB. With one replacement each for the native, sanitizer and shader archives, simultaneous fills
+are projected at 9.58 GB using the measured Linux sizes before level 9 compression. Trimming waits for the
+end of the next Product CI or Shader stage cache run. A second library run can save archives before then
+and take usage over 10 GB. [GitHub evicts archives in order of oldest access](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
+when the cache exceeds its quota. An evicted archive can cost a rebuild. The same object checks still apply to any
+cache hit.
+Make room before adding a cache family and check both budgets. Windows caching waits until its budget is settled.
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
@@ -8742,7 +8790,7 @@ enumerated. Core queries exercise library loading without initializing any domai
 a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
 the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
-includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs clang-tidy in
+includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs `scripts/clang-tidy.sh` in
 three parts, each on every third source. [`Test: native-sanitized-linux-x64`](#sanitizer-cache) builds the
 same preset with ASan and UBSan and runs CTest.
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header
@@ -8785,8 +8833,9 @@ Nothing that ships reads the cache, and the qualified shipping builds compile ev
 
 Only [Native sanitizer cache](../.github/workflows/native-sanitizer-cache.yml) saves it, on `main` after a change of
 the native tree. Pull requests and merge groups read it. Its daily run compiles everything from nothing and runs the
-tests, so a wrongly reused object shows within a day. When that run fails it deletes the saved objects, and every build
-compiles from nothing until a run on `main` saves new ones.
+tests, so a wrongly reused object shows within a day. When the scheduled run does not pass it deletes the
+sanitizer archives on `main`, also when its checkout failed. Once they are gone, every build compiles from nothing
+until a run on `main` saves new objects. An archive that could not be deleted leaves that step red.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the
 native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

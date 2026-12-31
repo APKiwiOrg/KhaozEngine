@@ -156,6 +156,16 @@ std::string_view canonical_object::at(std::string_view name) const {
     throw json::read_error{};
 }
 
+void canonical_elements::iterator::find_end() {
+    if (list_.size() < 2 || list_.front() != '[' || list_.back() != ']')
+        throw json::read_error{};
+    if (at_ + 1 >= list_.size())
+        return;
+    end_ = value_end(list_, at_);
+    if (end_ >= list_.size() || (list_[end_] != ',' && end_ + 1 != list_.size()))
+        throw json::read_error{};
+}
+
 std::vector<std::string_view> canonical_items(std::string_view text, std::size_t room) {
     std::vector<std::string_view> items;
     items.reserve(room);
@@ -188,8 +198,10 @@ std::string_view canonical_inside(std::string_view quoted) {
 std::string canonical_decoded(std::string_view quoted) { return json::unescaped(canonical_inside(quoted)); }
 
 std::u16string canonical_units(std::string_view quoted) {
+    auto rest = canonical_inside(quoted);
     std::u16string units;
-    for (auto rest = canonical_inside(quoted); !rest.empty();)
+    units.reserve(rest.size());
+    while (!rest.empty())
         units.push_back(static_cast<char16_t>(next_unit(rest)));
     return units;
 }

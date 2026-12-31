@@ -9,11 +9,18 @@ internal readonly partial struct WidgetPaint
 
     internal void BeginWindow(Rect bounds, bool front = true) => _frame.Paint.Boxes.BeginWindow(_frame.Units(bounds), front);
 
-    internal void EndWindow() => _frame.Paint.Boxes.EndWindow();
+    internal void EndWindow()
+    {
+        ResumeAfterSprites();
+        _frame.Paint.Boxes.EndWindow();
+    }
+
+    internal void ResumeAfterSprites() => _batch.OpenCanvas(out _);
 
     internal void BeginRegion(Rect bounds)
     {
         _batch.SetScissor(bounds);
+        ResumeAfterSprites();
         _frame.Paint.Boxes.BeginScroll(_frame.Units(bounds), applyRows: false);
     }
 
@@ -21,5 +28,6 @@ internal readonly partial struct WidgetPaint
     {
         _frame.Paint.Boxes.EndScroll();
         _batch.ClearScissor();
+        ResumeAfterSprites();
     }
 }

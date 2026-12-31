@@ -34,13 +34,20 @@ public sealed partial class NativeSceneRendererTests
              "texts":{"text.label":{"size":24,"spacing":1.5,"thicken":1}},
              "styles":{
                 "field":{"text":"text.label","pad":4},
-                "field.caret":{"radius":0,"rest":{"fill":"#00ff00","border":"none"}}
+                "field.caret":{"radius":0,"rest":{"fill":"#00ff00","border":"none"}},
+                "test.caret":{"parent":"field.caret","rest":{"fill":"#ff0000"}}
              }}
             """);
         using var surface = new CanvasBatchSurface(device, 288, 124);
         using SpriteFont legacy = surface.Core.LoadDefaultFont(10);
         using var theme = new WindowTheme(surface.Batch, folder.Library, "neutral");
-        var narrow = new TextInput(new Rect(4, 4, 68, 27), legacy) { Text = "iiii", TextColor = new(1, 1, 1, 0.5f) };
+        var narrow = new TextInput(new Rect(4, 4, 68, 27), legacy)
+        {
+            Text = "iiii",
+            TextColor = new(1, 1, 1, 0.5f),
+            CaretStyleName = "test.caret",
+            CursorColor = new(0, 1, 0, 1)
+        };
         var wide = new TextInput(new Rect(4, 34, 68, 27), legacy) { Text = "AVWWWWWW" };
         narrow.Focus();
         wide.Focus();

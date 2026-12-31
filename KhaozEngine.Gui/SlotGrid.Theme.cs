@@ -83,7 +83,11 @@ public sealed partial class SlotGrid
             string? count = CountFormatter is null ? drawn.CountText : CountFormatter(index, content);
             DrawThemedContent(paint, box, content, count);
         }
-        DrawSlotContent?.Invoke(index, bounds, batch);
+        if (DrawSlotContent is { } draw)
+        {
+            draw(index, bounds, batch);
+            paint.ResumeAfterSprites();
+        }
         if (KeybindLabels is { } keys && index < keys.Length && keys[index] is { Length: > 0 } keyText)
         {
             Rect key = Inset(bounds, KeybindLabelPad);

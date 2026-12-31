@@ -17,7 +17,11 @@ public sealed partial class GuiDragContext
     {
         var box = paint.Begin(bounds, StyleName ?? "drag", WidgetPaint.State(enabled: !ShowRejectOverlay),
             ref _ghost, opacity: GhostOpacity);
-        _payload.Ghost?.Invoke(batch, white, font, bounds);
+        if (_payload.Ghost is { } draw)
+        {
+            draw(batch, white, font, bounds);
+            paint.ResumeAfterSprites();
+        }
         if (ShowRejectOverlay && RejectTint != _defaultRejectTint)
             paint.Solid(bounds, GuiDraw.WithOpacity(RejectTint, GhostOpacity));
         paint.End(box);

@@ -61,13 +61,17 @@ TEST_SUITE("CanvasText") {
         const open_font font{shipped_file()};
         for (const bool horizontal : {false, true}) {
             CAPTURE(horizontal);
-            page input;
-            auto& mapping = input.open_scale(1);
-            mapping.extra[horizontal ? 0 : 5] = 3;
-            input.write(font.token(), u"H", {0, 0}, {256, 0, 0, 0});
-            input.add(KHAOZ_CANVAS_TRANSFORM_END);
-            plan display;
-            CHECK(refused(display, input, 1) == KHAOZ_CANVAS_REASON_TRANSFORM);
+            for (const float stretch : {2.0F, 2.01F, 3.0F}) {
+                CAPTURE(stretch);
+                page input;
+                auto& mapping = input.open_scale(1);
+                mapping.extra[horizontal ? 0 : 5] = stretch;
+                input.write(font.token(), u"H", {0, 0}, {256, 0, 0, 0});
+                input.add(KHAOZ_CANVAS_TRANSFORM_END);
+                plan display;
+                CHECK(refused(display, input, 1) ==
+                      (stretch == 2 ? KHAOZ_CANVAS_REASON_NONE : KHAOZ_CANVAS_REASON_TRANSFORM));
+            }
         }
     }
 
@@ -474,6 +478,15 @@ TEST_SUITE("CanvasText") {
                 scaled.add(KHAOZ_CANVAS_TRANSFORM_END);
                 CHECK(refused(display, scaled, 1) ==
                       (value == 16 ? KHAOZ_CANVAS_REASON_NONE : KHAOZ_CANVAS_REASON_RANGE));
+                for (const size_t axis : {size_t{0}, size_t{5}}) {
+                    CAPTURE(axis);
+                    page stretched;
+                    stretched.open_scale(1).extra[axis] = 2;
+                    stretched.write(font.token(), u"A", {5, 5}, {20, 0, 0, 0}).parameters[edge] = value;
+                    stretched.add(KHAOZ_CANVAS_TRANSFORM_END);
+                    CHECK(refused(display, stretched, 1) ==
+                          (value == 16 ? KHAOZ_CANVAS_REASON_NONE : KHAOZ_CANVAS_REASON_RANGE));
+                }
             }
         }
 

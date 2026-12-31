@@ -18,21 +18,27 @@ internal readonly record struct CanvasTextShadows(CanvasTextShadow First, Canvas
 
 internal sealed partial class CanvasRows
 {
-    internal float TextRasterScale(int first, float requested)
+    /// <summary>The largest scale up to <paramref name="requested"/> at which every text since <paramref name="first"/>
+    /// can be drawn. False without a text.</summary>
+    internal bool TextRasterScale(int first, Vector2 requested, out Vector2 scale)
     {
-        float scale = float.PositiveInfinity;
+        scale = requested;
+        bool found = false;
         foreach (ref readonly var row in Written[first..])
         {
             if (row.kind != (uint)KHAOZ_CANVAS_TEXT) continue;
-            scale = MathF.Min(scale, requested);
-            ref readonly var style = ref Tables.Texts[(int)(row.data - 1)].style;
-            scale = LimitTextScale(scale, style.size, CanvasTextFormat.EmLimit);
-            scale = LimitTextScale(scale, MathF.Max(row.parameters[0], row.parameters[1]), CanvasTextFormat.EdgeLimit);
+            found = true;
+            float size = Tables.Texts[(int)(row.data - 1)].style.size;
+            float edge = MathF.Max(row.parameters[0], row.parameters[1]);
+            scale = new Vector2(LimitTextScale(scale.X, size, edge), LimitTextScale(scale.Y, size, edge));
         }
-        return scale;
+        return found;
     }
 
-    private static float LimitTextScale(float scale, float value, float limit)
+    private static float LimitTextScale(float scale, float size, float edge) =>
+        LimitScale(LimitScale(scale, size, CanvasTextFormat.EmLimit), edge, CanvasTextFormat.EdgeLimit);
+
+    private static float LimitScale(float scale, float value, float limit)
     {
         if (!(value * scale > limit)) return scale;
         float constrained = limit / value;

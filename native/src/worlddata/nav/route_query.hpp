@@ -55,6 +55,7 @@ template <class Ground> class ground_route {
 
     // The goal is valid for the ground, and only one with columns straightens.
     void begin(const selection& selected, const route_question& question);
+    // Turning on the closing of missing blocks starts the question again, because the steps so far did not ask for it.
     void take_list(const selection& selected, bool close_missing)
         requires(!Ground::whole_map);
     void invalidate() noexcept
@@ -85,6 +86,10 @@ template <class Ground> class ground_route {
     void start(const selection& selected);
     void begin_search(const selection& selected);
     void finish(route_state state) noexcept;
+    // Ends a question that has an answer. A route that touches a block which is not loaded waits for it.
+    void answer() noexcept;
+    void check_route() noexcept
+        requires(!Ground::whole_map);
 
     [[no_unique_address]] std::conditional_t<Ground::whole_map, no_block_reads, block_reads> reads_;
     Ground ground_;

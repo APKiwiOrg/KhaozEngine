@@ -3308,7 +3308,8 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_budget_drain` | Frees queued storage on the loader, using the default budget when passed zero |
 
 A retained route covers the blocks touched by the body's radius along its walking legs and at airborne endpoints.
-A route whose footprint already needs an unavailable block reports changed on its first step.
+Those are the same blocks that a question asks for before it delivers the route, so a delivered route is current on
+its first step.
 
 Each view and hold has its own release call. A view of a path world also works with the start, segment, cell and
 column calls. The ordinary path batch can use it for a one-off question. Use `khaoz_nav_world_path` for a question that
@@ -3336,8 +3337,19 @@ A column beyond the edge or in a square that does not exist is empty. A streamin
 block stops before committing that operation and returns its coordinates. Resume supplies the same question, body,
 areas and world. It continues where it stopped on the current list. If a block it read was replaced, removed or made
 unavailable, the result is `CHANGED`. This also applies when resuming a finished answer with a larger waypoint
-buffer. Its next resume starts the same question over. The caller can turn on
-`close_missing` before or during the question. The answer reports when it treated an unavailable block as closed.
+buffer. Its next resume starts the same question over.
+
+A search does not ask for a block that a step only touches. Before a route is delivered, each block that the body
+touches on its legs has to be there, and the question stops at the first one that is not. When it has come, the same
+route is delivered. A list notes for each block in which directions an existing block is missing, so a question asks only
+beside those.
+
+The caller can turn on `close_missing` when a block will not come. A closed block has no ground for a stand or for a
+footprint. The question then takes no stand, step, landing or straightened line on which the body touches one, as on a map
+without that ground. A route can keep a column or two away from the border of the loaded blocks, or find no way there.
+Turning it on when resuming starts the question over, because its steps so far did not ask. The answer reports
+when a closed block decided something. If a block beside the route goes before it is delivered, the result is `CHANGED`.
+
 The distinct-block limit defaults to 256. A footprint counts a block only when the body touches it.
 The `BLOCK_LIMIT` state ends the question when it would need another block.
 Areas that lead into an unavailable block cannot certify that the goal is unreachable.

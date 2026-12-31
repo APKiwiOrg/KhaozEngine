@@ -49,6 +49,8 @@ struct loaded_block {
     std::shared_ptr<const block> facts;
     std::shared_ptr<const joined_block> joined;
     uint64_t since{};
+    /// One bit for each direction in which a body here can touch a block that exists and is not loaded.
+    uint8_t rim{};
 };
 
 /// An immutable list of the blocks resident in a path world.
@@ -67,6 +69,8 @@ class path_world : public retired_nav {
     [[nodiscard]] uint64_t generation() const noexcept { return generation_; }
     [[nodiscard]] const loaded_block* find(block_place place) const noexcept;
     [[nodiscard]] const loaded_block* stored(block_place place) const noexcept;
+    /// Whether a body on some loaded block can touch one that exists and is not loaded.
+    [[nodiscard]] bool has_rim() const noexcept { return has_rim_; }
     /// Whether the world has this block, loaded or not. Beyond the edge and in other squares every column is empty.
     [[nodiscard]] bool exists(block_place place) const noexcept;
 
@@ -91,12 +95,18 @@ class path_world : public retired_nav {
     void check_block(const block& added) const;
     void index_blocks();
     void check_revisions();
+    /// Looks again at what lies around the blocks near these places.
+    void find_rim(std::span<const block_place> changed);
+    [[nodiscard]] uint8_t rim_of(block_place place) const noexcept;
     [[nodiscard]] std::size_t first_slot(block_place place) const noexcept;
 
     std::shared_ptr<const world_identity> identity_;
     cell_grid grid_; ///< Every column up to the edge.
     capture_extent extent_;
     direction first_{};
+    /// How many blocks away the widest body can touch one.
+    int rim_reach_{};
+    bool has_rim_{};
     std::vector<loaded_block> blocks_;
     std::vector<uint32_t> table_;
     unsigned shift_{};

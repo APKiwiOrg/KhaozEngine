@@ -1,5 +1,6 @@
 #include "route_query.hpp"
 #include "path_world_store.hpp"
+#include "route_blocks.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -45,12 +46,16 @@ template <class Ground>
 void ground_route<Ground>::take_list(const selection& selected, bool close_missing)
     requires(!Ground::whole_map)
 {
+    const bool holds =
+        state_ == route_state::running || state_ == route_state::missing_block || state_ == route_state::finished;
+    const bool closing = close_missing && !question_.search.close_missing;
     question_.search.close_missing |= close_missing;
-    if (state_ == route_state::changed) {
+    if (state_ == route_state::changed || (holds && closing)) {
+        abandon();
         start(selected);
         return;
     }
-    if (state_ != route_state::running && state_ != route_state::missing_block && state_ != route_state::finished)
+    if (!holds)
         return;
     const bool newer = selected.owner != ground_.selected().owner;
     if (newer && !reads_.compatible(*selected.owner)) {
@@ -60,17 +65,19 @@ void ground_route<Ground>::take_list(const selection& selected, bool close_missi
     auto taking = selected;
     taking.reads = &reads_;
     if (newer) {
-        reads_.take_list(*selected.owner, question_.search.close_missing);
+        reads_.take_list(*selected.owner);
         ground_.take_list(taking);
         if (endpoint_)
             endpoint_->take_list();
         straightening_.take_list();
     } else {
-        reads_.set_closed(question_.search.close_missing);
         ground_.ask_again();
     }
-    if (state_ == route_state::finished)
+    if (stage_ == stage::done) {
+        state_ = route_state::finished;
+        check_route();
         return;
+    }
     if (stage_ == stage::search && search_)
         search_->rebind_list(taking);
     result_.missing = {};
@@ -137,6 +144,28 @@ template <class Ground> uint64_t ground_route<Ground>::run(uint64_t quota, route
     if constexpr (!Ground::whole_map)
         result_.used_closed = reads_.used_closed();
     return spent;
+}
+
+template <class Ground> void ground_route<Ground>::answer() noexcept {
+    finish(route_state::finished);
+    if constexpr (!Ground::whole_map)
+        check_route();
+}
+
+template <class Ground>
+void ground_route<Ground>::check_route() noexcept
+    requires(!Ground::whole_map)
+{
+    const auto missing = missing_under(ground_.world(), ground_.selected().body, question_.search.start, result_.route);
+    if (!missing)
+        return;
+    // A question that closes missing blocks takes no step over one, so this one went after the step.
+    if (question_.search.close_missing) {
+        invalidate();
+        return;
+    }
+    result_.missing = *missing;
+    state_ = route_state::missing_block;
 }
 
 template <class Ground> void ground_route<Ground>::abandon() noexcept {
@@ -251,7 +280,7 @@ bool ground_route<Ground>::search(basic_search<Ground>& search, uint64_t quota, 
     result_ = {found.status, found.price, found.expanded, found.raw_count, found.certified,
                found.pulled, {},          found.route};
     if (!question_.straighten || found.status == search_status::unreachable) {
-        finish(route_state::finished);
+        answer();
         return true;
     }
     straightening_.begin(ground_, question_.search.start, found.route);
@@ -264,7 +293,7 @@ template <class Ground> bool ground_route<Ground>::straighten(uint64_t limit, ui
     if (next == straighten_operation::done) {
         result_.route = straightening_.route();
         result_.straightened = straightening_.straightened();
-        finish(route_state::finished);
+        answer();
         return true;
     }
     const bool guard = next == straighten_operation::segment;

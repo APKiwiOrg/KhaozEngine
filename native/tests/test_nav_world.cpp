@@ -177,12 +177,7 @@ TEST_SUITE("nav_world") {
         const loaded_world loaded(map, first);
         const auto check_closed = [&](const auto& list, std::span<const block_place> missing,
                                       nav::search_request request) {
-            auto closed_map = map;
-            for (int z = 0; z < map.height; ++z)
-                for (int x = 0; x < map.width; ++x)
-                    if (std::ranges::find(missing, nav::block_of(x + first.x, z + first.z)) != missing.end())
-                        closed_map.at({0, x, z}) = nav_test::gap;
-            const nav_test::held_map reference(closed_map, first);
+            const nav_test::held_map reference(nav_test::without_ground(map, first, missing), first);
             nav_test::world_judge judge(reference.whole, list);
             request.close_missing = true;
             CHECK_FALSE(judge.compare(request).route);
@@ -229,6 +224,90 @@ TEST_SUITE("nav_world") {
                                              &nav::raw_waypoint::cell));
                 }
             }
+    }
+
+    TEST_CASE("a closed block has no ground for a stand, a step or a landing beside it") {
+        level_map map(24, 24);
+        map.fill(0, 0.0F);
+        for (int x = 0; x < 9; ++x)
+            map.at({0, x, 14}) = nav_test::gap;
+        for (int z = 0; z < 4; ++z)
+            for (int x = 0; x < 24; ++x)
+                map.at({0, x, z}) = 3.0F;
+        for (const int x : {2, 8, 10, 16})
+            map.link(KHAOZ_NAV_LINK_DROP, {0, x, 3}, {0, x, 6});
+        // The corner of four blocks lies in the middle of the map.
+        const direction first{54, 54};
+        const std::array squares{block_place{0, 0}, block_place{1, 0}, block_place{0, 1}, block_place{1, 1}};
+        for (const double radius : {0.0, 0.2, 0.3, 0.38}) {
+            CAPTURE(radius);
+            map.radius = radius;
+            const loaded_world loaded(map, first);
+            std::size_t complete = 0;
+            for (unsigned chosen = 1; chosen < 15; ++chosen) {
+                CAPTURE(chosen);
+                std::vector<block_place> missing;
+                for (std::size_t i = 0; i < squares.size(); ++i)
+                    if ((chosen >> i & 1U) != 0)
+                        missing.push_back(squares.at(i));
+                const nav_test::held_map reference(nav_test::without_ground(map, first, missing), first);
+                nav_test::world_judge judge(reference.whole, loaded.world->with({}, missing));
+                std::size_t relied = 0;
+                for (int from = 0; from < 24 * 24; from += 71)
+                    for (int to = from % 5; to < 24 * 24; to += 67) {
+                        CAPTURE(from);
+                        CAPTURE(to);
+                        const node start{0, from % 24, from / 24};
+                        const node goal{0, to % 24, to / 24};
+                        if (std::isnan(map.at({0, start.x, start.z})) || std::isnan(map.at({0, goal.x, goal.z})))
+                            continue;
+                        auto request = loaded.question(start, goal);
+                        request.close_missing = true;
+                        CHECK_FALSE(judge.compare(request).route);
+                        complete += static_cast<std::size_t>(judge.blocks().status == search_status::complete);
+                        relied += static_cast<std::size_t>(judge.blocks().used_closed);
+                    }
+                CHECK(relied > 0);
+            }
+            CHECK(complete > 0);
+        }
+    }
+
+    TEST_CASE("a changed list knows as much about its rim as a new one") {
+        level_map flat(256, 256);
+        flat.fill(0, 0.0F);
+        const loaded_world loaded(flat);
+        CHECK_FALSE(loaded.world->has_rim());
+        const auto empty = nav::path_world::create(nav_test::identity_of(loaded.pieces));
+        auto list = loaded.world;
+        uint32_t state = 7;
+        for (int step = 0; step < 24; ++step) {
+            CAPTURE(step);
+            std::vector<block_place> gone;
+            std::vector<std::shared_ptr<const nav::block>> back;
+            for (int i = 0; i < 3; ++i) {
+                state = state * 1664525U + 1013904223U;
+                const block_place place{static_cast<int32_t>(state >> 20U & 3U),
+                                        static_cast<int32_t>(state >> 24U & 3U)};
+                const auto edited = [&](block_place other) { return other == place; };
+                if (std::ranges::any_of(gone, edited) ||
+                    std::ranges::any_of(back, edited, [](const auto& facts) { return facts->place(); }))
+                    continue;
+                if (list->stored(place))
+                    gone.push_back(place);
+                else
+                    back.push_back(loaded.pieces.blocks.at(place));
+            }
+            list = list->with(back, gone);
+            std::vector<std::shared_ptr<const nav::block>> resident;
+            for (const auto& row : list->blocks())
+                resident.push_back(row.facts);
+            const auto made = empty->with(resident);
+            CHECK(list->has_rim() == made->has_rim());
+            CHECK(list->has_rim());
+            CHECK(std::ranges::equal(list->blocks(), made->blocks(), {}, &nav::loaded_block::rim,
+                                     &nav::loaded_block::rim));
+        }
     }
 
     TEST_CASE("areas that only a third block joins are one, and a goal beyond them is refused without a search") {

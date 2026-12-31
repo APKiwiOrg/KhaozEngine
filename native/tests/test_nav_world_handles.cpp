@@ -501,39 +501,56 @@ TEST_SUITE("nav_world_handles") {
         CHECK(khaoz_nav_world_release(world) == KHAOZ_OK);
     }
 
-    TEST_CASE("a finished world question checks its reads before filling a larger buffer") {
-        const nav_test::loaded_world loaded(strip());
-        for (const bool read_removed_block : {false, true}) {
-            CAPTURE(read_removed_block);
-            const nav_test::world_token world(loaded.pieces);
-            stream_question path(world.value(), loaded);
-            if (!read_removed_block)
-                path.input.question.goal.anchor = loaded.feet({0, 50, 2});
-            path.input.keep_route = 1;
-            path.input.waypoint_capacity = 0;
-            const auto short_buffer = path.ask();
-            REQUIRE(short_buffer.answer.state == KHAOZ_NAV_STATE_ROUTE_ROOM);
-            REQUIRE(short_buffer.answer.waypoint_count > 0);
-            const khaoz_nav_block_place removed{2, 0};
-            khaoz_nav_refusal refusal{};
-            REQUIRE(khaoz_nav_world_change(world.value(), nullptr, 0, &removed, 1, &refusal) == KHAOZ_OK);
-            REQUIRE(refusal.present == 0);
+    TEST_CASE("a finished world question checks the blocks of its route before filling a larger buffer") {
+        // The way around the wall leads along the third block, which only a straightening would read.
+        level_map map(140, 14);
+        map.fill(0, 0.0F);
+        for (int x = 0; x < 127; ++x)
+            map.at({0, x, 6}) = nav_test::gap;
+        const nav_test::loaded_world loaded(map);
+        enum class use : uint8_t { none, touched, read };
+        for (const auto removed_block : {use::none, use::touched, use::read})
+            for (const bool closing : {false, true}) {
+                CAPTURE(static_cast<int>(removed_block));
+                CAPTURE(closing);
+                const nav_test::world_token world(loaded.pieces);
+                stream_question path(world.value(), loaded);
+                path.input.question.start = loaded.feet({0, 120, 3});
+                path.input.question.straighten = 0;
+                path.input.question.goal.anchor = loaded.feet(removed_block == use::none      ? nav::node{0, 100, 3}
+                                                              : removed_block == use::touched ? nav::node{0, 120, 9}
+                                                                                              : nav::node{0, 136, 3});
+                path.input.keep_route = 1;
+                path.input.close_missing = static_cast<uint8_t>(closing);
+                path.input.waypoint_capacity = 0;
+                const auto short_buffer = path.ask();
+                REQUIRE(short_buffer.answer.state == KHAOZ_NAV_STATE_ROUTE_ROOM);
+                REQUIRE(short_buffer.answer.waypoint_count > 0);
+                const khaoz_nav_block_place removed{2, 0};
+                khaoz_nav_refusal refusal{};
+                REQUIRE(khaoz_nav_world_change(world.value(), nullptr, 0, &removed, 1, &refusal) == KHAOZ_OK);
+                REQUIRE(refusal.present == 0);
 
-            path.input.question.resume = 1;
-            path.input.waypoint_capacity = static_cast<uint32_t>(path.waypoints.size());
-            const auto fetched = path.ask();
-            if (fetched.route)
-                REQUIRE(khaoz_nav_route_release(fetched.route) == KHAOZ_OK);
-            if (read_removed_block) {
-                CHECK(fetched.answer.state == KHAOZ_NAV_STATE_CHANGED);
+                path.input.question.resume = 1;
+                path.input.waypoint_capacity = static_cast<uint32_t>(path.waypoints.size());
+                const auto fetched = path.ask();
+                if (fetched.route)
+                    REQUIRE(khaoz_nav_route_release(fetched.route) == KHAOZ_OK);
+                if (removed_block == use::none) {
+                    CHECK(fetched.answer.state == KHAOZ_NAV_STATE_READY);
+                    CHECK(fetched.answer.waypoint_count == short_buffer.answer.waypoint_count);
+                    CHECK(fetched.answer.price == short_buffer.answer.price);
+                    continue;
+                }
                 CHECK(fetched.route == 0);
-                CHECK(path.ask().answer.state == KHAOZ_NAV_STATE_MISSING_BLOCK);
-            } else {
-                CHECK(fetched.answer.state == KHAOZ_NAV_STATE_READY);
-                CHECK(fetched.answer.waypoint_count == short_buffer.answer.waypoint_count);
-                CHECK(fetched.answer.price == short_buffer.answer.price);
+                const bool waits = removed_block == use::touched && !closing;
+                CHECK(fetched.answer.state == (waits ? KHAOZ_NAV_STATE_MISSING_BLOCK : KHAOZ_NAV_STATE_CHANGED));
+                const auto again = path.ask();
+                CHECK(again.answer.state == (closing ? KHAOZ_NAV_STATE_READY : KHAOZ_NAV_STATE_MISSING_BLOCK));
+                CHECK(again.used_closed == static_cast<uint8_t>(closing));
+                if (again.route)
+                    REQUIRE(khaoz_nav_route_release(again.route) == KHAOZ_OK);
             }
-        }
     }
 
     TEST_CASE("a stopped path can close missing blocks and has a separate block limit") {
@@ -678,6 +695,150 @@ TEST_SUITE("nav_world_handles") {
         CHECK(verdict.need.block.x == touched.x);
         CHECK(verdict.need.block.z == touched.z);
         CHECK(khaoz_nav_route_release(delivered.route) == KHAOZ_OK);
+    }
+
+    TEST_CASE("a delivered route needs no block that is not there, whether it waits for one or closes it") {
+        struct wall {
+            int left, right, top, bottom;
+        };
+        struct rim_case {
+            double radius;
+            std::vector<wall> walls;
+            direction start, goal;
+            float shift;     ///< Of the start from the centre of its cell, along both axes.
+            uint32_t absent; ///< One bit for each block of the square.
+            unsigned stops;
+            bool passes_closed;
+        };
+        // A passage of one column along the border and one of two, a wide body that also touches it from the second
+        // row, a way beside two blocks, a drop whose landing alone lies beside one, and a start from which the first
+        // line passes nearer to a corner than either of its ends lies.
+        const std::array cases{
+            rim_case{0.2, {{0, 63, 6, 7}}, {58, 3}, {58, 9}, 0.0F, 0b0010, 1, false},
+            rim_case{0.2, {{0, 62, 6, 7}}, {58, 3}, {58, 9}, 0.0F, 0b0010, 0, true},
+            rim_case{0.38, {{66, 67, 0, 62}, {66, 67, 63, 90}}, {59, 60}, {72, 60}, 0.0F, 0b10'0000, 1, false},
+            rim_case{0.2, {{0, 63, 58, 71}}, {60, 56}, {60, 73}, 0.0F, 0b10'0010, 2, false},
+            rim_case{0.2, {}, {58, 30}, {58, 40}, 0.0F, 0b0010, 1, false},
+            rim_case{0.35705, {{0, 1, 0, 1}}, {62, 62}, {70, 62}, 0.1225F, 0b10'0000, 1, true}};
+        for (std::size_t i = 0; i < cases.size(); ++i) {
+            const auto& [radius, walls, start, goal, shift, absent, stops, passes_closed] = cases.at(i);
+            CAPTURE(i);
+            level_map map(90, 90);
+            map.fill(0, 0.0F);
+            map.radius = radius;
+            for (const auto& [left, right, top, bottom] : walls)
+                for (int z = top; z < bottom; ++z)
+                    for (int x = left; x < right; ++x)
+                        map.at({0, x, z}) = nav_test::gap;
+            if (walls.empty()) {
+                for (int z = 0; z < 34; ++z)
+                    for (int x = 0; x < 90; ++x)
+                        map.at({0, x, z}) = 3.0F;
+                map.link(KHAOZ_NAV_LINK_DROP, {0, 58, 33}, {0, 63, 36});
+            }
+            const nav_test::loaded_world loaded(map);
+            const world_input input(loaded.pieces);
+            const nav_test::world_token whole(loaded.pieces);
+            for (const bool straighten : {false, true}) {
+                CAPTURE(straighten);
+                const auto ask_of = [&](khaoz_worldstore_token world) {
+                    auto path = std::make_unique<stream_question>(world, loaded);
+                    auto& question = path->input.question;
+                    question.start = loaded.feet({0, start.x, start.z});
+                    question.start.x += shift;
+                    question.start.z += shift;
+                    question.goal.anchor = loaded.feet({0, goal.x, goal.z});
+                    question.radius = static_cast<float>(radius);
+                    question.straighten = static_cast<uint8_t>(straighten);
+                    path->input.keep_route = 1;
+                    return path;
+                };
+                const auto places = [](const stream_question& path, const khaoz_nav_world_answer& answer) {
+                    std::vector<std::pair<float, float>> route;
+                    for (const auto& step : std::span(path.waypoints).first(answer.answer.waypoint_count))
+                        route.emplace_back(step.x, step.z);
+                    return route;
+                };
+                const auto check_legs = [&](khaoz_worldstore_token world, const stream_question& path,
+                                            const khaoz_nav_world_answer& answer) {
+                    uint8_t newest = 0;
+                    REQUIRE(answer.route != 0);
+                    REQUIRE(khaoz_nav_route_step(answer.route, &newest) == KHAOZ_OK);
+                    CHECK(newest == 1);
+                    CHECK(khaoz_nav_route_release(answer.route) == KHAOZ_OK);
+                    auto feet = path.input.question.start;
+                    for (const auto& step : std::span(path.waypoints).first(answer.answer.waypoint_count)) {
+                        const auto next =
+                            loaded.feet({0, static_cast<int>(step.x / map.cell), static_cast<int>(step.z / map.cell)});
+                        const khaoz_nav_segment leg{step.kind == KHAOZ_NAV_WAYPOINT_DROP ? next : feet, next};
+                        feet = next;
+                        khaoz_nav_world_verdict verdict{};
+                        REQUIRE(khaoz_nav_world_check_segments(world, KHAOZ_NAV_SEGMENT_WALK, &leg, 1, &verdict) ==
+                                KHAOZ_OK);
+                        CHECK(verdict.verdict != KHAOZ_NAV_VERDICT_BLOCK);
+                    }
+                };
+                const auto complete = ask_of(whole.value());
+                const auto expected = complete->ask();
+                REQUIRE(expected.answer.status == KHAOZ_NAV_STATUS_COMPLETE);
+                CHECK(khaoz_nav_route_release(expected.route) == KHAOZ_OK);
+
+                const auto some = input.blocks(loaded.pieces, {0, 0}, 0b11'0011U & ~absent);
+                auto desc = input.desc;
+                desc.blocks = &some;
+                desc.block_count = 1;
+                khaoz_worldstore_token world = 0;
+                khaoz_nav_refusal refusal{};
+                REQUIRE(khaoz_nav_world_create(&desc, &world, &refusal) == KHAOZ_OK);
+                REQUIRE(refusal.present == 0);
+
+                const auto closed = ask_of(world);
+                closed->input.close_missing = 1;
+                const auto shut = closed->ask();
+                CHECK(shut.answer.state == KHAOZ_NAV_STATE_READY);
+                CHECK(shut.answer.status == (passes_closed ? KHAOZ_NAV_STATUS_COMPLETE : KHAOZ_NAV_STATUS_PARTIAL));
+                CHECK(shut.used_closed == 1);
+                check_legs(world, *closed, shut);
+
+                const auto waits = ask_of(world);
+                if (stops != 0)
+                    CHECK(nav_test::ask(waits->input.question).answer.reason == KHAOZ_NAV_REASON_BLOCK);
+                auto answer = waits->ask();
+                unsigned stopped = 0;
+                waits->input.question.resume = 1;
+                for (; answer.answer.state == KHAOZ_NAV_STATE_MISSING_BLOCK && stopped < 4; ++stopped) {
+                    CHECK(waits->ask().missing.x == answer.missing.x);
+                    if (stopped == 0) {
+                        // Giving up on the block at this point is the same question as closing it from the beginning.
+                        const auto gives_up = ask_of(world);
+                        REQUIRE(gives_up->ask().answer.state == KHAOZ_NAV_STATE_MISSING_BLOCK);
+                        gives_up->input.question.resume = 1;
+                        gives_up->input.close_missing = 1;
+                        const auto given_up = gives_up->ask();
+                        CHECK(given_up.answer.state == KHAOZ_NAV_STATE_READY);
+                        CHECK(given_up.answer.status == shut.answer.status);
+                        CHECK(given_up.answer.price == shut.answer.price);
+                        CHECK(places(*gives_up, given_up) == places(*closed, shut));
+                        CHECK(khaoz_nav_route_release(given_up.route) == KHAOZ_OK);
+                    }
+                    const auto one = 1U << static_cast<unsigned>(answer.missing.z * 4 + answer.missing.x);
+                    REQUIRE((absent & one) != 0);
+                    const auto came = input.blocks(loaded.pieces, {0, 0}, one);
+                    REQUIRE(khaoz_nav_world_change(world, &came, 1, nullptr, 0, &refusal) == KHAOZ_OK);
+                    REQUIRE(refusal.present == 0);
+                    REQUIRE(khaoz_nav_blocks_release(came) == KHAOZ_OK);
+                    answer = waits->ask();
+                }
+                CHECK(stopped == stops);
+                REQUIRE(answer.answer.state == KHAOZ_NAV_STATE_READY);
+                CHECK(answer.used_closed == 0);
+                CHECK(answer.answer.price == expected.answer.price);
+                CHECK(places(*waits, answer) == places(*complete, expected));
+                check_legs(world, *waits, answer);
+                CHECK(khaoz_nav_blocks_release(some) == KHAOZ_OK);
+                CHECK(khaoz_nav_world_release(world) == KHAOZ_OK);
+            }
+        }
     }
 
     TEST_CASE("a route keeps just the revisions it crosses and releases old bytes on its next step") {

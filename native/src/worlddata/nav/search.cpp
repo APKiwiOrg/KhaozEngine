@@ -156,7 +156,7 @@ template <class Ground> void basic_search<Ground>::refuse(search_state reason) n
 }
 
 template <class Ground>
-bool basic_search<Ground>::take_list(const selection& selected, bool close_missing)
+bool basic_search<Ground>::take_list(const selection& selected)
     requires(!Ground::whole_map)
 {
     const auto& old = ground_.selected();
@@ -166,9 +166,7 @@ bool basic_search<Ground>::take_list(const selection& selected, bool close_missi
         return false;
     }
     if (old.owner != selected.owner)
-        old.reads->take_list(*selected.owner, close_missing);
-    else
-        old.reads->set_closed(close_missing);
+        old.reads->take_list(*selected.owner);
     rebind_list({selected.owner, selected.body, selected.areas, old.reads});
     return true;
 }
@@ -374,6 +372,10 @@ template <class Ground> void basic_search<Ground>::finish_pop() {
         return;
     }
     exits_ = ground_.exits(stand_, current_node_);
+    if constexpr (!Ground::whole_map)
+        // A link begins on the centre of the cell, but a first step where the body stands.
+        if (current_parent_ == 0 && stand_.leans)
+            exits_ = ground_.first_steps(current_node_, request_.start, exits_);
     if (waits())
         return;
     if (progress_ < closest_progress_) {

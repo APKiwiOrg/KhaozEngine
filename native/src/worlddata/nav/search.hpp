@@ -17,7 +17,7 @@ template <class Ground> class basic_search {
     basic_search& operator=(const basic_search&) = delete;
 
     void begin(const selection& selected, const search_request& request);
-    [[nodiscard]] bool take_list(const selection& selected, bool close_missing = false)
+    [[nodiscard]] bool take_list(const selection& selected)
         requires(!Ground::whole_map);
     void rebind_list(const selection& selected) noexcept
         requires(!Ground::whole_map);

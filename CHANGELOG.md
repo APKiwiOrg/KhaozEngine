@@ -1235,7 +1235,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   before or after packing, installation refuses the mesh with `MeshCookingTriangleLoss`.
 - Jolt audits primitive placement against the exact normalized authored rotations, including compound leaves
   and base-aligned cylinders. Installation refuses a bound above 1 mm with `ShapeGeometryAuditFailed`.
-- Jolt checkpoints restore into a fresh world on the same build. PhysicsTrace compares canonical
+- Jolt checkpoints restore into a fresh world on the same build. That identity covers what physics and Jolt are
+  compiled from and how, so a checkpoint survives a change elsewhere in the engine. A development build and a
+  shipping build have identities of their own, and `WrongBuild` says so. PhysicsTrace compares canonical
   body, contact, query and solver traces for ordered replay. [Checkpoint area](native/README.md#checkpoint-area)
 - Native Jolt checkpoint schema 10 retains the authored installation frame and bounds rebase replay to one
   pending shift. Restore recertifies saved placement and verifies the managed envelope against the native origin.

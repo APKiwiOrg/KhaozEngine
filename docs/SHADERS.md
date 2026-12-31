@@ -884,8 +884,10 @@ compile their SPIR-V stages.
 
 The [`shader-stage-cache`](../.github/actions/shader-stage-cache/action.yml) action restores the
 newest `khaoz.shader-stages` directories for the same runner OS, architecture and shader tool
-inputs. Each stage still checks its cache context and dependency contents. Stages compiled with a
-different validation mode miss. The commit, the SDK and the workspace path do not matter.
+inputs. Cache maintenance keeps one archive per runner OS and architecture on main. See the
+[shared cache budget](../native/README.md#object-cache-of-product-ci). Each stage still checks its cache
+context and dependency contents. Stages compiled with a different validation mode miss. The commit,
+the SDK and the workspace path do not matter.
 
 ## Loading a program
 

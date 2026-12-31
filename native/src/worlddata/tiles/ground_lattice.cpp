@@ -26,7 +26,7 @@ tile_coord step_from(tile_coord tile, corner_step step) noexcept {
 }
 
 std::int32_t plane_lift(const tile_geometry& geometry, std::int32_t plane) noexcept {
-    const auto plane_height_cm = truncate_i32(std::nearbyint(geometry.plane_height * 100.0F));
+    const auto plane_height_cm = nearest_i32(geometry.plane_height * 100.0F);
     return wrap_multiply(plane, plane_height_cm);
 }
 
@@ -173,7 +173,7 @@ float interpolate(const bilinear_cell& cell, const std::array<float, 4>& metres)
 bilinear_cell cell_under(const fp::FpScope& scope, const tile_geometry& geometry, height_request request) noexcept {
     const float tile_x = world_to_tile_x(scope, request.world_x, geometry.tile_size);
     const float tile_z = world_to_tile_z(scope, request.world_z, geometry.tile_size);
-    return {tile_x, tile_z, truncate_i32(std::floor(tile_x)), truncate_i32(std::floor(tile_z))};
+    return {tile_x, tile_z, floor_i32(tile_x), floor_i32(tile_z)};
 }
 
 corner_result strict_corner(const fp::FpScope&, const product_view& view, tile_coord tile, product_outcome& outcome) {

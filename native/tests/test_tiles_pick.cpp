@@ -206,6 +206,28 @@ TEST_SUITE("tiles_pick") {
         }
     }
 
+    TEST_CASE("PicksGroundAndObjectsInANegativeRegion") {
+        constexpr region_coord region{-1, -1};
+        auto body = level(region, 100, {placed(9, "body", {-54, -54, 0})});
+        body.planes.front().underlay.emplace(4096, std::uint16_t{9});
+        const pick_world world(test::catalog_world({std::move(body)}, {walkable(std::string("body"), {1, 1}, {})}));
+        const std::array regions{khaoz_tiles_pick_region{{-1, -1}, 1}};
+        constexpr ray_request ray{0, {-53.5F, 5.F, 53.5F}, down, 10.F};
+
+        const auto ground = world.surface(ray, {regions, {}, nullptr, {}, {}});
+        REQUIRE(ground.found);
+        CHECK((ground.tile.x == -54 && ground.tile.z == -54 && ground.distance_metres == 4.F));
+        CHECK((ground.point.x == -53.5F && ground.point.y == 1.F && ground.point.z == 53.5F));
+
+        const std::array water{pool(-54, -54, 2.F)};
+        const auto shore = world.surface({0, {-53.F, 5.F, 53.F}, down, 10.F}, {regions, water, nullptr, {}, {}});
+        CHECK((shore.found && shore.tile.x == -54 && shore.tile.z == -54 && shore.distance_metres == 3.F));
+
+        const auto objects = world.bodies_on(ray);
+        REQUIRE(objects.size() == 1);
+        CHECK((objects.front().id == 9 && objects.front().distance == 2.F));
+    }
+
     TEST_CASE("BoxesHoldTheirFacesAndTiesTakeTheLowerId") {
         const pick_world world(bodies({placed(9, "body", {10, 10, 0}), placed(5, "body", {11, 10, 0})}));
         ray_request shared{0, {11.F, 5.F, -10.5F}, down, 10.F};

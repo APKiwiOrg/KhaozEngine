@@ -206,7 +206,7 @@ class glyph_records {
                 check_points(glyph, static_cast<size_t>(contours));
             return 0;
         }
-        if (contours != -1 || remaining == 0)
+        if (remaining == 0)
             glyph.refuse();
 
         size_t at = 10;

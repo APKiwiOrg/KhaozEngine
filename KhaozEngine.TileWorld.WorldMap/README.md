@@ -25,7 +25,7 @@ The palette overload takes an explicit `surfacePlane`. The original three-parame
 
 Construct the source on the document's owning thread. Its terrain and water show the world as it
 stood at construction, through a native version held for the source's lifetime. Keep the document
-and catalogs unchanged while the source collects footprints and markers. Concurrent worker reads
+and catalogs unchanged while the source is in use. Concurrent worker reads
 are supported. `Revision` is always zero and `Changed` is never raised. Create a new source after
 edits or region loading changes.
 

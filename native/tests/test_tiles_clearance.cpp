@@ -498,7 +498,6 @@ TEST_SUITE("tiles_clearance") {
         wanted.outcome.index = 1;
         CHECK(same_bytes(unplaced.failure, wanted));
 
-        // The managed check has no limit on samples, so no row can hold this one.
         product_document document;
         const owned_plan endless(document.publish(reported_world()));
         auto meshes = reported_meshes();
@@ -620,7 +619,7 @@ TEST_SUITE("tiles_clearance") {
             CHECK((answer.token != 0) == (status == KHAOZ_OK));
         }
 
-        // Managed settings refuse these sizes, so the managed check never sees them.
+        // Managed settings refuse these sizes before any check.
         for (const float cell_size : {0.0199F, 1.001F}) {
             const owned_plan coarse(document.publish(reported_world(cell_size)));
             const auto answer = check(coarse.token, math_record(plain), given.rows);

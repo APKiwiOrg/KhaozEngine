@@ -716,6 +716,7 @@ public sealed unsafe class TileLayoutTests
         refusal.reason = (uint)TileWorldRefusal.RegionPlaneCountMismatch;
         Assert.Throws<InvalidOperationException>(() => TileNativeRefusal.ThrowIfFailed((int)KHAOZ_OK, refusal));
         Assert.Throws<InvalidOperationException>(() => TileNativeRefusal.ThrowIfFileFailed((int)KHAOZ_OK, refusal));
+        Assert.Throws<OutOfMemoryException>(() => TileNativeRefusal.ThrowIfFailed((int)KHAOZ_ERROR_OUT_OF_MEMORY, default));
     }
 
     [NativeFact]

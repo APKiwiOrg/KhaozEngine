@@ -103,7 +103,6 @@ internal static unsafe class TileNativeWater
         }
         counts = result;
         if (status == (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) return false;
-        if (status == (int)KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
         TileProductOutcome.ThrowIfFailed(status, outcome, refusal);
         return true;
     }

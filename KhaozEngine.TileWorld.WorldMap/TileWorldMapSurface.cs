@@ -30,7 +30,7 @@ internal sealed unsafe class TileWorldMapSurface
         ulong lease = hold.ProductLease(out var context), token;
         khaoz_tiles_refusal refusal;
         int status = khaoz_tiles_open_map_surface(lease, &context, plane, &token, &refusal);
-        CheckStatus(status, default, refusal);
+        TileProductOutcome.ThrowIfFailed(status, default, refusal);
         _surface = TileStoreHandle.AdoptMapSurface(token);
     }
 
@@ -56,7 +56,7 @@ internal sealed unsafe class TileWorldMapSurface
         var cells = ArrayPool<khaoz_tiles_map_cell>.Shared.Rent(count);
         try
         {
-            CheckStatus((int)KHAOZ_OK, _surface.Borrow(token => Read(token, request, cells, count)), default);
+            TileProductOutcome.ThrowIfFailed((int)KHAOZ_OK, _surface.Borrow(token => Read(token, request, cells, count)), default);
             uint previous = uint.MaxValue;
             Color colour = default;
             for (int i = 0; i < count; i++)
@@ -84,15 +84,9 @@ internal sealed unsafe class TileWorldMapSurface
         {
             khaoz_tiles_product_outcome outcome;
             int status = khaoz_tiles_read_map_surface(token, request, buffer, (uint)count, &outcome);
-            if (status != (int)KHAOZ_OK) CheckStatus(status, default, default);
+            if (status != (int)KHAOZ_OK) TileProductOutcome.ThrowIfFailed(status, default, default);
             return outcome;
         }
-    }
-
-    private static void CheckStatus(int status, in khaoz_tiles_product_outcome outcome, in khaoz_tiles_refusal refusal)
-    {
-        if (status == (int)KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
-        TileProductOutcome.ThrowIfFailed(status, outcome, refusal);
     }
 
     Color ParseColour(ushort material) => _groundPalette is not null && _groundPalette.TryGetValue(material, out Color colour)

@@ -10,7 +10,8 @@ bool plain_row(const instance& item) noexcept {
         return item.meta[3] == 0;
     if (item.radii != vector{})
         return false;
-    return item.meta[0] == KHAOZ_CANVAS_PICTURE ||
+    constexpr uint32_t picture_effects = KHAOZ_CANVAS_PICTURE_PAINT | KHAOZ_CANVAS_PICTURE_PREMULTIPLIED;
+    return (item.meta[0] == KHAOZ_CANVAS_PICTURE && (item.meta[1] & picture_effects) == 0) ||
            (item.meta[0] == KHAOZ_CANVAS_BOX && item.parameters[0] == 0 && item.meta[2] == 0);
 }
 

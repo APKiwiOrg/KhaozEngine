@@ -30,6 +30,13 @@ internal sealed partial class CanvasRows
         row.data = picture;
     }
 
+    internal void Picture(Vector4 bounds, Vector4 uv, Vector4 tint, uint picture, CanvasPicturePaint paint,
+        Vector4 radii = default, uint flags = 0)
+    {
+        Picture(bounds, uv, tint, picture, radii, flags);
+        paint.Write(ref _rows[_count - 1]);
+    }
+
     internal void Frame(Vector4 bounds, Vector4 uv, Vector4 tint, uint picture, Vector4 source,
         Vector4 destination, Vector2 tile, uint flags)
     {
@@ -44,6 +51,13 @@ internal sealed partial class CanvasRows
         row.extra[9] = tile.Y;
         row.flags = flags;
         row.data = picture;
+    }
+
+    internal void Frame(Vector4 bounds, Vector4 uv, Vector4 tint, uint picture, Vector4 source,
+        Vector4 destination, Vector2 tile, uint flags, CanvasPicturePaint paint)
+    {
+        Frame(bounds, uv, tint, picture, source, destination, tile, flags);
+        paint.Write(ref _rows[_count - 1]);
     }
 
     internal void Arc(Vector2 center, Vector4 shape, Vector4 color, uint fill = 0, uint flags = 0)

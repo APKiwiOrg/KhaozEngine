@@ -2771,6 +2771,15 @@ bottom right and bottom left. Array field indices in the table start at zero.
 | Transform begin and end | `extra[0..2]` and `extra[4..6]` on the begin row contain the two affine rows. Each row has x coefficient, y coefficient and translation. |
 | Layer begin and end | The begin row clips its content to `bounds`. `parameters[0]` is opacity from zero to one. `extra` carries the same affine fields as a transform. A nonzero `data` selects a picture whose alpha masks the composite. |
 
+Picture and frame rows can set `PICTURE_PAINT` (128). It enables greyscale in `extra[10]` from zero to one and
+brightness in `extra[11]` from minus one to one. Greyscale blends toward Rec. 709 luminance. Brightness multiplies
+colour by one plus the setting, clamping straight RGB to one and preserving alpha. Tint RGB is applied first.
+With this flag, a nonzero `fill` selects a picture mix. Its fill-table kind is `PICTURE_MIX`, with no stops or picture
+reference. Its geometry is the second UV rectangle and `tile[0]` is the share of that picture from zero to one.
+Both UV rectangles use the texture and sampler in `data` and share the row's geometry and frame cuts.
+The shader mixes premultiplied RGB and alpha before applying tint, coverage and target blending.
+`PICTURE_PREMULTIPLIED` (256) selects input already stored as premultiplied RGBA for either sampled rectangle.
+
 Clip, transform and layer ends close the innermost scope of the same kind. The combined nesting limit is 32.
 A group with a collapsed transform still validates its rows and contributes no drawing. The snap flag on a box,
 picture, frame, clip begin or shadow rounds axis-aligned edges to device pixels. A positive side that would

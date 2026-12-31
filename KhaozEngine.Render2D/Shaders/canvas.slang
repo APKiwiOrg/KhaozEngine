@@ -55,6 +55,8 @@ static const uint Shadow = 10;
 static const uint PlainKind = 511u;
 static const uint PixelEdges = 512u;
 static const uint PlainAdditive = 1024u;
+static const uint PicturePaint = 128u;
+static const uint PremultipliedPicture = 256u;
 
 [ForceInline]
 uint absoluteVertexIndex(uint vertex)
@@ -182,6 +184,43 @@ float4 getFill(CanvasInstance item, float2 p)
         color *= Picture.SampleLevel(PictureSampler, uv, 0);
     }
     return color;
+}
+
+float4 samplePicture(float4 source, float2 location, bool premultiplied)
+{
+    float4 pixel = Picture.SampleLevel(PictureSampler, source.xy + source.zw * location, 0);
+    if (!premultiplied)
+        pixel.rgb *= pixel.a;
+    return pixel;
+}
+
+float4 paintPicture(CanvasInstance item, float2 location, float coverage, bool additive)
+{
+    bool premultiplied = (item.meta.y & PremultipliedPicture) != 0;
+    bool paint = (item.meta.y & PicturePaint) != 0;
+    float4 pixel = samplePicture(item.parameters, location, premultiplied);
+    if (paint && item.meta.z != 0)
+    {
+        uint offset = (item.meta.z - 1u) * 208u;
+        float share = asfloat(Fills.Load(offset + 32u));
+        if (share > 0)
+        {
+            float4 source = asfloat(Fills.Load4(offset + 16u));
+            float4 second = samplePicture(source, location, premultiplied);
+            pixel = share == 1 ? second : lerp(pixel, second, share);
+        }
+    }
+    pixel.rgb *= item.color.rgb;
+    if (paint)
+    {
+        float luminance = dot(pixel.rgb, float3(0.2126, 0.7152, 0.0722));
+        pixel.rgb = lerp(pixel.rgb, luminance.xxx, item.extra[2].z);
+        pixel.rgb = min(pixel.rgb * (1 + item.extra[2].w), pixel.aaa);
+    }
+    pixel *= item.color.a * coverage;
+    if (additive)
+        pixel.a = 0;
+    return pixel;
 }
 
 int classifyShape(float value, float radius)
@@ -355,6 +394,8 @@ float4 fragmentMain(CanvasFragment input) : SV_Target0
         float2 location = kind == Frame
             ? frameUv(relative, extent, item.extra[0], item.extra[1], item.extra[2].xy, item.meta.y)
             : relative / extent;
+        if ((item.meta.y & (PicturePaint | PremultipliedPicture)) != 0)
+            return paintPicture(item, location, coverage.x, additive);
         return premultiply(item.color * Picture.SampleLevel(PictureSampler,
             item.parameters.xy + item.parameters.zw * location, 0), coverage.x, additive);
     }

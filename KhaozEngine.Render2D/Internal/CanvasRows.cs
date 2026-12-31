@@ -1,11 +1,15 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.khaoz_canvas_flags;
 
 namespace KhaozEngine.Render2D.Internal;
 
 internal sealed partial class CanvasRows
 {
+    internal const uint Snap = (uint)KHAOZ_CANVAS_SNAP;
+    internal const uint Additive = (uint)KHAOZ_CANVAS_ADDITIVE;
+    internal const uint RepeatFrame = (uint)(KHAOZ_CANVAS_REPEAT_EDGES | KHAOZ_CANVAS_REPEAT_CENTER);
     khaoz_canvas_row[] _rows = [];
     int _count;
 

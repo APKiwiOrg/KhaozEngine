@@ -64,4 +64,10 @@ internal sealed class CanvasTables
         }
         return (uint)_fillCount;
     }
+
+    internal uint PictureMix(Vector4 secondUv, float share) =>
+        Fill(khaoz_canvas_fill_kind.KHAOZ_CANVAS_FILL_PICTURE_MIX, secondUv, [], tile: new(share, 0, 0, 0));
+
+    internal uint Gradient(Vector4 geometry, ReadOnlySpan<CanvasGradientStop> stops, bool radial) =>
+        Fill(radial ? khaoz_canvas_fill_kind.KHAOZ_CANVAS_FILL_RADIAL : khaoz_canvas_fill_kind.KHAOZ_CANVAS_FILL_LINEAR, geometry, stops);
 }

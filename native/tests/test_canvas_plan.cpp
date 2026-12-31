@@ -76,6 +76,43 @@ TEST_SUITE("CanvasPlan") {
         CHECK(draws[1].image.sampler == KHAOZ_CANVAS_LINEAR);
     }
 
+    TEST_CASE("Picture paint uses a same-texture mix and keeps ordinary pictures plain") {
+        auto plain = box({1, 2, 3, 4}, {1, 1, 1, 1});
+        plain.kind = KHAOZ_CANVAS_PICTURE;
+        plain.data = 1;
+        auto painted = plain;
+        painted.flags = KHAOZ_CANVAS_PICTURE_PAINT;
+        painted.fill = 1;
+        painted.extra[10] = 1.0F;
+        painted.extra[11] = -1.0F;
+        khaoz_canvas_fill mix{};
+        mix.kind = KHAOZ_CANVAS_FILL_PICTURE_MIX;
+        mix.geometry[0] = 0.5F;
+        mix.geometry[2] = 0.5F;
+        mix.geometry[3] = 1.0F;
+        mix.tile[0] = 0.25F;
+        std::array rows{plain, painted};
+        const std::array fills{mix};
+        const std::array pictures{khaoz_canvas_picture{7, KHAOZ_CANVAS_POINT, 0}};
+
+        plan display;
+        display.read({rows, fills, pictures});
+        REQUIRE(display.instances().size() == 2);
+        CHECK(display.instances()[0].scope_meta[1] != 0);
+        CHECK(display.instances()[1].scope_meta[1] == 0);
+        REQUIRE(display.runs().size() == 1);
+        CHECK(display.runs()[0].count == rows.size());
+
+        rows[1].extra[10] = -0.25F;
+        try {
+            display.read({rows, fills, pictures});
+            FAIL_CHECK("picture greyscale accepted a negative share");
+        } catch (const input_failure& failure) {
+            CHECK(failure.reason == KHAOZ_CANVAS_REASON_RANGE);
+            CHECK(failure.row == 1);
+        }
+    }
+
     TEST_CASE("A transformed hairline stays a device pixel and intersects both clips") {
         khaoz_canvas_row scale{};
         scale.kind = KHAOZ_CANVAS_TRANSFORM_BEGIN;

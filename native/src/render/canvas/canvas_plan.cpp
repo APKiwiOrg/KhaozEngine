@@ -31,10 +31,22 @@ image_key image_for(const display_list& display, const khaoz_canvas_row& row, ui
         if (row.data == 0)
             throw input_failure{KHAOZ_CANVAS_REASON_TABLE, index};
         picture = row.data;
+        if ((row.flags & KHAOZ_CANVAS_PICTURE_PAINT) != 0 && row.fill != 0) {
+            const auto& mix = entry(display.fills, {.index = row.fill, .row = index});
+            if (mix.kind != KHAOZ_CANVAS_FILL_PICTURE_MIX)
+                throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};
+            auto& first = first_uses.fills[row.fill - 1];
+            if (first == KHAOZ_CANVAS_NO_ROW) {
+                require_fill(mix, index);
+                first = index;
+            }
+        }
     } else if (row.kind == KHAOZ_CANVAS_TRIANGLES) {
         picture = row.data;
     } else if (row.fill != 0) {
         const auto& fill = entry(display.fills, {.index = row.fill, .row = index});
+        if (fill.kind == KHAOZ_CANVAS_FILL_PICTURE_MIX)
+            throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};
         auto& first = first_uses.fills[row.fill - 1];
         if (first == KHAOZ_CANVAS_NO_ROW) {
             require_fill(fill, index);
@@ -60,12 +72,14 @@ uint32_t allowed_flags(const khaoz_canvas_row& row, uint32_t index) {
     constexpr uint32_t repeat_center = KHAOZ_CANVAS_REPEAT_CENTER;
     constexpr uint32_t inside = KHAOZ_CANVAS_SHADOW_INSIDE;
     constexpr uint32_t knockout = KHAOZ_CANVAS_SHADOW_KNOCKOUT;
+    constexpr uint32_t picture_paint = KHAOZ_CANVAS_PICTURE_PAINT | KHAOZ_CANVAS_PICTURE_PREMULTIPLIED;
     switch (row.kind) {
     case KHAOZ_CANVAS_BOX:
-    case KHAOZ_CANVAS_PICTURE:
         return additive | snap;
+    case KHAOZ_CANVAS_PICTURE:
+        return additive | snap | picture_paint;
     case KHAOZ_CANVAS_FRAME:
-        return additive | snap | repeat_edges | repeat_center;
+        return additive | snap | repeat_edges | repeat_center | picture_paint;
     case KHAOZ_CANVAS_SHADOW:
         return additive | snap | inside | knockout;
     case KHAOZ_CANVAS_ARC:

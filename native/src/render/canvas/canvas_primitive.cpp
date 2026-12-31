@@ -146,6 +146,9 @@ bool make_primitive(const khaoz_canvas_row& row, uint32_t index, instance& outpu
         return make_arc(index, output);
     if (row.kind == KHAOZ_CANVAS_TRIANGLES)
         return make_triangle(output);
+    if ((row.flags & KHAOZ_CANVAS_PICTURE_PAINT) != 0 &&
+        (row.extra[10] < 0 || row.extra[10] > 1 || std::abs(row.extra[11]) > 1))
+        throw input_failure{KHAOZ_CANVAS_REASON_RANGE, index};
 
     const float width = row.bounds[2];
     const float height = row.bounds[3];
@@ -168,6 +171,13 @@ bool make_primitive(const khaoz_canvas_row& row, uint32_t index, instance& outpu
 }
 
 void require_fill(const khaoz_canvas_fill& fill, uint32_t index) {
+    if (fill.kind == KHAOZ_CANVAS_FILL_PICTURE_MIX) {
+        require_coordinates(fill.geometry, index);
+        require_coordinates(std::span{fill.tile, 1}, index);
+        if (fill.stop_count != 0 || fill.picture != 0 || fill.tile[0] < 0 || fill.tile[0] > 1)
+            throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};
+        return;
+    }
     if (fill.kind > KHAOZ_CANVAS_FILL_RADIAL || fill.stop_count == 0 || fill.stop_count > 8 ||
         (fill.kind == KHAOZ_CANVAS_FILL_SOLID && fill.stop_count != 1))
         throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};

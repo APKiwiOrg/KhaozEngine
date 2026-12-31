@@ -8,10 +8,10 @@ from .receipts import read_json, write_json
 def include_readers(tree, paths):
     """The native files that name one of these files, since an include in them may find another file from now on.
 
-    The name need not stand in an include. A macro can hold it.
+    The name need not stand in an include, since a macro can hold it. Its closing mark tells it from one in a comment.
     """
     names = sorted({path.rsplit("/", 1)[-1] for path in paths})
-    return tree.names("grep", "--cached", "-l", "-z", "-i", "-F", *(word for name in names for word in ("-e", name)),
+    return tree.names("grep", "--cached", "-l", "-z", "-i", "-F", *(word for name in names for mark in '">' for word in ("-e", name + mark)),
                       "--", "native", passes=(0, 1))
 
 

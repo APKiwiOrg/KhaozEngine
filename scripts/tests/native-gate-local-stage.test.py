@@ -39,10 +39,13 @@ class LocalStageBuilds(StageCase):
         for mode, directive in modes.items():
             self.fixture.write(f"native/include/feature_{mode}.h", f"int old_{mode} = 1;\n")
             self.fixture.append(RENDER_CPP, f'#{directive} "feature_{mode}.h"\n')
+        self.fixture.append("native/src/gpu/gpu.cpp", "// See feature_resolver.h\n")
         self.fixture.commit("Include headers through the search path")
         library = self.fixture.root / DEV_BUILD / "libkhaoz_native.dylib"
         self.build()
         self.assertIn("int old_resolver = 1;", library.read_text())
+        other = self.fixture.root / DEV_BUILD / "CMakeFiles/khaoz_native_objects.dir/src/gpu/gpu.cpp.o"
+        compiled = other.stat().st_mtime_ns
         for mode in modes:
             with self.subTest(mode=mode):
                 self.fixture.write(f"native/src/render/feature_{mode}.h", f"int new_{mode} = 1;\n")
@@ -53,6 +56,7 @@ class LocalStageBuilds(StageCase):
                     self.build(final=mode == "final")
                     built = library
                 self.assertIn(f"int new_{mode} = 1;", built.read_text())
+        self.assertEqual(other.stat().st_mtime_ns, compiled, "a name in a comment is no include")
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
     def test_a_commit_that_moves_during_the_last_check_is_refused(self):

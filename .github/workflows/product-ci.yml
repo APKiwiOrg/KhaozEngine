@@ -27,10 +27,6 @@ on:
         description: Take over tested stages after a push to main
         type: boolean
         default: false
-      mac-cache-proof:
-        description: Run the Mac object cache proof on feature/mac-object-cache
-        type: boolean
-        default: false
   workflow_call:
     inputs:
       linux-only:
@@ -60,7 +56,7 @@ env:
 
 jobs:
   test-secrets:
-    if: ${{ !inputs.mac-cache-proof && !inputs.tooling-only && (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch') }}
+    if: ${{ !inputs.tooling-only && (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch') }}
     name: 'Test: secrets'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -74,7 +70,7 @@ jobs:
       - uses: APKiwiOrg/ci-workflows/.github/actions/ci-secret-scan@f976db62de5f33425430f53d5bac92b369ef7a0b # ci-workflows main
 
   scope:
-    if: ${{ !inputs.mac-cache-proof && !inputs.tooling-only && (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch') }}
+    if: ${{ !inputs.tooling-only && (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch') }}
     name: Scope
     runs-on: ubuntu-26.04
     timeout-minutes: 11
@@ -1096,15 +1092,10 @@ jobs:
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
           CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
-          COMPILE_ALL: ${{ inputs.native-library || inputs.mac-cache-proof }}
-          MAC_PROOF: ${{ inputs.mac-cache-proof }}
+          COMPILE_ALL: ${{ inputs.native-library }}
           MAC_RESTORED: ${{ steps.mac-restore.outcome == 'success' && steps.mac-restore.outputs.cache-matched-key != '' }}
         run: |
           objects=()
-          if [[ "$MAC_PROOF" == true ]]; then
-            DOMAINS=$(python3 -B native/scripts/check-native-abi.py --list-domains)
-            echo "DOMAINS=$DOMAINS" >> "$GITHUB_ENV"
-          fi
           if [[ "$COMPILE_ALL" == true ]]; then
             objects=(--objects "$RUNNER_TEMP/native-objects" --ccache "$CCACHE_EXE" --compile-all)
           elif [[ "$MAC_SEED" == true ]]; then
@@ -1160,15 +1151,6 @@ jobs:
           retention-days: 3
           compression-level: 0
           overwrite: ${{ github.run_attempt > 1 }}
-      - name: 'Test: warm Mac objects and include coverage'
-        if: ${{ runner.os == 'macOS' && inputs.mac-cache-proof && github.ref == 'refs/heads/feature/mac-object-cache' }}
-        timeout-minutes: 60
-        shell: bash
-        env:
-          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
-          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-          CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
-        run: python3 -B scripts/tests/mac-native-object-proof.py
       - name: Build and test Windows
         if: ${{ !matrix.takeover && runner.os == 'Windows' }}
         uses: ./.github/actions/native-windows-test
@@ -1329,13 +1311,12 @@ jobs:
     name: 'Build: native-osx-arm64${{ matrix.none }}'
     needs: scope
     if: >-
-      !cancelled() && !inputs.linux-only && (inputs.mac-cache-proof && github.ref == 'refs/heads/feature/mac-object-cache' ||
-        needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true')
+      !inputs.linux-only && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ inputs.mac-cache-proof && 105 || 75 }}
+    timeout-minutes: 75
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(inputs.mac-cache-proof && '{"include":[{"rid":"osx-arm64","preset":"macos-arm64","runner":"macos-26","none":""}]}' || needs.scope.outputs.native-osx-arm64-matrix) }}
+      matrix: ${{ fromJSON(needs.scope.outputs.native-osx-arm64-matrix) }}
     env: *native_build_env
     steps: *native_build_steps
 
@@ -2686,7 +2667,7 @@ jobs:
   ci-passed:
     name: CI passed
     needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, windows-test-output, windows-tests, tooling, gpu-test-output, metal-test-output, metal-pr-test-output, native-managed-mac-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64, native-object-bytes-osx-arm64]
-    if: ${{ always() && !inputs.tooling-only && !inputs.mac-cache-proof }}
+    if: ${{ always() && !inputs.tooling-only }}
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
     timeout-minutes: 15

@@ -214,7 +214,7 @@ def object_options(script, mode, *, compile_all="", mac_seed="false", restored="
         env = {**os.environ, "OBJECTS": mode, "CCACHE_EXE": "/tools/ccache", "BUILD_PYTHON": str(builder),
                "RID": "linux-x64", "PRESET": "linux-x64", "build": "/b", "DOMAINS": "core", "CMAKE_EXE": "cmake",
                "BUILD_DIR": "/b", "NINJA_EXE": "ninja", "RUNNER_TEMP": directory if mac_seed == "true" else "/runner",
-               "COMPILE_ALL": compile_all, "MAC_PROOF": "false", "MAC_SEED": mac_seed, "MAC_RESTORED": restored,
+               "COMPILE_ALL": compile_all, "MAC_SEED": mac_seed, "MAC_RESTORED": restored,
                "CACHE_CHECK": str(checker), "PYTHON": sys.executable}
         command = ('python3() { if [[ "$2" == native/scripts/native_object_cache.py ]]; then\n'
                    '  "$PYTHON" -B "$CACHE_CHECK" "$3"\nelse\n  "$BUILD_PYTHON" "$@"\nfi; }\n' + script[start:end])

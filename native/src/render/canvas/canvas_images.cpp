@@ -8,6 +8,8 @@ namespace {
 
 constexpr auto stages = gfx::shader_stage::vertex | gfx::shader_stage::fragment;
 constexpr std::array bindings{gfx::layout_element{gfx::resource_kind::sampled_texture, stages},
+                              gfx::layout_element{gfx::resource_kind::sampler, stages},
+                              gfx::layout_element{gfx::resource_kind::sampled_texture, stages},
                               gfx::layout_element{gfx::resource_kind::sampler, stages}};
 
 } // namespace
@@ -38,14 +40,21 @@ void images::require_live(const khaoz_canvas_picture& picture, uint32_t row) con
 gfx::set_handle images::prepare(image_key key, uint32_t source_row) {
     if (!key.texture)
         key.texture = white_.borrow().id();
+    if (!key.mask)
+        key.mask = white_.borrow().id();
 
     if (const auto found = sets_.find(key); found != sets_.end())
         return found->second.borrow();
     std::erase_if(sets_, [&](const auto& entry) {
-        return !gpu::registry().try_get<void>(device_.borrow().id(), entry.first.texture, KHAOZ_GPU_KIND_TEXTURE);
+        const auto alive = [&](khaoz_gpu_handle token) {
+            return gpu::registry().try_get<void>(device_.borrow().id(), token, KHAOZ_GPU_KIND_TEXTURE) != nullptr;
+        };
+        return !alive(entry.first.texture) || !alive(entry.first.mask);
     });
     const auto& sampler = samplers_[2 * key.repeat + key.sampler];
-    const std::array resources{gfx::resource_binding{key.texture}, gfx::resource_binding{sampler.borrow().id()}};
+    const std::array resources{gfx::resource_binding{key.texture}, gfx::resource_binding{sampler.borrow().id()},
+                               gfx::resource_binding{key.mask},
+                               gfx::resource_binding{samplers_[key.mask_sampler].borrow().id()}};
     try {
         return sets_.emplace(key, device_.create_set(layout_.borrow(), resources)).first->second.borrow();
     } catch (const gfx::error& error) {

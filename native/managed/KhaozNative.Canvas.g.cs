@@ -15,6 +15,8 @@ internal enum khaoz_canvas_kind
     KHAOZ_CANVAS_TRANSFORM_BEGIN,
     KHAOZ_CANVAS_TRANSFORM_END,
     KHAOZ_CANVAS_SHADOW,
+    KHAOZ_CANVAS_LAYER_BEGIN,
+    KHAOZ_CANVAS_LAYER_END,
 }
 
 internal enum khaoz_canvas_flags
@@ -62,6 +64,7 @@ internal enum khaoz_canvas_reason
     KHAOZ_CANVAS_REASON_NESTING,
     KHAOZ_CANVAS_REASON_SCOPE,
     KHAOZ_CANVAS_REASON_TRANSFORM,
+    KHAOZ_CANVAS_REASON_OPACITY,
 }
 
 internal partial struct khaoz_canvas_picture
@@ -245,6 +248,9 @@ internal partial struct khaoz_canvas_result
 {
     [NativeTypeName("uint32_t")]
     public uint draws;
+
+    [NativeTypeName("uint32_t")]
+    public uint layers;
 }
 
 internal partial struct khaoz_canvas_refusal

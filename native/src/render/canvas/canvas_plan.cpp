@@ -1,4 +1,5 @@
 #include "canvas_plan.hpp"
+#include "canvas_layers.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -80,17 +81,16 @@ uint32_t allowed_flags(const khaoz_canvas_row& row, uint32_t index) {
 
 void plan::read(const display_list& display) {
     const khaoz::fp::FpScope fp;
-    instances_.clear();
-    runs_.clear();
+    passes_.begin(display.output);
     clips_.clear();
     scope transforms(clips_);
-    instances_.reserve(display.rows.size());
     picture_rows_.assign(display.pictures.size(), KHAOZ_CANVAS_NO_ROW);
     fill_rows_.assign(display.fills.size(), KHAOZ_CANVAS_NO_ROW);
+    layers windows(passes_, transforms, display.pictures, picture_rows_, display.pixel_limit);
 
     for (uint32_t index = 0; index < display.rows.size(); ++index) {
         const auto& row = display.rows[index];
-        if (transforms.read(row, index))
+        if (windows.read(row, index) || transforms.read(row, index))
             continue;
         if ((row.flags & ~allowed_flags(row, index)) != 0)
             throw input_failure{KHAOZ_CANVAS_REASON_FLAGS, index};
@@ -98,11 +98,12 @@ void plan::read(const display_list& display) {
         instance primitive{};
         if (make_primitive(row, index, primitive)) {
             transforms.place(primitive);
-            if (has_area(primitive.geometry))
-                append(primitive, image, index);
+            if (!windows.invisible() && has_area(primitive.geometry))
+                passes_.append(windows.target(), primitive, image, index);
         }
     }
     transforms.finish();
+    passes_.finish();
 
     for (size_t index = 0; index < display.fills.size(); ++index)
         if (fill_rows_[index] == KHAOZ_CANVAS_NO_ROW) {
@@ -111,19 +112,6 @@ void plan::read(const display_list& display) {
             if (fill.picture > display.pictures.size())
                 throw input_failure{KHAOZ_CANVAS_REASON_TABLE};
         }
-}
-
-void plan::append(instance item, image_key image, uint32_t source_row) {
-    const auto first = static_cast<uint32_t>(instances_.size());
-    if (runs_.empty() || (image.texture && runs_.back().image.texture && image != runs_.back().image))
-        runs_.push_back({image, first, 0, source_row});
-    auto& batch = runs_.back();
-    if (!batch.image.texture && image.texture) {
-        batch.image = image;
-        batch.first_image_row = source_row;
-    }
-    ++batch.count;
-    instances_.push_back(item);
 }
 
 } // namespace khaoz::render::canvas

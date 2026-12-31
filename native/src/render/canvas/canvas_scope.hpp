@@ -17,10 +17,22 @@ static_assert(sizeof(clip) == 80);
 
 class scope {
   public:
+    struct layer_control {
+        uint32_t row;
+        transform mapping;
+        vector bounds;
+        bool isolated;
+    };
+
     explicit scope(std::vector<clip>& clips) noexcept : clips_(clips) {}
     [[nodiscard]] bool read(const khaoz_canvas_row& row, uint32_t index);
     void finish() const;
     void place(instance& primitive) const;
+    void place(instance& primitive, const transform& motion, uint32_t row) const;
+    void open_layer(const layer_control& control);
+    void close_layer(uint32_t row);
+    [[nodiscard]] const transform& mapping() const noexcept { return current_.mapping; }
+    [[nodiscard]] vector visible_extent(vector target) const noexcept;
 
   private:
     struct level {
@@ -38,6 +50,12 @@ class scope {
     };
 
     void push(marker control);
+    struct rounded_area {
+        vector bounds;
+        vector radii;
+    };
+    void store_clip(const rounded_area& area);
+    void place(instance& primitive, const level& placement) const;
     void push_clip(const khaoz_canvas_row& row, uint32_t index);
     void push_transform(const khaoz_canvas_row& row, uint32_t index);
     void pop(marker control);

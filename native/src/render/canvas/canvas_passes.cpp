@@ -1,0 +1,66 @@
+#include "canvas_passes.hpp"
+
+namespace khaoz::render::canvas {
+
+void passes::begin(layer_size host) {
+    pending_.clear();
+    passes_.clear();
+    execution_.clear();
+    instances_.clear();
+    runs_.clear();
+    static_cast<void>(add(host));
+}
+
+uint32_t passes::add(layer_size size) {
+    const auto index = static_cast<uint32_t>(passes_.size());
+    passes_.push_back(pass{.size = size});
+    return index;
+}
+
+void passes::close(uint32_t index) {
+    if (!passes_[index].empty())
+        execution_.push_back(index);
+}
+
+void passes::append(uint32_t target, const instance& item, image_key key, uint32_t source_row) {
+    const auto index = static_cast<uint32_t>(pending_.size());
+    auto& output = passes_[target];
+    if (output.empty())
+        output.first_draw = index;
+    else
+        pending_[output.last_draw].next = index;
+    output.last_draw = index;
+    pending_.push_back({item, key, source_row});
+}
+
+void passes::batch(const draw& item, uint32_t first_run) {
+    const auto first = static_cast<uint32_t>(instances_.size());
+    const auto image = item.image;
+    if (runs_.size() == first_run || (image.pictured() && runs_.back().image.pictured() && image != runs_.back().image))
+        runs_.push_back({image, first, 0, item.row});
+    auto& current = runs_.back();
+    if (!current.image.pictured() && image.pictured()) {
+        current.image = image;
+        current.first_image_row = item.row;
+    }
+    ++current.count;
+    instances_.push_back(item.item);
+}
+
+void passes::finish() {
+    if (passes_[0].empty()) {
+        execution_.clear();
+        return;
+    }
+    close(0);
+    instances_.reserve(pending_.size());
+    for (const auto index : execution_) {
+        auto& output = passes_[index];
+        output.first_run = static_cast<uint32_t>(runs_.size());
+        for (uint32_t slot = output.first_draw; slot != KHAOZ_CANVAS_NO_ROW; slot = pending_[slot].next)
+            batch(pending_[slot], output.first_run);
+        output.end_run = static_cast<uint32_t>(runs_.size());
+    }
+}
+
+} // namespace khaoz::render::canvas

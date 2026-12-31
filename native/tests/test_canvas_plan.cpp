@@ -128,6 +128,60 @@ TEST_SUITE("CanvasPlan") {
         CHECK(items[1].geometry == vector{4, 5, 10, 12});
     }
 
+    TEST_CASE("Isolated nested layers are encoded inner first and cropped to the visible pixels") {
+        auto outer = box({1, 1, 14, 14});
+        outer.kind = KHAOZ_CANVAS_LAYER_BEGIN;
+        outer.parameters[0] = 0.5F;
+        outer.extra[0] = 1;
+        outer.extra[5] = 1;
+
+        auto inner = outer;
+        inner.bounds[0] = 4;
+        inner.bounds[1] = 3;
+        khaoz_canvas_row end{};
+        end.kind = KHAOZ_CANVAS_LAYER_END;
+
+        const std::array rows{outer, inner, box({4, 3, 4, 4}, {1, 0, 0, 1}), end, end};
+        plan display;
+        display.read({.rows = rows, .output = {10, 9}});
+        const auto execution = display.execution();
+        REQUIRE(execution.size() == 3);
+        const auto targets = display.targets();
+        REQUIRE(targets.size() == 3);
+        CHECK(execution[0] == 2);
+        CHECK(execution[1] == 1);
+        CHECK(execution[2] == 0);
+        CHECK(targets[0].size == layer_size{10, 9});
+        CHECK(targets[1].size == layer_size{9, 8});
+        CHECK(targets[2].size == layer_size{6, 6});
+        const auto batches = display.runs();
+        REQUIRE(batches.size() == 3);
+        CHECK(batches[0].image.layer == 0);
+        CHECK(batches[1].image.layer == 2);
+        CHECK(batches[2].image.layer == 1);
+    }
+
+    TEST_CASE("An unmasked, fully opaque layer that only moves draws into its parent") {
+        auto begin = box({0, 0, 6, 6});
+        begin.kind = KHAOZ_CANVAS_LAYER_BEGIN;
+        begin.parameters[0] = 1;
+        begin.extra[0] = 1;
+        begin.extra[2] = 2;
+        begin.extra[5] = 1;
+        khaoz_canvas_row end{};
+        end.kind = KHAOZ_CANVAS_LAYER_END;
+        const std::array rows{begin, box({0, 0, 3, 3}), end};
+
+        plan display;
+        display.read({.rows = rows, .output = {9, 9}});
+        const auto execution = display.execution();
+        REQUIRE(execution.size() == 1);
+        CHECK(execution.front() == 0);
+        const auto items = display.instances();
+        REQUIRE(items.size() == 1);
+        CHECK(items.front().geometry == vector{2, 0, 5, 3});
+    }
+
     TEST_CASE("A refused box identifies its first bad row and rule") {
         const auto good = box({1, 2, 3, 4});
         const auto infinity = std::numeric_limits<float>::infinity();

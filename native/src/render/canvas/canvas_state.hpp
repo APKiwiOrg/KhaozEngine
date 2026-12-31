@@ -33,6 +33,9 @@ class state {
     staged_buffer fills_;
     staged_buffer clips_;
     images pictures_;
+    layer_targets layers_;
+    std::vector<layer_target> active_targets_;
+    uint32_t pixel_limit_;
     std::vector<gfx::set_handle> draw_sets_;
     gfx::owned_handle<gfx::object_kind::buffer> view_;
     gfx::owned_handle<gfx::object_kind::resource_set> set_;

@@ -39,12 +39,15 @@ struct CanvasFragment
 [[vk::binding(3, 0)]] ByteAddressBuffer Clips;
 [[vk::binding(0, 1)]] Texture2D<float4> Picture;
 [[vk::binding(1, 1)]] SamplerState PictureSampler;
+[[vk::binding(2, 1)]] Texture2D<float4> MaskPicture;
+[[vk::binding(3, 1)]] SamplerState MaskSampler;
 
 static const uint Box = 1;
 static const uint Image = 2;
 static const uint Frame = 3;
 static const uint Arc = 4;
 static const uint Triangles = 5;
+static const uint LayerComposite = 256;
 static const uint Shadow = 10;
 
 CanvasInstance readInstance(uint row)
@@ -251,6 +254,18 @@ float4 fragmentMain(CanvasFragment input) : SV_Target0
         if (item.meta.w != 0)
             color *= Picture.SampleLevel(PictureSampler, input.uv, 0);
         return premultiply(color, coverage.x, additive);
+    }
+    if (kind == LayerComposite)
+    {
+        float2 uv = (p - item.bounds.xy) / (item.bounds.zw - item.bounds.xy);
+        float mask = 1;
+        if (item.meta.w != 0)
+        {
+            float4 bounds = item.extra[0];
+            float2 maskUv = (p - bounds.xy) / (bounds.zw - bounds.xy);
+            mask = MaskPicture.SampleLevel(MaskSampler, maskUv, 0).a;
+        }
+        return Picture.SampleLevel(PictureSampler, uv, 0) * (coverage.x * mask * item.color.a);
     }
     if (kind == Image || kind == Frame)
     {

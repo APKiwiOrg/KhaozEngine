@@ -1,6 +1,8 @@
 #include "canvas_state.hpp"
 
+#include "common/fp_scope.hpp"
 #include "render/gfx/error.hpp"
+#include "render/gfx/gpu_call.hpp"
 #include "render/gfx/recorder.hpp"
 
 #include <algorithm>
@@ -14,6 +16,14 @@ constexpr std::array layout_elements{gfx::layout_element{gfx::resource_kind::str
                                      gfx::layout_element{gfx::resource_kind::structured_read, graphics},
                                      gfx::layout_element{gfx::resource_kind::structured_read, graphics}};
 
+uint32_t layer_pixel_limit(gfx::device_handle device) {
+    khaoz_gpu_device_info_v3 info{};
+    info.size = sizeof(info);
+    info.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    gfx::detail::checked(gfx::operation::describe_device, khaoz_gpu_device_describe_v3, device.id(), &info);
+    return info.legacy.max_render_texture_dimension;
+}
+
 } // namespace
 
 state::state(gfx::device device, gfx::payload_kind format)
@@ -21,7 +31,8 @@ state::state(gfx::device device, gfx::payload_kind format)
       layout_(gpu_.create_layout(layout_elements)),
       instances_({sizeof(instance), 64, gfx::buffer_usage::structured_read}),
       fills_({sizeof(khaoz_canvas_fill), 8, gfx::buffer_usage::structured_read}),
-      clips_({sizeof(clip), 32, gfx::buffer_usage::structured_read}), pictures_(gpu_),
+      clips_({sizeof(clip), 32, gfx::buffer_usage::structured_read}), pictures_(gpu_), layers_(gpu_),
+      pixel_limit_(layer_pixel_limit(gpu_.borrow())),
       view_(gpu_.create_buffer(sizeof(view), gfx::buffer_usage::uniform)) {}
 
 gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape) {
@@ -78,8 +89,11 @@ void state::resize_inputs(std::span<const instance> instances, std::span<const k
 }
 
 void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& result) {
-    const display_list display{
-        {desc.rows, desc.row_count}, {desc.fills, desc.fill_count}, {desc.pictures, desc.picture_count}};
+    const display_list display{{desc.rows, desc.row_count},
+                               {desc.fills, desc.fill_count},
+                               {desc.pictures, desc.picture_count},
+                               {desc.width, desc.height},
+                               pixel_limit_};
     plan_.read(display);
     const auto picture_rows = plan_.picture_rows();
     for (size_t i = 0; i < picture_rows.size(); ++i)
@@ -100,33 +114,62 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     if (instances.empty())
         return;
     const auto screen = pipeline(shape);
+    const auto execution = plan_.execution();
+    const auto targets = plan_.targets();
+    gfx::pipeline_handle offscreen{};
+    if (execution.size() > 1) {
+        khaoz_gpu_framebuffer_info layer_shape{};
+        layer_shape.color_formats[0] = KHAOZ_GPU_FORMAT_RGBA16_FLOAT;
+        layer_shape.depth_format = UINT32_MAX;
+        offscreen = pipeline(layer_shape);
+    }
+    active_targets_.resize(targets.size());
+    layers_.begin();
+    for (const auto index : execution)
+        if (index != 0)
+            active_targets_[index] = layers_.acquire(targets[index].size);
     const auto clips = plan_.clips();
     resize_inputs(instances, display.fills, clips);
     const auto runs = plan_.runs();
     draw_sets_.clear();
     draw_sets_.reserve(runs.size());
-    for (const auto& batch : runs)
-        draw_sets_.push_back(pictures_.prepare(batch.image, batch.first_image_row));
-    const view projection{2.0F / static_cast<float>(desc.width), 2.0F / static_cast<float>(desc.height), 0, 0};
+    for (const auto& batch : runs) {
+        auto image = batch.image;
+        if (image.layer != 0) {
+            image.texture = active_targets_[image.layer].picture.id();
+            image.layer = 0;
+        }
+        draw_sets_.push_back(pictures_.prepare(image, batch.first_image_row));
+    }
     commands.update_buffer(instances_.buffer(), 0, std::as_bytes(instances));
     if (!display.fills.empty())
         commands.update_buffer(fills_.buffer(), 0, std::as_bytes(display.fills));
     if (!clips.empty())
         commands.update_buffer(clips_.buffer(), 0, std::as_bytes(clips));
-    commands.update_buffer(view_.borrow(), 0, std::as_bytes(std::span{&projection, 1}));
-
-    const gfx::framebuffer_handle target{desc.framebuffer};
-    commands.set_framebuffer(target);
-    commands.set_full_scissor();
-    commands.set_pipeline(screen);
-    commands.set_resource_set(0, set_.borrow());
-    for (size_t index = 0; index < runs.size(); ++index) {
-        const auto& batch = runs[index];
-        commands.set_resource_set(1, draw_sets_[index]);
-        // Slang rebases instance IDs on Metal. Vertex IDs carry the draw's absolute row offset.
-        constexpr uint32_t vertices_per_row = 6;
-        commands.draw(vertices_per_row * batch.count, 1, vertices_per_row * batch.first_instance);
+    const gfx::framebuffer_handle host{desc.framebuffer};
+    const khaoz::fp::FpScope fp;
+    for (const auto index : execution) {
+        const auto& target = targets[index];
+        const bool layer = index != 0;
+        const view projection{2.0F / static_cast<float>(target.size.width),
+                              2.0F / static_cast<float>(target.size.height), 0, 0};
+        commands.update_buffer(view_.borrow(), 0, std::as_bytes(std::span{&projection, 1}));
+        commands.set_framebuffer(layer ? active_targets_[index].framebuffer : host);
+        commands.set_full_scissor();
+        if (layer)
+            commands.clear_color(0, {});
+        commands.set_pipeline(layer ? offscreen : screen);
+        commands.set_resource_set(0, set_.borrow());
+        for (auto draw_index = target.first_run; draw_index < target.end_run; ++draw_index) {
+            const auto& batch = runs[draw_index];
+            commands.set_resource_set(1, draw_sets_[draw_index]);
+            // Slang rebases instance IDs on Metal. Vertex IDs carry the draw's absolute row offset.
+            constexpr uint32_t vertices_per_row = 6;
+            commands.draw(vertices_per_row * batch.count, 1, vertices_per_row * batch.first_instance);
+        }
     }
+    commands.set_framebuffer(host);
+    result.layers = static_cast<uint32_t>(execution.size() - 1);
     result.draws = static_cast<uint32_t>(runs.size());
 }
 
@@ -135,6 +178,7 @@ void state::abandon() noexcept {
     fills_.abandon();
     clips_.abandon();
     pictures_.abandon();
+    layers_.abandon();
     layout_.abandon();
     view_.abandon();
     set_.abandon();

@@ -53,17 +53,40 @@ void scope::finish() const {
         throw input_failure{KHAOZ_CANVAS_REASON_SCOPE, current_.row};
 }
 
-void scope::push_clip(const khaoz_canvas_row& row, uint32_t index) {
+void scope::store_clip(const rounded_area& area) {
+    const auto& [bounds, radii] = area;
     const auto previous = current_.clip_index;
+    auto extent = has_area(bounds) ? current_.mapping.enclosing(bounds) : vector{};
+    if (previous != 0)
+        extent = intersect({current_.bounds, extent});
+    clips_.push_back({bounds, radii, current_.inverse, {previous, 0, 0, 0}});
+    current_.clip_index = static_cast<uint32_t>(clips_.size());
+    current_.bounds = extent;
+}
+
+void scope::push_clip(const khaoz_canvas_row& row, uint32_t index) {
     push({.kind = row.kind, .row = index});
     instance item{};
-    const bool drawable = make_primitive(row, index, item);
-    auto bounds = drawable ? current_.mapping.enclosing(item.bounds) : vector{};
-    if (previous != 0)
-        bounds = intersect({current_.bounds, bounds});
-    clips_.push_back({item.bounds, item.radii, current_.inverse, {previous, 0, 0, 0}});
-    current_.clip_index = static_cast<uint32_t>(clips_.size());
-    current_.bounds = bounds;
+    static_cast<void>(make_primitive(row, index, item));
+    store_clip({.bounds = item.bounds, .radii = item.radii});
+}
+
+void scope::open_layer(const layer_control& control) {
+    const auto inverse = control.mapping.inverse();
+    if (!inverse)
+        throw input_failure{KHAOZ_CANVAS_REASON_TRANSFORM, control.row};
+    push({.kind = KHAOZ_CANVAS_LAYER_BEGIN, .row = control.row});
+    current_.mapping = control.mapping;
+    current_.inverse = *inverse;
+    if (control.isolated)
+        current_.clip_index = 0;
+    store_clip({.bounds = control.bounds, .radii = {}});
+}
+
+void scope::close_layer(uint32_t row) { pop({.kind = KHAOZ_CANVAS_LAYER_BEGIN, .row = row}); }
+
+vector scope::visible_extent(vector target) const noexcept {
+    return current_.clip_index != 0 ? intersect({target, current_.bounds}) : target;
 }
 
 void scope::push_transform(const khaoz_canvas_row& row, uint32_t index) {
@@ -79,29 +102,41 @@ void scope::push_transform(const khaoz_canvas_row& row, uint32_t index) {
     current_.inverse = *inverse;
 }
 
-void scope::place(instance& primitive) const {
+void scope::place(instance& primitive) const { place(primitive, current_); }
+
+void scope::place(instance& primitive, const transform& motion, uint32_t row) const {
+    auto placement = current_;
+    placement.mapping = motion.then(placement.mapping);
+    const auto inverse = placement.mapping.inverse();
+    if (!inverse)
+        throw input_failure{KHAOZ_CANVAS_REASON_TRANSFORM, row};
+    placement.inverse = *inverse;
+    place(primitive, placement);
+}
+
+void scope::place(instance& primitive, const level& placement) const {
     constexpr uint32_t snap = KHAOZ_CANVAS_SNAP;
     if ((primitive.meta[1] & snap) != 0) {
         const auto original = primitive.bounds;
-        primitive.bounds = snap_bounds(current_.mapping, original);
+        primitive.bounds = snap_bounds(placement.mapping, original);
         if (primitive.meta[0] == KHAOZ_CANVAS_BOX) {
-            const auto pixel = device_inset(current_.inverse, 1);
+            const auto pixel = device_inset(placement.inverse, 1);
             if (original[2] - original[0] == 1)
                 primitive.bounds[2] = primitive.bounds[0] + pixel[0];
             if (original[3] - original[1] == 1)
                 primitive.bounds[3] = primitive.bounds[1] + pixel[1];
-            const auto inset = device_inset(current_.inverse, primitive.parameters[0]);
+            const auto inset = device_inset(placement.inverse, primitive.parameters[0]);
             primitive.parameters[0] = inset[0];
             primitive.parameters[1] = inset[1];
         }
         primitive.geometry = primitive.bounds;
     }
-    primitive.geometry = current_.mapping.enclosing(primitive.geometry);
-    if (current_.clip_index != 0)
-        primitive.geometry = intersect({current_.bounds, primitive.geometry});
-    primitive.mapping = current_.mapping;
-    primitive.inverse = current_.inverse;
-    primitive.scope_meta[0] = current_.clip_index;
+    primitive.geometry = placement.mapping.enclosing(primitive.geometry);
+    if (placement.clip_index != 0)
+        primitive.geometry = intersect({placement.bounds, primitive.geometry});
+    primitive.mapping = placement.mapping;
+    primitive.inverse = placement.inverse;
+    primitive.scope_meta[0] = placement.clip_index;
 }
 
 } // namespace khaoz::render::canvas

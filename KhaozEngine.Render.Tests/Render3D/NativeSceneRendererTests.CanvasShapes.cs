@@ -28,6 +28,9 @@ public sealed partial class NativeSceneRendererTests
     [InlineData("shadow-inset")]
     [InlineData("shadow-cutout")]
     [InlineData("shadow-solid")]
+    [InlineData("layers")]
+    [InlineData("mask")]
+    [InlineData("inline-layer")]
     public void VulkanCanvasShapesMatchCpuReference(string shape)
     {
         using var device = new CppVulkanProvider().CreateHeadless().Device;
@@ -49,6 +52,9 @@ public sealed partial class NativeSceneRendererTests
     [InlineData("shadow-inset")]
     [InlineData("shadow-cutout")]
     [InlineData("shadow-solid")]
+    [InlineData("layers")]
+    [InlineData("mask")]
+    [InlineData("inline-layer")]
     public void MetalCanvasShapesMatchCpuReference(string shape)
     {
         using var device = new CppMetalProvider().CreateHeadless().Device;
@@ -73,7 +79,9 @@ public sealed partial class NativeSceneRendererTests
         {
             commands.SetFramebuffer(framebuffer);
             commands.ClearColorTarget(0, new Color(0, 0, 0, 0));
-            canvas.Record(commands, framebuffer, rows);
+            uint layers = canvas.Record(commands, framebuffer, rows).layers;
+            if (shape is "layers" or "mask" or "inline-layer")
+                Assert.Equal(shape == "layers" ? 2u : shape == "mask" ? 1u : 0u, layers);
         }
         device.Submit(commands);
         var actual = GpuReadback.ToRgba(device, target, CanvasWidth, CanvasHeight);

@@ -24,7 +24,9 @@ enum khaoz_canvas_kind {
     KHAOZ_CANVAS_CLIP_END,
     KHAOZ_CANVAS_TRANSFORM_BEGIN,
     KHAOZ_CANVAS_TRANSFORM_END,
-    KHAOZ_CANVAS_SHADOW
+    KHAOZ_CANVAS_SHADOW,
+    KHAOZ_CANVAS_LAYER_BEGIN,
+    KHAOZ_CANVAS_LAYER_END
 };
 
 enum khaoz_canvas_flags {
@@ -60,7 +62,8 @@ enum khaoz_canvas_reason {
     KHAOZ_CANVAS_REASON_FILL,
     KHAOZ_CANVAS_REASON_NESTING,
     KHAOZ_CANVAS_REASON_SCOPE,
-    KHAOZ_CANVAS_REASON_TRANSFORM
+    KHAOZ_CANVAS_REASON_TRANSFORM,
+    KHAOZ_CANVAS_REASON_OPACITY
 };
 
 typedef struct khaoz_canvas_picture {
@@ -116,6 +119,7 @@ typedef struct khaoz_canvas_record_desc {
 
 typedef struct khaoz_canvas_result {
     uint32_t draws;
+    uint32_t layers;
 } khaoz_canvas_result;
 
 typedef struct khaoz_canvas_refusal {

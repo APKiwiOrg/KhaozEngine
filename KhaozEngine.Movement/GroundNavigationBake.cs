@@ -125,10 +125,10 @@ public sealed partial class GroundNavigationBake
                     MaxDropMetres = profile.MaxDropMetres,
                     AllowTerrainDescents = profile.AllowTerrainDescents
                 }, execution);
-            IEnumerable<NavLink> regenerated = profile.AllowTerrainDescents ? navigation.Space.Links : profile.MaxDropMetres > 0
-                ? ContactDropTopology.Enumerate(navigation.Space.Layers, navigation.Graph.Layers, profile.Tuning, profile.MaxDropMetres)
-                : NavLayerLinks.GenerateGrounded(navigation.Space.Layers, profile.Tuning.StepHeight);
-            if (!SameLinks(regenerated, navigation.Space.Links))
+            IEnumerable<NavLink> regenerated = profile.AllowTerrainDescents ? navigation.Graph.Space.Links : profile.MaxDropMetres > 0
+                ? ContactDropTopology.Enumerate(navigation.Graph.Space.Layers, navigation.Graph.Layers, profile.Tuning, profile.MaxDropMetres)
+                : NavLayerLinks.GenerateGrounded(navigation.Graph.Space.Layers, profile.Tuning.StepHeight);
+            if (!SameLinks(regenerated, navigation.Graph.Space.Links))
                 throw new InvalidOperationException(
                     $"Profile '{profile.Name}' candidate links differ from the list regenerated from its grids.");
             names[i] = profile.Name;

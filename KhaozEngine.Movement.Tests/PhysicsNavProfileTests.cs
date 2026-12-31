@@ -82,7 +82,7 @@ public class PhysicsNavProfileTests
         Assert.NotEqual(NavPathStatus.Complete, Route(wide, -Vector3.UnitX, Vector3.UnitX).Status);
         Assert.True(route.Waypoints.Count > 1);
         Assert.DoesNotContain(route.Waypoints, waypoint => waypoint.Kind == NavWaypointKind.Hop);
-        Assert.DoesNotContain(player.Space.Links, link => link.Kind == NavLinkKind.Hop);
+        Assert.DoesNotContain(player.Graph.Space.Links, link => link.Kind == NavLinkKind.Hop);
         var context = new GroundMoveContext((_, _) => 0f, physics: world);
         var body = new MoveState { Position = new Vector3(-1f, 0.75f, 0f), Grounded = true, SpeedScale = 1f };
         foreach (NavWaypoint waypoint in route.Waypoints)
@@ -198,7 +198,7 @@ public class PhysicsNavProfileTests
         });
         GroundNavigation nav = bake.BuildProfile(Tuning with { CapsuleRadius = 0.3f }, default);
 
-        Assert.False(nav.Space.Layers[0].IsPassable(4, 1, 0.3f));
+        Assert.False(nav.Graph.Space.Layers[0].IsPassable(4, 1, 0.3f));
         Assert.True(nav.Graph.IsNodePassable(0, 4, 1));
         Assert.Equal(NavPathStatus.Complete, Route(nav, new Vector3(-0.5f, 0f, 0f), new Vector3(0.5f, 0f, 0f)).Status);
     }
@@ -230,8 +230,8 @@ public class PhysicsNavProfileTests
         MoveTuning tiny = Tuning with { CapsuleRadius = 0.04f, CapsuleHalfHeight = 0.1f, MaxStepClimbSpeed = 0f };
         GroundNavigation nav = bake.BuildProfile(tiny, default);
 
-        Assert.NotEmpty(nav.Space.Links);
-        NavLink seam = Assert.Single(nav.Space.Links, link => link.FromX == 0 && link.ToX == 1);
+        Assert.NotEmpty(nav.Graph.Space.Links);
+        NavLink seam = Assert.Single(nav.Graph.Space.Links, link => link.FromX == 0 && link.ToX == 1);
         Assert.Equal(NavLinkKind.Stair, seam.Kind);
         Assert.Equal(!fence, nav.Graph.CanTraverse(seam.FromLayer, seam.FromX, seam.FromZ,
             seam.ToLayer, seam.ToX, seam.ToZ));
@@ -259,7 +259,7 @@ public class PhysicsNavProfileTests
         using var bake = Capture(world, Options with { MinX = -1f, MaxX = 1f });
         GroundNavigation nav = bake.BuildProfile(Tuning, default);
 
-        Assert.DoesNotContain(nav.Space.Links, link => link.Kind == NavLinkKind.Hop);
+        Assert.DoesNotContain(nav.Graph.Space.Links, link => link.Kind == NavLinkKind.Hop);
         Assert.DoesNotContain(nav.Graph.Links, link => link.Kind == NavLinkKind.Hop);
         Assert.NotEqual(NavPathStatus.Complete, Route(nav, new Vector3(-0.5f, 0f, 0f), new Vector3(0.5f, 1f, 0f)).Status);
     }

@@ -77,7 +77,7 @@ public class FilteredTileNavigationTests
         Assert.NotEmpty(waterBedRoute.Waypoints);
         Assert.All(waterBedRoute.Waypoints, point =>
         {
-            NavGrid grid = nav.Space.Layers[point.Layer];
+            NavGrid grid = nav.Graph.Space.Layers[point.Layer];
             (int x, int z) = grid.CellOf(point.Position.X, point.Position.Y);
             Assert.Equal(-0.5f, Assert.IsType<float>(grid.SurfaceHeightAt(x, z)), 0.001f);
             Assert.Equal(-0.5f, Assert.IsType<float>(grid.RestingHeightAt(x, z)), 0.001f);
@@ -104,7 +104,7 @@ public class FilteredTileNavigationTests
         Assert.False(scene.World.Raycast(WetColumn + Vector3.UnitY * 4, -Vector3.UnitY, 6, out _));
         using var capture = PhysicsNavBake.Capture(scene.Context, CaptureOptions, scene.Classify);
         GroundNavigation nav = GroundNavigationBake.Create(capture, Sources(fixture), LegacyProfiles).GetProfile("legacy");
-        foreach (NavGrid grid in nav.Space.Layers)
+        foreach (NavGrid grid in nav.Graph.Space.Layers)
         {
             (int x, int z) = grid.CellOf(WetColumn.X, WetColumn.Z);
             Assert.True(grid.InBounds(x, z));

@@ -28,7 +28,7 @@ internal sealed class WholeGroundMap : GroundMap
         // Views share their source's gate, so one map is made however many callers ask first.
         _gate = source?._gate ?? new();
         _searches = source?._searches ?? new();
-        Routes = new NavSpaceRouteMap(navigation.Space);
+        Routes = new NavSpaceRouteMap(navigation.Graph.Space);
     }
 
     internal NavNativeHandle View => _view ?? MakeView();
@@ -44,7 +44,7 @@ internal sealed class WholeGroundMap : GroundMap
     {
         get
         {
-            foreach (NavGrid grid in _navigation.Space.Layers)
+            foreach (NavGrid grid in _navigation.Graph.Space.Layers)
                 if (!grid.HasSurfaceHeights) return false;
             return true;
         }
@@ -94,7 +94,7 @@ internal sealed class WholeGroundMap : GroundMap
 
     internal override GroundMapCoverage FindStands(Vector3 centre, float halfExtent, List<Vector3> feet)
     {
-        IReadOnlyList<NavGrid> layers = _navigation.Space.Layers;
+        IReadOnlyList<NavGrid> layers = _navigation.Graph.Space.Layers;
         // The centre of the point's own cell always lies within one cell of the point.
         khaoz_nav_cell[] rented = View.RentCells(centre, MathF.Max(halfExtent, layers[0].CellSize), out int count);
         try

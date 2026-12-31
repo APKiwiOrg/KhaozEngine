@@ -21,7 +21,7 @@ public sealed class GroundStandTests
     {
         GroundNavigation map = CorpusFixtures.Create(name).Map;
         using var pieces = new PathWorldLoader(map).LoadAll();
-        NavGrid grid = map.Space.Layers[0];
+        NavGrid grid = map.Graph.Space.Layers[0];
         var feet = new List<Vector3> { new(9f, 9f, 9f) };
         int listed = 0, stacked = 0;
         for (int z = -1; z <= grid.Height; z++)
@@ -49,7 +49,7 @@ public sealed class GroundStandTests
     public void ASquareOverAMissingBlockListsTheLoadedGroundAndSaysSo()
     {
         GroundNavigation map = CorpusFixtures.Create("two-layers").Map;
-        NavGrid grid = map.Space.Layers[0];
+        NavGrid grid = map.Graph.Space.Layers[0];
         using var pieces = new PathWorldLoader(map);
         NavBlockPlace gone = pieces.Blocks[1];
         pieces.Load([.. pieces.Blocks.Where(block => block != gone)]);
@@ -113,9 +113,9 @@ public sealed class GroundStandTests
     private static List<Vector3> Expected(GroundNavigation map, Vector3 centre, float halfExtent)
     {
         var found = new List<(int X, int Z, Vector3 Feet)>();
-        for (int layer = 0; layer < map.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < map.Graph.Space.Layers.Count; layer++)
         {
-            NavGrid grid = map.Space.Layers[layer];
+            NavGrid grid = map.Graph.Space.Layers[layer];
             (int X, int Z) own = grid.CellOf(centre.X, centre.Z);
             for (int z = 0; z < grid.Height; z++)
                 for (int x = 0; x < grid.Width; x++)

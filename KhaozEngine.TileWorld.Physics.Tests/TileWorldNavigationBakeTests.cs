@@ -173,7 +173,7 @@ public class TileWorldNavigationBakeTests
 
     private static void AssertNoSurface(GroundNavigation nav, Vector3 feet)
     {
-        foreach (NavGrid grid in nav.Space.Layers)
+        foreach (NavGrid grid in nav.Graph.Space.Layers)
         {
             (int x, int z) = grid.CellOf(feet.X, feet.Z);
             Assert.True(grid.InBounds(x, z));

@@ -63,8 +63,8 @@ public sealed partial class GroundNavigation
     /// <summary>Whether this profile owns certified continuous-terrain Drop transitions.</summary>
     public bool AllowTerrainDescents { get; }
 
-    /// <summary>The graph-owned source topology. Candidate links are filtered by the planner's graph.</summary>
-    internal NavSpace Space => Graph.Space;
+    /// <summary>The source topology of a whole map. Path worlds have no source topology.</summary>
+    internal NavSpace? Space => _graph?.Space;
 
     /// <summary>Guarded region and point search with exact radius matching and unsmoothed cell-center routes.
     /// <see cref="RouteApproachOptions.StraightenRoutes"/> opts a <see cref="MoveToRange"/> into straightened

@@ -54,8 +54,8 @@ public class ContactDropRefusalTests
         });
         var nav = fixture.Capture.BuildProfile(ContactDropFixture.Tuning, default, new GroundProfileOptions { MaxDropMetres = 6 });
         Assert.DoesNotContain(nav.Graph.Links, link => link.Kind == NavLinkKind.Drop &&
-            nav.Space.Layers[link.FromLayer].RestingHeightAt(link.FromX, link.FromZ) == 4 &&
-            nav.Space.Layers[link.ToLayer].RestingHeightAt(link.ToX, link.ToZ) == 0);
+            nav.Graph.Space.Layers[link.FromLayer].RestingHeightAt(link.FromX, link.FromZ) == 4 &&
+            nav.Graph.Space.Layers[link.ToLayer].RestingHeightAt(link.ToX, link.ToZ) == 0);
     }
 
     [Theory]
@@ -80,16 +80,16 @@ public class ContactDropRefusalTests
             ContactNavigationFixture.Box(world, builder, "deck", new(0, 1.8f, -1), new(1, 2, 1)));
         var ground = fixture.Capture.BuildProfile(ContactDropFixture.Tuning, default);
         int fromLayer = -1, toLayer = -1;
-        for (int layer = 0; layer < ground.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < ground.Graph.Space.Layers.Count; layer++)
         {
-            if (ground.Space.Layers[layer].RestingHeightAt(2, 1) == 4) fromLayer = layer;
-            if (ground.Space.Layers[layer].RestingHeightAt(3, 1) == 0) toLayer = layer;
+            if (ground.Graph.Space.Layers[layer].RestingHeightAt(2, 1) == 4) fromLayer = layer;
+            if (ground.Graph.Space.Layers[layer].RestingHeightAt(3, 1) == 0) toLayer = layer;
         }
         Assert.NotEqual(-1, fromLayer);
         Assert.NotEqual(-1, toLayer);
         using var source = fixture.Context.CreateNavigationBakeBinding(ContactDropFixture.Tuning);
         using var proof = new ContactNavigationProof(fixture.Capture, fixture.Context, source,
             ground.Footprint, maxDropMetres: 6);
-        Assert.False(proof.TryDrop(ground.Space, new NavLink(fromLayer, 2, 1, toLayer, 3, 1) { Kind = NavLinkKind.Drop }));
+        Assert.False(proof.TryDrop(ground.Graph.Space, new NavLink(fromLayer, 2, 1, toLayer, 3, 1) { Kind = NavLinkKind.Drop }));
     }
 }

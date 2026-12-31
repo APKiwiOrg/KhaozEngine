@@ -131,14 +131,14 @@ public class GroundPursuitAreaTests
     public void DryLinkEndpointsCannotShortcutAcrossAWetInteriorInsteadOfTakingTheBridge()
     {
         using var scene = new PursuitScene(false, false, p => p.X is >= 0 and < 1 && p.Z < 2 ? Wet : 0);
-        var grid = scene.Navigation.Space.Layers[0];
+        var grid = scene.Navigation.Graph.Space.Layers[0];
         var body = scene.Body();
         var target = scene.Target();
         var (x, z) = grid.CellOf(body.Position.X, body.Position.Z);
         var (tx, tz) = grid.CellOf(1.75f, 0.25f);
         // A candidate Stair link is an edge, not permission to skip the area footprint between its endpoints.
         var link = new NavLink(0, x, z, 0, tx, tz);
-        var space = new NavSpace(scene.Navigation.Space.Layers, [link]);
+        var space = new NavSpace(scene.Navigation.Graph.Space.Layers, [link]);
         var graph = new NavTraversalGraph(space, Tuning.CapsuleRadius, Tuning.CapsuleHalfHeight * 2,
             scene.Navigation.Graph.Layers, [link]);
         var navigation = new GroundNavigation(graph, Tuning, scene.Navigation.Footprint);
@@ -155,7 +155,7 @@ public class GroundPursuitAreaTests
         var baked = GroundNavigationBakeRoundTripTests.Bake("pool");
         var navigation = GroundNavigationBakeRoundTripTests.LoadOk(baked.File, baked.Expected).GetProfile("player");
         var tuning = GroundTraversalProbeTests.Tuning;
-        var grid = navigation.Space.Layers[0];
+        var grid = navigation.Graph.Space.Layers[0];
         Vector2 start = grid.CellCenter(0, 0), end = grid.CellCenter(3, 0);
         var body = new MoveState
         {

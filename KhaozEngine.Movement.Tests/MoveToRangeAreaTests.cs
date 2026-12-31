@@ -68,7 +68,7 @@ public class MoveToRangeAreaTests
             0.25f, 4f, 5f, 0.8f, 128, 512), feet => feet.X < 0.75f ? 1u : 0u);
         GroundNavigation pen = bake.BuildProfile(Tuning, new NavAreaFilter(1u, 0u));
         var planner = new ScriptPlanner((_, _) => status == NavPathStatus.Unreachable ? NavPath.Unreachable : Route(status, new Vector2(0.25f, 0f)));
-        var mover = new MoveToRange(planner, pen.Space, pen.AllowsSegment);
+        var mover = new MoveToRange(planner, pen.Graph.Space, pen.AllowsSegment);
         MoveState body = Body();
         ReachTarget target = ReachTarget.Point(new(0.9f, 0.75f, 0f));
         bool areaWasEscaped = false;

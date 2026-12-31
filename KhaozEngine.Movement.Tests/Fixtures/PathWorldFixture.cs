@@ -40,7 +40,7 @@ internal readonly record struct PathWorldPlace(int X, int Z, float OriginX = 0f,
     internal static bool CanBeCut(GroundNavigation whole)
     {
         PhysicsNavBakeOptions options = whole.Footprint.Columns.Options;
-        foreach (NavGrid grid in whole.Space.Layers)
+        foreach (NavGrid grid in whole.Graph.Space.Layers)
             if (!grid.HasSurfaceHeights || grid.YawRadians != 0f || grid.CellSize != options.CellSize ||
                 grid.OriginX != options.MinX || grid.OriginZ != options.MinZ) return false;
         return true;

@@ -78,7 +78,7 @@ public sealed partial class GroundNavigationBake
 
     private static void WriteProfile(NavBakeWriter writer, GroundNavigation profile)
     {
-        NavSpace space = profile.Space;
+        NavSpace space = profile.Graph.Space;
         NavTraversalGraph graph = profile.Graph;
         writer.WriteInt32(space.Layers.Count);
         for (int layer = 0; layer < space.Layers.Count; layer++)

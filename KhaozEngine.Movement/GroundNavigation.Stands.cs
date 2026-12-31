@@ -8,7 +8,7 @@ namespace KhaozEngine.Movement;
 public sealed partial class GroundNavigation
 {
     /// <summary>The whole baked map, for tools and tests. Every profile has one today, and null is kept for a profile without.</summary>
-    public NavSpace? WholeSpace => _graph?.Space;
+    public NavSpace? WholeSpace => Space;
 
     /// <summary>Fills <paramref name="feet"/> with every place where the body may stand in the square around a point and
     /// in the point's own cell, by row, column and height.</summary>

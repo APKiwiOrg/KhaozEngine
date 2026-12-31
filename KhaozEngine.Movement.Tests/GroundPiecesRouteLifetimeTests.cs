@@ -55,4 +55,12 @@ public sealed class GroundPiecesRouteLifetimeTests
             path.LetGo();
         }
     }
+
+    [Fact]
+    public void APathWorldExposesNoWholeMapTopology()
+    {
+        using var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(8, 8, Tuning.CapsuleRadius), InOneSquare);
+        Assert.Null(pieces.Navigation.Space);
+        Assert.Null(pieces.Navigation.WholeSpace);
+    }
 }

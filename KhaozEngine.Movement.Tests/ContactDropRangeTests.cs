@@ -72,8 +72,8 @@ public class ContactDropRangeTests
         var nav = fixture.Capture.BuildProfile(ContactDropFixture.Tuning, default, new GroundProfileOptions { MaxDropMetres = 6 });
         NavLink drop = nav.Graph.Links.First(l => l.Kind == NavLinkKind.Drop);
         Assert.True(nav.Graph.CanTraverse(drop.FromLayer, drop.FromX, drop.FromZ, drop.ToLayer, drop.ToX, drop.ToZ));
-        Assert.False(nav.AllowsSegment(ContactDropProof.Feet(nav.Space.Layers[drop.FromLayer], drop.FromX, drop.FromZ),
-            ContactDropProof.Feet(nav.Space.Layers[drop.ToLayer], drop.ToX, drop.ToZ)));
+        Assert.False(nav.AllowsSegment(ContactDropProof.Feet(nav.Graph.Space.Layers[drop.FromLayer], drop.FromX, drop.FromZ),
+            ContactDropProof.Feet(nav.Graph.Space.Layers[drop.ToLayer], drop.ToX, drop.ToZ)));
     }
 
     [Fact]

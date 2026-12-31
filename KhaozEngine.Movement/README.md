@@ -514,18 +514,19 @@ block that a mover asks about is loaded, `MoveToRange` and `GroundPursuit` walk 
 sliced plan can be ready on another call, because its work units differ.
 
 - `Space` and `WholeSpace` are null, and no copy of the map is kept in C#. `NavWaypoint.Layer` counts the changes of
-  level along the route.
+  level along the route. Callers that already require a whole bake read its graph's space.
 - A mover holds the blocks under its route and asks before each step whether they are still the ones it planned on. If
   not, it plans again in the same tick, without its cooldown and without counting a stall. A square is one file, so an
-  edit in a square that the route never touches leaves the route alone. The hold ends with the route or with `Reset`. A change that finds too many old blocks held asks every
-  held route the same question first, so a mover that stands idle or was dropped without `Reset` holds no change up.
+  edit in a square that the route never touches leaves the route alone. The mover keeps its route on arrival. A change
+  that finds too many old blocks held asks every held route whether it is still current, so an idle, arrived or
+  discarded mover holds no change up. A level or rest-height answer uses ranks only while their route is current.
 - A mover that needs a block which is not loaded waits for it with `WaitingForPath`, which is no stall, and the loader
   gets a list of the blocks that movers wait for, each once. While it waits it still follows its target and its own
-  body. A mover made to go on without missing blocks takes them for closed ground and walks as far as the loaded map
+  body. Changes to a waiting goal can start a new request after the normal replan cooldown. A mover made to go on without missing blocks takes them for closed ground and walks as far as the loaded map
   allows. `GroundPursuit` plans within its call and ends with `NoPath` and `GroundPursuitDetail.MapNotLoaded`.
 - A waiting request of a planning pool keeps its workspace only while nobody else needs one. Then it gives it up and
-  joins the queue again when a block has come. A wait for a block has no upper limit, so keeping the workspace could
-  stop every other mover of the pool.
+  rejoins at the tail when the world changes. Pool disposal cancels these requests too. Ticking a mover that needs the
+  disposed map fails the same way as a native whole-map query after its map has been released.
 - A question that needs more blocks than its limit ends without a route, and the mover tries again after its cooldown.
 - A route with a drop is refused with `UnsupportedTransition`.
 - `AllowsSegment` answers false where a block is missing. `FindStands` lists the places on the loaded blocks and

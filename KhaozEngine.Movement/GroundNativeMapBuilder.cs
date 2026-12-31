@@ -17,7 +17,7 @@ internal static unsafe class GroundNativeMapBuilder
         var footprint = navigation.Footprint;
         var columns = footprint.Columns;
         var options = columns.Options;
-        using var layers = new NavNativeLayers(navigation.Space.Layers, navigation.Graph.Layers);
+        using var layers = new NavNativeLayers(navigation.Graph.Space.Layers, navigation.Graph.Layers);
         fixed (int* starts = columns.Starts)
         fixed (PhysicsNavSurface* surfaces = columns.Surfaces)
         fixed (khaoz_nav_link* first = links)
@@ -70,7 +70,7 @@ internal static unsafe class GroundNativeMapBuilder
     /// <summary>The accepted links in graph order with their prices and the areas of their terrain shells.</summary>
     internal static khaoz_nav_link[] Links(GroundNavigation navigation)
     {
-        var space = navigation.Space;
+        var space = navigation.Graph.Space;
         var prices = new PlannerLinkPrices(space);
         var graph = navigation.Graph.Links;
         var result = new khaoz_nav_link[graph.Count];

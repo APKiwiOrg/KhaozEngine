@@ -253,6 +253,13 @@ TEST_SUITE("tiles_lattice") {
         CHECK(control.blocking_owner.rx == 0);
         CHECK(control.blocking_owner.rz == 0);
 
+        const auto stepped = corner_at(resident, {192, 70, 0}, KHAOZ_TILES_CORNER_STRICT);
+        CHECK(stepped.availability == KHAOZ_TILES_CORNER_AVAILABLE);
+        CHECK(stepped.inspected_count == 2);
+        CHECK(stepped.inspected[0].rx == owner.rx + 1);
+        CHECK(stepped.inspected[1].rx == owner.rx);
+        CHECK(stepped.strict.owner.rx == owner.rx);
+
         check_blocked(corner_at(unloaded, {128, 70, 0}, KHAOZ_TILES_CORNER_STRICT), KHAOZ_TILES_CORNER_KNOWN_UNLOADED,
                       owner);
         CHECK(corner_at(unloaded, {128, 70, 0}, KHAOZ_TILES_CORNER_LEGACY).legacy.height_cm == 500);

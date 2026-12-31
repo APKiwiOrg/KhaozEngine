@@ -180,7 +180,10 @@ public static class TileGroundTriangles
     /// z outer and x inner, each tile's triangles in <see cref="TryDescribe"/> order and each point placed by
     /// <see cref="LatticePosition"/>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> is null.</exception>
-    public static TileGroundMesh Build(TileWorldDocument document, RegionCoord region, int plane)
+    public static TileGroundMesh Build(TileWorldDocument document, RegionCoord region, int plane) =>
+        BuildCore(document, region, plane, null);
+
+    internal static TileGroundMesh BuildCore(TileWorldDocument document, RegionCoord region, int plane, TileQueryView? heightView)
     {
         ArgumentNullException.ThrowIfNull(document);
         document.RequirePlane(plane);
@@ -198,7 +201,7 @@ public static class TileGroundTriangles
         if (tileCount == 0) return new TileGroundMesh(region, plane, [], []);
 
         Span<short> heights = stackalloc short[LatticeCount];
-        ReadMeshHeights(document, originX, originZ, plane, tiles[..tileCount], heights);
+        ReadMeshHeights(document, originX, originZ, plane, tiles[..tileCount], heights, heightView);
         Span<Vector3> lattice = stackalloc Vector3[LatticeCount];
         FillLattice(document.TileSize, heights, lattice);
 
@@ -227,7 +230,7 @@ public static class TileGroundTriangles
     }
 
     static void ReadMeshHeights(TileWorldDocument document, int originX, int originZ, int plane,
-        ReadOnlySpan<ushort> tiles, Span<short> heights)
+        ReadOnlySpan<ushort> tiles, Span<short> heights, TileQueryView? heightView)
     {
         const int far = TileRegion.Size - 1;
         Span<bool> east = stackalloc bool[LatticeWidth];
@@ -247,11 +250,18 @@ public static class TileGroundTriangles
         for (int i = 0; i < TileRegion.Size; i++)
         {
             Span<short> row = heights.Slice(i * LatticeWidth, LatticeWidth);
-            TileWorldRowReader.ReadCornerRow(document, originX, originZ + i, plane, row[..TileRegion.Size]);
-            row[^1] = east[i] ? document.CornerHeightCm(eastX, originZ + i, plane) : (short)0;
-            northRow[i] = north[i] ? document.CornerHeightCm(originX + i, northZ, plane) : (short)0;
+            if (heightView is null)
+                TileWorldRowReader.ReadCornerRow(document, originX, originZ + i, plane, row[..TileRegion.Size]);
+            else
+                TileLiveHeightQueries.ReadCorners(heightView, new TileRect(originX, originZ + i, TileRegion.Size, 1),
+                    plane, row[..TileRegion.Size]);
+            row[^1] = east[i] ? Corner(eastX, originZ + i) : (short)0;
+            northRow[i] = north[i] ? Corner(originX + i, northZ) : (short)0;
         }
-        northRow[^1] = north[^1] ? document.CornerHeightCm(eastX, northZ, plane) : (short)0;
+        northRow[^1] = north[^1] ? Corner(eastX, northZ) : (short)0;
+
+        short Corner(int x, int z) => heightView is null ? document.CornerHeightCm(x, z, plane)
+            : TileLiveHeightQueries.CornerHeightCm(heightView, x, z, plane);
     }
 
     static void FillLattice(float tileSize, ReadOnlySpan<short> heights, Span<Vector3> lattice)

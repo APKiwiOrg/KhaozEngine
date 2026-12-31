@@ -1,16 +1,12 @@
 using System;
 using System.Numerics;
 
-namespace KhaozEngine.TileWorld;
+using FloatUlp = KhaozEngine.TileWorld.FloatSteps.FloatUlp;
 
-/// <summary>
-/// The absolute bounds tile world physics declares for each collider it builds, which feed the movement extent it
-/// hands the movement installer: every point of the shape moved by its pose in float, then widened outward by one
-/// representable value on every side. The one rule physics provenance captures its bounds with and collision box
-/// and walk surface placement check against, so a box that places has finite declared bounds, as the movement
-/// extent requires.
-/// </summary>
-internal static class TileColliderBounds
+namespace KhaozEngine.Tests.TileWorld.Physics;
+
+/// <summary>The frozen managed bounds for tile collider provenance and admitted boxes.</summary>
+internal static class FrozenTileColliderBounds
 {
     /// <summary>Bounds that hold nothing yet, which the first point included replaces.</summary>
     internal static readonly Vector3 EmptyMinimum = new(float.PositiveInfinity), EmptyMaximum = new(float.NegativeInfinity);

@@ -22,6 +22,9 @@ a negative constant wrongly: a counter that is only used as an unsigned 32-bit v
 upper half of the register, so a pair `{-1, 0}` arrives as `{-1, -1}`. CMake runs that loop when it
 configures an MSVC build and refuses a compiler that gets it wrong. Install the `v143` build tools
 and open the developer shell with `-vcvars_ver=14.44` for a local build.
+cl 19.44 has a fault of its own. When a loop compares the `std::bit_cast` of a wrapped unsigned number with a
+constant, it can read the number without its sign, so the tile -64 counts as past the last tile. Turn a wrapped number
+back with `static_cast`, which C++20 defines for every value and which this compiler gets right.
 Qualified Windows builds with `worlddata` or `render` extract LLVM from the recipe's verified archive into the build
 directory. The stage records the LLVM version and archive SHA-256. Pass `--archive-cache` to reuse the
 download. Clang-cl builds the vendored CORE-MATH C files, and the pose loops of `render`, and links the matching static
@@ -141,8 +144,17 @@ SDK. `--database-only` skips the parse:
 
 ```sh
 python3 -B scripts/check-native-dev-sources.py --database-only
-clang-tidy -quiet -p out/build/macos-arm64-dev/lint --config-file=.clang-tidy src/gpu/vulkan/device.cpp
+CLANG_TIDY=/opt/homebrew/opt/llvm/bin/clang-tidy \
+  sh scripts/clang-tidy.sh -p out/build/macos-arm64-dev/lint src/gpu/vulkan/device.cpp
 ```
+
+`scripts/clang-tidy.sh` starts it with our configuration and with our own rules, which need a switch that clang-tidy
+calls experimental. Without the switch they are left out in silence. `test_tidy_rules.py` goes red when a new version no
+longer knows the switch or a rule.
+
+`custom-size-into-fewer-bits` finds a `size_t` that goes into fewer bits without a cast. MSVC refuses it (C4267), also
+for a constant such as the size of a `std::array`, where `-Wshorten-64-to-32` keeps silent. Write the cast. Where a size
+can really be too large, check it first.
 
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
@@ -4146,9 +4158,9 @@ A query that fails emits its outcome fields instead. The case names list objects
 steps 19001 to 19009 for decks and of steps 20100 to 20109 for boxes. Queries are for region 0 0 unless the name gives
 others.
 
-`TileAuthoredProjectionTests` reads the same commands and frames in the tile physics tests. It builds every world again
-and compares the colliders of `TileColliderBuilder` with the frozen rows, so the WorldData tests need no reference to
-physics. A collider keeps no slot, so that comparison takes the order, the kind, the id, the pose and the half extents.
+`TileAuthoredProjectionTests` reads the same commands and frames in the tile physics tests. It compares the authored
+object and walk surface rows from `khaoz_tiles_read_colliders` with the frozen rows. It checks the order, kind, id, pose
+and half extents. The native trace also covers invalid deck thicknesses, short layers and empty object slots.
 
 Steps 21001 to 21007 replay the [water mask cut](src/worlddata/tiles/water_mask.hpp). The native side calls the kernel. The
 managed side calls the C export and compares it with `TileWaterBodies`. Their payload is operation 1 `cover-mask` and the
@@ -5739,10 +5751,13 @@ ctest --test-dir "$build" -R '^worlddata\.MapGround$'
 
 **Map spaces**
 
-`map/space_effective_view.hpp` borrows the surface frames, roles and indoor spans, acquired patch reads,
-witness records and the query scope. The effective-context bit is independent of the per-surface and
-per-record poses. A surface pose freezes its footprint polygons, physical and opening faces, raised spans
-and portal vertices. A prism uses the pose of its record for its rings and height limits. Acquisition and
+`map/space_effective_view.hpp` borrows the surface frames, roles and indoor spans, acquired patch
+reads, witness records and the query scope. The effective-context bit is independent of the
+per-surface and per-record poses. Membership takes a slot that was never read and that no empty range
+covers for empty only when the acquisition is complete and no limit of height, space or role can have
+hidden a patch. A search that ended early and named nothing refuses a point that would resolve.
+A surface pose freezes its footprint polygons, physical and opening faces, raised spans and portal
+vertices. A prism uses the pose of its record for its rings and height limits. Acquisition and
 lower-cell classification still use the authored patch and slot.
 
 The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle
@@ -6736,6 +6751,23 @@ first deck, so a caller joins the arrays of several regions one kind at a time.
   a slot read nothing.
 - All boxes are placed before the first deck, so an outcome can belong to a box of a later object. An outcome leaves
   both arrays empty.
+
+`khaoz_tiles_read_colliders` reads the complete plane-zero list in collider-kind order, then by region Z and X,
+anchor Z and X, and object id. The source slot breaks ties among objects. Walls, blocked tiles and fallback solid
+and diagonal boxes have rows alongside authored boxes and walk decks. Each row carries its absolute pose and
+widened bounds. Ground mesh positions are region-local, with three positions per triangle and each triangle wound
+for the physics front face. The complete-list digest includes these vertices, indices and poses in the existing
+collider hash format.
+
+`khaoz_tiles_read_ground_snapshot` reads drawable plane-zero tiles with their tile-local triangles, widened ground
+heights and the `drawn-ground-v1` fingerprint. It can also return the `tile-content-v1` digest. Both reads take
+a held version and copy into caller-owned arrays. A short buffer reports the required counts before writing any
+array. The arrays can be used after the caller releases the version.
+
+Both public forms of `TileWorldColliders.Build` use these reads. Their transfer buffers are scoped native memory.
+The managed list seeds weak vertex and index arrays from the mesh output and keeps the captured plane-zero
+ground available for rebuilding those arrays. Bounds, collider hashes and movement fingerprints come from the
+native answers. `AddTo` still registers each static in list order.
 
 `khaoz_tiles_read_walk_rows` lists the walk surfaces of one region and plane. Each row holds what `TileWalkSurfaces` places
 one surface by. The [rows and frames](#walk-rows-and-frames) are those of the internal Walk channel, with the archetype
@@ -8473,7 +8505,12 @@ only protects the files already there. Have a child write to a temporary directo
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each `Test: native-managed-<rid>` waits for its own
-`Build: native-<rid>` and runs the listed projects against that shipping library. The build also uploads the `native-managed-fixtures-<rid>` tar
+`Build: native-<rid>` and runs the listed projects against that shipping library. On macOS the
+managed and physics projects are compiled together on Linux at the Mac workspace path for
+`CallerFilePath` fixture lookup. The Mac checks the archive against the checkout tree and refuses
+missing test assemblies. It verifies the native stage for the current commit, copies its library
+beside each test assembly and under `runtimes/osx-arm64/native`, and checks both copies against the
+verified inventory before running VSTest. The native build also uploads the `native-managed-fixtures-<rid>` tar
 with the fixture libraries, tile ordinal executable and `CMakeCache.txt`. The tar preserves the
 executable mode on Unix and lasts as long as the shipping stage, so a retry after seven days needs
 the native build again. A path followed by `physics` runs in `native-physics` on Linux and Windows
@@ -8564,7 +8601,8 @@ The Linux build recipe installs [ccache 4.14.4](https://github.com/ccache/ccache
 from the SHA-256-pinned static archive for its RID. ccache is a build tool outside the stage toolchain
 identity. Pass `build-qualified.py --objects DIR` to reuse compiled objects. The build takes the
 installed ccache from `PATH` or an explicit `--ccache` path. Use `--compile-all` with `--objects`
-to compile every object and populate the cache. The build runs with direct mode off and checks the
+to compile every object and populate the cache at ccache compression level 9. Compression changes
+storage only, so an ordinary build can reuse the same object keys. The build runs with direct mode off and checks the
 compiler by content. Its preprocessor adds a digest of the arguments, expanded text and source and
 header bytes, including system headers, to the data that [ccache compares](https://ccache.dev/manual/4.14.4.html#_the_preprocessor_mode).
 The compiler audits remove only the configured ccache launcher.
@@ -8604,8 +8642,9 @@ failed the result is `unreadable`, unless another run differs.
 `no-partner` means that no run holds such a library. A run that built none, one whose artifact expired and one
 from a fork hold none. A run that does hold one and cannot be read, such as after a missing log, a changed log
 format or an artifact that differs from its logged digest, makes the result `unreadable`, unless another run
-differs. The job is then red and saves nothing, but no cache is deleted and no switch opens. Rerun the failed job
-to repair it, within the day for which the compiled objects are kept, or dispatch a new library run.
+differs. The job is then red and saves nothing. Maintenance can still trim old generations. An unreadable
+finding triggers neither a difference purge nor a switch issue. Rerun the failed job within the day for which the
+compiled objects are kept, or dispatch a new library run.
 
 ```sh
 gh workflow run product-ci.yml --ref main -f native-library=true
@@ -8629,19 +8668,34 @@ group of its ref and replaces a waiting run too, so rerun a job when none waits,
 GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run.
 
 The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
-such a run. So the second job, `Deploy: native object caches`, runs whenever any Product CI run ends, of a pull
-request too. It takes nothing from that run. Its first step needs no checkout and asks GitHub for the finished
-library runs of `main` and for the artifact `native-library-done-<run>-<attempt>`, with which the job marks each
-one it is done with. It takes the oldest one after the last mark, and ends there when none is due. A rerun of a
-library run counts only while no newer one is done. One job works at a time.
+such a run. The second job, `Deploy: native object caches`, wakes when Product CI or Shader stage cache completes.
+It takes nothing from the run that woke it. It asks GitHub for the finished library runs of `main` and for the
+artifact `native-library-done-<run>-<attempt>`, with which the job marks each one it is done with. It takes the
+oldest one after the last mark. A rerun counts only while no newer one is done. One job works at a time.
 
-It then reads the `native-object-compare-<rid>` artifacts of the library run as data. It keeps the two newest cache
-entries of each job and platform. When a `status` says `different` it deletes all entries of that platform from
-before the end of that run and opens the switch issue, or comments on the open one, with the differing files and
-every landing since the last good comparison of a library run. A comparison is good when the bytes were equal to
+Maintenance keeps the newest archive on `main` for each Linux object job and platform, each shader runner OS
+and architecture, and the sanitizer objects, even when no library is due. An incomplete or failed cache listing
+leaves the archives alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
+difference purge is due. A failed list request leaves the job red. An archive already removed counts as deleted.
+A due library run also supplies its `native-object-compare-<rid>` artifacts as data. When a `status` says
+`different` it deletes all entries of that platform created at or before the end of that run and opens the switch
+issue, or comments on the open one, with the differing files and every landing since the last good comparison of
+a library run. A comparison is good when the bytes were equal to
 those of the landing and a run of the landing reused objects, since any other says nothing about the cache. It
 reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
 no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
+
+The repository budgets 8.5 GB for lasting caches and 10 GB during fills. The budget uses the measured Linux
+archives before higher compression, around 2.50 GB for one generation of the four jobs. Sanitizer objects use
+around 0.45 GB for their newest generation, shader stages use 0.12 GB, Windows NuGet uses 1.29 GB and the other
+caches use 0.84 GB. The planned macOS generation has 0.65 GB of room and brings the projected lasting total
+to 5.86 GB. With one replacement each for the native, sanitizer and shader archives, simultaneous fills
+are projected at 9.58 GB using the measured Linux sizes before level 9 compression. Trimming waits for the
+end of the next Product CI or Shader stage cache run. A second library run can save archives before then
+and take usage over 10 GB. [GitHub evicts archives in order of oldest access](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
+when the cache exceeds its quota. An evicted archive can cost a rebuild. The same object checks still apply to any
+cache hit.
+Make room before adding a cache family and check both budgets. Windows caching waits until its budget is settled.
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
@@ -8804,7 +8858,7 @@ enumerated. Core queries exercise library loading without initializing any domai
 a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
 the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
-includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs clang-tidy in
+includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs `scripts/clang-tidy.sh` in
 three parts, each on every third source. [`Test: native-sanitized-linux-x64`](#sanitizer-cache) builds the
 same preset with ASan and UBSan and runs CTest.
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header
@@ -8847,8 +8901,9 @@ Nothing that ships reads the cache, and the qualified shipping builds compile ev
 
 Only [Native sanitizer cache](../.github/workflows/native-sanitizer-cache.yml) saves it, on `main` after a change of
 the native tree. Pull requests and merge groups read it. Its daily run compiles everything from nothing and runs the
-tests, so a wrongly reused object shows within a day. When that run fails it deletes the saved objects, and every build
-compiles from nothing until a run on `main` saves new ones.
+tests, so a wrongly reused object shows within a day. When the scheduled run does not pass it deletes the
+sanitizer archives on `main`, also when its checkout failed. Once they are gone, every build compiles from nothing
+until a run on `main` saves new objects. An archive that could not be deleted leaves that step red.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the
 native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

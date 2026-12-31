@@ -1111,8 +1111,6 @@ Consumer guidance:
   providers, the clamp bounds, and a value naming the classifier policy and its tables.
 - Normalise text line endings to LF before digesting, so a Windows checkout with CRLF files digests equal to the
   machine that baked.
-- Prefer authored inputs to `TileWorldColliders.Hash` when the world holds walk surfaces yawed off a quarter turn,
-  because that hash is not promised equal across x64 and ARM64.
 - A filtered tile installation requires an explicit `policy/colliders` source in both bake creation and the
   runtime `NavBakeExpectation`. Use `sources.AddHashOf("policy/colliders", policyBytes)` with canonical policy
   version/input bytes, and change its digest when either changes. The full collider hash, Contact registration,

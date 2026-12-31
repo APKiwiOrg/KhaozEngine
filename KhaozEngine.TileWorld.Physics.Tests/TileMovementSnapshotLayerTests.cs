@@ -36,7 +36,7 @@ public class TileMovementSnapshotLayerTests
         var before = TileNativeBlock.UsageForTests();
         Assert.True(before.Buffers >= 12);
         // The snapshot holds one version of its world, which shares every layer.
-        var snapshot = new TileMovementSnapshot(document, regions);
+        var snapshot = TileMovementSnapshot.Capture(document, regions);
         var held = (before.Buffers, before.Bytes, Holders: before.Holders + 12);
         Assert.Equal(held, TileNativeBlock.UsageForTests());
 

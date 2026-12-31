@@ -54,7 +54,8 @@ THE BALANCE uses per-test TRX durations and the setup, build and test steps of t
     the unchanged rest job took about 23 minutes.
   * windows-vulkan-native runs serially without validation. Replay the Render.Tests timings of
     runs 52850180287 and 52869640134 with the faster follow timings from 52963765386, then replay
-    that run directly. The render slices top out around 56 job minutes. Rest took 59 to 71.
+    that run directly. All of them ran with the driver's optimiser. Without it the render slices
+    took 22 to 37 job minutes in run 53012279606 and rest 48.
   * vulkan-headless-windows runs both providers of a shard one after the other under strict
     validation. Runs 51286986030, 50893124345, 50680516594 and 51495694469 were normalized by
     each host's speed. Their longest method took 120 minutes, and a slice took 128 to 133.
@@ -125,8 +126,8 @@ HEADLESS_WINDOWS = "vulkan-headless-windows"
 # Not a leg of the matrix either. A merge group plans the Metal leg with it, every other run with the leg's own tables.
 METAL_LANDING = "metal-landing"
 
-# The native renderer suite on Vulkan is too long for one Windows job, so both systems run it in these parts, an
-# ordered first-match partition like the render slices. The names are the ones the local lane scripts use.
+# The native renderer suite on Vulkan takes over two hours in one Windows job, so both systems run it in these parts,
+# an ordered first-match partition like the render slices. The names are the ones the local lane scripts use.
 NATIVE_RENDERER_PARTS = [
     ("vulkan-1", gpu("NativeRendererSkinTests", "NativeRendererSkinMotionTests", "NativeRendererDissolve", "NativeRendererWave5")),
     ("vulkan-2", gpu("NativeRendererSkinned", "NativeSkinned", "NativeRendererSettings", "NativeRendererCombinedScene",
@@ -516,7 +517,7 @@ def planned_event():
     if event != "workflow_dispatch" or plan_for not in ("pull_request", "merge_group"):
         fail(f"a {event} run cannot plan the jobs of {plan_for}")
     defaults = {"BAKE": "false", "RENDERER": "ordinary", "RENDER_FILTER": "", "VULKAN_IMPLEMENTATION": "stock",
-                "METAL_IMPLEMENTATION": "stock"}
+                "METAL_IMPLEMENTATION": "stock", "SHARD": ""}
     changed = [name for name, value in defaults.items() if os.environ.get(name, value) != value]
     if changed:
         fail(f"the jobs of {plan_for} have no {', '.join(changed)}")
@@ -543,6 +544,9 @@ def cmd_expand(_args):
     if bake and renderer != "ordinary":
         fail("A golden bake takes the ordinary suite alone")
     render_filter = os.environ.get("RENDER_FILTER", "")
+    only = os.environ.get("SHARD", "")
+    if only and event != "workflow_dispatch":
+        fail(f"a {event} run cannot choose one shard")
     selection = implementation("VULKAN_IMPLEMENTATION", event)
     metal_selection = implementation("METAL_IMPLEMENTATION", event)
     # The goldens are the references of the provider a game gets.
@@ -620,6 +624,13 @@ def cmd_expand(_args):
     entries.extend(native_renderers)
     if not entries:
         fail(f"no selected leg runs on {'a golden bake' if bake else event}")
+    if only:
+        entries = [entry for entry in entries if entry["shard"] == only]
+        if not entries:
+            fail(f"no selected leg has a shard {only}")
+        rids = [rid for rid in rids if any(entry.get("rid") == rid for entry in entries)]
+        # Nothing may answer for a whole leg that ran in part.
+        summaries, native_sharded, sync = [], [], []
     systems = set()
     for entry in entries:
         entry["osPrimary"] = "1" if entry["primary"] and entry["os"] not in systems else ""

@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
-"""Compile and archive the managed output shared by the stock Metal shards."""
+"""Compile and archive test assemblies for the hosted Mac checkout."""
 
 import argparse
 import os
 from pathlib import Path
 import runpy
 import subprocess
+import sys
+import tarfile
 import xml.etree.ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/scripts"))
+from managed_test_output import managed_projects, test_assembly
+from native_stage import LIBRARIES
 
 MAC_WORKSPACE = Path("/Users/runner/work/KhaozEngine/KhaozEngine")
 SOLUTION = Path("KhaozEngine.slnx")
 CANARY = Path("KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj")
-OUTPUT = Path("bin/Release/net10.0")
 PORTABLE_RIDS = {"any", "base", "unix", "unix-arm64", "osx", "osx-arm64"}
+NATIVE_MANAGED = "native-managed"
 
 
 def require_workspace():
@@ -44,11 +50,7 @@ def shard_projects(target):
 
 def output_directories(projects):
     for project in projects:
-        directory = project.parent / OUTPUT
-        override = ET.parse(project).findtext(".//AssemblyName")
-        if not (directory / f"{override or project.stem}.dll").is_file():
-            raise ValueError(f"Missing Release test output for {project}")
-        yield directory.relative_to(Path.cwd())
+        yield test_assembly(project).parent.relative_to(Path.cwd())
 
 
 def archive(archive_path, projects):
@@ -64,19 +66,60 @@ def archive(archive_path, projects):
             raise ValueError(f"Could not archive {archive_path}")
 
 
+def registered_projects():
+    root = Path.cwd()
+    return [root / project for project in managed_projects(root)]
+
+
+def checkout_tree():
+    return subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"])
+
+
+def take_managed_output(source):
+    require_workspace()
+    if (source / "tree.txt").read_bytes() != checkout_tree():
+        raise ValueError("The native managed test archive belongs to another checkout tree")
+    assemblies = {test_assembly(project, required=False).relative_to(Path.cwd()) for project in registered_projects()}
+    outputs = {assembly.parent for assembly in assemblies}
+    missing = assemblies.copy()
+    packed = source / f"{NATIVE_MANAGED}.tar.zst"
+    packed_bytes = packed.stat().st_size
+    with subprocess.Popen(["zstd", "--long=27", "-dc", packed], stdout=subprocess.PIPE) as decoder:
+        with decoder.stdout, tarfile.open(fileobj=decoder.stdout, mode="r|") as bundle:
+            for member in bundle:
+                path = Path(member.name)
+                if (path.is_absolute() or ".." in path.parts or not outputs.intersection((path, *path.parents))
+                        or not (member.isfile() or member.isdir()) or path.name in LIBRARIES.values()):
+                    raise ValueError(f"Unexpected entry in the native managed test archive: {member.name}")
+                bundle.extract(member, filter="data")
+                if member.isfile():
+                    missing.discard(path)
+            # tar ends at its end marker, so let zstd finish verifying the stream.
+            while decoder.stdout.read(1024 * 1024):
+                pass
+        if decoder.wait():
+            raise ValueError(f"Could not unpack {packed}")
+    if missing:
+        raise ValueError(f"Missing Release test output in the archive: {', '.join(map(str, sorted(missing)))}")
+    print(f"Unpacked {packed_bytes} bytes of native managed test output for {len(assemblies)} projects", flush=True)
+
+
 def build(plan, destination):
     require_workspace()
-    tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"])
+    tree = checkout_tree()
     destination.mkdir(parents=True, exist_ok=True)
     Path("local-feed").mkdir(exist_ok=True)
     results = Path("TestResults")
     results.mkdir(exist_ok=True)
-    parts = {}
-    for name, shard in archives(plan).items():
-        target = results / f"metal-{name}.slnx"
-        shard_solution(plan, shard, target)
-        parts[name] = shard_projects(target)
-    target = results / "gpu-build.slnx"
+    if plan == NATIVE_MANAGED:
+        parts = {NATIVE_MANAGED: registered_projects()}
+    else:
+        parts = {}
+        for name, shard in archives(plan).items():
+            target = results / f"metal-{name}.slnx"
+            shard_solution(plan, shard, target)
+            parts[name] = shard_projects(target)
+    target = results / ("native-managed-build.slnx" if plan == NATIVE_MANAGED else "gpu-build.slnx")
     solution = ET.Element("Solution")
     for project in sorted(set().union(*parts.values())):
         ET.SubElement(solution, "Project", Path=os.path.relpath(project, target.parent))
@@ -99,6 +142,8 @@ def main():
     pack = commands.add_parser("build")
     pack.add_argument("plan")
     pack.add_argument("destination", type=Path)
+    take = commands.add_parser("take-native-managed")
+    take.add_argument("source", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "workspace":
@@ -107,9 +152,11 @@ def main():
             require_workspace()
         elif args.command == "solution":
             shard_solution(args.plan, args.shard, args.target)
+        elif args.command == "take-native-managed":
+            take_managed_output(args.source)
         else:
             build(args.plan, args.destination)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError, ET.ParseError) as error:
         parser.exit(1, f"{error}\n")
 
 

@@ -2390,7 +2390,8 @@ names the exact assembly, method and reason triples for permitted skips. The can
 shader reuse skips cover checks that read control shader caches. A filed control validation finding
 is reported against its issue only for the named test and VUID within the recorded count limit.
 An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
-census fails the receipt and the shard check. The failed test boundary preserves typed refusals
+census fails the receipt and the shard check. For an incomplete census the log names each test with both
+counts. The failed test boundary preserves typed refusals
 through exception wrappers and MapEditor render results. Each candidate failure records its first
 typed refusal and wrapper chain. The roster uses the first producer after skipping declared
 shared shader helpers in the captured caller chain. Ordered rules match the operation, reason,

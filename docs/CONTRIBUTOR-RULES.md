@@ -168,6 +168,9 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   A changed theory row value requires a test run to detect. A listed test must not stand behind `#if`. The same script refuses a test of a native category
   whose attribute skips by operating system alone, because the native suites refuse a skipped case on that system.
   Use `[WindowsNativeFact]` or a discoverer that collects the test only where it runs.
+- The rows of a theory are known before the run. Leave `DisableDiscoveryEnumeration` out and use data that xUnit can
+  serialize. Otherwise the test list has one entry and the run many results, and the full GPU suites refuse that,
+  because a missing row would go unnoticed. `scripts/ci-product-trx.py` finds such a test in the pull request.
 - A test that needs private state uses an internal `<Thing>ForTests` seam beside the type, never reflection.
   A seam returns the narrowest thing the test reads: a value, a count, an identity predicate or token, a
   snapshot copy or a genuine read-only view. It never returns a live mutable collection behind an

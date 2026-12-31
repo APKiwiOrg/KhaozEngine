@@ -4,8 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <utility>
 #include <unordered_set>
+#include <utility>
 
 namespace khaoz::worlddata::nav {
 namespace {
@@ -15,15 +15,14 @@ struct block_axis {
     int first, last;
 
     [[nodiscard]] int index(double coordinate) const noexcept {
-        return static_cast<int>(std::clamp(std::floor((coordinate - origin) / size),
-                                           static_cast<double>(first), static_cast<double>(last)));
+        return static_cast<int>(std::clamp(std::floor((coordinate - origin) / size), static_cast<double>(first),
+                                           static_cast<double>(last)));
     }
 
     [[nodiscard]] double edge(int block_index) const noexcept { return origin + block_index * size; }
 };
 
-template <class Visit>
-void swept(const path_world& world, khaoz_nav_segment leg, double radius, Visit visit) {
+template <class Visit> void swept(const path_world& world, khaoz_nav_segment leg, double radius, Visit visit) {
     const auto& extent = world.extent();
     const auto first = world.first_column();
     const auto size = world.size();

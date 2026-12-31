@@ -175,7 +175,8 @@ TEST_SUITE("nav_world") {
         map.fill(0, 0.0F);
         const direction first{58, 58};
         const loaded_world loaded(map, first);
-        const auto check_closed = [&](const auto& list, std::span<const block_place> missing, nav::search_request request) {
+        const auto check_closed = [&](const auto& list, std::span<const block_place> missing,
+                                      nav::search_request request) {
             auto closed_map = map;
             for (int z = 0; z < map.height; ++z)
                 for (int x = 0; x < map.width; ++x)
@@ -192,8 +193,8 @@ TEST_SUITE("nav_world") {
                 CAPTURE(x);
                 CAPTURE(z);
                 const std::array missing{block_place{1 - x, z}, block_place{x, 1 - z}};
-                const auto question = loaded.question({0, x == 0 ? 3 : 8, z == 0 ? 3 : 8},
-                                                      {0, x == 0 ? 8 : 3, z == 0 ? 8 : 3});
+                const auto question =
+                    loaded.question({0, x == 0 ? 3 : 8, z == 0 ? 3 : 8}, {0, x == 0 ? 8 : 3, z == 0 ? 8 : 3});
                 const auto incomplete = loaded.world->with({}, missing);
                 check_closed(incomplete, missing, question);
                 const auto expected = ask(loaded.world, question);

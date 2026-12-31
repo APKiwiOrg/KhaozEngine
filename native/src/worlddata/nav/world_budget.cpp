@@ -192,7 +192,8 @@ class world_budget::tally {
         const auto needed = [&](const block_lifetime& interval) {
             if (interval.facts.expired())
                 return false;
-            for (auto it = versions.lower_bound(interval.since); it != versions.end() && it->first < interval.until; ++it)
+            for (auto it = versions.lower_bound(interval.since); it != versions.end() && it->first < interval.until;
+                 ++it)
                 if (cohorts_[it->second].live)
                     return true;
             return false;

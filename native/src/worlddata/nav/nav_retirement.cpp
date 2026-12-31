@@ -6,7 +6,7 @@ namespace khaoz::worlddata::nav {
 namespace {
 constinit thread_local nav_retirement* block_queue{};
 constinit thread_local nav_retirement* collecting_queue{};
-}
+} // namespace
 
 nav_retirement::~nav_retirement() { drain(); }
 

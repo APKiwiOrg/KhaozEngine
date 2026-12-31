@@ -118,8 +118,7 @@ class route_query {
     void unclaim() noexcept;
 
     void begin(const view& selected, const route_question& question);
-    void begin(const world_view& selected, const route_question& question,
-               route_entry entry = route_entry::streaming);
+    void begin(const world_view& selected, const route_question& question, route_entry entry = route_entry::streaming);
     [[nodiscard]] bool matches(const world_view& selected, const route_question& question) const noexcept;
     void take_list(const world_view& selected, bool close_missing);
     void try_evict_world(const class world_hold& held) noexcept;

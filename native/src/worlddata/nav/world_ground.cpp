@@ -55,8 +55,7 @@ uint8_t world_ground::loaded_corner(stand_place at, node cell, unsigned exits) c
     const int dx = at.x == 0 ? -1 : 1;
     const int dz = at.z == 0 ? -1 : 1;
     const auto corner = 1u << direction_to({dx, dz});
-    if ((exits & corner) != 0 &&
-        (!columns_.loaded_at(cell.x + dx, cell.z) || !columns_.loaded_at(cell.x, cell.z + dz)))
+    if ((exits & corner) != 0 && (!columns_.loaded_at(cell.x + dx, cell.z) || !columns_.loaded_at(cell.x, cell.z + dz)))
         exits &= ~corner;
     return static_cast<uint8_t>(exits);
 }

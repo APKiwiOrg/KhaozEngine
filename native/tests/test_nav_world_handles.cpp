@@ -3,8 +3,8 @@
 
 #include <array>
 #include <bit>
-#include <cstdlib>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <thread>
@@ -50,10 +50,9 @@ struct world_input {
         desc.edge = {edge.min_x, edge.min_z, edge.max_x, edge.max_z};
     }
     /// Some blocks of a square, one bit for each.
-    [[nodiscard]] khaoz_worldstore_token blocks(const nav_test::cut_pieces& pieces, block_place square,
-                                                uint32_t chosen,
-                                                decltype(&khaoz_nav_square_read) read_blocks =
-                                                    khaoz_nav_square_read) const {
+    [[nodiscard]] khaoz_worldstore_token
+    blocks(const nav_test::cut_pieces& pieces, block_place square, uint32_t chosen,
+           decltype(&khaoz_nav_square_read) read_blocks = khaoz_nav_square_read) const {
         khaoz_nav_square_expected expected{};
         expected.byte_size = sizeof(expected);
         expected.abi_version = khaoz_native_abi_version();

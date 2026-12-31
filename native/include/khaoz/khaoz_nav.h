@@ -489,8 +489,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_read_columns(khaoz_worldstore_
 typedef struct khaoz_nav_old_blocks {
     uint64_t bytes, blocks;
     uint64_t searches, routes, drops; /* holds with at least one old block */
-    uint64_t waiting_changes;                  /* cumulative attempts that exceeded the limit */
-    uint64_t deferred_bytes;                   /* queued allocations, outside the held-block limit */
+    uint64_t waiting_changes;         /* cumulative attempts that exceeded the limit */
+    uint64_t deferred_bytes;          /* queued allocations, outside the held-block limit */
 } khaoz_nav_old_blocks;
 
 /* Worlds that use the same budget share its byte limit. Zero bytes allows no old blocks. */

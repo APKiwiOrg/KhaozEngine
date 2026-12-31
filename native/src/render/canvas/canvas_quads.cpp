@@ -164,7 +164,8 @@ bool canvas_quads::frame(const instance& item, const quad& whole, const vector& 
         return false;
     if (extent.packed != 0) {
         const auto first = pieces_.size();
-        const auto sampler = mode == frame_mode::point ? KHAOZ_CANVAS_POINT : KHAOZ_CANVAS_LINEAR;
+        const auto sampler =
+            static_cast<uint32_t>(mode == frame_mode::point ? KHAOZ_CANVAS_POINT : KHAOZ_CANVAS_LINEAR);
         if (copy_frame({item, extent, sampler}, {middle, whole.row, quad_kind::copy}, pieces_)) {
             if (middle != whole.bounds)
                 ring(pieces_, whole, middle);

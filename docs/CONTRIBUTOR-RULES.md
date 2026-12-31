@@ -319,7 +319,7 @@ In this repository:
 - Rule 12's category is excluded by every default filter (`product-ci.yml`, `ci.yml`,
   `cross-platform-gpu.yml`). Run it on demand with the cross-platform-gpu `renderTestFilter` input set to
   `Category=Diagnostic`. Issue #491 is the precedent: a wall-clock bound that flaked on a loaded shared runner.
-- Rule 13 also covers a wait for work beside the test. Start such work, and whatever releases it, with
+- Rule 13 also covers a bounded wait for work beside the test. Start such work, and whatever releases it, with
   `DedicatedThread.Run` from `test-shared`, never with `Task.Run`. On a busy runner the thread pool has no free
   thread, so the work starts too late and a correct product turns the test red. See
   [Work beside a test](../test-shared/README.md#work-beside-a-test).

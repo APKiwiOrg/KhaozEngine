@@ -84,6 +84,8 @@ free pool thread within that time. Other tests of the same process can hold all 
 slowly, so the test fails although the product is right.
 
 - Move both sides, the work that is held and the work that releases it.
+- When the product holds its own pool thread for the test, wait for that moment with an event on a dedicated thread.
+  A signal that goes through the pool can come too late, because the held thread may be the last one.
 - An asynchronous delegate keeps its awaits on such threads too. Code that uses `ConfigureAwait(false)` and really
   waits, such as socket or SQL Server access, still goes on in the pool.
 - A timer needs the pool as well, so a delayed release sleeps on its own thread and does not use `Task.Delay`.

@@ -135,8 +135,8 @@ public sealed class LogScopeTests
         {
             var cached = Log.For<LogScopeTests>();
             using var parent = Log.Use(parentManager);
-            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var changed = new TaskCompletionSource();
+            var observed = new TaskCompletionSource();
             Task child = DedicatedThread.Run(async () =>
             {
                 Assert.Same(parentManager, Log.Manager);

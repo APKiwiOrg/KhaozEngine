@@ -94,7 +94,7 @@ public sealed class MutationJournalAdmittedStateTests
     public async Task AForcedTerminalFailureRollsTheViewBackAndSupersedesTheDependantsWithoutAStoreCall()
     {
         int armed = 0;
-        using var reachedCommit = new SemaphoreSlim(0);
+        using var reachedCommit = new ManualResetEventSlim();
         using var releaseCommit = new ManualResetEventSlim(false);
         var store = new InMemoryMutationJournalStore(
             JournalLimits.Maximum,
@@ -103,7 +103,7 @@ public sealed class MutationJournalAdmittedStateTests
             new InMemoryJournalTestHook(phase =>
             {
                 if (Volatile.Read(ref armed) != 1 || phase != JournalTestHookPhase.BeforeCommit) return;
-                reachedCommit.Release();
+                reachedCommit.Set();
                 Assert.True(releaseCommit.Wait(TimeSpan.FromSeconds(30)));
                 throw StoreFailure(JournalStoreFailureKind.CorruptData, JournalStoreFailureCertainty.CommittedDataUnreadable, Stream);
             }));
@@ -127,7 +127,7 @@ public sealed class MutationJournalAdmittedStateTests
         JournalCommit third = Chained(Id(3), Stream, 2, new[] { Write("worn", 4) });
         Volatile.Write(ref armed, 1);
         Assert.Equal(JournalSubmissionStatus.Accepted, executor.Submit(failing).Status);
-        await reachedCommit.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(await DedicatedThread.Run(() => reachedCommit.Wait(TimeSpan.FromSeconds(30))), "The commit never started.");
         Assert.Equal(JournalSubmissionStatus.Accepted, executor.Submit(second).Status);
         Assert.Equal(JournalSubmissionStatus.Accepted, executor.Submit(third).Status);
         releaseCommit.Set();

@@ -22,7 +22,7 @@ struct route_question {
     bool straighten;
 };
 
-enum class route_state : uint8_t { idle, running, finished, invalid_goal, invalid_cells };
+enum class route_state : uint8_t { idle, running, finished, invalid_goal, invalid_cells, missing_block };
 
 struct route_result {
     search_status status{search_status::unreachable};
@@ -31,31 +31,25 @@ struct route_result {
     bool certified{};
     // A waypoint was dropped, by the straightening or by the pull of a plain map.
     bool straightened{};
+    // The block that exists and is not loaded, when the state names one.
+    block_place missing{};
     std::span<const raw_waypoint> route;
 };
 
-// One route query that stops at its quota and goes on: the admission of the start and of a point goal by the captured
-// columns when the map has them, the search and the straightening. It keeps its storage from one question to the next
-// and its view only while it computes.
-class route_query {
+// One question over one kind of ground: the admission of the start and of a point goal by the captured columns when the
+// ground has them, the search and the straightening. It keeps its storage from one question to the next and its ground
+// only while it computes.
+template <class Ground> class ground_route {
   public:
-    route_query() = default;
-    route_query(const route_query&) = delete;
-    route_query& operator=(const route_query&) = delete;
+    using selection = typename Ground::selection;
 
-    // False when another call is using this query.
-    [[nodiscard]] bool claim() noexcept { return !claimed_.test_and_set(std::memory_order_acquire); }
-    void unclaim() noexcept { claimed_.clear(std::memory_order_release); }
-
-    // Gives up what the query held. The goal is valid for the map, and only a map with columns straightens.
-    void begin(std::shared_ptr<const view> selected, const route_question& question);
-    // Spends whole operations up to the quota, the first one even when it is heavier. Zero runs to the end.
-    uint64_t run(uint64_t quota);
+    // The goal is valid for the ground, and only one with columns straightens.
+    void begin(const selection& selected, const route_question& question);
+    uint64_t run(uint64_t quota, route_work* meter);
     void abandon() noexcept;
     [[nodiscard]] route_state state() const noexcept { return state_; }
     [[nodiscard]] const route_result& result() const noexcept { return result_; }
-
-    void meter(route_work* work) noexcept { meter_ = work; }
+    // Without the object itself.
     [[nodiscard]] std::size_t storage_bytes() const noexcept;
 
   private:
@@ -66,25 +60,62 @@ class route_query {
         std::size_t kind;
     };
 
-    [[nodiscard]] bool admit(endpoint_request& endpoint, uint64_t limit, uint64_t& spent);
-    [[nodiscard]] bool search(ground_search& search, uint64_t quota, uint64_t& spent);
+    [[nodiscard]] bool admit(endpoint_request<Ground>& endpoint, uint64_t limit, uint64_t& spent);
+    [[nodiscard]] bool search(basic_search<Ground>& search, uint64_t quota, uint64_t& spent);
     [[nodiscard]] bool straighten(uint64_t limit, uint64_t& spent);
     void pay(charge next, uint32_t count, uint64_t& spent) noexcept;
-    void begin_search();
+    // Ends a question that needs a block which is not loaded.
+    [[nodiscard]] bool waits() noexcept;
+    void begin_search(const selection& selected);
     void finish(route_state state) noexcept;
 
-    std::atomic_flag claimed_;
-    std::shared_ptr<const view> view_;
-    search_workspace workspace_;
-    std::optional<ground_search> search_;
-    std::optional<endpoint_request> endpoint_;
-    straightening straightening_;
+    Ground ground_;
+    basic_workspace<Ground> workspace_;
+    std::optional<basic_search<Ground>> search_;
+    std::optional<endpoint_request<Ground>> endpoint_;
+    straightening<Ground> straightening_;
     std::vector<node> cells_;
     route_question question_{};
     route_result result_{};
     route_work* meter_{};
     stage stage_{stage::done};
     route_state state_{route_state::idle};
+};
+
+extern template class ground_route<map_ground>;
+extern template class ground_route<world_ground>;
+
+// One route query that stops at its quota and goes on, over a whole map or a path world. Each kind of ground has
+// storage of its own, which the first question on it makes. It holds one question, so a new one gives up the other.
+class route_query {
+  public:
+    route_query() = default;
+    route_query(const route_query&) = delete;
+    route_query& operator=(const route_query&) = delete;
+
+    // False when another call is using this query.
+    [[nodiscard]] bool claim() noexcept { return !claimed_.test_and_set(std::memory_order_acquire); }
+    void unclaim() noexcept { claimed_.clear(std::memory_order_release); }
+
+    void begin(const view& selected, const route_question& question);
+    void begin(const world_view& selected, const route_question& question);
+    // Spends whole operations up to the quota, the first one even when it is heavier. Zero runs to the end.
+    uint64_t run(uint64_t quota);
+    void abandon() noexcept;
+    [[nodiscard]] route_state state() const noexcept;
+    [[nodiscard]] const route_result& result() const noexcept;
+    // Whether the question that it holds is on a path world.
+    [[nodiscard]] bool in_world() const noexcept { return in_world_; }
+
+    void meter(route_work* work) noexcept { meter_ = work; }
+    [[nodiscard]] std::size_t storage_bytes() const noexcept;
+
+  private:
+    std::atomic_flag claimed_;
+    ground_route<map_ground> map_;
+    std::unique_ptr<ground_route<world_ground>> world_;
+    bool in_world_{};
+    route_work* meter_{};
 };
 
 } // namespace khaoz::worlddata::nav

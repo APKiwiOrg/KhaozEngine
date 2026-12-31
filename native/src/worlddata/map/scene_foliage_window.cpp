@@ -29,19 +29,30 @@ using reason = refusal_reason;
 class window_planner {
   public:
     window_planner(const fp::FpScope& scope, scene_foliage_window& output, scene_demand_limits limits,
-                   space_query_limits query_limits, std::int32_t owner_limit)
+                   space_query_limits query_limits, std::int32_t owner_limit,
+                   scene_acquisition_admission::workspace* workspace)
         : scope_(scope), output_(output), limits_(limits),
           foliage_limits_(limits.foliage.value_or(scene_foliage_limits{})), query_limits_(query_limits),
-          owner_limit_(owner_limit) {}
+          owner_limit_(owner_limit), workspace_(workspace) {}
 
     [[nodiscard]] std::optional<foliage_bounds> run(foliage_bounds bounds) {
         if (const auto* foliage = output_.generation->lease().picture().root->foliage())
             for (const auto& layer : foliage->layers)
                 layer_chunks(layer, bounds);
+        if (workspace_ != nullptr)
+            workspace_->release(query_bytes_);
         return reads_;
     }
 
   private:
+    void reserve(std::uint64_t bytes) {
+        const auto planned = output_.prepared_bytes + query_bytes_ + bytes;
+        if (workspace_ != nullptr)
+            workspace_->reserve(bytes);
+        else if (planned > static_cast<std::uint64_t>(limits_.prepared_bytes))
+            capacity("MaxPreparedBytes", {planned, limits_.prepared_bytes});
+    }
+
     void layer_chunks(const foliage::layer& layer, foliage_bounds bounds) {
         if (bounds.min_x >= bounds.max_x || bounds.min_z >= bounds.max_z)
             return;
@@ -72,10 +83,9 @@ class window_planner {
         const auto count = ++output_.chunk_descriptors;
         if (count > static_cast<std::uint64_t>(foliage_limits_.chunks))
             capacity("MaxChunkDescriptors", {count, foliage_limits_.chunks});
-        const auto bytes = output_.prepared_bytes + 128U;
-        if (bytes + query_bytes_ > static_cast<std::uint64_t>(limits_.prepared_bytes))
-            capacity("MaxPreparedBytes", {bytes + query_bytes_, limits_.prepared_bytes});
-        output_.prepared_bytes = bytes;
+        constexpr std::uint64_t descriptor_bytes = 128;
+        reserve(descriptor_bytes);
+        output_.prepared_bytes += descriptor_bytes;
         output_.chunks.push_back({layer.id, key});
         plant_chunk_view input({0, 0});
         input.layer = &layer;
@@ -125,10 +135,9 @@ class window_planner {
             return;
         const auto placements = metadata.placement_rows();
         const auto layer_owners = metadata.max_layer_owner_rows();
-        query_bytes_ = 4U * (placements + layer_owners);
-        const auto bytes = output_.prepared_bytes + query_bytes_;
-        if (bytes > static_cast<std::uint64_t>(limits_.prepared_bytes))
-            capacity("MaxPreparedBytes", {bytes, limits_.prepared_bytes});
+        const auto bytes = 4U * (placements + layer_owners);
+        reserve(bytes);
+        query_bytes_ = bytes;
         placement_epochs_.resize(placements);
         owner_epochs_.resize(layer_owners);
         queries_ready_ = true;
@@ -145,6 +154,7 @@ class window_planner {
     scene_foliage_limits foliage_limits_;
     space_query_limits query_limits_;
     std::int32_t owner_limit_;
+    scene_acquisition_admission::workspace* workspace_;
     std::uint64_t query_bytes_ = 0;
     std::uint32_t epoch_ = 0;
     bool binding_added_ = false;
@@ -158,9 +168,11 @@ class window_planner {
 
 } // namespace
 
-scene_foliage_window_result plan_scene_foliage(const open_map& map, std::shared_ptr<const scene_generation> generation,
+scene_foliage_window_result plan_scene_foliage(scene_manifest manifest,
+                                               std::shared_ptr<const scene_generation> generation,
                                                const scene_scope& scope, scene_demand_limits limits,
-                                               std::int32_t owner_limit) noexcept {
+                                               std::int32_t owner_limit,
+                                               scene_acquisition_admission::workspace* workspace) noexcept {
     scene_foliage_window result{std::move(generation), {}, {}, {}, {}, {}};
     const auto failed = [&](scene_status status, std::optional<refusal> detail = {}) {
         return scene_foliage_window_failure{status, std::move(detail), result.chunk_descriptors};
@@ -177,10 +189,10 @@ scene_foliage_window_result plan_scene_foliage(const open_map& map, std::shared_
             return failed(scene_status::invalid, refusal(reason::value_outside_range).operation("FoliageWindow"));
         const fp::FpScope fp;
         const auto draw = scene_discovery_bounds(scope);
-        scene_scan manifest({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
-        attest_scene_manifest(map, result.generation->lease(), manifest);
+        manifest.before_reads(result.generation->lease());
         const foliage_bounds discovery{draw.min_x, draw.min_z, draw.max_x, draw.max_z};
-        const auto reads = window_planner(fp, result, limits, scope.surfaces.limits, owner_limit).run(discovery);
+        const auto reads =
+            window_planner(fp, result, limits, scope.surfaces.limits, owner_limit, workspace).run(discovery);
         const auto bounds = reads.value_or(discovery);
         const auto channels = reads ? static_cast<scene_channels>(static_cast<unsigned>(scene_channels::terrain) |
                                                                   static_cast<unsigned>(scene_channels::rooms) |

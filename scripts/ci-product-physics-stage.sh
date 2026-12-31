@@ -20,7 +20,8 @@ resolve() {
 mkdir -p "$destination"
 while IFS= read -r rid; do
   args=(--host --allow-reused-objects --rid "$rid")
-  if [[ "$rid" == linux-x64 ]] && jq -e '(.world_data_tests | length) > 0' <<< "$plan" > /dev/null; then
+  if { [[ "$rid" == linux-x64 ]] && jq -e '(.world_data_tests | length) > 0' <<< "$plan" > /dev/null; } ||
+     { [[ "$rid" == win-x64 ]] && jq -e '.windows_world_data' <<< "$plan" > /dev/null; }; then
     args+=(--world-data)
   fi
   if jq -e --arg rid "$rid" '(.pr_physics_rids // []) | index($rid) != null' <<< "$plan" > /dev/null; then

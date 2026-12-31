@@ -1,9 +1,11 @@
 #include "map_plant_columns.hpp"
 #include "map_prefab_inventory_trace.hpp"
+#include "worlddata/map/plant_compact_budget.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_foliage_kernel.hpp"
 #include "worlddata/map/scene_plant_area.hpp"
 #include "worlddata/map/scene_plant_chunk.hpp"
+#include "worlddata/map/scene_plant_input.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -263,6 +265,24 @@ void compare_chunk(const scene_foliage_kernel& kernel, std::span<const std::stri
     CHECK(work_text(batch.work) == row[15]);
 }
 
+/// The digest of the same batch in a map of format 10, where the layer has a number.
+void compare_scoped_batch(const scene_foliage_kernel& kernel, std::span<const std::string_view, 5> row) {
+    const auto* captured = kernel.captured_layer(row[1]);
+    REQUIRE(captured != nullptr);
+    auto layer = *captured->description;
+    layer.number = 1;
+    const scene_plant_limits limits;
+    const khaoz::fp::FpScope scope;
+    plant_work work;
+    plant_compact_budget budget(layer, limits.chunk, work, limits.bytes);
+    plant_clearance_work clearance(limits.clearance_limit);
+    const foliage::coord key{integer<std::int32_t>(row[2]), integer<std::int32_t>(row[3])};
+    const auto batch = scan_scene_plant_chunk(scope, kernel, layer, {key, limits.chunk, {}, limits.admission}, budget,
+                                              work, clearance);
+    CHECK(batch.status == plant_status::complete);
+    CHECK(batch.digest == row[4]);
+}
+
 void compare_area(const scene_foliage_kernel& kernel, std::span<const std::string_view, 11> row) {
     scene_plant_limits limits;
     limits.query_chunks = integer<std::int32_t>(row[2]);
@@ -345,6 +365,9 @@ TEST_CASE("a window generates the managed foliage columns and admits the same wo
             const auto generated = columns<3>(line, '\t');
             const std::array<std::string_view, 8> row{"G", generated[1], "generated", "0", "0", {}, {}, generated[2]};
             current = capture(row, "roomy");
+        } else if (line.starts_with("B\t")) {
+            REQUIRE(current.kernel != nullptr);
+            compare_scoped_batch(*current.kernel, columns<5>(line, '\t'));
         } else if (line.starts_with("Q\t")) {
             REQUIRE(current.kernel != nullptr);
             compare_area(*current.kernel, columns<11>(line, '\t'));

@@ -32,14 +32,11 @@ struct scene_acquisition_work {
     std::uint64_t resolutions = 0;
     /// What the shared admission counted against the context ceilings, zero without one.
     scene_foliage_discovery_work foliage{};
-    std::uint64_t paint_targets = 0;
 };
 
 struct scene_acquisition_foliage {
     scene_foliage_demand demand;
     std::span<const scene_foliage_chunk_request> chunks;
-    /// The caller compares map.json after its own last step, so the acquisition leaves its end comparison out.
-    bool caller_checks_manifest = false;
 };
 
 struct scene_acquisition_result {
@@ -53,18 +50,18 @@ struct scene_acquisition_result {
 
 /// Acquires the scene and every requested seat against a single pinned generation.
 [[nodiscard]] scene_acquisition_result
-acquire_scene(const open_map& map, std::shared_ptr<const scene_generation> source, const scene_scope& scope,
+acquire_scene(scene_manifest manifest, std::shared_ptr<const scene_generation> source, const scene_scope& scope,
               const scene_acquisition_limits& limits = {}, std::optional<scene_acquisition_foliage> foliage = {},
               scene_acquisition_admission* shared = nullptr) noexcept;
 
 /// Acquires another view from a captured scene under its surface and refinement allowances.
 [[nodiscard]] scene_acquisition_result
-acquire_scene_dependencies(const open_map& map, const scoped_scene& scene, const scene_scope& scope,
+acquire_scene_dependencies(scene_manifest manifest, const scoped_scene& scene, const scene_scope& scope,
                            scene_acquisition_admission* shared = nullptr) noexcept;
 
 class scene_dependency_store;
 
-[[nodiscard]] scene_acquisition_result acquire_scene_dependencies(const open_map& map, const scoped_scene& scene,
+[[nodiscard]] scene_acquisition_result acquire_scene_dependencies(scene_manifest manifest, const scoped_scene& scene,
                                                                   const scene_scope& scope,
                                                                   scene_dependency_store& dependencies) noexcept;
 

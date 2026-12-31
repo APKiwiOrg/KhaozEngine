@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check that every expected test assembly produced one nonempty, passing TRX, and list them with their minutes."""
 import argparse
+from collections import Counter
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 import xml.etree.ElementTree as ET
@@ -23,6 +24,18 @@ def validate(paths, expected, require_all):
     finally:
         for elapsed, line in sorted(rows, key=lambda row: -1 if row[0] is None else row[0], reverse=True):
             print(f"{'?' if elapsed is None else format(elapsed, '.1f'):>6} min  {line}")
+
+
+def refuse_late_rows(name, root):
+    """A theory whose rows only the run knows is one listed test with many results, and the full GPU suites refuse it."""
+    methods = {test.get('id'): test.find('{*}TestMethod') for test in root.iterfind('.//{*}UnitTest')}
+    counts = Counter(result.get('testId') for result in root.iterfind('.//{*}UnitTestResult'))
+    late = sorted(f"{methods[test].attrib['className']}.{methods[test].attrib['name']} has {count}"
+                  for test, count in counts.items() if count > 1)
+    if late:
+        raise ValueError(f"{name}: a listed test has more than one result, so the nightly suites turn red. {', '.join(late)}. "
+                         'Its rows must be known before the run. Leave DisableDiscoveryEnumeration out and give it '
+                         'data that xUnit can serialize')
 
 
 def check(paths, expected, require_all, rows):
@@ -48,6 +61,7 @@ def check(paths, expected, require_all, rows):
         rows.append((minutes(root), f'{assembly}: passed={passed}, executed={executed}, total={total}, failed={failed}'))
         if not 0 < passed == executed <= total or failed != 0 or (require_all and executed != total):
             raise ValueError(f'{path.name}: incomplete test execution')
+        refuse_late_rows(assembly, root)
     if expected - seen:
         raise ValueError('Missing test results: ' + ', '.join(sorted(expected - seen)))
 

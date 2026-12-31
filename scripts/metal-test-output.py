@@ -66,6 +66,7 @@ def archive(archive_path, projects):
 
 def build(plan, destination):
     require_workspace()
+    tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"])
     destination.mkdir(parents=True, exist_ok=True)
     Path("local-feed").mkdir(exist_ok=True)
     results = Path("TestResults")
@@ -83,6 +84,7 @@ def build(plan, destination):
     subprocess.run(["sh", "scripts/build-release-tests.sh", target, "-p:UseAppHost=false"], check=True)
     for name, projects in parts.items():
         archive(destination / f"{name}.tar.zst", projects)
+    (destination / "tree.txt").write_bytes(tree)
 
 
 def main():

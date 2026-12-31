@@ -55,7 +55,6 @@ struct membership_context_progress {
 struct membership_context_limits {
     std::size_t patches;
     std::size_t faces;
-    std::size_t* compiled_faces = nullptr;
     bool admit_only = false;
     membership_context_preparation preparation{};
     membership_context_progress progress{};

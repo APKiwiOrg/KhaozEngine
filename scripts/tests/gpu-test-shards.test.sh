@@ -10,7 +10,7 @@
 # Run it from anywhere:  sh scripts/tests/gpu-test-shards.test.sh
 set -eu
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 PLAN=$here/../gpu-test-shards.py
 [ -f "$PLAN" ] || { echo "gpu-test-shards.test: missing $PLAN" >&2; exit 2; }
 
@@ -159,7 +159,7 @@ text = open(workflow).read()
 call = text.split("  workflow_call:\n", 1)[1].split("\n  schedule:", 1)[0]
 assert "      legs:\n" in call and "        default: all\n" in call, "the call input defaults to every leg"
 step = text.split("      - id: pick\n", 1)[1].split("\n  metal-test-output:", 1)[0]
-assert "          WANT: ${{ inputs.legs || 'all' }}\n" in step, "the picker reads the call input"
+assert "          WANT: ${{ inputs.legs || (github.event_name == 'schedule' && 'linux') || 'all' }}\n" in step, "the picker reads the call input, and the Sunday run takes only Linux"
 script = textwrap.dedent(step.split("        run: |\n", 1)[1])
 open(picked, "w").close()
 subprocess.run(["bash", "-c", script], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -188,9 +188,9 @@ check "a pull request runs the same three legs" \
   '3 metal-native,vulkan-native,windows-vulkan-native none none ["osx-arm64","linux-x64","win-x64"]' "$(called_legs all pull_request)"
 check "a dispatch can pick the Windows Vulkan leg alone" \
   '10 windows-vulkan-native windows-vulkan-native windows-vulkan-native ["win-x64"]' "$(called_legs windows-vulkan-native workflow_dispatch)"
-check "the schedule shards every leg and adds the native renderer jobs" \
-  '57 managed-vulkan-native,metal-native,vulkan-native,windows-vulkan-native managed-vulkan-native,metal-native,vulkan-native,windows-vulkan-native metal-native,vulkan-native,windows-vulkan-native,managed-vulkan-native ["osx-arm64","linux-x64","win-x64"]' \
-  "$(called_legs all schedule)"
+check "the Linux schedule selection keeps both full suites and the native renderer jobs" \
+  '34 managed-vulkan-native,vulkan-native managed-vulkan-native,vulkan-native vulkan-native,managed-vulkan-native ["linux-x64"]' \
+  "$(called_legs linux schedule)"
 check "a dispatch can pick the managed renderer row alone" \
   '13 managed-vulkan-native managed-vulkan-native managed-vulkan-native ["linux-x64"]' "$(called_legs managed-vulkan-native workflow_dispatch)"
 
@@ -713,6 +713,10 @@ canary.parent.mkdir()
 canary.write_text('<Project><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>')
 ET.SubElement(solution.getroot(), "Project", Path=str(canary))
 solution.write("KhaozEngine.slnx")
+subprocess.run(["git", "add", "KhaozEngine.slnx", canary], check=True)
+subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c",
+                "core.hooksPath=/dev/null", "commit", "-qm", "Metal workspace"], check=True)
+tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"])
 output = runpy.run_path(str(script))
 manifest = output["shard_projects"]
 plan = runpy.run_path(str(script.with_name("gpu-test-shards.py")))
@@ -746,7 +750,9 @@ with (patch.dict(output["build"].__globals__, MAC_WORKSPACE=base),
         built[name] = set(assembled)
 names_of = {"metal-native": {"render", "rest", "projects-1"}, "metal-landing": {"render", "projects-1"}}
 for name, expected in names_of.items():
-    assert {path.name for path in (base / "archives" / name).iterdir()} == {f"{part}.tar.zst" for part in expected}, name
+    directory = base / "archives" / name
+    assert {path.name for path in directory.iterdir()} == {"tree.txt", *(f"{part}.tar.zst" for part in expected)}, name
+    assert (directory / "tree.txt").read_bytes() == tree, name
 union = {name: set() for name in built}
 for name, shard in ((name, shard) for name in built for shard in plan["shards"](name)):
     artifact = "render" if shard.startswith("render-") else shard

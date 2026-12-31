@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="../native/tests/fixtures/map/format-10/yard/map.json" Link="fixtures/map/format-10/yard/map.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../native/tests/fixtures/map/maps/yard/**" Link="fixtures/map/maps/yard/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -51,7 +51,10 @@ bool keeps_number(std::span<const written_file> files, std::string_view quoted, 
     return false;
 }
 
-bool resting_row(std::span<const written_file> files, std::string_view list, std::string_view quoted) {
+bool resting_row(std::span<const written_file> files, std::string_view quoted, damage_answer kind) {
+    const auto list = kind == damage_answer::resting_transfer    ? "transfer"
+                      : kind == damage_answer::resting_transform ? "transform"
+                                                                 : "attachment";
     const folder_file pieces{folder_kind::things, {0, 0}};
     const auto file = std::ranges::find(files, pieces, &written_file::name);
     if (file == files.end())
@@ -62,9 +65,9 @@ bool resting_row(std::span<const written_file> files, std::string_view list, std
         if (!member)
             return;
         const canonical_object value(*member);
-        if (list == "transfer")
+        if (kind == damage_answer::resting_transfer)
             found |= canonical_object(value.at("binding")).at("worldId") == quoted && value.is_true("retired");
-        else if (list == "transform")
+        else if (kind == damage_answer::resting_transform)
             found |= value.at("ownerId") == quoted;
         else
             found |= value.at("placementId") == quoted && value.is_true("retired");
@@ -89,7 +92,7 @@ bool renamed_light_changes_boxes(const verified_assets& models, std::uint64_t se
     const std::array roots{std::optional(asset_reference_input{"manifest", "assets/manifest", hash, 1})};
     const auto graph = map_prefab_inventory_trace::graph(roots, [&](const asset_reference& asset) {
         if (asset.path == "assets/manifest")
-            return manifest;
+            return std::string(manifest);
         return map_prefab_inventory_trace::file(std::filesystem::path("fixtures/map/maps/yard") / asset.path);
     });
     const auto verified = verify_assets(graph);
@@ -123,17 +126,17 @@ std::optional<std::string_view> check_resting(const damaged_map& edit, const con
     switch (edit.expected) {
     case damage_answer::resting_transfer: {
         folder_budget budget;
-        if (converted.resting.transfers_without_building != 1 || !resting_row(files, "transfer", quoted) ||
+        if (converted.resting.transfers_without_building != 1 || !resting_row(files, quoted, edit.expected) ||
             !keeps_name(files, quoted, thing_kind::placement, budget) || !keeps_number(files, quoted, budget))
             return "the resting transfer lost its row, reserved name or number";
         break;
     }
     case damage_answer::resting_transform:
-        if (converted.resting.transforms_without_owner != 1 || !resting_row(files, "transform", quoted))
+        if (converted.resting.transforms_without_owner != 1 || !resting_row(files, quoted, edit.expected))
             return "the resting transform lost its row or count";
         break;
     case damage_answer::retired_attachment:
-        if (!resting_row(files, "attachment", quoted))
+        if (!resting_row(files, quoted, edit.expected))
             return "the retired attachment lost its row";
         break;
     default:

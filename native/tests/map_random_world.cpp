@@ -29,7 +29,7 @@ template <typename Name> void restore_unpacked(row& array, const row& materializ
             array.elements().push_back(value);
 }
 
-template <typename Doc, typename Change> void unpacked_rows(Doc& document, Doc& prefabs, Change change) {
+template <typename Doc, typename Change> void unpacked_rows(Doc& document, Change change) {
     const auto id = [](const auto& value) { return value.get("id").text(); };
     change(document.get("placements"), id);
     change(document.get("surfaces"), id);
@@ -38,6 +38,7 @@ template <typename Doc, typename Change> void unpacked_rows(Doc& document, Doc& 
     auto& intent = document.get("buildingIntent");
     for (const auto* name : {"lights", "markers", "roofLinks", "storeys", "roofs"})
         change(intent.get(name), id);
+    auto& prefabs = document.get("prefabs");
     change(prefabs.get("attachments"), [](const auto& value) { return value.get("placementId").text(); });
     change(prefabs.get("transfers"), [](const auto& value) { return value.get("binding").get("worldId").text(); });
 }
@@ -77,12 +78,14 @@ world::world(const row& sample, std::uint64_t seed, const prefab_variant* models
         for (int x = columns_begin; x < columns_end; ++x)
             squares_.push_back({x, z});
     auto& bounds = document_.get("bounds");
-    bounds.set("minX", row::integer(64 * columns_begin));
-    bounds.set("minZ", row::integer(-64));
-    bounds.set("maxX", row::integer(64 * columns_end));
-    bounds.set("maxZ", row::integer(64 * (rows - 1)));
+    const ground_rectangle extent{
+        .min_x = 64 * columns_begin, .min_z = -64, .max_x = 64 * columns_end, .max_z = 64 * (rows - 1)};
+    bounds.set("minX", row::integer(extent.min_x));
+    bounds.set("minZ", row::integer(extent.min_z));
+    bounds.set("maxX", row::integer(extent.max_x));
+    bounds.set("maxZ", row::integer(extent.max_z));
     document_.get("playableBounds") = bounds;
-    cover_exterior(document_, 64 * columns_begin, -64, 64 * columns_end, 64 * (rows - 1));
+    cover_exterior(document_, extent);
 
     put_building_in_place();
     add_buildings();
@@ -108,16 +111,14 @@ void world::put_building_in_place() {
     auto& building = named(prefabs().get("instances"), "b");
     building.set("removed", row::flag(false));
     building.set("unpacked", row::flag(false));
-    unpacked_rows(document_, prefabs(), [](auto& array, const auto& name) { without_unpacked(array, name); });
+    unpacked_rows(document_, [](auto& array, const auto& name) { without_unpacked(array, name); });
 }
 
 void world::unpack() {
     std::vector<const row*> saved;
-    unpacked_rows(unpacked_, unpacked_.get("prefabs"),
-                  [&](const auto& array, const auto&) { saved.push_back(&array); });
+    unpacked_rows(unpacked_, [&](const auto& array, const auto&) { saved.push_back(&array); });
     auto source = saved.begin();
-    unpacked_rows(document_, prefabs(),
-                  [&](auto& array, const auto& name) { restore_unpacked(array, **source++, name); });
+    unpacked_rows(document_, [&](auto& array, const auto& name) { restore_unpacked(array, **source++, name); });
     const auto& saved_buildings = unpacked_.get("prefabs").get("instances").elements();
     const auto building =
         std::ranges::find_if(saved_buildings, [](const row& value) { return value.get("id").text() == "b"; });
@@ -231,13 +232,14 @@ std::string_view world::move_occupied_building() {
         dz += 8;
     }
     occupied_border_ = -1;
-    const auto move = [&](row& position, double x, double z) {
+    const auto move = [&](row& position, std::array<double, 2> original) {
+        const auto [x, z] = original;
         position.set("x", row::number(x + dx));
         position.set("z", row::number(z + dz));
     };
-    move(named(prefabs().get("instances"), "a").get("transform").get("position"), 2.25, -3.125);
-    move(named(document_.get("placements"), "crate"), 3, -4.25);
-    move(named(document_.get("buildingIntent").get("markers"), "hearth").get("position"), 3.25, -4);
+    move(named(prefabs().get("instances"), "a").get("transform").get("position"), {2.25, -3.125});
+    move(named(document_.get("placements"), "crate"), {3, -4.25});
+    move(named(document_.get("buildingIntent").get("markers"), "hearth").get("position"), {3.25, -4});
     return operation;
 }
 

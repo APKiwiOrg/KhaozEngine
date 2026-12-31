@@ -256,8 +256,8 @@ old_map::old_map(std::string_view document, std::span<const asset_file> files,
 old_map::~old_map() = default;
 
 std::string old_map::window(square place, std::string* ground_chain, std::string* roof_expansion) const {
-    if (refusal_)
-        throw *refusal_;
+    if (const auto& saved = refusal_)
+        throw window_refusal{saved->stage, saved->status, saved->reason, saved->at, saved->capacity};
     const auto request = window_scope(place);
     const auto acquired = acquire_scene(*map_, generation_, request);
     if (!acquired.scene || !acquired.witness.unavailable.empty())

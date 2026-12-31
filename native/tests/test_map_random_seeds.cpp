@@ -31,6 +31,7 @@
 #include <ostream>
 #include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -81,9 +82,10 @@ struct test_position {
     map_random::square square{};
 };
 
-struct seed_failure {
+struct seed_failure : std::runtime_error {
+    seed_failure(test_position at, const std::string& detail) : std::runtime_error(detail), position(at) {}
+
     test_position position;
-    std::string detail;
 };
 
 struct window_counts {
@@ -150,7 +152,8 @@ std::string_view reason_name(refusal_reason reason) {
 }
 
 std::string format_old_refusal(const map_random::window_refusal& failure) {
-    std::string text = "format 9 " + failure.stage + " status " + std::to_string(failure.status);
+    std::string text("format 9 ");
+    text.append(failure.stage).append(" status ").append(std::to_string(failure.status));
     if (failure.reason) {
         text.append(" reason ").append(reason_name(failure.reason->reason));
         text.append(" ").append(failure.reason->entity_id().view());
@@ -249,7 +252,7 @@ void compare_links(const map_random::old_map& old, const converted_folder& conve
             detail.append(" ").append(failure->cause->entity_id().view());
             detail.append(" ").append(failure->cause->field_path().view());
         }
-        throw seed_failure{position, std::move(detail)};
+        throw seed_failure{position, detail};
     }
     const auto& checked = std::get<check_report>(answer);
     compare_link_counts(old, checked, position);
@@ -261,11 +264,11 @@ std::optional<std::string> different_file(std::span<const written_file> expected
     for (const auto& file : expected) {
         const auto actual = std::ranges::find(reordered, file.name, &written_file::name);
         if (actual == reordered.end() || actual->text != file.text)
-            return folder_path(file.name).value();
+            return folder_path(file.name).value_or("an invalid page path");
     }
     for (const auto& file : reordered)
         if (std::ranges::find(expected, file.name, &written_file::name) == expected.end())
-            return folder_path(file.name).value();
+            return folder_path(file.name).value_or("an invalid page path");
     return std::nullopt;
 }
 
@@ -463,8 +466,8 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
         try {
             const map_random::old_map old(text, files, verified);
             verified = old.models();
-            if (old.refusal())
-                throw *old.refusal();
+            if (const auto& refusal = old.refusal())
+                throw seed_failure{position, format_old_refusal(*refusal)};
             const auto converted = convert(old.map(), old.models(), position, report);
             const auto target = !only || position.edit == last;
             if (target) {
@@ -486,8 +489,8 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
             if (auto file = different_file(converted.files, alternate.files))
                 throw seed_failure{position, "a permutation of unordered rows changed " + *file};
         } catch (const map_random::window_refusal& failure) {
-            if (failure.at)
-                position.square = *failure.at;
+            if (const auto at = failure.at)
+                position.square = *at;
             throw seed_failure{position, format_old_refusal(failure)};
         }
     }
@@ -495,8 +498,8 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
         try {
             check_damage(map, files, position, destination, report);
         } catch (const map_random::window_refusal& failure) {
-            if (failure.at)
-                position.square = *failure.at;
+            if (const auto at = failure.at)
+                position.square = *at;
             throw seed_failure{position, format_old_refusal(failure)};
         }
     }
@@ -529,24 +532,24 @@ void print_report(const shard_report& report, std::uint64_t first, std::uint64_t
         std::cout << " edits(" << edit << ")=" << count;
     for (const auto& failure : report.errors)
         std::cout << " red(" << format(failure.position) << ", " << failure.position.operation
-                  << ")=" << failure.detail;
+                  << ")=" << failure.what();
     std::cout << '\n';
 }
 
 void check_ground_chain(const map_random::row& sample) {
     const map_random::old_map strip(map_random::ground_strip(sample).json());
-    std::optional<map_random::window_refusal> refused;
     try {
         static_cast<void>(strip.window({0, -1}));
     } catch (const map_random::window_refusal& failure) {
-        refused = failure;
+        if (const auto& reason = failure.reason) {
+            CHECK(reason->reason == refusal_reason::work_capacity_exceeded);
+            CHECK(reason->budget().view() == "MaxRecordDepth");
+            CHECK(reason->actual_count() == 9);
+            CHECK(reason->limit() == 8);
+            return;
+        }
     }
-    REQUIRE(refused.has_value());
-    REQUIRE(refused->reason.has_value());
-    CHECK(refused->reason->reason == refusal_reason::work_capacity_exceeded);
-    CHECK(refused->reason->budget().view() == "MaxRecordDepth");
-    CHECK(refused->reason->actual_count() == 9);
-    CHECK(refused->reason->limit() == 8);
+    FAIL("The ground strip did not give a typed refusal");
 }
 
 void run_shard(std::uint64_t shard) {
@@ -580,7 +583,7 @@ void run_shard(std::uint64_t shard) {
     }
     for (const auto& failure : report.errors)
         CHECK_MESSAGE(false, "KE_RANDOM_MAP_REPLAY=" << format(failure.position) << " " << failure.position.operation
-                                                     << " " << failure.detail);
+                                                     << " " << failure.what());
 }
 
 } // namespace

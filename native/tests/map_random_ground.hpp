@@ -4,7 +4,14 @@
 
 namespace map_random {
 
-void cover_exterior(row& document, int min_x, int min_z, int max_x, int max_z);
+struct ground_rectangle {
+    int min_x;
+    int min_z;
+    int max_x;
+    int max_z;
+};
+
+void cover_exterior(row& document, ground_rectangle bounds);
 [[nodiscard]] row ground_strip(const row& sample);
 
 } // namespace map_random

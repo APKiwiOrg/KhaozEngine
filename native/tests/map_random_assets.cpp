@@ -2,6 +2,8 @@
 
 #include "map_prefab_inventory_trace.hpp"
 #include "map_random_rows.hpp"
+#include "worlddata/map/asset_reference.hpp"
+#include "worlddata/map/building_records.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 
 #include <algorithm>
@@ -17,7 +19,9 @@ namespace map_random {
 namespace {
 
 using khaoz::worlddata::sha256;
+using khaoz::worlddata::map::asset_reference;
 using khaoz::worlddata::map::hex_text;
+using khaoz::worlddata::map::prefab_reference;
 
 constexpr std::string_view outside_floor = "prefab/a/Surface/deck%2Fdeck-support%2Ffloor";
 
@@ -37,13 +41,13 @@ row& child(row& prefab, std::string_view key) {
     return *found;
 }
 
-row reference(std::string_view path, std::string_view scope, std::string_view kind, std::string_view id) {
+row reference(std::string_view path, prefab_reference value) {
     auto result = row::read(R"({"path":"","target":{"scope":"","kind":"","id":""}})");
     result.set("path", row::text(path));
     auto& target = result.get("target");
-    target.set("scope", row::text(scope));
-    target.set("kind", row::text(kind));
-    target.set("id", row::text(id));
+    target.set("scope", row::text(value.scope));
+    target.set("kind", row::text(value.kind));
+    target.set("id", row::text(value.id));
     return result;
 }
 
@@ -59,7 +63,7 @@ void world_chain(row& prefab, std::string_view floor, bool far_points) {
             vertex.get("address").set("d", row::integer(1));
         }
         references[index + 1] =
-            reference("/value/vertices/" + std::to_string(index) + "/vertex/surfaceId", "World", "Surface", floor);
+            reference("/value/vertices/" + std::to_string(index) + "/vertex/surfaceId", {"World", "Surface", floor});
     }
 }
 
@@ -76,11 +80,11 @@ void strip_with_outside_chains(row& prefab) {
         value.get(member).get("anchor").set("surfaceId", row::text(outside_floor));
     strip.set("value", std::move(value));
     strip.get("references").elements() = {
-        reference("/anchor/surfaceId", "Local", "Surface", "floor"),
-        reference("/value/lowerChain/anchor/surfaceId", "World", "Surface", outside_floor),
-        reference("/value/lowerChain/id", "World", "Record", "a/door-bottom"),
-        reference("/value/upperChain/anchor/surfaceId", "World", "Surface", outside_floor),
-        reference("/value/upperChain/id", "World", "Record", "a/door-top"),
+        reference("/anchor/surfaceId", {"Local", "Surface", "floor"}),
+        reference("/value/lowerChain/anchor/surfaceId", {"World", "Surface", outside_floor}),
+        reference("/value/lowerChain/id", {"World", "Record", "a/door-bottom"}),
+        reference("/value/upperChain/anchor/surfaceId", {"World", "Surface", outside_floor}),
+        reference("/value/upperChain/id", {"World", "Record", "a/door-top"}),
     };
 }
 
@@ -93,11 +97,11 @@ row& resource_named(row& manifest, std::string_view id) {
     return *found;
 }
 
-void pin_resource(row& resource, std::string_view id, std::string_view path, std::string_view hash) {
+void pin_resource(row& resource, const asset_reference& value) {
     auto& pin = resource.get("reference");
-    pin.set("id", row::text(id));
-    pin.set("path", row::text(path));
-    pin.set("sha256", row::text(hash));
+    pin.set("id", row::text(value.id));
+    pin.set("path", row::text(value.path));
+    pin.set("sha256", row::text(value.sha256));
 }
 
 void add_room_model(row& manifest, row deck, std::vector<asset_file>& files) {
@@ -108,11 +112,11 @@ void add_room_model(row& manifest, row deck, std::vector<asset_file>& files) {
            "anchor":{"surfaceId":"exterior","slotX":"0","slotZ":"0"}},"aliasOf":null,
            "domainTags":[],"walls":[],"portals":[],"links":[]})"));
     auto& slots = support.get("references").elements();
-    slots.push_back(reference("/patches/0/records/0/parent/anchor/surfaceId", "World", "Surface", "exterior"));
-    slots.push_back(reference("/patches/0/records/0/parent/id", "World", "Record", "exterior"));
+    slots.push_back(reference("/patches/0/records/0/parent/anchor/surfaceId", {"World", "Surface", "exterior"}));
+    slots.push_back(reference("/patches/0/records/0/parent/id", {"World", "Record", "exterior"}));
     auto text = support.json();
     auto declaration = resource_named(manifest, "deck-support");
-    pin_resource(declaration, "room-support", "assets/room-support", digest(text));
+    pin_resource(declaration, {"room-support", "assets/room-support", digest(text)});
     manifest.get("resources").elements().push_back(std::move(declaration));
     files.push_back({"assets/room-support", std::move(text)});
     deck.set("id", row::text("room-deck"));
@@ -129,7 +133,7 @@ prefab_variant variant(std::string_view id, void (*change)(row&), bool overlap =
     const auto resource_digest = digest(file);
     auto manifest = fixture("manifest");
     auto resource = resource_named(manifest, "tower");
-    pin_resource(resource, id, path, resource_digest);
+    pin_resource(resource, {std::string(id), path, resource_digest});
     manifest.get("resources").elements().push_back(std::move(resource));
     std::vector<asset_file> files{{path, std::move(file)}};
     std::string suppressed_digest;
@@ -153,7 +157,7 @@ prefab_variant variant(std::string_view id, void (*change)(row&), bool overlap =
             support.replace(at, before.size(), after);
         suppressed_digest = digest(support);
         auto declaration = resource_named(manifest, "deck-support");
-        pin_resource(declaration, "alias", "assets/alias", suppressed_digest);
+        pin_resource(declaration, {"alias", "assets/alias", suppressed_digest});
         manifest.get("resources").elements().push_back(std::move(declaration));
         files.push_back({"assets/alias", std::move(support)});
         add_room_model(manifest, std::move(room_model), files);
@@ -173,13 +177,13 @@ prefab_variant beam_variant() {
            {"vertex":{"surfaceId":"cave-floor","address":{"x":"36","z":"20","d":1}},"heightUnits":0},
            {"vertex":{"surfaceId":"cave-floor","address":{"x":"40","z":"20","d":1}},"heightUnits":0}]})"));
     auto& slots = support.get("references").elements();
-    slots.push_back(reference("/patches/0/records/0/vertices/0/vertex/surfaceId", "World", "Surface", "cave-floor"));
-    slots.push_back(reference("/patches/0/records/0/vertices/1/vertex/surfaceId", "World", "Surface", "cave-floor"));
+    slots.push_back(reference("/patches/0/records/0/vertices/0/vertex/surfaceId", {"World", "Surface", "cave-floor"}));
+    slots.push_back(reference("/patches/0/records/0/vertices/1/vertex/surfaceId", {"World", "Surface", "cave-floor"}));
     auto text = support.json();
 
     auto manifest = row::read(result.files.back().text);
     auto declaration = resource_named(manifest, "deck-support");
-    pin_resource(declaration, "beam-support", "assets/beam-support", digest(text));
+    pin_resource(declaration, {"beam-support", "assets/beam-support", digest(text)});
     manifest.get("resources").elements().push_back(std::move(declaration));
     auto& assets = manifest.get("assets").elements();
     const auto deck = std::ranges::find_if(assets, [](const auto& model) { return model.get("id").text() == "deck"; });
@@ -207,7 +211,7 @@ linked_prefabs::linked_prefabs()
 const prefab_variant* linked_prefabs::for_seed(std::uint64_t seed) const {
     if (seed % 10 == 7)
         return &beam_;
-    switch ((seed ^ (seed >> 2)) % 4) {
+    switch ((seed ^ (seed >> 2U)) % 4) {
     case 1:
         return &chain_;
     case 2:

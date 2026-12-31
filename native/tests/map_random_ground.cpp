@@ -49,7 +49,7 @@ row footprint(const patch_extent& area) {
                    row::text("exterior-domain/" + std::to_string(area.slot_x) + "/" + std::to_string(area.slot_z)));
     record.set("lattice", patch_key(area.slot_x, area.slot_z));
     auto& cells = record.get("slotCells").elements();
-    cells.reserve(static_cast<std::size_t>(area.width * area.depth));
+    cells.reserve(static_cast<std::size_t>(area.width) * static_cast<std::size_t>(area.depth));
     for (int z = area.z; z < area.z + area.depth; ++z)
         for (int x = area.x; x < area.x + area.width; ++x)
             cells.push_back(row::integer(z * slot_cells + x));
@@ -58,7 +58,7 @@ row footprint(const patch_extent& area) {
 
 std::vector<std::byte> heights(const patch_extent& area) {
     std::vector<std::byte> bytes;
-    bytes.reserve(static_cast<std::size_t>(4 * (area.width + 1) * (area.depth + 1)));
+    bytes.reserve(4 * (static_cast<std::size_t>(area.width) + 1) * (static_cast<std::size_t>(area.depth) + 1));
     const auto lower = 10 * area.slot_x + 5 * area.slot_z;
     for (int z = 0; z <= area.depth; ++z) {
         for (int x = 0; x <= area.width; ++x) {
@@ -80,7 +80,7 @@ row patch(const patch_extent& area, const row& outdoors) {
     result.set("cellMinZ", row::integer(area.z));
     result.set("width", row::integer(area.width));
     result.set("depth", row::integer(area.depth));
-    const auto count = static_cast<std::size_t>(area.width * area.depth);
+    const auto count = static_cast<std::size_t>(area.width) * static_cast<std::size_t>(area.depth);
     std::vector<std::byte> cells(count * 8), presence(((count + 63) / 64) * 8);
     for (std::size_t index = 0; index < count; ++index) {
         cells[index * 8] = std::byte{1};
@@ -104,15 +104,21 @@ patch_digest digest_of(const row& patch, int x, int z) {
 void digest_surface(row& surface, std::vector<patch_digest> digests) {
     const auto text = "[" + surface.json() + "]";
     const auto surfaces_read = read_surfaces(json_value::document(text));
+    if (surfaces_read.empty())
+        throw std::logic_error("The generated ground surface is missing");
+    const auto& parsed = surfaces_read.front().surface;
+    if (!parsed)
+        throw std::logic_error("Could not read the generated ground surface");
     const khaoz::fp::FpScope scope;
-    const auto digest =
-        surface_digest(surfaces_read.front().surface.value(), patch_list_text(std::move(digests), scope), scope);
-    surface.set("semanticSha256", row::text(digest.value()));
+    if (const auto digest = surface_digest(*parsed, patch_list_text(std::move(digests), scope), scope))
+        surface.set("semanticSha256", row::text(*digest));
+    else
+        throw std::logic_error("Could not digest the generated ground surface");
 }
 
 } // namespace
 
-void cover_exterior(row& document, int min_x, int min_z, int max_x, int max_z) {
+void cover_exterior(row& document, ground_rectangle bounds) {
     constexpr int border = 8;
     auto& surfaces = document.get("surfaces").elements();
     const auto exterior =
@@ -125,10 +131,10 @@ void cover_exterior(row& document, int min_x, int min_z, int max_x, int max_z) {
     const auto outdoors = original->get("records").elements().front();
     patches.erase(original);
 
-    const auto first_x = (min_x - border) / cell_metres;
-    const auto last_x = (max_x + border) / cell_metres;
-    const auto first_z = (-max_z - border) / cell_metres;
-    const auto last_z = (-min_z + border) / cell_metres;
+    const auto first_x = (bounds.min_x - border) / cell_metres;
+    const auto last_x = (bounds.max_x + border) / cell_metres;
+    const auto first_z = (-bounds.max_z - border) / cell_metres;
+    const auto last_z = (-bounds.min_z + border) / cell_metres;
     std::vector<patch_digest> digests;
     for (int z = -1; z <= 0; ++z) {
         for (int x = -1; x <= 0; ++x) {

@@ -4,20 +4,28 @@
 #include "worlddata/map/scene_generation.hpp"
 
 #include <cstdint>
+#include <exception>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace map_random {
 
-struct window_refusal {
-    std::string stage;
+struct window_refusal : std::exception {
+    window_refusal(std::string_view step, std::uint8_t state, std::optional<khaoz::worlddata::map::refusal> detail,
+                   std::optional<square> place, std::optional<khaoz::worlddata::map::refusal> allowance = {}) noexcept
+        : stage(step), status(state), reason(std::move(detail)), at(place), capacity(std::move(allowance)) {}
+
+    [[nodiscard]] const char* what() const noexcept override { return "Format 9 window refused"; }
+
+    std::string_view stage;
     std::uint8_t status;
     std::optional<khaoz::worlddata::map::refusal> reason;
     std::optional<square> at;
-    std::optional<khaoz::worlddata::map::refusal> capacity{};
+    std::optional<khaoz::worlddata::map::refusal> capacity;
 };
 
 class old_map {

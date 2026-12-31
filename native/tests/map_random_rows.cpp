@@ -10,6 +10,17 @@ using khaoz::worlddata::map::form_writer;
 using khaoz::worlddata::map::json_value;
 using khaoz::worlddata::map::member_order;
 
+namespace {
+
+std::string decoded(khaoz::worlddata::map::raw_text raw) {
+    auto value = raw.decoded();
+    if (!value)
+        throw std::logic_error("Invalid text in the fixture");
+    return std::move(*value);
+}
+
+} // namespace
+
 row row::read(std::string_view bytes) { return read(json_value::document(bytes)); }
 
 row row::read(const json_value& value) {
@@ -17,7 +28,7 @@ row row::read(const json_value& value) {
     switch (result.kind_) {
     case json_kind::object:
         value.for_each_member([&](const auto& name, const auto& child) {
-            result.names_.push_back(name.decoded().value());
+            result.names_.push_back(decoded(name));
             result.children_.push_back(read(child));
         });
         break;
@@ -25,7 +36,7 @@ row row::read(const json_value& value) {
         value.for_each_element([&](std::size_t, const auto& child) { result.children_.push_back(read(child)); });
         break;
     case json_kind::string:
-        result.scalar_ = value.string().decoded().value();
+        result.scalar_ = decoded(value.string());
         break;
     case json_kind::number:
         result.scalar_ = value.number();
@@ -71,22 +82,31 @@ const row* row::find(std::string_view name) const {
     return at == names_.end() ? nullptr : &children_[static_cast<std::size_t>(at - names_.begin())];
 }
 
-const row& row::get(std::string_view name) const {
-    const auto* result = find(name);
-    if (result == nullptr)
+std::size_t row::required_member(std::string_view name) const {
+    const auto at = std::ranges::find(names_, name);
+    if (at == names_.end())
         throw std::logic_error("Missing fixture field " + std::string(name));
-    return *result;
+    return static_cast<std::size_t>(at - names_.begin());
 }
 
-row& row::get(std::string_view name) { return const_cast<row&>(std::as_const(*this).get(name)); }
+const row& row::get(std::string_view name) const { return children_[required_member(name)]; }
 
-const row::list& row::elements() const {
+row& row::get(std::string_view name) { return children_[required_member(name)]; }
+
+void row::require_array() const {
     if (kind_ != json_kind::array)
         throw std::logic_error("Fixture field was not an array");
+}
+
+const row::list& row::elements() const {
+    require_array();
     return children_;
 }
 
-row::list& row::elements() { return const_cast<list&>(std::as_const(*this).elements()); }
+row::list& row::elements() {
+    require_array();
+    return children_;
+}
 
 std::string row::text() const {
     if (kind_ != json_kind::string)

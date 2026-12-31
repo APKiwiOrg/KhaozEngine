@@ -18,9 +18,9 @@ class random_bits {
 
     [[nodiscard]] std::uint64_t below(std::uint64_t bound) {
         auto bits = (state_ += 0x9e3779b97f4a7c15ULL);
-        bits = (bits ^ (bits >> 30)) * 0xbf58476d1ce4e5b9ULL;
-        bits = (bits ^ (bits >> 27)) * 0x94d049bb133111ebULL;
-        return (bits ^ (bits >> 31)) % bound;
+        bits = (bits ^ (bits >> 30U)) * 0xbf58476d1ce4e5b9ULL;
+        bits = (bits ^ (bits >> 27U)) * 0x94d049bb133111ebULL;
+        return (bits ^ (bits >> 31U)) % bound;
     }
 
     template <typename T> void shuffle(std::vector<T>& rows) {
@@ -59,6 +59,8 @@ class row {
 
     explicit row(json_kind kind) : kind_(kind) {}
     static row read(const khaoz::worlddata::map::json_value& value);
+    [[nodiscard]] std::size_t required_member(std::string_view name) const;
+    void require_array() const;
     void write(khaoz::worlddata::map::form_writer& out) const;
 
     std::string scalar_;

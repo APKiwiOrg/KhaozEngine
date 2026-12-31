@@ -125,10 +125,14 @@ class pages::seat_selection {
     }
 
   private:
+    std::optional<std::string_view> captured_owner(scene_dependency_key key) const {
+        const auto row = captured_.contents().rows.find(key);
+        return row == captured_.contents().rows.end() ? std::nullopt : row->second.owner;
+    }
+
     const authored_row* article(scene_dependency_key key) const {
-        if (const auto row = captured_.contents().rows.find(key);
-            row != captured_.contents().rows.end() && row->second.owner) {
-            const auto owner = source_.objects_.find(*row->second.owner);
+        if (const auto name = captured_owner(key)) {
+            const auto owner = source_.objects_.find(*name);
             return owner == source_.objects_.end() ? nullptr : &owner->second;
         }
         if (key.kind == "Record") {
@@ -168,9 +172,8 @@ class pages::seat_selection {
 
     void take(scene_dependency_key key, const authored_row& row) {
         proofs_.insert(row.digest);
-        if (const auto found = captured_.contents().rows.find(key);
-            found != captured_.contents().rows.end() && found->second.owner)
-            add_owner(*found->second.owner);
+        if (const auto name = captured_owner(key))
+            add_owner(*name);
         else if (key.kind == "Record")
             take_record(key.id);
         else if (key.kind == "Patch") {

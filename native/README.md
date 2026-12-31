@@ -447,6 +447,12 @@ exceptions. Domain APIs use sized, versioned descriptors and checked opaque hand
 native allocator. Core queries initialize no domain state. A call that answers "too small" has either
 not done the work yet or keeps the result for the second call, so no caller pays for one result twice.
 
+The guard first clears the upper halves of the vector registers on an x64 processor with AVX. .NET 10 can enter a
+native call with them in use ([dotnet/runtime#133784](https://github.com/dotnet/runtime/issues/133784), fixed in
+.NET 12), and code built for SSE is then slow wherever it alternates with the VEX code of the C library, `std::fma` for
+example. On Linux with Intel a call with many fused sums took up to 6 times as long. The guard does it for every door
+because it depends on how .NET compiled the caller. A door that does real work without the guard does not have it.
+
 The maps, sets and lists of the Microsoft library allocate when they are built empty and when they are moved. A
 `noexcept` constructor or function that builds one outside a `try` ends the process on Windows when that allocation
 fails, and every test on a Mac still passes. So leave `noexcept` off a constructor that holds such a container, and

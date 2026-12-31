@@ -745,34 +745,29 @@ size draws no 3D. Override
 
 **3D renderer selection.** The native renderer draws 3D by default. It needs a native token from the GPU device,
 which the C++ Vulkan and Metal backends carry. A device without one, such as a test double, draws with
-the managed renderer and logs that once per process. `GameAppOptions.Renderer`, or a `RendererKind` passed to
-`Render3DSurface`, takes precedence over `KE_RENDERER=managed|native`. The environment values are case-insensitive and
-unrecognized values are logged once and ignored. A device without a native token refuses an explicit `Native`
-request. `GameApp3D.CreatePreview` uses the app's renderer. Standalone previews without an explicit renderer and
-snapshots use the environment and the default. See the
+the managed renderer and logs that once per process. The variable `KE_RENDERER=managed|native` overrides that. Its
+values are case-insensitive and unrecognized values are logged once and ignored. A device without a native token
+refuses `KE_RENDERER=native`. See the
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
 
 #### Moving to the native renderer
 
-A game that names no renderer draws with the native one after it repins. To go back, set
-`GameAppOptions.Renderer = RendererKind.Managed` or `KE_RENDERER=managed`. The option covers `GameApp3D`, its surface
-and `CreatePreview`. A `Render3DSurface` or `Render3DPreview` the game builds itself takes the renderer as a
-constructor argument. `Render3DSnapshot` captures have no argument, so only the variable reaches them. Check these
-differences before repinning:
+A game draws with the native renderer after it repins. To go back, set `KE_RENDERER=managed`. It covers every scene
+that is created while it is set: `GameApp3D`, surfaces, previews and `Render3DSnapshot` captures. A game that needs it
+in code sets the variable before it creates its app or device. No API selects or reports the renderer, because the
+managed one and this variable are temporary and go together. Check these differences before repinning:
 
 - A `Render3DSnapshot` capture of one frame draws two on the native renderer, so the draw callback runs twice.
-- A golden bake is refused on the native renderer with `GoldenBakeRequiresManaged`. Set `KE_RENDERER=managed` for it.
+- A golden bake draws with the native renderer, like every other capture. It needs no variable of its own.
 - A refused frame throws `NativeRendererException` with its `Reason`. A game that does not catch it ends.
 - A lost device refuses no frame. The native scene skips its 3D draw, its frame results read empty and unloads stay
   quiet, while creating or loading an asset refuses with `DeviceUnavailable`.
-- Begin, prepare and record frames, upload assets (including `LoadSurfaceMaps`), release resources, unload assets
-  and dispose the native scene on the thread that created it. A call refused with `WrongThread` can be repeated
-  on that thread.
+- Begin, prepare and record frames, upload assets (including `LoadSurfaceMaps`), read assets back, release resources,
+  unload assets and dispose the native scene on the thread that created it. A call refused with `WrongThread` can be
+  repeated on that thread.
 - If a GPU device supplies a native token but starting the native renderer fails, the scene constructor throws.
-  To use the managed renderer, select it before recreating the scene. The constructor has no automatic fallback
+  To use the managed renderer, set the variable before recreating the scene. The constructor has no automatic fallback
   for a failed native startup.
-- `DebugReadSplatAlbedoMip` requires the managed renderer. On a native scene it throws
-  `NativeRendererException` with reason `SplatAlbedoReadbackRequiresManaged`.
 - A custom host calls `PrepareFrame(width, height)` before it opens the frame command list. The call without a size
   prepares nothing natively, and the draw is then refused with `FrameNotPrepared`. After native 3D recording, bind the
   window framebuffer again before recording later passes on the list. `GameApp3D` does both.
@@ -21797,12 +21792,10 @@ The scene's output blit belongs to post. The window's presentation happens later
 
 To measure scene GPU execution in a headless capture, call `Render3DSnapshot.CaptureWithGpuTime`,
 `Render3DSnapshot.CaptureSequenceWithGpuTime` or `TileWorldSnapshot.CapturePerspectiveSequenceWithGpuTime`.
-The capture result's
-`Renderer` comes from `Scene3D.LastFrameRenderer`. Its nullable `GpuTimeMs` comes from a two-entry timestamp
-batch on devices that can mark the end of the list. The snapshot reads the batch after the existing pixel
-readback completes. Warm-up frames run without timing. An unsupported device or an unavailable batch yields
-`null`. For nonblocking measurements in a live loop, use the GPU timestamp-pool API and retained completion
-fences.
+The capture result's nullable `GpuTimeMs` comes from a two-entry timestamp batch on devices that can mark the end
+of the list. The snapshot reads the batch after the existing pixel readback completes. Warm-up frames run without
+timing. An unsupported device or an unavailable batch yields `null`. For nonblocking measurements in a live loop, use
+the GPU timestamp-pool API and retained completion fences.
 
 `ModelMs` includes underwater caustic planning and recording, opaque light-cluster construction, model and terrain
 instanced draws, and blob shadows with their depth resolve. Later depth and color resolves and ground decals belong to
@@ -22910,7 +22903,7 @@ not a switch, and there is nowhere to flip it today.
 
 The exception is what you now get for calling one of these mid-frame, on every backend: `Scene3D.LoadTexture`
 with mips, `Scene3D.LoadSplatMaterial`, `Scene3D.LoadTileGroundMaterial` with mips, `Scene3D.DebugReadShadowMap`,
-`Scene3D.DebugReadSplatAlbedoMip` on the managed renderer, any
+`Scene3D.DebugReadSplatAlbedoMip`, any
 `GpuReadback` entry point, `Render2DSurface.CaptureToTexture` / `CaptureToRgba`, `Render3DPreview.Capture`,
 `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a device with GPU completion fences (its retire barrier
 submits). Move the call into the pre-record phase. A one-level `LoadTexture` or `LoadTileGroundMaterial`
@@ -27401,9 +27394,8 @@ GoldenResult result = GoldenImage.Check(
     captureBackend: capture.Backend);
 ```
 
-Set `KE_UPDATE_GOLDENS=1` to write the canonical golden instead of comparing. Set `KE_RENDERER=managed` as well
-when baking a 3D capture. Only the exact value `1` enables a write. Every other value follows the normal compare or
-missing-golden path. A read, parse or write failure returns
+Set `KE_UPDATE_GOLDENS=1` to write the canonical golden instead of comparing. Only the exact value `1` enables a
+write. Every other value follows the normal compare or missing-golden path. A read, parse or write failure returns
 `Pass = false`, leaves `SkipReason` null, and includes the path plus the concrete failure in `Detail`.
 
 ### Localization coverage (`KhaozEngine.Localization.TestKit`)

@@ -3,7 +3,6 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
-using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -307,7 +306,6 @@ public sealed class SkinnedTargetOutlineScene : IDisposable
         return SkinnedFixturePreview.Observe(_gpu!.GpuDevice, scene, W, H, () =>
         {
             _preview.Capture(draw);
-            RendererSelection.RequireManagedForGoldenBake(scene.LastFrameRenderer);
             return _preview.ReadbackRgba();
         });
     }

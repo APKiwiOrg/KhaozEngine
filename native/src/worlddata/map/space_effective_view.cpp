@@ -68,6 +68,11 @@ space_lookup_patch map_effective_view::patch(patch_key_view key) const noexcept 
     return result;
 }
 
+bool map_effective_view::has_no_patch_in_window(patch_key_view key, std::uint8_t role) const noexcept {
+    return status == space_acquire_status::complete && !scope.min_y && !scope.max_y && !scope.space_ids &&
+           std::ranges::find(scope.roles, static_cast<surface_role>(role)) != scope.roles.end() && read(key) == nullptr;
+}
+
 int compare_record_ref(record_ref a, record_ref b) noexcept {
     const auto anchors = key_compare(a.anchor, b.anchor);
     return anchors == 0 ? ordinal_compare(a.id, b.id) : anchors;

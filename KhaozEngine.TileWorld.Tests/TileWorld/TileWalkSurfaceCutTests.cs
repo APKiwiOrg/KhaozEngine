@@ -37,7 +37,7 @@ public sealed class TileWalkSurfaceCutTests
                 return !field.Contains(point);
             }));
         Assert.Equal(1f, hit.Point.Y, 4);
-        Assert.Contains(candidates, y => System.MathF.Abs(y - 1.2f) < 0.0001f);
+        Assert.Collection(candidates, y => Assert.Equal(1.2f, y, 4), y => Assert.Equal(1f, y, 4));
         TileHit unfiltered = Assert.IsType<TileHit>(TileWalkSurfaces.Raycast(doc, catalogs, 0, origin,
             -Vector3.UnitY, 10f));
         Assert.Equal(1.2f, unfiltered.Point.Y, 4);

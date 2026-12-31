@@ -24,6 +24,9 @@ public class TileMovementSnapshotLayerTests
             document.SetOverlayRotation(region.OriginX + 3, 3, 0, 1);
             document.SetSettings(region.OriginX + 3, 3, 0, TileSettings.Indoors);
         }
+        document.SetUnderlay(10, 3, 0, 1);
+        document.SetSettings(10, 3, 0, TileSettings.NoDraw);
+        document.SetCornerHeightCm(10, 3, 0, 200);
         for (int i = 0; i < 3; i++)
         {
             GC.Collect();
@@ -32,13 +35,20 @@ public class TileMovementSnapshotLayerTests
 
         var before = TileNativeBlock.UsageForTests();
         Assert.True(before.Buffers >= 12);
+        // The snapshot holds one version of its world, which shares every layer.
         var snapshot = new TileMovementSnapshot(document, regions);
-        Assert.Equal(before, TileNativeBlock.UsageForTests());
+        var held = (before.Buffers, before.Bytes, Holders: before.Holders + 12);
+        Assert.Equal(held, TileNativeBlock.UsageForTests());
 
         // One height layer gets a buffer of its own. The snapshot keeps the one that both had.
         document.SetCornerHeightCm(3, 3, 0, 500);
-        Assert.Equal((before.Buffers + 1, before.Bytes + TileRegion.TileCount * sizeof(short), before.Holders + 1), TileNativeBlock.UsageForTests());
-        Assert.Equal((1f, 5f), (snapshot.Height(3, -3), document.HeightAt(3, -3, 0)));
+        var written = (held.Buffers + 1, held.Bytes + TileRegion.TileCount * sizeof(short), held.Holders + 1);
+        Assert.Equal(written, TileNativeBlock.UsageForTests());
+
+        // Drawn ground, a tile without an underlay and one that is not drawn.
+        Assert.Equal((1f, 0.5f, 2f), (snapshot.Height(3, -3), snapshot.Height(2.5f, -3), snapshot.Height(10, -3)));
+        Assert.Equal(written, TileNativeBlock.UsageForTests());
+        Assert.Equal(5f, document.HeightAt(3, -3, 0));
         GC.KeepAlive(snapshot);
     }
 }

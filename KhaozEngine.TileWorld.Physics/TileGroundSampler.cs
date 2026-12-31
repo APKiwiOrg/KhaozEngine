@@ -33,13 +33,17 @@ public sealed class TileGroundSampler
 
     readonly TileWorldDocument _document;
     readonly CapturedTileGround? _captured;
+    readonly TileQueryView? _capturedWorld;
     readonly float _tileSize;
     readonly TileGroundBounds _bounds;
 
-    internal TileGroundSampler(TileWorldDocument document, RegionCoord[] regions, CapturedTileGround? captured = null)
+    // The view is never returned. It ends with the sampler that holds it.
+    internal TileGroundSampler(TileWorldDocument document, RegionCoord[] regions, CapturedTileGround? captured = null,
+        TileQueryView? capturedWorld = null)
     {
         _document = document;
         _captured = captured;
+        _capturedWorld = capturedWorld;
         _tileSize = document.TileSize;
         _bounds = new(regions);
         HeightDelegate = HeightAt;
@@ -60,7 +64,15 @@ public sealed class TileGroundSampler
         if (!TryLoadedTile(worldX, worldZ, out float tileX, out float tileZ)) return 0f;
         return TryTriangle(tileX, tileZ, out DrawnGroundTriangle triangle, out Vector3 weights)
             ? triangle.Height(weights)
-            : _document.HeightAt(TileWorldSpace.WorldX(tileX, _tileSize), TileWorldSpace.WorldZ(tileZ, _tileSize), Plane);
+            : LatticeHeight(TileWorldSpace.WorldX(tileX, _tileSize), TileWorldSpace.WorldZ(tileZ, _tileSize));
+    }
+
+    float LatticeHeight(float worldX, float worldZ)
+    {
+        if (_capturedWorld is null) return _document.HeightAt(worldX, worldZ, Plane);
+        float height = TileLiveHeightQueries.HeightAt(_capturedWorld, worldX, worldZ, Plane);
+        GC.KeepAlive(_capturedWorld);
+        return height;
     }
 
     /// <summary>The floor's unit normal at a world point, always pointing up: the normal of the ground triangle under

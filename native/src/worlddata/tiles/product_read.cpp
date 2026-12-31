@@ -96,7 +96,7 @@ product_check admit_product(const version& snapshot, const khaoz_tiles_read_cont
 const region_block* product_view::resident(region_coord coord) const {
     auto& body = seen.at(coord).body;
     if (!body)
-        body = find_region(*snapshot, coord);
+        body = resident_cache ? resident_cache->find(*snapshot, coord) : find_region(*snapshot, coord);
     return *body;
 }
 

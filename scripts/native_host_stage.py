@@ -163,7 +163,7 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavail
         return shipping_library(Path(explicit), rid, domains, source, native,
                                 allow_reused_objects=args.allow_reused_objects)
     if gpu_test:
-        return (gpu_test.find(domains, source, rid, native) / library_path(rid)).parent
+        return (gpu_test.find(domains, source, rid, native, args.gpu_test_qualification) / library_path(rid)).parent
 
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "khaozengine"
     native_inputs = source["native_inputs"]

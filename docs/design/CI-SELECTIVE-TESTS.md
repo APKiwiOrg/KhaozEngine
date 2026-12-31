@@ -301,10 +301,20 @@ Live catalog, account and journal/world-store/commerce tests use the same build 
 SQL Server. Each suite has its own database environment, with separate journal and commerce
 databases for the server suite. Each selected filter must execute every fact. The water segment
 checks the same frozen differential corpus in both tiering modes in the jobs `Linux x64 water` and
-`macOS ARM64 water`, each with a Release build of the water roots and the Jolt canary alone. Linux
+`Linux ARM64 water`, each with a Release build of the water roots and the Jolt canary. The x64 job
 also checks census output isolation against its already built ordinary physics DLL, a separate census
 build and a private test package. The package verifies that the normal DLL stays unchanged and free of
 census code.
+
+`Linux ARM64 water` proves that the numbers do not depend on the processor. The kernel is C# with square
+root and fused multiply-add, so Linux on ARM64 shows what a Mac would, without taking one of the few hosted Macs. The
+job also runs the ordinary tests of the projects in `ARM64_SEGMENTS` of the planner, whose results rest on
+floating point: MapDoc.Physics, Movement, TileWorld.Physics and WorldData. It takes those of them that the scope
+selects, so it also runs without the water segment. The native jobs run only the native cases of these projects on ARM64.
+What only a Mac can show stays in `Test: native-managed-osx-arm64`. That job requires
+`ConfiguredHostedArchitecturesHaveANativeControlToken`, because macOS reads the floating point controls through its own
+library and layout, and the Jolt canary. It runs whenever `Linux ARM64 water` does, since all of these projects are
+registered native test projects and so select the native build.
 
 The job `Test: tooling` runs the script and hook fixtures on full runs and changes that
 reach their inputs. It reads no build output and starts right after Scope. The native build recipe is
@@ -328,7 +338,10 @@ without them and to run for every change under `native/`. `Test: native-managed-
 stage and managed fixtures. `Package: native` needs all four builds. Linux and Windows run the long
 physics suites in one matrix, `Test: native-physics-<rid>`, after the builds for its rows pass.
 macOS runs those suites in its managed job after the stage is available, including when managed tests
-fail, to keep one hosted Mac for both. The build archives CTest reports in `native-results-<rid>`
+fail, to keep one hosted Mac for both. The same Mac job first draws the render packet on the Metal candidate with the
+output of `Build: GPU test output`. A red `Test: managed native render packet on Metal` or
+`Test: native Metal renderer programs` leaves the job red under that step name, and the managed and physics tests still
+run after it. Without a native build the job runs the packet alone on the retained stage. The build archives CTest reports in `native-results-<rid>`
 and the world data job in `native-worlddata-results-<rid>`. The archive of the build also holds
 `shipping-objects.txt`, the SHA-256 and path of each object that it compiled for the library, so that
 two builds can be compared without the identifiers and time stamps that a linker adds.
@@ -346,8 +359,8 @@ failed full run to `ci-scope`, so a red library run makes the next push to `main
 
 Linux product builds stage a verified host part when they include a physics test or a test project
 that reaches Terrain, TileWorld or MapDoc. This covers outside-solution compile roots and GPU
-candidate build roots as well as selected test roots. The ARM64 water build receives its own
-host part. `Build: product test output` stages none, and the jobs that take its output do it. Native build jobs upload current parts.
+candidate build roots as well as selected test roots. `Linux ARM64 water` receives the linux-arm64
+part, with world data. `Build: product test output` stages none, and the jobs that take its output do it. Native build jobs upload current parts.
 Scope reuses verified retained parts where
 possible and schedules a native build on a lookup miss. `Linux x64 product` runs the Jolt canary to
 verify its staged library. Each test part stages the domains its own roots require. Physics, ABI and
@@ -366,8 +379,8 @@ renderer legs require passing TRX rows. Full runs and explicit native selections
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
 driver rosters and sanitizer tests. The sanitized GPU scenes have their own Linux job, which a run
-without a native build skips. The native GPU jobs take the managed test output from
-`Build: GPU test output`, which builds only their two test projects, because they are the last jobs
+without a native build skips. The native GPU jobs and the Metal steps of `Test: native-managed-osx-arm64`
+take the managed test output from `Build: GPU test output`, which builds only their two test projects, because they are the last jobs
 of a run and must not wait for the product tests. The additional candidate build roots are included when Product CI
 requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 

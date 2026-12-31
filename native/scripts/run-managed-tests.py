@@ -25,6 +25,7 @@ REQUIRED_SUITES = {
     RENDER_PROJECT: "managed-render-steep",
     "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": "managed-tileworld",
     TILE_PHYSICS_PROJECT: "managed-tileworld-physics",
+    "KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj": "managed-physics-jolt",
     SHOWCASE_PROJECT: "showcase-physics",
     WORLD_PROJECT: "managed-worlddata",
 }

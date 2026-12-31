@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
+using KhaozEngine.TileWorld.Render3D;
+using KhaozEngine.Render3D;
+
+namespace KhaozEngine.TileWorld;
+
+public sealed partial class TileWorldView
+{
+    readonly PickInputs _pickInputs = new();
+
+    sealed class PickInputs
+    {
+        readonly Dictionary<int, PlaneInputs> _planes = new();
+        readonly List<khaoz_tiles_pick_text_range> _archetypes = new();
+        readonly List<ushort> _units = new();
+        bool _archetypesStale = true;
+        bool _cutStale = true;
+        TileNativePicker.Cut _cut;
+        InteriorCutFrame _frame;
+        WaterLook? _sceneDepthLook;
+        float _waterPadding;
+
+        internal void MarkRegionsStale()
+        {
+            foreach (PlaneInputs cached in _planes.Values) cached.Stale = true;
+        }
+
+        internal void MarkWaterStale(int plane)
+        {
+            if (_planes.TryGetValue(plane, out PlaneInputs? cached)) cached.Stale = true;
+        }
+
+        internal void MarkArchetypesStale() => _archetypesStale = true;
+        internal void MarkCutStale() => _cutStale = true;
+
+        internal TileNativePicker.Cut Cut(TileWorldView owner)
+        {
+            InteriorCutFrame frame = owner._scene.InteriorCutFrame;
+            if (_cutStale || frame != _frame)
+            {
+                _cut = TileNativePicker.Cut.Of(owner.AppliedInteriorCut, frame);
+                _frame = frame;
+                _cutStale = false;
+            }
+            return _cut;
+        }
+
+        internal PlaneInputs ForPlane(TileWorldView owner, int plane)
+        {
+            if (owner.GroundSurfaceRequested && !_waterPadding.Equals(owner._look.Padding))
+            {
+                _waterPadding = owner._look.Padding;
+                MarkRegionsStale();
+            }
+            else if (!owner.GroundSurfaceRequested && !ReferenceEquals(owner._options.WaterLook, _sceneDepthLook))
+            {
+                _sceneDepthLook = owner._options.WaterLook;
+                MarkRegionsStale();
+            }
+            if (!_planes.TryGetValue(plane, out PlaneInputs? cached))
+                _planes.Add(plane, cached = new PlaneInputs());
+            if (cached.Stale) cached.Refill(owner, plane);
+            return cached;
+        }
+
+        internal ReadOnlySpan<khaoz_tiles_pick_text_range> Archetypes(TileWorldView owner)
+        {
+            if (_archetypesStale)
+            {
+                _archetypes.Clear();
+                _units.Clear();
+                foreach (string id in owner.CutArchetypeIds)
+                {
+                    _archetypes.Add(new khaoz_tiles_pick_text_range
+                    {
+                        first_unit = (uint)_units.Count,
+                        unit_count = (uint)id.Length,
+                    });
+                    foreach (char unit in id)
+                        _units.Add(unit);
+                }
+                _archetypesStale = false;
+            }
+            return CollectionsMarshal.AsSpan(_archetypes);
+        }
+
+        internal ReadOnlySpan<ushort> Units => CollectionsMarshal.AsSpan(_units);
+    }
+
+    sealed class PlaneInputs
+    {
+        readonly List<khaoz_tiles_pick_region> _regions = new();
+        readonly List<khaoz_tiles_pick_water> _water = new();
+
+        internal bool Stale { get; set; } = true;
+        internal ReadOnlySpan<khaoz_tiles_pick_region> Regions => CollectionsMarshal.AsSpan(_regions);
+        internal ReadOnlySpan<khaoz_tiles_pick_water> Water => CollectionsMarshal.AsSpan(_water);
+
+        internal void Refill(TileWorldView owner, int plane)
+        {
+            _regions.Clear();
+            _water.Clear();
+            foreach (var (key, handles) in owner._loaded)
+            {
+                if (handles.Residency != TileRegionResidencyState.Gameplay) continue;
+                IReadOnlyList<WaterPlane> prepared = owner.PreparedWaterOf(key, plane);
+                _regions.Add(new khaoz_tiles_pick_region
+                {
+                    key = new() { rx = key.Rx, rz = key.Rz },
+                    has_ground_mesh = handles.Meshes[plane] is null ? 0u : 1u,
+                });
+                for (int i = 0; i < prepared.Count; i++)
+                {
+                    WaterPlane item = prepared[i];
+                    _water.Add(new khaoz_tiles_pick_water
+                    {
+                        center_x = item.CenterX, center_z = item.CenterZ, surface_y = item.SurfaceY,
+                        half_extent_x = item.HalfExtentX, half_extent_z = item.HalfExtentZ,
+                    });
+                }
+            }
+            _regions.Sort(static (a, b) =>
+            {
+                int axis = a.key.rx.CompareTo(b.key.rx);
+                return axis != 0 ? axis : a.key.rz.CompareTo(b.key.rz);
+            });
+            // Last, because collecting water marks this plane again and a throw has to leave it marked.
+            Stale = false;
+        }
+    }
+
+    internal TileNativePicker.Scene PickScene(int plane)
+    {
+        PlaneInputs cached = _pickInputs.ForPlane(this, plane);
+        return new(cached.Regions, cached.Water, _pickInputs.Cut(this), _pickInputs.Archetypes(this), _pickInputs.Units);
+    }
+}

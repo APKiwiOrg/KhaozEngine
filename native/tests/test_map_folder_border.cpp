@@ -289,7 +289,9 @@ TEST_CASE("a light file with a new id and the same bytes is another model") {
         });
         return box;
     };
-    CHECK(reach_of_stage(renamed) != reach_of_stage(border.models));
+    // Each call writes the folder, and the pages of the known models have to be the last.
+    const auto with_renamed = reach_of_stage(renamed);
+    CHECK(with_renamed != reach_of_stage(border.models));
     opened folder(border.folder);
     folder_budget budget;
     const auto failure = folder.map().check_models(*renamed, budget);

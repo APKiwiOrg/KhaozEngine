@@ -91,6 +91,31 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_corners(khaoz_worldstore_token lease, c
     });
 }
 
+khaoz_status KHAOZ_CALL khaoz_tiles_query_corner(const void* view, khaoz_tiles_tile_coord tile, std::uint8_t mode,
+                                                 khaoz_tiles_corner_result* result,
+                                                 khaoz_tiles_product_outcome* outcome) {
+    const khaoz::fp::FpScope scope;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        const auto* held = static_cast<const held_tile_queries*>(view);
+        const std::array inputs{output_range(held)};
+        if (!clear_product_records(inputs, {}, result, outcome) || mode > KHAOZ_TILES_CORNER_STRICT)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        product_outcome failure;
+        const auto reader = held->read();
+        const tile_coord corner{tile.x, tile.z, tile.plane};
+        corner_result answer{};
+        if (mode == KHAOZ_TILES_CORNER_STRICT)
+            answer = strict_corner(scope, reader, corner, failure);
+        else
+            answer.legacy = legacy_corner(scope, reader, corner, failure);
+        if (failure.failed())
+            *outcome = outcome_record(failure);
+        else
+            *result = corner_record(answer);
+        return KHAOZ_OK;
+    });
+}
+
 khaoz_status KHAOZ_CALL khaoz_tiles_query_corners(const void* view, std::int32_t plane,
                                                   const khaoz_tiles_tile_rect* rectangle, std::int16_t* heights,
                                                   std::uint32_t capacity, khaoz_tiles_product_outcome* outcome) {

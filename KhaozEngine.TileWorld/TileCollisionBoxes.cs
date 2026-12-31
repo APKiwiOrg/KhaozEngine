@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.TileWorld;
 
@@ -55,6 +56,9 @@ internal readonly struct TileLoadedCorners
     }
 
     static int Corner(long corner) => (int)Math.Clamp(corner, int.MinValue, int.MaxValue);
+
+    internal khaoz_tiles_corner_range NativeBounds() =>
+        new() { x0 = _minX, x1 = _maxX, z0 = _minZ, z1 = _maxZ };
 
     /// <summary>The lattice corners under a plan rect in world metres, inclusive, clamped to these corners. World z runs
     /// against tile z, so the rect's lowest world z is its highest tile z.</summary>
@@ -112,6 +116,27 @@ internal static class TileCollisionBoxes
     {
         placed = default;
         if (box is null) return false;
+        var request = new khaoz_tiles_box_request
+        {
+            anchor_tile = new() { x = o.X, z = o.Z, plane = o.Plane },
+            rotation = o.Rotation,
+            size_x = archetype.SizeX,
+            size_z = archetype.SizeZ,
+            yaw_offset_degrees = archetype.YawOffsetDegrees,
+            box = new()
+            {
+                min_x = box.MinX, max_x = box.MaxX, min_y = box.MinY, max_y = box.MaxY,
+                min_z = box.MinZ, max_z = box.MaxZ, yaw_degrees = box.YawDegrees,
+            },
+        };
+        return TileLiveHeightQueries.PlaceBox(document, corners.NativeBounds(), request, out placed);
+    }
+
+    internal static bool LegacyTryPlace(TileWorldDocument document, TileLoadedCorners corners, TileObjectArchetype archetype,
+        TileObject o, TileCollisionBox? box, out TilePlacedCollisionBox placed)
+    {
+        placed = default;
+        if (box is null) return false;
         float minX = box.MinX, maxX = box.MaxX, minY = box.MinY, maxY = box.MaxY, minZ = box.MinZ, maxZ = box.MaxZ;
         float boxYaw = box.YawDegrees;
         // A NaN fails every comparison, so it places nothing, like an inverted bound.
@@ -119,7 +144,7 @@ internal static class TileCollisionBoxes
 
         TileObjectPlacement.AnchorPlanar(document.TileSize, archetype, o, out float anchorX, out float anchorZ);
         TileObjectPlacement.PlanarBasis(archetype, o.Rotation, out float cos, out float sin);
-        float standing = document.HeightAt(anchorX, anchorZ, o.Plane);
+        float standing = document.LegacyHeightAt(anchorX, anchorZ, o.Plane);
 
         // Every sum and difference is taken in double, so finite bounds whose float sum or difference overflows still
         // give the midpoint and the half extent a float holds. IEEE double arithmetic is the same on every
@@ -150,7 +175,7 @@ internal static class TileCollisionBoxes
             corners.Under(centreX - spanX, centreX + spanX, centreZ - spanZ, centreZ + spanZ,
                 out int x0, out int x1, out int z0, out int z1);
             // Metres as the document's own CornerHeight converts them.
-            bottom = Math.Min(bottom, LowestCornerCm(document, o.Plane, x0, x1, z0, z1, out _) * 0.01f);
+            bottom = Math.Min(bottom, LegacyLowestCornerCm(document, o.Plane, x0, x1, z0, z1, out _) * 0.01f);
         }
 
         if (quarterTurn && boxSin != 0f) (halfX, halfZ) = (halfZ, halfX);
@@ -187,6 +212,11 @@ internal static class TileCollisionBoxes
     /// none.</para>
     /// </summary>
     internal static short LowestCornerCm(TileWorldDocument document, int plane, int x0, int x1, int z0, int z1,
+        out long cornersRead) =>
+        TileLiveHeightQueries.LowestCorner(document, new() { plane = plane, x0 = x0, x1 = x1, z0 = z0, z1 = z1 },
+            out cornersRead);
+
+    internal static short LegacyLowestCornerCm(TileWorldDocument document, int plane, int x0, int x1, int z0, int z1,
         out long cornersRead)
     {
         cornersRead = 0;
@@ -205,7 +235,7 @@ internal static class TileCollisionBoxes
             {
                 for (long z = az; z <= bz; z++)
                     for (long x = ax; x <= bx; x++)
-                        lowest = Math.Min(lowest, document.CornerHeightCm((int)x, (int)z, plane));
+                        lowest = Math.Min(lowest, document.LegacyCornerHeightCm((int)x, (int)z, plane));
                 long count = (bx - ax + 1) * (bz - az + 1);
                 owned += count;
                 read += count;
@@ -236,7 +266,7 @@ internal static class TileCollisionBoxes
         if (document.GetRegion(RegionCoord.Of(x, z)) is not null) return;
         seams ??= new HashSet<(int X, int Z)>(TileFileKeyHash.Instance);
         if (!seams.Add((x, z))) return;
-        lowest = Math.Min(lowest, document.CornerHeightCm(x, z, plane));
+        lowest = Math.Min(lowest, document.LegacyCornerHeightCm(x, z, plane));
         read++;
     }
 }

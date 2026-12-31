@@ -37,6 +37,8 @@ struct plan_extents {
 class loaded_corners {
   public:
     explicit loaded_corners(const product_view& view) noexcept;
+    loaded_corners(corner_range bounds, float tile_size) noexcept
+        : min_x_(bounds.x0), max_x_(bounds.x1), min_z_(bounds.z0), max_z_(bounds.z1), tile_size_(tile_size) {}
 
     /// The corners around the extents, clamped to the bounds. NaN takes the lower bound. Tile z runs against world z.
     [[nodiscard]] corner_range under(const fp::FpScope& scope, const plan_extents& extents,

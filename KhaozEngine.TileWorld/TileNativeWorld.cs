@@ -94,6 +94,10 @@ internal sealed unsafe partial class TileNativeWorld
                 return false;
             }
             image = new(staged);
+            // Decoding the private image advances the global catalog stamp.
+            long checkedAt = TileCatalogWrites.Count;
+            if (checkedAt != sampled && image.MatchesValues(catalogs!))
+                sampled = checkedAt;
         }
         var selection = previous?.CatalogSelection;
         version = HandOver(_writer ??= new TileNativeWriter(), previous, image, replace, catalogs ?? selection?.Catalogs,

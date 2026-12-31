@@ -34,23 +34,26 @@ khaoz_status KHAOZ_CALL khaoz_tiles_lowest_corner(khaoz_worldstore_token lease, 
 }
 
 khaoz_status KHAOZ_CALL khaoz_tiles_query_lowest_corner(const void* view, const khaoz_tiles_corner_range* range,
-                                                        std::int16_t* height, khaoz_tiles_product_outcome* outcome) {
+                                                        std::int16_t* height, std::int64_t* corners_read,
+                                                        khaoz_tiles_product_outcome* outcome) {
     using namespace khaoz::worlddata::tiles;
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
         const auto* held = static_cast<const held_tile_queries*>(view);
         const std::array inputs{output_range(held), output_range(range)};
-        if (!clear_product_records(inputs, {}, height, outcome))
+        if (!clear_product_records(inputs, {}, height, corners_read, outcome))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         if (const auto status = check_descriptor(range); status != KHAOZ_OK)
             return status;
         product_outcome failure;
         const auto found =
             lowest_corner(scope, held->read(), {range->plane, range->x0, range->x1, range->z0, range->z1}, failure);
-        if (failure.failed())
+        if (failure.failed()) {
             *outcome = outcome_record(failure);
-        else
+        } else {
             *height = found.height_cm;
+            *corners_read = found.corners_read;
+        }
         return KHAOZ_OK;
     });
 }

@@ -3,6 +3,8 @@
 #include "ground_lattice.hpp"
 #include "ground_ray.hpp"
 
+#include <vector>
+
 namespace khaoz::worlddata::tiles {
 
 /// The tiles that can anchor a surface over a point, with both ends included.
@@ -32,5 +34,18 @@ struct walk_anchor_window {
 /// surface does. Only a failed read records an outcome.
 [[nodiscard]] ray_hit raycast_walk_surface(const fp::FpScope& scope, const version& snapshot,
                                            const ray_request& request, product_outcome& outcome);
+
+struct walk_ray_candidate {
+    ray_hit hit;
+    std::int64_t object_id;
+    std::uint32_t surface_slot;
+};
+
+[[nodiscard]] ray_hit walk_ray_first(const fp::FpScope& scope, const product_view& view, std::int32_t reach,
+                                     const ray_request& request, product_outcome& outcome);
+
+[[nodiscard]] std::vector<walk_ray_candidate> walk_ray_candidates(const fp::FpScope& scope, const product_view& view,
+                                                                  std::int32_t reach, const ray_request& request,
+                                                                  product_outcome& outcome);
 
 } // namespace khaoz::worlddata::tiles

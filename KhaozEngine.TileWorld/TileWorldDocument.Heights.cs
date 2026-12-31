@@ -16,6 +16,12 @@ public sealed partial class TileWorldDocument
     public short CornerHeightCm(int x, int z, int plane)
     {
         RequirePlane(plane);
+        return TileLiveHeightQueries.CornerHeightCm(this, x, z, plane);
+    }
+
+    internal short LegacyCornerHeightCm(int x, int z, int plane)
+    {
+        RequirePlane(plane);
         if (TryResolveCorner(x, z, out TileRegion? region, out int index))
             return ReadCorner(region!, plane, index);
         return LiftedCm(0, plane);
@@ -79,6 +85,12 @@ public sealed partial class TileWorldDocument
     /// <see cref="TileWorldSpace"/> rather than a bare divide.</summary>
     public float HeightAt(float worldX, float worldZ, int plane)
     {
+        RequirePlane(plane);
+        return TileLiveHeightQueries.HeightAt(this, worldX, worldZ, plane);
+    }
+
+    internal float LegacyHeightAt(float worldX, float worldZ, int plane)
+    {
         float tx = TileWorldSpace.TileX(worldX, TileSize), tz = TileWorldSpace.TileZ(worldZ, TileSize);
         int x0 = (int)MathF.Floor(tx), z0 = (int)MathF.Floor(tz);
         float fx = tx - x0, fz = tz - z0;
@@ -114,8 +126,8 @@ public sealed partial class TileWorldDocument
             return (flat, flat, flat, flat);
         }
 
-        return (CornerHeightCm(x, z, plane), CornerHeightCm(x + 1, z, plane),
-            CornerHeightCm(x, z + 1, plane), CornerHeightCm(x + 1, z + 1, plane));
+        return (LegacyCornerHeightCm(x, z, plane), LegacyCornerHeightCm(x + 1, z, plane),
+            LegacyCornerHeightCm(x, z + 1, plane), LegacyCornerHeightCm(x + 1, z + 1, plane));
     }
 
     (short Sw, short Se, short Nw, short Ne) ReadSeamTileCorners(
@@ -136,9 +148,9 @@ public sealed partial class TileWorldDocument
         }
 
         return (sw,
-            lx < far ? ReadCorner(region, plane, index + 1) : CornerHeightCm(x + 1, z, plane),
-            lz < far ? ReadCorner(region, plane, index + TileRegion.Size) : CornerHeightCm(x, z + 1, plane),
-            CornerHeightCm(x + 1, z + 1, plane));
+            lx < far ? ReadCorner(region, plane, index + 1) : LegacyCornerHeightCm(x + 1, z, plane),
+            lz < far ? ReadCorner(region, plane, index + TileRegion.Size) : LegacyCornerHeightCm(x, z + 1, plane),
+            LegacyCornerHeightCm(x + 1, z + 1, plane));
     }
 
     short ReadCorner(TileRegion region, int plane, int index)
@@ -184,8 +196,7 @@ public sealed partial class TileWorldDocument
     internal bool IsCornerHeightAuthored(int x, int z, int plane)
     {
         RequirePlane(plane);
-        return TryResolveCorner(x, z, out TileRegion? region, out _)
-            && region!.Plane(plane).Heights is not null;
+        return TileLiveHeightQueries.Corner(this, x, z, plane, strict: false).legacy.authored != 0;
     }
 
     // A plane-0 height carried up to the given plane, saturating rather than wrapping at the short bounds.

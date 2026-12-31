@@ -64,22 +64,24 @@ class standing_surfaces {
         return outcome.failed() ? std::nullopt : std::optional(ground + *highest);
     }
 
-    /// Moves the hit to every landing that is nearer. The ground is read whether a surface is hit or not.
-    void land(const ray_request& ray, ray_hit& hit, product_outcome& outcome) const {
+    /// Visits the landings on this object's surfaces.
+    template <class Report> void land(const ray_request& ray, Report report, product_outcome& outcome) const {
         const float ground = anchor_height(outcome);
         if (outcome.failed())
             return;
         const auto& [plane, origin, direction, limit] = ray;
-        for (const auto& surface : slots_of(placed_.archetype)) {
+        const auto surfaces = slots_of(placed_.archetype);
+        for (std::size_t slot = 0; slot < surfaces.size(); ++slot) {
+            const auto& surface = surfaces[slot];
             if (!surface)
                 continue;
             const float distance = (ground + surface->height - origin.y) / direction.y;
-            if (!(distance >= 0.0F) || distance > limit || !(distance < hit.distance_metres))
+            if (!(distance >= 0.0F) || distance > limit || !std::isfinite(distance))
                 continue;
             const vec3 point{origin.x + direction.x * distance, origin.y + direction.y * distance,
                              origin.z + direction.z * distance};
             if (covers(extents(*surface), frame_.local({point.x, point.z})))
-                hit = {true, {}, point, distance};
+                report(ray_hit{true, {}, point, distance}, static_cast<std::uint32_t>(slot));
         }
     }
 
@@ -213,6 +215,41 @@ std::optional<ray_request> descending(const fp::FpScope& scope, const ray_reques
     return unit.y < 0.0F ? std::optional(ray_request{plane, origin, unit, limit}) : std::nullopt;
 }
 
+template <class Report>
+void trace_landings(const fp::FpScope& scope, const product_view& view, std::int32_t reach, const ray_request& request,
+                    Report report, product_outcome& outcome) {
+    const auto ray = descending(scope, request);
+    product_outcome outside;
+    if (!ray || !check_plane(view, request.plane, outside) || reach < 0)
+        return;
+    const float tile_size = view.geometry.tile_size;
+    const ray_shadow shadow(scope, *ray, tile_size, reach);
+    for (const auto region : view.order) {
+        const auto* body = shadow.reaches(region) ? view.resident(region) : nullptr;
+        for (std::size_t slot = 0; body && slot < object_count(*body); ++slot) {
+            if (const auto held = object_at(*body, slot, outcome)) {
+                const auto object = borrowed(held);
+                if (object.plane == ray->plane && shadow.reaches(object))
+                    if (const auto* archetype = walkable_archetype(view, object))
+                        standing_surfaces(scope, view, {*archetype, object})
+                            .land(
+                                *ray,
+                                [&](ray_hit hit, std::uint32_t surface_slot) {
+                                    report(walk_ray_candidate{hit, object.id, surface_slot});
+                                },
+                                outcome);
+            }
+            if (outcome.failed())
+                return;
+        }
+    }
+}
+
+void locate_landing(const fp::FpScope& scope, float tile_size, std::int32_t plane, ray_hit& hit) {
+    hit.tile = {truncate_i32(std::floor(world_to_tile_x(scope, hit.point.x, tile_size))),
+                truncate_i32(std::floor(world_to_tile_z(scope, hit.point.z, tile_size))), plane};
+}
+
 } // namespace
 
 height_result sample_walk_surface(const fp::FpScope& scope, const version& snapshot, height_request request,
@@ -269,35 +306,40 @@ height_result walk_height_in_region(const fp::FpScope& scope, const product_view
 ray_hit raycast_walk_surface(const fp::FpScope& scope, const version& snapshot, const ray_request& request,
                              product_outcome& outcome) {
     const auto view = product_view_of(snapshot, product_need::catalog);
-    const auto ray = descending(scope, request);
-    product_outcome outside;
-    if (!ray || !check_plane(view, request.plane, outside))
-        return {};
-    const auto reach = walk_reach(scope, snapshot);
-    if (reach < 0)
-        return {};
-    const float tile_size = view.geometry.tile_size;
-    const ray_shadow shadow(scope, *ray, tile_size, reach);
+    return walk_ray_first(scope, view, walk_reach(scope, *view.catalog, view.geometry.tile_size), request, outcome);
+}
+
+ray_hit walk_ray_first(const fp::FpScope& scope, const product_view& view, std::int32_t reach,
+                       const ray_request& request, product_outcome& outcome) {
     ray_hit nearest{};
     nearest.distance_metres = unreachable;
-    for (const auto region : view.order) {
-        const auto* body = shadow.reaches(region) ? view.resident(region) : nullptr;
-        for (std::size_t slot = 0; body && slot < object_count(*body); ++slot) {
-            if (const auto held = object_at(*body, slot, outcome)) {
-                const auto object = borrowed(held);
-                if (object.plane == ray->plane && shadow.reaches(object))
-                    if (const auto* archetype = walkable_archetype(view, object))
-                        standing_surfaces(scope, view, {*archetype, object}).land(*ray, nearest, outcome);
-            }
-            if (outcome.failed())
-                return {};
-        }
-    }
-    if (!nearest.found)
+    trace_landings(
+        scope, view, reach, request,
+        [&](walk_ray_candidate candidate) {
+            if (candidate.hit.distance_metres < nearest.distance_metres)
+                nearest = candidate.hit;
+        },
+        outcome);
+    if (outcome.failed() || !nearest.found)
         return {};
-    nearest.tile = {truncate_i32(std::floor(world_to_tile_x(scope, nearest.point.x, tile_size))),
-                    truncate_i32(std::floor(world_to_tile_z(scope, nearest.point.z, tile_size))), ray->plane};
+    locate_landing(scope, view.geometry.tile_size, request.plane, nearest);
     return nearest;
+}
+
+std::vector<walk_ray_candidate> walk_ray_candidates(const fp::FpScope& scope, const product_view& view,
+                                                    std::int32_t reach, const ray_request& request,
+                                                    product_outcome& outcome) {
+    std::vector<walk_ray_candidate> candidates;
+    trace_landings(
+        scope, view, reach, request, [&](walk_ray_candidate value) { candidates.push_back(value); }, outcome);
+    if (outcome.failed())
+        return {};
+    std::stable_sort(candidates.begin(), candidates.end(), [](const auto& left, const auto& right) {
+        return left.hit.distance_metres < right.hit.distance_metres;
+    });
+    for (auto& candidate : candidates)
+        locate_landing(scope, view.geometry.tile_size, request.plane, candidate.hit);
+    return candidates;
 }
 
 } // namespace khaoz::worlddata::tiles

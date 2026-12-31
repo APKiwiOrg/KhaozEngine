@@ -23,6 +23,13 @@ public sealed partial class TileWorldDocument
         if (inspectedRegions.Length < 4)
             throw new ArgumentException("Corner reads require storage for four inspected regions.", nameof(inspectedRegions));
 
+        return TileLiveHeightQueries.StrictCorner(this, x, z, plane, inspectedRegions,
+            out inspectedCount, out value, out missingRegion);
+    }
+
+    internal bool LegacyTryReadCornerHeight(int x, int z, int plane, Span<RegionCoord> inspectedRegions,
+        out int inspectedCount, out TileCornerHeightRead value, out RegionCoord missingRegion)
+    {
         value = default;
         if (!TryResolveCorner(x, z, strict: true, inspectedRegions, out inspectedCount,
             out TileRegion? region, out int index, out missingRegion)) return false;

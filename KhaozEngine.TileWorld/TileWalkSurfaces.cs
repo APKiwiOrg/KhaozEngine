@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 
 namespace KhaozEngine.TileWorld;
@@ -55,6 +56,24 @@ public static class TileWalkSurfaces
         ArgumentNullException.ThrowIfNull(catalogs);
         height = 0f;
         if ((uint)plane >= (uint)doc.PlaneCount) return false;
+        var view = TileNativeWorld.Of(doc).AcquireQueries(catalogs);
+        try
+        {
+            var result = TileLiveHeightQueries.Sample(view,
+                khaoz_tiles_height_kind.KHAOZ_TILES_HEIGHT_WALK, worldX, worldZ, plane);
+            height = result.height_metres;
+            return result.found != 0;
+        }
+        finally { view.Return(); }
+    }
+
+    internal static bool LegacyTryHeightAt(TileWorldDocument doc, TileWorldCatalogs catalogs, float worldX,
+                                            float worldZ, int plane, out float height)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(catalogs);
+        height = 0f;
+        if ((uint)plane >= (uint)doc.PlaneCount) return false;
         int reach = ReachTiles(catalogs, doc.TileSize);
         if (reach < 0) return false;
 
@@ -104,16 +123,30 @@ public static class TileWalkSurfaces
     /// <param name="origin">Ray origin in world metres.</param>
     /// <param name="direction">Ray direction, not necessarily normalised.</param>
     /// <param name="maxDistance">Farthest accepted hit in world metres, inclusive.</param>
-    /// <param name="include">Consulted once per candidate object that carries a surface near the ray, before its
-    /// surfaces are tested. Null tests every object. A view uses it to limit the pick to what it draws.</param>
-    /// <param name="acceptPoint">Consulted for each covered surface point before it competes for the nearest
-    /// hit. False rejects only that point, so another surface on the same object can still win.</param>
+    /// <param name="include">Consulted once per object when its nearest hit is reached.</param>
+    /// <param name="acceptPoint">Tests eligible hits in distance order until one is accepted.</param>
     /// <returns>The hit, as the same <see cref="TileHit"/> <see cref="TileRaycast"/> answers: the tile is the floor
     /// of the hit point in tile coordinates, and the distance is in world metres.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="doc"/> or <paramref name="catalogs"/> is null.</exception>
     public static TileHit? Raycast(TileWorldDocument doc, TileWorldCatalogs catalogs, int plane, Vector3 origin,
                                    Vector3 direction, float maxDistance, Func<TileObject, bool>? include = null,
                                    Func<TileObject, Vector3, bool>? acceptPoint = null)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(catalogs);
+        float lengthSquared = direction.LengthSquared();
+        if ((uint)plane >= (uint)doc.PlaneCount || !(maxDistance >= 0f)
+            || !(lengthSquared >= 1e-12f) || !float.IsFinite(lengthSquared)
+            || !float.IsFinite(origin.X) || !float.IsFinite(origin.Y) || !float.IsFinite(origin.Z)
+            || !(direction.Y < 0f))
+            return null;
+        return TileLiveWalkRay.Pick(doc, catalogs, plane, origin, direction, maxDistance, include, acceptPoint);
+    }
+
+    internal static TileHit? LegacyRaycast(TileWorldDocument doc, TileWorldCatalogs catalogs, int plane, Vector3 origin,
+                                             Vector3 direction, float maxDistance,
+                                             Func<TileObject, bool>? include = null,
+                                             Func<TileObject, Vector3, bool>? acceptPoint = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(catalogs);
@@ -146,7 +179,7 @@ public static class TileWalkSurfaces
 
                 TileObjectPlacement.AnchorPlanar(tileSize, archetype, o, out float anchorX, out float anchorZ);
                 TileObjectPlacement.PlanarBasis(archetype, o.Rotation, out float cos, out float sin);
-                float anchorY = doc.HeightAt(anchorX, anchorZ, o.Plane);
+                float anchorY = doc.LegacyHeightAt(anchorX, anchorZ, o.Plane);
                 float halfX = archetype.SizeX * tileSize * 0.5f, halfZ = archetype.SizeZ * tileSize * 0.5f;
                 for (int s = 0; s < surfaces.Count; s++)
                 {
@@ -215,7 +248,7 @@ public static class TileWalkSurfaces
         }
         // The lattice is sampled only once a surface covers the point, so a deck the point is nowhere near costs
         // the planar test alone.
-        top = covered ? doc.HeightAt(anchorX, anchorZ, o.Plane) + highest : 0f;
+        top = covered ? doc.LegacyHeightAt(anchorX, anchorZ, o.Plane) + highest : 0f;
         return covered;
     }
 

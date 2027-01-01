@@ -15,25 +15,23 @@ WRITTEN = b"[custom-noexcept-takes-memory]"
 DIAGNOSTIC = re.compile(rb"(?:(?P<file>\S.*?):(?P<line>\d+):(?P<column>\d+): )?(?:error|warning): ")
 # A number stands here because of the quotes that part its digits.
 NO_CODE = re.compile(r'''//[^\n]*|/\*.*?\*/|R"([^(\s]*)\(.*?\)\1"|\b\d[\w.']*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"''', re.S)
-UNCONDITIONAL = re.compile(r"\bnoexcept\b(?!\s*\(\s*(?!true\s*\)))")
+STEP = re.compile(r"\bnoexcept\b|[][(){};]")
+UNCONDITIONAL = re.compile(r"noexcept(?:\s*\(\s*true\s*\)|(?!\s*\())")
 
 
 def says_noexcept(source, line, column):
-    """Tell whether the function that starts there is written noexcept, without a condition."""
+    """Tell whether the function or lambda that starts there is written noexcept, without a condition, and yes in doubt."""
     start = sum(map(len, source.splitlines(keepends=True)[:line - 1])) + column - 1
     # clang counts bytes, and this encoding reads every one of them.
     text = NO_CODE.sub(" ", source[start:].decode("latin-1"))
-    # A lambda starts at its specifiers.
-    if text.startswith("noexcept"):
-        return bool(UNCONDITIONAL.match(text))
-    call = re.compile(r"operator\s*\(\s*\)").search(text, 0, text.index("(") + 1 + len("operator ( )"))
-    end, depth = text.index("(", call.end() if call else 0), 0
-    while True:
-        depth += {"(": 1, ")": -1}.get(text[end], 0)
-        end += 1
-        if depth == 0:
-            break
-    return bool(UNCONDITIONAL.search(re.split(r"[;{=]|(?<!:):(?!:)", text[end:], maxsplit=1)[0]))
+    depth = 0
+    for step in STEP.finditer(text):
+        if depth == 0 and step[0] == "noexcept":
+            return bool(UNCONDITIONAL.match(text, step.start()))
+        if depth == 0 and step[0] in "{;":
+            return False
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(step[0], 0)
+    return True
 
 
 def report(output):

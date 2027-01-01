@@ -30,6 +30,7 @@ SOURCE = """#include <algorithm>
 using rows = std::map<int, int>;
 struct written { written() noexcept {} rows held; };  // memory
 struct texts { texts(int count = 1'000, const char* name = "(/*", char mark = ')') noexcept; rows held; };  // memory
+struct fronted { explicit(true) fronted(int count = 3) noexcept( true ); rows held; };  // memory
 struct defaulted { defaulted() noexcept = default; std::unordered_map<int, int> held; };  // memory
 struct moved { moved(moved&&) noexcept = default; std::set<int> held; };  // memory
 struct outside { outside(outside&&) noexcept; std::list<int> held; };  // memory
@@ -70,6 +71,7 @@ std::optional<plain> none() noexcept { return std::nullopt; }
 int made_by_the_caller(const rows& given = {}) noexcept { return int(given.size()); }
 int never_made() noexcept { decltype(rows{})* none = nullptr; return int(sizeof(rows{})) + int(noexcept(rows{})) + int(none == nullptr); }
 auto lambda = []() noexcept { rows here; return int(here.size()); };  // memory
+auto trailing = [](int count) noexcept -> int { rows here; return count + int(here.size()); };  // memory
 const char* word = "äöü"; auto after_wide_text = []() noexcept { rows here; return int(here.size()); };  // memory
 void uses(silent& first, rows& other) {
     silent second(std::move(first));
@@ -115,9 +117,11 @@ ALONE = {
     "custom-size-into-fewer-bits": """#include <string>
 unsigned length(const std::string& word) { return word.size(); }
 """,
-    "custom-noexcept-takes-memory": """#include <map>
-struct written { written() noexcept {} std::map<int, int> held; };
+    "custom-noexcept-takes-memory": """#include "header.hpp"
 """}
+HEADER = """#include <map>
+struct written { written() noexcept {} std::map<int, int> held; };
+"""
 # clang-tidy names this class for the rule as well, and the wrapper hides it.
 SILENT = """#include <map>
 struct silent { silent() = default; std::map<int, int> held; };
@@ -131,6 +135,7 @@ def lint(text):
     with tempfile.TemporaryDirectory() as folder:
         source = Path(folder, "source.cpp")
         source.write_text(text, encoding="utf-8")
+        Path(folder, "header.hpp").write_text(HEADER, encoding="utf-8")
         sdk = ["-isysroot", subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()] if sys.platform == "darwin" else []
         return subprocess.run([sys.executable, "-B", str(NATIVE / "scripts/tidy-source.py"), str(source), "--", "-std=c++20", *sdk],
                               capture_output=True, encoding="utf-8", env=os.environ)

@@ -66,9 +66,10 @@ CustomChecks:
       let elsewhere anyOf(hasAncestor(caught), hasAncestor(unevaluated), hasAncestor(typeLoc()))
       let made cxxConstructExpr(anyOf(hasDeclaration(taking),
         allOf(hasDeclaration(cxxConstructorDecl(ofClass(maybe))), hasArgument(0, expr(hasType(owner))))), unless(elsewhere))
+      let place anyOf(cxxMethodDecl(ofClass(cxxRecordDecl(isLambda(), hasParent(lambdaExpr().bind("place"))))), decl().bind("place"))
       match functionDecl(isNoThrow(), unless(isImplicit()), unless(isDeleted()), decl().bind("function"), anyOf(taking, filling,
-        allOf(unless(cxxConstructorDecl()), hasDescendant(cxxConstructExpr(made, forFunction(equalsBoundNode("function")))))))
+        allOf(unless(cxxConstructorDecl()), hasDescendant(cxxConstructExpr(made, forFunction(equalsBoundNode("function")))))), place)
     Diagnostic:
-      - BindName: function
+      - BindName: place
         Message: this noexcept ends the program on Windows when memory runs out, because an empty map, set, list or unordered container takes memory there
         Level: Warning

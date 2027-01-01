@@ -37,7 +37,7 @@ std::uint64_t scene_publication_index(const effective_source_input& source, cons
     return 128U + 56U * (source.surfaces.size() + view.surfaces.size()) + 32U * patch_count(source, view);
 }
 
-scoped_scene::scoped_scene(std::shared_ptr<const scene_generation> generation,
+scoped_scene::scoped_scene(std::shared_ptr<const scene_source> generation,
                            std::shared_ptr<const effective_product> product,
                            std::shared_ptr<const scoped_acquisition> view,
                            std::shared_ptr<const scene_foliage_result> foliage, const scene_acquisition_limits& limits)

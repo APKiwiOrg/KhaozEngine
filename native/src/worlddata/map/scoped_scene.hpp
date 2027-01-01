@@ -9,7 +9,7 @@
 
 namespace khaoz::worlddata::map {
 
-class scene_generation;
+class scene_source;
 struct scene_foliage_result;
 
 struct scene_acquisition_limits {
@@ -22,12 +22,12 @@ struct scene_acquisition_limits {
 /// Retains the product and the main view, and indexes their combined geometry without moving payloads.
 class scoped_scene {
   public:
-    scoped_scene(std::shared_ptr<const scene_generation> generation, std::shared_ptr<const effective_product> product,
+    scoped_scene(std::shared_ptr<const scene_source> generation, std::shared_ptr<const effective_product> product,
                  std::shared_ptr<const scoped_acquisition> view, std::shared_ptr<const scene_foliage_result> foliage,
                  const scene_acquisition_limits& limits);
 
-    [[nodiscard]] const scene_generation& generation() const noexcept { return *generation_; }
-    [[nodiscard]] std::shared_ptr<const scene_generation> generation_owner() const noexcept { return generation_; }
+    [[nodiscard]] const scene_source& generation() const noexcept { return *generation_; }
+    [[nodiscard]] std::shared_ptr<const scene_source> generation_owner() const noexcept { return generation_; }
     [[nodiscard]] const effective_product& product() const noexcept { return *product_; }
     [[nodiscard]] std::shared_ptr<const effective_product> product_owner() const noexcept { return product_; }
     [[nodiscard]] std::shared_ptr<const scene_foliage_result> foliage_owner() const noexcept { return foliage_; }
@@ -41,7 +41,7 @@ class scoped_scene {
     [[nodiscard]] const scene_acquisition_limits& limits() const noexcept { return limits_; }
 
   private:
-    std::shared_ptr<const scene_generation> generation_;
+    std::shared_ptr<const scene_source> generation_;
     std::shared_ptr<const effective_product> product_;
     std::shared_ptr<const scoped_acquisition> acquisition_;
     std::shared_ptr<const scene_foliage_result> foliage_;

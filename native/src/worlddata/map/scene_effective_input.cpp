@@ -9,7 +9,7 @@ namespace khaoz::worlddata::map {
 namespace {
 
 struct scene_geometry_backing {
-    std::shared_ptr<const scene_generation> source;
+    std::shared_ptr<const scene_source> source;
     std::vector<scene_native_patch> payloads;
     std::vector<effective_authored_patch> patches;
 };
@@ -24,7 +24,7 @@ struct scene_input_backing {
 
 } // namespace
 
-scene_effective_input make_scene_effective_input(const std::shared_ptr<const scene_generation>& source,
+scene_effective_input make_scene_effective_input(const std::shared_ptr<const scene_source>& source,
                                                  scene_merge_result owners, scene_native_input native,
                                                  std::span<const std::string_view> declared, bool compose_native) {
     auto backing = std::make_shared<scene_input_backing>();
@@ -41,9 +41,8 @@ scene_effective_input make_scene_effective_input(const std::shared_ptr<const sce
             backing->transforms.push_back(pose);
     }
     const auto append_pose = [&](scene_dependency_key key) {
-        const auto at = source->native().poses.find(key);
-        if (at != source->native().poses.end() && seen_poses.insert(key).second)
-            backing->transforms.push_back(*at->second);
+        if (const auto* pose = source->pose(key); pose && seen_poses.insert(key).second)
+            backing->transforms.push_back(*pose);
     };
     const auto append_surface = [&](const map_surface& surface) {
         if (seen_surfaces.insert(surface.ground.id).second) {

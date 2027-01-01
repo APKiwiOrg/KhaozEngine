@@ -92,7 +92,7 @@ class scene_foliage_kernel {
     [[nodiscard]] std::string_view stable_surface_id(std::string_view id) const noexcept;
     [[nodiscard]] std::size_t build_floors(const fp::FpScope& scope, effective_source_input source);
 
-    std::shared_ptr<const scene_generation> generation_;
+    std::shared_ptr<const scene_source> generation_;
     std::shared_ptr<const effective_product> product_;
     std::shared_ptr<const scene_foliage_result> foliage_;
     foliage_window_witness witness_;

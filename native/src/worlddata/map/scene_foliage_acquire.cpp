@@ -102,12 +102,11 @@ class scene_foliage_acquisition {
                 add(*layer, request.key);
             }
         } else {
-            const auto& chunks = result_.generation->contents().foliage_chunks;
             for (const auto id : demand_.foliage_selection) {
-                const auto found = chunks.find(id);
-                if (found == chunks.end())
+                const auto found = result_.generation->chunk(id);
+                if (!found)
                     throw scene_refused{scene_status::missing, refusal(reason::reference_missing).entity_id(id)};
-                add(*found->second.first, found->second.second);
+                add(*found->layer, found->key);
             }
         }
         const fp::FpScope scope;

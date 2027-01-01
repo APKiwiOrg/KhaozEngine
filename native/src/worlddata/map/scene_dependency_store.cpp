@@ -38,8 +38,7 @@ scene_query_profile scene_query_key(const space_query_limits& limits) noexcept {
             refine.context_faces};
 }
 
-scene_dependency_store::scene_dependency_store(const scene_generation& generation,
-                                               scene_acquisition_admission& admission)
+scene_dependency_store::scene_dependency_store(const scene_source& generation, scene_acquisition_admission& admission)
     : generation_(generation), admission_(admission),
       cache_(admission, this, [](void* context) noexcept { static_cast<scene_dependency_store*>(context)->discard(); }),
       stored_(!generation.lease().picture().folder.empty()) {

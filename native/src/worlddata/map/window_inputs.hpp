@@ -47,13 +47,13 @@ struct window_refused final : std::exception {
 /// map.json.
 class window_inputs {
   public:
-    window_inputs(const open_map& map, std::shared_ptr<const scene_generation> generation, const scene_scope& scope,
+    window_inputs(const open_map& map, std::shared_ptr<const scene_source> generation, const scene_scope& scope,
                   const scene_acquisition_limits& limits);
     window_inputs(const window_inputs&) = delete;
     window_inputs& operator=(const window_inputs&) = delete;
 
     [[nodiscard]] window_manifest& manifest() noexcept { return manifest_; }
-    [[nodiscard]] const std::shared_ptr<const scene_generation>& generation() const noexcept { return generation_; }
+    [[nodiscard]] const std::shared_ptr<const scene_source>& generation() const noexcept { return generation_; }
     [[nodiscard]] const scene_scope& scope() const noexcept { return scope_; }
     [[nodiscard]] scene_acquisition_admission& ledger() noexcept { return ledger_; }
     [[nodiscard]] scene_admission_counts admitted() const { return ledger_.counts(); }
@@ -66,7 +66,7 @@ class window_inputs {
 
   private:
     window_manifest manifest_;
-    std::shared_ptr<const scene_generation> generation_;
+    std::shared_ptr<const scene_source> generation_;
     scene_scope scope_;
     std::vector<surface_role> roles_;
     std::vector<std::string> spaces_;

@@ -11,7 +11,6 @@ struct scene_merge_result {
 
 /// Merges the selections in owner-ID order and holds all input tables through effective resolution.
 [[nodiscard]] std::variant<scene_merge_result, refusal>
-merge_scene_owners(std::shared_ptr<const scene_generation> source,
-                   std::span<const std::string_view> owner_ids) noexcept;
+merge_scene_owners(std::shared_ptr<const scene_source> source, std::span<const std::string_view> owner_ids) noexcept;
 
 } // namespace khaoz::worlddata::map

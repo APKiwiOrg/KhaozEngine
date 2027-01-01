@@ -168,8 +168,7 @@ class window_planner {
 
 } // namespace
 
-scene_foliage_window_result plan_scene_foliage(scene_manifest manifest,
-                                               std::shared_ptr<const scene_generation> generation,
+scene_foliage_window_result plan_scene_foliage(scene_manifest manifest, std::shared_ptr<const scene_source> generation,
                                                const scene_scope& scope, scene_demand_limits limits,
                                                std::int32_t owner_limit,
                                                scene_acquisition_admission::workspace* workspace) noexcept {

@@ -50,7 +50,7 @@ struct scene_acquisition_result {
 
 /// Acquires the scene and every requested seat against a single pinned generation.
 [[nodiscard]] scene_acquisition_result
-acquire_scene(scene_manifest manifest, std::shared_ptr<const scene_generation> source, const scene_scope& scope,
+acquire_scene(scene_manifest manifest, std::shared_ptr<const scene_source> source, const scene_scope& scope,
               const scene_acquisition_limits& limits = {}, std::optional<scene_acquisition_foliage> foliage = {},
               scene_acquisition_admission* shared = nullptr) noexcept;
 

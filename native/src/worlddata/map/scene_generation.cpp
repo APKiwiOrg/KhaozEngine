@@ -215,6 +215,65 @@ class scene_capture {
     const map_root& root_;
 };
 
+std::optional<scene_whole_counts> scene_generation::whole_counts() const noexcept {
+    return scene_whole_counts{contents_.owners.size(), contents_.foliage_chunks.size(), native_.patches.size()};
+}
+
+const scene_resource* scene_generation::row(scene_dependency_key key) const {
+    const auto found = contents_.rows.find(key);
+    return found == contents_.rows.end() ? nullptr : &found->second;
+}
+
+const scene_owner* scene_generation::owner(std::string_view id) const {
+    const auto found = contents_.owners.find(id);
+    return found == contents_.owners.end() ? nullptr : &found->second;
+}
+
+std::optional<scene_patch> scene_generation::patch(std::string_view id) const {
+    const auto found = native_.patches.find(id);
+    if (found == native_.patches.end())
+        return {};
+    return scene_patch{found->first, found->second->key.view()};
+}
+
+std::span<const surface_index_entry* const> scene_generation::patches_of(std::string_view surface) const {
+    const auto found = native_.by_surface.find(surface);
+    if (found == native_.by_surface.end())
+        return {};
+    return found->second;
+}
+
+std::optional<patch_key_view> scene_generation::record(std::string_view id) const {
+    const auto found = native_.records.find(id);
+    return found == native_.records.end() ? std::nullopt : std::optional(found->second);
+}
+
+const standalone_transform* scene_generation::pose(scene_dependency_key key) const {
+    const auto found = native_.poses.find(key);
+    return found == native_.poses.end() ? nullptr : found->second;
+}
+
+bool scene_generation::is_global(scene_dependency_key key) const { return contents_.globals.contains(key); }
+
+std::vector<scene_dependency_key> scene_generation::touching(scene_box box, scene_row_filter filter,
+                                                             std::size_t maximum, std::uint64_t& visits) const {
+    return spatial_.query(box, filter, maximum, visits);
+}
+
+std::span<const prefab_reference* const> scene_generation::roofs_of(scene_dependency_key key) const {
+    const auto found = contents_.roof_annotations.find(key);
+    if (found == contents_.roof_annotations.end())
+        return {};
+    return found->second;
+}
+
+std::optional<scene_chunk> scene_generation::chunk(std::string_view id) const {
+    const auto found = contents_.foliage_chunks.find(id);
+    if (found == contents_.foliage_chunks.end())
+        return {};
+    return scene_chunk{found->second.first, found->second.second};
+}
+
 scene_capture_result scene_generation::capture(const open_map& map, std::shared_ptr<const verified_assets> assets,
                                                scene_scan_limits limits) noexcept {
     scene_scan scan(limits);

@@ -98,7 +98,7 @@ bool draw_kind(std::string_view kind, scene_channels channels) noexcept {
 
 class scene_discovery {
   public:
-    scene_discovery(const scene_generation& capture, scene_demand_result& result, scene_demand_limits limits,
+    scene_discovery(const scene_source& capture, scene_demand_result& result, scene_demand_limits limits,
                     scene_acquisition_admission* shared, scene_acquisition_admission::workspace* workspace)
         : capture_(capture), result_(result), limits_(limits), shared_(shared), workspace_(workspace) {}
 
@@ -133,7 +133,7 @@ class scene_discovery {
         while (!pending_.empty()) {
             const auto id = pending_.front();
             pending_.pop_front();
-            visit(fp, capture_.contents().owners.find(id)->second);
+            visit(fp, *capture_.owner(id));
         }
         result_.discovery_bytes = prepared_;
         result_.source_bytes = foliage_work_.source_bytes;
@@ -215,19 +215,19 @@ class scene_discovery {
             limit("MaxSelectedResources", {owners_.size() + 1, limits_.selected_resources});
         owners_.insert(id);
         pending_.push_back(id);
-        for (const auto key : capture_.contents().owners.find(id)->second.resources)
+        for (const auto key : capture_.owner(id)->resources)
             (void)admit(key);
     }
 
     void add_patch(patch_key_view key) {
-        const auto entry = capture_.native().patches.find(scene_patch_id(key));
-        if (entry == capture_.native().patches.end()) {
+        const auto patch = capture_.patch(scene_patch_id(key));
+        if (!patch) {
             const auto name = scene_patch_id(key);
             add_key({"Patch", name});
             return;
         }
-        if (admit({"Patch", entry->first}))
-            native_patches_.insert(entry->second->key.view());
+        if (admit({"Patch", patch->id}))
+            native_patches_.insert(patch->key);
     }
 
     void add_key(scene_dependency_key key) {
@@ -236,33 +236,30 @@ class scene_discovery {
         before_key(key);
         key = keep(key);
         required_.insert(key);
-        const auto row = capture_.contents().rows.find(key);
-        if (row != capture_.contents().rows.end())
-            if (const auto owner = row->second.owner) {
-                add_owner(*owner);
-                return;
-            }
+        const auto* row = capture_.row(key);
+        if (row && row->owner) {
+            add_owner(*row->owner);
+            return;
+        }
         if (key.kind == "Patch") {
-            const auto found = capture_.native().patches.find(key.id);
-            if (found != capture_.native().patches.end()) {
-                native_patches_.insert(found->second->key.view());
+            if (const auto patch = capture_.patch(key.id)) {
+                native_patches_.insert(patch->key);
                 return;
             }
         } else if (key.kind == "Record") {
-            const auto found = capture_.native().records.find(key.id);
-            if (found != capture_.native().records.end()) {
-                add_patch(found->second);
+            if (const auto patch = capture_.record(key.id)) {
+                add_patch(*patch);
                 return;
             }
         } else if (key.kind == "Surface" && capture_.lease().surface(key.id)) {
             result_.native_surfaces.push_back(key.id);
             return;
         }
-        if (key.kind == "Foliage" && row != capture_.contents().rows.end()) {
+        if (key.kind == "Foliage" && row) {
             result_.foliage_selection.push_back(key.id);
             return;
         }
-        if (capture_.contents().globals.contains(key))
+        if (capture_.is_global(key))
             return;
         result_.unavailable.push_back(key);
         throw scene_refused{scene_status::missing,
@@ -270,9 +267,8 @@ class scene_discovery {
     }
 
     scene_dependency_key keep(scene_dependency_key key) {
-        const auto row = capture_.contents().rows.find(key);
-        if (row != capture_.contents().rows.end())
-            return row->second.key;
+        if (const auto* row = capture_.row(key))
+            return row->key;
         if (!transient_)
             transient_ = std::make_shared<std::set<std::string, ordinal_less>>();
         return {*transient_->emplace(key.kind).first, *transient_->emplace(key.id).first};
@@ -282,8 +278,8 @@ class scene_discovery {
         const scene_row_filter accepts{&filter, [](const void* context, const scene_resource& row) noexcept {
                                            return (*static_cast<const Filter*>(context))(row);
                                        }};
-        const auto hits = capture_.spatial().query(
-            bounds, accepts, static_cast<std::size_t>(limits_.selected_resources), result_.nodes_visited);
+        const auto hits = capture_.touching(bounds, accepts, static_cast<std::size_t>(limits_.selected_resources),
+                                            result_.nodes_visited);
         for (const auto key : hits)
             add_key(key);
     }
@@ -297,7 +293,7 @@ class scene_discovery {
             add_owner(edge);
         }
         for (const auto name : owner.resources)
-            for (const auto dependency : capture_.contents().rows.find(name)->second.dependencies)
+            for (const auto dependency : capture_.row(name)->dependencies)
                 add_key(dependency);
         const auto bytes = 512U * owner.resources.size();
         auto source_bytes = foliage_work_.source_bytes;
@@ -314,19 +310,16 @@ class scene_discovery {
         ++result_.payload_reads;
         for (const auto& attachment : owner.attachments)
             for (const auto& child : attachment.children) {
-                if (child.local_child.kind == "Surface") {
-                    const auto native = capture_.native().by_surface.find(child.world_id);
-                    if (native != capture_.native().by_surface.end())
-                        for (const auto* row : native->second)
-                            add_patch(row->key.view());
-                }
+                if (child.local_child.kind == "Surface")
+                    for (const auto* row : capture_.patches_of(child.world_id))
+                        add_patch(row->key.view());
                 if (const auto anchor = child.anchor)
                     add_patch(*anchor);
             }
         for (const auto key : owner.resources) {
             if (key.kind != "Surface")
                 continue;
-            const auto& row = capture_.contents().rows.find(key)->second;
+            const auto& row = *capture_.row(key);
             const auto native_surface = [&](scene_dependency_key dependency) {
                 return dependency.kind == "Surface" && capture_.lease().surface(dependency.id);
             };
@@ -336,8 +329,7 @@ class scene_discovery {
             for (const auto dependency : row.dependencies)
                 target_ids.insert(dependency.id);
             discover(row.bounds, [&](const scene_resource& found) {
-                return found.key.kind == "Patch" &&
-                       target_ids.contains(capture_.native().patches.find(found.key.id)->second->key.surface_id);
+                return found.key.kind == "Patch" && target_ids.contains(capture_.patch(found.key.id)->key.surface_id);
             });
         }
         const auto discover_seat = [&](double x, double z) {
@@ -358,7 +350,7 @@ class scene_discovery {
     void publish_text() { result_.retained_names = std::move(transient_); }
 
   private:
-    const scene_generation& capture_;
+    const scene_source& capture_;
     scene_demand_result& result_;
     scene_demand_limits limits_;
     scene_acquisition_admission* shared_;
@@ -388,7 +380,7 @@ std::variant<std::string, refusal> hash_scene_scope(const scene_scope& scope) no
     }
 }
 
-scene_demand_result discover_scene(scene_manifest manifest, std::shared_ptr<const scene_generation> source,
+scene_demand_result discover_scene(scene_manifest manifest, std::shared_ptr<const scene_source> source,
                                    const scene_scope& scope, scene_demand_limits limits,
                                    std::optional<scene_foliage_demand> foliage, scene_merge_mode mode,
                                    scene_acquisition_admission* shared,

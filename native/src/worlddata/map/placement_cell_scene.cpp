@@ -72,13 +72,11 @@ bool same_xz(scene_box first, scene_box second) noexcept {
            first.max_z == second.max_z;
 }
 
-scene_box required_geometry(scene_box bounds, const scene_witness& witness, const scene_generation& source) {
-    const auto& metadata = source.contents().rows;
+scene_box required_geometry(scene_box bounds, const scene_witness& witness, const scene_source& source) {
     for (const auto& key : witness.required)
         if (key.kind == "Patch" || key.kind == "Record" || key.kind == "Surface") {
-            const auto row = metadata.find({key.kind, key.id});
-            if (row != metadata.end())
-                bounds = union_xz(bounds, row->second.bounds);
+            if (const auto* row = source.row({key.kind, key.id}))
+                bounds = union_xz(bounds, row->bounds);
         }
     return bounds;
 }

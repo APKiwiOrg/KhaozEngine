@@ -1,0 +1,85 @@
+#pragma once
+
+#include "scene_foliage_metadata.hpp"
+#include "scene_owners.hpp"
+#include "scene_spatial_index.hpp"
+#include "surface_pages.hpp"
+#include "verified_assets.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace khaoz::worlddata::map {
+
+namespace foliage {
+class foliage_pack_source;
+}
+
+class map_lease;
+
+/// A patch of the map under the name that a scene gives it.
+struct scene_patch {
+    std::string_view id;
+    patch_key_view key;
+};
+
+struct scene_chunk {
+    const foliage::layer* layer;
+    foliage::coord key;
+};
+
+/// How many things the whole map has.
+struct scene_whole_counts {
+    std::size_t owners;
+    std::size_t chunks;
+    std::size_t patches;
+};
+
+/// What a window may ask of its map. Every answer points into the source, and an empty one means that the map has
+/// nothing there.
+class scene_source {
+  public:
+    scene_source() = default;
+    scene_source(const scene_source&) = delete;
+    scene_source& operator=(const scene_source&) = delete;
+    virtual ~scene_source() = default;
+
+    [[nodiscard]] virtual const map_lease& lease() const noexcept = 0;
+    [[nodiscard]] virtual std::shared_ptr<const map_lease> lease_owner() const noexcept = 0;
+    [[nodiscard]] virtual const verified_assets& assets() const noexcept = 0;
+    [[nodiscard]] virtual std::shared_ptr<const verified_assets> assets_owner() const noexcept = 0;
+    [[nodiscard]] virtual std::string_view digest() const noexcept = 0;
+    [[nodiscard]] virtual std::string_view root_digest() const noexcept = 0;
+    /// Nothing from a source that never counts the whole map.
+    [[nodiscard]] virtual std::optional<scene_whole_counts> whole_counts() const noexcept = 0;
+
+    [[nodiscard]] virtual const scene_resource* row(scene_dependency_key key) const = 0;
+    [[nodiscard]] virtual const scene_owner* owner(std::string_view id) const = 0;
+    [[nodiscard]] virtual std::optional<scene_patch> patch(std::string_view id) const = 0;
+    [[nodiscard]] virtual std::span<const surface_index_entry* const> patches_of(std::string_view surface) const = 0;
+    /// The patch in which a record stands.
+    [[nodiscard]] virtual std::optional<patch_key_view> record(std::string_view id) const = 0;
+    /// The transform that the map gives a floor or a record.
+    [[nodiscard]] virtual const standalone_transform* pose(scene_dependency_key key) const = 0;
+    /// Whether the name belongs to the whole map and to no owner.
+    [[nodiscard]] virtual bool is_global(scene_dependency_key key) const = 0;
+    /// The rows that touch a box, in the order of their keys. Visits grows by the work of the question.
+    [[nodiscard]] virtual std::vector<scene_dependency_key>
+    touching(scene_box box, scene_row_filter filter, std::size_t maximum, std::uint64_t& visits) const = 0;
+
+    /// The rows by which the map itself says that this is a roof.
+    [[nodiscard]] virtual std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const = 0;
+    [[nodiscard]] virtual const scene_roofs& map_roofs() const = 0;
+
+    [[nodiscard]] virtual const scene_foliage_metadata& foliage_metadata() const = 0;
+    [[nodiscard]] virtual std::optional<scene_chunk> chunk(std::string_view id) const = 0;
+    /// The files of the plants, or null for a map without plants.
+    [[nodiscard]] virtual const foliage::foliage_pack_source* foliage_source() const noexcept = 0;
+};
+
+} // namespace khaoz::worlddata::map

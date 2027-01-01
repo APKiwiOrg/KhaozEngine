@@ -30,7 +30,7 @@ struct scene_foliage_result {
     std::vector<scene_foliage_layer> layers;
     std::shared_ptr<const std::set<std::string, ordinal_less>> names;
     std::shared_ptr<const std::set<std::string, ordinal_less>> discovery_names;
-    std::shared_ptr<const scene_generation> generation;
+    std::shared_ptr<const scene_source> generation;
 };
 
 /// Resolves the selected foliage reads using the same pinned generation and admission at the end of discovery.

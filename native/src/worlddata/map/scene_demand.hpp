@@ -70,7 +70,7 @@ struct scene_demand_result {
     std::vector<patch_key_view> native_patches;
     std::vector<std::string_view> native_surfaces;
     std::optional<scene_merge_result> merged;
-    std::shared_ptr<const scene_generation> backing;
+    std::shared_ptr<const scene_source> backing;
     std::shared_ptr<const std::set<std::string, ordinal_less>> retained_names;
 };
 
@@ -79,10 +79,11 @@ struct scene_demand_result {
                                                std::string_view surfaces);
 
 /// Discovers rows and their producers, then merges the owners before native payload acquisition.
-[[nodiscard]] scene_demand_result
-discover_scene(scene_manifest manifest, std::shared_ptr<const scene_generation> source, const scene_scope& scope,
-               scene_demand_limits limits = {}, std::optional<scene_foliage_demand> foliage = {},
-               scene_merge_mode mode = scene_merge_mode::merge_owners, scene_acquisition_admission* shared = nullptr,
-               scene_acquisition_admission::workspace* workspace = nullptr) noexcept;
+[[nodiscard]] scene_demand_result discover_scene(scene_manifest manifest, std::shared_ptr<const scene_source> source,
+                                                 const scene_scope& scope, scene_demand_limits limits = {},
+                                                 std::optional<scene_foliage_demand> foliage = {},
+                                                 scene_merge_mode mode = scene_merge_mode::merge_owners,
+                                                 scene_acquisition_admission* shared = nullptr,
+                                                 scene_acquisition_admission::workspace* workspace = nullptr) noexcept;
 
 } // namespace khaoz::worlddata::map

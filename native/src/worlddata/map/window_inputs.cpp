@@ -7,7 +7,7 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-scene_acquisition_limits ledger_limits(const scene_generation* generation, scene_acquisition_limits limits) {
+scene_acquisition_limits ledger_limits(const scene_source* generation, scene_acquisition_limits limits) {
     const auto foliage = limits.demand.foliage.value_or(scene_foliage_limits{});
     const std::array<std::int64_t, 9> ceilings{
         limits.patch_scopes,          limits.prepared_faces, limits.demand.selected_resources,
@@ -79,7 +79,7 @@ window_refused::window_refused(window_status answer, std::optional<refusal> caus
 window_refused::window_refused(window_status answer, const std::optional<refusal>& cause) noexcept
     : window_refused(answer, cause, answer == window_status::capacity_exceeded ? cause : std::nullopt) {}
 
-window_inputs::window_inputs(const open_map& map, std::shared_ptr<const scene_generation> generation,
+window_inputs::window_inputs(const open_map& map, std::shared_ptr<const scene_source> generation,
                              const scene_scope& scope, const scene_acquisition_limits& limits)
     : manifest_(map), generation_(std::move(generation)), scope_(scope),
       roles_(scope.surfaces.roles.begin(), scope.surfaces.roles.end()),

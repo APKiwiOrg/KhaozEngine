@@ -29,12 +29,12 @@ template <typename T> T integer(std::string_view text) {
     return value;
 }
 
-struct scene_source {
+struct opened_scene {
     std::unique_ptr<open_map> map;
     std::shared_ptr<const scene_generation> generation;
 };
 
-scene_source generation_of(std::unique_ptr<open_map> map, std::string_view name) {
+opened_scene generation_of(std::unique_ptr<open_map> map, std::string_view name) {
     const auto lease = map->lease();
     const auto assets = verify_assets(source(*lease.picture().root, name));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(assets));
@@ -49,7 +49,7 @@ struct scene_choice {
     std::string_view json{};
 };
 
-scene_source open_scene(const scene_choice& choice) {
+opened_scene open_scene(const scene_choice& choice) {
     const auto& [name, form, json] = choice;
     const auto folder = std::filesystem::path("fixtures/map/maps") / name;
     auto opened = form == "tiled"   ? open_map::from_folder((folder / "tiled").string())
@@ -138,7 +138,7 @@ std::string managed_status(window_status status) {
 }
 
 struct plant_run {
-    plant_run(const scene_source& source, const scene_scope& scope, const window_limits& limits = {})
+    plant_run(const opened_scene& source, const scene_scope& scope, const window_limits& limits = {})
         : plants(limits.plants), window(*source.map, source.generation, scope, limits.scene, products) {}
 
     [[nodiscard]] std::uint64_t held() const {
@@ -207,7 +207,7 @@ void compare_chunk(const plant_columns& columns, std::string_view digest, const 
     CHECK(map_plant_columns::work_text(work) == row[8]);
 }
 
-void compare_capture(const scene_source& source, const window_limits& limits, std::span<const std::string> row,
+void compare_capture(const opened_scene& source, const window_limits& limits, std::span<const std::string> row,
                      const trace_rows& chunks) {
     const window_scope scope(row);
     window_inputs inputs(*source.map, source.generation, scope.value, limits.scene);
@@ -280,7 +280,7 @@ void compare_chunks(plant_run& run, std::span<const std::string> window, trace_r
     }
 }
 
-void compare_window(const scene_source& source, std::span<const std::string> row, const trace_rows& chunks) {
+void compare_window(const opened_scene& source, std::span<const std::string> row, const trace_rows& chunks) {
     REQUIRE(row.size() >= 9);
     const auto limits = limits_of(row[5]);
     const window_scope scope(row);
@@ -306,7 +306,7 @@ TEST_CASE("a plant window answers as the managed capture and its chunks" *
     REQUIRE_FALSE(rows.empty());
     const auto files = map_session::files_of_map("shore");
     map_trace::scratch_folder folder;
-    scene_source source;
+    opened_scene source;
     std::string damage;
     std::size_t windows = 0, compared = 0;
     for (auto at = rows.begin(); at != rows.end();) {

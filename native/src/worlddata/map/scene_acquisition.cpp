@@ -109,7 +109,7 @@ void demand_limit(std::string_view budget, std::uint64_t count, std::int64_t max
 }
 
 std::shared_ptr<const effective_product>
-resolve_product(const scene_generation& source, const scene_effective_input& input, bool compose,
+resolve_product(const scene_source& source, const scene_effective_input& input, bool compose,
                 const space_query_limits& query, std::uint64_t input_bytes, const scene_acquisition_limits& limits,
                 scene_acquisition_work& work, scene_surface_admission& admission, scene_workspace* workspace) {
     const auto& lease = source.lease();
@@ -196,16 +196,16 @@ std::shared_ptr<const scoped_acquisition> acquire_view(const std::shared_ptr<con
     return scene_value(std::move(acquired));
 }
 
-bool world_complete(const scene_generation& source, const scene_scope& scope, const scene_demand_result& demand,
+bool world_complete(const scene_source& source, const scene_scope& scope, const scene_demand_result& demand,
                     std::size_t patches) {
     const auto& surfaces = scope.surfaces;
     constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
-    if (scope.channels != scene_channels::all || surfaces.min_y || surfaces.max_y || surfaces.space_ids ||
+    const auto whole = source.whole_counts();
+    if (!whole || scope.channels != scene_channels::all || surfaces.min_y || surfaces.max_y || surfaces.space_ids ||
         !std::ranges::all_of(
             roles, [&](auto role) { return std::ranges::find(surfaces.roles, role) != surfaces.roles.end(); }) ||
-        demand.owners.size() != source.contents().owners.size() ||
-        demand.foliage_selection.size() != source.contents().foliage_chunks.size() ||
-        patches != source.native().patches.size())
+        demand.owners.size() != whole->owners || demand.foliage_selection.size() != whole->chunks ||
+        patches != whole->patches)
         return false;
     const auto bounds = checked_scene_world(*source.lease().picture().root);
     const auto covers = [&](const scene_box& candidate) {
@@ -223,7 +223,7 @@ bool world_complete(const scene_generation& source, const scene_scope& scope, co
 
 class acquisition {
   public:
-    acquisition(scene_manifest manifest, std::shared_ptr<const scene_generation> source, const scene_scope& scope,
+    acquisition(scene_manifest manifest, std::shared_ptr<const scene_source> source, const scene_scope& scope,
                 const scene_acquisition_limits& limits, scene_acquisition_result& returned,
                 scene_acquisition_admission* shared, scene_dependency_store* dependencies)
         : manifest_(manifest), generation_(std::move(source)), scope_(scope), limits_(limits), result_(returned),
@@ -417,7 +417,7 @@ class acquisition {
     }
 
     scene_manifest manifest_;
-    std::shared_ptr<const scene_generation> generation_;
+    std::shared_ptr<const scene_source> generation_;
     const scene_scope& scope_;
     const scene_acquisition_limits& limits_;
     scene_acquisition_result& result_;
@@ -429,7 +429,7 @@ class acquisition {
 
 } // namespace
 
-static scene_acquisition_result acquire(scene_manifest manifest, std::shared_ptr<const scene_generation> source,
+static scene_acquisition_result acquire(scene_manifest manifest, std::shared_ptr<const scene_source> source,
                                         const scene_scope& scope, const scene_acquisition_limits& limits,
                                         std::optional<scene_acquisition_foliage> foliage,
                                         scene_acquisition_admission* shared,
@@ -517,7 +517,7 @@ static scene_acquisition_result dependencies_of(scene_manifest manifest, const s
     return result;
 }
 
-scene_acquisition_result acquire_scene(scene_manifest manifest, std::shared_ptr<const scene_generation> source,
+scene_acquisition_result acquire_scene(scene_manifest manifest, std::shared_ptr<const scene_source> source,
                                        const scene_scope& scope, const scene_acquisition_limits& limits,
                                        std::optional<scene_acquisition_foliage> foliage,
                                        scene_acquisition_admission* shared) noexcept {

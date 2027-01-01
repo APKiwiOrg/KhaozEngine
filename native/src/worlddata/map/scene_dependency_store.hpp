@@ -15,7 +15,7 @@
 namespace khaoz::worlddata::map {
 
 class effective_product;
-class scene_generation;
+class scene_source;
 class scoped_acquisition;
 struct space_query_limits;
 
@@ -59,11 +59,11 @@ class scene_dependency_store {
         bool valid_;
     };
 
-    scene_dependency_store(const scene_generation& generation, scene_acquisition_admission& admission);
+    scene_dependency_store(const scene_source& generation, scene_acquisition_admission& admission);
     scene_dependency_store(const scene_dependency_store&) = delete;
     scene_dependency_store& operator=(const scene_dependency_store&) = delete;
 
-    [[nodiscard]] const scene_generation& generation() const noexcept { return generation_; }
+    [[nodiscard]] const scene_source& generation() const noexcept { return generation_; }
     [[nodiscard]] const scene_dependency_work& work() const noexcept { return work_; }
     [[nodiscard]] scene_acquisition_admission& admission() const noexcept { return admission_; }
     [[nodiscard]] std::uint64_t cached_preparation_bytes() const { return cache_.bytes(); }
@@ -116,7 +116,7 @@ class scene_dependency_store {
     [[nodiscard]] bool matches(const stamps& files) const noexcept;
     [[nodiscard]] std::uint64_t resolution_metadata() const noexcept;
 
-    const scene_generation& generation_;
+    const scene_source& generation_;
     scene_acquisition_admission& admission_;
     scene_dependency_work work_;
     std::map<query_key, cached_query, query_order> native_;

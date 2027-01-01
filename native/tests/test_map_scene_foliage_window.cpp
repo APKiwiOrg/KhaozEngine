@@ -39,12 +39,12 @@ template <typename Rows, typename Text> std::string joined(const Rows& rows, Tex
     return result;
 }
 
-struct scene_source {
+struct opened_scene {
     std::unique_ptr<open_map> map;
     std::shared_ptr<const scene_generation> generation;
 };
 
-scene_source capture(std::string_view name, bool whole) {
+opened_scene capture(std::string_view name, bool whole) {
     const auto folder = std::filesystem::path("fixtures/map/maps") / name;
     auto opened = whole ? open_map::from_file((folder / "whole.json").string())
                         : open_map::from_folder((folder / "tiled").string());
@@ -66,7 +66,7 @@ scene_scope scope_for(double x, double z, double width, double padding) {
             padding};
 }
 
-void check_demand(const scene_source& source, std::span<const std::string_view, 12> row) {
+void check_demand(const opened_scene& source, std::span<const std::string_view, 12> row) {
     const auto x = integer<std::int32_t>(row[1]), z = integer<std::int32_t>(row[2]),
                width = integer<std::int32_t>(row[3]);
     const auto pad = std::bit_cast<double>(integer<std::int64_t>(row[4]));
@@ -94,7 +94,7 @@ void check_demand(const scene_source& source, std::span<const std::string_view, 
     CHECK(dependency.scope_digest == digest);
 }
 
-void check_refusal(const scene_source& source, std::span<const std::string_view, 7> row) {
+void check_refusal(const opened_scene& source, std::span<const std::string_view, 7> row) {
     const auto bytes = integer<std::int64_t>(row[2]);
     const scene_foliage_limits foliage{.chunks = integer<std::int32_t>(row[1])};
     const auto result = plan_scene_foliage(*source.map, source.generation, scope_for(0, 0, 4, 0),
@@ -116,7 +116,7 @@ TEST_CASE("foliage windows match managed work, chunks, owners and dependency sco
           doctest::test_suite("map_scene_foliage_window_seeds")) {
     std::ifstream input("fixtures/map/scene-foliage-demand.tsv");
     REQUIRE(input.good());
-    scene_source source;
+    opened_scene source;
     std::size_t comparisons = 0;
     for (std::string line; std::getline(input, line);) {
         if (!line.empty() && line.back() == '\r')

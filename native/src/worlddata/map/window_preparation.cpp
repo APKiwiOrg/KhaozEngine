@@ -49,7 +49,7 @@ template <typename Work> void window_preparation::attempt(const Work& work) noex
     }
 }
 
-window_preparation::window_preparation(const open_map& map, std::shared_ptr<const scene_generation> generation,
+window_preparation::window_preparation(const open_map& map, std::shared_ptr<const scene_source> generation,
                                        const scene_scope& scope, const scene_acquisition_limits& limits,
                                        std::span<window_product* const> products) noexcept {
     attempt([&] {

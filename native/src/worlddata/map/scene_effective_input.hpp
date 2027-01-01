@@ -13,7 +13,7 @@ struct scene_effective_input {
 };
 
 /// Joins the selected declarations and verified patch leases onto the merged owner rows.
-[[nodiscard]] scene_effective_input make_scene_effective_input(const std::shared_ptr<const scene_generation>& source,
+[[nodiscard]] scene_effective_input make_scene_effective_input(const std::shared_ptr<const scene_source>& source,
                                                                scene_merge_result owners, scene_native_input native,
                                                                std::span<const std::string_view> declared,
                                                                bool compose_native);

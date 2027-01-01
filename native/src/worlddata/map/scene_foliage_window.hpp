@@ -5,7 +5,7 @@
 namespace khaoz::worlddata::map {
 
 struct scene_foliage_window {
-    std::shared_ptr<const scene_generation> generation;
+    std::shared_ptr<const scene_source> generation;
     scene_scope dependency_scope;
     std::string scope_digest;
     std::vector<scene_foliage_chunk_request> chunks;
@@ -30,8 +30,8 @@ using scene_foliage_window_result = std::variant<scene_foliage_window, scene_fol
 
 /// A workspace takes the bytes of the plan while it is made and keeps the prepared ones.
 [[nodiscard]] scene_foliage_window_result
-plan_scene_foliage(scene_manifest manifest, std::shared_ptr<const scene_generation> generation,
-                   const scene_scope& scope, scene_demand_limits limits = {}, std::int32_t owner_limit = 1'048'576,
+plan_scene_foliage(scene_manifest manifest, std::shared_ptr<const scene_source> generation, const scene_scope& scope,
+                   scene_demand_limits limits = {}, std::int32_t owner_limit = 1'048'576,
                    scene_acquisition_admission::workspace* workspace = nullptr) noexcept;
 
 } // namespace khaoz::worlddata::map

@@ -45,9 +45,8 @@ struct window_failure {
 /// Makes all products of one window, or none. Ending the object early gives everything back.
 class window_preparation {
   public:
-    window_preparation(const open_map& map, std::shared_ptr<const scene_generation> generation,
-                       const scene_scope& scope, const scene_acquisition_limits& limits,
-                       std::span<window_product* const> products) noexcept;
+    window_preparation(const open_map& map, std::shared_ptr<const scene_source> generation, const scene_scope& scope,
+                       const scene_acquisition_limits& limits, std::span<window_product* const> products) noexcept;
     window_preparation(const window_preparation&) = delete;
     window_preparation& operator=(const window_preparation&) = delete;
     ~window_preparation();

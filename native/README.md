@@ -3512,11 +3512,13 @@ there. Along X and Z the answers are the same 30 km out.
 
 Only the height in the middle of its column is known of a surface. Towards the feet it can rise or fall by a step for
 each cell, and on a slope a capsule rests above the floor straight under it, by up to
-`radius * (sqrt(1 + 2 * (step / cell)^2) - 1)`. Where the feet could be on such a slope the answer is `UNSURE`. Under the
-level a body needs its own height below it, right at the feet too, so the ground under a low floor is no question. In the
-middle of a column nothing is open, so a creature that goes on gets its answer there. A stand with steps to all sides
-rests as its floor slopes, and its height at the feet says it. Between the middles of the columns that a step joins the
-ground counts as even: the bake has no hollow or hump between them, and neither does a route.
+`radius * (sqrt(1 + 2 * (step / cell)^2) - 1)`. Where the feet could be on such a slope the answer is `UNSURE`. Under
+the level a body needs its own height below it, right at the feet too, so the ground under a low floor is no question.
+In the middle of a column only feet more than half the body's height off the height at rest leave anything open, so a
+creature that goes on gets its answer there. Ground nearer above a stand than the body's height is no floor either,
+because a stand has that room free. A stand with steps to all sides rests as its floor slopes, and its height at the
+feet says it. Between the middles of the columns that a step joins the ground counts as even: the bake has no hollow
+or hump between them, and neither does a route.
 
 *Rims.* The column under the middle of the feet decides, as it does for the start of a search and on a whole map. So a
 body that hangs on the rim of a deck, with its middle beyond the edge, is on the level below. It goes on, comes down and

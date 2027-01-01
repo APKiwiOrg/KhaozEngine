@@ -13,6 +13,9 @@ inputs:
   stage-source:
     description: Whether the host native stage is current or retained. A packing job stages none.
     default: current
+  native-covered:
+    description: Whether the native jobs of this run test the registered native projects.
+    default: 'false'
   output:
     description: >-
       Empty compiles the roots here. pack compiles them without the native library and uploads the output that the
@@ -53,11 +56,13 @@ runs:
         SEGMENTS: ${{ inputs.segments }}
         TEST_PART: ${{ inputs.test-part }}
         OUTPUT: ${{ inputs.output }}
+        NATIVE_COVERED: ${{ inputs.native-covered }}
       run: |
         mkdir -p obj/ci-product
         plan=obj/ci-product/selection.json
         args=()
         if [[ -n "$TEST_PART" ]]; then args+=(--test-part "$TEST_PART"); fi
+        if [[ "$NATIVE_COVERED" == true ]]; then args+=(--native-covered); fi
         python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" \
           --include-candidate-gate --solutions obj/ci-product "${args[@]}" > "$plan"
         echo "native-test-stage=$(jq -r '.native_test_rids | length > 0' "$plan")" >> "$GITHUB_OUTPUT"

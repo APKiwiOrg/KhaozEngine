@@ -60,7 +60,8 @@ def without_pch(entry):
 def first_party_units(build):
     entries = read_compile_commands((build / "compile_commands.json").read_bytes())
     for entry, directory, source in include_guard.first_party_entries(entries, build, NATIVE / "third_party"):
-        if source.name not in CMAKE_PCH_HEADERS:
+        # A target that only makes a second header for another one has an empty source.
+        if source.name not in CMAKE_PCH_HEADERS and source.stat().st_size > 0:
             plain, _ = without_pch(entry)
             yield plain, directory, source
 

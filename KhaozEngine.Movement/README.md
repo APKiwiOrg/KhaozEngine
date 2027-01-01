@@ -509,10 +509,9 @@ route's own map. Compare it with other waypoints of that route and do not index 
 #### A profile over loaded blocks
 
 Inside the engine a `GroundNavigation` can also stand on a [path world](../native/README.md#path-worlds), whose blocks
-a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet. A profile
-with `AllowTerrainDescents` refuses it with `NotSupportedException` and keeps its whole map, because the blocks do not
-hold what a body compares with the shapes of a slope. While every block that a mover asks about is loaded,
-`MoveToRange` and `GroundPursuit` walk as on the whole map, bit for bit, with two exceptions. A sliced plan can be
+a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet, and any profile
+can stand on one. While every block that a mover asks about is loaded, `MoveToRange` and `GroundPursuit` walk as on the
+whole map, bit for bit, with two exceptions. A sliced plan can be
 ready on another call, because its work units differ. And where a deck lies so near above the floor that nothing
 beside the middle of a column tells the level, a mover with `CarryThroughStraightRuns` steps onto each middle, and a
 pursuit lets `AllowsSegment` decide. Under a deck 0.42 m over the floor the walks of a 0.4 m body took at most a tenth
@@ -538,6 +537,9 @@ described below.
   body. Changes to a waiting goal can start a new request after the normal replan cooldown. Ground beside a goal is not
   waited for, only a column whose centre lies in the square of the goal. A mover made to go on without missing blocks
   takes them for closed ground and walks as far as the loaded map allows.
+- The list can name a block that is loaded. Its file then does not fit that of a loaded neighbour, and the loader has to
+  bring the current file of its square again. A loader that skips loaded blocks lets the body wait for good. An edit in
+  one block can change the files of the squares around it as well, and all of them have to be replaced.
 - A mover that stands before its waypoint for three seconds drops its route and plans once more from where it stands.
   When it stands for three more seconds at the same place, it latches `Blocked` with the ends that `Stall` has, without
   any option. Time passes only while the body does not come nearer, from one tick to the next and in the plane. So one
@@ -579,15 +581,20 @@ described below.
   with a last look at its route. Until then a change makes the mover plan again or wait with `WaitingForPath`, and one
   that only stands at the edge holds nothing. From then on the map may change as it likes: the run and the fall go as
   the preview proved them or are given up, and the held blocks tell the landing. The hold begins with the run and not
-  when the body leaves the ground, because from the first step of the run on no route begins where the body stands, on
-  a whole map either. It ends on the landing, with `Reset`, with another route, with the path world and when the body
-  swims. On the ground it also ends with every tick that does not go on in the run: the body stalls, jumps or commits
-  to another movement, the water gives no answer, or the tick throws. When that leaves the body as it was, the run takes
-  a new hold and goes on while the route is still current. Otherwise it is given up, and the mover plans from where the
-  body stands, which beside the edge can end in `Unreachable`. The loader waits for what falling bodies
-  hold once their old blocks fill the budget. So a host that stops ticking a mover on its way down calls `Reset` or lets
-  go of the mover.
-- A route down a slope, which the blocks can hold all the same, is refused with `UnsupportedTransition`.
+  when the body leaves the ground, because from the first step of the run on no route begins where the body stands, on a
+  whole map either. It ends on the landing, with `Reset`, with another route, with the path world and when the body
+  swims. When the path world ends while the drop decides about a step, the body does not leave the ground, and one in
+  the air falls without steering. On the ground it also ends with every tick that does not go on in the run: the body
+  stalls, jumps or commits to another movement, the water gives no answer, or the tick throws. When that leaves the body
+  as it was, the run takes a new hold and goes on while the route is still current. Otherwise it is given up, and the
+  mover plans from where the body stands, which beside the edge can end in `Unreachable`. The loader waits for what
+  falling bodies hold once their old blocks fill the budget. So a host that stops ticking a mover on its way down calls
+  `Reset` or lets go of the mover.
+- A drop down a slope goes the same way. The [record](../native/README.md#path-world-pieces) of it in the file of its
+  source has the faces under its way. The mover reads it once, when it stands before the drop, in one step with a look
+  at its route, and keeps its own copy until it has landed or plans anew. From then on it compares the live shapes with
+  that copy. When the shapes changed and the map did not hear of it, the mover says `Blocked` with
+  `ContactDropRuntimeRefusal.ShapesChanged`, as on a whole map, even where every column stayed as it was.
 - `AllowsSegment` answers false where a block is missing. `FindStands` lists the places on the loaded blocks and
   answers `Partial` when the square reaches a missing one, or when the map changed while it read the blocks one by one.
 
@@ -1079,6 +1086,8 @@ The terrain follower returns a zero-input `Dropping` command for terminal Hold a
 next supplied body authenticates that command. A later Walk cannot replace the Hold before submission.
 A missing retained dependency returns `Blocked` with `RangeSteering.DropRefusal` set to
 `ContactDropRuntimeRefusal.DependencyMissing`, ending that attempt without sharp fallback or a host exception.
+`ContactDropRuntimeRefusal.ShapesChanged` beside `Blocked` means that the live shapes are not the ones that the map was
+baked from. Bake the map again with the engine that runs it.
 
 In format 3, disabled profiles encode those four appended values as 0, 1, 1 and false. Enabled profiles
 retain their actual flight inputs. The 13 added identity bytes per profile change neither the layer layout

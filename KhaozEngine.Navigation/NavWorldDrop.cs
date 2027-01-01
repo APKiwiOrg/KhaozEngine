@@ -15,6 +15,9 @@ internal sealed unsafe class NavWorldDrop(NavPathWorld world, NavPathStands stan
 {
     private NavNativeHandle? _hold;
 
+    /// <summary>What the file of the source keeps of a drop down a slope, and nothing for one over an edge.</summary>
+    internal NavWorldDescent? Descent { get; init; }
+
     /// <summary>The time of one slice and the most slices with which the bake proved the drop.</summary>
     internal (float Seconds, int Count) Slices => (trial.slice_seconds, (int)trial.slices);
 

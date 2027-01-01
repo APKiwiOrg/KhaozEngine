@@ -7,7 +7,8 @@ using static KhaozEngine.Native.Interop.khaoz_canvas_kind;
 
 namespace KhaozEngine.Tests.Gui;
 
-internal sealed class CanvasRowRecord(CanvasRecordNames names)
+/// <summary>Writes canvas rows as text. The short form leaves out every field whose bits are all zero.</summary>
+internal sealed class CanvasRowRecord(CanvasRecordNames names, bool shortForm = false)
 {
     internal int Rows { get; private set; }
     internal int Groups { get; private set; }
@@ -52,8 +53,9 @@ internal sealed class CanvasRowRecord(CanvasRecordNames names)
         output.Append('\n');
     }
 
-    private static void Field(StringBuilder output, string name, ReadOnlySpan<float> values)
+    private void Field(StringBuilder output, string name, ReadOnlySpan<float> values)
     {
+        if (shortForm && RecordBits.AreEmpty(values)) return;
         output.Append('\t').Append(name).Append('=');
         RecordBits.Fields(output, values);
     }

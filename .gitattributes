@@ -66,3 +66,5 @@ native/areas.txt text eol=lf
 native/exports/*.txt text eol=lf
 native/scripts/*.sh text eol=lf
 native/smoke/*.sh text eol=lf
+# The dense canvas record answers are packed bytes.
+KhaozEngine.Gui.Tests/Gui/Fixtures/CanvasRecord/*.br binary

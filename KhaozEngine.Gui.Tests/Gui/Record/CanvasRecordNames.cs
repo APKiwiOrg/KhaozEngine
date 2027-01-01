@@ -42,6 +42,9 @@ internal sealed class CanvasRecordNames(WindowTheme theme)
     internal string Font(ulong token) => _fonts.TryGetValue(token, out string? file)
         ? file : throw new InvalidOperationException("A row references an unregistered font.");
 
+    internal string Texture(TreeViewDrawRig.Texture texture) =>
+        _images.TryGetValue(texture.NativeToken, out string? name) ? name : throw new InvalidOperationException("A sprite references an unregistered picture.");
+
     internal string Picture(ulong token, ReadOnlySpan<float> rectangle)
     {
         if (_images.TryGetValue(token, out string? name)) return name;

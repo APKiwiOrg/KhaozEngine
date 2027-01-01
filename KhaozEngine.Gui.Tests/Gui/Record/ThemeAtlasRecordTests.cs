@@ -35,22 +35,24 @@ public sealed class ThemeAtlasRecordTests
             using var data = assembly.GetManifestResourceStream(name)!;
             size += data.Length;
         }
-        Assert.InRange(size, 1, 600_000);
+        Assert.InRange(size, 1, 900_000);
     }
 
     private static string Record(Theme theme, float[] scales)
     {
         var cases = new System.Collections.Generic.SortedDictionary<float, string>();
-        foreach (float scale in scales)
-        {
-            var output = new StringBuilder();
-            output.Append("case=scale/").Append(RecordBits.Float(scale)).Append('\n');
-            WriteAtlas(output, ThemeAtlasData.Build(theme, scale), crop: true);
-            cases.Add(scale, output.ToString());
-        }
+        foreach (float scale in scales) cases.Add(scale, RecordScale(theme, scale));
         var advanced = new StringBuilder();
         RecordPacking(advanced);
         return "theme-atlas-record-v1\n" + string.Concat(cases.Values) + advanced;
+    }
+
+    private static string RecordScale(Theme theme, float scale)
+    {
+        var output = new StringBuilder();
+        output.Append("case=scale/").Append(RecordBits.Float(scale)).Append('\n');
+        WriteAtlas(output, ThemeAtlasData.Build(theme, scale), crop: true);
+        return output.ToString();
     }
 
     private static void RecordPacking(StringBuilder output)
@@ -91,7 +93,7 @@ public sealed class ThemeAtlasRecordTests
         ThemeReaderRecordTests.WriteRefusal(output, Assert.Throws<ThemeRefusedException>(draw));
     }
 
-    private static void WriteAtlas(StringBuilder output, ThemeAtlasData atlas, bool crop)
+    internal static void WriteAtlas(StringBuilder output, ThemeAtlasData atlas, bool crop)
     {
         for (int page = 0; page < atlas.Pages.Length; page++)
         {

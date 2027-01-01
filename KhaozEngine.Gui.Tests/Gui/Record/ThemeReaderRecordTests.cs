@@ -14,6 +14,8 @@ namespace KhaozEngine.Tests.Gui;
 
 public sealed class ThemeReaderRecordTests
 {
+    private static readonly RecordLines Lines = new("theme-reader-record-v1", "theme-reader-dictionary-v1");
+
     [Fact]
     public void Reader_answers_match_the_collected_theme_files()
     {
@@ -21,32 +23,35 @@ public sealed class ThemeReaderRecordTests
         using var gzip = new GZipStream(archive, CompressionMode.Decompress);
         var corpus = JsonSerializer.Deserialize<ReaderCorpus>(gzip)!;
         Assert.NotEmpty(corpus.Cases);
-        var filesById = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        foreach (var (id, blob) in corpus.Blobs)
-            filesById.Add(id, Bytes(blob));
-
-        var fixtures = new ThemeFixture[corpus.Cases.Length];
+        ThemeFixture[] fixtures = Unpack(corpus);
         string first, second;
         try
         {
-            for (int i = 0; i < fixtures.Length; i++)
-            {
-                var packed = corpus.Cases[i];
-                var files = Array.ConvertAll(packed.Files, file => new ReaderFile(file.Name, filesById[file.Blob]));
-                fixtures[i] = new ThemeFixture();
-                new ReaderInput(packed.Theme, packed.Notices, packed.Folders, files).Replay(fixtures[i]);
-            }
             first = Record(corpus, fixtures, reverse: false);
             second = Record(corpus, fixtures, reverse: true);
         }
         finally
         {
-            foreach (var fixture in fixtures) fixture?.Dispose();
+            foreach (var fixture in fixtures) fixture.Dispose();
         }
         string? reordered = RecordGolden.Difference("Reader reordered", first, second);
         Assert.True(reordered is null, reordered);
-        string? difference = RecordGolden.Check("Reader", Pack(first), Expand);
+        string? difference = RecordGolden.Check("Reader", Lines.Pack(first), Lines.Expand);
         Assert.True(difference is null, difference);
+    }
+
+    private static ThemeFixture[] Unpack(ReaderCorpus corpus)
+    {
+        var filesById = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var (id, blob) in corpus.Blobs)
+            filesById.Add(id, Bytes(blob));
+        return Array.ConvertAll(corpus.Cases, packed =>
+        {
+            var fixture = new ThemeFixture();
+            var files = Array.ConvertAll(packed.Files, file => new ReaderFile(file.Name, filesById[file.Blob]));
+            new ReaderInput(packed.Theme, packed.Notices, packed.Folders, files).Replay(fixture);
+            return fixture;
+        });
     }
 
     private static string Record(ReaderCorpus corpus, ThemeFixture[] fixtures, bool reverse)
@@ -55,23 +60,27 @@ public sealed class ThemeReaderRecordTests
         for (int index = 0; index < records.Length; index++)
         {
             int i = reverse ? records.Length - index - 1 : index;
-            var packed = corpus.Cases[i];
-            var fixture = fixtures[i];
-            var output = new StringBuilder();
-            output.Append("case=").Append(i).Append('/').Append(packed.Theme).Append('\n');
-            try
-            {
-                var document = ThemeStack.Read(fixture.Library, packed.Theme);
-                var theme = ThemeReader.Build(document, packed.Theme, packed.Notices);
-                ThemeTableRecord.Write(output, theme, document);
-            }
-            catch (ThemeRefusedException error)
-            {
-                WriteRefusal(output, error);
-            }
-            records[i] = output.ToString();
+            records[i] = RecordCase(corpus, fixtures, i);
         }
         return "theme-reader-record-v1\n" + string.Concat(records) + RecordFontRefusals() + RecordUnknownFields();
+    }
+
+    private static string RecordCase(ReaderCorpus corpus, ThemeFixture[] fixtures, int i)
+    {
+        var packed = corpus.Cases[i];
+        var output = new StringBuilder();
+        output.Append("case=").Append(i).Append('/').Append(packed.Theme).Append('\n');
+        try
+        {
+            var document = ThemeStack.Read(fixtures[i].Library, packed.Theme);
+            var theme = ThemeReader.Build(document, packed.Theme, packed.Notices);
+            ThemeTableRecord.Write(output, theme, document);
+        }
+        catch (ThemeRefusedException error)
+        {
+            WriteRefusal(output, error);
+        }
+        return output.ToString();
     }
 
     internal static void WriteRefusal(StringBuilder output, ThemeRefusedException error) =>
@@ -122,46 +131,6 @@ public sealed class ThemeReaderRecordTests
             WriteRefusal(output, Assert.Throws<ThemeRefusedException>(() => ThemeReader.Read(fixture.Theme.Library, ThemeFixture.Main)));
         }
         return output.ToString();
-    }
-
-    private static string Pack(string expanded)
-    {
-        var dictionary = new Dictionary<string, int>(StringComparer.Ordinal);
-        var definitions = new StringBuilder("theme-reader-dictionary-v1\n");
-        var cases = new StringBuilder("cases\n");
-        using var input = new StringReader(expanded);
-        _ = input.ReadLine();
-        while (input.ReadLine() is { } line)
-        {
-            if (line.StartsWith("case=", StringComparison.Ordinal))
-            {
-                cases.Append(line).Append('\n');
-                continue;
-            }
-            if (!dictionary.TryGetValue(line, out int id))
-            {
-                id = dictionary.Count;
-                dictionary.Add(line, id);
-                definitions.Append(line).Append('\n');
-            }
-            cases.Append(id).Append('\n');
-        }
-        return definitions.Append(cases).ToString();
-    }
-
-    private static string Expand(string packed)
-    {
-        using var source = new StringReader(packed);
-        if (source.ReadLine() != "theme-reader-dictionary-v1")
-            throw new InvalidDataException("Unknown reader dictionary format.");
-        var definitions = new List<string>();
-        while (source.ReadLine() is { } definition && definition != "cases")
-            definitions.Add(definition);
-        var text = new StringBuilder("theme-reader-record-v1\n");
-        while (source.ReadLine() is { } line)
-            text.Append(line.StartsWith("case=", StringComparison.Ordinal) ? line :
-                definitions[int.Parse(line, CultureInfo.InvariantCulture)]).Append('\n');
-        return text.ToString();
     }
 
     private static byte[] Bytes(PackedBlob blob) => blob switch

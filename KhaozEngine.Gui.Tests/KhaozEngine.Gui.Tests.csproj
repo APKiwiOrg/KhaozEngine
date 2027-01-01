@@ -24,7 +24,7 @@
     <EmbeddedResource Include="Gui/Fixtures/PLAY_CHANGELOG.md">
       <LogicalName>PLAY_CHANGELOG.md</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Gui/Fixtures/CanvasRecord/*.gz;Gui/Fixtures/CanvasRecord/*.png;Gui/Fixtures/CanvasRecord/theme.json" />
+    <EmbeddedResource Include="Gui/Fixtures/CanvasRecord/*.gz;Gui/Fixtures/CanvasRecord/*.br;Gui/Fixtures/CanvasRecord/*.png;Gui/Fixtures/CanvasRecord/*.json" />
     <EmbeddedResource Include="Gui/Fixtures/NeutralTheme.json">
       <LogicalName>NeutralTheme.json</LogicalName>
     </EmbeddedResource>

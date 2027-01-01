@@ -43,15 +43,23 @@ internal sealed class CanvasRecordScene : IDisposable
     private readonly CanvasRowRecord _record;
     private readonly UiViewport _points;
     private readonly DesignViewport _design;
+    private readonly StringBuilder _uploads = new();
+    private readonly string _firstUploads = "";
+    private readonly WindowTheme? _theme;
     private StringBuilder? _output;
 
-    internal CanvasRecordScene(CanvasRecordFixture fixture, int screen, ILogger? log = null, bool development = false)
+    internal CanvasRecordScene(CanvasRecordFixture fixture, int screen, ILogger? log = null, bool development = false,
+        string? theme = ThemeFixture.Main)
     {
         var size = screen switch
         {
             1 => (2560u, 1440u),
             2 => (3840u, 2160u),
             3 => (1280u, 720u),
+            4 => (1499u, 900u),
+            5 => (1500u, 899u),
+            6 => (1500u, 900u),
+            7 => (2400u, 1215u),
             _ => (1920u, 1080u)
         };
         _target = new(size.Item1, size.Item2);
@@ -59,30 +67,50 @@ internal sealed class CanvasRecordScene : IDisposable
         _design = new(Width * 4 / 5, Height * 4 / 5);
         _design.Update(Width, Height);
         _rig.CommandList.SetFramebuffer(_target);
-        Theme = log is null && !development
-            ? WindowTheme.Attach(Batch, fixture.Theme.Library, ThemeFixture.Main)
-            : new WindowTheme(Batch, fixture.Theme.Library, ThemeFixture.Main, log, development);
+        if (theme is null)
+        {
+            _record = new(null!);
+            _rig.CommandList.SpriteDraw = call =>
+            {
+                if (_output is { } output) SpriteRecord.Sum(output, call);
+            };
+            return;
+        }
+        _rig.TextureUpload = (texture, region, data) => SpriteRecord.Upload(_uploads, texture, region, data);
+        _theme = log is null && !development
+            ? WindowTheme.Attach(Batch, fixture.Theme.Library, theme)
+            : new WindowTheme(Batch, fixture.Theme.Library, theme, log, development);
         Theme.BeginFrame(Width, Height, 0);
         Theme.PendingPreparation?.GetAwaiter().GetResult();
         Theme.BeginFrame(Width, Height, 0);
         var names = new CanvasRecordNames(Theme);
         names.Register(NativeCanvas.Token(White.Handle), "fixture:white");
-        _record = new(names);
+        names.Register(NativeCanvas.Token(Gear.Handle), "fixture:gear");
+        _firstUploads = _uploads.ToString();
+        _record = new(names, shortForm: theme != ThemeFixture.Main);
         Batch.CanvasRecorder = rows =>
         {
             if (_output is { } output) _record.Group(output, rows);
         };
-        _rig.CommandList.SpriteDraw = () => _output?.Append("sprite-draw\n");
+        _rig.CommandList.SpriteDraw = call =>
+        {
+            if (_output is { } output) SpriteRecord.Draw(output, names, call);
+        };
     }
 
     internal int Width => (int)_target.Width;
     internal int Height => (int)_target.Height;
     internal SpriteBatch Batch => _rig.Batch;
     internal Texture2D White => _rig.White;
-    internal WindowTheme Theme { get; }
-    internal SpriteFont Font => Theme.Font("text", Case.Pass);
+    internal Texture2D Gear => field ??= _rig.Picture(24, 16);
+    internal string Uploads => _firstUploads;
+    internal WindowTheme Theme => _theme!;
+    internal SpriteFont Font => _theme?.Font("text", Case.Pass) ?? _rig.Font;
+    internal SpriteFont FontOf(string style) => _theme?.Font(style) ?? _rig.Font;
+    internal SpriteFont PartFontOf(string style) => _theme?.PartFont(style, ThemePass.Default) ?? _rig.Font;
     internal CanvasCase Case { get; private set; } = null!;
     internal int Rows => _record.Rows;
+    internal int FrameLimit { private get; set; } = int.MaxValue;
     internal bool RefuseTextureUpload { set => _rig.RefuseTextureUpload = value; }
     internal InputState FrameInput { get; private set; } = default!;
 
@@ -90,8 +118,11 @@ internal sealed class CanvasRecordScene : IDisposable
     {
         Case = variant;
         _record.BeginCase();
-        Theme.SteadyGlow = Case.Steady;
-        Theme.ReduceMotion = Case.Reduce;
+        if (_theme is not null)
+        {
+            _theme.SteadyGlow = Case.Steady;
+            _theme.ReduceMotion = Case.Reduce;
+        }
         Prepare(0);
         output.Append("case=").Append(Case.Name).Append("\tscreen=").Append(Width).Append('x').Append(Height).Append('\n');
         _output = output;
@@ -133,7 +164,9 @@ internal sealed class CanvasRecordScene : IDisposable
 
     internal void At(double time, Action draw)
     {
+        if (FrameLimit-- <= 0) _output = null;
         Prepare(time);
+        _rig.CommandList.Begin();
         Batch.NewFrame(_rig.CommandList, Width, Height);
         if (Case.Pass is ThemePass.Points or ThemePass.Design)
         {
@@ -149,9 +182,35 @@ internal sealed class CanvasRecordScene : IDisposable
     private void Prepare(double time)
     {
         if (Case.Expanded)
-            ((IFrameTheme)Theme).Prepare(Width, Height, time, 1, _points.ScaleX, _design.ScaleX);
-        else Theme.BeginFrame(Width, Height, time);
+            ((IFrameTheme?)_theme)?.Prepare(Width, Height, time, 1, _points.ScaleX, _design.ScaleX);
+        else _theme?.BeginFrame(Width, Height, time);
     }
+
+    /// <summary>One frame through a viewport of the case, such as one that stretches or starts outside the target.</summary>
+    internal void Through(IDesignViewport viewport, double time, Action draw, float unit = 1)
+    {
+        if (FrameLimit-- <= 0) _output = null;
+        ((IFrameTheme?)_theme)?.Prepare(Width, Height, time, unit, viewport.ScaleX, viewport.ScaleX);
+        _rig.CommandList.Begin();
+        Batch.NewFrame(_rig.CommandList, Width, Height);
+        Batch.Begin(viewport, SamplerMode.Point);
+        draw();
+        Batch.End();
+    }
+
+    /// <summary>Gives the theme another size and waits until its pictures have it too.</summary>
+    internal void Resize(float playerSize, double time)
+    {
+        Theme.PlayerSize = playerSize;
+        Before(time, () => { });
+        Theme.PendingPreparation?.GetAwaiter().GetResult();
+        Before(time, () => { });
+    }
+
+    /// <summary>Writes a value that a call gave back beside the rows that it made.</summary>
+    internal void Note(string name, string value) => _output?.Append(name).Append('=').Append(value).Append('\n');
+
+    internal void Note(string name, Rect value) => Note(name, RecordBits.Four(new(value.X, value.Y, value.Width, value.Height)));
 
     internal void Before(double time, Action draw)
     {
@@ -161,19 +220,19 @@ internal sealed class CanvasRecordScene : IDisposable
         finally { _output = output; }
     }
 
-    internal InputState Input(Vector2 position, bool down = false, bool edge = false, bool release = false, Key? key = null)
+    internal InputState Input(Vector2 position, bool down = false, bool edge = false, bool release = false, Key? key = null, float scroll = 0)
     {
         HashSet<MouseButton> buttons = down ? [MouseButton.Left] : [];
         HashSet<MouseButton> pressed = edge ? [MouseButton.Left] : [];
         HashSet<Key> keys = key is { } typed ? [typed] : [];
         HashSet<MouseButton> released = release ? [MouseButton.Left] : [];
-        return new(keys, keys, new HashSet<Key>(), buttons, pressed, position, Vector2.Zero, 0, Width, Height,
+        return new(keys, keys, new HashSet<Key>(), buttons, pressed, position, Vector2.Zero, scroll, Width, Height,
             mouseReleased: released);
     }
 
     public void Dispose()
     {
-        Theme.Dispose();
+        _theme?.Dispose();
         _target.Dispose();
         _rig.Dispose();
     }

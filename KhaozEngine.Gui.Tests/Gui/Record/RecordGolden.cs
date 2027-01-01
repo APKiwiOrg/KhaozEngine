@@ -10,20 +10,21 @@ internal static class RecordGolden
 {
     internal const string Renew = "KE_UI_RECORD_RENEW";
 
-    internal static string? Check(string name, string actual, Func<string, string>? expand = null)
+    internal static string? Check(string name, string actual, Func<string, string>? expand = null, bool dense = false)
     {
+        string file = name + (dense ? ".txt.br" : ".txt.gz");
         if (Environment.GetEnvironmentVariable(Renew) is { Length: > 0 } folder)
         {
             Directory.CreateDirectory(folder);
-            using var stream = File.Create(Path.Combine(folder, name + ".txt.gz"));
-            using var gzip = new GZipStream(stream, CompressionLevel.SmallestSize);
-            using var writer = new StreamWriter(gzip, new UTF8Encoding(false));
+            using var stream = File.Create(Path.Combine(folder, file));
+            using Stream packer = dense ? new BrotliStream(stream, CompressionLevel.SmallestSize) : new GZipStream(stream, CompressionLevel.SmallestSize);
+            using var writer = new StreamWriter(packer, new UTF8Encoding(false));
             writer.Write(actual);
             return $"{name}: renewed. Rebuild and run without {Renew}.";
         }
 
-        using var packed = CanvasRecordFixture.Open(name + ".txt.gz");
-        using var inflater = new GZipStream(packed, CompressionMode.Decompress);
+        using var packed = CanvasRecordFixture.Open(file);
+        using Stream inflater = dense ? new BrotliStream(packed, CompressionMode.Decompress) : new GZipStream(packed, CompressionMode.Decompress);
         using var reader = new StreamReader(inflater, Encoding.UTF8);
         string expected = reader.ReadToEnd();
         return expand is null || expected == actual ? Difference(name, expected, actual) :

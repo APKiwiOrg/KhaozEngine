@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using KhaozEngine.Imaging;
 using KhaozEngine.Render2D;
@@ -13,12 +14,7 @@ internal sealed class CanvasRecordFixture : IDisposable
 
     internal CanvasRecordFixture()
     {
-        using (Stream stream = Open("theme.json"))
-        using (var bytes = new MemoryStream())
-        {
-            stream.CopyTo(bytes);
-            Theme.WriteFile("theme.json", bytes.ToArray());
-        }
+        CopyTheme("theme.json", ThemeFixture.Main);
         Theme.WriteFile("primary.ttf", DefaultFont.Bytes);
         Theme.WriteFile("alternate.ttf", DefaultFont.Bytes);
         Picture("tile", 12, 8, 1);
@@ -27,10 +23,69 @@ internal sealed class CanvasRecordFixture : IDisposable
         Picture("badge", 12, 8, 4);
     }
 
+    internal const string Detail = "detail";
+
+    /// <summary>Adds the theme in which every number, side and state differs from its neighbours.</summary>
+    internal CanvasRecordFixture WithDetail()
+    {
+        Theme.Offer(Detail);
+        CopyTheme("detail.json", Detail);
+        Picture("walk", 10, 12, 5, Detail);
+        Picture("stroll", 10, 12, 6, Detail);
+        Picture("plate", 21, 15, 7, Detail);
+        Picture("post", 7, 16, 8, Detail);
+        Picture("beam", 16, 7, 9, Detail);
+        Picture("stamp", 11, 9, 10, Detail);
+        Picture("stamp.twin", 11, 9, 11, Detail);
+        Picture("tight", 9, 7, 12, Detail);
+        Picture("tight.twin", 9, 7, 13, Detail);
+        Flat("blank", 1, 0, 0, 0, 0);
+        Flat("ruby", 1, 255, 0, 0, 255);
+        Flat("long", 4096, 90, 160, 210, 170);
+        return this;
+
+        void Flat(string name, int width, params byte[] color) =>
+            Save(name, PngWriter.Encode([.. Enumerable.Repeat(color, width).SelectMany(pixel => pixel)], width, 1), Detail);
+    }
+
+    internal const string Naked = "naked";
+
+    /// <summary>Adds the theme that gives no pad, no smallest size, no gap and no icons.</summary>
+    internal CanvasRecordFixture WithNaked()
+    {
+        Theme.Offer(Naked);
+        return WithOneFont("naked.json", Naked);
+    }
+
+    internal const string Tiny = "tiny";
+
+    /// <summary>Adds the theme whose pads, gaps and smallest sizes are all half a unit.</summary>
+    internal CanvasRecordFixture WithTiny()
+    {
+        Theme.Offer(Tiny);
+        return WithOneFont("tiny.json", Tiny);
+    }
+
+    private CanvasRecordFixture WithOneFont(string resource, string theme)
+    {
+        CopyTheme(resource, theme);
+        Theme.WriteFile("only.ttf", DefaultFont.Bytes, theme);
+        Picture("dot", 7, 5, 14, theme);
+        return this;
+    }
+
+    private void CopyTheme(string resource, string theme)
+    {
+        using Stream stream = Open(resource);
+        using var bytes = new MemoryStream();
+        stream.CopyTo(bytes);
+        Theme.WriteFile("theme.json", bytes.ToArray(), theme);
+    }
+
     internal static Stream Open(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceRoot + name)
         ?? throw new FileNotFoundException("Canvas record fixture is missing.", name);
 
-    private void Picture(string name, int width, int height, int seed)
+    private void Picture(string name, int width, int height, int seed, string theme = ThemeFixture.Main)
     {
         var rgba = new byte[width * height * 4];
         for (int y = 0; y < height; y++)
@@ -42,8 +97,12 @@ internal sealed class CanvasRecordFixture : IDisposable
             rgba[at + 2] = (byte)(25 + ((x + y) * 11 + seed * 61) % 210);
             rgba[at + 3] = (byte)((x + 2 * y + seed) % 4 * 85);
         }
-        byte[] picture = PngWriter.Encode(rgba, width, height);
-        Theme.WriteFile(name + ".png", picture);
+        Save(name, PngWriter.Encode(rgba, width, height), theme);
+    }
+
+    private void Save(string name, byte[] picture, string theme)
+    {
+        Theme.WriteFile(name + ".png", picture, theme);
         if (Environment.GetEnvironmentVariable(RecordGolden.Renew) is { Length: > 0 } folder)
         {
             Directory.CreateDirectory(folder);

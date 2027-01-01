@@ -1,4 +1,5 @@
 #include "scene_owner_capture.hpp"
+#include "scene_paint.hpp"
 
 #include "answer_errors.hpp"
 #include "building_intent.hpp"
@@ -100,6 +101,9 @@ class scene_owner_capture::owner_rows {
         capture_.output_.poses.try_emplace(key, effective.pose);
         const auto bounds = scene_value(scene_child_bounds(world, effective.pose, capture_.shapes_, capture_.scan_));
         add(world, bounds, false, effective.pose);
+        if (capture_.paint_)
+            if (const auto* surface = std::get_if<prefab_surface_child>(&world.value))
+                capture_.paint_->add(id_, *surface, effective.pose, capture_.scan_);
         if (const auto* marker = std::get_if<prefab_marker>(&world.value); marker && marker->height_mode == "Support")
             owner_.marker_seats.push_back({key.id, marker->position, effective.pose});
     }

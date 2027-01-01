@@ -18,4 +18,9 @@ struct scene_effective_input {
                                                                std::span<const std::string_view> declared,
                                                                bool compose_native);
 
+[[nodiscard]] scene_effective_input make_scene_effective_input(const std::shared_ptr<const scene_generation>& source,
+                                                               scene_merge_result owners, scene_native_input native,
+                                                               std::span<const std::string_view> declared,
+                                                               bool compose_native, scene_paint_input paint);
+
 } // namespace khaoz::worlddata::map

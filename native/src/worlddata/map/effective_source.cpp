@@ -39,6 +39,7 @@ struct effective_bound_patch {
     const effective_patch_input* input;
     membership_rect bounds;
     const effective_surface* surface;
+    const effective_surface* paint_target;
 };
 static_assert(sizeof(effective_bound_patch) <= 96);
 
@@ -113,13 +114,9 @@ class effective_session final : public acquisition_source {
                             if (last != row.surface) {
                                 last = row.surface;
                                 paint.reset();
-                                if (last->ground.role == static_cast<std::uint8_t>(surface_role::paint_override) &&
-                                    last->paint_target)
-                                    if (const auto target = data_->surfaces.find(*last->paint_target);
-                                        target != data_->surfaces.end())
-                                        paint =
-                                            paint_search_cells(window, {last->ground.frame, last->pose},
-                                                               {target->second->ground.frame, target->second->pose});
+                                if (const auto* target = row.paint_target)
+                                    paint = paint_search_cells(window, {last->ground.frame, last->pose},
+                                                               {target->ground.frame, target->pose});
                             }
                             const auto& patch = row.input->patch->data();
                             if (paint) {
@@ -306,7 +303,12 @@ lattice_result<effective_source> effective_source::build(effective_source_input 
             if (auto error = validate_surface_digest(row.digest))
                 reject(*error);
             const auto& descriptor = lookup(patch.key.surface_id);
-            data->patches.push_back({&row, geometry.patch(patch), &descriptor});
+            const auto target = descriptor.ground.role == static_cast<std::uint8_t>(surface_role::paint_override) &&
+                                        descriptor.paint_target
+                                    ? all.find(*descriptor.paint_target)
+                                    : all.end();
+            data->patches.push_back(
+                {&row, geometry.patch(patch), &descriptor, target == all.end() ? nullptr : target->second});
         }
         std::vector<effective_record_extent> records;
         for (const auto& row : data->patches) {

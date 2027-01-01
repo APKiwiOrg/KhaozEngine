@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstdint>
 #include <iterator>
 #include <memory>
 #include <ostream>
@@ -178,4 +180,66 @@ TEST_CASE("a leaning wall is refused by the window between its chains" *
             CHECK(std::get<refusal>(ground).reason == refusal_reason::geometry_vertex_sequence_invalid);
             CHECK(std::get<refusal>(ground).record_id().view() == "prefab/tower/Record/slope");
         });
+}
+
+TEST_CASE("fine ground has the same paint feather in a scene window and the whole map" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    using namespace map_scene_trace;
+    const auto file = map_prefab_inventory_trace::file("fixtures/map/paint-search/fine-paint-fade.json");
+    const auto map = map_trace::opened(open_map::from_memory(file));
+    const auto source = capture(*map, "river");
+    const auto scope = [](float_xz min, float_xz max) {
+        scene_scope window{};
+        window.surfaces.minimum = min;
+        window.surfaces.maximum = max;
+        window.surfaces.roles = scene_roles;
+        window.draw = {min.x, -10, min.z, max.x, 10, max.z};
+        window.channels = scene_channels::terrain;
+        return window;
+    };
+    const auto narrow = acquire_scene(*map, source, scope({.75F, -.75F}, {1, -.25F})).scene;
+    const auto whole = acquire_scene(*map, source, scope({-2, -3}, {18, 2})).scene;
+    REQUIRE(narrow);
+    REQUIRE(whole);
+    CHECK(std::ranges::any_of(narrow->patches(),
+                              [](const auto& p) { return p.patch->data().key.surface_id == "painter"; }));
+    CHECK_FALSE(std::ranges::any_of(narrow->patches(),
+                                    [](const auto& p) { return p.patch->data().key.surface_id == "coarse-painter"; }));
+
+    const auto inside = [](const scoped_scene& scene) {
+        const auto prepared = prepare_terrain_window(scene.surface_view(), scene.product().paint_regions());
+        REQUIRE(std::holds_alternative<terrain_window_input>(prepared));
+        const auto meshed = mesh_terrain_window(std::get<terrain_window_input>(prepared));
+        REQUIRE(std::holds_alternative<terrain_window_mesh>(meshed));
+        const auto& window = std::get<terrain_window_mesh>(meshed);
+        std::vector<std::array<std::uint32_t, 23>> output;
+        bool feathers = false;
+        const auto bits = [](float value) { return std::bit_cast<std::uint32_t>(value); };
+        for (const auto& part : window.parts) {
+            for (std::size_t face = part.face_first; face < part.face_first + part.face_count; ++face) {
+                const auto& triangle = window.mesh.triangles[face];
+                std::array<std::uint32_t, 23> row{triangle.underlay, triangle.overlay};
+                bool in_scope = true;
+                bool blends = false;
+                for (std::size_t vertex = 0; vertex < 3; ++vertex) {
+                    const auto& point =
+                        window.mesh.vertices[part.vertex_first + window.mesh.indices[3 * face + vertex]];
+                    const auto x = point.position.x + static_cast<float>(part.anchor.x);
+                    const auto y = point.position.y + static_cast<float>(part.anchor.y);
+                    const auto z = point.position.z + static_cast<float>(part.anchor.z);
+                    in_scope &= x >= .75F && x <= 1 && z >= -.75F && z <= -.25F;
+                    blends |= point.blend > 0 && point.blend < 1;
+                    const std::array values{x, y, z, point.normal.x, point.normal.y, point.normal.z, point.blend};
+                    std::ranges::transform(values, row.begin() + static_cast<std::ptrdiff_t>(2 + 7 * vertex), bits);
+                }
+                if (in_scope) {
+                    feathers |= blends;
+                    output.push_back(row);
+                }
+            }
+        }
+        CHECK(feathers);
+        return output;
+    };
+    CHECK(inside(*narrow) == inside(*whole));
 }

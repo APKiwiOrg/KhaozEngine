@@ -184,12 +184,13 @@ internal static class MapSceneAcquisition
                 PatchDigests = nativeDigests,
                 Held = nativeHeld,
             };
+            input = data.Paint.Bring(data, input, windows, scope.Surfaces, owners, nativeIds, admission);
             // The input keeps selected patch payloads. The copied native-set metadata has no further consumer.
             nativeOwnership.Release(MapSceneInventory.SurfaceMetadata(acquiredNative));
             acquiredNative.Patches.Clear(); acquiredNative.Refs.Clear();
             // Foliage has already acquired its complete native read closure. Resolve those admitted payloads directly,
             // so preparation never re-enters storage or spends one point query's page allowance over the whole closure.
-            var resolutionStore = selectedFoliage.Length == 0 ? waterDependencies : null;
+            var resolutionStore = selectedFoliage.Length == 0 && input.ScenePaint is null ? waterDependencies : null;
             var product = resolutionStore?.BorrowResolution(owners, nativeDeclared, scope.Surfaces.Limits, preparation);
             if (product is null)
             {

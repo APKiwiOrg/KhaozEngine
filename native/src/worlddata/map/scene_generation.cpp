@@ -114,6 +114,7 @@ class scene_capture {
                                       output_.foliage_);
         scene_owner_capture owners(picture_.root, output_.assets_, output_.root_digest_, world, output_.contents_,
                                    scan_, foliage);
+        owners.capture_paint(output_.paint_);
         capture_native(owners, *registry, world, foliage, metadata.entries());
         std::vector<root_tile> tile_hashes;
         if (resident) {

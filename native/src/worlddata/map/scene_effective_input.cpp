@@ -27,6 +27,13 @@ struct scene_input_backing {
 scene_effective_input make_scene_effective_input(const std::shared_ptr<const scene_generation>& source,
                                                  scene_merge_result owners, scene_native_input native,
                                                  std::span<const std::string_view> declared, bool compose_native) {
+    return make_scene_effective_input(source, std::move(owners), std::move(native), declared, compose_native, {});
+}
+
+scene_effective_input make_scene_effective_input(const std::shared_ptr<const scene_generation>& source,
+                                                 scene_merge_result owners, scene_native_input native,
+                                                 std::span<const std::string_view> declared, bool compose_native,
+                                                 scene_paint_input paint) {
     auto backing = std::make_shared<scene_input_backing>();
     backing->merged = owners.authored.backing;
     backing->geometry = std::make_shared<scene_geometry_backing>();
@@ -40,6 +47,9 @@ scene_effective_input make_scene_effective_input(const std::shared_ptr<const sce
         if (seen_poses.insert({pose.kind, pose.owner_id}).second)
             backing->transforms.push_back(pose);
     }
+    for (const auto& pose : paint.transforms)
+        if (seen_poses.insert({"Surface", pose.owner_id}).second)
+            backing->transforms.push_back(pose);
     const auto append_pose = [&](scene_dependency_key key) {
         const auto at = source->native().poses.find(key);
         if (at != source->native().poses.end() && seen_poses.insert(key).second)
@@ -61,12 +71,25 @@ scene_effective_input make_scene_effective_input(const std::shared_ptr<const sce
             append_surface(*surface);
         else
             reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Surfaces"));
-    backing->geometry->patches.reserve(backing->geometry->payloads.size());
+    backing->geometry->payloads.reserve(backing->geometry->payloads.size() + paint.patches.size());
+    for (const auto* surface : paint.descriptors) {
+        if (!surface->id)
+            reject(refusal(refusal_reason::schema_value_required).field_path("Surface.Id"));
+        if (seen_surfaces.insert(*surface->id).second)
+            backing->descriptors.push_back(surface);
+    }
+    backing->geometry->patches.reserve(backing->geometry->payloads.size() + paint.patches.size());
     for (const auto& patch : backing->geometry->payloads) {
         const auto* held = patch.held ? &*patch.held : nullptr;
         backing->geometry->patches.push_back({patch.payload.get(), foliage::parse_digest(patch.digest), held});
         for (const auto& record : patch.payload->data().records)
             append_pose({"Record", record.id});
+    }
+    for (auto& patch : paint.patches)
+        backing->geometry->payloads.push_back(std::move(patch));
+    for (const auto& patch : std::span(backing->geometry->payloads).last(paint.patches.size())) {
+        const auto digest = patch.digest.empty() ? std::nullopt : std::optional(foliage::parse_digest(patch.digest));
+        backing->geometry->patches.push_back({patch.payload.get(), digest});
     }
     effective_enumeration_options options;
     options.root_digest = owners.root_digest;

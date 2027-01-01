@@ -25,6 +25,7 @@ internal sealed record MapEffectiveResolutionInput(IReadOnlyList<MapPlacement> P
     internal MapPatchDigests? PatchDigests { get; init; }
     /// <summary>The records in <see cref="Surfaces"/> that count, when a scene has read some patches for one record. Without it all of them do.</summary>
     internal MapHeldRecords? Held { get; init; }
+    internal MapSurfaceSet? ScenePaint { get; init; }
     /// <summary>The roofs of the whole map for a scene that holds a part of it. A whole document answers for itself.</summary>
     internal Scene.MapSceneRoofs? MapRoofs { get; init; }
     internal static MapEffectiveResolutionInput FromDocument(MapDocument document, string rootDigest = "") => new(document.Placements,
@@ -231,6 +232,12 @@ internal static class MapEffectiveResolutionKernel
             MapSurfacePatch copy = patch.Value.Clone();
             if (authored.PatchDigests?.Find(patch.Value) is { } known) digests.Carry(copy, known);
             surfaces.Patches.Add(patch.Key, copy);
+        }
+        if (authored.ScenePaint is { } paint)
+        {
+            surfaces.Refs.AddRange(paint.Refs);
+            foreach (var patch in paint.Patches)
+                surfaces.Patches.Add(patch.Key, patch.Value);
         }
         observer?.EnterStage("ExpandedGeometry");
         string Digest() => MapPrefabJson.Digest("kemap/effective-resources/1", new

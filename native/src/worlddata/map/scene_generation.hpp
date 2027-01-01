@@ -3,6 +3,7 @@
 #include "scene_foliage_metadata.hpp"
 #include "scene_metadata.hpp"
 #include "scene_owners.hpp"
+#include "scene_paint.hpp"
 #include "scene_spatial_index.hpp"
 #include "verified_assets.hpp"
 
@@ -61,6 +62,7 @@ class scene_generation {
     [[nodiscard]] std::shared_ptr<const verified_assets> assets_owner() const noexcept { return assets_; }
     [[nodiscard]] std::shared_ptr<const map_lease> lease_owner() const noexcept { return lease_; }
     [[nodiscard]] const scene_owners& contents() const noexcept { return contents_; }
+    [[nodiscard]] const scene_paint_catalog& paint() const noexcept { return paint_; }
     [[nodiscard]] const scene_native_rows& native() const noexcept { return native_; }
     [[nodiscard]] std::span<const scene_resource* const> metadata() const noexcept { return ordered_; }
     [[nodiscard]] const scene_foliage_metadata& foliage_metadata() const noexcept { return foliage_; }
@@ -92,6 +94,7 @@ class scene_generation {
     std::vector<const scene_resource*> ordered_;
     std::string root_digest_;
     std::string digest_;
+    scene_paint_catalog paint_;
 };
 
 [[nodiscard]] std::string scene_patch_id(patch_key_view key);

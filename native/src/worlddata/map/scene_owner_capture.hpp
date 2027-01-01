@@ -6,12 +6,14 @@
 namespace khaoz::worlddata::map {
 
 class scene_foliage_capture;
+class scene_paint_catalog;
 
 class scene_owner_capture {
   public:
     scene_owner_capture(std::shared_ptr<const map_root> root, std::shared_ptr<const verified_assets> assets,
                         std::string_view digest, scene_box world, scene_owners& output, scene_scan& scan,
                         scene_foliage_capture& foliage);
+    void capture_paint(scene_paint_catalog& paint) noexcept { paint_ = &paint; }
     void add_placement(prefab_placement value, map_tile_coord storage);
     void add_globals(const scene_owners::record_places& records);
     [[nodiscard]] effective_transform native_pose(scene_dependency_key name) const noexcept;
@@ -50,6 +52,7 @@ class scene_owner_capture {
     std::set<std::int64_t> numeric_;
     std::int64_t high_water_ = 0;
     std::uint64_t media_bytes_ = 0;
+    scene_paint_catalog* paint_ = nullptr;
 };
 
 } // namespace khaoz::worlddata::map

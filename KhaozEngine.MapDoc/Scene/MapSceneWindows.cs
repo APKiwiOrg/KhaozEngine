@@ -13,6 +13,7 @@ namespace KhaozEngine.MapDoc.Scene;
 internal sealed class MapSceneWindows(MapSceneData data, bool placed)
 {
     readonly List<MapExactRect> _windows = [];
+    internal IReadOnlyList<MapExactRect> Rectangles => _windows;
 
     /// <summary>True when the first window holds all of <paramref name="window"/>, which then finds nothing more.</summary>
     internal bool InMain(MapSurfaceScope window) => _windows[0].Contains(window.WorldRectangle());

@@ -2,6 +2,7 @@
 
 #include "leased_ground.hpp"
 #include "scene_metadata.hpp"
+#include "scene_observer.hpp"
 #include "scene_source.hpp"
 
 #include <memory>
@@ -44,8 +45,10 @@ using scene_capture_result = std::variant<std::shared_ptr<const scene_generation
 /// Immutable attestation of the resources and storage of one open-map generation.
 class scene_generation final : public scene_source {
   public:
-    [[nodiscard]] static scene_capture_result
-    capture(const open_map& map, std::shared_ptr<const verified_assets> assets, scene_scan_limits limits = {}) noexcept;
+    [[nodiscard]] static scene_capture_result capture(const open_map& map,
+                                                      std::shared_ptr<const verified_assets> assets,
+                                                      scene_scan_limits limits = {},
+                                                      const scene_observer& observer = {}) noexcept;
 
     [[nodiscard]] const std::shared_ptr<const map_root>& root() const noexcept override {
         return lease_->picture().root;
@@ -78,6 +81,8 @@ class scene_generation final : public scene_source {
     }
 
     [[nodiscard]] const map_lease& lease() const noexcept { return *lease_; }
+    [[nodiscard]] std::shared_ptr<const map_lease> lease_owner() const noexcept { return lease_; }
+    [[nodiscard]] const scene_spatial_index& spatial() const noexcept { return spatial_; }
     [[nodiscard]] const scene_owners& contents() const noexcept { return contents_; }
     [[nodiscard]] const scene_native_rows& native() const noexcept { return native_; }
     [[nodiscard]] std::span<const scene_resource* const> metadata() const noexcept { return ordered_; }

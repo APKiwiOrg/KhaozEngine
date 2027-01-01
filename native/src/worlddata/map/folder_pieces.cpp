@@ -51,7 +51,7 @@ row_key key_of(thing_list list, const folder_cells& cells, const canonical_objec
         return {0, {row.at("instanceId"), child.at("kind"), child.at("key")}};
     }
     case thing_list::attachment:
-        return {0, {row.at("placementId"), row.at("kind"), no_text}};
+        return {0, {row.at("placementId"), row.at("kind"), row.at("resourceId")}};
     case thing_list::transform:
         return {0, {row.at("kind"), row.at("ownerId"), no_text}};
     case thing_list::roof:

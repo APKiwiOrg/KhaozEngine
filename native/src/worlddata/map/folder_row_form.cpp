@@ -232,9 +232,12 @@ row_form::row_form(const canonical_object& settings) {
         const canonical_object set(*foliage);
         const auto count = canonical_cells(set.at("layers"), {});
         layers_.reserve(count);
-        for (const auto row : canonical_items(set.at("layers"), count))
-            layers_.push_back(
-                {canonical_int64(canonical_object(row).at("number")).value_or(0), open_object(row, own_layer_members)});
+        constexpr std::array<std::string_view, 4> removed{"number", "firstX", "firstZ", "ownerSupports"};
+        for (const auto row : canonical_items(set.at("layers"), count)) {
+            const canonical_object layer(row);
+            layers_.push_back({canonical_int64(layer.at("number")).value_or(0), open_object(row, removed),
+                               layer.find("ownerSupports").value_or("[]")});
+        }
     }
 }
 
@@ -430,12 +433,20 @@ bool row_form::settings(const canonical_object& settings, folder_budget& budget)
             foliage && !all_in_list(canonical_object(*foliage).at("layers"),
                                     [](std::string_view row) { return layer_members_in_place(canonical_object(row)); }))
             return false;
-        for (const auto& layer : form.layers_)
-            if (!same_block(read_foliage,
-                            glued({form.foliage_, R"(,"layers":[)", layer.text,
-                                   R"(,"exceptionMasks":[],"ownerSupports":[],"chunks":[]}]})"}),
-                            budget))
+        for (const auto& layer : form.layers_) {
+            const auto size = form.foliage_.size() + layer.text.size() + layer.owner_supports.size() + 64;
+            const budget_room text_room(budget, 2 * size);
+            std::string layer_form;
+            layer_form.reserve(size);
+            layer_form.append(form.foliage_)
+                .append(R"(,"layers":[)")
+                .append(layer.text)
+                .append(R"(,"exceptionMasks":[],"ownerSupports":)")
+                .append(layer.owner_supports)
+                .append(R"(,"chunks":[]}]})");
+            if (!same_block(read_foliage, layer_form, budget))
                 return false;
+        }
     }
     return true;
 }

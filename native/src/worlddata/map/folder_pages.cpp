@@ -4,6 +4,9 @@
 #include "folder_digests.hpp"
 #include "folder_numbers.hpp"
 #include "folder_page_rows.hpp"
+#include "folder_reach_forms.hpp"
+
+#include "common/fp_scope.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -162,12 +165,19 @@ std::span<const name_entry> reach_page::names_of(square_place square) const noex
     return of_square(names, square);
 }
 
+std::span<const plant_entry> reach_page::plants_of(square_place square) const noexcept {
+    return of_square(plants, square);
+}
+std::span<const back_entry> reach_page::backs_of(square_place square) const noexcept {
+    return of_square(backs, square);
+}
+
 std::uint64_t start_page::retained_bytes() const noexcept {
     return map_id.size() + 1 + bytes_of(regions) + bytes_of(ids) + bytes_of(numbers);
 }
 std::uint64_t region_page::retained_bytes() const noexcept { return bytes_of(squares) + bytes_of(plants); }
 std::uint64_t reach_page::retained_bytes() const noexcept {
-    return file.bytes.capacity() + bytes_of(things) + bytes_of(names);
+    return file.bytes.capacity() + bytes_of(things) + bytes_of(names) + bytes_of(plants) + bytes_of(backs);
 }
 std::uint64_t models_page::retained_bytes() const noexcept { return file.bytes.capacity() + bytes_of(models); }
 
@@ -266,31 +276,43 @@ region_page read_region_page(const folder_bytes& file, square_place region, std:
 
 reach_page read_reach_page(folder_bytes file, square_place region, std::string_view map_id, folder_budget& budget) {
     // The rows keep views of these bytes, whose storage moves with the vector.
-    reach_page page{std::move(file), {}, {}};
+    reach_page page{std::move(file), {}, {}, {}, {}};
     const auto text = page.file.text();
     const folder_lines lines(text, {folder_kind::reach, region}, map_id);
     make_room(page.things, rows_like(text, "[\"in\","), lines, budget);
     make_room(page.names, rows_like(text, "[\"ref\","), lines, budget);
+    make_room(page.plants, rows_like(text, "[\"plant\","), lines, budget);
+    make_room(page.backs, rows_like(text, "[\"back\","), lines, budget);
+    enum class row_kind : std::uint8_t { in, ref, plant, back };
+    std::optional<square_place> previous;
+    row_kind previous_kind{};
+    const fp::FpScope scope;
     lines.for_each([&](std::string_view row, std::uint64_t line) {
         const folder_cells cells(lines, line);
-        square_place square{};
-        // The names of a square stand behind its things and before the things of the next square.
+        const auto add = [&]<typename Entry>(std::vector<Entry>& rows, Entry entry, row_kind kind) {
+            if (previous) {
+                const auto order = place_order(*previous, entry.square);
+                cells.require(order < 0 || (order == 0 && previous_kind <= kind));
+            }
+            cells.require(rows.empty() || page_before(rows.back(), entry));
+            cells.require(region_of(entry.square) == region, folder_fault::other_owner);
+            previous = entry.square;
+            previous_kind = kind;
+            rows.push_back(entry);
+        };
         if (row.starts_with("[\"ref\",")) {
             const auto values = cells.list<7>(row);
             const name_entry entry{place_of(cells, values[1], values[2]), place_of(cells, values[5], values[6]),
                                    cells.text(values[4]), kind_of(cells, values[3])};
-            square = entry.square;
-            cells.require(entry.owner != square && (page.names.empty() || page_before(page.names.back(), entry)));
-            cells.require(page.things.empty() || place_order(page.things.back().square, square) <= 0);
-            page.names.push_back(entry);
+            cells.require(entry.owner != entry.square);
+            add(page.names, entry, row_kind::ref);
+        } else if (row.starts_with("[\"plant\",")) {
+            add(page.plants, read_plant_reach(scope, cells, row, budget), row_kind::plant);
+        } else if (row.starts_with("[\"back\",")) {
+            add(page.backs, read_back_reach(cells, row), row_kind::back);
         } else {
-            const auto entry = read_reach_entry(cells, row);
-            square = entry.square;
-            cells.require(page.things.empty() || page_before(page.things.back(), entry));
-            cells.require(page.names.empty() || place_order(page.names.back().square, square) < 0);
-            page.things.push_back(entry);
+            add(page.things, read_reach_entry(cells, row), row_kind::in);
         }
-        cells.require(region_of(square) == region, folder_fault::other_owner);
     });
     return page;
 }

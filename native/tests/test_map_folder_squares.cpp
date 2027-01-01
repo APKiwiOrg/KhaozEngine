@@ -226,6 +226,28 @@ TEST_CASE("a damaged square stays apart from its neighbours") {
     CHECK(blind->state({0, 0}) == square_state::not_loaded);
 }
 
+TEST_CASE("a save since the opening ends the load and leaves no damaged square") {
+    const map_copy copy("yard");
+    loaded_map with_page(copy.place()), without_page(copy.place());
+    CHECK_FALSE(with_page->load(square_place{0, -4}).has_value());
+    copy.write({"pieces/s_-1_-1.ground.jsonl", "{}"});
+    CHECK(failure_of(with_page->load(square_place{-1, -1})).fault == folder_fault::wrong_length);
+
+    copy.edit("pieces/s_0_-1.things.jsonl", {"\"tower\"", "\"spire\""});
+    for (auto* map : {&with_page, &without_page}) {
+        const auto used = map->budget().used();
+        CHECK(failure_of((*map)->load(square_place{0, -1})).fault == folder_fault::newer_revision);
+        CHECK((*map)->state({0, -1}) == square_state::not_loaded);
+        CHECK((*map)->find({0, -1}) == nullptr);
+        CHECK(map->budget().used() == used);
+    }
+    // The damage of an old map is nothing that a window should answer with.
+    CHECK(failure_of(with_page->load(square_window{{-1, -1}, {0, -1}})).fault == folder_fault::newer_revision);
+    loaded_map again(copy.place());
+    CHECK_FALSE(again->load(square_place{0, -1}).has_value());
+    CHECK(again->state({0, -1}) == square_state::loaded);
+}
+
 TEST_CASE("a damaged square never makes a number of a healthy one wrong") {
     const map_copy copy("yard");
     // The post was made in the square beside its own, and nothing else of that square reaches this one.

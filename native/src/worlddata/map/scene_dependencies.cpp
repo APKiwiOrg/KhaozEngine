@@ -144,6 +144,10 @@ std::optional<refusal> scene_dependencies(const prefab_child& child, scene_depen
     return {};
 }
 
+void scene_record_dependencies(const topology_record& record, scene_dependency_visitor visitor) {
+    std::visit(record_dependencies{{visitor}}, record.value);
+}
+
 void scene_binding_dependencies(const prefab_placement_binding& binding, scene_dependency_visitor visitor) noexcept {
     const dependencies send{visitor};
     if (binding.surface_id)

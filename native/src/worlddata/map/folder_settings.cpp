@@ -5,16 +5,21 @@
 #include "folder_lines.hpp"
 #include "folder_numbers.hpp"
 #include "folder_row_form.hpp"
+#include "foliage.hpp"
 #include "map_json.hpp"
+#include "map_text.hpp"
+#include "map_tile_content.hpp"
 #include "root_surfaces.hpp"
 
 #include "../common/sha256.hpp"
+#include "../json/dotnet_number_text.hpp"
 #include "../json/json_reader.hpp"
 
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <span>
 #include <utility>
 
@@ -70,6 +75,51 @@ template <typename Add> void indent(std::string_view line, const Add& add) {
             add(" ");
     }
     add("\n");
+}
+
+[[noreturn]] void refuse_at(const std::string& document, std::string_view member,
+                            folder_fault fault = folder_fault::malformed) {
+    std::uint64_t line = 1;
+    bool reached = false;
+    indent(document, [&](std::string_view part) {
+        reached |= part.data() == member.data();
+        if (!reached)
+            line += static_cast<std::uint64_t>(std::ranges::count(part, '\n'));
+    });
+    folder_failure failure{fault, settings_file};
+    if (reached)
+        failure.line = line;
+    throw folder_refused(failure);
+}
+
+bool settings_single(const fp::FpScope& scope, std::string_view text, float& value) {
+    if (json::parse_number(scope, text, value) != json::number_status::parsed || !std::isfinite(value))
+        return false;
+    std::string canonical;
+    json::append_number(scope, canonical, value);
+    return text == canonical;
+}
+
+bool owner_binding_form(const fp::FpScope& scope, const canonical_object& support) {
+    const auto members = support.members();
+    if (members.empty() || members.front().name != "kind")
+        return false;
+    const auto text_id = [&](std::string_view name) {
+        return members[1].name == name && members[1].value.starts_with('"') &&
+               !blank(canonical_decoded(members[1].value));
+    };
+    if (members.front().value == R"("Surface")")
+        return members.size() == 2 && text_id("surfaceId");
+    if (members.front().value != R"("Space")" || members.size() != 5 || !text_id("spaceId"))
+        return false;
+    constexpr std::array names{"referenceY", "searchBelow", "searchAbove"};
+    for (std::size_t index = 0; index < names.size(); ++index) {
+        const auto& member = members[index + 2];
+        float number{};
+        if (member.name != names[index] || !settings_single(scope, member.value, number) || (index != 0 && number < 0))
+            return false;
+    }
+    return true;
 }
 
 std::unique_ptr<const std::string> one_line(const folder_bytes& file) {
@@ -150,6 +200,21 @@ std::string indented_form(std::string_view line) {
     return text;
 }
 
+std::string indented_form(std::string_view line, folder_budget& budget) {
+    constexpr folder_file name{folder_kind::settings};
+    std::size_t size = 0;
+    indent(line, [&](std::string_view part) { size += part.size(); });
+    if (size > folder_limit(name.kind))
+        throw folder_refused({folder_fault::over_limit, name, std::nullopt, size});
+    budget_scope kept(budget);
+    charge(budget, size + 1);
+    std::string text;
+    text.reserve(size);
+    indent(line, [&](std::string_view part) { text.append(part); });
+    kept.keep(size + 1);
+    return text;
+}
+
 folder_settings::folder_settings(const folder_bytes& file, std::string_view map_id, folder_budget& budget) {
     // The members of one object, with the room that a growing list leaves behind, and two digests in hex.
     constexpr std::uint64_t fixed_room = 2 * canonical_member_limit * sizeof(canonical_member) + 256;
@@ -179,15 +244,23 @@ void folder_settings::read_members(std::string_view map_id, folder_budget& budge
         refuse(folder_fault::other_version);
     if (head.maybe("id") != map_id)
         refuse(folder_fault::other_map);
-    constexpr std::array<std::string_view, 16> names{
-        "formatVersion",     "id",       "/displayName",    "squareMetres",
-        "regionSquares",     "bounds",   "/playableBounds", "supportRecipe",
-        "surfaces",          "/water",   "nativeAssets",    "numericIdHighWaterMark",
-        "/resolverIdentity", "/prefabs", "/buildingIntent", "/foliage"};
+    constexpr std::array<std::string_view, 17> names{
+        "formatVersion",   "id",           "/displayName",           "squareMetres",      "regionSquares",
+        "/tileSize",       "bounds",       "/playableBounds",        "supportRecipe",     "surfaces",
+        "/water",          "nativeAssets", "numericIdHighWaterMark", "/resolverIdentity", "/prefabs",
+        "/buildingIntent", "/foliage"};
     members_ = object_with(*line_, names);
     const auto& members = members_;
     if (members.at("squareMetres") != "64" || members.at("regionSquares") != "8")
         refuse(folder_fault::other_version);
+    if (const auto size = members.find("tileSize")) {
+        const fp::FpScope scope;
+        constexpr auto sculpt_span = static_cast<float>(sculpt_tile_side) * 0.5F;
+        if (!settings_single(scope, *size, tile_size_) || tile_size_ == folder_default_tile_size)
+            refuse_at(*line_, *size);
+        if (tile_size_ < sculpt_span)
+            refuse_at(*line_, *size, folder_fault::out_of_range);
+    }
     surfaces_ = list_of(members.at("surfaces"), sizeof(named_digest), budget);
     surface_digests_.reserve(surfaces_.size());
     require(members.at("nativeAssets").starts_with('['));
@@ -212,15 +285,69 @@ void folder_settings::read_media(std::string_view water, folder_budget& budget) 
     finish(medium_digests_);
 }
 
+void folder_settings::read_settings_owners(std::string_view owner_rows, std::span<const std::string_view> floors,
+                                           folder_budget& budget) const {
+    if (!owner_rows.starts_with('['))
+        refuse_at(*line_, owner_rows);
+    const auto count = canonical_cells(owner_rows, {});
+    if (count == 0 || count > static_cast<std::size_t>(foliage::max_owners))
+        refuse_at(*line_, owner_rows);
+    const budget_room list_room(budget, count * sizeof(std::string_view));
+    const auto rows = canonical_items(owner_rows, count);
+    const fp::FpScope scope;
+    std::string_view previous;
+    for (const auto row : rows) {
+        if (!row.starts_with('{'))
+            refuse_at(*line_, row);
+        const budget_room room(budget, row_form::typed_bytes(row.size()));
+        const canonical_object fields(row);
+        const auto pair = fields.members();
+        if (pair.size() != 2 || pair[0].name != "owner" || pair[1].name != "support" ||
+            !pair[0].value.starts_with('{') || !pair[1].value.starts_with('{'))
+            refuse_at(*line_, row);
+        const canonical_object owner(pair[0].value);
+        const auto parts = owner.members();
+        if (parts.size() != 3 || parts[0].name != "scope" || parts[0].value != R"("World")" ||
+            parts[1].name != "kind" || parts[1].value != R"("Surface")" || parts[2].name != "id" ||
+            !parts[2].value.starts_with('"'))
+            refuse_at(*line_, row);
+        const auto id = parts[2].value;
+        if (!std::ranges::binary_search(floors, id) || (!previous.empty() && canonical_order(previous, id) >= 0) ||
+            !owner_binding_form(scope, canonical_object(pair[1].value)))
+            refuse_at(*line_, row);
+        previous = id;
+    }
+}
+
 void folder_settings::read_layers(std::string_view foliage, folder_budget& budget) {
     const auto set = object_with(foliage, std::array<std::string_view, 2>{"payloadVersion", "layers"});
     const auto rows = list_of(set.at("layers"), 2 * sizeof(settings_layer), budget);
     layers_.reserve(rows.size());
     const fp::FpScope scope;
+    std::optional<budget_room> floor_room;
+    std::vector<std::string_view> floor_ids;
     for (const auto row : rows) {
         const auto layer = object_of(row);
         const auto n = whole_member(layer, "number");
         require(n >= 1 && n <= 65535, folder_fault::out_of_range);
+        if (const auto owners = layer.find("ownerSupports")) {
+            const auto members = layer.members();
+            const auto first = std::ranges::find(members, "ownerSupports", &canonical_member::name);
+            if (first == members.begin() || (first - 1)->name != "clearanceRules")
+                refuse_at(*line_, *owners);
+            const auto duplicate =
+                std::ranges::find(first + 1, members.end(), "ownerSupports", &canonical_member::name);
+            if (duplicate != members.end())
+                refuse_at(*line_, duplicate->value);
+            if (!floor_room) {
+                floor_room.emplace(budget, surfaces_.size() * sizeof(std::string_view) + row_form::typed_bytes(128));
+                floor_ids.reserve(surfaces_.size());
+                for (const auto floor : surfaces_)
+                    floor_ids.push_back(canonical_object(floor).at("id"));
+                std::ranges::sort(floor_ids);
+            }
+            read_settings_owners(*owners, floor_ids, budget);
+        }
         const auto metres = [&](std::string_view name) {
             float value = 0;
             const auto text = layer.find(name).value_or(std::string_view());

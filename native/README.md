@@ -4619,6 +4619,8 @@ A checked read validates the tile and can opt into canonical digest verification
 A pinned read always verifies the canonical digest before the identity checks.
 Pinned content and identity retain the ordered tile findings. Only the outer
 refusal adds the expected hash and corrupt status.
+A caller can supply a lower byte ceiling for the snapshot. The reader checks the size of the
+opened file against that ceiling before allocating the snapshot.
 
 The world hash composes the manifest digest and one coordinate-and-hash row per occupied
 tile, strictly ascending by (Z, X). A tiled world uses the pinned index without opening
@@ -7561,14 +7563,19 @@ logging to print a specific underlying render stream.
 | `folder_names`, `folder_source` | makes the name of a file from numbers, opens it without a link and gives its bytes out only after length and hash are right |
 | `folder_lines`, `folder_cells` | the one canonical form of a line, checked without taking memory for it |
 | `folder_pages`, `folder_name_pages`, `folder_settings` | the start page and all other pages, and `map.json` |
+| `folder_reach_forms` | the canonical binary64 plant rectangles and reverse references in a reach page |
 | `folder_numbers` | which square has given a number |
 | `map_folder` | opens a map, gives its pages, finds a name or a number and compares the models |
 | `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
+| `folder_convert` | converts an open format 9 map with its checked models into all format 10 files in memory |
+| `folder_links` | every name in a format 9 map with the place of what it means, and what each thing covers |
+| `folder_check`, `folder_check_rows`, `folder_check_squares`, `folder_check_links` | opens finished files as one whole map and compares it with the format 9 map that they come from, value by value, then the square of each row by the table of the format, then the names and boxes with what the pages say |
 | `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
-| `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the owners of lights, and what a building brings after its own changes |
+| `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the records that a link names, the owners of lights, and what a building brings after its own changes |
 | `folder_child_links` | every name that a child of a building or of a model holds |
 | `folder_areas`, `folder_reach` | the squares and the box in centimetres that a thing touches, and the rows of all that reaches into another square |
+| `folder_reach_sources`, `folder_plant_links`, `folder_back_links` | plant rectangles, reverse dependencies and external roof references from effective scene owners |
 | `folder_homes` | the square of every name and number, and the names that a square uses from another one |
 | `folder_page_set` | `write_pages`, which makes every page from the pieces, the start page last |
 | `folder_digests`, `thing_digests`, `model_digests` | every digest of the format, from rows that are already checked |
@@ -7596,9 +7603,11 @@ these two.
 `folder_squares::load` reads a window: its squares, then the squares of everything that reaches into them, then the
 squares of the names that these use, as the reach pages say. `load_plants` reads the plants that can stand in it. The
 state of a square is `not_loaded`, `empty`, `loaded` or `damaged`. A damaged square keeps its failure, and its neighbours
-load without it. A square that found no memory is still `not_loaded`. After a window the numbers of all squares that
-were read are checked together: each has one name, at most one thing that lives, and comes from the old mark or from the
-mark of its square. No square is opened just for that, so a number of a square that nobody has read is accepted.
+load without it. A square that found no memory is still `not_loaded`, and so is one that a save has replaced since the
+map was opened: `newer_revision` ends a load at once, also when it has met damage before. After a window the numbers of
+all squares that were read are checked together: each has one name, at most one thing that lives, and comes from the old
+mark or from the mark of its square. No square is opened just for that, so a number of a square that nobody has read is
+accepted.
 
 A row is checked by the readers and writers that format 9 has for its type. It is read and written again, and other bytes
 are `malformed`. So a value that format 9 refuses is refused here too. Rows are read in parts of 64 KiB, and each
@@ -7619,6 +7628,105 @@ for them, for what stays of every row and for the text of each page before it gr
 the whole map at once, so its time and memory grow with the world. A world of 4,200 dense squares without plants, 9,165
 files, takes 15 to 21 s on a hosted Linux runner and 32 to 40 s on Windows, with less than 0.8 GB of memory. Only a
 conversion or a rebuild does that, never a player who opens a map.
+
+The converter charges its row lists, indexes, source reads and returned file texts to one
+`folder_budget`. A tile is sized before the read and the reader enforces that ceiling on the
+opened file. Structured tile rows have their own debit before parsing. The converter measures
+the indented settings before allocating their output text. Refusals return no output files and
+restore the caller's used-byte count.
+A successful conversion reports every footprint that changed patches, with its id and both patch
+keys. The length of the list is the number of relocated footprints.
+
+A caller opens the map in C# first. Its `MapDocumentValidator` refuses maps that the native reader accepts, for example
+one with an indoor floor in a room that nobody has.
+
+Tags of an area, a spawn or a player spawn that are null become an empty list, as C# reads them after a save. An area
+without a name is refused with its place in the list, and an object whose tags are null with its name.
+
+`convert_folder` gives its files only after `check_folder` has compared them with the old map. The check takes nothing
+from the converter but the files. It reads every page and every piece from the start page on, refuses a file that no
+page names, and puts the rows into a map of format 9 again. Then `expand_map_input` resolves the old and the new map as
+a whole, one after the other. The check compares the rows that people wrote, the numbers with their names and marks,
+every patch and record, the hash of every plant chunk, and what each map adds up to: every object with its pose, its
+seat, its attachments and its roof, and every floor, room and painted region. Lists that format 9 keeps in the order of
+the file and a save sorts are compared without their order.
+
+`folder_check_squares` works out from the types of format 9 where each row, patch and chunk has to stand, by the table
+of the format and not by the routing of the converter. Every row of the `ids`, `numbers` and `places` pages is compared
+with the same answer, with its square, its kind and whether the name is only kept. A name can be kept in more than one
+square, and then each of them is right. The floors of `map.json` keep their order. The digest that an outline has in a
+transform or in an attachment is worked out from the old map: made again when it fits there, and the old bytes when it
+does not.
+
+**No row is compared by its text**, because the text of both maps comes from the same writer, and a value that it loses
+would be gone on both sides. The digest of a patch is made from that text too, so it counts as little.
+`folder_check_types` compares a row with a typed record member by member. A new member does not compile there before it
+is compared. `folder_check_values` reads settings, areas and floors out of the JSON of both maps by the type table. A
+member that a file leaves out has the value that C# gives it.
+
+`converted_folder::checked` counts the facts of each kind that are equal, that differ in an agreed way and that differ.
+Agreed are the digest over the whole map that a floor held in format 9, and the new anchor and digest of a moved
+outline. Any other difference is `self_check` with the kind, the name and the square of the first one. An old map that
+format 9 does not open as a whole is `unreadable_source` with its `refusal_reason`.
+
+The names and boxes of the `reach` pages are compared too, in both directions: a row that is missing and a row that
+nothing in the map asks for are both a difference. Every thing that has a name of its own has to stand in both maps, so
+an empty folder agrees with nothing. `check_report::ways` counts how a reader gets to each name, and its sum is the
+number of names that the rows gave. `link_reader` finds the names with `walk_prefab_child`, the walk that
+renames the parts of a building, and not with the code that makes the pages. A scene of format 9 is captured for the
+places, and `scene_observer` sees each thing with the names that the capture follows. The two lists have to hold the
+same names. Each name that a row gave has to end on one of the ways, else the check fails. `known_gaps` says which ones the capture leaves out, each with its reason. An anchor leads to a record only
+when its floor stands with the record: the record is a row of the map in that very patch, or one building or one model
+brings both. The links that have to lead back are the reverse owner edges of the capture, and the World roofs of a
+building, which only the pages follow back.
+
+Every member of an `in` row but its digest is compared: the thing, the patch of its anchor, both squares and the box. The
+area comes from the capture and from the points of the records, for a building and for an object over all their parts.
+What no transform moves has its exact corners, and everything else has the widened box of format 9. Rounded outward to
+whole centimetres it has to be the box of the row, and each square that it touches needs one row. The page and the
+capture add the same numbers, so there is no margin. The `plant` rows are held against the rectangles of the capture, bit
+by bit.
+
+What the model of an object brings stands on no page. For these things the owner of the capture has to be the one that
+the page writer finds. The first corners of a plant chunk give its exact square, and the names of its layer have to lead
+there. The `models` page names what the capture finds in use and what the files of the standing buildings hold. Every
+square with a row, a patch or a chunk, and every square that a row of a `reach` page names, has an entry in its region,
+and no other square has one.
+
+**The check does not cover the digests on the pages, nor the boxes of the `models` page.** The same functions would make
+them a second time and could not find a fault. `worlddata.MapFolderDigests` holds the digests against written answers of
+C#.
+
+Rows that no walk visits are transfers, attachments, transforms, roofs, storeys, floors and plants. `link_reader` lists
+their names by hand, and `visit_text_names` finds them a second time in the text of the rows by the shape of a member.
+A new member with a name is then a difference, before anybody has told the check about it. A member with another shape
+is not found that way, so `worlddata.MapFolderLinks` sorts every text member of the type table into names and others.
+
+`check_folder_links` runs this part and the squares alone. A failure of a name or a box has a `link_gap` with the kind
+of the row, both names, both squares and a `row_fault`: a thing that only one of the two maps has, a row that is missing
+or too much, or another box.
+
+A map in which rows name things that nobody has is refused with all these names at once: `convert_failure::missing` has
+every one with its square, and how many there are of each kind. A name that nobody has inside of a building or a model
+is only counted, in `converted_folder::missing`, because format 9 opens the map, but a light without its object is
+refused there too. Four kinds of rows may outlive what they name and do nothing in format 9: a transform without a row
+of its owner, a retired attachment, a transfer without its building and a roof whose object is gone while something
+keeps its name. They are carried over, and `converted_folder::resting` counts all but the attachments.
+
+A model, a material or the file of a building that is not there is a name without a target too, and so is the floor of
+a patch. Format 9 stops at some of them, and then the names come from the rows of the map alone. A name that the model of an object could bring is
+undecided in that case and only counted. `convert_failure::cause` says why format 9 stopped.
+
+Without a set of models nobody can say which of them are missing, so that is `unreadable_source` at `models`.
+
+A caller that measures can ask for `convert_work::write_only`. Its answer has no `checked`, which says that nothing was
+compared. `write_time` and `check_time` give the time of both parts. A refusal names the row in `kind` and `subject`,
+and in `target` the thing that the row names and the map does not have.
+
+The check runs without the limits of a whole expansion, which guard a player. Its time grows with the patches. A floor
+of many patches with outlines of one space is the exception: a seat walks all outlines that touch each other, as in
+format 9, so the time grows with the objects times these patches. Its memory is charged from the length of the files,
+the number of their list elements and `count_map_expansion`, and the old map is gone before the new one is opened.
 
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.
@@ -7651,8 +7759,30 @@ they may change, the digest of every thing in the six public maps, and all diges
 `tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
 parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
 loads their squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files.
-Each expects the fault, the file and the line. `worlddata.MapFolderWriting` writes every file of the same maps again
-and compares the bytes. `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
+Each expects the fault, the file and the line. `worlddata.MapFolderConvert` converts the six public maps, compares
+every file byte for byte and checks the digest of each patch untouched by footprint relocation. It also accounts for
+every format 9 document member. `worlddata.MapFolderConvertSeeds` compares all files of 12 seeded
+maps with the independent format writer, including a number above 2^43 on its legacy number page.
+`worlddata.MapFolderConvertPlants` checks settings-surface masks, the authored product grid,
+empty reached regions, and the named plant fan-out refusal.
+`worlddata.MapFolderCheck` holds the files of one map against sources with one other row for each kind, moves rows into
+other squares, changes the pages of names, numbers and places, and damages files.
+`worlddata.MapFolderValueSeeds` changes and removes the values of a map one by one. The check has to see a change exactly
+when format 9 writes the map in another way.
+`worlddata.MapFolderLinks` runs the link check over every small map of `folder-names.tsv` whose pages can be made. For
+each map that C# opens and the pages refuse, the list of names that nobody has must hold the refused name and no other.
+It also changes the names and boxes of one map and the members of its rows, and each change has to be found with its
+squares and its direction. The models of the border map leave a beam on a floor of the map, far away from their object.
+A link whose opening lies two squares beside both of its rooms stands on the page of that square, where format 9 finds it.
+`worlddata.MapFolderConvertScene` captures made-up maps in format 9 and compares every plant rectangle to the last bit,
+for owners of every kind, and every link back between squares, which the link check sees as well. A roof group that only
+format 9 shows is named by no link and has no room of a building, and the new map keeps it.
+`worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes.
+`worlddata.MapFolderForms` checks the form and order of plant and back rows with one damaged row for each rule,
+the optional product grid, and the plant owner bindings stored in settings.
+`worlddata.MapFolderPlantPages` verifies reverse owner edges, the separate external-roof rows from standing
+buildings, the limit of rule checks of a square and the end of the world.
+`worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
 its marker must keep its place. `worlddata.MapFolderBorder` does the same with a made-up map whose things reach over the
 border of two regions: walls on floors outside, things on the floor that a model brings, lines, openings and lights.

@@ -81,6 +81,14 @@ struct prefab_occurrence_visitor {
                                                          const std::optional<record_ref>& space,
                                                          prefab_occurrence_visitor visitor) noexcept;
 
+/// The names in the ground of a map. The record is null for a name of the patch itself.
+struct ground_name_visitor {
+    void* context;
+    std::optional<refusal> (*visit)(void*, const topology_record*, const prefab_occurrence&) noexcept;
+};
+[[nodiscard]] std::optional<refusal> walk_ground_patch(const surface_patch& patch,
+                                                       ground_name_visitor visitor) noexcept;
+
 struct prefab_annotation_visitor {
     void* context;
     void (*visit)(void*, const prefab_reference&) noexcept;

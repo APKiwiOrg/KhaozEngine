@@ -8,11 +8,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace khaoz::worlddata::map {
+
+inline constexpr float folder_default_tile_size = 16.0F;
 
 /// A plant layer as map.json describes it.
 struct settings_layer {
@@ -37,6 +40,7 @@ class folder_settings {
     /// The rows of the floors that are not in a square.
     [[nodiscard]] const std::vector<std::string_view>& surfaces() const noexcept { return surfaces_; }
     [[nodiscard]] const std::vector<settings_layer>& layers() const noexcept { return layers_; }
+    [[nodiscard]] float tile_size() const noexcept { return tile_size_; }
     /// The highest of the old numbers. Numbers of squares start far above it.
     [[nodiscard]] std::int64_t old_mark() const noexcept { return old_mark_; }
 
@@ -60,6 +64,8 @@ class folder_settings {
     static void finish(digests& rows);
     void read_members(std::string_view map_id, folder_budget& budget);
     void read_layers(std::string_view foliage, folder_budget& budget);
+    void read_settings_owners(std::string_view owner_rows, std::span<const std::string_view> floors,
+                              folder_budget& budget) const;
     void read_media(std::string_view water, folder_budget& budget);
 
     // Every view points into this line, which stays in its place when the settings move.
@@ -68,6 +74,7 @@ class folder_settings {
     std::vector<std::string_view> surfaces_;
     std::vector<settings_layer> layers_;
     std::int64_t old_mark_ = 0;
+    float tile_size_ = folder_default_tile_size;
     std::string digest_;
     std::string walk_digest_;
     digests surface_digests_;
@@ -76,5 +83,7 @@ class folder_settings {
 
 /// The form in which map.json stands in the folder: two spaces for each level, one member on each line.
 [[nodiscard]] std::string indented_form(std::string_view line);
+/// Refuses an oversized settings file and charges its complete text before it allocates.
+[[nodiscard]] std::string indented_form(std::string_view line, folder_budget& budget);
 
 } // namespace khaoz::worlddata::map

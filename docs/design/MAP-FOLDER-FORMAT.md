@@ -6,8 +6,10 @@ text write the same bytes.
 
 The native code computes every digest of section 7 and reads a map by section 8: its settings, its pages and the
 pieces of a window. It writes the bytes of each file from its rows and makes every page from the pieces, in memory
-only. It saves nothing yet, and `rebuild`, the command that makes the pages again, does not exist. C# reads and writes
-format 9. Where this text says "in format 9", it means the form that `KhaozEngine.MapDoc` writes.
+only. The native converter takes an open format 9 map with its checked models and returns the settings, pieces and
+pages in memory. It gives them only after it has opened them again as one whole map and found the same things in the
+same places as in the old one. It saves nothing yet, and `rebuild`, the command that makes the pages again, does not
+exist. C# reads and writes format 9. Where this text says "in format 9", it means the form that `KhaozEngine.MapDoc` writes.
 
 ## 1. The folder
 
@@ -60,23 +62,27 @@ Limit 16 MiB. Hash and length stand in `world.jsonl`.
 | 2 | `id` | text | never |
 | 3 | `displayName` | text | empty. Of the two writers of format 9 the one of a single file writes `""` then, and the one of a folder leaves the member out. A reader takes both here, because no digest holds this name |
 | 4 | `squareMetres`, `regionSquares` | 64 and 8. Another number is refused | never |
-| 5 | `bounds` | `MapBounds` | never |
-| 6 | `playableBounds` | `MapBounds` | null |
-| 7 | `supportRecipe` | `MapSupportRecipe` | never |
-| 8 | `surfaces` | `MapSurfaceRef` without `semanticSha256`, in the list order of the map. Floors with an indoor span or a transform stand in `things` | never |
-| 9 | `water` | `{"media":[MapWaterMedium]}`, by key | the map has no water set |
-| 10 | `nativeAssets` | `MapAssetRef`, in list order | never |
-| 11 | `numericIdHighWaterMark` | decimal text, for the numbers of format 9 only. **It never changes, and a reader refuses 2^52 or more**. Below it is called the old mark | never |
-| 12 | `resolverIdentity` | `MapResolverIdentity` | null |
-| 13 | `prefabs` | `{"payloadVersion","expansionVersion"}` | no prefab set |
-| 14 | `buildingIntent` | `{"payloadVersion"}` | null |
-| 15 | `foliage` | `{"payloadVersion","layers"}` | null |
+| 5 | `tileSize` | finite positive binary32 metres, at least the span of one format 9 sculpt tile | 16 |
+| 6 | `bounds` | `MapBounds` | never |
+| 7 | `playableBounds` | `MapBounds` | null |
+| 8 | `supportRecipe` | `MapSupportRecipe` | never |
+| 9 | `surfaces` | `MapSurfaceRef` without `semanticSha256`, in the list order of the map. Floors with an indoor span or a transform stand in `things` | never |
+| 10 | `water` | `{"media":[MapWaterMedium]}`, by key | the map has no water set |
+| 11 | `nativeAssets` | `MapAssetRef`, in list order | never |
+| 12 | `numericIdHighWaterMark` | decimal text, for the numbers of format 9 only. **It never changes, and a reader refuses 2^52 or more**. Below it is called the old mark | never |
+| 13 | `resolverIdentity` | `MapResolverIdentity` | null |
+| 14 | `prefabs` | `{"payloadVersion","expansionVersion"}` | no prefab set |
+| 15 | `buildingIntent` | `{"payloadVersion"}` | null |
+| 16 | `foliage` | `{"payloadVersion","layers"}` | null |
+
+`tileSize` is the format 9 grid for cutting, naming and sorting products. The square used by files and loading is always 64 m.
 
 A layer is written as `MapFoliageJson.WriteLayer` writes it in format 9, with these changes:
 - **`number` comes first.** It names the plant files. It is given once and not used again for another layer.
 - **`firstX` and `firstZ` stand before `width`.** They are the first sample of the raster, 0 until it grows to the west or north. `width` and `depth` still count samples. See section 9.
-- `exceptionMasks`, `ownerSupports` and `chunks` stand in pieces.
+- `exceptionMasks` and `chunks` stand in pieces.
 - `clearanceRules` stay here, because they grow with the number of models, not with the area.
+- An optional `ownerSupports` list follows `clearanceRules`. It holds the `MapFoliageOwnerSupport` rows whose owner is a `World` reference of kind `Surface` to a row in `map.json`, in ordinal order by owner id. The place of the surface row decides where the binding goes, for every surface role. An empty list is left out. All other owner support rows stand in `things`. The list holds each binding once and has no mask rectangles.
 
 `nativeAssets[].path` is the only path in the whole format. **An absolute path and `..` are refused:** the path is relative to the asset folder that the caller gives, its parts are divided by `/`, and each part must be a plain file name on every system (`entry_name::parse`). Letters outside ASCII are allowed.
 
@@ -92,28 +98,31 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 | `placement` | `MapPlacement` | id | x, z |
 | `instance` | `MapPrefabInstance` | id | position |
 | `transfer` | `MapPrefabBindingTransfer` | instance, child kind, child key | its instance, else (0,0) |
-| `attachment` | `MapPrefabAttachmentTransfer` | placement, kind | its placement, else (0,0) |
-| `transform` | `MapStandaloneResourceTransform` | kind, owner | its owner, else the object or the building that brings its owner, else its own position |
+| `attachment` | `MapPrefabAttachmentTransfer` | placement, kind, resource | its placement, else (0,0) |
+| `transform` | `MapStandaloneResourceTransform` | kind, owner | its owner, else the object or the building that brings its owner or keeps its name, else its own position |
 | `light` | `MapLocalLightDoc` | id | its owner, else position, moved by its transform |
 | `marker` | `MapLocalMarkerDoc` | id | position, moved by its transform |
 | `spawn`, `playerSpawn` | `MapSpawn`, `MapPlayerSpawn` | id | x, z |
-| `roof` | `MapPrefabReference` from `roofs` | scope, kind, id | its target |
+| `roof` | `MapPrefabReference` from `roofs` | scope, kind, id | its target, else the building or the retired transfer that keeps the name |
 | `roofLink` | `MapRoofLinkDoc` | id | its roof |
-| `roofGroup` | `MapRoofGroupDoc` | id | its first room, else (0,0) |
+| `roofGroup` | `MapRoofGroupDoc` | id | its first room in ordinal id order, else (0,0) |
 | `storey` | `MapStoreyDoc` | id | first prism that names it (patch order, then record id), else its instance, else (0,0) |
-| `surface` | `MapSurfaceRef` with an indoor span or a transform, without `semanticSha256` | id | position of its transform, else the slot of its first patch, else the anchor patch of the parent room |
+| `surface` | `MapSurfaceRef` with an indoor span or a transform, without `semanticSha256` | id | position of its transform, else the slot of its first patch in patch-key order, else the square that owns the anchor patch of the parent room |
 | `water` | `MapWaterBody`, `MapWaterJson.WriteBody` | id | lower corner of its box, moved by its transform |
-| `plantOwner` | `layer` number, then `MapFoliageOwnerSupport` | layer, scope, kind, id | its owner |
-| `plantMask` | `layer` number, then `MapFoliageMask` | layer, id | its owner |
+| `plantOwner` | `layer` number, then `MapFoliageOwnerSupport` | layer, scope, kind, id | its owner, unless the binding stands in `map.json` |
+| `plantMask` | `layer` number, then `MapFoliageMask` | layer, id | its owner, or the square of the lower corner of its unpadded footprint for a surface of `map.json` |
 
 - **A floor in `things` keeps all its patches in its own square.** The patches of an unpacked building stand at slot (0,0) and are moved by a transform. By their slot they would all collect in the squares around (0,0).
 - A child of a building stands where its building stands.
+- The footprint of a mask owned by a surface of `map.json` is in world coordinates. Its lower corner gives its home before widening or door clearance. The reach page names it from the other squares touched by its finished rectangle. A lower corner outside the square address range is refused at save and conversion, with the mask id.
 - **`area.order` is a number that people may leave gaps in.** It keeps the order of the areas, because that order breaks ties. No other list needs one: masks have no order, and owners are looked up by name.
 - **A row names no other square.** A reference without an anchor (`MapPrefabReference`) stays as it is, and the reach page says where it leads.
 - A water row over 64 KiB is refused.
 - **A transform is in force when its owner has a row of its own in the same square.** When that row stands in another square, or in the `surfaces` of `map.json`, the answer is `missing_target`: a floor with a transform stands in `things`.
-- **Any other transform rests.** Nobody has its owner, the owner is removed, or it comes out of a building or a model, which place it themselves. Format 9 keeps such a row and moves nothing with it in a scene, though a full resolution moves the floor, the record or the light of a model with it and refuses it for the child of a standing building. Here it stays in its file, moves nothing and leads nowhere. It counts only in the digests of its square (section 7), like every other transform. A medium of `map.json` may have a transform too, which also moves nothing.
-- **A transfer whose building nobody has rests too.** Format 9 takes it everywhere. It leads nowhere, and its name and its number stay kept.
+- **Any other transform rests.** Nobody has its owner, the owner is removed, or it comes out of a building or a model, which place it themselves. Format 9 keeps such a row and moves nothing with it in a scene, though a full resolution moves the floor, the record or the light of a model with it and refuses it for the child of a standing building. Here it stays in its file, moves nothing and leads nowhere. The building of a removed child still keeps the name, so the row stays in the square of that building, and whoever puts the child back finds it there. It counts only in the digests of its square (section 7), like every other transform. A medium of `map.json` may have a transform too, which also moves nothing.
+- **A transfer whose building nobody has rests too.** Format 9 takes it everywhere. It leads nowhere, and its name and its number stay kept. A name that only a transfer keeps is no home for a transform.
+- **A roof rests when its object is gone** and a removed building, a removed child or a retired transfer keeps the name. Format 9 leaves it in the list and passes over it.
+- **The conversion carries rows that rest over as they are** and counts them. A map in which any other row names something that nobody has is refused, with all these names at once.
 - **An attachment needs its object beside it,** alive and in the same square, else it is `missing_target`. With `retired` it names nothing, and its object and its children may be gone.
 - **A water row takes a medium of `map.json`.** The medium of a building belongs to that building alone.
 - **The id of an object, a spawn and a player spawn and the name of an area are not blank.** An area has its name alone in the whole map, because people and scripts find it by that name.
@@ -143,6 +152,7 @@ A line is `{"patch":<patch>}`. The patch is exactly the bytes of `MapSurfacePatc
 
 - A patch of a floor in `map.json` belongs to the square that holds the lower corner of its **slot**, not of its window. So a patch never moves when its window grows. For cells of 1 m and `PositiveZ`, slot z is square z. For `NegativeZ`, slot z is square `-z - 1`.
 - **A footprint stands in the patch of its own lattice slot.** So no patch grows with the world, because an outline almost always lies over ground. The patch is always there: an outline whose slot has no patch is refused (`MapTopologyReferenceValidator.Slots`). Every other record stays where it is anchored, the outdoors too.
+- **The conversion moves an outline of format 9 that stands elsewhere.** An attachment that captured it then names the new anchor. The `sourceDigest` in the attachment and in the transform of the record covers the anchor, so both are made again. An attachment whose digest did not fit before the move is refused with its name.
 - **Heights at a corner that belongs to a neighbour:** both patches store the height. `cornerDependencies` names the owner, and the owner decides. The other one must be equal, or `MapSeamValidator` refuses it. An edit there writes both files and changes both ground digests.
 
 ### Plant file, limit 32 MiB
@@ -168,13 +178,22 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 
 **The revision of a map is the SHA-256 of the bytes of `world.jsonl`.** It is written nowhere. It takes the place of the SHA-256 of `map.json`.
 
-**`region`**, limit 1 MiB. First `{"square":{"x","z","things","ground","digests","reach"}}`: the two files, the digests by kind in the order of section 7, and the digest of what reaches in. Each is left out when empty. An emptied square has its file and no digest, and it is not in the digest of its region. Then `{"plants":{"layer","file"}}` by layer.
+**`region`**, limit 1 MiB. First `{"square":{"x","z","things","ground","digests","reach"}}`: the two files, the digests by kind in the order of section 7, and the digest of what reaches in. Each is left out when empty. An emptied square has its file and no digest, and it is not in the digest of its region. A square that only receives `plant` or `back` rows has only `{"square":{"x":0,"z":0}}` with its coordinates and is left out of the region digest. A region with only such squares has a region page, a reach page and a start page entry without `digest`. Then `{"plants":{"layer","file"}}` by layer.
 
-**`reach`**, limit 16 MiB. For each square first the `in` rows, sorted by kind, id, anchor as JSON text, owner z, owner x. Then the `ref` rows, sorted by kind, id.
+**`reach`**, limit 16 MiB. Order by square z, then x, and within each square by row kind in the order below. Each sort key occurs at most once.
+
+| Row | Order within its square |
+|---|---|
+| `in` | kind, id, anchor as JSON text, owner z, owner x |
+| `ref` | kind, id |
+| `plant` | layer, owner kind, owner id, home z, home x, mask id with null before text |
+| `back` | target kind, target id, source kind, source id, source z, source x |
 
 ```
 ["in",x,z,kind,id,anchor,ownerX,ownerZ,minX,minZ,maxX,maxZ,digest]
 ["ref",x,z,kind,id,ownerX,ownerZ]
+["plant",x,z,layer,kind,id,homeX,homeZ,minX,minZ,maxX,maxZ,maskId]
+["back",x,z,targetKind,targetId,sourceKind,sourceId,sourceX,sourceZ]
 ```
 
 - `in` is a thing of another square whose box touches this one. Kinds are `placement`, `instance`, `light`, `water`, `patch`, `record`. `anchor` is `[surface,slotX,slotZ]` for a patch and a record, else null. For a patch, `id` is its surface.
@@ -188,12 +207,14 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 | light | its radius, around the pose of its transform, else of its owner |
 | water, prism, footprint, opening, patch | the exact area. The upper border is outside, so a lake that ends on a border is not listed behind it |
 | chain, strip, portal, seam | the exact box of the points, for a strip and a portal with their chains. A line without any width that lies exactly on a border counts on both of its sides. For every other one, such as a wall around a corner, the upper border is outside as in the row above, so a reader that needs a wall beside its square reads the neighbour too |
-| the last two, when a transform moves them | the moved points, widened like a placement |
+| link | one box around the openings, portals and geometry owners that it names, a strip and a portal with their chains. A prism among them gives nothing, as in format 9, and a link that names nothing else has no row |
+| the last three, when a transform moves them | the moved points, widened like a placement |
 
 - **Points on a floor move with the transform of the floor. The transform of a record moves the shape of a prism only.** For every other record it moves nothing, but it still counts in the digest of the rooms, and so it stands in `kemap/thing/1`.
 - For a widened box both ends count, so a thing that ends on a border is also listed behind it.
 - **No row has a height.** An object without `y` stands on what is under it, and that can be ground, a floor or another object. An edit there would otherwise change rows in other squares.
-- **A room is in no `in` row,** and neither is a link, because they have no place of their own. A name can still give both a `ref` row. A reader follows the anchor to the square of the room.
+- **A room is in no `in` row,** because it has no place of its own. A name can still give it a `ref` row. A reader follows the anchor to the square of the room.
+- **A link has no place of its own either, and has a row,** with the box of what it names. Nothing else leads from an opening, a portal or a wall to its link, and a window can see one of them without either room of the link.
 - **The reader of a window returns the list of squares that it read** for shapes, heights and rooms. A path file keeps the digests of those squares. This also covers ground whose patch belongs to a third square.
 - `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`, also one that another floor paints. A name that is only kept is no target.
 - **A building counts with all its living children after its own changes,** whether a child comes from its file, from a change or from a model, and the model of an object counts too. So does the list `roofs` in the file of a building, which belongs to no child. Each name that they hold and that is not inside of them is one of these names. A removed building and a child that a change has taken away name nothing, and neither does a parent room that no child needs.
@@ -209,7 +230,32 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 
 - **The floors, rooms and lights that the model of an object brings are targets too,** under `<object>/<resource>/<child>` as in format 9, unless an attachment row took them over. They stand in the square of the object, and `ref` names that square. **They are in no row of `ids`,** because `ids` holds what the files of the map say. A name out of a model would make a page wrong when only the model changes.
 - **A `roof` row may name an object that is gone,** as long as its name is kept. Format 9 leaves it in the list, so it gets no `ref` row and is no error. Every other row needs a target that lives.
-- **Plant chunks are not listed.** A reader widens its window by one chunk and the largest plant, and reads the plant files of the regions that it then touches.
+- **Plant chunks are not listed.** A reader widens its window by one chunk and the largest plant. It reads the plant files of the regions that this wider window touches, and the things of all squares that it touches, because a mask that stays inside one square has no row in another one.
+- **A window has a roof link when it has the roof, and a roof group when a link or a building of one of its rooms brings it in, and never otherwise.** A group of other rooms, or without any room, stands in the map and in `ids` like every other one, but in no window. Only a link gives a group a meaning.
+- A placement, light, marker, roof link, roof group or water body standing on its own owns its resource. A standing building owns its effective children in its own square. The children of an attachment are rows of their own, not effective children of its placement. A native surface in `map.json` or `things` has no owner, also when an attachment names it. Its native patches and records have none either.
+- **A `back` row follows a dependency from its target's owner to its source's owner.** Both resources must have owners in different squares. The row stands in the target's square and names the target and source resources, then the source square. A dependency with an anchor can have a `back` row without a `ref` row. The reader checks the allowed source and target kinds and requires the source square to differ from the row's square.
+
+| Source kind | Target kind and dependency |
+|---|---|
+| `roofLink` | `placement` for its roof, `record` for a room, `roofGroup` for a group |
+| `roofGroup` | `record` for a room |
+| `light` | `placement` for its light owner |
+| `surface` of a standing building | `surface` for its paint target or a referenced patch surface, `record` for the parent room of its indoor span |
+| `instance` | `placement` for a World roof in the building's effective roof list |
+
+A standing building also writes a `back` row for each placement it names as a World roof in another square, after applying its changes. A reader can classify the placement as a roof from this row without loading the building. Removed buildings contribute no roof rows.
+
+#### Plant reach
+
+For each owner and plant layer, enclose all its projected masks and all the clearance rules that match its effective placement asset and tag. Include the gap between disjoint footprints. Write a second union for a placement across all its layer rectangles, using layer 0. Other layer numbers are the numbers in `map.json` and start at 1. Empty groups have no rectangle. A child uses its world id and the home of its building. An owner that can stand in a square has kind `placement`, `surface`, `record` or `marker`.
+
+For a door, include the local origin and pad by the layer's `doorClearance` before applying the effective scale, yaw and translation to the four corners. Widen each resulting box on all sides by 0.001 + 1e-9 times its largest absolute coordinate, before taking the union. Use the format 9 projection and arithmetic. The four edges are the finished binary64 values, in the form of section 2. Every row for a union carries the same rectangle and a null `maskId`. A reader uses the finished rectangle when it follows the row. When the owner's home is loaded, all the masks and matching rules for that union are available there.
+
+Write a separate rectangle for each mask whose owner is a surface in `map.json`, using its own projected and widened footprint in world coordinates. Such a row has kind `surface`, the surface id, the mask's home square and its `maskId`. A reader queries these masks individually. In the gap between them, the masks do not require the owner or its seat.
+
+The writer and reader list squares from `floor(min / 64)` through `floor(max / 64)` on each axis, including both endpoints and clipping the result to the address range. When a rectangle starts on a border and a query ends on that border, both lists include the square starting there. For each touched square other than the home, write one row pointing to the home. The reader checks that home differs from the row's square, the four edges are finite and ordered, the rectangle touches the row's square, layer 0 appears only for `placement` with a null `maskId`, and a text `maskId` appears only for `surface`.
+
+A save or conversion refuses a rectangle touching more than 256 squares after clipping. Count every touched square, including the home when it is touched. The answer gives the owner, layer and the count, and for a rectangle of a single mask also the mask. A reader applies the file checks and accepts rectangles above this save limit. A compatible writer may raise the save limit. Saving and converting also count matching clearance rule checks per owner home square, including a building's children there, and refuse a square above the format 9 limit of 2,097,152 checks with its square, count and limit.
 
 **`places`**, limit 16 MiB. `[kind,id,name,role,archetypeId,enabled,x,y,z,squareX,squareZ]`, sorted by square, then kind, id, name. Kinds are `marker`, `spawn`, `playerSpawn`, `area`. Markers are listed where they really stand: moved by their transform, and for a building after its own changes. `y` is the height as written, or null. An area has only its name and its square. `squareX` and `squareZ` name the square that holds the row, also when a building stands in it and its marker beside it. A server reads all of these at start, so they are also the way from a place name to a square.
 
@@ -233,7 +279,8 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 |---|---|
 | `$schema` | not there. No reader uses it |
 | `formatVersion`, `id`, `displayName`, `bounds`, `playableBounds`, `supportRecipe`, `nativeAssets`, `numericIdHighWaterMark`, `resolverIdentity` | `map.json` |
-| `schemeVersion`, `tileSize`, `tiles` | not there. The square is fixed, the region pages list the squares |
+| `schemeVersion`, `tiles` | not there. The square is fixed, the region pages list the squares |
+| `tileSize` | `map.json`, omitted at 16 m |
 | `terrain`, `sculptCellSize`, `terrainOverrides`, `scatterLayers`, `companionLayers`, `exclusions`, `scatterOverrides`, tile `sculpt` | not there. They belong to the generated height field, and a map that uses it stays in format 9 |
 | `regions` | `things`, `area` |
 | tile `placements`, `spawns`, `playerSpawns` | `things` |
@@ -246,7 +293,8 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 | `surfacePatches`, `surfaceStorage`, directory and index pages | `ground` |
 | index page `incidentRecords`, `spaceIds` | reach page, `in` rows |
 | `foliage.layers` | `map.json` |
-| `ownerSupports`, `exceptionMasks` | `things` |
+| `foliage.layers[].ownerSupports` | `map.json` for an owner that is a surface listed there, otherwise `things`, `plantOwner` |
+| `foliage.layers[].exceptionMasks` | `things`, `plantMask`. A mask of a surface in `map.json` stands at the lower corner of its footprint |
 | `foliage.layers[].chunks`, `foliage.packs` | the plant file holds key and density. The hash follows from the density. `ownerRegion` and `regions` follow from the key. `dataOffset` and `chunkCount` have no use in a text file |
 
 ## 7. Digests
@@ -269,7 +317,7 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | `kemap/lights/1` (16) | lights, light attachments, transforms of lights | drawing | all else |
 | `kemap/game/1` (16) | `[id,kind,tags,numericId]` of placements, `[id,removed,unpacked,bindings]` of all buildings, transfers, markers, spawns, player spawns, areas, `[id,name]` of storeys, transforms of markers | servers | shapes and looks |
 | `kemap/thing/1` (16) | the kind of the row, then the parts in the table below | reach page | looks, numbers |
-| `kemap/reach/1` (16) | `[kind,id,anchor,ownerX,ownerZ,digest]` of the `in` rows, without lights | path files | the box, lights, `ref` rows |
+| `kemap/reach/1` (16) | `[kind,id,anchor,ownerX,ownerZ,digest]` of the `in` rows, without lights | path files | the box, lights, `ref`, `plant` and `back` rows |
 | `kemap/walk-settings/1` | `supportRecipe`, `resolverIdentity` or null | path files | floors, water media, bounds, plant layers, models |
 | `kemap/surface-settings/1` | one surface row of `map.json` | path files, for each floor that their squares name | every other floor |
 | `kemap/water-medium/1`, **as in format 9** | one medium: the name, a zero byte, then the object | path files, for each medium that their water names | every other medium |
@@ -281,7 +329,9 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | `kemap/world/1` | settings digest, `[x,z,region digest]` by z, x | the authored identity, tools | file form, display names |
 | `kemap/native-authored/3` | as `/2`, but `worldDigest` in place of `rootDigest`, `contentDigest` and `patches` | `MapResolverV2`, the edit tool | file form |
 | `kemap/foliage-batch/3` | as `/2`, but the raster part ends with the samples that this chunk can read | plant batches, in memory | growth of the world elsewhere |
-| `kemap/foliage-authored/2` | settings digest, `[x,z,plants digest]` of the squares whose density the window can read, by z, x | `foliage-context/1` | plants elsewhere |
+| `kemap/foliage-authored/2` | settings digest, `[x,z,plants digest]` by z, x of every square that the area touches which the plant chunks of the window read, and of the home squares of the plant rows in them, each square once | `foliage-context/1` | plants elsewhere |
+
+**Why the plants of a window ask for squares outside of it.** A chunk reads the cells around it too, so its area can touch several squares. A mask that stays inside one of them has no row anywhere else. A mask or an owner support from further away stands in the square of its owner, and a change that keeps its rectangle is seen only in the digest of that square, not in the plant rows that reach into the window.
 
 **A transform** goes in as `[kind,ownerId,transform]`, **an attachment** as `[placementId,resourceId,resourceSha256,retired,[[kind,key,worldId,anchor,ownerLocalPose]]]`. Their `sourceDigest` stays out, because it also covers looks.
 
@@ -304,7 +354,7 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | building | its row as in solid, then a list with `[floor,transform]` of each floor outside of it, when a transform, another building or a model places that floor and points stand on it. These are its own points and those of the chains in the next list. A floor of its own stands there only under such a chain. Then a list with the `kemap/thing/1` of each chain outside of it that its strips and portals name. Both stand in the ordinal order of the names. The second one is left out when it is empty, and the first one when both are |
 | water | its row as in water, its transform |
 | patch | its ground row, the row of its floor when that is in `things`, the transform of the floor |
-| record | its row without `materialId`, its transform, a list with the `kemap/thing/1` of each chain that a strip or a portal names, in the order `lowerChain`, `upperChain`, `bandBottom`, `bandTop`, then a list with `[floor,transform]` of each moved floor under its own points, in the ordinal order of the floors. Both lists stand there also when they are empty |
+| record | its row without `materialId`, its transform, a list with the `kemap/thing/1` of each chain that a strip or a portal names, in the order `lowerChain`, `upperChain`, `bandBottom`, `bandTop`, then a list with `[floor,transform]` of each moved floor under its own points, in the ordinal order of the floors. Both lists stand there also when they are empty, as for a link: what it names has rows of its own |
 | light | its row, its transform |
 
 **The id of a support or light file belongs to both digests of a model.** It is a part of the names of the floors, rooms and lights in the file, and an attachment row takes a file away by its id. So a file with the same bytes and a new id is another model.
@@ -329,6 +379,10 @@ A **transfer** is in `kemap/game/1` and in no thing. It holds names and numbers 
 - A half cut turns the diagonal even without an overlay. Bit 0 takes that.
 - A quarter and a three quarter cut have the same triangles, so both give the same bits.
 - **The raster part of `/3`** is `raster|<originX>|<originZ>|<cellSize>|<first x>|<first z>|<last x>|<last z>`. The first three are the bits of the float as int32. The rest is the range of `MapFoliageRasterReads.Samples`. A chunk that can read nothing ends with `|off`.
+
+`tileSize` is included in `kemap/settings/1` when written and is outside square and path digests.
+
+The settings file hash and `kemap/settings/1` cover the bindings stored with each plant layer. `kemap/plants/1` of a home square covers the `plantOwner` and `plantMask` rows stored in its `things`. The reach file hash in `world.jsonl` covers every `plant` and `back` row, including rectangles and addresses. Both row kinds stay out of the reach digest used by path files.
 
 ### Names shared with format 9
 
@@ -387,6 +441,22 @@ For every file, in this order:
 - A reader never lists the folder. A save and `rebuild` do. They name files that do not fit the rule of section 1 and never delete them.
 
 **A load never makes a page again. It refuses, and only `rebuild` writes pages.** The region page is what holds the hashes of its pieces. A load that made it again would accept 64 squares that nobody has checked, and damage would become the new truth without a word. It would also bring the writer, the lock and all models into every game client, and could read thousands of files in the middle of a load. It would save one flush for each page of an edit.
+
+### Where a window differs from format 9
+
+The same window of the same map gives the same in both formats, with these exceptions. Every other difference is a fault.
+
+| What | Why | Right |
+|---|---|---|
+| The number of plant candidates that were checked, equal or lower here | A window meets only the owners whose rectangle reaches it | both, the plants are the same |
+| A floor without a cell has no entry | Format 9 gives it the box of the whole world. Here a window finds a floor by its patches | format 10 |
+| Digests that cover the whole map, and with them the name of a plant batch | Here a digest covers what one square or one chunk can read | format 10 |
+| The seat of a floor of `map.json` in the gap between its masks | Format 9 asks with one rectangle around all masks of an owner, here each mask of such a floor has its own | format 10 |
+| A room whose ring covers ground above another patch is found there | The ring has an `in` row, and format 9 names no room at a patch | format 10 |
+| A window opens that format 9 refuses because of a limit alone | The limits count what a window takes and not what the map has. What opens in format 9 opens here, and no counted number is higher | format 10 |
+| Records and patches whose floor has another transform than the patch that was asked | Format 9 compares them without their transforms, and here every box stands where the thing is | format 10 |
+| The storeys are those that a loaded record names | Format 9 gives every window all storeys of the map | both, no window reads another one |
+| A roof group that no link names and that has no room of a building is in no window | Format 9 shows it at the patches of its rooms, and without a room in every window. It hides nothing, because only a link uses a group. The map keeps it | format 10 |
 
 ## 9. Saving, merging, growing
 
@@ -617,6 +687,6 @@ A chain on the ground, a chain that its transform raises by 1 m, and the strip `
 | cave | `8a3bdd7c250648c1a4a86c7c67383c177829148455b796b5d0ccee383d88f6cf` | `812082f36ac9b1222cc520dbab466e92778174765857fd7ed9132e2bdd4b5bed` |
 | river | `b9aed992ddfc9087e5ca97067cdb6482e08612bda89fd67eba5502fd41c45bde` | `fc9aa534efe8395841754e5a363f1d076f6178e88d785494c65f9017147ab036` |
 | rooms | `9fa549cf098cc4fbff850abcac7ef0a6a929a411cb3fc9f794f06d69e79c9665` | `f42a2ed1f83fd26a8b6571ba4258a7cd8a671dcef0f286361785df0850fc5272` |
-| shore | `bbefb16ef55d7069fd17dac52dae57ed74d1cac742e0eece450a3f3c99693545` | `2f97d5972853c51a27294def1462d2f94b77638182c075fdc178149c452631be` |
+| shore | `e781089e96ad8e7894ca43d32e4366d9c53a7c70d0aef0a9df4206c3af0b8bc9` | `2f97d5972853c51a27294def1462d2f94b77638182c075fdc178149c452631be` |
 | stacked | `fea53816517210a4ef18f7c1e78584930097300628ca01dd18d2dc4939f72bc5` | `12d8ec6d776614cbaa0f5fd90d7edbe162a008646551c4562d66450f0f36d341` |
 | yard | `4a2e9cc294906f1b3984308674a273bb324ad3d9b386496de239e5aebde920ec` | `c69312698cf306897b7151b354a3331a5a4871eeb2adedc80facf29a053243e4` |

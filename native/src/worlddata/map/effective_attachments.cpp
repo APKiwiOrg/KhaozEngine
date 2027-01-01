@@ -49,6 +49,23 @@ std::string take_prefab_digest(std::variant<std::string, refusal> result) {
     return std::get<std::string>(std::move(result));
 }
 
+std::string captured_descriptor_digest(prefab_child descriptor, const effective_transform& pose) {
+    prefab_remap_storage memory;
+    descriptor.references = remapped_prefab_slots(descriptor, memory, true);
+    const auto body = take_prefab_digest(prefab_child_digest(descriptor));
+    return take_prefab_digest(effective_world_frame_digest(body, pose));
+}
+
+std::string captured_record_digest(const topology_record& record, patch_key_view anchor,
+                                   const effective_transform& pose) {
+    prefab_child child{{"Record", record.id},
+                       prefab_record_child{retain_remapped_record(record), anchor},
+                       identity_pose,
+                       {},
+                       "Record"};
+    return captured_descriptor_digest(std::move(child), pose);
+}
+
 prefab_surface effective_prefab_surface(const root_surface& row, bool copy_tags) {
     if (!row.id || !row.frame)
         reject(refusal(reason::prefab_state_unreadable));
@@ -124,7 +141,6 @@ void check_effective_attachments(const map_root& root, const effective_authored_
             const auto pin = frames.find(prefab_document::child_pair(key));
             if (pin == frames.end() || pin->second->source_digest != child.source_digest)
                 reject(attachment_failure(attachment, child));
-            prefab_remap_storage memory;
             prefab_child descriptor{key, std::string_view{}, identity_pose, {}, key.kind};
             if (key.kind == "Surface") {
                 const auto surface = surfaces.find(key.key);
@@ -163,9 +179,7 @@ void check_effective_attachments(const map_root& root, const effective_authored_
             } else {
                 reject(refusal(reason::prefab_state_unreadable));
             }
-            descriptor.references = remapped_prefab_slots(descriptor, memory, true);
-            const auto body = take_prefab_digest(prefab_child_digest(descriptor));
-            const auto actual = take_prefab_digest(effective_world_frame_digest(body, pin->second->pose));
+            const auto actual = captured_descriptor_digest(std::move(descriptor), pin->second->pose);
             if (actual != child.source_digest)
                 reject(attachment_failure(attachment, child, actual));
         }

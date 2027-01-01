@@ -1,10 +1,11 @@
-#include "map_tile_storage.hpp"
+#include "map_tile_ceiling.hpp"
 
 #include "map_tile_hash.hpp"
 #include "surface_storage.hpp"
 
 #include "abi/utf8.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <new>
 #include <stdexcept>
@@ -55,13 +56,13 @@ refusal read_failure(const surface_storage_failure& error, map_tile_coord coord,
 }
 
 map_tile_storage_result read_tile(std::string_view directory, map_tile_coord coord, std::string_view digest,
-                                  map_tile_grid grid, map_tile_read_mode mode) {
+                                  map_tile_grid grid, map_tile_read_mode mode, std::size_t byte_ceiling) {
     auto location = map_tile_path(directory, coord, digest);
     const auto* path = std::get_if<std::filesystem::path>(&location);
     if (path == nullptr)
         return map_tile_failure{*std::get_if<refusal>(&location), {}};
 
-    auto snapshot = read_tile_snapshot(*path, digest, max_map_tile_bytes);
+    auto snapshot = read_tile_snapshot(*path, digest, std::min(byte_ceiling, max_map_tile_bytes));
     const auto path_name = path_text(*path);
     const auto* bytes = std::get_if<std::vector<std::byte>>(&snapshot);
     if (bytes == nullptr) {
@@ -158,8 +159,13 @@ refusal pinned_tile_unavailable(map_tile_coord coord, std::string_view digest, s
 
 map_tile_storage_result read_map_tile(std::string_view directory, map_tile_coord coord, std::string_view digest,
                                       map_tile_grid grid, map_tile_read_mode mode) noexcept {
+    return read_map_tile(directory, coord, digest, grid, mode, max_map_tile_bytes);
+}
+
+map_tile_storage_result read_map_tile(std::string_view directory, map_tile_coord coord, std::string_view digest,
+                                      map_tile_grid grid, map_tile_read_mode mode, std::size_t byte_ceiling) noexcept {
     try {
-        return read_tile(directory, coord, digest, grid, mode);
+        return read_tile(directory, coord, digest, grid, mode, byte_ceiling);
     } catch (const std::bad_alloc&) {
         return map_tile_failure{refusal(reason::out_of_memory), {}};
     } catch (const std::length_error&) {

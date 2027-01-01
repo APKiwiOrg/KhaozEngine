@@ -106,13 +106,16 @@ object_row::object_row(const fp::FpScope& scope, std::string_view row) {
 }
 
 page_sources::page_sources(const fp::FpScope& scope, const map_pieces& pieces, const name_table& names,
-                           folder_buildings& buildings, folder_budget& budget)
+                           folder_buildings& buildings, folder_budget& budget, folder_reach_sources* reach)
     : budget_(budget), form_(charged_settings(pieces, budget)) {
-    const reading from{scope, pieces, names, buildings};
+    const reading from{scope, pieces, names, buildings, reach};
     for (const auto floor : pieces.settings.surfaces())
         read_floor(floor);
     keep(pieces.squares.size() * sizeof(std::vector<standing_parts>));
     buildings_.resize(pieces.squares.size());
+    // A link can name a record of any square.
+    for (const auto& square : pieces.squares)
+        read_links(square);
     for (std::size_t at = 0; at < pieces.squares.size(); ++at) {
         const auto& square = pieces.squares[at];
         for (const auto floor : square.of(thing_list::surface))
@@ -175,9 +178,11 @@ void page_sources::read_buildings(const reading& from, std::size_t at) {
     for (std::size_t row = 0; row < instances.size(); ++row) {
         auto& parts = buildings_[at].emplace_back();
         if (!instances[row].removed)
-            parts =
-                with_models(square.row_of(thing_list::instance, row), "instance", square.of(thing_list::instance)[row],
-                            [&] { return from.buildings.building(instances[row], budget_); });
+            parts = with_models(square.row_of(thing_list::instance, row), "instance",
+                                square.of(thing_list::instance)[row], [&] {
+                                    return from.buildings.building(instances[row], budget_,
+                                                                   {from.reach, square.place, instances[row].id});
+                                });
     }
 }
 
@@ -203,9 +208,29 @@ void page_sources::read_objects(const reading& from, std::size_t at) {
                 attachments.emplace(form_, square, thing_list::attachment, budget_);
             keep(node_bytes + sizeof(standing_parts));
             with_object(from, square, row, *attachments, [&](const folder_buildings::standing_object& object) {
-                objects_.emplace(std::pair(at, row), from.buildings.object_parts(object, budget_));
+                objects_.emplace(std::pair(at, row),
+                                 from.buildings.object_parts(object, budget_, {from.reach, square.place, {}}));
             });
         });
+}
+
+void page_sources::read_links(const square_pieces& square) {
+    for (const auto patch : square.patches()) {
+        // Few patches have one, and the others need not be taken apart for it.
+        if (patch.find(R"({"type":"link",)") == std::string_view::npos)
+            continue;
+        for (const auto record : canonical_elements(canonical_object(patch).at("records"))) {
+            const canonical_object link(record);
+            if (link.at("type") != R"("link")")
+                continue;
+            for (const auto member : link_members)
+                for (const auto reference : canonical_elements(link.at(member))) {
+                    const canonical_object name(reference);
+                    keep(node_bytes);
+                    linked_.try_emplace(anchored_name{name.at("anchor"), name.at("id")});
+                }
+        }
+    }
 }
 
 void page_sources::read_chains(const square_pieces& square) {
@@ -213,12 +238,17 @@ void page_sources::read_chains(const square_pieces& square) {
     for (const auto patch : patches) {
         const canonical_object text(patch);
         const canonical_elements records(text.at("records"));
-        const auto is_chain = [](std::string_view record) {
-            return canonical_object(record).at("type") == R"("chain")";
+        const auto is_chain = [](const canonical_object& record) { return record.at("type") == R"("chain")"; };
+        const auto name_of = [&](const canonical_object& record) {
+            return anchored_name{text.at("key"), record.at("id")};
+        };
+        const auto is_asked = [&](std::string_view record) {
+            const canonical_object row(record);
+            return is_chain(row) || (!linked_.empty() && linked_.contains(name_of(row)));
         };
         bool any = false;
         for (const auto record : records)
-            any = any || is_chain(record);
+            any = any || is_asked(record);
         if (!any)
             continue;
         const budget_room room(budget_, row_form::typed_bytes(patch.size()));
@@ -226,13 +256,14 @@ void page_sources::read_chains(const square_pieces& square) {
         auto value = typed.data().records.begin();
         for (const auto record : records) {
             const auto& points = *value++;
-            if (!is_chain(record))
+            if (!is_asked(record))
                 continue;
             // A point takes less room than the text that names its floor and its place.
             keep(node_bytes + 2 * record.size());
             chain_row row{record, {}};
             add_points(row.points, points);
-            chains_.emplace(anchored_name{text.at("key"), canonical_object(record).at("id")}, std::move(row));
+            const canonical_object object(record);
+            (is_chain(object) ? chains_ : linked_).insert_or_assign(name_of(object), std::move(row));
         }
     }
 }
@@ -414,6 +445,17 @@ const chain_row& page_sources::chain(std::string_view reference) const {
     const auto found = chains_.find({name.at("anchor"), name.at("id")});
     if (found == chains_.end())
         reject(refusal(refusal_reason::reference_missing).subject_kind("chain"));
+    return found->second;
+}
+
+const chain_row& page_sources::linked(std::string_view reference) const {
+    const canonical_object name(reference);
+    const anchored_name named{name.at("anchor"), name.at("id")};
+    if (const auto found = chains_.find(named); found != chains_.end())
+        return found->second;
+    const auto found = linked_.find(named);
+    if (found == linked_.end() || found->second.row.empty())
+        reject(refusal(refusal_reason::reference_missing).subject_kind("record"));
     return found->second;
 }
 

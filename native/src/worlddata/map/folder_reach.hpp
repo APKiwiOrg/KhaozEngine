@@ -23,6 +23,7 @@ struct reach_rows {
 
 /// The budget keeps the charge for the rows. Throws folder_refused at the row that is wrong.
 [[nodiscard]] reach_rows find_reach(const fp::FpScope& scope, const map_pieces& pieces, const page_sources& sources,
-                                    folder_buildings& buildings, folder_budget& budget);
+                                    folder_buildings& buildings, folder_budget& budget,
+                                    folder_reach_sources* extra = nullptr);
 
 } // namespace khaoz::worlddata::map

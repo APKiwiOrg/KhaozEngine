@@ -47,6 +47,8 @@ struct name_table {
     [[nodiscard]] const home_row* home_for(thing_kind kind, std::string_view id) const;
     /// The home of a living name by its plain text.
     [[nodiscard]] const home_row* living(thing_kind kind, std::string_view name) const;
+    /// The home of a living name that has an owner, by the exact bytes of the quoted text.
+    [[nodiscard]] const id_entry* find_owned(thing_kind kind, std::string_view id) const;
     /// The home of a living thing that has a row of its own, which nothing out of a building or a model has.
     [[nodiscard]] const home_row* own_row(thing_kind kind, std::string_view id) const;
 };

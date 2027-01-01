@@ -15,6 +15,8 @@
 
 namespace khaoz::worlddata::map {
 
+struct scene_observer;
+
 struct scene_key_less {
     bool operator()(scene_dependency_key left, scene_dependency_key right) const noexcept;
 };
@@ -71,7 +73,7 @@ class scene_owners {
     void add_native(scene_dependency_key key, map_tile_coord storage, scene_box bounds, std::string_view digest);
     void add_owned(scene_owner& owner, std::string_view id, scene_dependency_key key, std::optional<scene_box> bounds,
                    std::span<const scene_dependency_key> dependencies, std::string digest);
-    void complete_edges(const record_places& records);
+    void complete_edges(const record_places& records, const scene_observer& observer);
 
     owner_map owners;
     row_map rows;

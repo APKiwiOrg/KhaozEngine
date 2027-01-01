@@ -22,6 +22,15 @@ std::int16_t frame_axis(float point) noexcept {
                                                 static_cast<float>(std::numeric_limits<std::int16_t>::max())));
 }
 
+std::vector<foliage_owner_bounds> bounds_of(std::span<const scene_dependency_key> owners,
+                                            const scene_foliage_index& index) {
+    std::vector<foliage_owner_bounds> rows;
+    rows.reserve(owners.size());
+    for (std::size_t at = 0; at < owners.size(); ++at)
+        rows.push_back({owners[at], index.bounds()[at]});
+    return rows;
+}
+
 } // namespace
 
 float foliage_outward(double value, bool lower) {
@@ -147,6 +156,16 @@ std::vector<scene_dependency_key> scene_foliage_metadata::owners_for(const fp::F
         }
     }
     return owners;
+}
+
+std::vector<foliage_owner_bounds> scene_foliage_metadata::placement_bounds() const {
+    return bounds_of(placements_, placement_index_);
+}
+
+std::vector<foliage_owner_bounds> scene_foliage_metadata::owner_bounds(std::string_view layer) const {
+    const auto found = layers_.find(layer);
+    return found == layers_.end() ? std::vector<foliage_owner_bounds>{}
+                                  : bounds_of(found->second.owners, found->second.owner_index);
 }
 
 std::size_t scene_foliage_metadata::max_layer_owner_rows() const noexcept {

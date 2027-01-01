@@ -47,6 +47,7 @@ class scene_foliage_index {
 
     void build(std::span<const foliage_bounds> bounds);
     [[nodiscard]] foliage_hits query(foliage_bounds bounds, const foliage_query_progress* progress = nullptr) const;
+    [[nodiscard]] std::span<const foliage_bounds> bounds() const noexcept { return bounds_; }
 
   private:
     struct bucket_span {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "folder_names.hpp"
+#include "folder_plant_limits.hpp"
 
 #include "../common/sha256.hpp"
 
@@ -43,7 +44,9 @@ enum class folder_fault : std::uint8_t {
     models_changed,
     /// The content would take more memory than the caller allows.
     over_budget,
-    out_of_memory
+    out_of_memory,
+    plant_fanout,
+    plant_rule_work
 };
 
 /// How a page names a file.
@@ -77,6 +80,8 @@ struct folder_failure {
     /// The line of the first row that is wrong, counted from one.
     std::optional<std::uint64_t> line{};
     std::optional<std::int64_t> number{};
+    std::optional<plant_fanout> fanout{};
+    std::optional<plant_rule_work> rule_work{};
     /// Shared, so that an answer is copied without memory.
     std::shared_ptr<const failure_names> names{};
 };

@@ -24,6 +24,15 @@
 
 namespace khaoz::worlddata::map {
 
+class folder_reach_sources;
+
+/// Who sees each thing once, when its building or its object is spread out for good.
+struct folder_reach_observation {
+    folder_reach_sources* sources = nullptr;
+    square_place home{};
+    std::string_view instance{};
+};
+
 struct asset_descriptor;
 
 /// The name of a patch with a text of its own.
@@ -103,7 +112,8 @@ class folder_buildings {
   public:
     explicit folder_buildings(std::shared_ptr<const verified_assets> assets);
 
-    [[nodiscard]] standing_parts building(const prefab_instance& instance, folder_budget& budget);
+    [[nodiscard]] standing_parts building(const prefab_instance& instance, folder_budget& budget,
+                                          folder_reach_observation reach = {});
     /// Lets the work look at what a building has inside, as long as it runs.
     void look_inside(const prefab_instance& instance, folder_budget& budget, const inner_work& work);
 
@@ -113,9 +123,11 @@ class folder_buildings {
         const effective_transform& pose;
         std::span<const prefab_attachment_transfer> attachments;
     };
-    [[nodiscard]] scene_box object(const standing_object& object, folder_budget& budget);
+    [[nodiscard]] scene_box object(const standing_object& object, folder_budget& budget,
+                                   folder_reach_observation reach = {});
     /// The same for an object whose model names something in the world, with all its parts.
-    [[nodiscard]] standing_parts object_parts(const standing_object& object, folder_budget& budget);
+    [[nodiscard]] standing_parts object_parts(const standing_object& object, folder_budget& budget,
+                                              folder_reach_observation reach = {});
     void look_inside(const standing_object& object, folder_budget& budget, const inner_work& work);
     /// Whether any model has a support that names something in the world, and whether this one has.
     [[nodiscard]] bool any_names_outside() const noexcept { return any_outside_; }

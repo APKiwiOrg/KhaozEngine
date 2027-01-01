@@ -6,6 +6,7 @@
 #include "folder_homes.hpp"
 #include "folder_numbers.hpp"
 #include "folder_reach.hpp"
+#include "folder_reach_sources.hpp"
 #include "folder_refusal.hpp"
 #include "folder_writing.hpp"
 #include "model_digests.hpp"
@@ -49,12 +50,14 @@ class page_writer {
     page_writer(const fp::FpScope& scope, const map_pieces& pieces, std::shared_ptr<const verified_assets> models,
                 folder_budget& budget)
         : scope_(scope), pieces_(pieces), budget_(budget), map_id_(pieces.settings.members().at("id")),
-          buildings_(std::move(models)), names_(find_names(pieces, buildings_.assets(), budget)),
-          sources_(scope, pieces, names_, buildings_, budget),
+          extensions_(scope, pieces, budget), buildings_(std::move(models)),
+          names_(find_names(pieces, buildings_.assets(), budget)),
+          sources_(scope, pieces, names_, buildings_, budget, &extensions_),
           references_(find_references(pieces, names_, sources_, budget)),
-          reach_(find_reach(scope, pieces, sources_, buildings_, budget)) {}
+          reach_(find_reach(scope, pieces, sources_, buildings_, budget, &extensions_)) {}
 
-    std::vector<written_file> write() {
+    written_pages write() {
+        extensions_.finish(names_);
         read_plants();
         find_paint_floors();
         start_.map_id = map_id_;
@@ -64,7 +67,7 @@ class page_writer {
         write_regions();
         write_names();
         add({folder_kind::world}, write_start(start_, budget_));
-        return std::move(files_);
+        return {std::move(files_), extensions_.largest(), extensions_.largest_rule_work()};
     }
 
   private:
@@ -210,6 +213,7 @@ class page_writer {
                 add_square(square);
             for (const auto& row : reach_.rows)
                 add_square(row.square);
+            extensions_.each_square(add_square);
             for (const auto square : all)
                 add_region(region_of(square)).push_back(square);
         }
@@ -264,8 +268,9 @@ class page_writer {
             row.digest = digest_bytes<digest256>(region_digest(scope_, region, placed));
         if (!page.squares.empty() || !page.plants.empty())
             row.region = add({folder_kind::region, region}, write_region(region, map_id_, page, budget_));
-        if (!things.empty() || !names.empty())
-            row.reach = add({folder_kind::reach, region}, write_reach(region, map_id_, things, names, budget_));
+        auto reach = extensions_.write_region_reach(region, map_id_, squares, things, names);
+        if (!reach.empty())
+            row.reach = add({folder_kind::reach, region}, std::move(reach));
         if (!places.empty()) {
             std::ranges::sort(places, [](const place_entry& a, const place_entry& b) { return page_before(a, b); });
             row.places = add({folder_kind::places, region}, write_places(region, map_id_, places, budget_));
@@ -402,6 +407,7 @@ class page_writer {
     const map_pieces& pieces_;
     folder_budget& budget_;
     std::string_view map_id_;
+    folder_reach_sources extensions_;
     folder_buildings buildings_;
     name_table names_;
     page_sources sources_;
@@ -420,16 +426,27 @@ class page_writer {
 folder_answer<std::vector<written_file>>
 write_pages(const map_pieces& pieces, std::shared_ptr<const verified_assets> models, folder_budget& budget) noexcept {
     return folder_guarded({folder_kind::world}, [&]() -> folder_answer<std::vector<written_file>> {
+        auto result = write_pages_with_report(pieces, std::move(models), budget);
+        if (const auto* failed = std::get_if<folder_failure>(&result))
+            return *failed;
+        return std::move(std::get<written_pages>(result).files);
+    });
+}
+
+folder_answer<written_pages> write_pages_with_report(const map_pieces& pieces,
+                                                     std::shared_ptr<const verified_assets> models,
+                                                     folder_budget& budget) noexcept {
+    return folder_guarded({folder_kind::world}, [&]() -> folder_answer<written_pages> {
         if (models == nullptr)
             return folder_failure{folder_fault::missing_target, {folder_kind::models}};
         budget_scope charged(budget);
         const fp::FpScope scope;
-        auto files = page_writer(scope, pieces, std::move(models), budget).write();
-        std::uint64_t kept = files.capacity() * sizeof(written_file);
-        for (const auto& file : files)
+        auto result = page_writer(scope, pieces, std::move(models), budget).write();
+        std::uint64_t kept = result.files.capacity() * sizeof(written_file);
+        for (const auto& file : result.files)
             kept += file.text.capacity() + 1;
         charged.keep(kept);
-        return files;
+        return result;
     });
 }
 

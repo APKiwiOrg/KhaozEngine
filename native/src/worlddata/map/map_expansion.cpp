@@ -47,13 +47,14 @@ struct expansion_rows {
                 tile(source_tile->lists);
     }
 
-    void count(const verified_assets& assets, const prefab_expansion_limits& limits) const {
+    [[nodiscard]] prefab_expansion_work count(const verified_assets& assets,
+                                              const prefab_expansion_limits& limits) const {
         std::vector<prefab_inventory_placement> placements_for_count;
         each_placement([&](const map_tile_lists& lists, const map_tile_placement& row) {
             placements_for_count.push_back({lists.view(row.id).value_or(""), lists.view(row.asset_id).value_or(""),
                                             row.support_binding.has_value()});
         });
-        (void)admitted(count_prefab_inventory({root(), assets, placements_for_count, tiled_patches()}, limits));
+        return admitted(count_prefab_inventory({root(), assets, placements_for_count, tiled_patches()}, limits));
     }
 
     [[nodiscard]] std::vector<prefab_identity_placement> identity_placements() const {
@@ -132,13 +133,14 @@ std::string_view root_digest_for(const map_root& root) {
     refuse_unreadable();
 }
 
-complete_map_expansion_result expand(map_lease lease, const std::shared_ptr<const verified_assets>& assets,
+complete_map_expansion_result expand(std::shared_ptr<const map_expansion_input> input,
+                                     const std::shared_ptr<const verified_assets>& assets,
                                      const complete_map_expansion_options& request) {
-    if (!assets)
+    if (!assets || !input)
         return refusal(reason::prefab_state_unreadable);
-    auto rows = std::make_shared<expansion_rows>(load_expansion_input(std::move(lease), request.partial));
+    auto rows = std::make_shared<expansion_rows>(std::move(input));
     const auto& root = rows->root();
-    rows->count(*assets, request.prefab_limits);
+    static_cast<void>(rows->count(*assets, request.prefab_limits));
     auto prepared = prepare_prefab_document(root, assets, request.partial, rows->tiled_patches(),
                                             request.prefab_limits.maximum.children);
     if (auto* error = std::get_if<prefab_child_refusal>(&prepared)) {
@@ -171,6 +173,7 @@ complete_map_expansion_result expand(map_lease lease, const std::shared_ptr<cons
     options.authored.geometry.backing = rows->input->patches;
     options.checked_bases = std::move(std::get<std::shared_ptr<const prefab_document::prefab_base_cache>>(prepared));
     auto enumeration = admitted(enumerate_effective_children(rows->input->lease.picture().root, assets, options));
+    auto kept = request.keep_enumeration ? enumeration : nullptr;
     auto context = admitted(build_effective_context(std::move(enumeration)));
     auto product = build_effective_product(
         std::move(context),
@@ -182,21 +185,19 @@ complete_map_expansion_result expand(map_lease lease, const std::shared_ptr<cons
     if (auto* error = std::get_if<paint_capacity_refusal>(&product))
         return std::move(*error);
     complete_map_expansion result{std::move(std::get<std::shared_ptr<const effective_product>>(product)),
-                                  assets->graph().hash(), std::nullopt};
+                                  assets->graph().hash(), std::nullopt, std::move(kept)};
     if (const auto* foliage = root.foliage()) {
-        result.source_fingerprint = rows->fingerprint();
+        if (request.source_fingerprint)
+            result.source_fingerprint = rows->fingerprint();
         if (auto error = effective_foliage_findings(*foliage, *result.product))
             return std::move(*error);
     }
     return result;
 }
 
-} // namespace
-
-complete_map_expansion_result expand_map_document(map_lease lease, const std::shared_ptr<const verified_assets>& assets,
-                                                  const complete_map_expansion_options& request) noexcept {
+template <typename Work> complete_map_expansion_result guarded(const Work& work) noexcept {
     try {
-        return expand(std::move(lease), assets, request);
+        return work();
     } catch (const refusal_error& error) {
         return error.detail;
     } catch (const std::bad_alloc&) {
@@ -206,6 +207,30 @@ complete_map_expansion_result expand_map_document(map_lease lease, const std::sh
     } catch (const std::bad_variant_access&) {
         return refusal(reason::prefab_state_unreadable);
     }
+}
+
+} // namespace
+
+prefab_expansion_work count_map_expansion(std::shared_ptr<const map_expansion_input> input,
+                                          const std::shared_ptr<const verified_assets>& assets,
+                                          const prefab_expansion_limits& limits) {
+    if (!assets || !input)
+        reject(refusal(reason::prefab_state_unreadable));
+    return expansion_rows(std::move(input)).count(*assets, limits);
+}
+
+complete_map_expansion_result expand_map_input(std::shared_ptr<const map_expansion_input> input,
+                                               const std::shared_ptr<const verified_assets>& assets,
+                                               const complete_map_expansion_options& request) noexcept {
+    return guarded([&] { return expand(std::move(input), assets, request); });
+}
+
+complete_map_expansion_result expand_map_document(map_lease lease, const std::shared_ptr<const verified_assets>& assets,
+                                                  const complete_map_expansion_options& request) noexcept {
+    return guarded([&] {
+        // The order of the refusals of C#: without assets nothing of the map is read.
+        return expand(assets ? load_expansion_input(std::move(lease), request.partial) : nullptr, assets, request);
+    });
 }
 
 } // namespace khaoz::worlddata::map

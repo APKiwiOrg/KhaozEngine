@@ -38,9 +38,10 @@ void require_window(const square_window& window) {
         throw folder_refused({folder_fault::out_of_range, {folder_kind::world}});
 }
 
-/// Whether a failure says something about the file. The others say something about this moment.
+/// Whether a failure says something about the file. The others say something about this moment or about the whole map.
 bool is_damage(folder_fault fault) noexcept {
-    return fault != folder_fault::over_budget && fault != folder_fault::out_of_memory;
+    return fault != folder_fault::over_budget && fault != folder_fault::out_of_memory &&
+           fault != folder_fault::newer_revision;
 }
 
 template <typename Value> Value taken(folder_answer<Value>&& answer) {

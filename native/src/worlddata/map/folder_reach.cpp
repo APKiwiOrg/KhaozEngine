@@ -3,6 +3,7 @@
 #include "building_intent.hpp"
 #include "folder_digests.hpp"
 #include "folder_hash.hpp"
+#include "folder_reach_sources.hpp"
 #include "folder_refusal.hpp"
 #include "prefab_set.hpp"
 #include "scene_capture_checks.hpp"
@@ -25,8 +26,8 @@ constexpr std::array<std::string_view, 4> chain_members{"lowerChain", "upperChai
 class reach_finder {
   public:
     reach_finder(const fp::FpScope& scope, const map_pieces& pieces, const page_sources& sources,
-                 folder_buildings& buildings, folder_budget& budget)
-        : scope_(scope), pieces_(pieces), sources_(sources), buildings_(buildings), budget_(budget) {}
+                 folder_buildings& buildings, folder_budget& budget, folder_reach_sources* extra)
+        : scope_(scope), pieces_(pieces), sources_(sources), buildings_(buildings), budget_(budget), extra_(extra) {}
 
     reach_rows find() {
         // A thing is hashed after the chains that it names.
@@ -43,6 +44,8 @@ class reach_finder {
             add_lights();
             add_water();
             add_ground();
+            if (extra_)
+                extra_->standalone(*square_, sources_);
         }
         std::ranges::sort(found_.rows, [](const reach_entry& a, const reach_entry& b) { return page_before(a, b); });
         return std::move(found_);
@@ -92,13 +95,16 @@ class reach_finder {
             const object_row object(scope_, row);
             const auto own = attachments_of(attachments, object.id);
             const auto pose = sources_.pose("Placement", object.id).value_or(object.seat());
+            if (extra_)
+                extra_->placement(object, row, pose, square_->place);
             const auto* parts = sources_.object(index_, at);
             std::optional<scene_box> box;
             outside_things outside;
             if (parts != nullptr)
                 box = whole_box(*parts, outside);
             add({thing_kind::placement, canonical_object(row).at("id")},
-                widened_area(box ? *box : buildings_.object({object.value, pose, own}, budget_)),
+                widened_area(box ? *box
+                                 : buildings_.object({object.value, pose, own}, budget_, {extra_, square_->place, {}})),
                 [&] { return digests_->placement(row, outside); });
         });
     }
@@ -205,11 +211,14 @@ class reach_finder {
         } else {
             floor_points floors;
             add_points(floors, record);
-            for (const auto member : chain_members)
-                if (const auto reference = text.find(member); reference && *reference != "null")
-                    for (const auto& [floor, points] : ends_of(sources_.chain(*reference))) {
-                        auto& all = floors[floor];
-                        all.insert(all.end(), points.begin(), points.end());
+            add_chains(floors, text);
+            // A link lies where the things lie that it names, as in the incidence of format 9.
+            if (std::holds_alternative<vertical_link>(record.value))
+                for (const auto member : link_members)
+                    for (const auto reference : canonical_elements(text.at(member))) {
+                        const auto& named = sources_.linked(reference);
+                        add_ends(floors, named);
+                        add_chains(floors, canonical_object(named.row));
                     }
             for (auto& [floor, points] : floors)
                 parts.push_back({sources_.frame(floor), std::move(points), sources_.pose("Surface", floor)});
@@ -218,6 +227,19 @@ class reach_finder {
             return;
         add({thing_kind::record, text.at("id"), anchor}, area_of(parts),
             [&] { return digests_->record(row, digest_sources()); });
+    }
+
+    void add_ends(floor_points& floors, const chain_row& named) {
+        for (const auto& [floor, points] : ends_of(named)) {
+            auto& all = floors[floor];
+            all.insert(all.end(), points.begin(), points.end());
+        }
+    }
+    /// The chains that a strip or a portal follows.
+    void add_chains(floor_points& floors, const canonical_object& row) {
+        for (const auto member : chain_members)
+            if (const auto reference = row.find(member); reference && *reference != "null")
+                add_ends(floors, sources_.chain(*reference));
     }
 
     [[nodiscard]] thing_sources digest_sources() {
@@ -258,6 +280,7 @@ class reach_finder {
     const page_sources& sources_;
     folder_buildings& buildings_;
     folder_budget& budget_;
+    folder_reach_sources* extra_;
     const square_pieces* square_ = nullptr;
     std::size_t index_ = 0;
     const thing_digests* digests_ = nullptr;
@@ -272,10 +295,11 @@ class reach_finder {
 } // namespace
 
 reach_rows find_reach(const fp::FpScope& scope, const map_pieces& pieces, const page_sources& sources,
-                      folder_buildings& buildings, folder_budget& budget) {
+                      folder_buildings& buildings, folder_budget& budget, folder_reach_sources* extra) {
     budget_scope charged(budget);
-    auto found = reach_finder(scope, pieces, sources, buildings, budget).find();
-    std::uint64_t kept = found.rows.capacity() * sizeof(reach_entry);
+    const auto held = extra != nullptr ? extra->held() : 0;
+    auto found = reach_finder(scope, pieces, sources, buildings, budget, extra).find();
+    std::uint64_t kept = found.rows.capacity() * sizeof(reach_entry) + (extra != nullptr ? extra->held() - held : 0);
     for (const auto& text : found.texts)
         kept += listed_text + text.capacity() + 1;
     charged.keep(kept);

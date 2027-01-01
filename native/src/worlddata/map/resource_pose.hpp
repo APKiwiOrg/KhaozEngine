@@ -19,6 +19,15 @@ inline constexpr double pose_world_limit = 1'000'000;
                                                              effective_transform pose) noexcept;
 [[nodiscard]] lattice_result<effective_transform>
 compose_pose(const fp::FpScope& scope, const effective_transform& parent, const effective_transform& local) noexcept;
+
+struct posed_point {
+    double x;
+    double y;
+    double z;
+};
+/// Where a pose takes a point of its own, as compose_pose does it. Without a pose the point stays.
+[[nodiscard]] lattice_result<posed_point>
+place_point(const fp::FpScope& scope, const std::optional<effective_transform>& pose, posed_point point) noexcept;
 [[nodiscard]] lattice_result<exact_value> freeze_coordinate(const fp::FpScope& scope, double value) noexcept;
 [[nodiscard]] std::optional<refusal> require_within_world(const fp::FpScope& scope, std::string_view owner, double x,
                                                           double y, double z) noexcept;

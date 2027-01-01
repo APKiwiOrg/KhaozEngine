@@ -17,6 +17,8 @@ struct scene_dependency_visitor {
 /// Visits authored dependencies in discovery order, including repetitions.
 [[nodiscard]] std::optional<refusal> scene_dependencies(const prefab_child& child,
                                                         scene_dependency_visitor visitor) noexcept;
+/// The same for a record that stands in the ground of the map.
+void scene_record_dependencies(const topology_record& record, scene_dependency_visitor visitor);
 void scene_binding_dependencies(const prefab_placement_binding& binding, scene_dependency_visitor visitor) noexcept;
 
 } // namespace khaoz::worlddata::map

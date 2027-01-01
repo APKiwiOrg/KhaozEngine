@@ -2,6 +2,7 @@
 
 #include "answer_errors.hpp"
 #include "folder_child_links.hpp"
+#include "folder_reach_sources.hpp"
 #include "folder_row_form.hpp"
 #include "patch_write.hpp"
 #include "refusal_error.hpp"
@@ -51,7 +52,8 @@ struct by_name {
 class folder_buildings::observer {
   public:
     enum class look : std::uint8_t { box, parts, inside };
-    observer(folder_buildings& owner, look at) : owner_(owner), at_(at) {}
+    observer(folder_buildings& owner, look at, folder_reach_observation reach = {})
+        : owner_(owner), at_(at), reach_(reach) {}
 
     static std::optional<refusal> visit(void* context, const effective_child& child, const prefab_child& world) {
         auto& self = *static_cast<observer*>(context);
@@ -59,6 +61,8 @@ class folder_buildings::observer {
             self.add_inner(child, world);
             if (self.at_ != look::inside)
                 self.add(child, world);
+            if (self.reach_.sources != nullptr)
+                self.reach_.sources->grouped(world, child, self.reach_.home);
             return std::nullopt;
         } catch (...) {
             self.thrown_ = std::current_exception();
@@ -72,6 +76,9 @@ class folder_buildings::observer {
 
     /// Adds what depends on more than one child.
     void finish(const effective_enumeration& all) {
+        // A local roof resolves to a child in the building's own square, so it cannot produce a back row.
+        if (reach_.sources != nullptr && !reach_.instance.empty() && all.roofs)
+            reach_.sources->building_roofs(reach_.instance, reach_.home, materialize_effective_roofs(*all.roofs));
         for (auto& [floor, points] : points_) {
             const auto found = inner.floors.find(floor);
             if (found == inner.floors.end())
@@ -179,6 +186,7 @@ class folder_buildings::observer {
 
     folder_buildings& owner_;
     look at_;
+    folder_reach_observation reach_;
     floor_points points_;
     std::map<std::string, standing_light, std::less<>> lights_;
     std::set<std::pair<thing_kind, std::string>> own_;
@@ -268,9 +276,10 @@ void folder_buildings::collect(const prefab_instance& instance, folder_budget& b
     collect(std::move(rows), seen);
 }
 
-standing_parts folder_buildings::building(const prefab_instance& instance, folder_budget& budget) {
+standing_parts folder_buildings::building(const prefab_instance& instance, folder_budget& budget,
+                                          folder_reach_observation reach) {
     const budget_room room(budget, building_room(instance));
-    observer seen(*this, observer::look::parts);
+    observer seen(*this, observer::look::parts, reach);
     collect(instance, budget, seen);
     if (!budget.charge(seen.parts.retained_bytes()))
         throw budget_exceeded{};
@@ -339,7 +348,8 @@ void folder_buildings::collect(const standing_object& object, observer& seen) {
     collect(std::move(rows), seen);
 }
 
-scene_box folder_buildings::object(const standing_object& object, folder_budget& budget) {
+scene_box folder_buildings::object(const standing_object& object, folder_budget& budget,
+                                   folder_reach_observation reach) {
     const auto point = scene_value(scene_point({0, 0, 0}, object.pose));
     const auto* model = model_of(object.row);
     if (model == nullptr)
@@ -347,14 +357,15 @@ scene_box folder_buildings::object(const standing_object& object, folder_budget&
     if (model->support_resource_ids.empty() && model->light_resource_ids.empty())
         return scene_value(scene_child_bounds(object_child(object.row), object.pose, shapes_, scan_)).value_or(point);
     const budget_room room(budget, model_room(object.row));
-    observer seen(*this, observer::look::box);
+    observer seen(*this, observer::look::box, reach);
     collect(object, seen);
     return seen.parts.box.value_or(point);
 }
 
-standing_parts folder_buildings::object_parts(const standing_object& object, folder_budget& budget) {
+standing_parts folder_buildings::object_parts(const standing_object& object, folder_budget& budget,
+                                              folder_reach_observation reach) {
     const budget_room room(budget, model_room(object.row));
-    observer seen(*this, observer::look::parts);
+    observer seen(*this, observer::look::parts, reach);
     collect(object, seen);
     if (!budget.charge(seen.parts.retained_bytes()))
         throw budget_exceeded{};

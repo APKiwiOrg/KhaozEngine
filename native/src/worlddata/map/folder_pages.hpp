@@ -1,5 +1,8 @@
 #pragma once
 
+#include "folder_back_entry.hpp"
+#include "folder_plant_geometry.hpp"
+
 #include "folder_budget.hpp"
 #include "folder_lines.hpp"
 #include "folder_source.hpp"
@@ -116,9 +119,13 @@ struct reach_page {
     folder_bytes file;
     std::vector<reach_entry> things;
     std::vector<name_entry> names;
+    std::vector<plant_entry> plants;
+    std::vector<back_entry> backs;
 
     [[nodiscard]] std::span<const reach_entry> things_of(square_place square) const noexcept;
     [[nodiscard]] std::span<const name_entry> names_of(square_place square) const noexcept;
+    [[nodiscard]] std::span<const plant_entry> plants_of(square_place square) const noexcept;
+    [[nodiscard]] std::span<const back_entry> backs_of(square_place square) const noexcept;
     [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
 };
 

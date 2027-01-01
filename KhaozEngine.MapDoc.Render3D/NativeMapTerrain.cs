@@ -41,7 +41,8 @@ public static class NativeMapTerrain
         {
             admission.ReserveBytes(512);
             var sources = new MapBoundarySources(scene.SurfaceView);
-            var read = Capture(scene, admission, sources, MapTerrainFeatherIndex.Work.Current?.WholeNeighboursForTests == true);
+            bool everything = MapTerrainFeatherIndex.Work.Current?.WholeNeighboursForTests == true;
+            var read = Capture(scene, admission, sources, everything);
             var regionLookup = scene.PaintRegions.Values.SelectMany(p => p.Regions).ToLookup(r => r.Face);
             using var partitionScratch = admission.Workspace();
             var painted = read.SelectMany(f => MapTerrainPaint.Partition(f, regionLookup[f.Face.Key], admission, partitionScratch)).ToArray();
@@ -66,7 +67,7 @@ public static class NativeMapTerrain
             var materials = palettes.Sets.Select(ids => new MapTerrainMaterialSet(ids.Order().Select(id => layers[id]))).ToArray();
             var byKey = canonical.ToDictionary(f => f.Face.Key);
             MapTerrainMesh.Admit(partitions, byKey, admission);
-            var boundaries = MapTerrainPaint.Boundaries(painted, scene.SurfaceView, admission, sources);
+            var boundaries = MapTerrainPaint.Boundaries(painted, scene.SurfaceView, admission, sources, everything ? null : p => Drawn(p.Face));
             sources.Clear();
             var parts = new List<MapTerrainPart>();
             using (var outlines = new MapTerrainFeatherIndex.Cache(admission, boundaries))

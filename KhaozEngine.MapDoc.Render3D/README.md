@@ -96,8 +96,9 @@ compiles these parts of each patch that is held and not drawn:
 - The outermost cells, because patches of one surface join there.
 - All of a patch that a seam names or whose surface has a paint override.
 
-The patches are compiled in one order whether they are drawn or not. Compiling needs room for a whole patch at a time, so
-another order could raise the peak of prepared bytes and refuse a window that fits today.
+The patches are compiled in one order whether they are drawn or not, and only soft paint of the drawn ground gets an
+outline. Both keep the peak of prepared bytes down. A patch or an outline that is made earlier than needed stays in memory
+beside the next one, and a window that fits today could refuse.
 
 Material zero has no invented layer. Missing selected materials refuse before registration. Sets split
 deterministically at `TileGroundMaterialConfig.MaxMaterials`, keeping every canonical face's materials

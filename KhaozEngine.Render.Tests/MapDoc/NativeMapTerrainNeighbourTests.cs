@@ -183,6 +183,22 @@ public sealed class NativeMapTerrainNeighbourTests
         AssertSame(Draw(fixture, scene, whole: true), drawn);
     }
 
+    /// <summary>The neighbour shows two other soft paints, and its one cell inside the rim is what puts the larger outline first.</summary>
+    [Fact]
+    public void SoftPaintThatOnlyTheNeighbourShows_GetsNoOutline()
+    {
+        using var fixture = Empty(new MapLatticeFrame(new(1, 8), new(1, 100), MapRowDirection.NegativeZ, MapHeightDatum.WorldY0));
+        AddPatch(fixture, 0, 0, 64, 16, (x, z) => (x, z) == (63, 1) || z == 15 && x % 2 == 0 ? Soft with { Underlay = 11, Overlay = 10 } : Soft with { Overlay = 12 },
+            (x, z) => (x, z) == (1, 1) || (x, z) == (63, 1) || x is 0 or 63 && z is >= 2 and < 15 || z == 15);
+        AddPatch(fixture, 1, 1, 1, 1, (_, _) => Soft);
+        Refresh(fixture);
+        var scene = Acquire(fixture, 8.18f, -.1f, 8.21f, -.03f, padding: .5);
+        Assert.Equal(2, scene.Surfaces.Patches.Count);
+        var actual = Draw(fixture, scene, whole: false);
+        Assert.Equal(1, actual.Patches);
+        AssertSame(Draw(fixture, scene, whole: true), actual);
+    }
+
     /// <summary>Soft paint lies only beside the drawn ground, in its cells or in a region over part of its faces.</summary>
     [Theory]
     [InlineData(false)]

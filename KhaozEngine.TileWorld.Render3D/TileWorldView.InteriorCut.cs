@@ -104,7 +104,7 @@ public sealed partial class TileWorldView
             _interiorBuilds.Pump(default);
             return;
         }
-        float cellSize = TileWorldInteriors.CellSizeFor(_doc.TileSize);
+        float cellSize = TileInteriorBuild.CellSizeFor(_doc.TileSize);
         int cells = InteriorWindow.CellsFor(512f, cellSize);
         if (cells == InteriorWindow.MaxCells && cellSize * cells < 512f && !_interiorWindowLogged)
         {
@@ -166,7 +166,7 @@ public sealed partial class TileWorldView
         _interiorBuilds.Cancel(InteriorFieldKey);
         if (AppliedInteriorCut is not null) PublishInteriorCut(null);
         _settledInteriorGeneration = _interiorGeneration;
-        ReportInterior("interior.managed-only: the world needs the managed interior collector, so nothing is cut");
+        ReportInterior("interior.managed-only: the native collector does not take this world, so nothing is cut");
     }
 
     TileInteriorBuildOutput BuildInteriorCpu(TileWorldBuildRequest<TileInteriorBuildInput> request)

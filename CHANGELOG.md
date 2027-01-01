@@ -169,6 +169,21 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Picks follow water that a draw collected again, and a pick that failed while it collected water is answered the next time.
 - The terrain and water of a `TileWorldMapSource` stay as they were when the source was created. Footprints and markers
   still read the document, so keep it and its catalogs unchanged while a source is in use.
+- **Breaking.** The C# copies of rules that the native library decides are gone. Nothing in the engine called them.
+  - `TileWorldInteriors` with `Collect`, `LastIssues` and `CellSizeFor`. Give `TileWorldViewOptions` its `InteriorMeshes`
+    and a prop layer with `CutInsideInteriors`, and read `TileWorldView.AppliedInteriorCut`. Its `Window.CellSize` is the
+    cell size, and `TileWorldViewOptions.Log` gets the issues. Without a view there is no such question any more.
+  - `TileGroundMesher.CornerMaterial` and `CornerJitter`. Read a corner vertex of `TileGroundMesher.Build` in a
+    triangle that no overlay paints. `Color` has the weight 1 for one of the four slots in `Uv` and `Tangent.XY`, and
+    `Tangent.Z` is the brightness. With `IdentitySlotMap` the slot is the material id, up to id 62. `JitterAmplitude` of
+    the options sets the amplitude. A corner that no drawn tile touches has no vertex, and there is no other way to ask
+    for it.
+  - `TileGroundMesher.CornerColor`, and `Jitter`, `Blend` and `Void` of `TileColors`. For a tile's colour without the
+    renderer, such as a minimap, use `KhaozEngine.TileWorld.WorldMap`, which reads the catalog colours without jitter or
+    blend, paints an overlay over its whole tile and leaves an unknown underlay transparent. The brightness of drawn
+    ground is `Tangent.Z`.
+  - `TileGroundHeight.TrySample`, which no release had. `TileGroundTriangles.IsDrawable` says whether the tile draws
+    ground, and `TileDocumentGroundHeight.HeightAt` gives its height. It takes tile units and clamps the plane.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.
@@ -821,7 +836,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   scene thread compares one number instead of digesting and copying the world, which takes 0.02 ms instead of 70 ms with
   30 regions and 4,500 objects. An unchanged field is not published again.
 - An interior cut leaves out a room whose ceiling is below its floor (#2280) and a roof with a triangle that is not
-  finite, with one log line each. A world that only the managed collector can read has no cut and logs
+  finite, with one log line each. A world that the native collector does not take has no cut and logs
   `interior.managed-only`.
 - Props turn with the correctly rounded sine and cosine of the native library wherever the engine places them: drawn,
   merged, outlined, as animated foliage and as the static physics collider of a chunk or a dungeon. A placement has the
@@ -1241,7 +1256,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   extents, including walls that use the frame, even when the patch files keep the same bytes.
   [#1903](https://github.com/APKiwiOrg/KhaozEngine/issues/1903)
 - `TileDocumentGroundHeight` places presented bodies on the same ground triangles used by the terrain mesh and
-  colliders, including authored overlay cuts. `TileGroundHeight.TrySample` exposes that surface to headless callers.
+  colliders, including authored overlay cuts.
   [#1479](https://github.com/APKiwiOrg/KhaozEngine/issues/1479)
 - Legacy ground navigation can bake and follow uphill and sideways routes on smooth physics slopes. A grounded
   capsule takes clearance vertically on a verified inclined plane, so it can reach the waypoint. Stair edges

@@ -280,7 +280,8 @@ by hand only when `world.json` no longer lists its region. After an uncertain sa
 `WorldStaleRegionDeleteFailed` is no longer raised.
 
 **`world_save` refuses a world with any clearance issue** whenever the world declares rules, after the validator
-passes. In-process callers inspect `SessionClearanceFailed` through `McpException.InnerException`.
+passes. The native check uses one version of the loaded world and catalogs while the tool supplies the mesh
+geometry. In-process callers inspect `SessionClearanceFailed` through `McpException.InnerException`.
 It carries `WorldId`, the full `IssueCount`, all `Issues`, the authored `MeshRoot` and the normalized absolute
 `ResolvedMeshRoot`. `Overlaps` holds every penetrating pair as an immutable `TileClearanceOverlap` with
 `RuleName`, `SubjectObjectId`, `ObstacleObjectId` and sampled `Depth` in metres. Each corresponding issue also

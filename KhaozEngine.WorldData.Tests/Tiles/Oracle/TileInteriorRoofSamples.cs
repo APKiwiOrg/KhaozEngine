@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Primitives;
 
-namespace KhaozEngine.TileWorld;
+namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
+
+using KhaozEngine.TileWorld;
 
 /// <summary>Mesh-local roof samples retained across detached builds. Use on one build thread.</summary>
 internal sealed class TileInteriorRoofSamples

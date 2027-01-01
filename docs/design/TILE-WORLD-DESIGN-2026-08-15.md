@@ -249,7 +249,8 @@ the region-plane remesh.
 
 ### 6.1 Derived, never authored
 
-`TileCollisionMap` per region-plane: `ushort[4096]` of `TileCollisionFlags`:
+A `TileCollisionMap` stores its flags in native region blocks, with consecutive planes. Each plane holds
+one `TileCollisionFlags` value per tile.
 
 | Bit | Flag | Set by |
 |---|---|---|
@@ -273,13 +274,10 @@ edge on a neighbour tile (including across a region boundary) is recomputed. Rul
 5. `Diagonal` -> `Blocked` (OSRS's diagonal wall type blocks the whole tile for movement).
 6. `Interactive` and `IsRoof` never touch collision. `CollisionKind.None` never touches collision.
 
-**A spill into a region the DOCUMENT does not have is DROPPED, and that region stays `Blocked`.** Storage is
-allocated by `TileCollisionMap.EnsureRegion` alone, and both entry points call it on the document's own regions
-before any object is applied (`Bake` on every region the document has, `Rebake` on the ones the cleared rect
-touches), so `Or` outside storage is a no-op, and `EnsureRegion` is the only allocator. Letting a footprint or a
-mirrored wall edge allocate its own region instead would turn the whole 64x64 of a region nobody authored
-walkable, since every tile the spill did not touch would then read as clear rather than as the edge of the
-world. Reads outside storage answer `Blocked` for the same reason: an unloaded region is a wall, not a void.
+**Spill into a missing or unloaded region is dropped.** Bake and rebake derive flags in C++ for regions
+the document has loaded. A spill from a footprint or a mirrored wall edge cannot add a region to the map.
+Reads outside the map answer blocked so a spill cannot open land the author never placed. See
+[collision bakes](../../KhaozEngine.TileWorld/README.md#collision-bakes) for publication and rollback.
 
 ### 6.2 Movement primitive
 
@@ -291,12 +289,10 @@ is the one primitive the tick movement of the next sub-project and the pathfinde
 
 ### 6.3 Pathfinder
 
-`TilePathfinder.FindPath(map, plane, start, goal, agentSize = 1, maxRadius = 64)`: integer BFS over the
-collision map (8-connected through `CanStep`), a fixed neighbour order (W, E, S, N, SW, SE, NW, NE, the OSRS
-order, so both heads replay identical paths for identical inputs), search bounded to a `(2 * maxRadius)`
-square around the start, with `maxRadius` itself bounded to 1..`MaxSearchRadius` (4096) because the window's
-two scratch arrays are `(2r + 1)^2` entries each and a radius past that is a caller passing the wrong unit
-rather than a search anyone wants to run. OSRS's partial-path rule: an unreachable goal yields the path to the
+`TilePathfinder.FindPath` calls the native breadth-first search on the live collision map. The fixed neighbour
+order (W, E, S, N, SW, SE, NW, NE) lets both heads replay the same path for the same inputs. The radius bounds
+a square of `(2r + 1)^2` cells around the start. Callers that search often can reuse a `TilePathfinderScratch`.
+OSRS's partial-path rule: an unreachable goal yields the path to the
 nearest reachable tile, nearest by SQUARED EUCLIDEAN distance to the goal (OSRS's own tie-break, and Chebyshev
 would tie a whole column at distance N), then by path length, then by scan order. Result
 `TilePath { Tiles, Reached, End }`, and callers branch on `Reached`, never on `Tiles.Count`, because a partial
@@ -313,8 +309,8 @@ It is not built now, because nothing in this program calls it.
 ### 6.4 Raycast and prefabs (also GPU-free)
 
 - `TileRaycast.Pick(document, plane, origin, direction, maxDistance = 2000f) -> TileHit? { X, Z, Plane, Point,
-  Distance }`: ray against the lattice triangles of the loaded regions, in the document package because
-  the next sub-project's click-to-walk needs it server-free.
+  Distance }`: native ray against the lattice triangles of the loaded regions. The document package exposes it without a
+  renderer dependency.
 - `TilePrefab`: `Extract(document, catalogs, rect, planeFrom, planeCount, includeObjects, includeMarkers,
   name) -> TilePrefab` (dense layers per plane, objects and markers with rect-relative coordinates, catalog
   ids by value plus each object's UNROTATED footprint size so a later rotation needs no catalog) and
@@ -347,19 +343,20 @@ coalescing scheduler. Sub-chunking is not built until measured.
 
 - Each tile is two triangles, split along the diagonal whose two corners differ least in height (removes
   saddle artifacts, deterministic). A `DiagonalHalf` overlay forces the split along its diagonal.
-- Vertices are the existing `ModelVertex` (position, normal, colour, uv, tangent) through the existing lit
-  model shader. The OSRS look is vertex colour: no new material, no new shader.
-- Corner colour = the average of the underlay colours of the up-to-4 tiles sharing that corner (void tiles
-  excluded), plus a small deterministic per-tile hue jitter hashed from the world tile coordinate. This is
-  the soft grass-to-dirt gradient.
+- Vertices are the existing `ModelVertex` (position, normal, colour, uv, tangent). They carry the material slots,
+  weights and brightness of 7.5.
+- The most common visible underlay of the up-to-4 tiles at a corner wins there, with ties going to the lower id. A
+  drawn full overlay without feathering hides its underlay. `NoDraw` tiles still count. The brightness is the mean
+  over the same tiles, each hashed from its world coordinate and plane, and 1 when none contributes. This is the soft
+  grass-to-dirt gradient.
 - Overlays are flat per tile (no blend), cut by shape: `Full` replaces the tile's two triangles,
   `DiagonalHalf` colours one triangle, `CornerQuarter` and `CornerThreeQuarter` add sub-triangles. The
   underlay fills the remainder.
 - Smooth normals from the lattice. Void tiles emit nothing. No skirts and no seams: the lattice is global,
   so neighbouring regions share corner heights exactly.
-- v1 was colour-only, with UVs written tile-local (0..1) and `Kind = Water` rendering as flat colour. R5
-  replaces both: the ground material in 7.5 and the water planes in 7.6. The mesher's geometry, split rule,
-  corner blend and overlay cut do not change, only what a vertex carries and which pipeline draws it.
+- v1 was colour-only. It averaged the underlay colours at each corner, and `Kind = Water` rendered as flat colour. R5
+  replaced both: the ground material in 7.5 and the water planes in 7.6. The mesher's geometry, split rule and
+  overlay cut stayed.
 
 **Fold-backs from the R2 implementation.** Five things this sketch left open were decided while building it, and
 the shipped behaviour is the authority:
@@ -438,7 +435,7 @@ of `ViewportWorld`.
   `PrimeAround` therefore settles the gameplay ground its arrivals change before it returns.
 - **The dirty margin is 2 tiles, unconditionally.** `MarkDirty(TileRect, plane)` expands by
   `TileWorldView.DirtyRegionMargin` before turning the rect into region marks: a corner is shared by four tiles,
-  a central-difference normal reads one corner further still, and a corner colour averages the tiles meeting
+  a central-difference normal reads one corner further still, and a corner's material comes from the tiles meeting
   there. The rect does not say which of those three an edit touched, and marking wide costs nothing.
 - **A dirty region is never streamed out.** `TileWorldSource.Unload` throws `TileWorldException` with
   `TileWorldRefusal.RegionDirty` and `Region` on unsaved edits, so the residency
@@ -507,7 +504,7 @@ The fields are repurposed for this pipeline only:
   with the magenta of the dangling-id rule (7.1). `ITileGroundSlotMap.MissingSlot` names it and a dangling id maps
   there, which is what carries that rule through texturing: slot 0 stays an ordinary material, because a set built
   in catalog id order would otherwise burn its first layer in every set.
-- `Tangent.z` = the per-vertex brightness jitter, the same sharing-tile average the colour path uses today, so
+- `Tangent.z` = the per-vertex brightness jitter, the average over the tiles that count at the corner (7.1), so
   it stays soft across corners rather than stepping per tile. `Tangent.w` = 0.
 - `Normal` = the lattice normal as today. No normal maps in R5 (they arrived later as optional relief, see the
   note at the end of this section): the OSRS register is flat low-frequency
@@ -568,19 +565,18 @@ puts two tiles per texture repeat and reads as OSRS-scale grain) and is a per-ma
 `additionalProperties: false`). Loading happens once per view construction or
 catalog change, never mid-frame (a mipped upload opens its own command list, #424).
 
-**The mesher: one material per corner, four slots per tile.** `TileGroundMesher.CornerColor` already walks
-the up-to-four tiles sharing a corner and reads their underlay ids. R5 keeps that walk and picks the corner's
-MATERIAL: the id with the most sharing tiles (void excluded as today, and a `NoDraw` tile COUNTED as today: it
+**The mesher: one material per corner, four slots per tile.** The mesher walks the up-to-four
+tiles sharing a corner, reads their underlay ids and picks the corner's
+MATERIAL: the id with the most sharing tiles (void and hidden underlays excluded, and a `NoDraw` tile COUNTED: it
 draws no ground of its own, but its underlay is what keeps the ground continuous across the hole it punches, and
-a rule that dropped it here while the colour path kept it would step at the edge of every object floor), ties broken by the lower
+a rule that dropped it would step at the edge of every object floor), ties broken by the lower
 material id. The tie-break must be the same from every tile that shares the corner or the corner seams, so it
 is deterministic and tile-independent by construction, and a change to it moves the goldens, which is wanted. Each tile then carries its
 four corner materials as its four slots, every vertex of every triangle in the tile gets its weights over those
 slots as described above, and the jitter per vertex is the sharing-tile average. A grass tile next to dirt
 therefore blends from grass at its inner corners to dirt at the boundary corners (whichever id wins the 2 vs 2
-tie), which is the OSRS soft edge, one tile wide, while a shaped overlay cut stays exact. `TileColors.Blend`
-stays for the headless colour readers (`TileGet`, the top-down overlay painter, the flat-layer fill) and for a
-caller that opts out of the textured pipeline. The rule is pinned by a test that meshes two regions sharing a
+tie), which is the OSRS soft edge, one tile wide, while a shaped overlay cut stays exact. A headless
+caller takes a tile's colour from `KhaozEngine.TileWorld.WorldMap`. The rule is pinned by a test that meshes two regions sharing a
 corner and asserts the corner slot and weight agree from every touching triangle.
 
 **The view.** `TileWorldView` asks `ITileWorldScene` for `LoadTileGroundMaterial` once and uploads each

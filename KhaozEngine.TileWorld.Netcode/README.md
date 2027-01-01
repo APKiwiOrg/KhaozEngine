@@ -272,7 +272,7 @@ subtype. Frame `TryDecode` methods and the total item-instance reader retain the
   the step in flight is entering, so a direction change while moving never drags the avatar back toward the tile
   it was leaving. The route cap counts the steps still to take from that tile. `Step` and `BeginWalk` also have
   overloads taking a `TilePathfinderScratch`. The caller owns that mutable scratch and must never share it across
-  concurrent searches. Omitting it preserves the allocating behavior used by client prediction.
+  concurrent searches. Client prediction can omit it and let the search manage its own workspace.
   A `Steer` command goes through the same stepper: it replaces intent exactly as `WalkTo` does and then hands its
   held direction to the step doors, which read it on a BOUNDARY tick only, so a steer arriving mid step can
   neither restart nor redirect the step in flight.
@@ -310,14 +310,10 @@ subtype. Frame `TryDecode` methods and the total item-instance reader retain the
   `agentSize` now shapes those candidates as well as the walk, and pathing is what filters the unstandable ones
   out, because the search never enters a cell the whole body does not fit on. `TryNearest` refuses a footprint
   further than `maxRadius` + `agentSize` away without searching, since no candidate of one is inside the
-  pathfinder's window: the answer is the same false, and it is what stops a client naming a far target it has
-  never seen from buying a window flood at all. Past that it runs ONE search over the whole candidate list
-  through `TilePathfinder.FindPathToAny`, never one per candidate. Same chosen tile, same walk and the same
-  scan-order tie rule, for one window instead of up to `4(M + N - 1)` of them against a target nobody can reach.
-  Its overload accepting `TilePathfinderScratch` hands that search its working memory.
-  `agentSize` and `maxRadius` are validated at the top of `TryNearest` rather than left to the first search, so a
-  bad argument throws whether the target is open, walled in, out of range or on another plane.
-  The rules run in C++ on the live collision map (`khaoz_tiles_find_reach`), and the public members are calls into it.
+  pathfinder's window. The native reach query tests that bound before reading the map. For an in-range
+  footprint, it searches the whole candidate list in one window. Its overload accepting
+  `TilePathfinderScratch` reuses that working memory. A bad `agentSize` or `maxRadius` throws before reach
+  is evaluated. The reach rules use the live collision map through `khaoz_tiles_find_reach`.
   `Contains` builds no list, so asking it for each follower on each tick allocates nothing. `FacingToward` is geometry
   without a map and stays in C#.
 - **`TileInteractionReach`** / **`TileInteractionReachPolicy`** - the opt-in interaction sibling of `TileReach`.
@@ -587,9 +583,8 @@ always keep the constructor map.
   `TileWorldServerConfig.MaxPendingConnections` caps clients that connected but have not completed Hello. Zero keeps
   the prior unlimited behavior. A positive cap sheds excess connections before they can hold server state.
   `TileWorldServerConfig` gained `MaxActorsPerCell` (the
-  per-REGION monster budget, since a cell is a region), `ActorMove` (the actor's own `TileMoveOptions`, whose
-  default drops `MaxPathRadius` from 64 to 12 because `FindPath` allocates `(2r+1)^2` scratch per call, about 83 KB
-  at 64 and 3 KB at 12) and `CombatLogoutTicks` (zero by default, and one number with two jobs: how long a
+  per-REGION monster budget, since a cell is a region), `ActorMove` (the actor's own `TileMoveOptions`, with a
+  default `MaxPathRadius` of 12 to bound search work and scratch size) and `CombatLogoutTicks` (zero by default, and one number with two jobs: how long a
   dropped fighter's body lingers attackable, and the lookback that decides whether a leaving player was fighting
   at all).
   It is also an **`IAdminControllable`** (`ListOnline`, `Teleport`, `Kick(PlayerRef, reason)`, `Broadcast`, plus

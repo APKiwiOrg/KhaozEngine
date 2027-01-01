@@ -3371,6 +3371,11 @@ faces for a body, and a drop 1,024. The writer checks the same and refuses two f
 records are in no digest, because no other square reads them. So an edit of the shapes that leaves every column as it is
 shows in no digest either. Until the file says what a bake read, whoever bakes has to write such a square again.
 
+All lists of a square come from one bake: the ground, the maps, the water and the records. The writer finds a record by
+the two ends of its drop, so it cannot tell one of another bake, just as it cannot tell heights and links of two bakes
+apart. What protects a body is the look at the live shapes. A record that fits them is right wherever it comes from, and
+a shape that no record knows stops a body on its way as it does on a whole map.
+
 **Windows and the edge.** A footprint may not pass the edge of the path world, and the stored refusals say so. The
 edge is a bound of its own, because the last column can be cut. A window ends where the bake cannot look further, so
 its last columns are refused without a reason in the world. The writer takes a window only when it holds the

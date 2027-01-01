@@ -99,6 +99,34 @@ public sealed class GroundPiecesSlopeTests
             => ContactNavigationFixture.Box(world, builder, "buried", new(0.9f, -1.5f, -2f), new(1.6f, -1f, 2f));
     }
 
+    // The box stands in the live world alone. Movers step past what reaches no higher than a step beside them.
+    [Theory]
+    [InlineData(-0.1f, 4.1f, 0.125f, false)]
+    [InlineData(0.15f, 4.8f, 0.325f, false)]
+    [InlineData(0.5f, 2.6f, 0.125f, false)]
+    [InlineData(0.5f, 3.4f, -0.1f, false)]
+    [InlineData(0.95f, 0.9f, 0.3f, false)]
+    [InlineData(1.3f, 0.05f, 0.125f, false)]
+    [InlineData(1.45f, 1.2f, 0.35f, false)]
+    [InlineData(0.5f, 2.6f, 0.7f, true)]
+    public void AShapeThatNoRecordKnowsStopsABodyWhenItStandsOnItsWay(float x, float y, float z, bool beside)
+    {
+        using var scene = new PiecesSlope(cut: 6);
+        var middle = new Vector3(x, y, z);
+        using var live = new ContactTerrainFixture(4, terrainEvidence: true, extra: (world, builder) =>
+            ContactNavigationFixture.Box(world, builder, "stranger", middle - new Vector3(0.05f), middle + new Vector3(0.05f)));
+
+        foreach (GroundNavigation map in new[] { scene.Whole, scene.Pieces.Navigation })
+        {
+            PiecesWalk walk = scene.Walk(map, context: live.Context);
+            List<WalkTick> ticks = walk.Go(240);
+
+            Assert.Equal(beside, ticks.Exists(tick => tick.Status == RangeMoveStatus.Dropping));
+            Assert.Equal(beside ? RangeMoveStatus.InRange : RangeMoveStatus.Blocked, ticks[^1].Status);
+            if (!beside) Assert.Equal(Above, walk.Feet);
+        }
+    }
+
     [Fact]
     public void ANameThatNoOwnerCanHaveIsRefusedByTheWriterAndNoOtherIs()
     {

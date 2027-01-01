@@ -390,7 +390,8 @@ typedef struct khaoz_nav_world_edge {
 /* maps. The ground is the capture that all bodies share, and starts of null take the columns of the first map. A */
 /* body whose map has other columns, as one that swims has, gets own ones. A body repeats the numbers of its map. */
 /* The maps may be a window of the path world. It has to hold each column that a body touches from the square or a */
-/* block that the square relies on, up to the edge, and each link that starts there. */
+/* block that the square relies on, up to the edge, and each link that starts there. All lists come from one bake, */
+/* because the writer cannot tell a list of another one. */
 typedef struct khaoz_nav_square_desc {
     uint32_t byte_size;
     uint32_t abi_version;

@@ -242,7 +242,8 @@ class DevSourceCheck(unittest.TestCase):
         cls.run_tool("git", "add", "..")
         cls.run_tool("git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base")
         cls.run_tool("cmake", "-G", "Ninja", "-B", cls.build, f"-DCMAKE_CXX_COMPILER={compiler()}",
-                     "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON")
+                     "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+                     f"-DCMAKE_MAKE_PROGRAM={shutil.which('ninja')}")
         cls.dev_build()
 
     @classmethod

@@ -1,6 +1,7 @@
 #include "map_window_oracle_sweep.hpp"
 
 #include "map_window_oracle_content.hpp"
+#include "map_window_oracle_findings.hpp"
 
 #include <doctest/doctest.h>
 
@@ -11,7 +12,8 @@
 
 namespace map_window_oracle {
 
-void count_window(const comparison& answer, sweep_counts& counts, std::chrono::steady_clock::time_point start) {
+void count_window(const comparison& answer, const scene_scope& scope, sweep_counts& counts,
+                  std::chrono::steady_clock::time_point start) {
     ++counts.windows;
     if (answer.narrow_reference_corrupt) {
         ++counts.corrupt_references;
@@ -64,6 +66,8 @@ void count_window(const comparison& answer, sweep_counts& counts, std::chrono::s
     case outcome::narrow_limit:
         if (counts.limited++ == 0)
             counts.first_limit = answer.description;
+        if (finding_of(answer, scope) == finding::short_limit && counts.short_limits++ == 0)
+            counts.first_short_limit = answer.description;
         break;
     case outcome::rim_only:
         if (counts.rim_only++ == 0)

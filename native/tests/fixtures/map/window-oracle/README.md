@@ -61,6 +61,11 @@ Run a crossed-floor-only range with `KE_MAP_WINDOW_ORACLE_KIND=crossed-floors` a
 that family. `KE_MAP_WINDOW_ORACLE_MIN_COMPARED_WINDOWS` sets a floor on successful comparisons.
 Each family reports matching refusals by reason and their share of the windows. Matching
 missing or corrupt answers fail the comparison.
+Plants that are `Unavailable` in both answers count as such a matching refusal, and the other chunks of
+the window are still compared.
+A limit that only the narrow window meets is counted and listed when a side of the window is longer than 200 m.
+Up to 200 m in both directions it fails the comparison.
+Both sweeps end with one line for each group of findings, with its windows, its seeds and whether it is accepted.
 When matching terrain or mesh refusals leave both acquired views intact, the sweep
 continues comparing the other requested answers and marks that window as partly compared.
 Roof presence is required for placement requests. For a seat bound to a named floor,

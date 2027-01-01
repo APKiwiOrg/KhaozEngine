@@ -1,5 +1,6 @@
 #include "map_window_oracle.hpp"
 #include "map_window_oracle_content.hpp"
+#include "map_window_oracle_findings.hpp"
 #include "map_window_oracle_fixture.hpp"
 #include "map_window_oracle_maps.hpp"
 #include "map_window_oracle_mix.hpp"
@@ -145,7 +146,7 @@ auto all_ingredient_pairs() {
     return result;
 }
 
-void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts& counts,
+void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts& counts, finding_groups& groups,
                 std::chrono::steady_clock::time_point start) {
     ++counts.maps;
     CAPTURE(seed);
@@ -167,7 +168,8 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
                         << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() << " "
                         << answer.description);
         } else {
-            count_window(answer, counts, start);
+            count_window(answer, scope, counts, start);
+            groups.observe(seed, answer, scope);
         }
     };
     probe_windows(seed, generated.kind, generated.borders, check);
@@ -281,6 +283,28 @@ TEST_CASE("a window over only the porch holds the porch records" * doctest::test
 TEST_CASE("the far storage patch supplies a room ring at its own location" * doctest::test_suite("map_window_oracle")) {
     compare_map("fixtures/map/window-oracle/fine-ring.json", "shore",
                 {"fine-ring", 0, scope_for(.25F, -.9F, 82, -.1F, scene_channels::water)});
+}
+
+TEST_CASE("ground with cells of five nanometres is drawn whole" * doctest::test_suite("map_window_oracle")) {
+    constexpr std::uint32_t seed = 74;
+    constexpr float place = 600;
+    const auto sample = make_map(seed);
+    REQUIRE(sample.kind == map_kind::far_ring);
+    save_sample("seed-fine-ground.json", sample.document);
+    const auto map = map_trace::opened(open_map::from_memory(sample.document));
+    check_map(*map, sample.assets,
+              {"fine-ground", seed, scope_for(place - 1, -1, place + 1, 1, scene_channels::terrain)});
+}
+
+TEST_CASE("a limit that only the window meets is a fault up to 200 m in both directions" *
+          doctest::test_suite("map_window_oracle")) {
+    const comparison limit{outcome::narrow_limit, {}};
+    const auto found = [&](float width, float depth) { return finding_of(limit, scope_for(0, 0, width, depth)); };
+    CHECK(found(200, 200) == finding::short_limit);
+    CHECK(found(200.5F, 1) == finding::long_limit);
+    CHECK(found(1, 200.5F) == finding::long_limit);
+    CHECK_FALSE(accepted(finding::short_limit));
+    CHECK(accepted(finding::long_limit));
 }
 
 TEST_CASE("a window reports its own page limit" * doctest::test_suite("map_window_oracle")) {
@@ -460,12 +484,13 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
     REQUIRE(start_seed + static_cast<std::uint64_t>(count - 1) * stride <= std::numeric_limits<std::uint32_t>::max());
     const bool full_sweep = !selector && first == 0 && count >= kinds;
     std::array<sweep_counts, kinds> all_counts;
+    finding_groups groups;
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t i = 0; i < count; ++i) {
         const auto seed = static_cast<std::uint32_t>(start_seed + static_cast<std::uint64_t>(i) * stride);
         const auto kind = static_cast<map_kind>(seed % kinds);
         if (!selector || *selector == kind_name(kind))
-            check_seed(seed, make_map(seed), all_counts[static_cast<std::size_t>(kind)], start);
+            check_seed(seed, make_map(seed), all_counts[static_cast<std::size_t>(kind)], groups, start);
     }
     std::size_t tested = 0;
     std::size_t compared_windows = 0;
@@ -503,6 +528,7 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
         report_sweep_refusals(kind_name(static_cast<map_kind>(i)), counts);
         if (counts.limited != 0)
             MESSAGE(counts.first_limit);
+        CHECK_MESSAGE(counts.short_limits == 0, counts.first_short_limit);
         if (!allow_rim_only())
             CHECK_MESSAGE(counts.rim_only == 0, counts.first_rim_only);
         else if (counts.rim_only != 0)
@@ -516,6 +542,7 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
     }
     CHECK(tested > 0);
     if (!export_only()) {
+        groups.report();
         if (const auto minimum = number_from_environment("KE_MAP_WINDOW_ORACLE_MIN_COMPARED_WINDOWS", 0); minimum != 0)
             CHECK(compared_windows >= minimum);
         report_compared("single-family sweep", total, full_sweep);
@@ -564,6 +591,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     std::size_t rejected = 0;
     std::size_t separated = 0;
     std::array<sweep_counts, kinds> results;
+    finding_groups groups;
     std::array<std::array<std::size_t, kinds>, kinds> pairs{};
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t i = 0; i < count; ++i) {
@@ -593,7 +621,8 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
             window.allow_unread_wall = crossed;
             const auto answer =
                 compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});
-            count_window(answer, counts, start);
+            count_window(answer, scope, counts, start);
+            groups.observe(seed, answer, scope);
             return answer.result == outcome::equal || answer.result == outcome::paint_outside ||
                    (answer.result != outcome::narrow_limit && answer.whole_problem.empty());
         };
@@ -645,6 +674,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                           << " separated plant and water maps=" << separated);
     if (export_samples)
         return;
+    groups.report();
     std::string missing_ingredients;
     std::string missing_pairs;
     compared_content total;
@@ -686,6 +716,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
         report_sweep_refusals(a, counts);
         if (counts.limited != 0)
             MESSAGE(counts.first_limit);
+        CHECK_MESSAGE(counts.short_limits == 0, counts.first_short_limit);
         if (!allow_rim_only())
             CHECK_MESSAGE(counts.rim_only == 0, counts.first_rim_only);
         if (counts.paint_outside != 0)

@@ -31,6 +31,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A window of a map that holds no roof is prepared faster and with less memory. It no longer works out its rooms, which
   only decide whether a roof shows. A failure in that step alone no longer keeps such a window from opening, the limits
   for reading it still apply. **Breaking.** `MapRenderPlan.RoofEvaluation` is null for it.
+- The view of the map editor has limits of its own, `MapEditorOptions.SessionLimits`, and opens full ground. Before, one
+  full patch of 64 by 64 cells was already too large for it. The limits of a game do not change. When a limit stops the
+  view, the editor names the place and the limit. `MapRenderSourceState` can carry its own `MaxPreparedBytes` and
+  `MaxPreparedFaces`.
 - A window in the middle of full ground is prepared faster. It no longer compiles the ground that it holds but does not
   draw when the drawn ground has no soft paint. Otherwise it compiles the parts of that ground that the soft edges are
   made from.

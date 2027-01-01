@@ -20,12 +20,13 @@ internal sealed class NativeOpenEditor : IMapNativeRenderHost, IDisposable
     readonly NativeUploadTestScene _device = new();
     internal MapEditorScene Scene { get; }
 
-    internal NativeOpenEditor(Action<MapDocument> prepare)
+    internal NativeOpenEditor(Action<MapDocument> prepare, MapEditSessionLimits? limits = null)
     {
         Directory.CreateDirectory(_folder);
         var document = CaptureDependencyFixtures.Create(_folder).Document;
         prepare(document);
         var options = new MapEditorOptions { DocumentPath = Path.Combine(_folder, "world.map.json"), NativeRenderHost = this, NativeObserver = () => new(WorldFrame.Origin, Vector3.Zero) };
+        if (limits is not null) options.SessionLimits = limits;
         MapDocumentFile.Save(document, options.DocumentPath);
         Scene = new MapEditorScene().Init(_device.Scene, null!, null!, options);
         _manager.Push(Scene);

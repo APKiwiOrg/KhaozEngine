@@ -300,6 +300,8 @@ identity. Replacing either updates its frame radius while reusing unchanged cove
 `MapRenderSourceState` binds that policy to a source, its matching closure, complete
 render extent proofs and explicit windows. The selected-input closure must be the same immutable closure
 instance captured by the source. A hash-equal separate load is rejected before scheduling.
+Its `MaxPreparedBytes` and `MaxPreparedFaces` replace those two limits of the source for its windows. Without them the
+source decides, as the map editor needs more than the game whose source it shows.
 
 `MapRenderPlan.Prepare` composes one acquired window with one routing partition and a shared preparation
 admission. Terrain reads the passed input's selected materials. Placement and foliage batches share its selected

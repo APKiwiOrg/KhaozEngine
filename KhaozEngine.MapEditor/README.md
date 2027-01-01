@@ -1418,6 +1418,22 @@ It must return the source's exact closure instance. Missing native host/observer
 `ViewportWorld` uses `NativeMapView` and `MapScene3DSink`. Accepted state remains visible while a
 replacement is pending. A refused replacement retains the accepted witness and draws.
 
+`MapEditorOptions.SessionLimits` says what the view may read and prepare. The view has higher limits than a game, because
+an author looks at any place of the map, also at one that is not finished yet. The limits of the game stay as they are, so
+a place that opens here can still refuse in the game. The defaults leave about half free on full ground, 64 by 64 cells of
+1 m in every patch. A window needs there:
+
+| Limit | On a corner, 4 patches | In the middle of a patch, 9 patches | Default of the session |
+| --- | --- | --- | --- |
+| `Query.MaxPageReads` | 34 | 36 | 80 |
+| `Render.MaxPlanBytes`, also for `MaxPreparedBytes` | 44 MB | 84 MB | 201 MB |
+| `MaxPreparedFaces` | 65,536 | 147,456 | 320,000 |
+| `Render.MaxResidentCpuBytes` | 106 MB | 231 MB | 537 MB |
+
+Soft paint costs far more, about 0.28 MB for each cell with a soft edge.
+When a limit stops a window, the notice over the status strip names the place, the limit, the need and the allowance
+(`mapeditor.view.refused.limit`).
+
 `DriveEnvironment` controls application of host lighting. Native capture requests use the same policy,
 view and snapshot contract documented by [MapDoc.Render3D](../KhaozEngine.MapDoc.Render3D/README.md).
 R9 owns interactive authoring. R10 adds findings and tool parity. R8b retains optical, cave, cut and

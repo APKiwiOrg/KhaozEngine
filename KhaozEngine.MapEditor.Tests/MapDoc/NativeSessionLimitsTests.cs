@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Render3D;
+using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Spaces;
+using KhaozEngine.MapDoc.Storage;
+using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.MapEditor;
+using Xunit;
+
+namespace KhaozEngine.Tests.MapDoc;
+
+/// <summary>Full ground fits the limits of an editing session and not the defaults of a game.</summary>
+public sealed class NativeSessionLimitsTests
+{
+    const int First = 8;
+
+    /// <summary>The focus is the middle of the map. That is a corner of four patches when their number is even, and the middle of a patch otherwise.</summary>
+    [Theory]
+    [InlineData(6, 4, nameof(MapQueryLimits.MaxPageReads))]
+    [InlineData(3, 9, nameof(MapRenderBudgets.MaxPlanBytes))]
+    public void FullGround_OpensInTheEditorAndNotWithTheLimitsOfAGame(int patches, int drawn, string limit)
+    {
+        using (var editor = new NativeOpenEditor(document => Fill(document, patches)))
+        {
+            editor.Show(Middle(patches));
+            Assert.Null(editor.Scene.SceneViewport.NativeRefusal);
+            Assert.Empty(editor.Scene.NoticeLines());
+            var view = Assert.Single(editor.Scene.SceneViewport.NativeScenesForTests).SurfaceView;
+            Assert.Equal(drawn, view.Witness.Present.Count(p => p.Key.SurfaceId == "ground" && view.Meets(p.Key)));
+        }
+        AssertRefused(patches, new() { Query = new(), Render = new(), MaxPreparedFaces = new MapSceneLimits().MaxPreparedFaces }, limit);
+    }
+
+    [Fact]
+    public void FacesOfTheSession_AreALimitToo() => AssertRefused(1, new() { MaxPreparedFaces = 1000 }, nameof(MapSceneLimits.MaxPreparedFaces));
+
+    static Vector3 Middle(int patches) => new((First + patches / 2f) * 64, 0, patches / 2f * 64);
+
+    static void AssertRefused(int patches, MapEditSessionLimits limits, string limit)
+    {
+        using var editor = new NativeOpenEditor(document => Fill(document, patches), limits);
+        var place = Middle(patches);
+        editor.Show(place);
+        var capacity = editor.Scene.SceneViewport.NativeRefusal!.Capacity!;
+        Assert.Equal(limit, capacity.LimitName);
+        Assert.Equal(new[] { MapEditorStrings.Resolve(MapEditorStrings.ViewRefusedLimit, place.X, place.Z, limit, capacity.Requested, capacity.Allowance) }, editor.Scene.NoticeLines());
+    }
+
+    static void Fill(MapDocument document, int patches)
+    {
+        document.Bounds = document.PlayableBounds = new() { MinX = -128, MinZ = -128, MaxX = (First + patches + 1) * 64, MaxZ = (patches + 2) * 64 };
+        var surface = new MapSurfaceRef("ground", MapLatticeFrame.ImportedMetreCentimetre with { RowDirection = MapRowDirection.PositiveZ }, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, "");
+        var home = new MapPatchKey("ground", First, 0);
+        int[] all = Enumerable.Range(0, 4096).ToArray();
+        foreach (int i in Enumerable.Range(0, patches * patches))
+        {
+            var key = new MapPatchKey("ground", First + i % patches, i / patches);
+            var patch = new MapSurfacePatch
+            {
+                Key = key, Width = 64, Depth = 64, Heights = new int[65 * 65],
+                Cells = Enumerable.Repeat(new MapSurfaceCell(10, 0, MapOverlayCut.Full, 0, MapCellFlags.None, MapCellTopology.ForceSwNe), 4096).ToArray(),
+                Presence = Enumerable.Repeat(ulong.MaxValue, 64).ToArray(),
+            };
+            patch.Records.Add(new MapSpaceFootprint($"ground-{i}", new("outdoors", home), key, all, new(MapBoundKind.SupportFloor, "ground", null), new(MapBoundKind.OpenTop, null, null)));
+            document.Surfaces.Patches.Add(key, patch);
+        }
+        document.Surfaces.Patches[home].Records.Add(new MapSpaceDoc("outdoors", MapSpaceKind.Exterior, null, null, [], [], [], []));
+        document.Surfaces.Refs.Add(surface with { SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface,
+            document.Surfaces.Patches.Where(p => p.Key.SurfaceId == "ground").Select(p => KeyValuePair.Create(p.Key, MapSurfaceSemantics.PatchDigest(p.Value)))) });
+    }
+}

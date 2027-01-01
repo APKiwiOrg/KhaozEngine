@@ -11,7 +11,14 @@ public sealed record MapRenderSourceState(MapSceneSource Source, MapAssetClosure
 {
     public KhaozEngine.Render3D.GltfDecodeLimits? DecodeLimits { get; init; }
     public MapRenderAssetLimits? AssetLimits { get; init; }
+    /// <summary>Replaces <see cref="MapSceneLimits.MaxPreparedBytes"/> of the source for these windows. Null keeps it.</summary>
+    public long? MaxPreparedBytes { get; init; }
+    /// <summary>Replaces <see cref="MapSceneLimits.MaxPreparedFaces"/> of the source for these windows. Null keeps it.</summary>
+    public int? MaxPreparedFaces { get; init; }
     public IReadOnlyList<MapSceneScope> Windows { get; init; } = Array.AsReadOnly(Windows.ToArray());
+
+    internal MapSceneLimits SceneLimits => MaxPreparedBytes is null && MaxPreparedFaces is null ? Source.Data.Limits
+        : Source.Data.Limits with { MaxPreparedBytes = MaxPreparedBytes ?? Source.Data.Limits.MaxPreparedBytes, MaxPreparedFaces = MaxPreparedFaces ?? Source.Data.Limits.MaxPreparedFaces };
 }
 
 public sealed record MapRenderTransition(long Epoch, MapSceneStatus Status, MapSceneWitness? AcceptedWitness, MapSceneWitness? PendingWitness)

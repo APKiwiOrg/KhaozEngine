@@ -2123,7 +2123,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_damage.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_dense.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_names.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_product.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_ends.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_owners.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_pages.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_pages.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_plants.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_squares.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_window.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_writing.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert.cpp"
@@ -2173,6 +2174,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderNames 7 --test-suite=map_folder_names)
     khaoz_add_doctest(worlddata.MapFolderEnds 6 --test-suite=map_folder_ends)
     khaoz_add_doctest(worlddata.MapFolderOwners 13 --test-suite=map_folder_owners)
+    khaoz_add_doctest(worlddata.MapFolderPlants 1 --test-suite=map_folder_plants)
     khaoz_add_doctest(worlddata.MapFolderWindow 25 --test-suite=map_folder_window)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp"
@@ -2185,7 +2187,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderMemory 22 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_folder_memory)
     set_tests_properties(worlddata.MapFolderDigests worlddata.MapFolderRead worlddata.MapFolderDamage
-        worlddata.MapFolderSquares worlddata.MapFolderWriting worlddata.MapFolderConvert worlddata.MapFolderPages worlddata.MapFolderBorder worlddata.MapFolderDense worlddata.MapFolderNames worlddata.MapFolderEnds worlddata.MapFolderOwners worlddata.MapFolderWindow worlddata.MapFolderMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+        worlddata.MapFolderSquares worlddata.MapFolderWriting worlddata.MapFolderConvert worlddata.MapFolderPages worlddata.MapFolderBorder worlddata.MapFolderDense worlddata.MapFolderNames worlddata.MapFolderEnds worlddata.MapFolderOwners worlddata.MapFolderPlants worlddata.MapFolderWindow worlddata.MapFolderMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/unpacked-marker.tsv"
         "${PROJECT_BINARY_DIR}/fixtures/map/unpacked-marker.tsv" COPYONLY)
     foreach(fixture folder-border.tsv folder-names.tsv)

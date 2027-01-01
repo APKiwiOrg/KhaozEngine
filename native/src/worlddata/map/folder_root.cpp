@@ -22,12 +22,13 @@ std::string open_without(std::string_view text, std::span<const std::string_view
 
 std::string foliage_text(std::string_view foliage) {
     constexpr std::array<std::string_view, 1> layers{"layers"};
-    constexpr std::array<std::string_view, 3> own{"number", "firstX", "firstZ"};
+    constexpr std::array<std::string_view, 4> own{"number", "firstX", "firstZ", "ownerSupports"};
     auto text = open_without(foliage, layers).append(R"(,"layers":[)");
     bool first = true;
     for (const auto layer : canonical_elements(canonical_object(foliage).at("layers"))) {
         text.append(first ? "" : ",").append(open_without(layer, own));
-        text.append(R"(,"exceptionMasks":[],"ownerSupports":[],"chunks":[]})");
+        text.append(R"(,"exceptionMasks":[],"ownerSupports":)");
+        text.append(canonical_object(layer).find("ownerSupports").value_or("[]")).append(R"(,"chunks":[]})");
         first = false;
     }
     return text.append("]}");

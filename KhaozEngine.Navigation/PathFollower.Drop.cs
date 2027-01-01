@@ -8,6 +8,9 @@ public sealed partial class PathFollower
 {
     NavRouteDrop? _drop;
 
+    /// <summary>Whether the follower keeps the endpoints of a Drop until it is completed, reset or planned anew.</summary>
+    internal bool HasDrop => _drop is not null;
+
     /// <summary>What the body of the active Drop asks over a path world.</summary>
     internal NavWorldDrop? WorldDrop => _drop?.World;
 

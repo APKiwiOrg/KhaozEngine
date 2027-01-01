@@ -391,6 +391,24 @@ public sealed class GroundPiecesDropTests
         Assert.Equal(walk.Body.Grounded ? 0UL : 1UL, scene.Pieces.OldBlocks.drops);
     }
 
+    [Fact]
+    public void AnEdgeThatBecomesASlopeIsRefusedUntilItIsAnEdgeAgain()
+    {
+        using var scene = new PiecesDrop(cut: 3);
+        PiecesWalk walk = scene.From(Above, scene.Pieces.Navigation);
+        walk.Body = walk.Body with { SpeedScale = 0f };
+        Assert.Equal(RangeMoveStatus.Following, walk.Tick().Status);
+
+        scene.Pieces.Show(scene.WithSlopes());
+
+        Assert.All(walk.Go(5), tick => Assert.Equal(RangeMoveStatus.UnsupportedTransition, tick.Status));
+
+        scene.Pieces.Show(scene.Whole);
+        walk.Body = walk.Body with { SpeedScale = 1f };
+        Assert.Equal(RangeMoveStatus.InRange, walk.Go(240)[^1].Status);
+        Assert.Equal(0f, walk.Feet.Y, 3);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

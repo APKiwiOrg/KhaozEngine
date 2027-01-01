@@ -144,7 +144,7 @@ public sealed partial class MoveToRange
         if (_stalled) return Hold(RangeMoveStatus.Blocked);
         Vector3 feet = Feet(body, tuning);
         PathFollowOutput route = preparingDrop
-            ? _follower.TickDropPreparation<TPlanning>(feet, goal, tuning.CapsuleRadius)
+            ? PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius)
             : _follower.TickRegion<TPlanning>(feet, goal, tuning.CapsuleRadius, followerDt);
         if (route.State == PathFollowState.Dropping)
         {
@@ -157,7 +157,6 @@ public sealed partial class MoveToRange
         }
         if (preparingDrop)
         {
-            _drop = null;
             if (typeof(TPlanning) != typeof(PathFollower.IncrementalPlanning) || !PlanningPending) ClearStall();
             if (within) return Hold(RangeMoveStatus.InRange);
         }

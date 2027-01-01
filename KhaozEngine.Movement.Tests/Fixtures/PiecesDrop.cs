@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
@@ -60,6 +61,27 @@ internal sealed class PiecesDrop : IDisposable
         PathFollowConfig? follow = null)
         => new(new MoveToRange(map, follow, options ?? RouteApproachOptions.Default), Standing(feet), Tuning, Floor, 0.01f,
             run: false, Context);
+
+    /// <summary>The same map, on which every way down counts as a slope.</summary>
+    internal GroundNavigation WithSlopes()
+    {
+        PhysicsNavColumns ground = Whole.Footprint.Columns;
+        var raw = new List<DescentRawBinding>();
+        foreach (NavGrid grid in Whole.Graph.Space.Layers)
+            for (int z = 0; z < ground.Height; z++)
+                for (int x = 0; x < ground.Width; x++)
+                    if (grid.SurfaceHeightAt(x, z) is float height)
+                        raw.Add(new(x, z, 0, BitConverter.SingleToInt32Bits(height), 0));
+        var coverage = new DescentCoverage[ground.Width * ground.Height];
+        Array.Fill(coverage, DescentCoverage.Complete);
+        var evidence = new PhysicsNavDescentEvidence(ground.Options, ground.Width, ground.Height, [],
+            new int[coverage.Length + 1], [], coverage, [.. raw], []);
+        var slopes = new GroundNavigation(Whole.Graph, Tuning, Whole.Footprint, aquatic: false, Whole.MaxDropMetres,
+            allowTerrainDescents: true);
+        slopes.AttachTerrain(evidence, Whole.Graph.Links.Where(link => link.Kind == NavLinkKind.Drop),
+            MathF.Cos(Tuning.MaxSlopeRadians));
+        return slopes;
+    }
 
     internal static ReachTarget Floor => ReachTarget.Point(new(1.25f, Tuning.CapsuleHalfHeight, 0f));
 

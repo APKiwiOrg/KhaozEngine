@@ -288,15 +288,20 @@ TEST_SUITE("nav_world") {
                         const bool differs = judge.compare(request).route;
                         const auto touches = [&](block_place place, double radius) {
                             const auto apart = [&](int column, int block) {
-                                return std::max({block * 64 - column - 0.5, column - block * 64 - 63.5, 0.0}) * map.cell;
+                                return std::max({block * 64 - column - 0.5, column - block * 64 - 63.5, 0.0}) *
+                                       map.cell;
                             };
-                            return std::hypot(apart(goal.x + first.x, place.x), apart(goal.z + first.z, place.z)) <= radius;
+                            return std::hypot(apart(goal.x + first.x, place.x), apart(goal.z + first.z, place.z)) <=
+                                   radius;
                         };
-                        const bool on_missing = std::ranges::any_of(missing, [&](block_place p) { return touches(p, 0.0); });
-                        const bool blocked_stand = std::ranges::any_of(missing, [&](block_place p) { return touches(p, radius); }) &&
-                                                   ask(loaded.world, request).found.status == search_status::complete;
-                        CHECK((!differs || ((on_missing || blocked_stand) && judge.whole().status == search_status::unreachable &&
-                                            judge.blocks().status == search_status::partial)));
+                        const bool on_missing =
+                            std::ranges::any_of(missing, [&](block_place p) { return touches(p, 0.0); });
+                        const bool blocked_stand =
+                            std::ranges::any_of(missing, [&](block_place p) { return touches(p, radius); }) &&
+                            ask(loaded.world, request).found.status == search_status::complete;
+                        CHECK((!differs ||
+                               ((on_missing || blocked_stand) && judge.whole().status == search_status::unreachable &&
+                                judge.blocks().status == search_status::partial)));
                         complete += static_cast<std::size_t>(judge.blocks().status == search_status::complete);
                         relied += static_cast<std::size_t>(judge.blocks().used_closed);
                     }

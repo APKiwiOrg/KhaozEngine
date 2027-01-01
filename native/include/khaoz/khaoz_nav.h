@@ -661,15 +661,16 @@ typedef struct khaoz_nav_leg_body {
 /* YES takes a stand of the level in the column of the feet, and the feet have to rest on it: it is the nearest to */
 /* them by the height of khaoz_nav_rest_heights at their very point, the lower one of two, it lies less than the */
 /* body's height over them, and no captured surface on which the body could be instead can be nearer. */
-/* The column under the middle of the feet decides, as for the start of a search. So a body that hangs on the rim of a */
-/* deck is on the level below it. Between the middles of two columns that a step joins the ground counts as even. */
+/* The column under the middle of the feet decides, as for the start of a search. So a body that hangs on the rim */
+/* of a deck is on the level below it. Between the middles of two columns that a step joins the ground counts as */
+/* even. */
 /* NO says that the level has a stand in that column and the feet do not rest on it, or that it has none and another */
 /* stand lies within a step of them. A leg gets NO too when the list does not have the stand at its nearer end. */
-/* UNSURE says that nothing there tells: beside a wall, over an edge, behind a hole, beyond the edge of the world, or */
-/* where a surface can slope up or down to the feet, carries no stand that says so, and leaves the body room. Go on */
-/* towards the waypoint and ask again. It always lies on a stand. In the middle of its column a body gets YES when its */
-/* feet are within half its height, less half a millimetre, of the height at rest there, and at that very height in */
-/* the whole column. A body that cannot stop in the middle takes the walk to the next waypoint from */
+/* UNSURE says that nothing there tells: beside a wall, over an edge, behind a hole, beyond the edge of the world, */
+/* or where a surface can slope up or down to the feet, carries no stand that says so, and leaves the body room. Go */
+/* on towards the waypoint and ask again. It always lies on a stand. In the middle of its column a body gets YES */
+/* when its feet are within half its height, less half a millimetre, of the height at rest there, and at that very */
+/* height in the whole column. A body that cannot stop in the middle takes the walk to the next waypoint from */
 /* khaoz_nav_world_check_segments instead. */
 /* Areas do not affect any of it. The ground has to lie within 16,384 m above or below zero. Beyond, a float rounds a */
 /* gap between two floors by more than the millimetre that this allows for. */

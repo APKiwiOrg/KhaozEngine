@@ -18,8 +18,11 @@ windows and uses complete geometry to prepare the foliage chunks selected for th
 | Foliage | Prepared chunks and their ordered plants, including their position, support, rank and transform |
 
 Each complete answer must resolve the patches, surfaces and records named by its returned records.
-A footprint's space and opening references name records, its bounds name surfaces, and its lattice
-names a surface frame and a slot origin for the cell numbers.
+A footprint's space and opening references name records. Its lattice names a surface frame and a
+slot origin. Its lower and upper surfaces and bound patches are needed only for cells that
+touch the physical window, including a shared edge. The check walks posed cells and bound patch
+corners from the complete map. A room's parent and alias name records. Its wall, portal and link
+lists describe incidence rather than additional records that the room acquires.
 The check also acquires the same window for each surface role alone. The filtered records must
 appear in the all-role answer with the same anchors, poses, payloads and resolved dependencies.
 These checks run on both acquisition paths before the product comparison.

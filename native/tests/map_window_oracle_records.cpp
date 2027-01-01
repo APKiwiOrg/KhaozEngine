@@ -1,4 +1,5 @@
 #include "map_window_oracle_records.hpp"
+#include "map_window_oracle_footprints.hpp"
 
 #include "worlddata/map/surface_patch.hpp"
 
@@ -26,8 +27,9 @@ void append_patch(std::ostream& text, patch_key_view key) {
 
 class closure {
   public:
-    closure(const map_effective_view& view, std::ostream& errors, const map_effective_view* all = nullptr)
-        : view_(view), errors_(errors), all_(all) {}
+    closure(const map_effective_view& view, std::ostream& errors, const effective_source_input* atlas,
+            const map_effective_view* all = nullptr)
+        : view_(view), errors_(errors), atlas_(atlas), all_(all) {}
 
     void check(record_ref reference) {
         id_ = reference.id;
@@ -113,11 +115,6 @@ class closure {
     void dependencies(const space_record& row) {
         optional_reference(row.parent);
         optional_reference(row.alias_of);
-        for (const auto& list : {row.walls, row.portals})
-            for (const auto& ref : list)
-                reference(ref.record);
-        for (const auto& ref : row.links)
-            reference(ref);
     }
 
     void dependencies(const prism_domain& row) {
@@ -128,15 +125,14 @@ class closure {
     void dependencies(const space_footprint& row) {
         reference(row.space);
         surface(row.lattice.surface_id);
-        for (const auto* bound : {&row.lower, &row.upper}) {
-            optional_reference(bound->opening);
-            if (bound->surface_id)
-                surface(*bound->surface_id);
-        }
+        optional_reference(row.lower.opening);
+        optional_reference(row.upper.opening);
+        check_footprint_bounds(errors_, view_, atlas_, id_, row, all_);
     }
 
     const map_effective_view& view_;
     std::ostream& errors_;
+    const effective_source_input* atlas_;
     const map_effective_view* all_;
     std::string_view id_;
 };
@@ -168,22 +164,22 @@ bool same_payload(record_ref key, const topology_record* left, const topology_re
 
 } // namespace
 
-void check_closed(std::ostream& errors, const scene_acquisition_result& answer) {
+void check_closed(std::ostream& errors, const scene_acquisition_result& answer, const effective_source_input* atlas) {
     if (!complete(answer))
         return;
     const auto view = answer.scene->surface_view();
-    closure validation(view, errors);
+    closure validation(view, errors, atlas);
     for (const auto& row : view.records)
         validation.check(row.reference);
 }
 
 void check_roles(std::ostream& errors, const scene_acquisition_result& all, const scene_acquisition_result& filtered,
-                 surface_role role) {
+                 surface_role role, const effective_source_input* atlas) {
     if (!complete(filtered) || !complete(all))
         return;
     const auto selected = filtered.scene->surface_view();
     const auto full = all.scene->surface_view();
-    closure dependency_form(selected, errors, &full);
+    closure dependency_form(selected, errors, atlas, &full);
     for (const auto& row : selected.records) {
         const auto ref = row.reference;
         const auto* other = full.record_witness(ref.id);

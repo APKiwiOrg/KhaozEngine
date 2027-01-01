@@ -316,15 +316,15 @@ auto scene_records(const map_effective_view& view, const record_projection& proj
 
 std::string record_contract_errors(const open_map& map, const std::shared_ptr<const scene_generation>& source,
                                    const scene_scope& scope, const scene_acquisition_result& answer,
-                                   acquisition acquire) {
+                                   acquisition acquire, const effective_source_input* atlas) {
     std::ostringstream errors;
-    check_closed(errors, answer);
+    check_closed(errors, answer, atlas);
     for (const auto& role : oracle_roles) {
         auto filtered = scope;
         filtered.surfaces.roles = std::span(&role, 1);
         const auto subset = acquire(map, source, filtered);
-        check_closed(errors, subset);
-        check_roles(errors, answer, subset, role);
+        check_closed(errors, subset, atlas);
+        check_roles(errors, answer, subset, role, atlas);
     }
     return errors.str();
 }
@@ -348,8 +348,12 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
                           const window_case& window, acquisition_methods methods) {
     const auto expected = methods.whole(map, source, window.scope);
     const auto actual = methods.narrow(map, source, window.scope);
-    const auto actual_contract = record_contract_errors(map, source, window.scope, actual, methods.narrow);
-    const auto expected_contract = record_contract_errors(map, source, window.scope, expected, methods.whole);
+    const auto atlas = expected.scene ? std::optional(expected.scene->product().context().source()) : std::nullopt;
+    const auto* complete_input = atlas ? &*atlas : nullptr;
+    const auto actual_contract =
+        record_contract_errors(map, source, window.scope, actual, methods.narrow, complete_input);
+    const auto expected_contract =
+        record_contract_errors(map, source, window.scope, expected, methods.whole, complete_input);
     if (!actual_contract.empty() || !expected_contract.empty())
         return {outcome::difference,
                 describe(window) + " narrow=[" + actual_contract + "] whole=[" + expected_contract + ']'};

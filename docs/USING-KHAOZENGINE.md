@@ -2244,19 +2244,20 @@ Rect natural = Layout.Resolve(viewport.DesignBounds, Anchor.Center, 320f, 240f, 
 Rect bounds = _drag.Place(natural, new Vector2(viewport.Width, viewport.Height));
 
 // Input: the grip is the title row less the close square, so the cross is never also a grab.
-Rect title = PanelFrame.TitleRect(bounds, stripHeight: 0f);
-Rect close = PanelFrame.CloseRect(bounds, stripHeight: 0f);
+PanelFrameMetrics? frame = theme?.Frame();
+Rect title = PanelFrame.TitleRect(bounds, stripHeight: 0f, metrics: frame);
+Rect close = PanelFrame.CloseRect(bounds, stripHeight: 0f, metrics: frame);
 var grip = new Rect(title.X, title.Y, close.X - title.X, title.Height);
 _drag.Update(pointer, grip);
 if (pointer.IsTapIn(close)) Close();
 pointer.BlockRegion(bounds);   // this window's call, not the frame's
 
 // Draw: no scrim, so the world stays visible and live behind it.
-PanelFrame.DrawFrame(batch, white, bounds);
+PanelFrame.DrawFrame(batch, white, bounds, metrics: frame);
 PanelFrame.DrawTitle(batch, font, white, bounds, stripHeight: 0f, title: Strings.BankTitle,
     readout: LocalizedText.Of(Strings.BankUsed, used, capacity), showClose: true,
-    closeHovered: pointer.IsPointerIn(close));
-DrawRows(batch, PanelFrame.ContentRect(bounds, stripHeight: 0f));
+    closeHovered: pointer.IsPointerIn(close), metrics: frame);
+DrawRows(batch, PanelFrame.ContentRect(bounds, stripHeight: 0f, metrics: frame));
 ```
 
 What stays in the GAME: the palette values it assigns to `GuiTheme`, the metric numbers if the default shape is

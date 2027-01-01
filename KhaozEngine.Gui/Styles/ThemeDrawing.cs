@@ -51,6 +51,10 @@ internal sealed class ThemeDrawing(CanvasRows rows)
 
     internal bool EndRegion(SpriteBatch batch) => _lights.EndRegion(batch);
 
+    internal void AbandonWindow(SpriteBatch batch) => _lights.AbandonWindow(batch);
+
+    internal void AbandonRegion(SpriteBatch batch) => _lights.AbandonRegion(batch);
+
     internal void BeginScroll(Vector4 bounds, ThemeCorners corners = default, bool applyRows = true, int scissorDepth = 0) =>
         _lights.BeginScroll(Pixels(bounds), ThemeBoxPaint.Scaled(corners, _factor), applyRows, scissorDepth);
 

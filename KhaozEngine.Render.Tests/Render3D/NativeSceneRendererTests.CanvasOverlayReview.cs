@@ -10,6 +10,7 @@ using KhaozEngine.Gui.Chat;
 using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
+using KhaozEngine.Render2D.Internal;
 using KhaozEngine.Windowing;
 using Xunit;
 
@@ -41,13 +42,25 @@ public sealed partial class NativeSceneRendererTests
             batch.End();
         });
         byte[] pixels = surface.Read();
-        AssertCanvasRgb(surface, pixels, 35, 12, 64, 0, 0);
+        AssertCanvasRgb(surface, pixels, 35, 12, 0, 0, 0);
         AssertCanvasRgb(surface, pixels, 30, 12, 0, 0, 0);
         AssertCanvasRgb(surface, pixels, 42, 12, 0, 0, 0);
+
+        theme.BeginFrame(surface.Width, surface.Height, milliseconds: 21);
+        surface.Record(() =>
+        {
+            batch.Begin();
+            region.BeginClip(batch);
+            batch.OpenCanvas(out _)!.Box(new Vector4(1, 1, -3, 5), Vector4.One);
+            Assert.Throws<CanvasException>(() => region.EndClip(batch));
+            Assert.Equal(0, batch.ScissorDepth);
+            batch.End();
+        });
     }
 
     private static void OverlayWidgetsUseThemeGeometryAndState(IGpuDevice device)
     {
+        using var owned = device;
         using var folder = new ThemeCanvasFolder();
         WriteOverlayTheme(folder, 13);
         using var surface = new CanvasBatchSurface(device, 576, 420);
@@ -74,63 +87,74 @@ public sealed partial class NativeSceneRendererTests
         Assert.True(modal.FooterButtonBounds()[0].Height > 30);
         var menu = new ContextMenu(font, font) { Viewport = new(surface.Width, surface.Height) };
         menu.Open(LocalizedText.Raw("Actions"), [ContextMenuEntry.Of(LocalizedText.Raw("Inspect"))], new Vector2(434, 241));
+        var sheet = new DraggableBottomSheet([BottomSheetDetent.Fixed("open", 96)], "open") { Theme = theme };
+        var input = new InputManager();
+        input.Update(OverlayInput(default, false));
+        sheet.Update(input, new(415, 314, 150, 100), default, 180, 0);
+
+        SpriteBatch batch = surface.Batch;
+        surface.Record(() =>
+        {
+            batch.Begin();
+            scroll.DrawBackground(batch, surface.White);
+            scroll.BeginClip(batch);
+            scroll.EndClip(batch);
+            notices.Draw(batch, surface.White, font);
+            grid.Draw(batch, surface.White, font);
+            slots.Draw(batch, surface.White, font);
+            wheel.Draw(batch, surface.White, font);
+            modal.Draw(batch, surface.White, new Pointer());
+            menu.Draw(batch, surface.White);
+            sheet.Draw(batch, static (_, _) => { });
+            batch.End();
+        });
+        byte[] first = surface.Read();
+        AssertOverlayColor(surface, first, "ScrollablePanel", scroll.Bounds, new Color(0, 1, 0));
+        AssertCanvasRgb(surface, first, 108, 92, 0, 255, 0);
+        AssertOverlayColor(surface, first, "ToastView", notices.GetToastBounds(0), new Color(1, 0, 0));
+        AssertOverlayColor(surface, first, "SlotGrid drop target", grid.ContentBounds, new Color(1, 1, 0));
+        AssertOverlayColor(surface, first, "RadialMenu", wheel.Bounds, new Color(1, 0, 1));
+        AssertOverlayColor(surface, first, "PopupPanel", modal.FooterButtonBounds()[0], new Color(0, 1, 1));
+        AssertOverlayColor(surface, first, "ContextMenu", menu.Bounds, new Color(0, 0, 1));
+        AssertOverlayColor(surface, first, "DraggableBottomSheet", sheet.Bounds, Color.White);
+    }
+
+    private static void OverlayWidgetsRefreshOnReload(IGpuDevice device)
+    {
+        using var owned = device;
+        using var folder = new ThemeCanvasFolder();
+        WriteOverlayTheme(folder, 13);
+        using var surface = new CanvasBatchSurface(device, 576, 420);
+        using var font = surface.Core.LoadDefaultFont(10);
+        using var theme = WindowTheme.Attach(surface.Batch, folder.Library, "neutral");
+        theme.BeginFrame(surface.Width, surface.Height, milliseconds: 0);
         var tip = new Tooltip(font, font) { Viewport = new(surface.Width, surface.Height), AnchorMode = TooltipAnchorMode.Offset };
         tip.Show(LocalizedText.Raw("Hint"), [TooltipLine.Of(LocalizedText.Raw("A readable label"), Vector4.One)], new(14, 215));
         var history = new ChatHistory(8);
         history.Add(new ChatEntry(DateTimeOffset.UnixEpoch, "sample", null,
             LocalizedText.Raw("WWWWWWWWWWWW"), "sample", ChatEntryKind.Ordinary, false));
         var chat = new ChatBox(history, new(6, 272, 193, 138), font) { ShowTimestamps = false };
-        var sheet = new DraggableBottomSheet([BottomSheetDetent.Fixed("open", 96)], "open");
-        var input = new InputManager();
-        input.Update(OverlayInput(default, false));
-        sheet.Update(input, new(415, 314, 150, 100), default, 180, 0);
-
-        SpriteBatch batch = surface.Batch;
-        void Record(bool drawAll)
+        void Record()
         {
             surface.Record(() =>
             {
-                batch.Begin();
-                tip.Draw(batch, surface.White);
-                chat.Draw(batch, surface.White);
-                if (drawAll)
-                {
-                    scroll.DrawBackground(batch, surface.White);
-                    scroll.BeginClip(batch);
-                    scroll.EndClip(batch);
-                    notices.Draw(batch, surface.White, font);
-                    grid.Draw(batch, surface.White, font);
-                    slots.Draw(batch, surface.White, font);
-                    wheel.Draw(batch, surface.White, font);
-                    modal.Draw(batch, surface.White, new Pointer());
-                    menu.Draw(batch, surface.White);
-                    sheet.Draw(batch, static (_, _) => { });
-                }
-                batch.End();
+                surface.Batch.Begin();
+                tip.Draw(surface.Batch, surface.White);
+                chat.Draw(surface.Batch, surface.White);
+                surface.Batch.End();
             });
         }
-
-        Record(drawAll: true);
-        byte[] first = surface.Read();
-        AssertOverlayColor(surface, first, scroll.Bounds, new Color(0, 1, 0));
-        AssertCanvasRgb(surface, first, 108, 92, 0, 255, 0);
-        AssertOverlayColor(surface, first, notices.GetToastBounds(0), new Color(1, 0, 0));
-        AssertOverlayColor(surface, first, grid.ContentBounds, new Color(1, 1, 0));
-        AssertOverlayColor(surface, first, wheel.Bounds, new Color(1, 0, 1));
-        AssertOverlayColor(surface, first, modal.FooterButtonBounds()[0], new Color(0, 1, 1));
-        AssertOverlayColor(surface, first, menu.Bounds, new Color(0, 0, 1));
-        AssertOverlayColor(surface, first, sheet.Bounds, Color.White);
-        Record(drawAll: false);
+        Record();
         int oldTip = OverlayPixels(surface, surface.Read(), new(8, 110, 205, 115), 200, 30, 190);
-        Assert.True(oldTip > 0);
+        Assert.True(oldTip > 0, "Tooltip initially draws.");
         int oldLineCount = chat.CachedLines.Count;
         Assert.True(oldLineCount > 0);
 
         WriteOverlayTheme(folder, 24);
         AwaitOverlayTheme(theme.Assets.Queue(folder.Library, "neutral", theme.Factor));
         theme.BeginFrame(surface.Width, surface.Height, milliseconds: 16);
-        Record(drawAll: false);
-        Assert.True(OverlayPixels(surface, surface.Read(), new(8, 110, 205, 115), 200, 30, 190) > oldTip);
+        Record();
+        Assert.True(OverlayPixels(surface, surface.Read(), new(8, 110, 205, 115), 200, 30, 190) > oldTip, "Tooltip grows after reload.");
         Assert.True(chat.CachedLines.Count > oldLineCount, $"Chat line count after reload was {chat.CachedLines.Count}, before was {oldLineCount}.");
     }
 
@@ -182,9 +206,9 @@ public sealed partial class NativeSceneRendererTests
             }}
             """);
 
-    private static void AssertOverlayColor(CanvasBatchSurface surface, byte[] pixels, Rect bounds, Color color) =>
+    private static void AssertOverlayColor(CanvasBatchSurface surface, byte[] pixels, string widget, Rect bounds, Color color) =>
         Assert.True(OverlayPixels(surface, pixels, bounds, (byte)(color.R * 255), (byte)(color.G * 255),
-            (byte)(color.B * 255)) > 0, $"Expected {color} in {bounds}");
+            (byte)(color.B * 255)) > 0, $"{widget} should draw {color} in {bounds}.");
 
     private static int OverlayPixels(CanvasBatchSurface surface, byte[] pixels, Rect bounds, byte red, byte green, byte blue)
     {

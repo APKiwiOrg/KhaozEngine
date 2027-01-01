@@ -81,13 +81,13 @@ namespace KhaozEngine.Gui
         public int Count;
         /// <summary>Slots per row (the wrap width). <see cref="Rows"/> is derived from this and <see cref="Count"/>.</summary>
         public int Columns;
-        /// <summary>Width of every slot, in draw units. Defaults to 48, the square cell the grid always drew.</summary>
         private float? _setSlotWidth;
+        /// <summary>Width of every slot, in draw units. Defaults to 48, the square cell the grid always drew.</summary>
         public float SlotWidth { get => _setSlotWidth ?? 48f; set => _setSlotWidth = value; }
+        private float? _setSlotHeight;
         /// <summary>Height of every slot, in draw units. Defaults to 48, the square cell the grid always drew.
         /// Set it apart from <see cref="SlotWidth"/> for a rectangular cell, e.g. an inventory row that draws an
         /// item NAME rather than an icon and so wants a wide, short slot.</summary>
-        private float? _setSlotHeight;
         public float SlotHeight { get => _setSlotHeight ?? 48f; set => _setSlotHeight = value; }
 
         /// <summary>
@@ -100,8 +100,8 @@ namespace KhaozEngine.Gui
             get => SlotWidth;
             set { SlotWidth = value; SlotHeight = value; }
         }
-        /// <summary>Gap between adjacent slots (both axes), in draw units.</summary>
         private float? _setSpacing;
+        /// <summary>Gap between adjacent slots (both axes), in draw units.</summary>
         public float Spacing { get => _setSpacing ?? 4f; set => _setSpacing = value; }
 
         /// <summary>Resting slot fill.</summary>

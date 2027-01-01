@@ -63,23 +63,22 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
 
     internal bool EndRegion(SpriteBatch batch)
     {
-        try
+        for (int index = _clip; index != WindowClip; index = _clips[index].Parent)
         {
-            for (int index = _clip; index != WindowClip; index = _clips[index].Parent)
-            {
-                if (_clips[index].ApplyRows) continue;
-                if (index != _clip) Report(batch);
-                while (_clip != index) PopClip();
-                RestoreScissor(batch, PopClip().ScissorDepth);
-                return true;
-            }
-            Report(batch);
+            if (_clips[index].ApplyRows) continue;
+            if (index != _clip) Report(batch);
+            while (_clip != index) PopClip();
+            RestoreScissor(batch, PopClip().ScissorDepth);
+            return true;
         }
-        catch (Exception error)
-        {
-            Report(batch, error);
-        }
+        Report(batch);
         return false;
+    }
+
+    internal void AbandonRegion(SpriteBatch batch)
+    {
+        try { EndRegion(batch); }
+        catch (Exception) { }
     }
 
     internal void Add(in PlacedPicture picture, Vector4 bounds, float opacity, int second, float share, bool window, Vector4? scissor) =>
@@ -105,20 +104,39 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
         Window window = _windows[^1];
         try
         {
-            if (_clip != window.Clip || batch is not null && batch.ScissorDepth != window.ScissorDepth) Report(batch);
-            while (_clip != window.Clip) PopClip();
-            if (batch is not null) RestoreScissor(batch, window.ScissorDepth);
+            Unwind(window, batch);
             DrawWindow(window, atlas, pictures, factor, clock, steady, transform);
         }
-        catch (Exception error) when (batch is not null)
+        finally { RemoveWindow(window); }
+    }
+
+    internal void AbandonWindow(SpriteBatch batch)
+    {
+        if (_windows.Count == 0) return;
+        Window window = _windows[^1];
+        try { Unwind(window, batch); }
+        catch (Exception) { }
+        finally { RemoveWindow(window); }
+    }
+
+    private void Unwind(Window window, SpriteBatch? batch)
+    {
+        try
         {
-            Report(batch, error);
+            if (_clip != window.Clip || batch is not null && batch.ScissorDepth != window.ScissorDepth) Report(batch);
+            while (_clip != window.Clip) PopClip();
         }
         finally
         {
-            _pending.RemoveRange(window.Start, _pending.Count - window.Start);
-            _windows.RemoveAt(_windows.Count - 1);
+            if (batch is not null) RestoreScissor(batch, window.ScissorDepth);
         }
+    }
+
+    private void RemoveWindow(Window window)
+    {
+        _clip = window.Clip;
+        _pending.RemoveRange(window.Start, _pending.Count - window.Start);
+        _windows.RemoveAt(_windows.Count - 1);
     }
 
     private void DrawWindow(Window window, ThemeAtlas atlas, ThemePictureDrawing pictures, float factor,
@@ -132,7 +150,7 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
             if (light.Scissor is { } device)
             {
                 Matrix3x2 inverse = default;
-                mapped = !transform.IsIdentity && Matrix3x2.Invert(transform, out inverse);
+                mapped = TryMapDeviceScissor(transform, out inverse);
                 if (mapped) rows.BeginTransform(inverse);
                 rows.BeginClip(device);
                 if (mapped) rows.BeginTransform(transform);
@@ -140,7 +158,7 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
             if (!light.Window) rows.BeginClip(window.Bounds, flags: Snap);
             int count = 0;
             for (int clip = light.Clip; clip != window.Clip; clip = _clips[clip].Parent)
-                chain[count++] = clip;
+                if (_clips[clip].ApplyRows) chain[count++] = clip;
             for (int j = count - 1; j >= 0; j--)
             {
                 Clip clip = _clips[chain[j]];
@@ -158,12 +176,18 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
         }
     }
 
+    internal static bool TryMapDeviceScissor(Matrix3x2 transform, out Matrix3x2 inverse)
+    {
+        inverse = default;
+        return !transform.IsIdentity && Matrix3x2.Invert(transform, out inverse);
+    }
+
     private static void RestoreScissor(SpriteBatch batch, int depth)
     {
-        while (batch.ScissorDepth > depth) batch.ClearScissor();
+        batch.RestoreScissorDepth(depth);
         batch.OpenCanvas(out _);
     }
 
-    private static void Report(SpriteBatch? batch, Exception? error = null) =>
-        (batch?.FrameTheme as WindowTheme)?.ReportScope(error);
+    private static void Report(SpriteBatch? batch) =>
+        (batch?.FrameTheme as WindowTheme)?.ReportScope();
 }

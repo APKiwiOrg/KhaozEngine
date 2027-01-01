@@ -959,19 +959,20 @@ chat.Draw(batch, white);
     Rect bounds = _drag.Place(natural, new Vector2(viewport.Width, viewport.Height));
 
     // Input: the grip is the title row less the close square, so the cross is never also a grab.
-    Rect title = PanelFrame.TitleRect(bounds, stripHeight: 0f);
-    Rect close = PanelFrame.CloseRect(bounds, stripHeight: 0f);
+    PanelFrameMetrics? frame = theme?.Frame();
+    Rect title = PanelFrame.TitleRect(bounds, stripHeight: 0f, metrics: frame);
+    Rect close = PanelFrame.CloseRect(bounds, stripHeight: 0f, metrics: frame);
     var grip = new Rect(title.X, title.Y, close.X - title.X, title.Height);
     _drag.Update(pointer, grip);
     if (pointer.IsTapIn(close)) Close();
     pointer.BlockRegion(bounds);   // this window's call, not the frame's
 
     // Draw: no scrim, so the world stays visible behind it.
-    PanelFrame.DrawFrame(batch, white, bounds);
+    PanelFrame.DrawFrame(batch, white, bounds, metrics: frame);
     PanelFrame.DrawTitle(batch, font, white, bounds, stripHeight: 0f, title: BankStrings.Title,
         readout: LocalizedText.Of(BankStrings.Used, used, capacity), showClose: true,
-        closeHovered: pointer.IsPointerIn(close));
-    DrawRows(batch, PanelFrame.ContentRect(bounds, stripHeight: 0f));
+        closeHovered: pointer.IsPointerIn(close), metrics: frame);
+    DrawRows(batch, PanelFrame.ContentRect(bounds, stripHeight: 0f, metrics: frame));
     ```
   - `HudLayout` + `HudLayoutEditor` - saved HUD centers and an isolated edit draft. `HudLayoutPosition` stores
     normalized center coordinates as serializable properties. `HudLayout.Resolve` combines a saved position
@@ -1440,6 +1441,9 @@ A row or slot style owns spacing inside its part.
 `Render2DSurface.CaptureToTexture` and `CaptureToRgba` draw with a separate batch. For a themed capture,
 attach and prepare a theme on a headless snapshot target before recording. Widget layout follows that target
 until the widget draws in its window again.
+
+Widgets use the pointer state recorded during Update for the current theme frame and the following one, so Update can run before or after BeginFrame.
+A size equal to the old default leaves sizing to the theme, except that the grid and list honour explicit assignments of their defaults.
 
 ### Theme files
 

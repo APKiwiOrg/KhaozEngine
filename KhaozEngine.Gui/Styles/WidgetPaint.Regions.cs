@@ -12,6 +12,10 @@ internal readonly partial struct WidgetPaint
 
     internal void EndWindow() => _frame.Paint.Boxes.EndWindow(_batch, _frame.Space.Transform);
 
+    internal void AbandonWindow() => _frame.Paint.Boxes.AbandonWindow(_batch);
+
+    internal void AbandonRegion() => _frame.Paint.Boxes.AbandonRegion(_batch);
+
     internal void ResumeAfterSprites() => _batch.OpenCanvas(out _);
 
     internal void BeginRegion(Rect bounds)

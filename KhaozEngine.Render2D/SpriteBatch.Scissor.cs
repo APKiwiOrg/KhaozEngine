@@ -105,6 +105,19 @@ namespace KhaozEngine.Render2D
             _cl.SetScissorRect(0, region.X, region.Y, region.Width, region.Height);
         }
 
+        internal void RestoreScissorDepth(int depth)
+        {
+            if (_scissorStack.Count <= depth) return;
+            try { FlushCore(); }
+            finally
+            {
+                _scissorStack.RemoveRange(depth, _scissorStack.Count - depth);
+                var (width, height) = FramebufferSize();
+                var region = depth > 0 ? _scissorStack[^1] : (X: 0u, Y: 0u, Width: width, Height: height);
+                _cl.SetScissorRect(0, region.X, region.Y, region.Width, region.Height);
+            }
+        }
+
         // The swapchain framebuffer's pixel size, falling back to the viewport when there is no swapchain (an
         // offscreen capture). Both scissor entry points need it and neither owns it.
         (uint Width, uint Height) FramebufferSize()

@@ -149,15 +149,16 @@ public sealed partial class PopupPanel
             paint.End(title);
             Rect content = ContentRect();
             paint.BeginRegion(content);
-            try { DrawThemedRows(paint, body, content); }
-            finally { paint.EndRegion(); }
+            DrawThemedRows(paint, body, content);
+            paint.EndRegion();
             var footer = paint.Begin(LayoutFooter(panel), FooterStyleName ?? "window.footer", StyleState.Rest, ref _footer,
                 opacity: Opacity);
             DrawThemedActions(paint, panel);
             paint.End(footer);
             paint.End(body);
         }
-        finally { paint.EndWindow(); }
+        catch { paint.AbandonWindow(); throw; }
+        paint.EndWindow();
     }
 
     private void DrawThemedRows(WidgetPaint paint, WidgetBox body, Rect content)

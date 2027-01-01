@@ -167,7 +167,6 @@ namespace KhaozEngine.Gui
             PanelFrameMetrics m = metrics ?? PanelFrameMetrics.Default;
             if (WidgetPaint.TryOpen(batch, out var paint))
             {
-                m = metrics ?? WidgetPaint.FindTheme(font, batch)!.Frame();
                 DrawThemedTitle(paint, TitleRect(bounds, stripHeight, m), CloseRect(bounds, stripHeight, m),
                     m.TextPad, title, readout, showClose, closeHovered, m.TitleAlignment ?? GuiAlign.Left);
                 return;

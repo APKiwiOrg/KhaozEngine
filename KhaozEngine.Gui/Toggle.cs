@@ -122,6 +122,10 @@ namespace KhaozEngine.Gui
             return true;
         }
 
+        internal Vector4? TrackTint => !Enabled ? WidgetPaint.CallerColor(DisabledColor, _initialTheme.SurfaceDisabled) :
+                        IsOn ? WidgetPaint.CallerColor(OnColor, _initialTheme.Accent) :
+                        WidgetPaint.CallerColor(OffColor, _initialTheme.Surface);
+
         /// <summary>Draw the track + thumb. <paramref name="white"/> is a 1x1 white texture.</summary>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
@@ -132,13 +136,10 @@ namespace KhaozEngine.Gui
                 {
                     var state = WidgetPaint.State(Enabled, paint.Pressed(_themePointer), IsOn,
                         paint.Hovered(_themePointer));
-                    Vector4? trackTint = !Enabled ? WidgetPaint.CallerColor(DisabledColor, _initialTheme.SurfaceDisabled) :
-                        IsOn ? WidgetPaint.CallerColor(OnColor, _initialTheme.Accent) :
-                        WidgetPaint.CallerColor(OffColor, _initialTheme.Surface);
                     Vector4? edge = IsOn && Enabled ? WidgetPaint.CallerColor(BorderColor, _initialTheme.AccentBright) :
                         WidgetPaint.CallerColor(OffBorderColor, _initialTheme.Border);
                     paint.Toggle(Bounds, IsOn, state, _focused && Enabled && paint.Current(_themePointer.Frame), Opacity, ref _themeTrack, ref _themeKnob,
-                        trackTint, edge, WidgetPaint.CallerColor(ThumbColor, Vector4.One));
+                        TrackTint, edge, WidgetPaint.CallerColor(ThumbColor, Vector4.One));
                 }
                 return;
             }

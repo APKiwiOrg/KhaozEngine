@@ -64,10 +64,12 @@ public sealed partial class SlotGrid
             foreach (SlotGridCandidate candidate in VisibleSlotCandidates())
                 DrawThemedSlot(batch, paint, candidate);
         }
-        finally
+        catch
         {
-            if (clip.HasValue) paint.EndRegion();
+            if (clip.HasValue) paint.AbandonRegion();
+            throw;
         }
+        if (clip.HasValue) paint.EndRegion();
     }
 
     private void DrawThemedSlot(SpriteBatch batch, WidgetPaint paint, SlotGridCandidate candidate)

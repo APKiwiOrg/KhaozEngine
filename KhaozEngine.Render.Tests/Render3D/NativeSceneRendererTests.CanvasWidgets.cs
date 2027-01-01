@@ -42,6 +42,22 @@ public sealed partial class NativeSceneRendererTests
     public void MetalCanvasClipsScrollLightAndLayersWindows() =>
         CanvasClipsScrollLightAndLayersWindows(new CppMetalProvider().CreateHeadless().Device);
 
+    [NativeFact]
+    public void VulkanCanvasOverlayWidgetsUseThemeGeometryAndState() =>
+        OverlayWidgetsUseThemeGeometryAndState(new CppVulkanProvider().CreateHeadless().Device);
+
+    [NativeFact]
+    public void VulkanCanvasOverlayWidgetsRefreshOnReload() =>
+        OverlayWidgetsRefreshOnReload(new CppVulkanProvider().CreateHeadless().Device);
+
+    [MetalCandidateFact]
+    public void MetalCanvasOverlayWidgetsUseThemeGeometryAndState() =>
+        OverlayWidgetsUseThemeGeometryAndState(new CppMetalProvider().CreateHeadless().Device);
+
+    [MetalCandidateFact]
+    public void MetalCanvasOverlayWidgetsRefreshOnReload() =>
+        OverlayWidgetsRefreshOnReload(new CppMetalProvider().CreateHeadless().Device);
+
     private static void CanvasClipsScrollLightAndLayersWindows(IGpuDevice device)
     {
         using var owned = device;
@@ -85,7 +101,6 @@ public sealed partial class NativeSceneRendererTests
         AssertCanvasRgb(surface, pixels, 33, 17, 128, 64, 0);
         AssertCanvasRgb(surface, pixels, 38, 17, 128, 0, 32);
         CanvasRestoresForgottenClips(surface, theme, region);
-        OverlayWidgetsUseThemeGeometryAndState(device);
     }
 
     private sealed class TestCanvasWindow(Rect bounds, Action<SpriteBatch> draw) : IStackWindow

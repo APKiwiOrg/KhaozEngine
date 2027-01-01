@@ -92,13 +92,8 @@ public sealed class WindowTheme : IFrameTheme
     internal bool Started => _started && !_disposed;
     internal ulong FrameNumber { get; private set; }
 
-    internal void ReportScope(Exception? error = null)
+    internal void ReportScope()
     {
-        if (error is not null)
-        {
-            _log.Warn("Could not finish restoring a theme window's drawing scopes.", error);
-            return;
-        }
         if (_reportedScope) return;
         _reportedScope = true;
         _log.Warn("A theme window ended with an open clip or a theme scope was closed out of order.");

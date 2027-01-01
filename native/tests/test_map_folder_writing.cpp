@@ -108,7 +108,7 @@ TEST_CASE("what a reader takes from a file is written with the same bytes") {
                     for (const auto& layer : map.settings().layers())
                         if (layer.number == plants.layer)
                             files.check({folder_kind::plants, region.place, layer.number},
-                                        write_plants(region.place, id, layer, plants.piece.chunks, budget));
+                                        write_plants(region.place, id, layer, plants.piece->chunks, budget));
         CHECK(files.left().empty());
     }
 }

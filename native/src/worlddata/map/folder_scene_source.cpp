@@ -34,7 +34,14 @@ folder_scene_result folder_scene_source::open(std::string_view directory, std::s
     return folder_guarded({folder_kind::world}, [&]() -> folder_scene_result {
         if (!assets)
             return folder_failure{folder_fault::missing_target, {folder_kind::models}};
-        auto loads = std::make_shared<folder_scene_loads>(directory, std::move(assets), limit);
+        return open(std::make_shared<const folder_library>(std::string(directory), std::move(assets)), limit);
+    });
+}
+
+folder_scene_result folder_scene_source::open(std::shared_ptr<const folder_library> library,
+                                              std::uint64_t limit) noexcept {
+    return folder_guarded({folder_kind::world}, [&]() -> folder_scene_result {
+        auto loads = std::make_shared<folder_scene_loads>(std::move(library), limit);
         return std::make_shared<const folder_scene_source>(std::move(loads));
     });
 }

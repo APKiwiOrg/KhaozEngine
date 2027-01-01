@@ -1,7 +1,11 @@
 #include "square_store.hpp"
 
+#include "find_folder_name.hpp"
 #include "folder_refusal.hpp"
+#include "folder_square_plants.hpp"
 
+#include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -62,6 +66,27 @@ folder_answer<held_piece<ground_piece>> square_store::ground(const opened_folder
     return take<ground_piece>(map, name, square.ground, budget, [&](folder_budget& own) {
         return read_ground_piece(taken(map.map().read(name, *square.ground, own)), square.place,
                                  map.map().start().map_id, own);
+    });
+}
+
+folder_answer<held_piece<plants_piece>> square_store::plants(const opened_folder& map, square_place region,
+                                                             const settings_layer& layer, const file_ref& file,
+                                                             folder_budget& budget) const noexcept {
+    const folder_file name{folder_kind::plants, region, layer.number};
+    return take<plants_piece>(map, name, file, budget, [&](folder_budget& own) {
+        return read_region_plants(taken(map.map().read(name, file, own)), name, file, map.map().start().map_id, layer,
+                                  own);
+    });
+}
+
+folder_answer<std::vector<name_home>> square_store::find_name(const opened_folder& map, std::string_view name,
+                                                              folder_budget& budget) const noexcept {
+    const auto& start = map.map().start();
+    return find_folder_name(name, start.id_buckets, budget, [&](std::int64_t number) {
+        const auto id = std::ranges::lower_bound(start.ids, number, {}, &numbered_file::n);
+        const auto file = id != start.ids.end() && id->n == number ? std::optional(id->file) : std::nullopt;
+        return take<ids_page>(map, {folder_kind::ids, {}, number}, file, budget,
+                              [&](folder_budget& own) { return *taken(map.map().ids(number, own)); });
     });
 }
 

@@ -115,7 +115,7 @@ TEST_CASE("every row of the public maps is read as it stands") {
                 const auto plants = std::ranges::find(region->plants, chunk.layer, &loaded_region::layer_plants::layer);
                 REQUIRE(plants != region->plants.end());
                 chunks +=
-                    static_cast<std::size_t>(std::ranges::count_if(plants->piece.chunks, [&](const plant_row& row) {
+                    static_cast<std::size_t>(std::ranges::count_if(plants->piece->chunks, [&](const plant_row& row) {
                         return row.x == chunk.x && row.z == chunk.z && row.sha256 == chunk.density;
                     }));
             }
@@ -194,9 +194,10 @@ TEST_CASE("a square is empty only when somebody has looked") {
     CHECK_FALSE(map->load(square_place{0, 0}).has_value());
     const auto* bare = map->find({0, 0});
     REQUIRE(bare != nullptr);
-    REQUIRE(bare->things.has_value());
-    CHECK(bare->things.value_or(things_piece{}).mark == 7);
-    CHECK(bare->things.value_or(things_piece{}).rows.empty());
+    const auto* things = bare->things.get();
+    REQUIRE(things != nullptr);
+    CHECK(things->mark == 7);
+    CHECK(things->rows.empty());
 }
 
 TEST_CASE("a damaged square stays apart from its neighbours") {

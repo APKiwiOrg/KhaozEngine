@@ -1,0 +1,185 @@
+#include "map_folder_copy.hpp"
+#include "map_window_comparison.hpp"
+
+#include "worlddata/map/folder_library.hpp"
+#include "worlddata/map/folder_scene_loads.hpp"
+#include "worlddata/map/folder_scene_source.hpp"
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <barrier>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <memory>
+#include <optional>
+#include <ostream>
+#include <string>
+#include <thread>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace {
+
+using namespace khaoz::worlddata::map;
+using namespace khaoz::worlddata::map::test_folder;
+
+std::shared_ptr<const folder_scene_source> open_source(const std::shared_ptr<const folder_library>& library) {
+    auto opened = folder_scene_source::open(library, plenty);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const folder_scene_source>>(opened));
+    return std::get<std::shared_ptr<const folder_scene_source>>(std::move(opened));
+}
+
+struct window_reply {
+    std::optional<folder_fault> opening;
+    folder_file file{};
+    std::optional<file_ref> expected;
+    scoped_scene_status status = scoped_scene_status::invalid;
+    std::string finding;
+    std::vector<std::string> rows;
+
+    bool operator==(const window_reply&) const = default;
+};
+
+window_reply read_window(const std::shared_ptr<const folder_library>& library, const scene_scope& scope,
+                         std::uint64_t limit) {
+    const auto opened = folder_scene_source::open(library, limit);
+    window_reply reply;
+    if (const auto* failure = std::get_if<folder_failure>(&opened)) {
+        reply.opening = failure->fault;
+        reply.file = failure->file;
+        reply.expected = failure->expected;
+        return reply;
+    }
+    const auto& source = std::get<std::shared_ptr<const folder_scene_source>>(opened);
+    const scene_manifest manifest;
+    const auto made = acquire_scene(manifest, source, scope, {});
+    reply.status = made.status;
+    if (made.detail)
+        reply.finding = whole_text(*made.detail);
+    if (made.scene) {
+        reply.rows = product_of(manifest, source, scope, made).lines;
+        source->end_reading();
+        if (const auto* ending = source->ended()) {
+            reply.status = scoped_status(ending->status);
+            if (ending->detail)
+                reply.finding = whole_text(*ending->detail);
+            reply.rows.clear();
+        }
+    }
+    return reply;
+}
+
+} // namespace
+
+TEST_SUITE_BEGIN("map_folder_sharing");
+
+TEST_CASE("shared windows agree with the whole map in sequence and on two threads") {
+    const both_formats map("river");
+    constexpr ground_box box{-8, -8, 16, 12};
+    const auto library = std::make_shared<const folder_library>(map.folder, map.assets);
+    const auto first = open_source(library);
+    tally sequential;
+    window_comparison comparison(map, sequential);
+    comparison.product(box, all_but_plants, first);
+    const auto sources = first->files().files;
+    const auto during = library->squares().counts().bytes;
+    first->end_reading();
+    REQUIRE(first->ended() == nullptr);
+    CHECK(library->squares().counts().bytes < during);
+    CHECK(first->files().files == sources);
+    const auto second = open_source(library);
+    CHECK(first->root() == second->root());
+    comparison.product(box, all_but_plants, second);
+    second->end_reading();
+    REQUIRE(second->ended() == nullptr);
+
+    const std::array overlap{open_source(library), open_source(library)};
+    std::barrier ready(2);
+    std::array<std::exception_ptr, 2> errors;
+    const auto two_at_once = [&](std::size_t at) {
+        ready.arrive_and_wait();
+        try {
+            tally counts;
+            window_comparison parallel(map, counts);
+            parallel.product(box, all_but_plants, overlap[at]);
+            overlap[at]->end_reading();
+            CHECK(overlap[at]->ended() == nullptr);
+        } catch (...) {
+            errors[at] = std::current_exception();
+        }
+    };
+    std::jthread peer(two_at_once, 1);
+    two_at_once(0);
+    peer.join();
+    for (const auto& error : errors)
+        if (error)
+            std::rethrow_exception(error);
+}
+
+TEST_CASE("an overlapping window has the same admission and product at folder budget edges") {
+    const both_formats map("river");
+    const auto scope = scope_of({-8, -8, 16, 12}, all_but_plants);
+    const auto warm = std::make_shared<const folder_library>(map.folder, map.assets);
+    const auto loads = std::make_shared<folder_scene_loads>(warm, plenty);
+    const auto opening = loads->budget().peak();
+    const auto neighbour = std::make_shared<const folder_scene_source>(loads);
+    const scene_manifest manifest;
+    const auto made = acquire_scene(manifest, neighbour, scope, {});
+    REQUIRE(made.scene);
+    const auto reference = product_of(manifest, neighbour, scope, made);
+    REQUIRE_FALSE(reference.lines.empty());
+    const auto preparing = loads->budget().peak();
+    neighbour->end_reading();
+    REQUIRE(neighbour->ended() == nullptr);
+    const auto finishing = loads->budget().peak();
+    REQUIRE(opening > 0);
+    REQUIRE(preparing > opening);
+
+    bool refused = false, completed = false;
+    for (const auto limit :
+         {opening - 1, opening, opening + 1, preparing - 1, preparing, finishing - 1, finishing, finishing + 1}) {
+        CAPTURE(limit);
+        const auto cold = std::make_shared<const folder_library>(map.folder, map.assets);
+        const auto alone = read_window(cold, scope, limit);
+        const auto beside = read_window(warm, scope, limit);
+        CHECK(alone == beside);
+        if (alone.rows.empty())
+            refused = true;
+        else {
+            completed = true;
+            CHECK(alone.rows == reference.lines);
+        }
+    }
+    CHECK(refused);
+    CHECK(completed);
+}
+
+TEST_CASE("ending a superseded window keeps its refusal private to that window") {
+    const map_copy copy("river");
+    const auto library = std::make_shared<const folder_library>(copy.place(), models_of("river"));
+    const auto older = open_source(library);
+    const auto scope = scope_of({-8, -8, 16, 12}, all_but_plants);
+    const auto original = acquire_scene(scene_manifest{}, older, scope, {});
+    REQUIRE(original.scene);
+    const auto start = copy.read("world.jsonl");
+    copy.write({"world.jsonl", start + '\n'});
+    older->end_reading();
+    const auto* ending = older->ended();
+    REQUIRE(ending != nullptr);
+    CHECK(ending->status == scene_status::stale);
+    CHECK(ending->detail.value_or(refusal(refusal_reason::out_of_memory)).reason ==
+          refusal_reason::document_stale_window);
+
+    copy.write({"world.jsonl", start});
+    const auto other = open_source(library);
+    const auto result = acquire_scene(scene_manifest{}, other, scope, {});
+    REQUIRE(result.scene);
+    other->end_reading();
+    CHECK(other->ended() == nullptr);
+    CHECK(older->ended() == ending);
+}
+
+TEST_SUITE_END();

@@ -1,5 +1,6 @@
 #include "map_folder.hpp"
 
+#include "find_folder_name.hpp"
 #include "folder_digests.hpp"
 #include "folder_numbers.hpp"
 #include "folder_refusal.hpp"
@@ -7,8 +8,6 @@
 #include "refusal_error.hpp"
 #include "root_surfaces.hpp"
 #include "verified_assets.hpp"
-
-#include "../json/js_escape.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -245,25 +244,7 @@ folder_answer<std::optional<numbers_page>> map_folder::numbers_with(std::int64_t
 
 folder_answer<std::vector<name_home>> map_folder::find_name(std::string_view name,
                                                             folder_budget& budget) const noexcept {
-    return folder_guarded({folder_kind::world}, [&]() -> folder_answer<std::vector<name_home>> {
-        std::string quoted("\"");
-        json::append_escaped(quoted, name);
-        quoted.push_back('"');
-        std::vector<name_home> homes;
-        for (const auto n : id_buckets_of(name, start_.id_buckets)) {
-            const budget_scope charged(budget);
-            const auto answer = ids(n, budget);
-            if (const auto* failure = std::get_if<folder_failure>(&answer))
-                return *failure;
-            const auto& found = std::get<std::optional<ids_page>>(answer);
-            if (!found)
-                continue;
-            const auto less = [](std::string_view a, std::string_view b) { return canonical_order(a, b) < 0; };
-            for (const auto& row : std::ranges::equal_range(found->ids, quoted, less, &id_entry::id))
-                homes.push_back({row.square, row.kind, row.kept});
-        }
-        return homes;
-    });
+    return find_folder_name(name, start_.id_buckets, budget, [&](std::int64_t number) { return ids(number, budget); });
 }
 
 } // namespace khaoz::worlddata::map

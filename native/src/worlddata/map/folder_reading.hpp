@@ -56,8 +56,7 @@ struct asked_squares {
 class folder_reading {
   public:
     /// Both outlive this. The budget keeps the charge for the list.
-    folder_reading(const folder_squares& squares, folder_budget& budget) noexcept
-        : squares_(squares), budget_(budget) {}
+    folder_reading(folder_squares& squares, folder_budget& budget) noexcept : squares_(squares), budget_(budget) {}
     folder_reading(const folder_reading&) = delete;
     folder_reading& operator=(const folder_reading&) = delete;
     ~folder_reading() { budget_.release(charged_); }
@@ -70,6 +69,9 @@ class folder_reading {
     void look(const square_window& window, square_parts parts);
     /// Whether the rows that lead to other squares have been read for this one.
     [[nodiscard]] bool reach_read(square_place square) const noexcept;
+    /// Keeps the reach rows that this window asked for.
+    void keep_reach();
+
     /// What reaches into a square. Nothing when no page says anything about it.
     [[nodiscard]] std::span<const reach_entry> reaching(square_place square);
     /// The square to which a row of any square leads for a name that it uses, when this window has read such a row. The
@@ -93,7 +95,7 @@ class folder_reading {
     void note(square_place square, square_parts parts);
     void charge(std::uint64_t bytes);
 
-    const folder_squares& squares_;
+    folder_squares& squares_;
     folder_budget& budget_;
     std::uint64_t charged_ = 0;
     std::vector<square_read> read_;

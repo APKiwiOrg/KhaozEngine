@@ -551,13 +551,13 @@ row_answer<std::vector<square_place>> folder_scene_rows::present(const square_wi
         const auto* region = reading_.region(at);
         if (region != nullptr && region->damage)
             throw folder_refused(*region->damage);
-        rows += region != nullptr ? region->page.squares.size() : 1;
+        rows += region != nullptr ? region->page->squares.size() : 1;
         list_room(square_lists_, list_bytes<square_place>(rows));
         if (region == nullptr) {
             missing.reach.push_back({at.x * region_squares, at.z * region_squares});
             continue;
         }
-        for (const auto& row : region->page.squares)
+        for (const auto& row : region->page->squares)
             if (inside(row.place))
                 (reading_.state(row.place) == square_state::not_loaded ? missing.squares : found).push_back(row.place);
     }

@@ -17,7 +17,7 @@ class folder_library {
         : directory_(std::move(directory)), models_(std::move(models)) {}
 
     /// The map that stands in the folder now, for a window that begins. The budget of the window pays for all of it.
-    [[nodiscard]] folder_answer<held_piece<opened_folder>> open(folder_budget& budget) noexcept;
+    [[nodiscard]] folder_answer<held_piece<opened_folder>> open(folder_budget& budget) const noexcept;
     [[nodiscard]] const square_store& squares() const noexcept { return squares_; }
 
   private:
@@ -29,7 +29,7 @@ class folder_library {
     const std::shared_ptr<const verified_assets> models_;
     square_store squares_;
     mutable std::mutex mutex_;
-    std::shared_ptr<const opened_folder> newest_;
+    mutable std::shared_ptr<const opened_folder> newest_;
 };
 
 } // namespace khaoz::worlddata::map

@@ -286,6 +286,7 @@ worlddata.TilesTextHash
 worlddata.MapFolderDigests
 worlddata.MapFolderRead
 worlddata.MapFolderLibrary
+worlddata.MapFolderSharing
 worlddata.MapFolderDamage
 worlddata.MapFolderSquares
 worlddata.MapFolderWriting

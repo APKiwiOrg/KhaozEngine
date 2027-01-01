@@ -23,6 +23,7 @@ read_files files_of(const map_folder& map, const folder_squares& squares, std::s
         if (content)
             read.files.push_back({file, content});
     };
+    add({folder_kind::models}, start.models);
     for (const auto& region : squares.regions()) {
         const auto* entry = start.region(region->place);
         if (entry == nullptr)
@@ -32,11 +33,11 @@ read_files files_of(const map_folder& map, const folder_squares& squares, std::s
             add({folder_kind::reach, region->place}, entry->reach);
         for (const auto& plants : region->plants)
             add({folder_kind::plants, region->place, plants.layer},
-                content_of(region->page.plants, plants.layer, &numbered_file::n));
+                content_of(region->page->plants, plants.layer, &numbered_file::n));
     }
     for (const auto& square : squares.all()) {
         const auto* region = squares.region(region_of(square->place));
-        const auto* entry = region != nullptr ? region->page.square(square->place) : nullptr;
+        const auto* entry = region != nullptr && region->page ? region->page->square(square->place) : nullptr;
         if (entry == nullptr)
             continue;
         add({folder_kind::things, square->place}, entry->things);

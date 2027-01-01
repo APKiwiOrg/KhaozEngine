@@ -19,22 +19,41 @@ constexpr std::uint64_t listed_text = sizeof(std::string) + 3 * sizeof(void*);
 class folder_budget {
   public:
     explicit folder_budget(std::uint64_t limit = std::numeric_limits<std::uint64_t>::max()) noexcept : limit_(limit) {}
+    folder_budget(const folder_budget&) = delete;
+    folder_budget& operator=(const folder_budget&) = delete;
+    ~folder_budget() {
+        if (parent_ != nullptr)
+            parent_->release(used_);
+    }
+
+    /// Tracks one operation's peak while charging each of its allocations to the window.
+    [[nodiscard]] static folder_budget nested(folder_budget& parent) noexcept {
+        return folder_budget(parent.left(), &parent);
+    }
 
     [[nodiscard]] bool charge(std::uint64_t bytes) noexcept {
-        if (bytes > left())
+        if (bytes > left() || (parent_ != nullptr && !parent_->charge(bytes)))
             return false;
         used_ += bytes;
         peak_ = std::max(peak_, used_);
         return true;
     }
-    void release(std::uint64_t bytes) noexcept { used_ -= std::min(bytes, used_); }
+    void release(std::uint64_t bytes) noexcept {
+        const auto released = std::min(bytes, used_);
+        used_ -= released;
+        if (parent_ != nullptr)
+            parent_->release(released);
+    }
     [[nodiscard]] std::uint64_t used() const noexcept { return used_; }
     [[nodiscard]] std::uint64_t left() const noexcept { return limit_ - used_; }
     /// The most that was charged at one time.
     [[nodiscard]] std::uint64_t peak() const noexcept { return peak_; }
 
   private:
+    folder_budget(std::uint64_t limit, folder_budget* parent) noexcept : limit_(limit), parent_(parent) {}
+
     std::uint64_t limit_;
+    folder_budget* parent_ = nullptr;
     std::uint64_t used_ = 0;
     std::uint64_t peak_ = 0;
 };

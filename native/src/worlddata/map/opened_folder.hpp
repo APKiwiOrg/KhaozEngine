@@ -28,6 +28,8 @@ class opened_folder {
     /// are right for no others. It takes no more than the limit.
     [[nodiscard]] static folder_answer<std::shared_ptr<const opened_folder>>
     open(std::string_view directory, std::shared_ptr<const verified_assets> models, std::uint64_t limit) noexcept;
+    [[nodiscard]] static folder_answer<std::shared_ptr<const opened_folder>>
+    open(std::string_view directory, std::shared_ptr<const verified_assets> models, folder_budget& parent) noexcept;
 
     [[nodiscard]] const map_folder& map() const noexcept { return map_; }
     [[nodiscard]] const std::shared_ptr<const map_root>& root() const noexcept { return root_; }

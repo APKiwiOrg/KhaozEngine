@@ -5,6 +5,9 @@
 #include "opened_folder.hpp"
 #include "shared_pieces.hpp"
 
+#include <string_view>
+#include <vector>
+
 namespace khaoz::worlddata::map {
 
 /// The files of a map folder, read for one window and shared with all others. Every hash comes out of the pages of the
@@ -22,6 +25,11 @@ class square_store {
                                                                  folder_budget& budget) const noexcept;
     [[nodiscard]] folder_answer<held_piece<ground_piece>> ground(const opened_folder& map, const square_entry& square,
                                                                  folder_budget& budget) const noexcept;
+    [[nodiscard]] folder_answer<held_piece<plants_piece>> plants(const opened_folder& map, square_place region,
+                                                                 const settings_layer& layer, const file_ref& file,
+                                                                 folder_budget& budget) const noexcept;
+    [[nodiscard]] folder_answer<std::vector<name_home>> find_name(const opened_folder& map, std::string_view name,
+                                                                  folder_budget& budget) const noexcept;
     [[nodiscard]] store_counts counts() const noexcept { return pieces_.counts(); }
 
   private:

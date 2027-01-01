@@ -1,29 +1,55 @@
 #include "folder_scene_loads.hpp"
 
 #include "folder_refusal.hpp"
-#include "folder_root.hpp"
 #include "refusal_error.hpp"
+
+#include <new>
+#include <string>
+#include <variant>
 
 namespace khaoz::worlddata::map {
 namespace {
 
 using reason = refusal_reason;
 
-map_folder opened(std::string_view directory, folder_budget& budget) {
-    auto answer = map_folder::open(directory, budget);
+held_piece<opened_folder> open_window(const std::shared_ptr<const folder_library>& library, folder_budget& budget) {
+    if (!library)
+        throw folder_refused({folder_fault::missing_target, {folder_kind::world}});
+    auto answer = library->open(budget);
     if (const auto* failure = std::get_if<folder_failure>(&answer))
         throw folder_refused(*failure);
-    return std::get<map_folder>(std::move(answer));
+    return std::get<held_piece<opened_folder>>(std::move(answer));
 }
 
 } // namespace
 
 folder_scene_loads::folder_scene_loads(std::string_view directory, std::shared_ptr<const verified_assets> assets,
                                        std::uint64_t limit)
-    : budget_(limit), assets_(std::move(assets)), map_(opened(directory, budget_)),
-      root_(root_of_settings(map_.settings(), budget_)), world_digest_(map_.world_digest()), squares_(map_, budget_),
-      reading_(squares_, budget_), rows_(map_, *root_, reading_, budget_),
-      owners_(rows_, reading_, root_, assets_, world_digest_, budget_) {}
+    : folder_scene_loads(std::make_shared<const folder_library>(std::string(directory), std::move(assets)), limit) {}
+
+folder_scene_loads::folder_scene_loads(std::shared_ptr<const folder_library> library, std::uint64_t limit)
+    : budget_(limit), library_(std::move(library)), opened_(open_window(library_, budget_)), map_(opened_->map()),
+      squares_(*opened_, library_->squares(), budget_), reading_(squares_, budget_),
+      rows_(map_, *opened_->root(), reading_, budget_),
+      owners_(rows_, reading_, opened_->root(), opened_->models(), opened_->world_digest(), budget_) {}
+
+void folder_scene_loads::end() noexcept {
+    if (std::exchange(ended_, true) || end_)
+        return;
+    const auto finished = folder_guarded({folder_kind::world}, [&]() -> folder_answer<bool> {
+        if (const auto changed = opened_->superseded(budget_))
+            return *changed;
+        reading_.keep_reach();
+        return true;
+    });
+    if (const auto* failure = std::get_if<folder_failure>(&finished)) {
+        try {
+            end_ = window_end(*failure);
+        } catch (const std::bad_alloc&) {
+            end_ = scene_refused{scene_status::out_of_memory, refusal(reason::out_of_memory)};
+        }
+    }
+}
 
 scene_refused folder_scene_loads::end_with(scene_refused reason) {
     if (!end_)
@@ -98,7 +124,7 @@ void folder_scene_loads::load(const not_loaded& missing) {
     for (const auto& name : missing.names) {
         ++counts_.single;
         ++counts_.names;
-        auto homes = map_.find_name(name, budget_);
+        auto homes = library_->squares().find_name(*opened_, name, budget_);
         if (const auto* failure = std::get_if<folder_failure>(&homes))
             throw folder_refused(*failure);
         rows_.add_name(name, std::get<std::vector<name_home>>(std::move(homes)));

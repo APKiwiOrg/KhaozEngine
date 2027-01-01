@@ -2,7 +2,9 @@
 
 #include "folder_budget.hpp"
 #include "folder_pieces.hpp"
+#include "loaded_folder_piece.hpp"
 #include "map_folder.hpp"
+#include "reach_rows.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -11,6 +13,9 @@
 #include <vector>
 
 namespace khaoz::worlddata::map {
+
+class opened_folder;
+class square_store;
 
 /// What a map knows about a square. Not loaded is an answer of its own, because nobody has looked.
 enum class square_state : std::uint8_t { not_loaded, empty, loaded, damaged };
@@ -21,8 +26,8 @@ struct loaded_square {
     square_state state = square_state::empty;
     /// Why a damaged square has no content.
     std::optional<folder_failure> damage;
-    std::optional<things_piece> things;
-    std::optional<ground_piece> ground;
+    loaded_folder_piece<things_piece> things;
+    loaded_folder_piece<ground_piece> ground;
 };
 
 /// One region whose page has been read. Its reach page and its plants are read only when somebody needs them.
@@ -30,13 +35,15 @@ struct loaded_region {
     square_place place;
     /// Why no square of the region can be read.
     std::optional<folder_failure> damage;
-    region_page page;
+    loaded_folder_piece<region_page> page;
     bool reach_read = false;
-    std::optional<reach_page> reach;
+    loaded_folder_piece<reach_page> reach;
+    bool reach_compacted = false;
+    held_piece<retained_reach_rows> kept_reach;
     /// By layer number, for the layers whose file has been read.
     struct layer_plants {
         std::int32_t layer;
-        plants_piece piece;
+        loaded_folder_piece<plants_piece> piece;
     };
     std::vector<layer_plants> plants;
 };
@@ -52,6 +59,7 @@ class folder_squares {
   public:
     /// The map and the budget outlive this object. The budget keeps the charge for retained_bytes.
     folder_squares(const map_folder& map, folder_budget& budget) noexcept : map_(map), budget_(budget) {}
+    folder_squares(const opened_folder& map, const square_store& store, folder_budget& budget) noexcept;
     folder_squares(const folder_squares&) = delete;
     folder_squares& operator=(const folder_squares&) = delete;
     ~folder_squares() { budget_.release(retained_); }
@@ -71,6 +79,10 @@ class folder_squares {
     /// reach that is negative or not a number is out_of_range.
     [[nodiscard]] std::optional<folder_failure> load_plants(const square_window& window, float reach) noexcept;
 
+    /// Keeps the selected reach rows by region, after the last load.
+    void keep_reach(std::span<const square_place> selected);
+    /// The rows of a read square, including an empty read result.
+    [[nodiscard]] std::optional<reached_square_rows> reached(square_place square) const noexcept;
     [[nodiscard]] square_state state(square_place square) const noexcept;
     /// Nothing for a square that nobody has loaded.
     [[nodiscard]] const loaded_square* find(square_place square) const noexcept;
@@ -96,6 +108,8 @@ class folder_squares {
 
     const map_folder& map_;
     folder_budget& budget_;
+    const opened_folder* opened_ = nullptr;
+    const square_store* store_ = nullptr;
     std::optional<row_form> form_;
     std::vector<std::unique_ptr<const loaded_square>> squares_;
     std::vector<std::unique_ptr<loaded_region>> regions_;

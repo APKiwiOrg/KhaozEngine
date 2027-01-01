@@ -49,10 +49,17 @@ opened_folder::opened_folder(opening, folder_source source, map_folder map,
 folder_answer<std::shared_ptr<const opened_folder>> opened_folder::open(std::string_view directory,
                                                                         std::shared_ptr<const verified_assets> models,
                                                                         std::uint64_t limit) noexcept {
+    folder_budget budget(limit);
+    return open(directory, std::move(models), budget);
+}
+
+folder_answer<std::shared_ptr<const opened_folder>> opened_folder::open(std::string_view directory,
+                                                                        std::shared_ptr<const verified_assets> models,
+                                                                        folder_budget& parent) noexcept {
     return folder_guarded({folder_kind::world}, [&]() -> folder_answer<std::shared_ptr<const opened_folder>> {
         if (!models)
             return folder_failure{folder_fault::missing_target, {folder_kind::models}};
-        folder_budget budget(limit);
+        auto budget = folder_budget::nested(parent);
         auto source = taken(folder_source::open(directory));
         auto map = taken(map_folder::open(directory, budget));
         return std::make_shared<const opened_folder>(opening{}, std::move(source), std::move(map), std::move(models),

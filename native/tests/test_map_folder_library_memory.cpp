@@ -2,11 +2,13 @@
 #include "map_loose_pieces.hpp"
 
 #include "worlddata/map/folder_library.hpp"
+#include "worlddata/map/folder_squares.hpp"
 
 #include <doctest/doctest.h>
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <string>
@@ -114,6 +116,49 @@ TEST_CASE("a window that finds no memory says so and leaves nothing in the store
         CHECK(fault == folder_fault::out_of_memory);
         CHECK_FALSE(read_region(library, budget).has_value());
     }
+}
+
+TEST_CASE("an allocation failure leaves a shared square unpublished and another window can read it") {
+    constexpr square_place place{-1, -1};
+    folder_library library("fixtures/map/format-10/river", models_of("river"));
+    folder_budget open_budget;
+    const auto opened = library.open(open_budget);
+    const auto& map = *given(opened);
+    const auto& store = library.squares();
+    folder_budget direct_budget;
+    folder_squares direct(map.map(), direct_budget);
+    REQUIRE_FALSE(direct.load(place).has_value());
+    const auto* expected = direct.find(place);
+    REQUIRE(expected != nullptr);
+    REQUIRE(expected->things);
+    REQUIRE(expected->ground);
+
+    folder_budget failing_budget;
+    std::unique_ptr<folder_squares> first;
+    counted::fail_each_allocation([&] { first = std::make_unique<folder_squares>(map, store, failing_budget); },
+                                  [&] {
+                                      const auto failure = first->load(place);
+                                      if (!failure)
+                                          return false;
+                                      CHECK(failure->fault == folder_fault::out_of_memory);
+                                      CHECK(first->find(place) == nullptr);
+                                      folder_budget peer_budget;
+                                      folder_squares other(map, store, peer_budget);
+                                      REQUIRE_FALSE(other.load(place).has_value());
+                                      const auto* square = other.find(place);
+                                      REQUIRE(square != nullptr);
+                                      REQUIRE(square->things);
+                                      REQUIRE(square->ground);
+                                      CHECK(square->things->file.text() == expected->things->file.text());
+                                      CHECK(square->ground->file.text() == expected->ground->file.text());
+                                      return true;
+                                  });
+    const auto* complete = first->find(place);
+    REQUIRE(complete != nullptr);
+    CHECK(complete->state == square_state::loaded);
+    first.reset();
+    CHECK(failing_budget.used() == 0);
+    CHECK(store.counts().pieces == 0);
 }
 
 TEST_SUITE_END();

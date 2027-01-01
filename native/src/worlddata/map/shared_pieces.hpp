@@ -44,11 +44,12 @@ class shared_pieces {
         const typed_key typed{key, std::type_index(typeid(Content))};
         auto found = table_->find(typed);
         if (!found.piece) {
-            folder_budget own(budget.left());
-            auto made = std::make_shared<stored<Content>>(read(own), typed, table_);
+            auto own = folder_budget::nested(budget);
             constexpr std::uint64_t room = sizeof(stored<Content>) + table_row_bytes;
+            const budget_room owner_room(own, room);
+            auto made = std::make_shared<stored<Content>>(read(own), typed, table_);
             const auto kept = made->content.retained_bytes() + room;
-            found = table_->add({std::move(made), {kept, std::max(kept, own.peak() + room)}});
+            found = table_->add({std::move(made), {kept, std::max(kept, own.peak())}});
         }
         auto content = std::static_pointer_cast<const stored<Content>>(std::move(found.piece));
         const auto* inside = &content->content;

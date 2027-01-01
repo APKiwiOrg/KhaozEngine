@@ -8837,8 +8837,8 @@ each shader runner OS and architecture, and the sanitizer objects. It trims even
 Of the downloads that `DOWNLOAD_CACHE_PREFIXES` names, the Windows NuGet packages and the build tool archives of Linux
 and macOS, an older copy goes only after a job has restored a newer one. A branch that still needs the older copy goes
 on without it. On Windows that took about 15 seconds more for NuGet, which starts from the newest copy. Windows keeps no
-copy of its build tools, because its jobs needed 16 seconds to restore and install them and 5 to 9 to install them
-straight from their releases.
+copy of its build tools, because its jobs needed 12 to 16 seconds to restore and install them and 5 to 10 to install
+them straight from their releases.
 An incomplete or failed cache listing
 leaves the archives alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
 difference purge is due. A failed list request leaves the job red. An archive already removed counts as deleted.

@@ -263,8 +263,8 @@ space_scope request_scope(const std::vector<std::string>& row) {
     scope.maximum = {static_cast<float>(number_of<int>(corners[2])), static_cast<float>(number_of<int>(corners[3]))};
     scope.min_y = -12.0F;
     scope.max_y = 24.0F;
-    scope.roles =
-        row[0] == "incidence" || row[0].starts_with("way-") ? std::span<const surface_role>(floor_role) : std::span<const surface_role>(roles);
+    scope.roles = row[0] == "incidence" || row[0].starts_with("way-") ? std::span<const surface_role>(floor_role)
+                                                                      : std::span<const surface_role>(roles);
     scope.limits.candidate_patches = number_of<std::int32_t>(limits[0]);
     scope.limits.page_reads = number_of<std::int32_t>(limits[1]);
     scope.limits.record_reads = number_of<std::int32_t>(limits[2]);

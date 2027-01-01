@@ -52,7 +52,6 @@ internal static class MapScenesThroughLine
         return (document, assets);
     }
 
-
     /// <summary>A row of houses eight metres apart. Each house has a wall on the lines of the house before it and one on the lines of the next.</summary>
     internal static (MapDocument Document, MapAssetClosure Assets) Row(int houses) => Houses(houses, 1);
 

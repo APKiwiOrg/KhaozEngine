@@ -517,6 +517,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - A search for cells that the caller chose answers `CHANGED` when a block of the goal's square is replaced, also when
     it has not come there yet.
   - No public managed type uses them yet.
+- Native ABI 71 lets a body follow a drop over an edge on a ground path world.
+  - `khaoz_nav_world_read_drop` tells for two stands of a route whether a drop leads from one to the other, over an edge
+    or down a slope, where the feet rest at both ends, how the body tries it out and which columns lie under both feet.
+  - `khaoz_nav_square_desc` has the new field `trials`, one `khaoz_nav_drop_trial` for each map. A square file keeps
+    these 12 bytes for each body. Numbers that are not above zero and below 2^31 are refused with
+    `KHAOZ_NAV_PIECE_REASON_VALUE`.
+  - `khaoz_nav_drop_hold` answers `KHAOZ_OK` with zero when the route has let go. It was `KHAOZ_ERROR_INVALID_ARGUMENT`,
+    which now only means a place that the route does not hold.
+  - Beside the way of a drop a square relies on the blocks within twice the radius of the body that takes it. Wide
+    bodies can rely on more blocks than before.
+  - No public managed type uses them yet.
 - `PathFollower` gives no direction where it gave one that is not a number: when the point that it follows lies exactly
   above or below the feet, as a waypoint on the next floor or a partial route that ends right below its goal.
 - `GroundPursuitDetail` has two new members at its end, `MapNotLoaded` and `MapChanged`, for maps that are loaded in
@@ -1046,7 +1057,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 70 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 71 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

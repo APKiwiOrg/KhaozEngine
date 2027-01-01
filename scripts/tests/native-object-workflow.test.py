@@ -192,7 +192,7 @@ class ReuseTests(unittest.TestCase):
 
 def object_options(script, mode, *, mac_seed="false", restored="false", intact=True):
     """Run the option lines of a build script and return what it passes to the builder."""
-    start = script.index("objects=()")
+    start = script.index("objects=(")
     end = script.index("\n", script.index('"${objects[@]}"', start))
     with tempfile.TemporaryDirectory() as directory:
         checkout = Path(directory) / "checkout"

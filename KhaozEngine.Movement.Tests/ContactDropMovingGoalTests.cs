@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Movement.Fixtures;
@@ -60,6 +61,32 @@ public sealed class ContactDropMovingGoalTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGoalBeyondAnotherEdgeTurnsTheRunRoundLikeANewMover(bool overPieces)
+    {
+        using var scene = new EdgeScene(LedgeShape.OuterCorner, drops: true);
+        GroundNavigation map = overPieces ? scene.Pieces.Navigation : scene.Whole;
+        MoveState body = Assert.NotNull(scene.Settled(-0.875f, -0.875f));
+        Vector3 before = new(1.125f, 0f, -0.875f), after = new(-0.875f, 0f, 1.125f);
+        int turned = 0;
+        for (int at = 1; at < 60; at++)
+        {
+            PiecesWalk walk = scene.Walk(map, body, before, Stalls, Strict), other = scene.Walk(map, body, after, Stalls, Strict);
+            for (int tick = 0; tick < at; tick++) walk.Tick();
+            if (!walk.Body.Grounded) break;
+            other.Body = walk.Body;
+            walk.Target = other.Target;
+            List<WalkTick> ticks = walk.Go(240);
+            Assert.Equal(RangeMoveStatus.InRange, ticks[^1].Status);
+            if (map.Map.WayBack(other.Feet) is null) continue;
+            turned++;
+            PiecesWalk.Same(other.Go(240), ticks);
+        }
+        Assert.InRange(turned, 1, 59);
+    }
+
+    [Theory]
     [InlineData(20)]
     [InlineData(200)]
     public void ARunGoesOnWhileTheQuestionAboutItsGoalTakesSeveralTicks(int quota)
@@ -70,17 +97,19 @@ public sealed class ContactDropMovingGoalTests
         PiecesWalk walk = scene.Walk(scene.Whole, Stalls, follow);
         float farthest = walk.Feet.X;
         bool ran = false;
+        int down = 0;
         List<WalkTick> ticks = walk.Go(600, tick =>
         {
             ran |= tick > 0 && walk.Mover.ActivePathForTests is not null && walk.Feet.X > -0.2f;
             if (ran && walk.Body.Grounded && walk.Feet.Y > 1f)
                 walk.Target = ReachTarget.Point(new(1.25f, Tuning.CapsuleHalfHeight, tick % 2 == 0 ? 0.5f : 0f));
             else if (walk.Feet.Y < 1f) walk.Target = Floor;
+            if (down == 0 && walk.Body.Grounded && walk.Feet.Y < 1f) down = tick;
             Assert.True(walk.Feet.X >= farthest - 0.001f, $"Turned round at {walk.Feet} on tick {tick}.");
             farthest = walk.Feet.X;
         });
         Assert.True(ran);
         Assert.Equal(RangeMoveStatus.InRange, ticks[^1].Status);
-        Assert.False(walk.Mover.PlanningPending);
+        Assert.Equal(RangeMoveStatus.Following, ticks[down].Status);
     }
 }

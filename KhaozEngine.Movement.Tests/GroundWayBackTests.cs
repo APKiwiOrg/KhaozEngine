@@ -134,22 +134,43 @@ public sealed class GroundWayBackTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ABodyThatIsPushedToTheEdgeOnItsRouteGoesBackAndOn(bool pieces)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ABodyThatIsPushedToTheEdgeOnItsRouteGoesBackAndOn(bool pieces, bool drops)
     {
-        using var scene = new EdgeScene(LedgeShape.Straight);
+        using var scene = new EdgeScene(LedgeShape.Straight, drops: drops);
         GroundNavigation map = pieces ? scene.Pieces.Navigation : scene.Whole;
-        Vector3 goal = new(-0.375f, EdgeScene.Top, -1.125f);
-        for (int pushed = 1; pushed < 12; pushed++)
+        Vector3 goal = drops ? OnTheFloor : new(-0.375f, EdgeScene.Top, -1.125f);
+        MoveState body = Assert.NotNull(scene.Settled(drops ? -0.875f : -0.375f, drops ? 0.125f : 1.125f));
+        int pushed = 1;
+        for (; pushed < 60; pushed++)
         {
-            MoveState body = Assert.NotNull(scene.Settled(-0.375f, 1.125f));
             PiecesWalk walk = scene.Walk(map, body, goal, Stalls);
-            for (int tick = 0; tick < pushed; tick++) Assert.Equal(RangeMoveStatus.Following, walk.Tick().Status);
+            List<WalkTick> before = walk.Go(pushed);
+            if (!walk.Body.Grounded || before[^1].Status == RangeMoveStatus.InRange) break;
             walk.Body = Assert.NotNull(scene.Settled(0.08f, walk.Feet.Z));
             Assert.NotNull(map.Map.WayBack(walk.Feet));
             Assert.Equal(RangeMoveStatus.InRange, walk.Go(240)[^1].Status);
         }
+        Assert.InRange(pushed, 8, 59);
+    }
+
+    [Fact]
+    public void ABodyThatIsPushedToAnEdgeWaitsForTheBlockOfItsStand()
+    {
+        using var scene = new EdgeScene(LedgeShape.Straight);
+        NavBlockPlace other = scene.Pieces.BlockAt(new(-0.375f, EdgeScene.Top, -0.375f));
+        scene.Pieces.Unload(other);
+        MoveState body = Assert.NotNull(scene.Settled(-0.375f, 1.125f));
+        PiecesWalk walk = scene.Walk(scene.Pieces.Navigation, body, new(-0.375f, EdgeScene.Top, 0.125f), Stalls);
+        Assert.Equal(RangeMoveStatus.Following, walk.Tick().Status);
+        walk.Body = body = Assert.NotNull(scene.Settled(0.05f, -0.3f));
+        for (int tick = 0; tick < 20; tick++) Assert.Equal(RangeMoveStatus.WaitingForPath, walk.Tick().Status);
+        Assert.Equal(body.Position, walk.Body.Position);
+        while (scene.Pieces.LoadWanted() > 0) walk.Tick();
+        Assert.Equal(RangeMoveStatus.InRange, walk.Go(240)[^1].Status);
     }
 
     [Fact]
@@ -175,6 +196,8 @@ public sealed class GroundWayBackTests
             Assert.False(map.AllowsSegment(feet, feet));
             Assert.False(map.AllowsSegment(feet, stand));
             Assert.True(map.Map.AllowsStepBack(feet, stand));
+            Assert.True(map.Map.SharesStart(feet, feet));
+            Assert.False(map.Map.SharesStart(stand, feet));
             var stands = new List<Vector3>();
             map.Map.FindStands(feet, 0.3f, stands);
             Assert.DoesNotContain(stands, at => at.X > -0.2f && at.Y > 1f);

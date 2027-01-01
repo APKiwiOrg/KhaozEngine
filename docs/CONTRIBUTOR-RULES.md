@@ -855,8 +855,8 @@ home-path and floating point control checks judge a tracked file by its content 
 it differs, because opening every file or folder takes minutes on a machine that scans each open. They skip an untracked
 file until it is added.
 `scripts/check-doc-versions.sh` reads projects from disk, so an untracked project already needs its documentation. A
-file marked `assume-unchanged` or `skip-worktree` is judged by the index alone, and a file behind a clean filter such
-as Git LFS by the pointer the index holds.
+file marked `assume-unchanged` or `skip-worktree` is judged by the index alone, except in the floating point control
+check, and a file behind a clean filter such as Git LFS by the pointer the index holds.
 Run their tests with `sh scripts/tests/tree-guards.test.sh` and `sh scripts/tests/check-doc-versions.test.sh`. The
 pre-commit hook runs the staged checks and scans the index with gitleaks so a credential can be caught before it
 enters Git history. Install gitleaks on macOS with `brew install gitleaks`. The hook refuses commits

@@ -54,8 +54,11 @@ void add_points(floor_points& floors, const topology_record& record);
 /// At most eight of these points, with which every box and every area is the same as with all of them.
 [[nodiscard]] std::vector<lattice_address> outermost(const lattice_frame& on, std::span<const lattice_address> points,
                                                      const std::optional<effective_transform>& moved_by);
-/// The area of points of which at least one stands somewhere. While no pose moves any of them it is exact: its upper
-/// border is outside, and a line without a width counts on both of its sides. Else it is widened.
+/// The area of points of which at least one stands somewhere. While no pose moves any of them it is exact, and its
+/// upper border is outside. Else it is widened.
 [[nodiscard]] reach_area area_of(std::span<const lattice_points> parts);
+/// The same box with every square that its centimetres touch, both borders counted, because a wall also belongs to the
+/// ground that begins where the wall ends.
+[[nodiscard]] reach_area with_borders(reach_area area) noexcept;
 
 } // namespace khaoz::worlddata::map

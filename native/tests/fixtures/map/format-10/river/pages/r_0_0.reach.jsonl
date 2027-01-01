@@ -1,3 +1,6 @@
 {"formatVersion":10,"map":"river","page":"reach","x":0,"z":0}
+["in",0,0,"record","outside-cells--1--1",["floor","-1","-1"],-1,0,-400,0,0,400,"4e550c260f8d66a89f41f444b2b31879"]
+["in",0,0,"record","outside-cells--1-0",["floor","-1","0"],-1,-1,-400,-400,0,0,"0a9e2988994950f63c2ebf0ebaeb5c74"]
+["in",0,0,"record","outside-cells-0-0",["floor","0","0"],0,-1,0,-400,400,0,"c6af6229c654990799f0439970ad3b82"]
 ["in",0,0,"water","river",null,-1,-1,-400,-400,400,400,"4a13c3a366f5bb3e71061afc60476fbd"]
 {"end":true}

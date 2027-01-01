@@ -1,3 +1,6 @@
 {"formatVersion":10,"map":"rooms","page":"reach","x":0,"z":-1}
 ["in",0,-1,"instance","west",null,-1,0,-51,-74,210,187,"46dba0bcd8ca17ce0259aeb691a76951"]
+["in",0,-1,"record","outside-cells--1--1",["floor","-1","-1"],-1,0,-400,0,0,400,"4e550c260f8d66a89f41f444b2b31879"]
+["in",0,-1,"record","outside-cells--1-0",["floor","-1","0"],-1,-1,-400,-400,0,0,"0a9e2988994950f63c2ebf0ebaeb5c74"]
+["in",0,-1,"record","outside-cells-0--1",["floor","0","-1"],0,0,0,0,500,400,"06d73c14665902f5dd6aae57baee89d9"]
 {"end":true}

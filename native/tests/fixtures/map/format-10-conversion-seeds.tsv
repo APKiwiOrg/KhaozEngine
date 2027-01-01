@@ -4,11 +4,14 @@ pages/ids_0.jsonl	8c94817ad495d53db7975135f4b5d2845252c9aae19135af43029be3e0303f
 pages/models.jsonl	e668aaf9577454d13743b2438e42ceae9999d13ec3ee52c77fe664c837c0a491
 pages/numbers_0.jsonl	2a215f40cc6003931c06f67142f56c3e5fab162fd22b5c49417c39b12998bbf5
 pages/r_-1_-1.places.jsonl	f8f47e13b234d490085219ff6e19eea6909a7dfda3204ea423474b8c788f35db
-pages/r_-1_-1.region.jsonl	0484316df6cb67086d583c13a831cb2697c7e0e1ac2a3ed6578054a334c50f10
+pages/r_-1_-1.reach.jsonl	b2ac69b129b91f720ae3ec72f8be1d4726a6bb82e56473bbb85f6b86c32d74e9
+pages/r_-1_-1.region.jsonl	c9b510d1002e5b217a74593e647ffc86e1f9580108b7d70c2255ca670e3a9e24
 pages/r_-1_0.places.jsonl	0a7e250c0fc82253485c131ecfd7c411e81c09a9480122ab202670da4efb948c
-pages/r_-1_0.region.jsonl	69d626bf594b2c7d8d8e2745074225ee84f4c0a6dcd9eb46053fbbe8df0486bb
+pages/r_-1_0.reach.jsonl	77c16272318772df1fd544960a9047ad59d8bac529b088707a06e332feff8f36
+pages/r_-1_0.region.jsonl	9d61c2b3b49dcef6806620162546bfbc74edf67a7d0020622d00579a4920b47b
 pages/r_0_-1.places.jsonl	873d62bf590832211671d4960bbd69586e92997fe4435d25bd8651ddd17740d2
-pages/r_0_-1.region.jsonl	27b9d455ac774d3f3d25fb616c6b04b5c63001e7f7e36ecf6322185845470129
+pages/r_0_-1.reach.jsonl	e833987497130a3ea37387e56aea8482577f4fa578aeb720cc496d995349484f
+pages/r_0_-1.region.jsonl	b820d0aa520764b17651d3b1c69d5cf6e9bfa592d0deb6916366c7176245ea9d
 pages/r_0_0.region.jsonl	f94a5880ef8f53ec6f383b66eb4dbdd25c84e293ba896c7b021b5dfa09249b47
 pieces/s_-1_-1.things.jsonl	bf1a09470290717de1af6497ef57a64fdd3a50f7ee3e93053dfc9c539e730464
 pieces/s_-1_0.things.jsonl	2b3ad02eb97b697cea35803c17e953f5d1dc86d3688a1bd7a4653d918e6a0b0d
@@ -21,15 +24,19 @@ pieces/s_-4_4.things.jsonl	6c70b699531e72775adcd0dd22ab2beef3014f21cb649b25a1552
 pieces/s_0_-1.things.jsonl	5f211834cc73a83e1e5e4c9bc01ad047db9d6cbe8193f7561c2c7a63454793af
 pieces/s_0_0.ground.jsonl	5a0a050b441b2d578b0d853045e4a4bf61540ee38dd3cd0cd240ef0d3c86ae9f
 pieces/s_0_0.things.jsonl	4c50a6961d6a3d2d3167cf35a442c2b85e80cb26d73c67390b52811022699927
-world.jsonl	54a84eda467427c03a422e4d00cba07c169ee139a367b3702185955394ecc931
-
+world.jsonl	9a844b06bb44c95558644afc72ffe30c98408234d4ec6afc69ee0d527633b373
 cave	28	{"regions":[{"name":"area-28-0","shape":{"type":"disc","centerX":-192,"centerZ":-128,"radius":35},"tags":[]},{"name":"area-28-3","shape":{"type":"disc","centerX":-128,"centerZ":-128,"radius":39},"tags":[]},{"name":"area-28-2","shape":{"type":"polygon","points":[[-64,-64],[-54,-64],[-64,-13]]},"tags":[]},{"name":"area-28-4","shape":{"type":"rect","minX":-64,"minZ":-256,"maxX":-37,"maxZ":-225},"tags":[]},{"name":"area-28-1","shape":{"type":"rect","minX":-64,"minZ":-128,"maxX":-34,"maxZ":-74},"tags":[]},{"name":"area-28-5","shape":{"type":"polygon","points":[[-192,-192],[-165,-192],[-192,-151]]},"tags":[]}],"spawns":[{"id":"rat-28-5","archetypeId":"rat","x":-192,"z":-192.25,"enabled":false,"tags":[]},{"id":"rat-28-2","archetypeId":"rat","x":-64,"z":-64.25,"enabled":true,"tags":[]},{"id":"rat-28-0","archetypeId":"rat","x":-192,"z":-128.25,"enabled":true,"tags":[]},{"id":"rat-28-3","archetypeId":"rat","x":-128,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-1","archetypeId":"rat","x":-64,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-4","archetypeId":"rat","x":-64,"z":-256.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-28-3","x":-128.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-1","x":-64.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-5","x":-192.25,"z":-192,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-4","x":-64.25,"z":-256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-2","x":-64.25,"z":-64,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-0","x":-192.25,"z":-128,"yaw":0,"enabled":false,"tags":[]}]}
 map.json	fe6b73053fc30ecc7ef588a4a813e3caa869cc72a2bc6d1c31b0f9ab16cb584e
 pages/ids_0.jsonl	4ea22da107376624d1510d1337d560d13e98f0774a0eedd6c80d20c62672c1df
 pages/models.jsonl	e668aaf9577454d13743b2438e42ceae9999d13ec3ee52c77fe664c837c0a491
 pages/numbers_0.jsonl	2a215f40cc6003931c06f67142f56c3e5fab162fd22b5c49417c39b12998bbf5
 pages/r_-1_-1.places.jsonl	f84eba862656662264456446b8e2a1dea94403c248d87e3c95dc7f7a6f54b025
-pages/r_-1_-1.region.jsonl	fba155510a441fe7dc04a97c8cf29119ccdadefbce25941154249f15a6e421a3
+pages/r_-1_-1.reach.jsonl	b2ac69b129b91f720ae3ec72f8be1d4726a6bb82e56473bbb85f6b86c32d74e9
+pages/r_-1_-1.region.jsonl	aa2934468147c7df66151fe03aa1e565b2c37fd8d979078ed7a1e8379bd4a594
+pages/r_-1_0.reach.jsonl	77c16272318772df1fd544960a9047ad59d8bac529b088707a06e332feff8f36
+pages/r_-1_0.region.jsonl	ac8733b9582ff99671a21bda600ea92a08f11d1fa99c76c6a9f37a7dc68764fc
+pages/r_0_-1.reach.jsonl	e833987497130a3ea37387e56aea8482577f4fa578aeb720cc496d995349484f
+pages/r_0_-1.region.jsonl	071e70edca01f1d2815deb82e3dff64a75b8ad528c66f763bd1899f1ae859434
 pages/r_0_0.region.jsonl	f94a5880ef8f53ec6f383b66eb4dbdd25c84e293ba896c7b021b5dfa09249b47
 pieces/s_-1_-1.things.jsonl	5567e9074e0f2a098c86c71cafbecc5a0a6b5aaf004dd3125c43c82dc1bb0267
 pieces/s_-1_-2.things.jsonl	8e65b4af1a459db4dc978b924f8d077c82fac94c5afa1f4621a6ad5ab0d5967d
@@ -47,21 +54,21 @@ pieces/s_-4_-2.things.jsonl	8cbfbc0a1c4e214a3c9efeeb9798f333aa1ddbc4e0fddc90a2ba
 pieces/s_-4_-3.things.jsonl	a1a80aae9f7fbbeddb768289347adb11ac2844206e0a6032e23605479c3b741b
 pieces/s_0_0.ground.jsonl	5a0a050b441b2d578b0d853045e4a4bf61540ee38dd3cd0cd240ef0d3c86ae9f
 pieces/s_0_0.things.jsonl	4c50a6961d6a3d2d3167cf35a442c2b85e80cb26d73c67390b52811022699927
-world.jsonl	690432e223915b65c1e395aa48b45fbe51f4ffc6ad90ba70067d350a1260125a
-
+world.jsonl	b831f3c10a5cbc375756553bbdb14ba509ebfb6bb51bb99a61116e8430dec7b4
 river	13	{"regions":[{"name":"area-13-2","shape":{"type":"polygon","points":[[-192,256],[-178,256],[-192,294]]},"tags":[]},{"name":"area-13-1","shape":{"type":"rect","minX":-128,"minZ":-64,"maxX":-116,"maxZ":-47},"tags":[]},{"name":"area-13-0","shape":{"type":"disc","centerX":0,"centerZ":0,"radius":12},"tags":[]}],"spawns":[{"id":"rat-13-1","archetypeId":"rat","x":-128,"z":-64.25,"enabled":false,"tags":[]},{"id":"rat-13-2","archetypeId":"rat","x":-192,"z":255.75,"enabled":true,"tags":[]},{"id":"rat-13-0","archetypeId":"rat","x":0,"z":-0.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-13-2","x":-192.25,"z":256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-13-0","x":-0.25,"z":0,"yaw":0,"enabled":false,"tags":[]},{"id":"player-13-1","x":-128.25,"z":-64,"yaw":0,"enabled":true,"tags":[]}]}
 map.json	ee7684597498870b6873a0a68c38f267f2b281c01c1403f9c8577ace594c3561
 pages/ids_0.jsonl	5e34fbe601a71c52a08b0f67ca4a8df765b0d5058f43d1c3b43cccb61cc25c86
 pages/r_-1_-1.places.jsonl	db22b84efa687aa0c9745b4e6c5a7a67a1470a28e7fc2a93f30d660b015eb5cd
-pages/r_-1_-1.region.jsonl	834f3bc350280158a0c67b8ff3ea043a2968b2e784e01deb0cd5d8169dc27765
+pages/r_-1_-1.reach.jsonl	4b04995a2aec4abfa6b8e6ed3e662ba82d6c3e130bc9c1af02f909ab70bd95ed
+pages/r_-1_-1.region.jsonl	4c36120b8a246512d7cb6542ed82ca219793176df3c29de9473dafdbd3c14218
 pages/r_-1_0.places.jsonl	2d80d6dbaf0a9d46cbc7be318ba4eda93b783b2aa9cd1b314dec69dee6862320
-pages/r_-1_0.reach.jsonl	35e81a199a2af8bd47ebf702e05ae1aeb7d5f3b0a21b82c86e17b51988446761
-pages/r_-1_0.region.jsonl	040479d59e8c708b3fcded1d23218453ba492d32156b7abf657378a25f827735
+pages/r_-1_0.reach.jsonl	4e5771db2aac2723b262708080787b6cd6f39ee80b0cbca778cececfc3719bbf
+pages/r_-1_0.region.jsonl	3867a4ea8cb7dc363d5bde0d28ca99cb1e5e2820e04dbf92c88c10e6bce784e1
 pages/r_0_-1.places.jsonl	88a66160c0c3d479dffd35b5c3c5843428aaee1a9355242212c2b3d923506b56
-pages/r_0_-1.reach.jsonl	b14d87b9f972343641f91708f4d8269faf6892856f4f5565d0602b6ffe060634
-pages/r_0_-1.region.jsonl	ae29241d9a1c62612c5cc5b8cdd70703edd84d45e540c3907fa09afd5744ce37
-pages/r_0_0.reach.jsonl	ade21169e762ae67deb4c2f43baf68e71903800d31f945d97567df212f22bfc8
-pages/r_0_0.region.jsonl	67c833ab42b1149e41a7263ccd79d7f1256227213e23f816cedd5026b3093959
+pages/r_0_-1.reach.jsonl	6ff97a719419c31a3ae7f3575074ba1080f8cc82afcaeb7fa142e98a624d117e
+pages/r_0_-1.region.jsonl	6f24b611c2eee649bb09ff0555aa1282b5c4c3c9e23ba282196e76df6dbb3f25
+pages/r_0_0.reach.jsonl	8d16d16cd017aa7743dbb50c83a6c3202d244c2ec4924b810d8d4f6ebca52025
+pages/r_0_0.region.jsonl	5a214e30b7fb1aee24dcc9ff22f3b532e19ef8f360dd1b04126e2649c292984e
 pieces/s_-1_-1.ground.jsonl	ac0caed3283048961260a451cce8a99e68659371c6f68c68f6ba710c0367aeab
 pieces/s_-1_-1.things.jsonl	eab9e7b15f7a0e21823c783248960c3d1ec6401f1499006c493ba081dd317547
 pieces/s_-1_0.ground.jsonl	f82ce9740f57d92cec585485234b2686af0507d6a5cf65150425b5292adf32a9
@@ -75,19 +82,19 @@ pieces/s_-4_4.things.jsonl	8697d1f93356383944c608cbdff61ed091ae9ac1ce948a9038298
 pieces/s_0_-1.ground.jsonl	7d01eb4eb7b363cb7aacd6061f22df07562cdbbbe4e56e56048147132817beca
 pieces/s_0_-1.things.jsonl	fddce3f05512d94b45e7ca39ee70949ded7037f397ba3cd58a3d1af9f3c8d214
 pieces/s_0_0.ground.jsonl	c209652d8374ee1888672ab92face38c01e2da88ac83bb9c5729cd5f2f6c43c1
-world.jsonl	0b442d33ffabd4fa52ac094517ed50b797116dd81014e6c73784ad2deec28246
-
+world.jsonl	6c789e76e95935b8ae5b557dcf8264faddf7836698878ef6a365878ec579f10b
 river	28	{"regions":[{"name":"area-28-0","shape":{"type":"disc","centerX":-192,"centerZ":-128,"radius":35},"tags":[]},{"name":"area-28-3","shape":{"type":"disc","centerX":-128,"centerZ":-128,"radius":39},"tags":[]},{"name":"area-28-2","shape":{"type":"polygon","points":[[-64,-64],[-54,-64],[-64,-13]]},"tags":[]},{"name":"area-28-4","shape":{"type":"rect","minX":-64,"minZ":-256,"maxX":-37,"maxZ":-225},"tags":[]},{"name":"area-28-1","shape":{"type":"rect","minX":-64,"minZ":-128,"maxX":-34,"maxZ":-74},"tags":[]},{"name":"area-28-5","shape":{"type":"polygon","points":[[-192,-192],[-165,-192],[-192,-151]]},"tags":[]}],"spawns":[{"id":"rat-28-5","archetypeId":"rat","x":-192,"z":-192.25,"enabled":false,"tags":[]},{"id":"rat-28-2","archetypeId":"rat","x":-64,"z":-64.25,"enabled":true,"tags":[]},{"id":"rat-28-0","archetypeId":"rat","x":-192,"z":-128.25,"enabled":true,"tags":[]},{"id":"rat-28-3","archetypeId":"rat","x":-128,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-1","archetypeId":"rat","x":-64,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-4","archetypeId":"rat","x":-64,"z":-256.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-28-3","x":-128.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-1","x":-64.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-5","x":-192.25,"z":-192,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-4","x":-64.25,"z":-256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-2","x":-64.25,"z":-64,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-0","x":-192.25,"z":-128,"yaw":0,"enabled":false,"tags":[]}]}
 map.json	ee7684597498870b6873a0a68c38f267f2b281c01c1403f9c8577ace594c3561
 pages/ids_0.jsonl	82b19dff095f7f0dbcfc0f9e5f672598f5798ab8c295618a53fad12e974a7622
 pages/r_-1_-1.places.jsonl	6b09a921213eb06f9f69e28e2aaee1de9f80734c5e427e5c765a5dd7236e3b13
-pages/r_-1_-1.region.jsonl	7719faad48ddfd84eba395745c8a98a332f0c9019b8570830d5299fe9428652f
-pages/r_-1_0.reach.jsonl	35e81a199a2af8bd47ebf702e05ae1aeb7d5f3b0a21b82c86e17b51988446761
-pages/r_-1_0.region.jsonl	ba2b50e39a9b330cfdf66eb8052503f748d2fac1a51c03e415a4dc946f5bf3de
-pages/r_0_-1.reach.jsonl	b14d87b9f972343641f91708f4d8269faf6892856f4f5565d0602b6ffe060634
-pages/r_0_-1.region.jsonl	108c41d10c755a8f6919ce22d92d67b176e471517c479f45cdfe744f051eb3ae
-pages/r_0_0.reach.jsonl	ade21169e762ae67deb4c2f43baf68e71903800d31f945d97567df212f22bfc8
-pages/r_0_0.region.jsonl	67c833ab42b1149e41a7263ccd79d7f1256227213e23f816cedd5026b3093959
+pages/r_-1_-1.reach.jsonl	4b04995a2aec4abfa6b8e6ed3e662ba82d6c3e130bc9c1af02f909ab70bd95ed
+pages/r_-1_-1.region.jsonl	66e84240cba7656c83a29e59307e57cd8ef141123262ce92dfc013978450ee5d
+pages/r_-1_0.reach.jsonl	4e5771db2aac2723b262708080787b6cd6f39ee80b0cbca778cececfc3719bbf
+pages/r_-1_0.region.jsonl	dbd5abebfcebb77d7169f90959ec9b63ec706ef13c5360918dca17840d66f539
+pages/r_0_-1.reach.jsonl	6ff97a719419c31a3ae7f3575074ba1080f8cc82afcaeb7fa142e98a624d117e
+pages/r_0_-1.region.jsonl	c865b8f036fb9ff3b7d74c18142553a7d9844f8efc7942b0d542584b3f0b53da
+pages/r_0_0.reach.jsonl	8d16d16cd017aa7743dbb50c83a6c3202d244c2ec4924b810d8d4f6ebca52025
+pages/r_0_0.region.jsonl	5a214e30b7fb1aee24dcc9ff22f3b532e19ef8f360dd1b04126e2649c292984e
 pieces/s_-1_-1.ground.jsonl	ac0caed3283048961260a451cce8a99e68659371c6f68c68f6ba710c0367aeab
 pieces/s_-1_-1.things.jsonl	892089691358eebd7387e8e21d8a5e20294702dd188437da6725c6199ceb086f
 pieces/s_-1_-2.things.jsonl	a20e1ee413d8beaddfdeb840871fa6255447ffa53e7b779a7b98e064b5b34293
@@ -106,23 +113,23 @@ pieces/s_-4_-2.things.jsonl	42f24b6c73a90d271c969cd3e48a42c4e52b36d215afe0a79116
 pieces/s_-4_-3.things.jsonl	2ce20f0a107c9976be1bc0c2f8e0271d7a7eee6b53b6151c05c8242db691046f
 pieces/s_0_-1.ground.jsonl	7d01eb4eb7b363cb7aacd6061f22df07562cdbbbe4e56e56048147132817beca
 pieces/s_0_0.ground.jsonl	c209652d8374ee1888672ab92face38c01e2da88ac83bb9c5729cd5f2f6c43c1
-world.jsonl	9cac1e6e6628947afc07372e4d276522c29e64b66863ab79dfeb24388bd30b0b
-
+world.jsonl	2d8a50158583eddfff238601525b0c8d76a51643ebee5f75e06c043672e72748
 rooms	13	{"regions":[{"name":"area-13-2","shape":{"type":"polygon","points":[[-192,256],[-178,256],[-192,294]]},"tags":[]},{"name":"area-13-1","shape":{"type":"rect","minX":-128,"minZ":-64,"maxX":-116,"maxZ":-47},"tags":[]},{"name":"area-13-0","shape":{"type":"disc","centerX":0,"centerZ":0,"radius":12},"tags":[]}],"spawns":[{"id":"rat-13-1","archetypeId":"rat","x":-128,"z":-64.25,"enabled":false,"tags":[]},{"id":"rat-13-2","archetypeId":"rat","x":-192,"z":255.75,"enabled":true,"tags":[]},{"id":"rat-13-0","archetypeId":"rat","x":0,"z":-0.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-13-2","x":-192.25,"z":256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-13-0","x":-0.25,"z":0,"yaw":0,"enabled":false,"tags":[]},{"id":"player-13-1","x":-128.25,"z":-64,"yaw":0,"enabled":true,"tags":[]}]}
 map.json	82a041390cb0a6ad154a6e73a9c01e3fd2755e8734e4afa64ee059a1701b45cb
 pages/ids_0.jsonl	97e3633cd9f17c16b9f34b3d3c9e0a1e7fb80ba60defe321fb44b3ae210911a3
 pages/models.jsonl	36d619fe3c9cc483860629975c2bd9965eb1e178613783e107ac47b13a35fdd7
 pages/numbers_0.jsonl	59b5d0f3695635218c8f953eb5983e0fd83000e6e613a904345586f204e3b804
 pages/r_-1_-1.places.jsonl	42fc66c42a4e3904148feb2faa1dd1b3fe0fca9423161401474ab3d37fd63400
-pages/r_-1_-1.reach.jsonl	54f677965be9e37873db0b1dc4cf725becbf175b5b52e5135acaa4b7847fc1f5
-pages/r_-1_-1.region.jsonl	156d9179f08d82830953833f7f1739c49cad06a34c4b90339e5a99291def8fd5
+pages/r_-1_-1.reach.jsonl	133666e794638ffc3120bc86303f353c912440b0c92a73045e4990a06074418b
+pages/r_-1_-1.region.jsonl	f540164e6bb40d987553e7d467584a6d80f36f76f13af0b46e67ad1e01db7cd1
 pages/r_-1_0.places.jsonl	9c210ed196664f643a04b08aff5db9bfb208ce2ae79cc8103f4495dd972290f0
-pages/r_-1_0.region.jsonl	8d693b9e09ebd20da5cacbf4ec0dec89ed3dec7407a3136e62d5e36bf3c3a9bb
+pages/r_-1_0.reach.jsonl	483de1590abee3b0ce6c815fd61bea51445e7e1e503c5158ddb489d0aa0eff4a
+pages/r_-1_0.region.jsonl	703aa90bb64e5b4643c9b2069df4d25e8098d97174c7b83b972c9dbe608e6f64
 pages/r_0_-1.places.jsonl	9944d5e6268d13018bda129a93dcf54417889032ea40597a7fc98996c6bd3c57
-pages/r_0_-1.reach.jsonl	f807a441ea8e4a37c9d3c2357fa630e133a5806c955e3ccc8b31422029444256
-pages/r_0_-1.region.jsonl	61335f0c6fe1cda587bb10fb6d3e3e0a4247551bac575a349e6679506d32d601
-pages/r_0_0.reach.jsonl	1b776ed76a1dd03538057fbe2e0b842781d9395efffeb2aba23abda10e07c4f1
-pages/r_0_0.region.jsonl	1104b7e7ca0635daa3522999e5eb2826e845ce689a99908fab5ba4dae93b117b
+pages/r_0_-1.reach.jsonl	9acefe64565bb52d4b5d25f57ed50d726c49ac1709ffac34d1c12d6a069b83c1
+pages/r_0_-1.region.jsonl	30ae1c0f9ba1f79df2f4aa72387033d783cdeba6b8a0124fdab3df3185b61523
+pages/r_0_0.reach.jsonl	590d7999c4236a8ec7a7763bb78782b56845db45f78c1682e9e2ef366e94b62b
+pages/r_0_0.region.jsonl	0d1c3e2e729c8fd27b4b1ff5650ef06be94bd082e70d18e4d805500536936c7c
 pieces/s_-1_-1.ground.jsonl	2d0bb8942187960149af6c91d31cf60ed307ab9598143985202ec95987c7f27d
 pieces/s_-1_-1.things.jsonl	b441eb1c5c6a5e96bcc1ab02baf76d1ebd7287d49567c47afafd853b9c9ee1d2
 pieces/s_-1_0.ground.jsonl	1141a50ecd4dcf1e95553f459585bb57cb5fc97e3113c27ba156a425284852af
@@ -137,21 +144,21 @@ pieces/s_0_-1.ground.jsonl	0ec78ca7755e5d24e37593f0802d4a603aa144be1aa7a574f75f1
 pieces/s_0_-1.things.jsonl	28e485a6b404114a7b1b747e2e9812fb0526385d45da8cf4b656b9996e15bad0
 pieces/s_0_0.ground.jsonl	71552dc06bd56bf31af5ebb1ed57762d564d89f7ee6de49dc322c2e0300ee4a7
 pieces/s_0_0.things.jsonl	fb0670959b59a376b4cb91cd60d1891d9ebd31a31869144a127d635994a16511
-world.jsonl	1fef3b08daefa971c8d41753c0afc242d62758825085abd357ae14862a49dab0
-
+world.jsonl	28037b4c5f2b262b6d59dfbdb34b33dc8bd6da5b75d95d8910cf515baae777ee
 rooms	28	{"regions":[{"name":"area-28-0","shape":{"type":"disc","centerX":-192,"centerZ":-128,"radius":35},"tags":[]},{"name":"area-28-3","shape":{"type":"disc","centerX":-128,"centerZ":-128,"radius":39},"tags":[]},{"name":"area-28-2","shape":{"type":"polygon","points":[[-64,-64],[-54,-64],[-64,-13]]},"tags":[]},{"name":"area-28-4","shape":{"type":"rect","minX":-64,"minZ":-256,"maxX":-37,"maxZ":-225},"tags":[]},{"name":"area-28-1","shape":{"type":"rect","minX":-64,"minZ":-128,"maxX":-34,"maxZ":-74},"tags":[]},{"name":"area-28-5","shape":{"type":"polygon","points":[[-192,-192],[-165,-192],[-192,-151]]},"tags":[]}],"spawns":[{"id":"rat-28-5","archetypeId":"rat","x":-192,"z":-192.25,"enabled":false,"tags":[]},{"id":"rat-28-2","archetypeId":"rat","x":-64,"z":-64.25,"enabled":true,"tags":[]},{"id":"rat-28-0","archetypeId":"rat","x":-192,"z":-128.25,"enabled":true,"tags":[]},{"id":"rat-28-3","archetypeId":"rat","x":-128,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-1","archetypeId":"rat","x":-64,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-4","archetypeId":"rat","x":-64,"z":-256.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-28-3","x":-128.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-1","x":-64.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-5","x":-192.25,"z":-192,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-4","x":-64.25,"z":-256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-2","x":-64.25,"z":-64,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-0","x":-192.25,"z":-128,"yaw":0,"enabled":false,"tags":[]}]}
 map.json	82a041390cb0a6ad154a6e73a9c01e3fd2755e8734e4afa64ee059a1701b45cb
 pages/ids_0.jsonl	c5b49e3bb88631ae14e13721a33ad2df9fd8bbe3f3151a03ab77d9837d31b622
 pages/models.jsonl	36d619fe3c9cc483860629975c2bd9965eb1e178613783e107ac47b13a35fdd7
 pages/numbers_0.jsonl	59b5d0f3695635218c8f953eb5983e0fd83000e6e613a904345586f204e3b804
 pages/r_-1_-1.places.jsonl	7a46805dc3c901e2d42394f505f779ac4c3fd923c893a1838884a1d05720f992
-pages/r_-1_-1.reach.jsonl	54f677965be9e37873db0b1dc4cf725becbf175b5b52e5135acaa4b7847fc1f5
-pages/r_-1_-1.region.jsonl	a4aa28ded51664f46bf03d0cd3d404ced25c9ce18a1d027880dd6155bbbb9269
-pages/r_-1_0.region.jsonl	8b40a0e122e7d147642b63e413dd81cc13f9fd6c630be6a583429375f758ef2d
-pages/r_0_-1.reach.jsonl	f807a441ea8e4a37c9d3c2357fa630e133a5806c955e3ccc8b31422029444256
-pages/r_0_-1.region.jsonl	2442a3b53957827c31bf9499501bd3fc043ce9d93d6398476dcb932cc777738f
-pages/r_0_0.reach.jsonl	1b776ed76a1dd03538057fbe2e0b842781d9395efffeb2aba23abda10e07c4f1
-pages/r_0_0.region.jsonl	1104b7e7ca0635daa3522999e5eb2826e845ce689a99908fab5ba4dae93b117b
+pages/r_-1_-1.reach.jsonl	133666e794638ffc3120bc86303f353c912440b0c92a73045e4990a06074418b
+pages/r_-1_-1.region.jsonl	c6a5864d20b5dff8899984ccd1662708fd88362b7d9adce4a9b288ac2b829176
+pages/r_-1_0.reach.jsonl	483de1590abee3b0ce6c815fd61bea51445e7e1e503c5158ddb489d0aa0eff4a
+pages/r_-1_0.region.jsonl	fc4836c407e5d658074c6f012fb2f3660939f964e4da10c83372ee23d1239167
+pages/r_0_-1.reach.jsonl	9acefe64565bb52d4b5d25f57ed50d726c49ac1709ffac34d1c12d6a069b83c1
+pages/r_0_-1.region.jsonl	fc01def03047a53807acf537ae8a2158566af2e60e505ff88bd6cbc61001b727
+pages/r_0_0.reach.jsonl	590d7999c4236a8ec7a7763bb78782b56845db45f78c1682e9e2ef366e94b62b
+pages/r_0_0.region.jsonl	0d1c3e2e729c8fd27b4b1ff5650ef06be94bd082e70d18e4d805500536936c7c
 pieces/s_-1_-1.ground.jsonl	2d0bb8942187960149af6c91d31cf60ed307ab9598143985202ec95987c7f27d
 pieces/s_-1_-1.things.jsonl	755c1de20dfac49001d970ad1b8fe0d293ebe926140df14dfd7965bff68ce35f
 pieces/s_-1_-2.things.jsonl	d80a6c3e9978131af58645047868d39c8435b54ce7154538d068945bd2f86f3a
@@ -172,23 +179,23 @@ pieces/s_-4_-3.things.jsonl	fb7e2376efeb05476dc6d59b623ad74dfceab431c7713f19042a
 pieces/s_0_-1.ground.jsonl	0ec78ca7755e5d24e37593f0802d4a603aa144be1aa7a574f75f1dbf70800384
 pieces/s_0_0.ground.jsonl	71552dc06bd56bf31af5ebb1ed57762d564d89f7ee6de49dc322c2e0300ee4a7
 pieces/s_0_0.things.jsonl	fb0670959b59a376b4cb91cd60d1891d9ebd31a31869144a127d635994a16511
-world.jsonl	340b9ae0e2e28e986fd07f5ce3d165cf07ae3d3a2af3ac77ac935130af1eec61
-
+world.jsonl	3eee28189692ba387d0d2301977c2718d50093977af5ea6bbaa61786b0ae42f2
 shore	13	{"regions":[{"name":"area-13-2","shape":{"type":"polygon","points":[[-192,256],[-178,256],[-192,294]]},"tags":[]},{"name":"area-13-1","shape":{"type":"rect","minX":-128,"minZ":-64,"maxX":-116,"maxZ":-47},"tags":[]},{"name":"area-13-0","shape":{"type":"disc","centerX":0,"centerZ":0,"radius":12},"tags":[]}],"spawns":[{"id":"rat-13-1","archetypeId":"rat","x":-128,"z":-64.25,"enabled":false,"tags":[]},{"id":"rat-13-2","archetypeId":"rat","x":-192,"z":255.75,"enabled":true,"tags":[]},{"id":"rat-13-0","archetypeId":"rat","x":0,"z":-0.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-13-2","x":-192.25,"z":256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-13-0","x":-0.25,"z":0,"yaw":0,"enabled":false,"tags":[]},{"id":"player-13-1","x":-128.25,"z":-64,"yaw":0,"enabled":true,"tags":[]}],"foliageRows":{"ownerSupports":[{"owner":{"scope":"World","kind":"Placement","id":"door"},"support":{"kind":"Surface","surfaceId":"floor"}},{"owner":{"scope":"World","kind":"Placement","id":"roof"},"support":{"kind":"Surface","surfaceId":"upper"}}],"exceptionMasks":[{"id":"zz-mask","owner":{"scope":"World","kind":"Placement","id":"roof"},"support":{"kind":"Surface","surfaceId":"floor"},"kind":"RoofAbove","footprint":{"minX":-1.875,"minZ":-0.5,"maxX":-1.125,"maxZ":0.5}},{"id":"roof-mask","owner":{"scope":"World","kind":"Placement","id":"roof"},"support":{"kind":"Surface","surfaceId":"floor"},"kind":"RoofAbove","footprint":{"minX":-1.875,"minZ":-0.5,"maxX":-1.125,"maxZ":0.5}},{"id":"aa-mask","owner":{"scope":"World","kind":"Placement","id":"roof"},"support":{"kind":"Surface","surfaceId":"floor"},"kind":"RoofAbove","footprint":{"minX":-1.875,"minZ":-0.5,"maxX":-1.125,"maxZ":0.5}}]}}
 map.json	6ce1e6610911a8ef6aabe8b11578703554b8d5e3ec240649e03617dac46cbd1b
 pages/ids_0.jsonl	902b86f5238edd54e1c5e7dd4d05c490505a2ee1df13c53b5b3223286a79c629
 pages/models.jsonl	fc3e35588b1eb0a0f79a43a8500cf7cf1f729fb8b6cb50931bc110266fa8bd6f
 pages/numbers_0.jsonl	0b054d1b5f48ca79b50d269e8f96ca160dd7b53eceb776a933974bd39c6bfb36
 pages/r_-1_-1.places.jsonl	79fd55d1001afa6a2c91523743d3dd32c1870229c03cc158c231cdecc1ac8bb6
-pages/r_-1_-1.region.jsonl	d24cedb60a877717d421562041886284e09042bd7bad9a1bc89e025db6f3afe5
+pages/r_-1_-1.reach.jsonl	b94a73706baf1b3b9a9d3474566d08e315116d5b020ca3fccd0560d5dd4164d6
+pages/r_-1_-1.region.jsonl	0b8c2252dbcd984d8fb20551e7019fa239b93574eeda7c7ede8f4eb3a471f089
 pages/r_-1_0.places.jsonl	235f6d8246f23d95c8c4f7d2e6b9d16dd8c62a16199cd7d2b588ac8d070a6ad9
-pages/r_-1_0.reach.jsonl	98769e13cc6451374679c3c515233c89a995ad2e888c6aa38e9b092e96555c00
-pages/r_-1_0.region.jsonl	2e6e4035c895abcafbd526c6e45191547627d9dcb4ab356b5240bdbfcb689d85
+pages/r_-1_0.reach.jsonl	43b651967d9062c63ea403c5e5440dc27db28e5995b686b1b106ea218e443e8c
+pages/r_-1_0.region.jsonl	522c8bba9474417825996f7751b7642ec77b23ab719a6d90957bb09060c2626e
 pages/r_0_-1.places.jsonl	6f384036e35472298dddf0575842bcf14996646944821a00f2699312499c6f0b
-pages/r_0_-1.reach.jsonl	3459018daf97e1baa6d0765b8792566df2507d030b87a53d192e4e3c18d27a61
-pages/r_0_-1.region.jsonl	b3ddb69d7a2978d10d308a0896929004b27fe3ef1f81cbe9a4d3584be33b045b
-pages/r_0_0.reach.jsonl	71597f0f297ea7ddc79e46c4e337e988962cd5a938eaa4cc68d32624f18bcd58
-pages/r_0_0.region.jsonl	573ac5cd3a0c24f293fd90ca03212c51f13eb3b0e1b0b23accb6ef6033a590ce
+pages/r_0_-1.reach.jsonl	806b30f05780f8b4dc4263e5e84324aa5c42ceb7bcaffce8944b128c71a1a194
+pages/r_0_-1.region.jsonl	7c0ad542d75b0ad10d246c32c32cf3023327726dd82e9924cef9434e5a8d1166
+pages/r_0_0.reach.jsonl	6e1dd0d5992ef0978597e2030c026392bda5c3acb735bbd319716541b486885e
+pages/r_0_0.region.jsonl	a3368d6f30359b339ca2d0404247f0b9585e72e612100fc18095e49873c921b9
 pieces/r_-1_-1.p1.plants.jsonl	cf89d0ac9ed63d2ee09b1dfe9723fcdabb05819549e240f5496bb26ae25660c0
 pieces/r_-1_-1.p2.plants.jsonl	d2229b23eb90f49f049c4fded2f19803e2395afa4613d58c5a49e0fb2125e6c5
 pieces/r_0_-1.p1.plants.jsonl	7318412c8b77f504ac8d8490626b74a0fccd176dd59f38b56e2c86e9ab433016
@@ -207,21 +214,21 @@ pieces/s_0_-1.ground.jsonl	802b303984f7c4123809c029ebfec2924fa97201b83772d7fba1f
 pieces/s_0_-1.things.jsonl	c1ae8f244d6945e31979d0a382f723395bb778e2aacd35f98d7742226b83d1a7
 pieces/s_0_0.ground.jsonl	5a10150afa294412e2fba858fbfa6260e8672da1c4de57eec0c531822a471a2d
 pieces/s_0_0.things.jsonl	f73b339fd06aa82f38b1255677d08a5cf6e93b8c01f2834a5e33a1dd03c41421
-world.jsonl	d4dd47d5249fcb5ad779e3654354885c920d0a4866e03ea97dd282f023d3fefb
-
+world.jsonl	d991916bf6d9c87c368f260b995af375599d49d5b939ebc686507521d6f09aa9
 shore	28	{"regions":[{"name":"area-28-0","shape":{"type":"disc","centerX":-192,"centerZ":-128,"radius":35},"tags":[]},{"name":"area-28-3","shape":{"type":"disc","centerX":-128,"centerZ":-128,"radius":39},"tags":[]},{"name":"area-28-2","shape":{"type":"polygon","points":[[-64,-64],[-54,-64],[-64,-13]]},"tags":[]},{"name":"area-28-4","shape":{"type":"rect","minX":-64,"minZ":-256,"maxX":-37,"maxZ":-225},"tags":[]},{"name":"area-28-1","shape":{"type":"rect","minX":-64,"minZ":-128,"maxX":-34,"maxZ":-74},"tags":[]},{"name":"area-28-5","shape":{"type":"polygon","points":[[-192,-192],[-165,-192],[-192,-151]]},"tags":[]}],"spawns":[{"id":"rat-28-5","archetypeId":"rat","x":-192,"z":-192.25,"enabled":false,"tags":[]},{"id":"rat-28-2","archetypeId":"rat","x":-64,"z":-64.25,"enabled":true,"tags":[]},{"id":"rat-28-0","archetypeId":"rat","x":-192,"z":-128.25,"enabled":true,"tags":[]},{"id":"rat-28-3","archetypeId":"rat","x":-128,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-1","archetypeId":"rat","x":-64,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-4","archetypeId":"rat","x":-64,"z":-256.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-28-3","x":-128.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-1","x":-64.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-5","x":-192.25,"z":-192,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-4","x":-64.25,"z":-256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-2","x":-64.25,"z":-64,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-0","x":-192.25,"z":-128,"yaw":0,"enabled":false,"tags":[]}]}
 map.json	6ce1e6610911a8ef6aabe8b11578703554b8d5e3ec240649e03617dac46cbd1b
 pages/ids_0.jsonl	0b13a2c793cb19ea885193cfef0192b92a66162367511e3d258cc6e4d15613b8
 pages/models.jsonl	fc3e35588b1eb0a0f79a43a8500cf7cf1f729fb8b6cb50931bc110266fa8bd6f
 pages/numbers_0.jsonl	0b054d1b5f48ca79b50d269e8f96ca160dd7b53eceb776a933974bd39c6bfb36
 pages/r_-1_-1.places.jsonl	c97935f1e38bc1bbd3e015fb52f714502973ca474d07a1cde2df8304e3d5573b
-pages/r_-1_-1.region.jsonl	21ea2437e1dd608eb13239aae739e00eab067cb4b176f06cc484492a30dabf93
-pages/r_-1_0.reach.jsonl	98769e13cc6451374679c3c515233c89a995ad2e888c6aa38e9b092e96555c00
-pages/r_-1_0.region.jsonl	bef679b96abf4bb68f7217bc03d1949002dffeb71cd4474fa5d7a19f184320d3
-pages/r_0_-1.reach.jsonl	3459018daf97e1baa6d0765b8792566df2507d030b87a53d192e4e3c18d27a61
-pages/r_0_-1.region.jsonl	2950c6f22ab0ad49818ef38267bc01580dc7c89f172ea5b38668b9fdedf91128
-pages/r_0_0.reach.jsonl	71597f0f297ea7ddc79e46c4e337e988962cd5a938eaa4cc68d32624f18bcd58
-pages/r_0_0.region.jsonl	ab40ddd753ee0f1a8e811b70ab19dcce79c14483be68eee9f69e75798c385f08
+pages/r_-1_-1.reach.jsonl	b94a73706baf1b3b9a9d3474566d08e315116d5b020ca3fccd0560d5dd4164d6
+pages/r_-1_-1.region.jsonl	d0cdfac631f00a13ce227ebc74401b7479a412fc8d8780c683c0fdcbf81f0ef3
+pages/r_-1_0.reach.jsonl	43b651967d9062c63ea403c5e5440dc27db28e5995b686b1b106ea218e443e8c
+pages/r_-1_0.region.jsonl	19970f7b6a4a45ca243f920493ffea1a9ba1b77b9a82da4b4f076368551785e5
+pages/r_0_-1.reach.jsonl	806b30f05780f8b4dc4263e5e84324aa5c42ceb7bcaffce8944b128c71a1a194
+pages/r_0_-1.region.jsonl	c68a10e84f5980f6fd895bbfdee0baeba07177f3af356b30d78111efadc6cc95
+pages/r_0_0.reach.jsonl	6e1dd0d5992ef0978597e2030c026392bda5c3acb735bbd319716541b486885e
+pages/r_0_0.region.jsonl	571f259dc8ad29c66b4e3dc067781d3d17287a1ce81603506cfdaa69edfa0ea4
 pieces/r_-1_-1.p1.plants.jsonl	cf89d0ac9ed63d2ee09b1dfe9723fcdabb05819549e240f5496bb26ae25660c0
 pieces/r_-1_-1.p2.plants.jsonl	d2229b23eb90f49f049c4fded2f19803e2395afa4613d58c5a49e0fb2125e6c5
 pieces/r_0_-1.p1.plants.jsonl	7318412c8b77f504ac8d8490626b74a0fccd176dd59f38b56e2c86e9ab433016
@@ -246,19 +253,20 @@ pieces/s_0_-1.ground.jsonl	802b303984f7c4123809c029ebfec2924fa97201b83772d7fba1f
 pieces/s_0_-1.things.jsonl	e241c23763b675ab9dc8f9880e8d6cc83ab7f8ee2eed355f0a3c71d225204093
 pieces/s_0_0.ground.jsonl	5a10150afa294412e2fba858fbfa6260e8672da1c4de57eec0c531822a471a2d
 pieces/s_0_0.things.jsonl	7eb6561b0050c5cd367c856f61eec6679bc90b10e094571e049d712edfe8c6ec
-world.jsonl	00f7e780abb6039ed6aa5120ad5f73f83528a3c1defddb83cf589691ec372bce
-
+world.jsonl	5da8c364fcc336e6f2f366304a41d65b645d197b843d919dcc266d99df8d79d4
 stacked	13	{"regions":[{"name":"area-13-2","shape":{"type":"polygon","points":[[-192,256],[-178,256],[-192,294]]},"tags":[]},{"name":"area-13-1","shape":{"type":"rect","minX":-128,"minZ":-64,"maxX":-116,"maxZ":-47},"tags":[]},{"name":"area-13-0","shape":{"type":"disc","centerX":0,"centerZ":0,"radius":12},"tags":[]}],"spawns":[{"id":"rat-13-1","archetypeId":"rat","x":-128,"z":-64.25,"enabled":false,"tags":[]},{"id":"rat-13-2","archetypeId":"rat","x":-192,"z":255.75,"enabled":true,"tags":[]},{"id":"rat-13-0","archetypeId":"rat","x":0,"z":-0.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-13-2","x":-192.25,"z":256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-13-0","x":-0.25,"z":0,"yaw":0,"enabled":false,"tags":[]},{"id":"player-13-1","x":-128.25,"z":-64,"yaw":0,"enabled":true,"tags":[]}]}
 map.json	f4ad898ffb8735663fc25032abadb37bb07449736164b8515b56a7a9167c9937
 pages/ids_0.jsonl	6c70f75657ba574e96ae2a708e9152be643ef0057ad976b816a6ec0229dfd2ec
 pages/r_-1_-1.places.jsonl	78d7d08bdf91ed869e1c8fc7060c075e788d51f2079379deb3c8a319941a94e8
-pages/r_-1_-1.region.jsonl	f537efc010a7c1f38211c5b14d230d7bd5e7c512079fe755398d1dc1d77d52a5
+pages/r_-1_-1.reach.jsonl	f5b116214f1d1912b1c56f35b3869e4ce219f3e31c65e58c1aafd095738f62d9
+pages/r_-1_-1.region.jsonl	8f0475df89f36ed6e4d52515f23dd72e613c476319e458c1b75e723fd19e2bd1
 pages/r_-1_0.places.jsonl	633df58b03418b32b2e6d5a161e358dfe4b0e93e53bac849563a0a083e96fddc
-pages/r_-1_0.region.jsonl	d544c9c48e97418aab19842a83b160fa2e2e96d72d5424d5a83f8487cf4b84bd
+pages/r_-1_0.reach.jsonl	37c19619868338f20a3fa866113d927e2bfd824d4af5fb2d2180ec7e26612d0f
+pages/r_-1_0.region.jsonl	72153713b6801bc3aa4aff80baa10522a51fbabe3798d40fc9afa1abca89da01
 pages/r_0_-1.places.jsonl	890de1d6c04ee63c298b561c785a5f850d4b01be9b0e5ba98e9e607ff236f8bc
 pages/r_0_-1.region.jsonl	c641dcaea9671d809d98b99bfc0468b0e1721aee9b72bf122d26b6e7216bccf3
-pages/r_0_0.reach.jsonl	44c3f34624fd83181959599186dd195ed9abf61a92a61af8f6702acc3149168e
-pages/r_0_0.region.jsonl	ca9b37dc0244e273211172dc5faa8f2d6a997ef0570c20d77078e2d6b0d27169
+pages/r_0_0.reach.jsonl	8d377fe335d7ab36bab617e7c5cf50e1604450e30e889c89208cd421834f7a8a
+pages/r_0_0.region.jsonl	906da07ab7df16f99b1a875c15f328cbfcbb0213603f11b59e826a81ae5824c5
 pieces/s_-1_-1.things.jsonl	a97e9e6314b7a5f8412672f30cbd5f43fe68a9d90bb9282e6a3dc2ae1c0267cf
 pieces/s_-1_0.things.jsonl	98f2d9ef08377caafdb177549fbed35805ea9c1a24046bff90f78908320da20d
 pieces/s_-2_-1.things.jsonl	a604e6430dd7dd95c044edf63d421aba1e93cbe6b5c5bfe029ded38ffc70979e
@@ -269,16 +277,18 @@ pieces/s_-3_4.things.jsonl	9bad4a724d32ab650343c934c0d8d1a829fdd06236cf863b0c84c
 pieces/s_-4_4.things.jsonl	6d3756eb99265411839f3166117e55b3adf7cbc077bb996bc4e48a88efa7cb30
 pieces/s_0_-1.ground.jsonl	18be2fd7f3f7752f54262be8484a53de1e0af8611835e30af6a3c63521d48893
 pieces/s_0_-1.things.jsonl	49c468289e976140a2d7523081920dc6d94830c969789c33cdbdd43592add74c
-world.jsonl	52f299f720e41e127951e8e591f78dc2a330c5ee7dbbe4f7e7bfcb44a485cedb
-
+world.jsonl	b911449bc524e7c05450184d4875b79eb2ef68ca2475a111d7363fa726ca02f1
 stacked	28	{"regions":[{"name":"area-28-0","shape":{"type":"disc","centerX":-192,"centerZ":-128,"radius":35},"tags":[]},{"name":"area-28-3","shape":{"type":"disc","centerX":-128,"centerZ":-128,"radius":39},"tags":[]},{"name":"area-28-2","shape":{"type":"polygon","points":[[-64,-64],[-54,-64],[-64,-13]]},"tags":[]},{"name":"area-28-4","shape":{"type":"rect","minX":-64,"minZ":-256,"maxX":-37,"maxZ":-225},"tags":[]},{"name":"area-28-1","shape":{"type":"rect","minX":-64,"minZ":-128,"maxX":-34,"maxZ":-74},"tags":[]},{"name":"area-28-5","shape":{"type":"polygon","points":[[-192,-192],[-165,-192],[-192,-151]]},"tags":[]}],"spawns":[{"id":"rat-28-5","archetypeId":"rat","x":-192,"z":-192.25,"enabled":false,"tags":[]},{"id":"rat-28-2","archetypeId":"rat","x":-64,"z":-64.25,"enabled":true,"tags":[]},{"id":"rat-28-0","archetypeId":"rat","x":-192,"z":-128.25,"enabled":true,"tags":[]},{"id":"rat-28-3","archetypeId":"rat","x":-128,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-1","archetypeId":"rat","x":-64,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-4","archetypeId":"rat","x":-64,"z":-256.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-28-3","x":-128.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-1","x":-64.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-5","x":-192.25,"z":-192,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-4","x":-64.25,"z":-256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-2","x":-64.25,"z":-64,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-0","x":-192.25,"z":-128,"yaw":0,"enabled":false,"tags":[]}]}
 map.json	f4ad898ffb8735663fc25032abadb37bb07449736164b8515b56a7a9167c9937
 pages/ids_0.jsonl	9382ee75c77913afeaef44cc60a9aef05fce8464fc551e26eb0d13f451dfc79e
 pages/r_-1_-1.places.jsonl	3f0446b33f8e06fdd8a5f75edb97079eff0c52b3fb5097c916d23ae5cd534456
-pages/r_-1_-1.region.jsonl	f153b3909fbd8bf33ed2f41fb30b831c217f8efc8a22cf847de6ed468154ca16
+pages/r_-1_-1.reach.jsonl	f5b116214f1d1912b1c56f35b3869e4ce219f3e31c65e58c1aafd095738f62d9
+pages/r_-1_-1.region.jsonl	8d578e22237656675dd11f3e773783c4ea2a2918b2007bde1a02d582ed272765
+pages/r_-1_0.reach.jsonl	37c19619868338f20a3fa866113d927e2bfd824d4af5fb2d2180ec7e26612d0f
+pages/r_-1_0.region.jsonl	bdf63068da2dea38680dc48a0e094b109bcb12ca20c8330c7065aa72cac058e9
 pages/r_0_-1.region.jsonl	7cc7d1e230cebb4bb57478dbeac8fab8d227cc632e8f9a782e6c69269bdac2c2
-pages/r_0_0.reach.jsonl	44c3f34624fd83181959599186dd195ed9abf61a92a61af8f6702acc3149168e
-pages/r_0_0.region.jsonl	ca9b37dc0244e273211172dc5faa8f2d6a997ef0570c20d77078e2d6b0d27169
+pages/r_0_0.reach.jsonl	8d377fe335d7ab36bab617e7c5cf50e1604450e30e889c89208cd421834f7a8a
+pages/r_0_0.region.jsonl	906da07ab7df16f99b1a875c15f328cbfcbb0213603f11b59e826a81ae5824c5
 pieces/s_-1_-1.things.jsonl	036dbbfe31ffca6b1d0bdd3585a3be297674f0ee25ad7693a3947cc2c9349a9b
 pieces/s_-1_-2.things.jsonl	f26b34df4bde5b5b8382340b4e901a10dbcb432cd3d62827e10de92c817f02f6
 pieces/s_-1_-3.things.jsonl	16150deb8a29fd0b236b053ae26d2d5316abb7ffc431d3179df04b5622e7595c
@@ -295,23 +305,23 @@ pieces/s_-4_-2.things.jsonl	a580f6cb911a438f1d4d22490b146f3d451bd3f20be9576b7b1e
 pieces/s_-4_-3.things.jsonl	a25a837a1d8292b422bffeb480d37b8998b136753224e9619aab2de7d9f31dd2
 pieces/s_0_-1.ground.jsonl	18be2fd7f3f7752f54262be8484a53de1e0af8611835e30af6a3c63521d48893
 pieces/s_0_-1.things.jsonl	b9231b09ecd67ed2359e4bcd1756d89bb4dce281e0f33bfdbc3bbc3c82614476
-world.jsonl	4a5c3105d5013d767c03f3dbf2ee868c2a860a45606e9ac02cf93c746ba1893e
-
+world.jsonl	94ff595c53bbac08abf186de0dc0b4f9b24ed490b021ffb3ad2faeef12178050
 yard	13	{"regions":[{"name":"area-13-2","shape":{"type":"polygon","points":[[-192,256],[-178,256],[-192,294]]},"tags":[]},{"name":"area-13-1","shape":{"type":"rect","minX":-128,"minZ":-64,"maxX":-116,"maxZ":-47},"tags":[]},{"name":"area-13-0","shape":{"type":"disc","centerX":0,"centerZ":0,"radius":12},"tags":[]}],"spawns":[{"id":"rat-13-1","archetypeId":"rat","x":-128,"z":-64.25,"enabled":false,"tags":[]},{"id":"rat-13-2","archetypeId":"rat","x":-192,"z":255.75,"enabled":true,"tags":[]},{"id":"rat-13-0","archetypeId":"rat","x":0,"z":-0.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-13-2","x":-192.25,"z":256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-13-0","x":-0.25,"z":0,"yaw":0,"enabled":false,"tags":[]},{"id":"player-13-1","x":-128.25,"z":-64,"yaw":0,"enabled":true,"tags":[]}]}
 map.json	1fddbc91e22a7446d013026b1f8c3ea77fd7fc336e17a6f64055364d7f30f548
 pages/ids_0.jsonl	294e1151c6cea0bdb2f12010d8759f9dfc73a1b7f82bedd36c738a959304afa0
 pages/models.jsonl	8b5e0c5e9dbaf74b6df25dbf5513d1b202c849ba0e16457f3f0a932baa5aa79f
 pages/numbers_0.jsonl	cd78b96422bd32183997b04a4d55113c599a96f38bce105402391b7241313ada
 pages/r_-1_-1.places.jsonl	43355b372c420519f554d111dd3bffb77538432365224ac67006d62deb406378
-pages/r_-1_-1.reach.jsonl	791b3ca02fb4e6f590bcb4da6a4ddbcb53cb4f0d33adf244fbb3fdabde729365
-pages/r_-1_-1.region.jsonl	5ad4de9dedf81a26c593d5e581bf0fc0c9dae421c4504c772319bbecba253118
+pages/r_-1_-1.reach.jsonl	a5ef93133d204eb52d684a2284db6bbba0199d5161843cfb16362cca86eac03e
+pages/r_-1_-1.region.jsonl	cc61118bda757b7c5fc891d4f1395ec8eeb8407506347997d67a5abe302e7f87
 pages/r_-1_0.places.jsonl	f5bb2b6ab7c76fb557f2731bac77ad87b4f21e0f594495fa927481990d3814f4
-pages/r_-1_0.region.jsonl	296766f8b22af18ff8a3d1b254fe284180eee2552f69b6a436cd6b1e046303d7
+pages/r_-1_0.reach.jsonl	2cbe3cf1e54190cbaac10412e0d6cff5d1f6c82b8a1c246a8937e30b36e3f49f
+pages/r_-1_0.region.jsonl	107c52cb23f9b467a4b80efa184ce6bb4af65191140626b61f6f343c309ab5fc
 pages/r_0_-1.places.jsonl	d2d245d8bbd2b9b8686f69b137b16d3e34aaa7713a286a2006bc16aa57fd0d3a
 pages/r_0_-1.reach.jsonl	9c6fff4367e8b256ca19af09086f877c34d87496d4d96cba5c4f73998f836c30
 pages/r_0_-1.region.jsonl	6123e70e67c7f138d693fcee000a921383c55cb9b6c1ac67b13e771089cfb25d
-pages/r_0_0.reach.jsonl	b8fa085b7b09b9ec9871b1bb9b7fe9371a3e41347c13bc119efa81fa726ebffa
-pages/r_0_0.region.jsonl	7991b69799c529ff7700c0fe915ca828dc1b9297689561a8d07a0aa3bef8c807
+pages/r_0_0.reach.jsonl	0dc29f6e447582a3526a23bb21c5e0832945715b96294d3c53c495dcc3b1c433
+pages/r_0_0.region.jsonl	b7a150caf7fa4bbb818879c04978ee0854ba8f756ca571274ec5ee59927a9563
 pieces/r_-1_-1.p1.plants.jsonl	1549073949dd978498a72641279db01848b7a201f983358b4f582dc7e54e1fcb
 pieces/s_-1_-1.ground.jsonl	648d1034a26ca3d09713a9c5fd8c66eacad895fc2c3a5314055a0ae838e38df4
 pieces/s_-1_-1.things.jsonl	f54dd18b7de3d951e71cd739628a96d7a3ac697a4034a3e812882a9fd58d4967
@@ -326,8 +336,7 @@ pieces/s_0_-1.ground.jsonl	880c2451a3e700dfdc1742464a9bbfe6ba83b102e732355bc836e
 pieces/s_0_-1.things.jsonl	7ab1e7e710eb81640ae99071f5bb900b087060aa9b861902226ad08491626b18
 pieces/s_0_-4.ground.jsonl	ea4bfbc5b8009d306eae59e5d30804c7fded483668c945f82a3d23c1076f7299
 pieces/s_0_0.things.jsonl	c758095786eeda07a0ac71c590096fb05a92ab75dcf9fc2680fc317b602319af
-world.jsonl	36f84052eaad5b3e862e248d1cb4d56e3bc8d314ba8e926d4f9a624205521915
-
+world.jsonl	b43acb3acc13fcd36c4b78758f5c37d0f98c72858ca2d280ba33560ecc7bdffb
 yard	28	{"regions":[{"name":"area-28-0","shape":{"type":"disc","centerX":-192,"centerZ":-128,"radius":35},"tags":[]},{"name":"area-28-3","shape":{"type":"disc","centerX":-128,"centerZ":-128,"radius":39},"tags":[]},{"name":"area-28-2","shape":{"type":"polygon","points":[[-64,-64],[-54,-64],[-64,-13]]},"tags":[]},{"name":"area-28-4","shape":{"type":"rect","minX":-64,"minZ":-256,"maxX":-37,"maxZ":-225},"tags":[]},{"name":"area-28-1","shape":{"type":"rect","minX":-64,"minZ":-128,"maxX":-34,"maxZ":-74},"tags":[]},{"name":"area-28-5","shape":{"type":"polygon","points":[[-192,-192],[-165,-192],[-192,-151]]},"tags":[]}],"spawns":[{"id":"rat-28-5","archetypeId":"rat","x":-192,"z":-192.25,"enabled":false,"tags":[]},{"id":"rat-28-2","archetypeId":"rat","x":-64,"z":-64.25,"enabled":true,"tags":[]},{"id":"rat-28-0","archetypeId":"rat","x":-192,"z":-128.25,"enabled":true,"tags":[]},{"id":"rat-28-3","archetypeId":"rat","x":-128,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-1","archetypeId":"rat","x":-64,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-4","archetypeId":"rat","x":-64,"z":-256.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-28-3","x":-128.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-1","x":-64.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-5","x":-192.25,"z":-192,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-4","x":-64.25,"z":-256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-2","x":-64.25,"z":-64,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-0","x":-192.25,"z":-128,"yaw":0,"enabled":false,"tags":[]}]}
 map.json	2698fa3a79e83db1d5b9b5530832857a86bfc5d55542ce779e4ea5cb23ff8c35
 pages/ids_0.jsonl	2c9bc634722f87c272745fc1270339659250a9a610fefd33ab14a1c519634165
@@ -335,13 +344,15 @@ pages/models.jsonl	8b5e0c5e9dbaf74b6df25dbf5513d1b202c849ba0e16457f3f0a932baa5aa
 pages/numbers_0.jsonl	28d87ea3e2dd9c034b324cfb9910b8232f23259c378741a70564cf3b155df113
 pages/numbers_2147483648.jsonl	e6e74938e290eff8d32f859beee67896d9d70b376b17155766eb646880a46679
 pages/r_-1_-1.places.jsonl	d62260eebf0f1e69cf6c67799bda31f342035dd9ef974fa5caca416144a4bb0a
-pages/r_-1_-1.reach.jsonl	791b3ca02fb4e6f590bcb4da6a4ddbcb53cb4f0d33adf244fbb3fdabde729365
-pages/r_-1_-1.region.jsonl	ef7dc574b28679a5e5e4c17d78c5b278e8876c1576a2c9d19c84f12e890d5f78
+pages/r_-1_-1.reach.jsonl	a5ef93133d204eb52d684a2284db6bbba0199d5161843cfb16362cca86eac03e
+pages/r_-1_-1.region.jsonl	2786be425efa58bbad46339c35ec006cb347631a19ee198cc86737d1965c300a
+pages/r_-1_0.reach.jsonl	2cbe3cf1e54190cbaac10412e0d6cff5d1f6c82b8a1c246a8937e30b36e3f49f
+pages/r_-1_0.region.jsonl	489054f040281e899d0a9b15c94dd539af5bc29506cfd698f5a4a0563e1f1f96
 pages/r_0_-1.places.jsonl	c6967f5cd6e774922d590c14ea6882755a302f41bd2a70e5e0c24277fc75a1f5
 pages/r_0_-1.reach.jsonl	9c6fff4367e8b256ca19af09086f877c34d87496d4d96cba5c4f73998f836c30
 pages/r_0_-1.region.jsonl	8a7f3e76e37f411088ff6395b3a01ce192584ce79d2c1f981822a0575abcc0c9
-pages/r_0_0.reach.jsonl	b8fa085b7b09b9ec9871b1bb9b7fe9371a3e41347c13bc119efa81fa726ebffa
-pages/r_0_0.region.jsonl	7991b69799c529ff7700c0fe915ca828dc1b9297689561a8d07a0aa3bef8c807
+pages/r_0_0.reach.jsonl	0dc29f6e447582a3526a23bb21c5e0832945715b96294d3c53c495dcc3b1c433
+pages/r_0_0.region.jsonl	b7a150caf7fa4bbb818879c04978ee0854ba8f756ca571274ec5ee59927a9563
 pieces/r_-1_-1.p1.plants.jsonl	1549073949dd978498a72641279db01848b7a201f983358b4f582dc7e54e1fcb
 pieces/s_-1_-1.ground.jsonl	648d1034a26ca3d09713a9c5fd8c66eacad895fc2c3a5314055a0ae838e38df4
 pieces/s_-1_-1.things.jsonl	7f011ef87e8851993f436166f5a318fef423fb39fac28add6b043a2bec7c75ef
@@ -362,5 +373,4 @@ pieces/s_0_-1.ground.jsonl	880c2451a3e700dfdc1742464a9bbfe6ba83b102e732355bc836e
 pieces/s_0_-1.things.jsonl	b57a5a10496b5f809ae01f673cf95b9330121ffe4bfb8977982f7bd5c38b2220
 pieces/s_0_-4.ground.jsonl	ea4bfbc5b8009d306eae59e5d30804c7fded483668c945f82a3d23c1076f7299
 pieces/s_0_0.things.jsonl	c758095786eeda07a0ac71c590096fb05a92ab75dcf9fc2680fc317b602319af
-world.jsonl	6e08ab7b998745b8818444969e540c1f0dac09c11df974321169aef686c7f38d
-
+world.jsonl	723e0c7c92770867cf6f146922b86503dbf79f95b72f627e75c2cb54c84c6725

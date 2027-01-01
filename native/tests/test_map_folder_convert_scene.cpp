@@ -4,6 +4,7 @@
 #include "worlddata/map/folder_convert.hpp"
 #include "worlddata/map/folder_pages.hpp"
 #include "worlddata/map/open_map.hpp"
+#include "worlddata/map/resource_pose.hpp"
 #include "worlddata/map/scene_foliage_metadata.hpp"
 #include "worlddata/map/scene_generation.hpp"
 
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -24,6 +26,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -160,7 +163,7 @@ class captured_rows {
         const auto& metadata = scene_.foliage_metadata();
         add_owners(0, metadata.placement_bounds());
         const khaoz::fp::FpScope scope;
-        const auto* block = scene_.lease_owner()->picture().root->foliage();
+        const auto* block = scene_.lease().picture().root->foliage();
         REQUIRE(block != nullptr);
         for (std::size_t at = 0; at < block->layers.size(); ++at) {
             const auto& layer = block->layers[at];
@@ -239,6 +242,13 @@ reach_rows compared(const std::string& text, convert_work work) {
 } // namespace
 
 namespace {
+
+std::string shortest(double value) {
+    std::array<char, 32> text{};
+    const auto written = std::to_chars(text.data(), text.data() + text.size(), value);
+    REQUIRE(written.ec == std::errc{});
+    return {text.data(), written.ptr};
+}
 
 std::string yard() { return canonical_line(read_bytes("fixtures/map/maps/yard/whole.json")); }
 
@@ -437,6 +447,80 @@ TEST_CASE("a roof group that only format 9 shows is named by nobody, and the new
         };
         CHECK(stands(folder_kind::things, group));
         CHECK(stands(folder_kind::ids, named));
+    }
+}
+
+TEST_CASE("the walls of a building meet the ground of a moved floor at the same distance in both formats") {
+    constexpr double step = 1.0 / pose_quantum;
+    struct meeting {
+        double wall_from = 0;
+        double floor_to = 0;
+        bool in_format_9 = false;
+        bool in_format_10 = false;
+    };
+    const auto models = models_of("yard");
+    const auto met = [&](double house_x, double floor_x) {
+        auto text = changed(yard(), {R"("position":{"x":2.25,"y":0.25,"z":-3.125})",
+                                     R"("position":{"x":)" + shortest(house_x) + R"(,"y":0.25,"z":-3.125})"});
+        text = with_rows(std::move(text), {"nativeResourceTransforms",
+                                           R"({"kind":"Surface","ownerId":"ledge","transform":{"x":)" +
+                                               shortest(floor_x) + R"(,"y":0,"z":0,"yawRadians":0,"scale":1},)" +
+                                               R"("sourceDigest":")" + std::string(64, '0') + R"("})"});
+        const auto opened = open_map::from_memory(text);
+        REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+        const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+        const auto captured = scene_generation::capture(map, models);
+        REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
+        std::optional<scene_box> floor, walls;
+        for (const auto& [key, row] : std::get<std::shared_ptr<const scene_generation>>(captured)->contents().rows) {
+            if (key.kind == "Patch" && key.id.find("ledge") != std::string_view::npos && row.bounds &&
+                (!floor || row.bounds->min_x < floor->min_x))
+                floor = row.bounds;
+            if (key.kind == "Record" && row.owner == "Prefab:a" && row.bounds)
+                walls = walls ? scene_union(*walls, *row.bounds) : *row.bounds;
+        }
+        const auto wall = walls.value_or(scene_box{}), ground = floor.value_or(scene_box{});
+        REQUIRE(wall.min_x < wall.max_x);
+        REQUIRE(ground.min_x < ground.max_x);
+        REQUIRE(wall.min_z <= ground.max_z);
+        REQUIRE(wall.max_z >= ground.min_z);
+        meeting result{wall.min_x + step, ground.max_x - step, wall.min_x <= ground.max_x, false};
+
+        // A window of format 10 knows a building by its square and by its rows in the squares of the ground. It
+        // compares the boxes as well, so a row too many changes nothing, and a missing one would.
+        folder_budget budget;
+        const auto answer = convert_folder(map, models, budget);
+        REQUIRE(std::holds_alternative<converted_folder>(answer));
+        std::vector<square_place> houses{{static_cast<std::int32_t>(std::floor(house_x / 64)), -1}};
+        for (const auto& file : std::get<converted_folder>(answer).files)
+            if (file.name.kind == folder_kind::reach)
+                for (const auto& row :
+                     read_reach_page(folder_bytes_of(file.text), file.name.place, value_of(text, "id"), budget).things)
+                    if (row.kind == thing_kind::instance && row.id == R"("a")")
+                        houses.push_back(row.square);
+        const auto touched = [](double at) { return static_cast<std::int32_t>(std::floor(at / 64)); };
+        result.in_format_10 = result.in_format_9 && std::ranges::any_of(houses, [&](square_place square) {
+                                  return square.x >= touched(ground.min_x) && square.x <= touched(ground.max_x) &&
+                                         square.z >= touched(ground.min_z) && square.z <= touched(ground.max_z);
+                              });
+        return result;
+    };
+    // The western part of the floor ends at 0. Both are moved to some steps beside this border.
+    const auto wall_from = std::nearbyint(met(2.25, 0).wall_from / step) * step;
+    struct distance {
+        int wall;
+        int floor;
+        bool meet;
+    };
+    for (const auto& [wall, floor, meet] : {distance{0, 0, true}, distance{1, 1, true}, distance{2, 0, true},
+                                            distance{0, 2, true}, distance{4, 4, false}}) {
+        CAPTURE(wall);
+        CAPTURE(floor);
+        const auto found = met(2.25 - wall_from + wall * step, -floor * step);
+        CHECK(std::nearbyint(found.wall_from / step) == wall);
+        CHECK(std::nearbyint(found.floor_to / step) == -floor);
+        CHECK(found.in_format_9 == meet);
+        CHECK(found.in_format_10 == meet);
     }
 }
 

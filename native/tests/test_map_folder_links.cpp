@@ -626,7 +626,7 @@ TEST_CASE("a page that does not lead to a name, or a name that is new, makes the
               "placement b/roof",
               {},
               [](linked_map& map) {
-                  for (auto& [row, area] : map.links().boxes)
+                  for (auto& [row, area, borders] : map.links().boxes)
                       if (row == link_name{placement, "b/roof"})
                           std::get<scene_box>(area).max_x += 0.01;
               },

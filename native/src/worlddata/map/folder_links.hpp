@@ -79,6 +79,8 @@ struct exact_area {
 struct linked_box {
     link_name row;
     std::variant<scene_box, exact_area> area;
+    /// Whether it also counts in the squares that begin or end where its box does.
+    bool borders = false;
 };
 
 /// The plants that an owner clears, as the capture of format 9 finds them.

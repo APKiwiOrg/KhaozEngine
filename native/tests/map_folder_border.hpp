@@ -44,11 +44,12 @@ struct world_points {
         max_x = std::max(max_x, x);
         max_z = std::max(max_z, z);
     }
-    /// A line on a border belongs to both of its sides. The upper end of anything wider does not count.
-    [[nodiscard]] std::vector<place> squares() const {
-        const auto range = [](double low, double high) {
-            const auto first = low == high ? std::ceil(low / 64) - 1 : std::floor(low / 64);
-            const auto last = low == high ? std::floor(high / 64) : std::ceil(high / 64) - 1;
+    /// A record of the map touches every square that is less than a centimetre away. For anything else the upper end
+    /// does not count.
+    [[nodiscard]] std::vector<place> squares(bool record) const {
+        const auto range = [record](double low, double high) {
+            const auto first = record ? std::ceil(std::floor(100 * low) / 6'400) - 1 : std::floor(low / 64);
+            const auto last = record ? std::floor(std::ceil(100 * high) / 6'400) : std::ceil(high / 64) - 1;
             return std::pair{static_cast<std::int32_t>(first), static_cast<std::int32_t>(last)};
         };
         const auto [first_x, last_x] = range(min_x, max_x);

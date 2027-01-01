@@ -130,20 +130,20 @@ TEST_CASE("a window reads what reaches into it and where its names stand") {
     loaded_map shore(public_map("shore"));
     CHECK(shore->state({0, 0}) == square_state::not_loaded);
     CHECK_FALSE(shore->load(square_window{{0, 0}, {0, 0}}).has_value());
-    // The river comes from the north west, a door domain and its room from the north.
-    CHECK(shore.read() == std::vector<place>{{-1, -1}, {0, -1}, {0, 0}});
-    CHECK(shore->state({-1, 0}) == square_state::not_loaded);
-    CHECK(shore->find({-1, 0}) == nullptr);
+    // The river comes from the north west and a room from the north, and the ground of all three ends in this corner.
+    CHECK(shore.read() == std::vector<place>{{-1, -1}, {0, -1}, {-1, 0}, {0, 0}});
 
     // Names that the squares of the owners use are read too.
     const map_copy copy("yard");
     loaded_map before(copy.place());
     CHECK_FALSE(before->load(square_window{{0, 0}, {0, 0}}).has_value());
-    CHECK(before.read() == std::vector<place>{{0, -1}, {0, 0}});
+    CHECK(before.read() == std::vector<place>{{0, -4}, {0, -1}, {0, 0}});
+    CHECK(before->state({-1, -1}) == square_state::not_loaded);
+    CHECK(before->find({-1, -1}) == nullptr);
     copy.edit("pages/r_0_-1.reach.jsonl", {"{\"end\"", "[\"ref\",0,-1,\"placement\",\"post\",-1,-1]\n{\"end\""});
     loaded_map after(copy.place());
     CHECK_FALSE(after->load(square_window{{0, 0}, {0, 0}}).has_value());
-    CHECK(after.read() == std::vector<place>{{-1, -1}, {0, -1}, {0, 0}});
+    CHECK(after.read() == std::vector<place>{{0, -4}, {-1, -1}, {0, -1}, {0, 0}});
 }
 
 TEST_CASE("a window reads the plants of a chunk that begins in the next region") {
@@ -250,11 +250,10 @@ TEST_CASE("a save since the opening ends the load and leaves no damaged square")
 
 TEST_CASE("a damaged square never makes a number of a healthy one wrong") {
     const map_copy copy("yard");
-    // The post was made in the square beside its own, and nothing else of that square reaches this one.
+    // The post was made in the square beside its own, and nothing else of that region reaches this one.
     const auto reach = copy.read("pages/r_-1_-1.reach.jsonl");
     const auto start = reach.find("[\"in\"");
-    copy.edit("pages/r_-1_-1.reach.jsonl",
-              {std::string_view(reach).substr(start, reach.find('\n', start) + 1 - start), ""});
+    copy.edit("pages/r_-1_-1.reach.jsonl", {std::string_view(reach).substr(start, reach.find("{\"end\"") - start), ""});
     copy.edit("pieces/s_0_-1.things.jsonl", {"\"z\":-1}\n", "\"z\":-1,\"mark\":3}\n"});
     const auto number = std::to_string(number_of({{0, -1}, 3}).value_or(0));
     copy.edit("pieces/s_-1_-1.things.jsonl", {"\"numericId\":\"117\"", "\"numericId\":\"" + number + "\""});
@@ -473,11 +472,11 @@ TEST_CASE("a number has one owner and comes from the mark of its square") {
     constexpr std::string_view home = "pieces/s_0_-1.things.jsonl";
     const auto numbered = [&](std::int64_t number) {
         const map_copy copy("yard");
-        // Nothing reaches out of the next square, so a window here reads one square.
+        // Nothing reaches out of another square, so a window here reads one square.
         const auto reach = copy.read("pages/r_-1_-1.reach.jsonl");
         const auto start = reach.find("[\"in\"");
         copy.edit("pages/r_-1_-1.reach.jsonl",
-                  {std::string_view(reach).substr(start, reach.find('\n', start) + 1 - start), ""});
+                  {std::string_view(reach).substr(start, reach.find("{\"end\"") - start), ""});
         copy.edit(post, {"\"numericId\":\"117\"", "\"numericId\":\"" + std::to_string(number) + "\""});
         loaded_map map(copy.place());
         const auto alone = map->load(square_window{{-1, -1}, {-1, -1}});

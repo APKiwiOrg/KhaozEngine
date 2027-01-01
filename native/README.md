@@ -7750,12 +7750,17 @@ squares and its direction. The models of the border map leave a beam on a floor 
 A link whose opening lies two squares beside both of its rooms stands on the page of that square, where format 9 finds it.
 `worlddata.MapFolderConvertScene` captures made-up maps in format 9 and compares every plant rectangle to the last bit,
 for owners of every kind, and every link back between squares, which the link check sees as well. A roof group that only
-format 9 shows is named by no link and has no room of a building, and the new map keeps it.
+format 9 shows is named by no link and has no room of a building, and the new map keeps it. The walls of a building
+and the ground of a moved floor are found at the same distance in both formats.
 `worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes.
 `worlddata.MapFolderForms` checks the form and order of plant and back rows with one damaged row for each rule,
 the optional product grid, and the plant owner bindings stored in settings.
 `worlddata.MapFolderPlantPages` verifies reverse owner edges, the separate external-roof rows from standing
 buildings, the limit of rule checks of a square and the end of the world.
+`worlddata.MapFolderRecordBorders` ends, begins and turns walls on the borders and in the corners of squares and a hair
+beside them, also on a moved and a turned floor. Made-up maps with random walls, strips, openings and links hold the
+rows against `incident_rows`: whatever format 9 finds at a patch stands in the square of the patch or has a row there.
+A room that fills its square gets no row, and a row whose box does not touch its square is refused.
 `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
 its marker must keep its place. `worlddata.MapFolderBorder` does the same with a made-up map whose things reach over the

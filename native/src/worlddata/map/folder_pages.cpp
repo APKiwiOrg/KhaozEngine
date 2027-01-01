@@ -120,6 +120,15 @@ reach_entry read_reach_entry(const folder_cells& cells, std::string_view value) 
     return entry;
 }
 
+/// Whether the box in the row touches the square of the row.
+bool touches_square(const reach_entry& entry) noexcept {
+    constexpr std::int64_t side = std::int64_t{square_metres} * 100;
+    const auto touches = [](std::int32_t square, std::int64_t low, std::int64_t high) {
+        return low <= (std::int64_t{square} + 1) * side && high >= std::int64_t{square} * side;
+    };
+    return touches(entry.square.x, entry.box[0], entry.box[2]) && touches(entry.square.z, entry.box[1], entry.box[3]);
+}
+
 template <typename Row> const Row* at_place(const std::vector<Row>& rows, square_place place) noexcept {
     const auto found = std::ranges::lower_bound(
         rows, place, [](square_place a, square_place b) { return place_order(a, b) < 0; }, &Row::place);
@@ -312,6 +321,7 @@ reach_page read_reach_page(folder_bytes file, square_place region, std::string_v
             add(page.backs, read_back_reach(cells, row), row_kind::back);
         } else {
             add(page.things, read_reach_entry(cells, row), row_kind::in);
+            cells.require(touches_square(page.things.back()));
         }
     });
     return page;

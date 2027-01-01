@@ -428,10 +428,6 @@ TEST_CASE("the squares and the box of an area") {
     check(area(square), {0, 0}, {0, 0}, {0, 0, 6400, 6400});
     CHECK_FALSE(area(square).leaves({0, 0}));
     CHECK(area(square).leaves({0, 1}));
-    // A line and a point on a border belong to both sides.
-    check(area({{64, 0, 1}, {64, 8, 1}}), {0, 0}, {1, 0}, {6400, 0, 6400, 800});
-    check(area({{-64, 0, 1}, {-64, 64, 1}}), {-2, 0}, {-1, 0}, {-6400, 0, -6400, 6400});
-    check(area({{64, 64, 1}}), {0, 0}, {1, 1}, {6400, 6400, 6400, 6400});
     // Centimetres are rounded outward on both sides of zero.
     check(area({{-1, 1, 3}, {1, 2, 3}}), {-1, 0}, {0, 0}, {-34, 33, 34, 67});
     // A pose widens the box, also one that moves nothing, and then both ends count.

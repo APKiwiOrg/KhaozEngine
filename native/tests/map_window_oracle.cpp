@@ -269,31 +269,37 @@ auto wall_dependencies(const map_effective_view& view, std::span<const std::stri
     return unused;
 }
 
-auto scene_records(const map_effective_view& view, std::span<const patch_key_view> outside,
-                   std::span<const std::string_view> off_window_walls, const map_effective_view* narrow = nullptr) {
+struct record_projection {
+    std::span<const patch_key_view> rim_only;
+    std::span<const std::string_view> outside_walls;
+    const map_effective_view& other;
+    const map_effective_view* narrow = nullptr;
+};
+
+auto scene_records(const map_effective_view& view, const record_projection& projection) {
     std::vector<space_record_read> result;
     std::vector<record_ref> unused_exteriors;
-    const auto unused_chains = wall_dependencies(view, off_window_walls);
+    const auto unused_chains = wall_dependencies(view, projection.outside_walls);
     const auto same_record_ref = [](record_ref left, record_ref right) { return compare_record_ref(left, right) == 0; };
     for (const auto& row : view.records) {
         const auto found = view.record(row.reference);
-        const auto* patch = narrow ? narrow->read(row.reference.anchor) : view.read(row.reference.anchor);
+        const auto* patch =
+            projection.narrow ? projection.narrow->read(row.reference.anchor) : view.read(row.reference.anchor);
         const bool unavailable = !patch || patch->aside;
-        if (unavailable && std::ranges::binary_search(off_window_walls, row.reference.id))
-            continue;
-        if (unavailable && (!narrow || !narrow->record_witness(row.reference.id)) &&
-            std::ranges::any_of(unused_chains, [&](auto ref) { return same_record_ref(ref, row.reference); }))
+        if (unavailable && !projection.other.record_witness(row.reference.id) &&
+            (std::ranges::binary_search(projection.outside_walls, row.reference.id) ||
+             std::ranges::any_of(unused_chains, [&](auto ref) { return same_record_ref(ref, row.reference); })))
             continue;
         const auto* footprint = found.record ? std::get_if<space_footprint>(&found.record->value) : nullptr;
         if (footprint && row.reference.anchor == footprint->lattice &&
-            std::ranges::find(outside, footprint->lattice) != outside.end()) {
+            std::ranges::find(projection.rim_only, footprint->lattice) != projection.rim_only.end()) {
             unused_exteriors.push_back(footprint->space);
             continue;
         }
         result.push_back(row);
     }
     std::erase_if(result, [&](const auto& row) {
-        if (!narrow || narrow->record_witness(row.reference.id) ||
+        if (!projection.narrow || projection.other.record_witness(row.reference.id) ||
             std::ranges::find_if(unused_exteriors, [&](const auto& candidate) {
                 return compare_record_ref(candidate, row.reference) == 0;
             }) == unused_exteriors.end())
@@ -368,8 +374,9 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
             outside_paint = std::move(paint_delta);
         }
     }
-    const auto narrow_records = scene_records(narrow_view, {}, narrow_hidden_walls);
-    const auto whole_records = scene_records(whole_view_snapshot, outside, whole_hidden_walls, &narrow_view);
+    const auto narrow_records = scene_records(narrow_view, {{}, narrow_hidden_walls, whole_view_snapshot});
+    const auto whole_records =
+        scene_records(whole_view_snapshot, {outside, whole_hidden_walls, narrow_view, &narrow_view});
     if (const auto delta = first_difference("held record", narrow_records, whole_records, same_record, add_record))
         return {outcome::difference, describe(window) + ' ' + *delta};
     if (auto observation = compare_observations(*actual.scene, *expected.scene, window.scope)) {

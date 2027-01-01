@@ -17,8 +17,8 @@ struct rendered_windows {
     rendered_window whole;
 };
 
-[[nodiscard]] bool cuts_ground(const khaoz::worlddata::map::terrain_window_input& view,
-                               khaoz::worlddata::map::patch_key_view patch);
+[[nodiscard]] bool has_ground_area(const khaoz::worlddata::map::terrain_window_input& view,
+                                   khaoz::worlddata::map::patch_key_view patch);
 
 [[nodiscard]] std::optional<std::string> inside_paint_difference(rendered_windows answers,
                                                                  const khaoz::worlddata::map::space_scope& window);

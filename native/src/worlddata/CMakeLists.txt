@@ -2005,6 +2005,8 @@ if(BUILD_TESTING)
         --test-suite=map_window_oracle_paint_outside)
     khaoz_add_doctest(worlddata.MapWindowOraclePaintBuilding 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_paint_building)
+    khaoz_add_doctest(worlddata.MapWindowOraclePaintEdge 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_paint_edge)
     khaoz_add_doctest(worlddata.MapWindowOracleMixed 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_mixed)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/map_window_oracle.cpp"
@@ -2015,8 +2017,8 @@ if(BUILD_TESTING)
         PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWindowOracle worlddata.MapWindowOracleSeeds worlddata.MapWindowOracleMixed
         worlddata.MapWindowOracleFarMask worlddata.MapWindowOraclePaintedPlants worlddata.MapWindowOraclePaintInside
-        worlddata.MapWindowOraclePaintOutside worlddata.MapWindowOraclePaintBuilding PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture fine-ring rim-wall rim-chain rim-chain-turned rim-seat rim-ground paint-gap far-mask paint-plant-gap)
+        worlddata.MapWindowOraclePaintOutside worlddata.MapWindowOraclePaintBuilding worlddata.MapWindowOraclePaintEdge PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture fine-ring rim-wall rim-chain rim-chain-turned rim-seat rim-ground paint-gap far-mask paint-plant-gap paint-edge-gap)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/${fixture}.json"
                        "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/${fixture}.json" COPYONLY)
     endforeach()

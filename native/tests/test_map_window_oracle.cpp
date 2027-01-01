@@ -103,7 +103,8 @@ bool known_base_difference(std::string_view name, const comparison& answer) {
 void check_map(const open_map& map, std::string_view assets, const window_case& window) {
     const auto answer =
         compare_window(map, capture(map, assets), window, {.narrow = narrow_scene, .whole = whole_scene});
-    if ((answer.result == outcome::rim_only && allow_rim_only()) || known_base_difference(window.map, answer))
+    if (answer.result == outcome::paint_outside || (answer.result == outcome::rim_only && allow_rim_only()) ||
+        known_base_difference(window.map, answer))
         MESSAGE(answer.description);
     else
         CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
@@ -163,6 +164,7 @@ struct sweep_counts {
     std::size_t limited{};
     std::size_t rim_only{};
     std::size_t paint_outside{};
+    outside_paint_pieces paint_pieces{};
     std::size_t calibration_differences{};
     std::size_t first_difference_map{};
     std::chrono::duration<double> first_difference_time{};
@@ -187,6 +189,8 @@ void count_window(const comparison& answer, sweep_counts& counts, std::chrono::s
             counts.first_rim_only = answer.description;
         break;
     case outcome::paint_outside:
+        counts.paint_pieces.partial += answer.paint.partial;
+        counts.paint_pieces.zero += answer.paint.zero;
         if (counts.paint_outside++ == 0)
             counts.first_paint_outside = answer.description;
         break;
@@ -395,6 +399,12 @@ TEST_CASE("a building inside the draw box is a placement answer even beyond the 
     compare_map("fixtures/map/window-oracle/paint-plant-gap.json", "paint-gap", {"draw-building", 0, scope});
 }
 
+TEST_CASE("outside paint does not excuse missing detail on the other side of an edge" *
+          doctest::test_suite("map_window_oracle_paint_edge")) {
+    compare_map("fixtures/map/window-oracle/paint-edge-gap.json", "paint-gap",
+                {"paint-edge", 0, scope_for(-9.5F, 0, .5F, 3, scene_channels::terrain)});
+}
+
 TEST_CASE("a saved map can be replayed from outside the fixture tree" *
           doctest::test_suite("map_window_oracle_replay")) {
     const auto file = map_trace::environment("KE_MAP_WINDOW_ORACLE_FILE");
@@ -443,7 +453,9 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
         MESSAGE(kind_name(static_cast<map_kind>(i))
                 << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
                 << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only
-                << " paint-outside=" << counts.paint_outside << " known=" << counts.calibration_differences);
+                << " paint-outside=" << counts.paint_outside << " paint-partial-pieces=" << counts.paint_pieces.partial
+                << " paint-zero-area-pieces=" << counts.paint_pieces.zero
+                << " known=" << counts.calibration_differences);
         if (counts.limited != 0)
             MESSAGE(counts.first_limit);
         if (!allow_rim_only())
@@ -545,8 +557,9 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
         if (counts.maps == 0)
             missing_ingredients.append(" ").append(a);
         MESSAGE(a << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
-                  << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only
-                  << " paint-outside=" << counts.paint_outside);
+                  << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only << " paint-outside="
+                  << counts.paint_outside << " paint-partial-pieces=" << counts.paint_pieces.partial
+                  << " paint-zero-area-pieces=" << counts.paint_pieces.zero);
         if (counts.limited != 0)
             MESSAGE(counts.first_limit);
         if (!allow_rim_only())

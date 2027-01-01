@@ -2,6 +2,7 @@
 
 #include "worlddata/map/scene_acquisition.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -39,9 +40,15 @@ whole_product(const std::shared_ptr<const scene_generation>& source, const space
 
 enum class outcome : std::uint8_t { equal, narrow_limit, difference, rim_only, paint_outside };
 
+struct outside_paint_pieces {
+    std::size_t partial{};
+    std::size_t zero{};
+};
+
 struct comparison {
     outcome result;
     std::string description;
+    outside_paint_pieces paint{};
 };
 
 struct acquisition_methods {

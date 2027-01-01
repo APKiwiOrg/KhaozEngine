@@ -29,9 +29,11 @@ refusal signatures separately. Other differences still fail the run.
 
 A paint-outside result also stays out of the equal count. The exact material areas and sampled
 height and blend must agree inside the rectangle. The omitted paint must belong to a building
-whose posed bounds lie wholly outside it, and the ground patch must cross the rectangle. The
+whose posed bounds lie wholly outside it, on ground the narrow window actually draws. The
 remaining mesh, rebuilt from the whole answer with only that paint removed, must match the
-narrow mesh. Differences from missing ground, height or building output remain failures.
+narrow mesh. The report counts affected ground pieces with area inside the exact rectangle
+separately from pieces with zero area inside it. Differences from missing ground, height or
+building output remain failures.
 
 Product CI runs `worlddata.MapWindowOracle`, `worlddata.MapWindowOracleSeeds`,
 the mixed sweep and focused plant and paint cases. For a longer run on a

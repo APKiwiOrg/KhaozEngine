@@ -33,6 +33,9 @@ internal static class MapWindowOracleFixtures
         string paintedPlants = MapDocumentFile.SaveText(PaintPlants());
         _ = MapDocumentFile.SaveText(MapDocumentFile.LoadText(paintedPlants));
         File.WriteAllText(Path.Combine(directory, "paint-plant-gap.json"), paintedPlants);
+        string edge = MapDocumentFile.SaveText(PaintAcrossGroundEdge());
+        _ = MapDocumentFile.SaveText(MapDocumentFile.LoadText(edge));
+        File.WriteAllText(Path.Combine(directory, "paint-edge-gap.json"), edge);
         foreach (var resource in assets.CapturedResources)
         {
             string asset = Path.Combine(directory, resource.Reference.Path);
@@ -58,6 +61,7 @@ internal static class MapWindowOracleFixtures
     {
         if (name == "paint-gap") return PaintGap().Document;
         if (name == "paint-plant-gap") return PaintPlants();
+        if (name == "paint-edge-gap") return PaintAcrossGroundEdge();
         var (map, _, _) = MapScenesBuilder.Build("shore");
         map.Id = name;
         switch (name)
@@ -182,6 +186,23 @@ internal static class MapWindowOracleFixtures
             [new(3, "material", MapFoliageMaterialKind.Ordinary), new(7, "pool-material", MapFoliageMaterialKind.Ordinary)],
             new("legacy-tile", 1, 0), false, false, 0, 0, [new("ground", 0)], [], [],
             [], [new(new(0, 0), density)])]);
+        return map;
+    }
+
+    static MapDocument PaintAcrossGroundEdge()
+    {
+        var map = PaintPlants();
+        map.Id = "paint-edge-gap";
+        map.Foliage = null;
+        var below = map.Surfaces.Patches[new("ground", 0, 0)];
+        var above = below.Clone();
+        above.Key = new("ground", 0, -1);
+        above.CellMinZ = 64 - above.Depth;
+        int stride = above.Width + 1;
+        for (int i = 0; i < above.Heights.Length; i++)
+            above.Heights[i] = below.Heights[i % stride];
+        map.Surfaces.Patches.Add(above.Key, above);
+        MapScenesBuilder.Seal(map);
         return map;
     }
 

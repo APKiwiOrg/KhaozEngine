@@ -226,12 +226,9 @@ std::optional<std::string> area_difference(const clipped_surface& narrow, const 
 
 } // namespace
 
-bool cuts_ground(const terrain_window_input& input, patch_key_view patch) {
+bool has_ground_area(const terrain_window_input& input, patch_key_view patch) {
     water_exact_storage memory(*std::pmr::new_delete_resource());
-    paint::arithmetic math(*std::pmr::new_delete_resource());
     const auto box = exact_square(memory, rectangle(input.acquired.scope));
-    bool inward = false;
-    bool outward = false;
     for (const auto* face : input.canonical.rows) {
         if (face->key.patch != patch)
             continue;
@@ -239,12 +236,8 @@ bool cuts_ground(const terrain_window_input& input, patch_key_view patch) {
         for (std::size_t i = 0; i < face->triangle.size(); ++i) {
             const auto& point = face->triangle[i];
             points[i] = {wide_rational::from(point.x), wide_rational::from(point.z)};
-            outward |= math.compare(points[i].x, box.minimum.x) < 0 || math.compare(points[i].x, box.maximum.x) > 0 ||
-                       math.compare(points[i].z, box.minimum.z) < 0 || math.compare(points[i].z, box.maximum.z) > 0;
         }
-        if (!inward)
-            inward = !water_geometry::clip_to_rect(memory, points, box).empty();
-        if (inward && outward)
+        if (!water_geometry::clip_to_rect(memory, points, box).empty())
             return true;
     }
     return false;

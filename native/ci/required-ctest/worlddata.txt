@@ -271,6 +271,7 @@ worlddata.MapWindowOraclePaintedPlants
 worlddata.MapWindowOraclePaintInside
 worlddata.MapWindowOraclePaintOutside
 worlddata.MapWindowOraclePaintBuilding
+worlddata.MapWindowOraclePaintEdge
 worlddata.MapSceneSharedAdmission
 worlddata.MapSceneSharedByteCeilings
 worlddata.MapSceneAcquisitionSeeds

@@ -39,11 +39,13 @@ bool given_descents::valid(const khaoz_nav_descents& rows) noexcept {
         return false;
     const auto owners = std::span(rows.owners, rows.owner_count);
     uint64_t text = 0;
-    for (const auto& owner : owners)
+    for (const auto& owner : owners) {
         text += uint64_t{owner.world_bytes} + owner.local_bytes;
+        if (text > rows.name_bytes)
+            return false;
+    }
     const auto fits = [](int32_t side) { return side > 0 && static_cast<std::size_t>(side) <= short_limit; };
-    return text <= rows.name_bytes &&
-           std::ranges::all_of(std::span(rows.drops, rows.drop_count),
+    return std::ranges::all_of(std::span(rows.drops, rows.drop_count),
                                [&](const khaoz_nav_descent& drop) {
                                    return fits(drop.way.width) && fits(drop.way.height) &&
                                           inside(drop.first_face, drop.face_count, rows.face_count) &&
@@ -131,11 +133,8 @@ class given_descents::block_records {
     [[nodiscard]] descent_facts make(std::span<const way_ends> drops) {
         if (drops.size() > short_limit)
             refuse_piece(KHAOZ_NAV_PIECE_REASON_COUNT, at_);
-        for (const auto& drop : drops) {
+        for (const auto& drop : drops)
             name_faces(drop);
-            if (names_.size() > block_faces_limit)
-                refuse_piece(KHAOZ_NAV_PIECE_REASON_COUNT, at_);
-        }
         add_faces();
         for (const auto& drop : drops)
             add_way(drop);
@@ -173,6 +172,8 @@ class given_descents::block_records {
         for (const auto& face : faces_of(drop)) {
             const auto row = static_cast<uint32_t>(&face - rows_.faces);
             const auto [known, first] = names_.try_emplace(name_of(face), named_face{row, 0});
+            if (names_.size() > block_faces_limit)
+                refuse_piece(KHAOZ_NAV_PIECE_REASON_COUNT, at_);
             // Two faces that a name fits would leave open which one the body stands on.
             if (!first && !same(rows_.faces[known->second.row], face))
                 refuse_piece(KHAOZ_NAV_PIECE_REASON_ORDER, {at_.section, at_.body, drop.from.x, drop.from.z});

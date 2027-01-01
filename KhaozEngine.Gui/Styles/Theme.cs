@@ -43,6 +43,8 @@ internal sealed class Theme
     internal int IconFont { get; }
 
     internal IEnumerable<RawIcon> Icons => _icons.Values;
+    internal IReadOnlyDictionary<string, int> StyleRows => _styleRows;
+    internal IReadOnlyDictionary<string, int> TextRows => _textRows;
 
     internal ThemeTable Ordinary { get; }
 

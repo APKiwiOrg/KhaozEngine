@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -14,6 +15,7 @@ internal sealed class ThemeFixture : IDisposable
     internal const string Main = "main";
 
     private static readonly string NeutralJson = ReadNeutral();
+    private readonly List<string> _offered = [];
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("khaoz-theme-");
 
     internal ThemeFixture() => Offer(Main);
@@ -69,6 +71,7 @@ internal sealed class ThemeFixture : IDisposable
     {
         Directory.CreateDirectory(Folder(theme));
         Library.Register(theme, Folder(theme));
+        _offered.Add(theme);
     }
 
     internal void WriteTheme(JsonNode json, string theme = Main) => WriteFile("theme.json", Encoding.UTF8.GetBytes(json.ToJsonString()), theme);
@@ -91,7 +94,11 @@ internal sealed class ThemeFixture : IDisposable
         return bytes;
     }
 
-    internal Theme Read(string theme = Main, bool findHiddenStates = false) => ThemeReader.Read(Library, theme, findHiddenStates);
+    internal Theme Read(string theme = Main, bool findHiddenStates = false)
+    {
+        ReaderInputCapture.Collect(Root, _offered, theme, findHiddenStates);
+        return ThemeReader.Read(Library, theme, findHiddenStates);
+    }
 
     /// <summary>Puts a value at a way of keys, or takes the key away for null.</summary>
     internal static void Set(JsonObject json, string way, string? value)

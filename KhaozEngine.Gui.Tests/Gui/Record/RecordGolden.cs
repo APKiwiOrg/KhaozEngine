@@ -10,7 +10,7 @@ internal static class RecordGolden
 {
     internal const string Renew = "KE_UI_RECORD_RENEW";
 
-    internal static string? Check(string name, string actual)
+    internal static string? Check(string name, string actual, Func<string, string>? expand = null)
     {
         if (Environment.GetEnvironmentVariable(Renew) is { Length: > 0 } folder)
         {
@@ -26,7 +26,8 @@ internal static class RecordGolden
         using var inflater = new GZipStream(packed, CompressionMode.Decompress);
         using var reader = new StreamReader(inflater, Encoding.UTF8);
         string expected = reader.ReadToEnd();
-        return Difference(name, expected, actual);
+        return expand is null || expected == actual ? Difference(name, expected, actual) :
+            Difference(name, expand(expected), expand(actual));
     }
 
     internal static string? Difference(string name, string expected, string actual)

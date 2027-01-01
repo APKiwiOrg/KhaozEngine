@@ -207,7 +207,7 @@ namespace KhaozEngine.Gui
                 }
                 if (batch is not null && WidgetPaint.TryOpen(batch, out var paint))
                 {
-                    paint.BeginWindow(window.Bounds, i == open.Count - 1);
+                    paint.BeginWindow(paint.Content(window.Bounds, "window"), i == open.Count - 1);
                     try { window.Draw(batch, pointer); }
                     finally { paint.EndWindow(); }
                 }

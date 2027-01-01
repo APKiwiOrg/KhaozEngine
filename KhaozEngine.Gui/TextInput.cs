@@ -97,7 +97,7 @@ namespace KhaozEngine.Gui
         /// <summary>Update focus, typing, and caret blink. Returns whether the field is focused (consumes keyboard).</summary>
         public bool Update(Pointer pointer, InputState input, float dt)
         {
-            _themePointer = pointer;
+            _themePointer = WidgetPointerState.Read(WidgetPaint.FindTheme(Font, _themeBatch), pointer, Bounds);
             pointer.BlockRegion(Bounds); // reserve the field for click-through (the click-through gate)
             // A frame's edits belong to the field that held focus when the frame began, as in TextArea (#1466).
             bool editing = IsFocused;
@@ -130,6 +130,7 @@ namespace KhaozEngine.Gui
         /// <summary>Draw the field, text/placeholder, and caret. <paramref name="white"/> is a 1x1 white texture.</summary>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
+            _themeBatch = batch;
             if (WidgetPaint.TryOpen(batch, out WidgetPaint paint)) { DrawThemed(paint); return; }
             if (Font == null) return;
             if (IsFocused) GuiDraw.HoverGlow(batch, white, Bounds, Style);

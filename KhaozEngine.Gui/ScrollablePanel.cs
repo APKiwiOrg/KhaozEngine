@@ -36,8 +36,10 @@ namespace KhaozEngine.Gui
         /// (<see cref="CurrentBounds"/>); with no knobs set <see cref="CurrentBounds"/> equals this exactly.</summary>
         public Rect Bounds;
         public int ItemCount;
-        public float ItemHeight = 40f;
-        public float ItemSpacing = 4f;
+        private float? _setItemHeight;
+        public float ItemHeight { get => _setItemHeight ?? 40f; set => _setItemHeight = value; }
+        private float? _setItemSpacing;
+        public float ItemSpacing { get => _setItemSpacing ?? 4f; set => _setItemSpacing = value; }
         /// <summary>Pixels scrolled per wheel notch.</summary>
         public float WheelSpeed = 30f;
         /// <summary>Whether a pointer drag that begins inside the content region pans the list. True by default.
@@ -237,9 +239,10 @@ namespace KhaozEngine.Gui
             AdvanceHeightGlide(dt);
 
             Rect content = ContentBounds;
-            _scrollHover = pointer.IsPointerIn(content);
+            bool overContent = pointer.IsPointerIn(content);
+            _scrollHover = new(WidgetFrameState.From(LayoutTheme), overContent, false);
 
-            if (_scrollHover && input.ScrollDelta != 0f)
+            if (overContent && input.ScrollDelta != 0f)
                 ScrollOffset -= input.ScrollDelta * WheelSpeed;
 
             // Drag-pan only when the drag began in the content region AND we are not mid-resize. The `_resizing`
@@ -287,7 +290,7 @@ namespace KhaozEngine.Gui
         /// <summary>The on-screen bounds of item <paramref name="index"/> (accounting for scroll). May lie outside <see cref="ContentBounds"/>.</summary>
         public Rect ItemBounds(int index)
         {
-            Rect c = ContentBounds;
+            Rect c = RowsBounds;
             var row = RowMetrics();
             return new(c.X, c.Y + index * (row.Height + row.Spacing) - ScrollOffset, c.Width, row.Height);
         }
@@ -295,7 +298,7 @@ namespace KhaozEngine.Gui
         /// <summary>The item index under a tap (release inside the content region and on a row, not a gap), or -1.</summary>
         public int TappedItemIndex(Pointer pointer)
         {
-            Rect c = ContentBounds;
+            Rect c = RowsBounds;
             if (!pointer.IsTapIn(c)) return -1;
             float rel = pointer.Position.Y - c.Y + ScrollOffset;
             int idx = (int)(rel / Stride);
@@ -355,7 +358,7 @@ namespace KhaozEngine.Gui
         public void BeginClip(SpriteBatch batch)
         {
             _themeBatch = batch;
-            if (WidgetPaint.TryOpen(batch, out var paint)) paint.BeginRegion(ContentBounds);
+            if (WidgetPaint.TryOpen(batch, out var paint)) paint.BeginRegion(RowsBounds);
             else batch.SetScissor(ContentBounds);
         }
 
@@ -364,8 +367,7 @@ namespace KhaozEngine.Gui
         {
             if (WidgetPaint.TryOpen(batch, out var paint))
             {
-                paint.EndRegion();
-                DrawThemedScrollbar(paint);
+                if (paint.EndRegion()) DrawThemedScrollbar(paint);
             }
             else batch.ClearScissor();
         }

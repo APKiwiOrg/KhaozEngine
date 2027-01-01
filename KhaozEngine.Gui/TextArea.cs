@@ -137,7 +137,7 @@ namespace KhaozEngine.Gui
         /// so the host knows it consumes the keyboard.</summary>
         public bool Update(Pointer pointer, InputState input, float dt)
         {
-            _themeHover = WidgetPaint.FindTheme(Font, _themeBatch) is not null && pointer.IsHoveringIn(Bounds);
+            _themePointer = WidgetPointerState.Read(WidgetPaint.FindTheme(Font, _themeBatch), pointer, Bounds);
             pointer.BlockRegion(Bounds);
             // A frame's edits belong to the area that held focus when the frame began (#1466). An area losing focus
             // to this frame's release still applies them, and one this frame's tap focuses starts on the next frame,

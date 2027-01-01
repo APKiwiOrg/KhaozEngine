@@ -53,6 +53,8 @@ namespace KhaozEngine.Gui
 
         bool _hover, _press;
         private WidgetPart _themePart;
+        private SpriteBatch? _themeBatch;
+        private WidgetFrameState _themeUpdate;
 
         /// <summary>Create a button from localized text.</summary>
         public Button(Rect bounds, LocalizedText label, SpriteFont font, Action? onClick = null)
@@ -73,6 +75,7 @@ namespace KhaozEngine.Gui
             pointer.BlockRegion(Bounds);
             _hover = pointer.IsHoveringIn(Bounds);
             _press = pointer.IsPressingIn(Bounds);
+            _themeUpdate = WidgetFrameState.From(WidgetPaint.FindTheme(Font, _themeBatch));
             if (Enabled && pointer.IsTapIn(Bounds)) { OnClick?.Invoke(); return true; }
             return false;
         }
@@ -81,11 +84,12 @@ namespace KhaozEngine.Gui
         /// 1x1 white texture for the fill.</summary>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
+            _themeBatch = batch;
             if (WidgetPaint.TryOpen(batch, out WidgetPaint paint))
             {
                 if (Opacity > 0)
                     paint.Button(Bounds, StyleName ?? "button", Content.Resolve(),
-                        WidgetPaint.State(Enabled, _press, Selected, _hover), Opacity, LabelScale, ref _themePart);
+                        WidgetPaint.State(Enabled, _press && paint.Current(_themeUpdate), Selected, _hover && paint.Current(_themeUpdate)), Opacity, LabelScale, ref _themePart);
                 return;
             }
             GuiDraw.DrawButton(batch, white, Font, Bounds, Content, Style.Faded(Opacity), Enabled, Selected, _hover, _press, LabelScale);

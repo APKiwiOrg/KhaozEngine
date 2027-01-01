@@ -73,7 +73,7 @@ internal sealed class ThemeFontSource(WindowTheme owner, ThemePass pass, TextNum
     internal ThemePass Pass => pass;
     internal float Baseline { get; private set; }
 
-    internal int Revision
+    internal override int Revision
     {
         get { Get(); return _revision; }
     }

@@ -9,7 +9,7 @@ namespace KhaozEngine.Gui;
 public static partial class PanelFrame
 {
     private static void DrawThemedTitle(WidgetPaint paint, Rect row, Rect close, float padding,
-        LocalizedText title, LocalizedText readout, bool showClose, bool closeHovered)
+        LocalizedText title, LocalizedText readout, bool showClose, bool closeHovered, GuiAlign align)
     {
         WidgetPart part = default;
         var band = paint.Begin(row, "window.title", StyleState.Rest, ref part, padX: padding);
@@ -22,7 +22,7 @@ public static partial class PanelFrame
             paint.Text(new(text.Right - width, text.Y, width, text.Height), "text.quiet", detail, ThemeTextAnchor.Right);
             text = text with { Width = MathF.Max(0, text.Width - width - padding) };
         }
-        paint.Text(text, "text.title", title.Resolve(), ThemeTextAnchor.Centre);
+        paint.Text(text, "text.title", title.Resolve(), WidgetPaint.Anchor(align));
         if (showClose) DrawThemedClose(paint, close, closeHovered);
         paint.End(band);
     }
@@ -31,11 +31,10 @@ public static partial class PanelFrame
     {
         WidgetPart part = default;
         var box = paint.Begin(bounds, "window.close", WidgetPaint.State(hovered: hovered), ref part);
-        if (!paint.Icon(box, "close", box.Content))
-        {
-            float inset = MathF.Min(bounds.Width, bounds.Height) * CrossInsetShare;
-            paint.Cross(bounds, inset, paint.Ink(box));
-        }
+        float side = MathF.Min(paint.Height(18), MathF.Min(box.Content.Width, box.Content.Height));
+        Rect icon = new(box.Content.X + (box.Content.Width - side) / 2, box.Content.Y + (box.Content.Height - side) / 2,
+            side, side);
+        if (!paint.Icon(box, "close", icon)) paint.CloseIcon(icon, paint.Ink(box));
         paint.End(box);
     }
 }

@@ -39,11 +39,10 @@ namespace KhaozEngine.Gui
         /// <param name="metrics">The frame's sizes, or null for <see cref="PanelFrameMetrics.Default"/>.</param>
         public static Rect Inner(in Rect bounds, PanelFrameMetrics? metrics = null)
         {
-            float thickness = (metrics ?? PanelFrameMetrics.Default).FrameThickness;
-            return new Rect(
-                bounds.X + thickness, bounds.Y + thickness,
-                MathF.Max(0f, bounds.Width - thickness * 2f),
-                MathF.Max(0f, bounds.Height - thickness * 2f));
+            PanelFrameMetrics frame = metrics ?? PanelFrameMetrics.Default;
+            Vector4 pad = frame.Insets ?? new Vector4(frame.FrameThickness);
+            return new Rect(bounds.X + pad.X, bounds.Y + pad.Y,
+                MathF.Max(0f, bounds.Width - pad.X - pad.Z), MathF.Max(0f, bounds.Height - pad.Y - pad.W));
         }
 
         /// <summary>The tab strip's band, at the top of the inner rect. Zero height when the panel has no
@@ -166,12 +165,14 @@ namespace KhaozEngine.Gui
         {
             if (batch is null || font is null || white is null) return;
             PanelFrameMetrics m = metrics ?? PanelFrameMetrics.Default;
-            Rect row = TitleRect(bounds, stripHeight, m);
             if (WidgetPaint.TryOpen(batch, out var paint))
             {
-                DrawThemedTitle(paint, row, CloseRect(bounds, stripHeight, m), m.TextPad, title, readout, showClose, closeHovered);
+                m = metrics ?? WidgetPaint.FindTheme(font, batch)!.Frame();
+                DrawThemedTitle(paint, TitleRect(bounds, stripHeight, m), CloseRect(bounds, stripHeight, m),
+                    m.TextPad, title, readout, showClose, closeHovered, m.TitleAlignment ?? GuiAlign.Left);
                 return;
             }
+            Rect row = TitleRect(bounds, stripHeight, m);
             GuiTheme t = theme ?? GuiTheme.Default;
             // No band rule under the row: the title row is the body colour with a line of text on it, and a border
             // plus a rule here reads as a second frame inside the frame.

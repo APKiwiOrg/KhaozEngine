@@ -18,8 +18,9 @@ public sealed partial class TextArea
     private int _layoutFontRevision;
     private float _layoutInnerHeight;
     private WidgetPart _themeField, _themeCaret;
-    private bool _themeHover;
-    private StyleState FieldState => WidgetPaint.State(selected: IsFocused, hovered: _themeHover);
+    private WidgetPointerState _themePointer;
+    private StyleState FieldState => WidgetPaint.State(selected: IsFocused,
+        hovered: _themePointer.Hovered && _themePointer.Frame.Current(WidgetPaint.FindTheme(Font, _themeBatch)));
 
     private void DrawThemed(WidgetPaint paint)
     {

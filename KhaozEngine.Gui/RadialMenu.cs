@@ -1,3 +1,4 @@
+using KhaozEngine.Gui.Styles;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -212,7 +213,6 @@ namespace KhaozEngine.Gui
         /// </summary>
         public bool Update(Pointer pointer, float dt, bool quickSelect)
         {
-            _themePointer = pointer;
             ArgumentNullException.ThrowIfNull(pointer);
             ClearFrameFlags();
             ClearQuickSelectPreview();
@@ -225,6 +225,11 @@ namespace KhaozEngine.Gui
                 _openingGestureLatch = false;
                 return false;
             }
+
+            var theme = WidgetPaint.FindTheme(null, _themeBatch);
+            _themeUpdate = WidgetFrameState.From(theme);
+            _themePressed = theme is not null && pointer.IsDown
+                ? EntryAt(pointer.PressOrigin, _center, _entries.Length, Metrics) : -1;
 
             _sheenPhase = NormalizePhase(_sheenPhase + MathF.Max(0f, dt) * Metrics.SheenSpeed);
 

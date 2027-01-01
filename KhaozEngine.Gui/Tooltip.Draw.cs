@@ -62,14 +62,14 @@ public sealed partial class Tooltip
                 // The body face shares TitleScale with the left title, including its right-edge measurement.
                 float rw = bodyFont.Measure(_titleRight).X * TitleScale;
                 sink.Text(false, _titleRight,
-                    new Vector2(MathF.Floor(b.Right - metrics.PadX - rw), MathF.Floor(y)),
+                    new Vector2(MathF.Floor(b.Right - metrics.Right - rw), MathF.Floor(y)),
                     GuiDraw.WithOpacity(TitleRightColor, Opacity), TitleScale);
             }
             y += titleFont.LineHeight * TitleScale + metrics.TitleGap;
             if (ShowTitleSeparator)
             {
                 float sepY = MathF.Floor(y - metrics.TitleGap * 0.5f);
-                sink.Fill(new Rect(b.X + metrics.PadX, sepY, b.Width - metrics.PadX * 2f, 1f),
+                sink.Fill(new Rect(b.X + metrics.PadX, sepY, b.Width - metrics.Horizontal, 1f),
                     GuiDraw.WithOpacity(SeparatorColor, Opacity));
             }
         }

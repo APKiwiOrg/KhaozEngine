@@ -248,6 +248,7 @@ namespace KhaozEngine.Gui
         /// <returns>True on the frame a tap moved the active tab.</returns>
         public bool Update(Pointer pointer)
         {
+            _themeUpdate = WidgetFrameState.From(WidgetPaint.FindTheme(Font, _themeBatch));
             ChangedThisFrame = false;
             if (BlocksPointer) pointer.BlockRegion(ContentBounds);
             _hoverIndex = _pressIndex = -1;

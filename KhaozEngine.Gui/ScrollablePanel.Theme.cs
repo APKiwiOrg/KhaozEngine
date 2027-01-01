@@ -18,20 +18,37 @@ public sealed partial class ScrollablePanel
     /// <summary>The scrollbar style name in the canvas theme, defaulting to scrollbar.</summary>
     public string? ScrollbarStyleName { get; set; }
 
+    /// <summary>The window theme to use for layout before the first draw.</summary>
+    public WindowTheme? Theme { get; set; }
+
     private SpriteBatch? _themeBatch;
+    private WindowTheme? LayoutTheme => _themeBatch is null ? Theme : WidgetPaint.FindTheme(null, _themeBatch);
     private WidgetPart _themePanel, _themeHeader, _themeScrim, _themeScroll, _themeThumb;
-    private bool _scrollHover;
+    private WidgetPointerState _scrollHover;
 
     private string PanelStyle => StyleName ?? "list";
 
     private (float Height, float Spacing) RowMetrics()
     {
-        if (!WidgetMetrics.TryGet(null, _themeBatch, "list.row", out var metrics)) return (ItemHeight, ItemSpacing);
-        float height = ItemHeight;
-        if (height == 40)
-            height = MathF.Max(metrics.Minimum.Y, WidgetPaint.PartFont(null, _themeBatch, "list.row")!.LineHeight + 2 * metrics.PadY);
-        return (height, ItemSpacing == 4 ? metrics.Gap : ItemSpacing);
+        var theme = LayoutTheme;
+        if (!WidgetMetrics.TryGet(theme, "list.row", out var row)) return (ItemHeight, ItemSpacing);
+        WidgetMetrics.TryGet(theme, PanelStyle, out var panel);
+        return (_setItemHeight ?? MathF.Max(row.Minimum.Y,
+            theme!.PartFont("list.row", ThemePass.Default).LineHeight + row.Vertical), _setItemSpacing ?? panel.Gap);
     }
+
+    private Rect RowsBounds
+    {
+        get
+        {
+            Rect body = ContentBounds;
+            return body with { Width = body.Width - ScrollbarWidth(body) };
+        }
+    }
+
+    private float ScrollbarWidth(Rect body) =>
+        MaxScroll > 0 && body.Width > 0 && WidgetMetrics.TryGet(LayoutTheme, ScrollbarStyleName ?? "scrollbar", out var metrics)
+            ? MathF.Min(body.Width, MathF.Max(8, metrics.Minimum.X)) : 0;
 
     private void DrawThemed(WidgetPaint paint)
     {
@@ -43,9 +60,9 @@ public sealed partial class ScrollablePanel
         Rect body = ContentBounds;
         if (MaxScroll <= 0 || body.Height <= 0 || body.Width <= 0) return;
         string style = ScrollbarStyleName ?? "scrollbar";
-        float width = MathF.Min(body.Width, MathF.Max(8, paint.Minimum(style).X));
+        float width = ScrollbarWidth(body);
         Rect track = new(body.Right - width, body.Y, width, body.Height);
-        StyleState state = WidgetPaint.State(hovered: _scrollHover);
+        StyleState state = WidgetPaint.State(hovered: paint.Hovered(_scrollHover));
         var bar = paint.Begin(track, style, state, ref _themeScroll, opacity: TransitionAlpha);
         Rect inside = bar.Content;
         string thumbStyle = ScrollbarStyleName is null ? "scrollbar.knob" : style + ".knob";

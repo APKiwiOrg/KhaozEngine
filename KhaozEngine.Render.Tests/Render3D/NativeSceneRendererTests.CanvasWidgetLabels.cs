@@ -68,7 +68,7 @@ public sealed partial class NativeSceneRendererTests
             Reference(2, caption, word, Centre(2));
             Reference(3, caption, word, Centre(3));
             float inputTop = Row(4).Y + (Row(4).Height - caption.LineHeight) / 2;
-            float inputBaseline = MathF.Floor(inputTop + ((ThemeFontSource)caption.CanvasSource!).Baseline);
+            float inputBaseline = MathF.Round(inputTop + ((ThemeFontSource)caption.CanvasSource!).Baseline, MidpointRounding.AwayFromZero);
             Reference(4, caption, word, Row(4).X + 8, inputBaseline - caption.Ascent);
             Reference(5, caption, word, Row(5).X + 8);
             Reference(6, numeric, number, Row(6).X + 6);

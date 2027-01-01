@@ -26,7 +26,7 @@ internal static class ThemeTextFormat
         return new(target - place, Edge(shadow.Soft, factor), ThemeBoxPaint.WithAlpha(shadow.Color, opacity));
     }
 
-    internal static float BaselineAt(double top, double above, float factor) => (float)Math.Floor((top + above) * factor);
+    internal static float BaselineAt(double top, double above, float factor) => (float)Math.Floor((top + above) * factor + 0.5);
 
     private static float Edge(float units, float factor) =>
         (float)Math.Min((double)units * factor, CanvasTextFormat.EdgeLimit);
@@ -44,6 +44,7 @@ internal static class ThemeTextFormat
     internal static float BaselineOffset(in TextLook look, NativeFont face, float scale = 1)
     {
         Vector2 metrics = face.VerticalMetrics(look.Size * scale);
+        // CSS line boxes use pixel-rounded font metrics before positioning the baseline.
         float ascent = ThemePixels.Round(metrics.X);
         float descent = ThemePixels.Round(metrics.Y);
         return MathF.Floor((LineHeight(look) * scale + ascent - descent) * 0.5f);

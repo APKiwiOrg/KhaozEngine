@@ -82,6 +82,10 @@ namespace KhaozEngine.Gui
     public struct TooltipMetrics
     {
         public float PadX, PadY, TitleGap, LineSpacing, AnchorOffsetY, Margin, TopMargin;
+        internal float? RightPad, BottomPad;
+        internal float Right => RightPad ?? PadX;
+        internal float Horizontal => PadX + Right;
+        internal float Vertical => PadY + (BottomPad ?? PadY);
         /// <summary>Gap between the left title and the optional right-aligned title value (two-column header).</summary>
         public float TitleRightGap;
         /// <summary>
@@ -340,8 +344,8 @@ namespace KhaozEngine.Gui
             if (hasTitle) contentH += titleFont.LineHeight * titleScale + m.TitleGap;
             contentH = body.AccumulateHeight(contentH, m.LineSpacing);
 
-            float w = MathF.Max(minimum.X, contentW + m.PadX * 2f);
-            float h = MathF.Max(minimum.Y, contentH + m.PadY * 2f);
+            float w = MathF.Max(minimum.X, contentW + m.Horizontal);
+            float h = MathF.Max(minimum.Y, contentH + m.Vertical);
             if (bounded)
             {
                 // The cap governs the wrappable body. A two-column title row (left name + right-aligned value)
@@ -349,7 +353,7 @@ namespace KhaozEngine.Gui
                 // overlap the value; that floor can exceed the cap. A one-column title has nothing to the right,
                 // so it just clips at the cap.
                 float cap = maxWidth;
-                if (!string.IsNullOrEmpty(titleRight)) cap = MathF.Max(cap, titleRowW + m.PadX * 2f);
+                if (!string.IsNullOrEmpty(titleRight)) cap = MathF.Max(cap, titleRowW + m.Horizontal);
                 w = MathF.Min(w, cap);
             }
 
@@ -375,7 +379,7 @@ namespace KhaozEngine.Gui
         /// <summary>The body word-wrap budget (design px) for a given bubble-width cap: the cap minus horizontal
         /// padding, or <see cref="float.PositiveInfinity"/> when unbounded. One source so bounds and draw agree.</summary>
         static float ContentWidthCap(float maxWidth, TooltipMetrics m) =>
-            (maxWidth > 0f && !float.IsInfinity(maxWidth)) ? MathF.Max(0f, maxWidth - m.PadX * 2f) : float.PositiveInfinity;
+            (maxWidth > 0f && !float.IsInfinity(maxWidth)) ? MathF.Max(0f, maxWidth - m.Horizontal) : float.PositiveInfinity;
 
         /// <summary>The effective bubble-width cap (design px) from <see cref="MaxWidth"/> / <see cref="MaxWidthFraction"/>;
         /// <see cref="float.PositiveInfinity"/> when neither is set. The smaller of the two positive caps wins.</summary>

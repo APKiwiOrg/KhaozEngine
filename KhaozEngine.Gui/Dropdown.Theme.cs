@@ -22,14 +22,16 @@ public sealed partial class Dropdown
     private WidgetPart _themeTrigger, _themeMenu, _themeScrollbar;
     private WidgetPart[]? _themeOptions;
     private bool _themeFocus;
-    private Pointer? _themePointer;
+    private WidgetPointerState _themePointer;
+    private SpriteBatch? _themeBatch;
+    private int _themeHoverRow = -1, _themePressRow = -1;
 
     private void DrawThemed(WidgetPaint paint)
     {
         if (Opacity <= 0) return;
         var trigger = paint.Begin(TriggerBounds, StyleName ?? "dropdown",
-            WidgetPaint.State(pressed: _themePointer?.IsPressingIn(TriggerBounds) == true, selected: IsOpen, hovered: _themePointer?.IsHoveringIn(TriggerBounds) == true), ref _themeTrigger,
-            focus: _themeFocus, opacity: Opacity, padX: 6);
+            WidgetPaint.State(pressed: paint.Pressed(_themePointer), selected: IsOpen, hovered: paint.Hovered(_themePointer)), ref _themeTrigger,
+            focus: _themeFocus && paint.Current(_themePointer.Frame), opacity: Opacity, padX: 6);
         Vector4? ink = WidgetPaint.CallerColor(TextColor, _defaultInk);
         Rect content = trigger.Content;
         if (ShowChevron)
@@ -46,7 +48,20 @@ public sealed partial class Dropdown
         paint.End(trigger);
     }
 
-    private void DrawThemedOverlay(WidgetPaint paint, Pointer pointer, Rect list)
+    private void CaptureOptionStates(Pointer pointer)
+    {
+        int first = FirstVisibleIndex, end = first + VisibleOptionCount;
+        for (int i = first; i < end; i++)
+        {
+            Rect bounds = OptionBounds(i);
+            if (!pointer.IsPointerIn(bounds)) continue;
+            _themeHoverRow = i;
+            if (pointer.IsPressingIn(bounds)) _themePressRow = i;
+            return;
+        }
+    }
+
+    private void DrawThemedOverlay(WidgetPaint paint, Rect list)
     {
         if (Opacity <= 0) return;
         _themeOptions ??= new WidgetPart[_options.Count];
@@ -54,13 +69,13 @@ public sealed partial class Dropdown
         var menu = paint.Begin(list, MenuStyleName ?? "menu", StyleState.Rest, ref _themeMenu, opacity: Opacity);
         paint.BeginClip(list);
         int first = FirstVisibleIndex, end = first + VisibleOptionCount;
+        bool current = paint.Current(_themePointer.Frame);
         for (int i = first; i < end; i++)
         {
             Rect row = PopupViewport.HasValue ? _popup.RowBounds(i) : OptionBounds(i);
-            Rect hit = OptionBounds(i);
             bool selected = i == SelectedIndex;
             var entry = paint.Begin(row, RowStyleName ?? "menu.row",
-                WidgetPaint.State(pressed: pointer.IsPressingIn(hit), selected: selected, hovered: pointer.IsPointerIn(hit)),
+                WidgetPaint.State(pressed: current && i == _themePressRow, selected: selected, hovered: current && i == _themeHoverRow),
                 ref _themeOptions[i], focus: i == HighlightedIndex, opacity: Opacity, padX: 6);
             Vector4? ink = selected ? WidgetPaint.CallerColor(SelectedTextColor, _defaultSelectedInk) :
                 WidgetPaint.CallerColor(TextColor, _defaultInk);

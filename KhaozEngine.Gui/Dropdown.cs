@@ -132,7 +132,8 @@ namespace KhaozEngine.Gui
         public bool Update(Pointer pointer, float wheelDelta)
         {
             _themeFocus = false;
-            _themePointer = pointer;
+            _themeHoverRow = _themePressRow = -1;
+            _themePointer = WidgetPointerState.Read(WidgetPaint.FindTheme(null, _themeBatch), pointer, TriggerBounds);
             WasChanged = false;
             WheelConsumed = false;
             ResolvePopup();
@@ -191,6 +192,7 @@ namespace KhaozEngine.Gui
                 pointer.ConsumeGesture();
                 IsOpen = false;
             }
+            if (IsOpen && _themePointer.Frame.Theme is not null) CaptureOptionStates(pointer);
             return false;
         }
 
@@ -320,6 +322,7 @@ namespace KhaozEngine.Gui
         /// <summary>Draw the trigger (current label, and a chevron when <see cref="ShowChevron"/>). Safe to call inside a clip region.</summary>
         public void Draw(SpriteBatch batch, Texture2D white, SpriteFont font)
         {
+            _themeBatch = batch;
             if (WidgetPaint.TryOpen(batch, out WidgetPaint paint)) { DrawThemed(paint); return; }
             if (IsOpen) GuiDraw.HoverGlow(batch, white, TriggerBounds, Style);
             GuiDraw.FillStyled(batch, white, TriggerBounds, Style with { BorderThickness = 1f },
@@ -342,7 +345,7 @@ namespace KhaozEngine.Gui
             if (!IsOpen) return;
             Rect list = PopupBounds;
             if (list.Width <= 0 || list.Height <= 0) return;
-            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint)) { DrawThemedOverlay(paint, pointer, list); return; }
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint)) { DrawThemedOverlay(paint, list); return; }
             if (PopupViewport is Rect viewport) batch.SetScissor(viewport);
             GuiDraw.FillStyled(batch, white, list, Style with { BorderThickness = 1f },
                 GuiDraw.WithOpacity(ListBackground, Opacity), GuiDraw.WithOpacity(Border, Opacity));

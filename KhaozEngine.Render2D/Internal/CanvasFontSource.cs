@@ -6,6 +6,7 @@ namespace KhaozEngine.Render2D.Internal;
 internal abstract class CanvasFontSource
 {
     internal abstract CanvasFontMetrics Get();
+    internal abstract int Revision { get; }
 }
 
 internal readonly record struct CanvasFontMetrics(

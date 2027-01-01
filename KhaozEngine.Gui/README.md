@@ -1427,6 +1427,20 @@ A custom loop can call `WindowTheme.BeginFrame` before command recording, with i
 in milliseconds and pass scale. `GameApp` supplies the effective UI scale before `OnUpdate`. A headless
 `Render2DSnapshot.Capture` can attach in its setup callback.
 
+An attached theme starts supplying widget metrics and states after its first prepared frame. Dispose
+`WindowTheme` between frames. Replace fonts borrowed from the old theme when attaching another theme.
+For layout before the first draw, `SlotGrid.Theme` and `ScrollablePanel.Theme` can name the intended
+window theme. Subsequent layout follows the last batch that drew the widget.
+
+`WindowTheme.Frame(style)` supplies the window insets, title height, and close-button size for `PanelFrame`.
+Use the same metrics for drawing and hit-testing. Scrollable lists reserve room beside their item bounds for the
+themed scrollbar. The `list`, `menu`, and `slots` styles own the gaps between rows, menu entries, and cells.
+A row or slot style owns spacing inside its part.
+
+`Render2DSurface.CaptureToTexture` and `CaptureToRgba` draw with a separate batch. For a themed capture,
+attach and prepare a theme on a headless snapshot target before recording. Widget layout follows that target
+until the widget draws in its window again.
+
 ### Theme files
 
 The built-in `plain` theme is available without a folder. Both of its font names, `plain` and `strong`, use the
@@ -1454,7 +1468,7 @@ existing contracts. When no native theme is active, controls use the regular spr
 | ScrollablePanel | `list`, `list.group`, `scrollbar`, `scrollbar.knob`, `scrim` |
 | ContextMenu, Tooltip, ToastView | `menu`, `menu.row`, `menu.title`, `tooltip`, `tooltip.title`, `tooltip.divider`, `toast` and its severity and timer styles |
 | PopupPanel, PanelFrame | `dialog` or `window`, `window.title`, `window.close`, `window.footer`, `scrim` |
-| SlotGrid, GuiDragContext | `slot`, `slot.empty`, `slot.drop`, `slot.count`, `slot.key`, `slot.cooldown`, `drag` |
+| SlotGrid, GuiDragContext | `slots`, `slot`, `slot.empty`, `slot.drop`, `slot.count`, `slot.key`, `slot.cooldown`, `drag` |
 | RadialMenu, ChatBox, DraggableBottomSheet | `radial.segment`, `radial.centre`, `chat`, `chat.input`, `sheet`, `sheet.handle` |
 
 When drawing a long list, iterate from `ScrollablePanel.VisibleItems.Start` up to its exclusive `End`.

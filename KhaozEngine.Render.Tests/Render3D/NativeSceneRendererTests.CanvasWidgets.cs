@@ -84,6 +84,8 @@ public sealed partial class NativeSceneRendererTests
         AssertCanvasRgb(surface, pixels, 29, 17, 64, 0, 32);
         AssertCanvasRgb(surface, pixels, 33, 17, 128, 64, 0);
         AssertCanvasRgb(surface, pixels, 38, 17, 128, 0, 32);
+        CanvasRestoresForgottenClips(surface, theme, region);
+        OverlayWidgetsUseThemeGeometryAndState(device);
     }
 
     private sealed class TestCanvasWindow(Rect bounds, Action<SpriteBatch> draw) : IStackWindow
@@ -209,8 +211,8 @@ public sealed partial class NativeSceneRendererTests
             if (down) held.Add(MouseButton.Left);
             pointer.Update(new InputState(new HashSet<Key>(), new HashSet<Key>(), new HashSet<Key>(),
                 held, new HashSet<MouseButton>(), point, Vector2.Zero, 0, surface.Width, surface.Height));
-            target.Update(pointer);
             theme.BeginFrame(surface.Width, surface.Height, 1, milliseconds, steady: false);
+            target.Update(pointer);
             surface.Record(() =>
             {
                 surface.Batch.Begin();

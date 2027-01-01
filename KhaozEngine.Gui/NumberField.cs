@@ -141,7 +141,7 @@ namespace KhaozEngine.Gui
             input.BlockInputRegion(Bounds);   // reserve the region even when disabled
 
             Pointer pointer = input.Pointer;
-            _themePointer = pointer;
+            _themePointer = WidgetPointerState.Read(WidgetPaint.FindTheme(null, _themeBatch), pointer, Bounds);
             if (pointer.IsJustPressed) _scrubbedThisGesture = false;   // a fresh press clears the scrub-then-tap guard
 
             if (!Enabled)
@@ -296,6 +296,7 @@ namespace KhaozEngine.Gui
         /// a 1x1 white texture and <paramref name="font"/> renders the numeric text.</summary>
         public void Draw(SpriteBatch batch, Texture2D white, SpriteFont font)
         {
+            _themeBatch = batch;
             if (WidgetPaint.TryOpen(batch, out WidgetPaint paint)) { DrawThemed(paint, font); return; }
             Vector4 body = !Enabled ? DisabledColor : BackgroundColor;
             Vector4 border = IsEditing && Enabled ? BorderEditingColor : BorderColor;

@@ -1,3 +1,4 @@
+using KhaozEngine.Render2D;
 using System;
 using System.Numerics;
 using KhaozEngine.Gpu;
@@ -8,6 +9,7 @@ namespace KhaozEngine.Gui.Styles;
 internal readonly record struct ThemeBox(Vector4 Bounds, Vector4 Radii, Vector2 Move, StyleNumber Style, ThemeBlend Blend, bool Focus, bool Window)
 {
     internal float Opacity { get; init; } = 1;
+    internal Vector4? Scissor { get; init; }
     internal Vector4? Fill { get; init; }
     internal ThemeBorder? Border { get; init; }
 }
@@ -24,29 +26,33 @@ internal sealed class ThemeDrawing(CanvasRows rows)
     private double _clock;
     private bool _steady;
 
-    internal void BeginFrame(ThemeAssets assets, double milliseconds, bool steady) =>
+    internal bool BeginFrame(ThemeAssets assets, double milliseconds, bool steady) =>
         BeginFrame(assets.Styles, assets.Atlas, assets.DrawingFactor, milliseconds, steady);
 
-    internal void BeginFrame(ThemeStyles styles, ThemeAtlas atlas, float factor, double milliseconds, bool steady)
+    internal bool BeginFrame(ThemeStyles styles, ThemeAtlas atlas, float factor, double milliseconds, bool steady)
     {
         if (!double.IsFinite(milliseconds) || milliseconds < 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
         if (!float.IsFinite(factor) || factor <= 0) throw new ArgumentOutOfRangeException(nameof(factor));
-        _lights.BeginFrame();
+        bool leftOpen = _lights.BeginFrame();
         _styles = styles;
         _atlas = atlas;
         _factor = factor;
         _clock = milliseconds;
         _steady = steady;
+        return leftOpen;
     }
 
     internal bool FrontWindow => _lights.FrontWindow;
 
-    internal void BeginWindow(Vector4 bounds, bool front = true) => _lights.BeginWindow(Pixels(bounds), front);
+    internal void BeginWindow(Vector4 bounds, bool front = true, int scissorDepth = 0) => _lights.BeginWindow(Pixels(bounds), front, scissorDepth);
 
-    internal void EndWindow() => _lights.EndWindow(_atlas, _pictures, _factor, _clock, _steady);
+    internal void EndWindow(SpriteBatch? batch = null, Matrix3x2 transform = default) =>
+        _lights.EndWindow(_atlas, _pictures, _factor, _clock, _steady, batch, transform);
 
-    internal void BeginScroll(Vector4 bounds, ThemeCorners corners = default, bool applyRows = true) =>
-        _lights.BeginScroll(Pixels(bounds), ThemeBoxPaint.Scaled(corners, _factor), applyRows);
+    internal bool EndRegion(SpriteBatch batch) => _lights.EndRegion(batch);
+
+    internal void BeginScroll(Vector4 bounds, ThemeCorners corners = default, bool applyRows = true, int scissorDepth = 0) =>
+        _lights.BeginScroll(Pixels(bounds), ThemeBoxPaint.Scaled(corners, _factor), applyRows, scissorDepth);
 
     internal void EndScroll() => _lights.EndScroll();
 
@@ -72,16 +78,16 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         return drawing;
     }
 
-    internal void EndBox(in ThemeBox draw)
+    internal void EndBox(in ThemeBox draw, Vector4? scissor = null)
     {
         if (draw.Bounds.Z <= 0 || draw.Bounds.W <= 0) return;
         ref readonly StyleLook from = ref _styles.Look(draw.Style, draw.Blend.From);
         ref readonly StyleLook to = ref _styles.Look(draw.Style, draw.Blend.To);
-        Front(draw, from, to);
+        Front(draw with { Scissor = scissor }, from, to);
         if (draw.Focus)
         {
             ref readonly StyleLook focus = ref _styles.Look(draw.Style, StyleState.Focus);
-            var overlay = draw with { Radii = ThemeBoxPaint.Scaled(focus.Radius, _factor), Blend = ThemeBlend.At(StyleState.Focus), Fill = null, Border = null };
+            var overlay = draw with { Radii = ThemeBoxPaint.Scaled(focus.Radius, _factor), Blend = ThemeBlend.At(StyleState.Focus), Fill = null, Border = null, Scissor = scissor };
             Back(overlay, focus, focus);
             Front(overlay, focus, focus);
         }
@@ -128,7 +134,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         ref readonly StyleLook look = ref _styles.Look(fill, state);
         Vector4 moved = Pixels(bounds + new Vector4(look.Move, 0, 0));
         Vector4 clip = ThemeBarClip.Bounds(moved, full.X + cut, look, _styles.Table, _atlas, _factor);
-        _lights.BeginScroll(clip, default, applyRows: true);
+        _lights.BeginScroll(clip, default, applyRows: true, scissorDepth: 0);
         Box(bounds, fill, state);
         _lights.EndScroll();
         float x = (full.X + cut) / _factor - frontSize.X * 0.5f;
@@ -208,7 +214,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         opacity *= draw.Opacity;
         if (opacity <= 0) return;
         if (light)
-            _lights.Add(picture, draw.Bounds, opacity, second, share, draw.Window);
+            _lights.Add(picture, draw.Bounds, opacity, second, share, draw.Window, draw.Scissor);
         else
             _pictures.Draw(_atlas, picture, draw.Bounds, _factor, _clock, _steady, opacity, 0, second, share, draw.Fill);
     }

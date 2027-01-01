@@ -44,11 +44,12 @@ public sealed class ThemeTextDrawingTests
     }
 
     [Theory]
-    [InlineData(1f, 0, 0, 27)]
-    [InlineData(1.25f, 4, 0.5f, 51)]
-    [InlineData(1.5f, 8, 1, 82)]
-    [InlineData(2f, 2, 1, 54)]
-    public void Text_anchors_the_line_box_and_uses_the_css_baseline(float factor, int anchor, float horizontal, float baseline)
+    [InlineData(1f, 0, 0, 0)]
+    [InlineData(1.25f, 4, 0.5f, 0.5f)]
+    [InlineData(1.5f, 8, 1, 1)]
+    [InlineData(2f, 2, 1, 0)]
+    public void Text_anchors_the_line_box_and_rounds_the_baseline_once_in_device_pixels(float factor, int anchor,
+        float horizontal, float vertical)
     {
         using var rig = new Rig(factor);
         rig.Text.Text(rig.Assets, rig.Caption, "AV", rig.Bounds, rig.Layout, (ThemeTextAnchor)anchor);
@@ -57,8 +58,14 @@ public sealed class ThemeTextDrawingTests
         var lineStyle = rig.Rows.Tables.Texts[0].style;
         float width = face.Measure("AV", lineStyle);
         ref readonly var row = ref rig.Rows.Written[1];
-        float actualBaseline = row.bounds[1] + face.Metrics(lineStyle.size).ascent;
-        Assert.Equal(baseline, actualBaseline, 4);
+        var logical = face.VerticalMetrics(lineStyle.size / factor);
+        float height = rig.Assets.Styles.Look(rig.Caption).LineHeight;
+        float ascent = MathF.Round(logical.X, MidpointRounding.AwayFromZero);
+        float descent = MathF.Round(logical.Y, MidpointRounding.AwayFromZero);
+        float baselineInLine = MathF.Floor((height + ascent - descent) / 2);
+        float top = rig.Bounds.Y + (rig.Bounds.W - height) * vertical;
+        float baseline = MathF.Round((top + baselineInLine) * factor, MidpointRounding.AwayFromZero);
+        Assert.Equal(baseline, row.bounds[1] + face.Metrics(lineStyle.size).ascent, 4);
         Assert.Equal(rig.Bounds.X * factor + (rig.Bounds.Z * factor - width) * horizontal, row.bounds[0], 4);
         Assert.Equal((uint)KHAOZ_CANVAS_CLIP_BEGIN, rig.Rows.Written[0].kind);
         Assert.Equal(rig.Bounds.Z * factor, rig.Rows.Written[0].bounds[2]);

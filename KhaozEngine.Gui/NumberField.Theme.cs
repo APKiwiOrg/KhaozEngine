@@ -18,7 +18,8 @@ public sealed partial class NumberField
 
     private WidgetPart _themeField, _themeCaret, _themeSelection;
     private readonly Vector4 _defaultInk = GuiTheme.Default.Text, _defaultDisabledInk = GuiTheme.Default.TextDisabled;
-    private Pointer? _themePointer;
+    private WidgetPointerState _themePointer;
+    private SpriteBatch? _themeBatch;
     private readonly Vector4 _defaultCaret = GuiTheme.Default.AccentBright;
     private string? _themeValueText;
     private float _themeValue;
@@ -28,7 +29,7 @@ public sealed partial class NumberField
     {
         if (Opacity <= 0) return;
         string style = StyleName ?? "field";
-        var box = paint.Begin(Bounds, style, WidgetPaint.State(Enabled, IsScrubbing, IsEditing, _themePointer?.IsHoveringIn(Bounds) == true),
+        var box = paint.Begin(Bounds, style, WidgetPaint.State(Enabled, IsScrubbing, IsEditing, paint.Hovered(_themePointer)),
             ref _themeField, focus: IsEditing, opacity: Opacity, padX: PadX);
         SpriteFont text = paint.Font(font, style, equalFigures: true, state: box.Draw.Blend.Current);
         string shown = IsEditing ? _editBuffer : DisplayValue();

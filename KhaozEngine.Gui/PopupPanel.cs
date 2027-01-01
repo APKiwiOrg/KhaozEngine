@@ -197,6 +197,7 @@ namespace KhaozEngine.Gui
 
             _rows.Clear();
             _rows.AddRange(rows);
+            _themeRowsValid = false;
             _scrollOffset = 0f;
         }
 
@@ -223,6 +224,7 @@ namespace KhaozEngine.Gui
 
         float ContentHeight(float contentWidth)
         {
+            if (LayoutTheme is not null) return ThemedContentHeight(contentWidth);
             float h = 0f;
             foreach (var r in _rows)
                 h += RowHeightOf(r, contentWidth);
@@ -239,12 +241,12 @@ namespace KhaozEngine.Gui
             RequireViewport();
             int footerCount = _footerButtons.Count;
             float footerMinWidth = footerCount > 0
-                ? MathF.Min(Viewport.X, footerCount * BtnW + (footerCount - 1) * BtnGap + LayoutPadding * 2f)
+                ? MathF.Min(Viewport.X, footerCount * BtnW + (footerCount - 1) * BtnGap + LayoutHorizontal)
                 : 0f;
             float panelW = MathF.Max(Viewport.X * WidthFraction, footerMinWidth);
             float maxH = Viewport.Y * MaxHeightFraction;
-            float contentW = MathF.Max(1f, panelW - LayoutPadding * 2f);
-            float totalH = Math.Clamp(LayoutTitleHeight + ContentHeight(contentW) + FooterHeight + LayoutPadding * 2f, MinHeight, maxH);
+            float contentW = MathF.Max(1f, panelW - LayoutHorizontal);
+            float totalH = Math.Clamp(LayoutTitleHeight + ContentHeight(contentW) + LayoutFooterHeight + LayoutVertical, MinHeight, maxH);
             float x = (Viewport.X - panelW) * 0.5f;
             float y = (Viewport.Y - totalH) * 0.4f;   // slightly above center
             return new Rect(x, y, panelW, totalH);
@@ -272,28 +274,29 @@ namespace KhaozEngine.Gui
         public Rect ContentRect()
         {
             Rect p = PanelRect();
-            float top = p.Y + LayoutTitleHeight + LayoutPadding;
-            float bottom = p.Bottom - FooterHeight - LayoutPadding;
-            return new Rect(p.X + LayoutPadding, top, p.Width - LayoutPadding * 2f, MathF.Max(0f, bottom - top));
+            Vector4 pad = LayoutInsets;
+            float top = p.Y + LayoutTitleHeight + pad.Y;
+            float bottom = p.Bottom - LayoutFooterHeight - pad.W;
+            return new Rect(p.X + pad.X, top, p.Width - LayoutHorizontal, MathF.Max(0f, bottom - top));
         }
 
         const float BtnW = 130f, BtnH = 30f, BtnGap = 10f;
 
         // When both footer buttons share the row they shrink to fit a narrow panel: half the inner width less the gap,
         // capped at the fixed BtnW. A wide panel keeps the full 130 so single-and-wide layouts stay byte-identical.
-        float TwoButtonWidth(Rect p) => MathF.Min(BtnW, (p.Width - LayoutPadding * 2f - BtnGap) * 0.5f);
+        float TwoButtonWidth(Rect p) => MathF.Min(BtnW, (p.Width - LayoutHorizontal - BtnGap) * 0.5f);
 
         /// <summary>The dismiss button rectangle (left button when a primary action is shown, else centered).</summary>
         public Rect DismissBounds()
         {
             Rect p = PanelRect();
-            float by = p.Bottom - FooterHeight + (FooterHeight - BtnH) * 0.5f;
+            float by = LayoutFooter(p).Y + (LayoutFooterHeight - LayoutButtonHeight) * 0.5f;
             if (!ShowPrimaryAction)
-                return new Rect(p.X + (p.Width - BtnW) * 0.5f, by, BtnW, BtnH);
+                return new Rect(p.X + (p.Width - BtnW) * 0.5f + LayoutInsetShift, by, BtnW, LayoutButtonHeight);
             float w = TwoButtonWidth(p);
             float total = w * 2f + BtnGap;
-            float bx = p.X + (p.Width - total) * 0.5f;
-            return new Rect(bx, by, w, BtnH);
+            float bx = p.X + (p.Width - total) * 0.5f + LayoutInsetShift;
+            return new Rect(bx, by, w, LayoutButtonHeight);
         }
 
         /// <summary>The primary-action button rectangle (right of dismiss); empty when not shown.</summary>
@@ -301,13 +304,13 @@ namespace KhaozEngine.Gui
         {
             if (!ShowPrimaryAction) return new Rect(0, 0, 0, 0);
             Rect d = DismissBounds();
-            return new Rect(d.Right + BtnGap, d.Y, d.Width, BtnH);
+            return new Rect(d.Right + BtnGap, d.Y, d.Width, LayoutButtonHeight);
         }
 
         // Fixed BtnW per footer button, generalizing TwoButtonWidth to N: only shrinks below BtnW when the panel
         // (already possibly widened by PanelRect to fit them) is still narrower than N buttons need.
         float FooterButtonWidth(Rect p, int n) =>
-            n <= 1 ? BtnW : MathF.Min(BtnW, (p.Width - LayoutPadding * 2f - BtnGap * (n - 1)) / n);
+            n <= 1 ? BtnW : MathF.Min(BtnW, (p.Width - LayoutHorizontal - BtnGap * (n - 1)) / n);
 
         /// <summary>
         /// Footer button rectangles when <see cref="FooterButtons"/> is non-empty, right-to-left: index 0 is the
@@ -321,11 +324,11 @@ namespace KhaozEngine.Gui
             Rect p = PanelRect();
             float w = FooterButtonWidth(p, n);
             float total = w * n + BtnGap * (n - 1);
-            float by = p.Bottom - FooterHeight + (FooterHeight - BtnH) * 0.5f;
-            float leftX = p.X + (p.Width - total) * 0.5f;
+            float by = LayoutFooter(p).Y + (LayoutFooterHeight - LayoutButtonHeight) * 0.5f;
+            float leftX = p.X + (p.Width - total) * 0.5f + LayoutInsetShift;
             var bounds = new Rect[n];
             for (int i = 0; i < n; i++)
-                bounds[i] = new Rect(leftX + (n - 1 - i) * (w + BtnGap), by, w, BtnH);
+                bounds[i] = new Rect(leftX + (n - 1 - i) * (w + BtnGap), by, w, LayoutButtonHeight);
             return bounds;
         }
 
@@ -351,6 +354,7 @@ namespace KhaozEngine.Gui
             // it is a supported use, and there a click on the dimmed area used to reach the UI underneath.
             pointer.BlockRegion(ScrimRect());
 
+            CaptureActionStates(pointer);
             Rect content = ContentRect();
             if (wheelDelta != 0f && pointer.IsPointerIn(content))
             {
@@ -428,7 +432,7 @@ namespace KhaozEngine.Gui
             _themeBatch = batch;
             if (WidgetPaint.TryOpen(batch, out var paint))
             {
-                DrawThemed(batch, white, pointer, paint);
+                DrawThemed(paint);
                 return;
             }
             Rect p = PanelRect();

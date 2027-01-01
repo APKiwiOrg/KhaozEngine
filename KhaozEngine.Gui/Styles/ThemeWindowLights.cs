@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Numerics;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render2D.Internal;
 
 namespace KhaozEngine.Gui.Styles;
@@ -12,55 +12,78 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
     private const int NoClip = -1;
     private const int MaxClipDepth = 32;
 
-    private readonly record struct Window(Vector4 Bounds, int Start, int Clip, bool Front);
-    private readonly record struct Clip(Vector4 Bounds, Vector4 Radii, int Parent, int Depth, bool ApplyRows);
-    private readonly record struct Light(PlacedPicture Picture, Vector4 Bounds, float Opacity, int Second, float Share, int Clip, bool Window);
+    private readonly record struct Window(Vector4 Bounds, int Start, int Clip, bool Front, int ScissorDepth);
+    private readonly record struct Clip(Vector4 Bounds, Vector4 Radii, int Parent, int Depth, bool ApplyRows, int ScissorDepth);
+    private readonly record struct Light(PlacedPicture Picture, Vector4 Bounds, float Opacity, int Second, float Share,
+        int Clip, bool Window, Vector4? Scissor);
 
     private readonly List<Window> _windows = [];
     private readonly List<Clip> _clips = [];
     private readonly List<Light> _pending = [];
     private int _clip = NoClip;
-    private bool _reportedOpenScope;
 
-    internal void BeginFrame()
+    internal bool BeginFrame()
     {
-        if (!_reportedOpenScope && (_windows.Count != 0 || _clip != NoClip))
-        {
-            Debug.WriteLine("The previous theme frame left a window or clip open.");
-            _reportedOpenScope = true;
-        }
+        bool leftOpen = _windows.Count != 0 || _clip != NoClip;
         _windows.Clear();
         _clips.Clear();
         _pending.Clear();
         _clip = NoClip;
+        return leftOpen;
     }
 
     internal bool FrontWindow => _windows.Count == 0 || _windows[^1].Front;
 
-    internal void BeginWindow(Vector4 bounds, bool front) => _windows.Add(new(bounds, _pending.Count, _clip, front));
+    internal void BeginWindow(Vector4 bounds, bool front, int scissorDepth) =>
+        _windows.Add(new(bounds, _pending.Count, _clip, front, scissorDepth));
 
-    internal void BeginScroll(Vector4 bounds, Vector4 radii, bool applyRows)
+    internal void BeginScroll(Vector4 bounds, Vector4 radii, bool applyRows, int scissorDepth)
     {
         int depth = _clip == NoClip ? 1 : _clips[_clip].Depth + 1;
         if (depth >= MaxClipDepth) throw new InvalidOperationException("The scroll clip limit has been reached.");
-        _clips.Add(new(bounds, radii, _clip, depth, applyRows));
+        _clips.Add(new(bounds, radii, _clip, depth, applyRows, scissorDepth));
         _clip = _clips.Count - 1;
         if (applyRows) rows.BeginClip(bounds, radii, Snap);
     }
 
+    private int WindowClip => _windows.Count == 0 ? NoClip : _windows[^1].Clip;
+
     internal void EndScroll()
     {
-        if (_clip == NoClip || _windows.Count != 0 && _clip == _windows[^1].Clip)
-            throw new InvalidOperationException("There is no scroll area to close in this window.");
+        if (_clip != WindowClip && _clips[_clip].ApplyRows) PopClip();
+    }
+
+    private Clip PopClip()
+    {
         Clip clip = _clips[_clip];
         _clip = clip.Parent;
         if (clip.ApplyRows) rows.EndClip();
+        return clip;
     }
 
-    internal void Add(in PlacedPicture picture, Vector4 bounds, float opacity, int second, float share, bool window)
+    internal bool EndRegion(SpriteBatch batch)
     {
-        _pending.Add(new(picture, bounds, opacity, second, share, _clip, window));
+        try
+        {
+            for (int index = _clip; index != WindowClip; index = _clips[index].Parent)
+            {
+                if (_clips[index].ApplyRows) continue;
+                if (index != _clip) Report(batch);
+                while (_clip != index) PopClip();
+                RestoreScissor(batch, PopClip().ScissorDepth);
+                return true;
+            }
+            Report(batch);
+        }
+        catch (Exception error)
+        {
+            Report(batch, error);
+        }
+        return false;
     }
+
+    internal void Add(in PlacedPicture picture, Vector4 bounds, float opacity, int second, float share, bool window, Vector4? scissor) =>
+        _pending.Add(new(picture, bounds, opacity, second, share, _clip, window, scissor));
 
     internal void EndBox(ThemeAtlas atlas, ThemePictureDrawing pictures, float factor, double clock, bool steady)
     {
@@ -70,16 +93,50 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
         _pending.Clear();
     }
 
-    internal void EndWindow(ThemeAtlas atlas, ThemePictureDrawing pictures, float factor, double clock, bool steady)
+    internal void EndWindow(ThemeAtlas atlas, ThemePictureDrawing pictures, float factor, double clock, bool steady,
+        SpriteBatch? batch, Matrix3x2 transform)
     {
-        if (_windows.Count == 0) throw new InvalidOperationException("There is no window to close.");
-        Window window = _windows[^1];
-        if (_clip != window.Clip) throw new InvalidOperationException("Close scroll areas before ending the window.");
+        if (_windows.Count == 0)
+        {
+            Report(batch);
+            return;
+        }
 
+        Window window = _windows[^1];
+        try
+        {
+            if (_clip != window.Clip || batch is not null && batch.ScissorDepth != window.ScissorDepth) Report(batch);
+            while (_clip != window.Clip) PopClip();
+            if (batch is not null) RestoreScissor(batch, window.ScissorDepth);
+            DrawWindow(window, atlas, pictures, factor, clock, steady, transform);
+        }
+        catch (Exception error) when (batch is not null)
+        {
+            Report(batch, error);
+        }
+        finally
+        {
+            _pending.RemoveRange(window.Start, _pending.Count - window.Start);
+            _windows.RemoveAt(_windows.Count - 1);
+        }
+    }
+
+    private void DrawWindow(Window window, ThemeAtlas atlas, ThemePictureDrawing pictures, float factor,
+        double clock, bool steady, Matrix3x2 transform)
+    {
         Span<int> chain = stackalloc int[MaxClipDepth];
         for (int i = window.Start; i < _pending.Count; i++)
         {
             Light light = _pending[i];
+            bool mapped = false;
+            if (light.Scissor is { } device)
+            {
+                Matrix3x2 inverse = default;
+                mapped = !transform.IsIdentity && Matrix3x2.Invert(transform, out inverse);
+                if (mapped) rows.BeginTransform(inverse);
+                rows.BeginClip(device);
+                if (mapped) rows.BeginTransform(transform);
+            }
             if (!light.Window) rows.BeginClip(window.Bounds, flags: Snap);
             int count = 0;
             for (int clip = light.Clip; clip != window.Clip; clip = _clips[clip].Parent)
@@ -92,8 +149,21 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
             pictures.Draw(atlas, light.Picture, light.Bounds, factor, clock, steady, light.Opacity, CanvasRows.Additive, light.Second, light.Share);
             for (int j = 0; j < count; j++) rows.EndClip();
             if (!light.Window) rows.EndClip();
+            if (light.Scissor.HasValue)
+            {
+                if (mapped) rows.EndTransform();
+                rows.EndClip();
+                if (mapped) rows.EndTransform();
+            }
         }
-        _pending.RemoveRange(window.Start, _pending.Count - window.Start);
-        _windows.RemoveAt(_windows.Count - 1);
     }
+
+    private static void RestoreScissor(SpriteBatch batch, int depth)
+    {
+        while (batch.ScissorDepth > depth) batch.ClearScissor();
+        batch.OpenCanvas(out _);
+    }
+
+    private static void Report(SpriteBatch? batch, Exception? error = null) =>
+        (batch?.FrameTheme as WindowTheme)?.ReportScope(error);
 }

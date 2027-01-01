@@ -27,8 +27,23 @@ public sealed partial class DraggableBottomSheet
 
     public BottomSheetOptions Options => _motion.Options;
     public Rect Bounds => new(_safeBounds.X, _safeBounds.Bottom - _motion.Height, _safeBounds.Width, _motion.Height);
-    public Rect HandleBounds => new(Bounds.X, Bounds.Y, Bounds.Width, MathF.Min(Options.HandleHeight, Bounds.Height));
-    public Rect ContentBounds => new(Bounds.X, HandleBounds.Bottom, Bounds.Width, MathF.Max(0, Bounds.Height - HandleBounds.Height));
+    public Rect HandleBounds
+    {
+        get
+        {
+            Rect bounds = InnerBounds;
+            return new(bounds.X, bounds.Y, bounds.Width, MathF.Min(Options.HandleHeight, bounds.Height));
+        }
+    }
+    public Rect ContentBounds
+    {
+        get
+        {
+            Rect bounds = InnerBounds;
+            Rect handle = HandleBounds;
+            return new(bounds.X, handle.Bottom, bounds.Width, MathF.Max(0, bounds.Bottom - handle.Bottom));
+        }
+    }
     public string CurrentDetentId => _motion.CurrentDetentId;
     public string TargetDetentId => _motion.TargetDetentId;
     public float ScrollOffset => _motion.ScrollOffset;
@@ -78,7 +93,8 @@ public sealed partial class DraggableBottomSheet
         _hasLayout = true;
         _contentHeight = contentHeight;
         // A resolver reading host state can change a detent height while both inputs stay the same.
-        changed |= _motion.ResolveChanged(safe.Height, contentHeight) && hadLayout;
+        float padding = WidgetMetrics.TryGet(null, _themeBatch, StyleName ?? "sheet", out var theme) ? theme.Vertical : 0;
+        changed |= _motion.ResolveChanged(safe.Height, contentHeight + padding) && hadLayout;
         _frameRegions.Add(Bounds);
         if (changed || input.PointerInputSuppressed || !state.WindowFocused || state.PointerCaptured
             || !ValidMapping(_coordinates) || active > 1)
@@ -348,6 +364,7 @@ public sealed partial class DraggableBottomSheet
         ArgumentNullException.ThrowIfNull(batch);
         ArgumentNullException.ThrowIfNull(drawContent);
         if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        _themeBatch = batch;
         if (WidgetPaint.TryOpen(batch, out var paint))
         {
             DrawThemed(paint, drawContent);

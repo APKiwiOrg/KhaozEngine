@@ -93,7 +93,7 @@ public sealed partial class ToastView
             wrapped = WidgetPaint.WrappedLabelHeight(Measurer as SpriteFont, _themeBatch, ToastStyle(toast.Kind), text,
                 layout.TextWidth, ref part.Body);
         }
-        return MathF.Max(layout.Minimum, 2f * layout.PadY + MathF.Ceiling(wrapped));
+        return MathF.Max(layout.Minimum, layout.Vertical + MathF.Ceiling(wrapped));
     }
 
     /// <summary>
@@ -113,11 +113,12 @@ public sealed partial class ToastView
     public bool Update(Pointer pointer)
     {
         _hovered = null;
+        _themeUpdate = WidgetFrameState.From(WidgetPaint.FindTheme(Measurer as SpriteFont, _themeBatch));
         var active = Stack.Active;
         for (int i = 0; i < active.Count; i++)
         {
             Rect bounds = GetToastBounds(i);
-            if (_hovered is null && WidgetPaint.FindTheme(Measurer as SpriteFont, _themeBatch) is not null && pointer.IsPointerIn(bounds)) _hovered = active[i];
+            if (_hovered is null && _themeUpdate.Theme is not null && pointer.IsPointerIn(bounds)) _hovered = active[i];
             pointer.BlockRegion(bounds);
             if (pointer.IsTapIn(bounds))
             {

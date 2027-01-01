@@ -39,7 +39,7 @@ public sealed partial class NativeSceneRendererTests
             var expected = new CanvasRows();
             var style = new khaoz_text_style { size = 16 * factor };
             expected.BeginClip(bounds * factor);
-            float baseline = System.MathF.Floor(18 * factor);
+            float baseline = System.MathF.Round(18 * factor, System.MidpointRounding.AwayFromZero);
             expected.Text(face, letters, new(bounds.X * factor, baseline - face.Metrics(style.size).ascent), style, Vector4.One);
             expected.EndClip();
 

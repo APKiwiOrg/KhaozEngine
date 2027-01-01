@@ -126,6 +126,7 @@ public sealed partial class ChatBox
             ItemSpacing = RowSpacing,
         };
         Composer = new TextInput(bounds, font) { StyleName = "chat.input" };
+        Composer.ThemeDefaultTextColor = _initialTheme.Text;
         SyncGeometry();
     }
 
@@ -141,7 +142,7 @@ public sealed partial class ChatBox
         SyncGeometry();
         if (HistoryFont is { } historyFont) RefreshLayout(historyFont, TimeZoneInfo.Local);
 
-        _themeHover = WidgetPaint.FindTheme(Font, _themeBatch) is not null && pointer.IsPointerIn(Bounds);
+        _themeHover = WidgetPointerState.Read(WidgetPaint.FindTheme(Font, _themeBatch), pointer, Bounds);
         pointer.BlockRegion(Bounds);
         _scroll.Update(pointer, input, dt);
 
@@ -288,12 +289,12 @@ public sealed partial class ChatBox
         _frame.Bounds = Bounds;
 
         var (padding, composerHeight, composerGap, _) = ThemeLayout();
-        float innerWidth = MathF.Max(0f, Bounds.Width - padding * 2f);
-        float historyHeight = MathF.Max(0f, Bounds.Height - padding * 2f - composerHeight - composerGap);
-        _scroll.Bounds = new Rect(Bounds.X + padding, Bounds.Y + padding, innerWidth, historyHeight);
+        float innerWidth = MathF.Max(0f, Bounds.Width - padding.X - padding.Z);
+        float historyHeight = MathF.Max(0f, Bounds.Height - padding.Y - padding.W - composerHeight - composerGap);
+        _scroll.Bounds = new Rect(Bounds.X + padding.X, Bounds.Y + padding.Y, innerWidth, historyHeight);
         Composer.Bounds = new Rect(
-            Bounds.X + padding,
-            Bounds.Bottom - padding - composerHeight,
+            Bounds.X + padding.X,
+            Bounds.Bottom - padding.W - composerHeight,
             innerWidth,
             composerHeight);
         Composer.Font = Font;

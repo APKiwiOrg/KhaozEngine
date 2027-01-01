@@ -57,8 +57,8 @@ namespace KhaozEngine.Render2D
         /// since <see cref="MeasureWrappedHeight"/> counts the lines this returns.
         /// </para>
         /// <para>
-        /// Memoized: the result is a pure function of (<paramref name="font"/> identity, <paramref name="text"/>,
-        /// <paramref name="maxWidth"/>, <paramref name="hardBreak"/>, <paramref name="preserveSpaceRuns"/>), so a
+        /// Memoized by <paramref name="font"/> identity and layout revision, <paramref name="text"/>,
+        /// <paramref name="maxWidth"/>, <paramref name="hardBreak"/>, and <paramref name="preserveSpaceRuns"/>, so a
         /// caller that recomputes the same wrap every frame (a static label, an unchanged tooltip) hits a bounded LRU
         /// cache instead of re-running the wrap algorithm. The mode is part of the cache key, so the same string
         /// wrapped both collapsed and preserved never returns one poisoning the other. <see cref="DrawWrapped"/> folds
@@ -76,7 +76,8 @@ namespace KhaozEngine.Render2D
         /// </para></summary>
         public static List<string> Wrap(ITextMeasurer font, string text, float maxWidth, bool hardBreak = false, bool preserveSpaceRuns = false)
         {
-            var key = new WrapKey(text, maxWidth, hardBreak, preserveSpaceRuns);
+            int revision = font is SpriteFont { CanvasSource: { } source } ? source.Revision : 0;
+            var key = new WrapKey(text, maxWidth, hardBreak, preserveSpaceRuns, revision);
             lock (WrapCacheLock)
             {
                 if (TryGetCachedWrap(font, key, out List<string>? cachedHit))
@@ -238,7 +239,7 @@ namespace KhaozEngine.Render2D
         // dictionary, glyph table and all, until 256 later wraps age it out of the LRU (#767). Font identity is
         // still part of the lookup (reference equality, since ITextMeasurer has no overridden Equals), it is just
         // carried by the table rather than by the key.
-        readonly record struct WrapKey(string Text, float MaxWidth, bool HardBreak, bool PreserveSpaceRuns);
+        readonly record struct WrapKey(string Text, float MaxWidth, bool HardBreak, bool PreserveSpaceRuns, int Revision);
 
         // One bounded LRU per measurer. Holds NO reference back to the measurer it hangs off, directly or through
         // a key: a ConditionalWeakTable value that can reach its own key keeps the entry alive forever, which is

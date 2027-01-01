@@ -84,6 +84,7 @@ namespace KhaozEngine.Gui
             if (!IsOpen)
                 return;
 
+            _themeBatch = batch;
             if (WidgetPaint.TryOpen(batch, out var paint))
             {
                 DrawThemed(batch, white, font, icons, paint);

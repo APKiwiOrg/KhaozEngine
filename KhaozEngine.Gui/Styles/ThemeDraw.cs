@@ -45,7 +45,7 @@ public static class ThemeDraw
     public static bool Box(SpriteBatch batch, Rect bounds, string style, WidgetBlend blend, bool focused = false, float opacity = 1)
     {
         if (!WidgetPaint.TryOpen(batch, out var paint)) return false;
-        paint.DirectBox(bounds, style, blend.Resolve(), focused, opacity);
+        paint.Box(bounds, style, blend.Resolve(), focused, opacity);
         return true;
     }
 

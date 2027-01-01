@@ -12,6 +12,7 @@ public sealed partial class TabBar
     public string? StripStyleName { get; set; }
 
     private SpriteBatch? _themeBatch;
+    private WidgetFrameState _themeUpdate;
     private WidgetPart _themeStrip;
     private WidgetPart[]? _themeTabs;
 
@@ -24,7 +25,7 @@ public sealed partial class TabBar
         string tabStyle = StyleName ?? (UsesFixedLayout ? "tab" : "segment");
         for (int i = 0; i < _items.Length; i++)
             TabStrip.DrawThemedTab(paint, TabRect(i), tabStyle, _items[i].Label.Resolve(), _items[i].Enabled,
-                i == ActiveTab, i == _hoverIndex, i == _pressIndex, Opacity, TextScale, ref _themeTabs[i], DrawsFlat);
+                i == ActiveTab, i == _hoverIndex && paint.Current(_themeUpdate), i == _pressIndex && paint.Current(_themeUpdate), Opacity, TextScale, ref _themeTabs[i], DrawsFlat);
         paint.End(strip);
     }
 }

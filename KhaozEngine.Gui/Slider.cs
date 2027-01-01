@@ -57,7 +57,9 @@ namespace KhaozEngine.Gui
         public GuiStyle Style = GuiStyle.Default;
 
         bool _dragging, _focused;
-        Pointer? _themePointer;
+        WidgetPointerState _themePointer;
+        readonly GuiTheme _initialTheme = GuiTheme.Default;
+        private SpriteBatch? _themeBatch;
         WidgetPart _themeTrack, _themeFill, _themeKnob;
         readonly Vector4 _defaultFill = GuiTheme.Default.Accent;
 
@@ -67,7 +69,7 @@ namespace KhaozEngine.Gui
         public bool Update(Pointer pointer)
         {
             _focused = false;
-            _themePointer = pointer;
+            _themePointer = WidgetPointerState.Read(WidgetPaint.FindTheme(null, _themeBatch), pointer, Bounds);
             WasChanged = false;
             pointer.BlockRegion(Bounds); // reserve the track for click-through, even when disabled
             if (!Enabled) { _dragging = false; return false; }
@@ -123,6 +125,7 @@ namespace KhaozEngine.Gui
         /// <summary>Draw the track, fill, and thumb. <paramref name="white"/> is a 1x1 white texture.</summary>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
+            _themeBatch = batch;
             if (WidgetPaint.TryOpen(batch, out WidgetPaint paint))
             {
                 if (Opacity > 0)
@@ -132,12 +135,12 @@ namespace KhaozEngine.Gui
                     float height = MathF.Max(minimum.Y, Bounds.Height);
                     var knob = new Rect(Bounds.X + Bounds.Width * Value - width / 2, (Bounds.Y + Bounds.Height / 2) - height / 2, width, height);
                     Vector4? thumbTint = _dragging
-                        ? WidgetPaint.CallerColor(ThumbDragColor, GuiTheme.Default.AccentBright)
+                        ? WidgetPaint.CallerColor(ThumbDragColor, _initialTheme.AccentBright)
                         : WidgetPaint.CallerColor(ThumbColor, Vector4.One);
-                    paint.Slider(Bounds, knob, Value, Enabled, _dragging, _themePointer?.IsHoveringIn(Bounds) == true,
-                        _focused && Enabled, Opacity, ref _themeTrack, ref _themeFill, ref _themeKnob,
-                        WidgetPaint.CallerColor(FillColor, _defaultFill), WidgetPaint.CallerColor(TrackColor, GuiTheme.Default.Surface),
-                        WidgetPaint.CallerColor(BorderColor, GuiTheme.Default.Border), thumbTint);
+                    paint.Slider(Bounds, knob, Value, Enabled, _dragging && paint.Current(_themePointer.Frame), paint.Hovered(_themePointer),
+                        _focused && Enabled && paint.Current(_themePointer.Frame), Opacity, ref _themeTrack, ref _themeFill, ref _themeKnob,
+                        WidgetPaint.CallerColor(FillColor, _defaultFill), WidgetPaint.CallerColor(TrackColor, _initialTheme.Surface),
+                        WidgetPaint.CallerColor(BorderColor, _initialTheme.Border), thumbTint);
                 }
                 return;
             }

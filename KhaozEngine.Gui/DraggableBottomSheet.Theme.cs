@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render2D;
 
 namespace KhaozEngine.Gui;
 
@@ -14,10 +15,13 @@ public sealed partial class DraggableBottomSheet
     public string? HandleStyleName { get; set; }
 
     private WidgetPart _themeSheet, _themeHandle;
+    private SpriteBatch? _themeBatch;
+    private Rect InnerBounds => WidgetMetrics.TryGet(null, _themeBatch, StyleName ?? "sheet", out var theme)
+        ? theme.Content(Bounds) : Bounds;
 
     private void DrawThemed(WidgetPaint paint, Action<Rect, float> drawContent)
     {
-        paint.BeginWindow(Bounds);
+        paint.BeginWindow(InnerBounds);
         var sheet = paint.Begin(Bounds, StyleName ?? "sheet", StyleState.Rest, ref _themeSheet, window: true);
         string style = HandleStyleName ?? "sheet.handle";
         Vector2 size = paint.IntrinsicSize(style);

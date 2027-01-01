@@ -50,7 +50,9 @@ namespace KhaozEngine.Gui
 
         WidgetPart _themeTrack, _themeKnob;
         bool _focused;
-        Pointer? _themePointer;
+        WidgetPointerState _themePointer;
+        readonly GuiTheme _initialTheme = GuiTheme.Default;
+        private SpriteBatch? _themeBatch;
 
         public Toggle(Rect bounds, bool isOn = false, Action<bool>? onChanged = null)
         {
@@ -63,7 +65,7 @@ namespace KhaozEngine.Gui
         public bool Update(Pointer pointer)
         {
             _focused = false;
-            _themePointer = pointer;
+            _themePointer = WidgetPointerState.Read(WidgetPaint.FindTheme(null, _themeBatch), pointer, Bounds);
             WasToggled = false;
             pointer.BlockRegion(Bounds);
             if (!Enabled) return false;
@@ -123,18 +125,19 @@ namespace KhaozEngine.Gui
         /// <summary>Draw the track + thumb. <paramref name="white"/> is a 1x1 white texture.</summary>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
+            _themeBatch = batch;
             if (WidgetPaint.TryOpen(batch, out WidgetPaint paint))
             {
                 if (Opacity > 0)
                 {
-                    var state = WidgetPaint.State(Enabled, _themePointer?.IsPressingIn(Bounds) == true, IsOn,
-                        _themePointer?.IsHoveringIn(Bounds) == true);
-                    Vector4? trackTint = !Enabled ? WidgetPaint.CallerColor(DisabledColor, GuiTheme.Default.SurfaceDisabled) :
-                        IsOn ? WidgetPaint.CallerColor(OnColor, GuiTheme.Default.Accent) :
-                        WidgetPaint.CallerColor(OffColor, GuiTheme.Default.Surface);
-                    Vector4? edge = IsOn && Enabled ? WidgetPaint.CallerColor(BorderColor, GuiTheme.Default.AccentBright) :
-                        WidgetPaint.CallerColor(OffBorderColor, GuiTheme.Default.Border);
-                    paint.Toggle(Bounds, IsOn, state, _focused && Enabled, Opacity, ref _themeTrack, ref _themeKnob,
+                    var state = WidgetPaint.State(Enabled, paint.Pressed(_themePointer), IsOn,
+                        paint.Hovered(_themePointer));
+                    Vector4? trackTint = !Enabled ? WidgetPaint.CallerColor(DisabledColor, _initialTheme.SurfaceDisabled) :
+                        IsOn ? WidgetPaint.CallerColor(OnColor, _initialTheme.Accent) :
+                        WidgetPaint.CallerColor(OffColor, _initialTheme.Surface);
+                    Vector4? edge = IsOn && Enabled ? WidgetPaint.CallerColor(BorderColor, _initialTheme.AccentBright) :
+                        WidgetPaint.CallerColor(OffBorderColor, _initialTheme.Border);
+                    paint.Toggle(Bounds, IsOn, state, _focused && Enabled && paint.Current(_themePointer.Frame), Opacity, ref _themeTrack, ref _themeKnob,
                         trackTint, edge, WidgetPaint.CallerColor(ThumbColor, Vector4.One));
                 }
                 return;

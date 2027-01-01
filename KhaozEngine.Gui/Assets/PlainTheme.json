@@ -346,7 +346,8 @@
       "parent": "tab"
     },
     "list": {
-      "parent": "box"
+      "parent": "box",
+      "gap": 0
     },
     "list.group": {
       "parent": "list.row"
@@ -376,7 +377,8 @@
       "parent": "field"
     },
     "menu": {
-      "parent": "box"
+      "parent": "box",
+      "gap": 0
     },
     "menu.row": {
       "parent": "list.row"
@@ -443,6 +445,14 @@
     },
     "scrollbar.knob": {
       "parent": "button"
+    },
+    "slots": {
+      "parent": "box",
+      "gap": 3,
+      "rest": {
+        "fill": "none",
+        "border": "none"
+      }
     },
     "slot": {
       "parent": "button"

@@ -18,6 +18,12 @@ namespace KhaozEngine.Gui
         float CloseSize,
         float TextPad)
     {
+        /// <summary>Optional frame insets in left, top, right, bottom order.</summary>
+        public System.Numerics.Vector4? Insets { get; init; }
+
+        /// <summary>The title's horizontal alignment in the canvas theme.</summary>
+        public GuiAlign? TitleAlignment { get; init; }
+
         /// <summary>
         /// The shipped shape: a 6-unit band with a 2-unit bevel, a 26-unit title row, a 20-unit close square and
         /// 8 units of text padding. A caller that passes no metrics gets this, so the frame has one look until a

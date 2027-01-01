@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render2D.Internal;
 
@@ -19,6 +20,9 @@ public sealed partial class SpriteBatch
 
     private (uint X, uint Y, uint Width, uint Height)? CanvasScissor =>
         _scissorStack.Count == 0 ? null : _scissorStack[^1];
+
+    internal Vector4? CanvasClipBounds => CanvasScissor is { } clip
+        ? new Vector4(clip.X, clip.Y, clip.Width, clip.Height) : null;
 
     /// <summary>Gets writable rows in base device pixels, applying any remaining transform at submission.</summary>
     internal CanvasRows? OpenCanvas(out CanvasPassSpace space)

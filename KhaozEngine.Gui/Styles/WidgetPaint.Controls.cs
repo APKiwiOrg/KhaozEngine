@@ -105,7 +105,8 @@ internal readonly partial struct WidgetPaint
     }
 
     internal void Lines(SpriteFont font, ReadOnlySpan<char> text, ReadOnlySpan<ColoredTextRun> runs,
-        Vector2 origin, float scale, float opacity)
+        Vector2 origin, float scale, float opacity, Vector4 defaultInk = default, Vector4 muted = default,
+        Vector4 accent = default, Vector4? replacement = null)
     {
         int offset = 0;
         foreach (var run in runs)
@@ -116,7 +117,11 @@ internal readonly partial struct WidgetPaint
             var part = text.Slice(offset, length);
             float x = offset == 0 ? 0 :
                 (font.Measure(text[..end]).X - font.Measure(part).X) * scale;
-            Line(font, part, origin + new Vector2(x, 0), GuiDraw.WithOpacity(run.Color, opacity), scale);
+            Vector4 color = run.Color;
+            if (replacement is { } themed &&
+                (color == defaultInk || muted.W > 0 && color == muted || accent.W > 0 && color == accent))
+                color = themed;
+            Line(font, part, origin + new Vector2(x, 0), GuiDraw.WithOpacity(color, opacity), scale);
             offset = end;
         }
     }

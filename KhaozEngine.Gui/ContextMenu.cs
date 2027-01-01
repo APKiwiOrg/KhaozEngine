@@ -267,8 +267,9 @@ namespace KhaozEngine.Gui
 
             var titleFont = TitleMeasure;
             var bodyFont = BodyMeasure;
-            ContextMenuMetrics metrics = MenuMetrics();
-            Rect bounds = ComputeBounds(titleFont, _title, bodyFont, _entries, _point, Viewport, metrics);
+            _themeUpdate = WidgetFrameState.From(WidgetPaint.FindTheme(_bodySpriteFont, _themeBatch));
+            var layout = ResolveLayout(titleFont, bodyFont);
+            Rect bounds = layout.Bounds;
             pointer.BlockRegion(bounds);
 
             _pressRow = false;
@@ -277,7 +278,7 @@ namespace KhaozEngine.Gui
             for (int i = 0; i < _entries.Count; i++)
             {
                 if (!_entries[i].Enabled) continue;
-                Rect row = RowBounds(bounds, titleFont, bodyFont, i, metrics);
+                Rect row = layout.Row(i);
                 if (!pointer.IsPointerIn(row)) continue;
                 HoverIndex = i;
                 _pressRow = !_openGestureLatch && pointer.IsDown && row.Contains(pointer.PressOrigin);
@@ -389,7 +390,7 @@ namespace KhaozEngine.Gui
         }
 
         /// <summary>The current menu rect, from the live title, entries, anchor point, viewport and metrics.</summary>
-        public Rect Bounds => ComputeBounds(TitleMeasure, _title, BodyMeasure, _entries, _point, Viewport, MenuMetrics());
+        public Rect Bounds => ResolveLayout(TitleMeasure, BodyMeasure).Bounds;
 
         /// <summary>The current rect of entry <paramref name="i"/>. Throws when the index is outside the menu.</summary>
         public Rect EntryBounds(int i)
@@ -397,7 +398,7 @@ namespace KhaozEngine.Gui
             ArgumentOutOfRangeException.ThrowIfNegative(i);
             if (i >= _entries.Count)
                 throw new ArgumentOutOfRangeException(nameof(i), i, "The entry index is outside the menu.");
-            return RowBounds(Bounds, TitleMeasure, BodyMeasure, i, MenuMetrics());
+            return ResolveLayout(TitleMeasure, BodyMeasure).Row(i);
         }
 
         /// <summary>
@@ -435,12 +436,17 @@ namespace KhaozEngine.Gui
             float w = contentW + m.PadX * 2f;
             float h = TitleBandHeight(titleFont, m) + entries.Count * RowHeight(bodyFont, m);
 
+            return PlaceMenu(w, h, point, viewport, m.Margin);
+        }
+
+        private static Rect PlaceMenu(float w, float h, Vector2 point, Vector2 viewport, float margin)
+        {
             float x = point.X;
             float y = point.Y;
-            if (y + h > viewport.Y - m.Margin) y = point.Y - h;   // flip up: the point becomes the bottom edge
+            if (y + h > viewport.Y - margin) y = point.Y - h;   // flip up: the point becomes the bottom edge
 
-            x = Math.Clamp(x, m.Margin, MathF.Max(m.Margin, viewport.X - w - m.Margin));
-            y = Math.Clamp(y, m.Margin, MathF.Max(m.Margin, viewport.Y - h - m.Margin));
+            x = Math.Clamp(x, margin, MathF.Max(margin, viewport.X - w - margin));
+            y = Math.Clamp(y, margin, MathF.Max(margin, viewport.Y - h - margin));
             return new Rect(x, y, w, h);
         }
 

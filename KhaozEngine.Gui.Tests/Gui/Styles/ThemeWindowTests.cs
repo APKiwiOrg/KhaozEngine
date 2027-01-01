@@ -254,6 +254,8 @@ public sealed class ThemeWindowTests
         var previous = Fill(theme.Assets, "panel");
         SpriteFont font = theme.Font("text.label");
         float width = font.Measure("Wider").X;
+        float wrapWidth = width + 1;
+        Assert.Single(TextLayout.Wrap(font, "Wider", wrapWidth, hardBreak: true));
         fixture.WriteTheme(JsonNode.Parse("""
             {"format":1,"extends":"plain","styles":{"panel":{"rest":{"fill":"#xx"}}}}
             """)!);
@@ -291,8 +293,16 @@ public sealed class ThemeWindowTests
         theme.BeginFrame(1024, 768, 1, 3001, steady: false);
         Assert.Equal(development ? Hex("#336699") : previous, Fill(theme.Assets, "panel"));
         Assert.Same(font, theme.Font("text.label"));
-        if (development) Assert.True(font.Measure("Wider").X > width);
-        else Assert.Equal(width, font.Measure("Wider").X);
+        if (development)
+        {
+            Assert.True(font.Measure("Wider").X > width);
+            Assert.True(TextLayout.Wrap(font, "Wider", wrapWidth, hardBreak: true).Count > 1);
+        }
+        else
+        {
+            Assert.Equal(width, font.Measure("Wider").X);
+            Assert.Single(TextLayout.Wrap(font, "Wider", wrapWidth, hardBreak: true));
+        }
         Assert.Equal(development ? 1 : 0, sink.Messages.Count);
     }
 

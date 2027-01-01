@@ -30,7 +30,7 @@ public sealed class WindowTheme : IFrameTheme
     private ThemeFontCache? _fonts;
     private Mistake? _lastMistake;
     private double _clock, _nextFileCheck;
-    private bool _steady, _started, _disposed;
+    private bool _steady, _started, _disposed, _reportedScope;
 
     internal WindowTheme(SpriteBatch batch, ThemeLibrary library, string name, ILogger? log = null,
         bool development = DevelopmentBuild)
@@ -89,6 +89,20 @@ public sealed class WindowTheme : IFrameTheme
     internal bool Steady => _steady;
     internal ThemePassScales PassScales { get; private set; } = ThemePassScales.Identity;
     internal bool IsDisposed => _disposed;
+    internal bool Started => _started && !_disposed;
+    internal ulong FrameNumber { get; private set; }
+
+    internal void ReportScope(Exception? error = null)
+    {
+        if (error is not null)
+        {
+            _log.Warn("Could not finish restoring a theme window's drawing scopes.", error);
+            return;
+        }
+        if (_reportedScope) return;
+        _reportedScope = true;
+        _log.Warn("A theme window ended with an open clip or a theme scope was closed out of order.");
+    }
 
     /// <summary>Returns a borrowed font that follows theme and scale changes.</summary>
     public SpriteFont Font(string textStyle) => Font(textStyle, ThemePass.Default);
@@ -98,6 +112,23 @@ public sealed class WindowTheme : IFrameTheme
 
     internal SpriteFont PartFont(string style, ThemePass pass, bool equalFigures = false, StyleState state = StyleState.Rest) =>
         (_fonts ??= new(this, _batch)).Part(style, pass, equalFigures, state);
+
+    /// <summary>Returns the frame geometry for a themed window and its title band.</summary>
+    public PanelFrameMetrics Frame(string style = "window")
+    {
+        var defaults = PanelFrameMetrics.Default;
+        if (!WidgetMetrics.TryGet(this, style, out var window)) return defaults;
+        WidgetMetrics.TryGet(this, "window.title", out var title);
+        WidgetMetrics.TryGet(this, "window.close", out var close);
+        float side = Math.Max(defaults.CloseSize, Math.Max(close.Minimum.X, close.Minimum.Y));
+        return defaults with
+        {
+            Insets = window.HasPad ? window.Pad : null,
+            TitleHeight = Math.Max(side + title.Vertical, Math.Max(title.Minimum.Y, Font("text.title").LineHeight + title.Vertical)),
+            CloseSize = side,
+            TextPad = title.HasPad ? title.Pad.X : defaults.TextPad,
+        };
+    }
 
     internal Task? PendingPreparation => Assets.PendingPreparation;
 
@@ -132,7 +163,8 @@ public sealed class WindowTheme : IFrameTheme
             _ = Assets.CheckForChanges(_library, factor);
         }
 
-        _paint?.Boxes.BeginFrame(Assets, milliseconds, steady);
+        FrameNumber++;
+        if (_paint?.Boxes.BeginFrame(Assets, milliseconds, steady) == true) ReportScope();
     }
 
     private bool ApplyReady()
@@ -160,7 +192,7 @@ public sealed class WindowTheme : IFrameTheme
 
     internal static bool TryOpen(SpriteBatch batch, out ThemeFrame frame)
     {
-        if (batch.FrameTheme is WindowTheme { _started: true } theme &&
+        if (batch.FrameTheme is WindowTheme { Started: true } theme &&
             batch.OpenCanvas(out CanvasPassSpace space) is { } rows)
         {
             if (theme._paint is null)
@@ -179,6 +211,7 @@ public sealed class WindowTheme : IFrameTheme
     public void Dispose()
     {
         if (_disposed) return;
+        if (!GpuRecording.CanOpen(_batch.Device)) throw new InvalidOperationException("Dispose the window theme between frames.");
         Assets.Dispose();
         _disposed = true;
         if (ReferenceEquals(_batch.FrameTheme, this)) _batch.FrameTheme = null;

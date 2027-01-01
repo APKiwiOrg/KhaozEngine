@@ -18,7 +18,9 @@ public sealed partial class RadialMenu
     private readonly WidgetPart[] _themeSegments = new WidgetPart[MaximumEntryCount];
     private readonly WidgetPart[] _themeChoices = new WidgetPart[MaximumChoiceCount];
     private WidgetPart _themeCentre;
-    private Pointer? _themePointer;
+    private SpriteBatch? _themeBatch;
+    private WidgetFrameState _themeUpdate;
+    private int _themePressed;
 
     private void DrawThemed(SpriteBatch batch, Texture2D white, SpriteFont legacyFont, IconAtlas? icons, WidgetPaint paint)
     {
@@ -26,12 +28,12 @@ public sealed partial class RadialMenu
         SpriteFont font = paint.Font(legacyFont, segment);
         EnsureDrawCache(white, font, icons);
         paint.BeginWindow(Bounds);
-        int pressed = _themePointer is { IsDown: true } pointer
-            ? EntryAt(pointer.PressOrigin, _center, _entries.Length, Metrics) : -1;
+        bool current = paint.Current(_themeUpdate);
+        int pressed = current ? _themePressed : -1;
         for (int i = 0; i < _entries.Length; i++)
         {
             var state = WidgetPaint.State(_entries[i].Enabled, i == pressed,
-                selected: i == LockedEntryIndex, hovered: i == HighlightedEntryIndex);
+                selected: i == LockedEntryIndex, hovered: current && i == HighlightedEntryIndex);
             Vector4 ink = paint.Arc(_center, Metrics.InnerRadius, Metrics.OuterRadius, _drawStarts[i], _drawSweeps[i],
                 segment, state, ref _themeSegments[i]);
             if (_drawIconTextures[i] is { } texture)
@@ -59,7 +61,7 @@ public sealed partial class RadialMenu
         {
             bool focus = _footerFocused && i == _focusedChoiceIndex;
             var state = WidgetPaint.State(actionable && _choices[i].Enabled, selected: _choices[i].Tag == tag,
-                hovered: i == HoveredChoiceIndex);
+                hovered: paint.Current(_themeUpdate) && i == HoveredChoiceIndex);
             var box = paint.Begin(_drawChoiceBounds[i], "segment", state, ref _themeChoices[i], focus);
             paint.Label(box, _choices[i].Content, ref _themeChoices[i], scale: Metrics.LabelScale, endsWithDots: true);
             paint.End(box);

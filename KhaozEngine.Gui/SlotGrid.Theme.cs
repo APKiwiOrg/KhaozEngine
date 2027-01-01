@@ -27,7 +27,14 @@ public sealed partial class SlotGrid
     /// <summary>The cooldown style name in the canvas theme, defaulting to slot.cooldown.</summary>
     public string? CooldownStyleName { get; set; }
 
+    /// <summary>The window theme to use for layout before the first draw.</summary>
+    public WindowTheme? Theme { get; set; }
+
     private SpriteBatch? _themeBatch;
+    private WidgetPart _themeGrid;
+    private WidgetFrameState _themeUpdate;
+    private readonly GuiTheme _initialTheme = GuiTheme.Default;
+    private WindowTheme? LayoutTheme => _themeBatch is null ? Theme : WidgetPaint.FindTheme(null, _themeBatch);
     private readonly Dictionary<int, SlotPaint> _themeSlots = [];
 
     private struct SlotPaint
@@ -41,10 +48,10 @@ public sealed partial class SlotGrid
 
     internal (float Width, float Height, float Gap) LayoutCells()
     {
-        if (!WidgetMetrics.TryGet(null, _themeBatch, SlotStyle, out var metrics)) return (SlotWidth, SlotHeight, Spacing);
-        return (SlotWidth == 48 && metrics.Minimum.X > 0 ? metrics.Minimum.X : SlotWidth,
-            SlotHeight == 48 && metrics.Minimum.Y > 0 ? metrics.Minimum.Y : SlotHeight,
-            Spacing == 4 ? metrics.Gap : Spacing);
+        if (!WidgetMetrics.TryGet(LayoutTheme, SlotStyle, out var cell)) return (SlotWidth, SlotHeight, Spacing);
+        WidgetMetrics.TryGet(LayoutTheme, "slots", out var grid);
+        return (_setSlotWidth ?? (cell.Minimum.X > 0 ? cell.Minimum.X : SlotWidth),
+            _setSlotHeight ?? (cell.Minimum.Y > 0 ? cell.Minimum.Y : SlotHeight), _setSpacing ?? grid.Gap);
     }
 
     private void DrawThemed(SpriteBatch batch, WidgetPaint paint)
@@ -53,6 +60,7 @@ public sealed partial class SlotGrid
         if (clip is { } viewport) paint.BeginRegion(viewport);
         try
         {
+            paint.Box(ContentBounds, "slots", StyleState.Rest, ref _themeGrid, opacity: Opacity);
             foreach (SlotGridCandidate candidate in VisibleSlotCandidates())
                 DrawThemedSlot(batch, paint, candidate);
         }
@@ -67,10 +75,11 @@ public sealed partial class SlotGrid
         int index = candidate.Index;
         Rect bounds = candidate.SlotRect;
         bool occupied = _content.TryGetValue(index, out SlotContent content);
-        bool drop = index == DropTargetSlot;
+        bool current = paint.Current(_themeUpdate);
+        bool drop = current && index == DropTargetSlot;
         string style = drop ? DropStyleName ?? "slot.drop" : occupied ? SlotStyle : EmptyStyleName ?? "slot.empty";
-        StyleState state = WidgetPaint.State(drop ? DropTargetAccepted : !content.Disabled, index == PressedSlot,
-            hovered: index == HoveredSlot || drop);
+        StyleState state = WidgetPaint.State(drop ? DropTargetAccepted : !content.Disabled, current && index == PressedSlot,
+            hovered: current && index == HoveredSlot || drop);
         _themeSlots.TryGetValue(index, out SlotPaint drawn);
         var box = paint.Begin(bounds, style, state, ref drawn.Part, opacity: Opacity, padX: IconInset, padY: IconInset);
         if (occupied)
@@ -91,8 +100,8 @@ public sealed partial class SlotGrid
         if (KeybindLabels is { } keys && index < keys.Length && keys[index] is { Length: > 0 } keyText)
         {
             Rect key = Inset(bounds, KeybindLabelPad);
-            paint.StyledText(box, key, KeyStyleName ?? "slot.key", keyText, ThemeTextAnchor.TopLeft,
-                KeybindLabelScale, KeybindLabelColor == GuiTheme.Default.TextMuted ? null : (Color)KeybindLabelColor);
+            paint.Label(box, key, KeyStyleName ?? "slot.key", keyText, ThemeTextAnchor.TopLeft,
+                KeybindLabelScale, KeybindLabelColor == _initialTheme.TextMuted ? null : (Color)KeybindLabelColor);
         }
         paint.End(box);
         _themeSlots[index] = drawn;
@@ -113,8 +122,8 @@ public sealed partial class SlotGrid
             paint.Cooldown(icon, content.Cooldown, WidgetPaint.CallerColor(CooldownTint, GuiSurface.DefaultCooldownTint),
                 CooldownStyleName ?? "slot.cooldown", Opacity);
         if (!string.IsNullOrEmpty(count))
-            paint.StyledText(box, Inset(box.Bounds, CountPad), CountStyleName ?? "slot.count", count, ThemeTextAnchor.BottomRight,
-                CountScale, CountColor == GuiTheme.Default.Text ? null : (Color)CountColor);
+            paint.Label(box, Inset(box.Bounds, CountPad), CountStyleName ?? "slot.count", count, ThemeTextAnchor.BottomRight,
+                CountScale, CountColor == _initialTheme.Text ? null : (Color)CountColor);
     }
 
     private static Rect Inset(Rect bounds, float pad) =>

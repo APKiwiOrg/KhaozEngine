@@ -35,12 +35,12 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
     }
 
     internal void Text(ThemeAssets assets, in ThemeBox box, TextNumber style, string value, Vector4 bounds,
-        ThemeTextLayout layout, ThemeTextAnchor anchor = ThemeTextAnchor.TopLeft, Color? color = null, int maxLines = int.MaxValue, float scale = 1)
+        ThemeTextLayout layout, ThemeTextAnchor anchor = ThemeTextAnchor.TopLeft, Color? color = null, int maxLines = int.MaxValue, float scale = 1, bool? wrap = null)
     {
         int row = assets.Styles.Row(style);
         Vector4 ink = NamedInk(assets.Styles, box, assets.Styles.Table.Text(row));
         Draw(assets, row, ThemeBoxPaint.WithAlpha(color is { } supplied ? supplied : ink, box.Opacity),
-            value, bounds + new Vector4(box.Move, 0, 0), layout, anchor, maxLines, scale: scale);
+            value, bounds + new Vector4(box.Move, 0, 0), layout, anchor, maxLines, wrap, scale);
     }
 
     internal void Label(ThemeAssets assets, in ThemeBox box, string value, Vector4 bounds,

@@ -66,28 +66,27 @@ internal readonly partial struct WidgetPaint
             Pixels(new Vector2((left + right) / 2, up ? top : bottom)), ink);
     }
 
-    internal void Cross(Rect bounds, float inset, Vector4 ink)
+    internal void CloseIcon(Rect bounds, Vector4 ink)
     {
-        Vector2 topLeft = new(bounds.X + inset, bounds.Y + inset);
-        Vector2 bottomRight = new(bounds.Right - inset, bounds.Bottom - inset);
-        if (topLeft.X >= bottomRight.X || topLeft.Y >= bottomRight.Y) return;
-        Stroke(topLeft, bottomRight, ink);
-        Stroke(new(bottomRight.X, topLeft.Y), new(topLeft.X, bottomRight.Y), ink);
+        if (!(bounds.Width > 0 && bounds.Height > 0) || ink.W <= 0) return;
+        ReadOnlySpan<Vector2> outline =
+        [
+            new(5.6f, 4), new(12, 10.4f), new(18.4f, 4), new(20, 5.6f), new(13.6f, 12), new(20, 18.4f),
+            new(18.4f, 20), new(12, 13.6f), new(5.6f, 20), new(4, 18.4f), new(10.4f, 12), new(4, 5.6f),
+        ];
+        Vector2 centre = Pixels(new Vector2(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
+        Vector2 size = new Vector2(bounds.Width, bounds.Height) * _frame.Space.Scale / 24;
+        for (int i = 0; i < outline.Length; i++)
+        {
+            Vector2 a = centre + (outline[i] - new Vector2(12)) * size;
+            Vector2 b = centre + (outline[(i + 1) % outline.Length] - new Vector2(12)) * size;
+            Triangle(centre, a, b, ink);
+        }
     }
 
     private Vector4 Pixels(Rect bounds) => _frame.Units(bounds) * _frame.Assets.DrawingFactor;
 
     private Vector2 Pixels(Vector2 position) => position * _frame.Space.Scale + _frame.Space.Offset;
-
-    private void Stroke(Vector2 start, Vector2 end, Vector4 ink)
-    {
-        start = Pixels(start);
-        end = Pixels(end);
-        Vector2 delta = end - start;
-        Vector2 side = Vector2.Normalize(new(-delta.Y, delta.X)) * 0.75f;
-        Triangle(start + side, start - side, end - side, ink);
-        Triangle(start + side, end - side, end + side, ink);
-    }
 
     private void Triangle(Vector2 a, Vector2 b, Vector2 c, Vector4 ink) =>
         _frame.Paint.Rows.Triangle(new(a, default, ink), new(b, default, ink), new(c, default, ink));

@@ -82,11 +82,13 @@ namespace KhaozEngine.Gui
         /// <summary>Slots per row (the wrap width). <see cref="Rows"/> is derived from this and <see cref="Count"/>.</summary>
         public int Columns;
         /// <summary>Width of every slot, in draw units. Defaults to 48, the square cell the grid always drew.</summary>
-        public float SlotWidth = 48f;
+        private float? _setSlotWidth;
+        public float SlotWidth { get => _setSlotWidth ?? 48f; set => _setSlotWidth = value; }
         /// <summary>Height of every slot, in draw units. Defaults to 48, the square cell the grid always drew.
         /// Set it apart from <see cref="SlotWidth"/> for a rectangular cell, e.g. an inventory row that draws an
         /// item NAME rather than an icon and so wants a wide, short slot.</summary>
-        public float SlotHeight = 48f;
+        private float? _setSlotHeight;
+        public float SlotHeight { get => _setSlotHeight ?? 48f; set => _setSlotHeight = value; }
 
         /// <summary>
         /// The square shorthand: setting it writes BOTH <see cref="SlotWidth"/> and <see cref="SlotHeight"/>, which
@@ -99,7 +101,8 @@ namespace KhaozEngine.Gui
             set { SlotWidth = value; SlotHeight = value; }
         }
         /// <summary>Gap between adjacent slots (both axes), in draw units.</summary>
-        public float Spacing = 4f;
+        private float? _setSpacing;
+        public float Spacing { get => _setSpacing ?? 4f; set => _setSpacing = value; }
 
         /// <summary>Resting slot fill.</summary>
         public Vector4 SlotColor = GuiTheme.Default.Surface;
@@ -369,6 +372,7 @@ namespace KhaozEngine.Gui
         /// </summary>
         public int Update(Pointer pointer, GuiDragContext? drag)
         {
+            _themeUpdate = WidgetFrameState.From(LayoutTheme is { Started: true } theme ? theme : null);
             if (TryVisiblePart(ContentBounds, out Rect reservation)) pointer.BlockRegion(reservation);
             HoveredSlot = -1;
             PressedSlot = -1;

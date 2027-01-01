@@ -19,7 +19,7 @@ public sealed partial class Tooltip
     public string? DividerStyleName { get; set; }
 
     private readonly record struct LayoutKey(SpriteFont Title, SpriteFont Body, int TitleRevision, int BodyRevision,
-        string TitleText, string RightText, int LinesRevision, float Width, float Scale, Vector2 Minimum, Vector4 Pads, Vector2 Gaps);
+        string TitleText, string RightText, int LinesRevision, float Width, float Scale, Vector2 Minimum, Vector4 Pads, Vector4 Gaps);
 
     private SpriteBatch? _themeBatch;
     private int _linesRevision;
@@ -48,8 +48,8 @@ public sealed partial class Tooltip
             return metrics;
         }
         minimum = theme.Minimum;
-        if (metrics.PadX == 10 && theme.HasPad) metrics.PadX = theme.PadX;
-        if (metrics.PadY == 8 && theme.HasPad) metrics.PadY = theme.PadY;
+        if (metrics.PadX == 10 && theme.HasPad) { metrics.PadX = theme.Pad.X; metrics.RightPad = theme.Pad.Z; }
+        if (metrics.PadY == 8 && theme.HasPad) { metrics.PadY = theme.Pad.Y; metrics.BottomPad = theme.Pad.W; }
         if (metrics.TitleGap == 5 && theme.Gap > 0) metrics.TitleGap = theme.Gap;
         if (metrics.LineSpacing == 3 && theme.Gap > 0) metrics.LineSpacing = theme.Gap;
         return metrics;
@@ -61,7 +61,8 @@ public sealed partial class Tooltip
         float width = ResolveMaxWidth();
         var key = new LayoutKey(title, font, WidgetPaint.FontRevision(title), WidgetPaint.FontRevision(font),
             _title, _titleRight, _linesRevision, width, TitleScale, minimum,
-            new(metrics.PadX, metrics.PadY, metrics.TitleGap, metrics.TitleRightGap), new(metrics.LineSpacing, metrics.IconGap));
+            new(metrics.PadX, metrics.PadY, metrics.Right, metrics.BottomPad ?? metrics.PadY),
+            new(metrics.TitleGap, metrics.TitleRightGap, metrics.LineSpacing, metrics.IconGap));
         if (_themeBody is null || _layoutKey != key)
         {
             _themeSize = MeasureLayout(title, _title, _titleRight, font, font, _lines, metrics, width, TitleScale, out _themeBody, minimum);
@@ -77,7 +78,10 @@ public sealed partial class Tooltip
         Rect bounds = ThemedLayout(title, font, out TooltipMetrics metrics, out TooltipBodyLayout body);
         paint.BeginWindow(bounds);
         var box = paint.Begin(bounds, BodyStyle, StyleState.Rest, ref _themeBox, window: true, opacity: Opacity);
-        var sink = new ThemeTooltipSink(paint, title, font, DividerStyleName ?? "tooltip.divider", _themeDivider, Opacity);
+        Vector4 bodyInk = paint.Ink(box);
+        Vector4 titleInk = paint.TextInk(TitleStyleName ?? "tooltip.title", Opacity);
+        var sink = new ThemeTooltipSink(paint, title, font, DividerStyleName ?? "tooltip.divider", _themeDivider, Opacity,
+            bodyInk, titleInk);
         if (Backdrop is TooltipBackdrop backdrop)
             TooltipBackdropPainter.Draw(ref sink, new(bounds.X + 1, bounds.Y + 1, bounds.Width - 2, bounds.Height - 2), backdrop, Opacity);
         paint.BeginClip(bounds);
@@ -89,7 +93,7 @@ public sealed partial class Tooltip
     }
 
     private struct ThemeTooltipSink(WidgetPaint paint, SpriteFont title, SpriteFont body, string divider,
-        WidgetPart part, float opacity) : ITooltipSink
+        WidgetPart part, float opacity, Vector4 bodyInk, Vector4 titleInk) : ITooltipSink
     {
         internal WidgetPart Divider = part;
 
@@ -101,10 +105,20 @@ public sealed partial class Tooltip
         public void Sprite(Texture2D texture, in Rect destination, Vector4 sourceUV, Vector4 tint) =>
             paint.Image(destination, texture, sourceUV, tint);
 
-        public void Text(bool titleFont, string text, Vector2 position, Vector4 color, float scale) =>
-            paint.Line(titleFont ? title : body, text, position, color, scale);
+        public void Text(bool titleFont, string text, Vector2 position, Vector4 color, float scale)
+        {
+            Vector4 defaultTitle = GuiDraw.WithOpacity(new(0.86f, 0.88f, 0.94f, 1), opacity);
+            Vector4 defaultRight = GuiDraw.WithOpacity(new(0.71f, 0.71f, 0.75f, 1), opacity);
+            Vector4 ink = color == defaultTitle ? titleInk :
+                color == defaultRight || color == GuiDraw.WithOpacity(Vector4.One, opacity) ? bodyInk : color;
+            paint.Line(titleFont ? title : body, text, position, ink, scale);
+        }
 
         public void TextRuns(bool titleFont, string text, ReadOnlySpan<ColoredTextRun> runs, Vector2 position, float scale, float fade) =>
-            paint.Lines(titleFont ? title : body, text, runs, position, scale, fade);
+            paint.Lines(titleFont ? title : body, text, runs, position, scale, fade, defaultInk: Vector4.One,
+                replacement: WithUnscaledAlpha(titleFont ? titleInk : bodyInk, fade));
+
+        private static Vector4 WithUnscaledAlpha(Vector4 color, float fade) =>
+            fade > 0 ? color with { W = color.W / fade } : color;
     }
 }

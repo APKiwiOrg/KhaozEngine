@@ -44,7 +44,8 @@ internal readonly partial struct WidgetPaint
         (hovered ? StyleState.SelectedHover : StyleState.Selected) : hovered ? StyleState.Hover : StyleState.Rest;
 
     internal static WindowTheme? FindTheme(SpriteFont? font, SpriteBatch? lastBatch = null) =>
-        (lastBatch is null ? font?.Surface?.FrameTheme : lastBatch.FrameTheme) as WindowTheme;
+        (lastBatch is null ? font?.Surface?.FrameTheme : lastBatch.FrameTheme) is WindowTheme { Started: true } theme
+            ? theme : null;
 
     internal static SpriteFont? PartFont(SpriteFont? font, SpriteBatch? lastBatch, string style, StyleState state = StyleState.Rest)
     {
@@ -61,51 +62,39 @@ internal readonly partial struct WidgetPaint
     }
 
     internal static int FontRevision(ITextMeasurer measurer) =>
-        measurer is SpriteFont { CanvasSource: ThemeFontSource source } ? source.Revision : 0;
+        measurer is SpriteFont { CanvasSource: { } source } ? source.Revision : 0;
 
-    internal static float Spacing(string style, SpriteFont? font, SpriteBatch? batch)
-    {
-        if (FindTheme(font, batch) is not { } theme) return 0;
-        ThemePass pass = font?.CanvasSource is ThemeFontSource source ? source.Pass : ThemePass.Default;
-        return theme.Assets.Styles.Look(theme.Assets.Styles.Style(style), StyleState.Rest).Gap *
-            theme.Factor / theme.PassScales.PixelsPerUnit(pass);
-    }
+    internal static float Spacing(string style, SpriteFont? font, SpriteBatch? batch) =>
+        WidgetMetrics.TryGet(font, batch, style, out var metrics) ? metrics.Gap : 0;
 
     internal Rect Content(Rect bounds, string style, float fallbackX = 0, float fallbackY = 0, StyleState state = StyleState.Rest) =>
-        Inset(bounds, _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), state),
-            PassUnits, fallbackX, fallbackY);
+        Content(bounds, WidgetMetrics.Read(_frame.Assets.Styles, style, PassUnits, state), fallbackX, fallbackY);
 
     internal static Rect Content(Rect bounds, string style, SpriteFont? font, SpriteBatch? lastBatch, float fallbackX, float fallbackY,
         bool multiline = false, StyleState state = StyleState.Rest)
     {
         if (FindTheme(font, lastBatch) is not { } theme)
-            return Inset(bounds, default, Vector2.One, fallbackX, fallbackY);
+            return Content(bounds, default, fallbackX, fallbackY);
         ThemePass pass = font?.CanvasSource is ThemeFontSource source ? source.Pass : ThemePass.Default;
-        float units = theme.Factor / theme.PassScales.PixelsPerUnit(pass);
-        return Inset(bounds, theme.Assets.Styles.Look(theme.Assets.Styles.Style(style), state),
-            new(units), fallbackX, fallbackY, multiline);
+        var metrics = WidgetMetrics.Read(theme.Assets.Styles, style, new(theme.Factor / theme.PassScales.PixelsPerUnit(pass)), state);
+        return Content(bounds, metrics, fallbackX, fallbackY, multiline);
     }
 
     private Vector2 PassUnits => new Vector2(_frame.Assets.DrawingFactor) / _frame.Space.Scale;
 
-    private static Rect Inset(Rect bounds, in StyleLook look, Vector2 units, float fallbackX, float fallbackY, bool multiline = false)
+    private static Rect Content(Rect bounds, WidgetMetrics metrics, float fallbackX, float fallbackY, bool multiline = false)
     {
-        float left = !look.HasPad ? fallbackX : look.Pad.Left * units.X;
-        float top = !look.HasPad ? fallbackY : look.Pad.Top * units.Y;
-        float right = !look.HasPad ? fallbackX : look.Pad.Right * units.X;
-        float bottom = !look.HasPad ? fallbackY : look.Pad.Bottom * units.Y;
+        Vector4 pad = metrics.HasPad ? metrics.Pad : new(fallbackX, fallbackY, fallbackX, fallbackY);
         if (multiline)
         {
-            float side = !look.HasPad ? fallbackX : MathF.Max(look.Pad.Left, look.Pad.Right) * units.Y;
-            top = MathF.Max(top, side);
-            bottom = MathF.Max(bottom, side);
+            float side = MathF.Max(pad.X, pad.Z);
+            pad.Y = MathF.Max(pad.Y, side);
+            pad.W = MathF.Max(pad.W, side);
         }
-        return new(bounds.X + left, bounds.Y + top,
-            MathF.Max(0, bounds.Width - left - right), MathF.Max(0, bounds.Height - top - bottom));
+        return (metrics with { Pad = pad }).Content(bounds);
     }
 
-    internal Vector2 Minimum(string style) =>
-        _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), StyleState.Rest).Min * PassUnits;
+    internal Vector2 Minimum(string style) => WidgetMetrics.Read(_frame.Assets.Styles, style, PassUnits).Minimum;
 
     internal bool HasPicture(string style) =>
         _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), StyleState.Rest).Picture.Count != 0;
@@ -124,8 +113,7 @@ internal readonly partial struct WidgetPaint
         return size;
     }
 
-    internal float Gap(string style) =>
-        _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), StyleState.Rest).Gap * PassUnits.X;
+    internal float Gap(string style) => WidgetMetrics.Read(_frame.Assets.Styles, style, PassUnits).Gap;
 
     internal WidgetBox Begin(Rect bounds, string style, StyleState state, ref WidgetPart part,
         bool focus = false, float opacity = 1, Vector4? fill = null, float padX = 0, float padY = 0, bool window = false) =>
@@ -133,7 +121,7 @@ internal readonly partial struct WidgetPaint
                 ref part.Transition, focus, window, opacity: float.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 0, fill: fill),
             Content(bounds, style, padX, padY, state)) { Bounds = bounds };
 
-    internal void End(in WidgetBox box) => _frame.Paint.Boxes.EndBox(box.Draw);
+    internal void End(in WidgetBox box) => _frame.Paint.Boxes.EndBox(box.Draw, _batch.CanvasClipBounds);
 
     internal void Box(Rect bounds, string style, StyleState state, ref WidgetPart part,
         bool focus = false, float opacity = 1, Vector4? fill = null) =>

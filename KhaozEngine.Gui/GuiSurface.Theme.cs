@@ -24,6 +24,7 @@ public sealed partial class GuiSurface
     /// <summary>The stat chip style name in the canvas theme, defaulting to badge.</summary>
     public string? StatChipStyleName { get; set; }
 
+    private readonly GuiStyle _constructionStyle = GuiStyle.Default;
     private WidgetPartStrip? _themeParts;
 
     private ref WidgetPart Part(Rect bounds, string style, int part = 0) =>
@@ -92,9 +93,9 @@ public sealed partial class GuiSurface
         ref WidgetPart part = ref Part(bounds, style);
         var box = paint.Begin(bounds, style, WidgetPaint.State(enabled, press, selected, hover), ref part);
         Vector4 ink = colors.ResolveText(enabled, hover, press);
-        Vector4 ordinary = GuiStyle.Default.ResolveText(enabled, hover, press);
+        Vector4 ordinary = _constructionStyle.ResolveText(enabled, hover, press);
         box = paint.Border(box, WidgetPaint.CallerColor(colors.ResolveBorder(enabled, selected, hover, press),
-            GuiStyle.Default.ResolveBorder(enabled, selected, hover, press)), colors.BorderThickness);
+            _constructionStyle.ResolveBorder(enabled, selected, hover, press)), colors.BorderThickness);
         paint.Label(box, text.Resolve(), ref part, scale: scale, ink: ink == ordinary ? null : (Color)ink);
         paint.End(box);
         return true;
@@ -109,7 +110,7 @@ public sealed partial class GuiSurface
         float side = MathF.Min(inner.Width, inner.Height) * 0.6f;
         Rect icon = new(inner.X + (inner.Width - side) / 2, inner.Y + (inner.Height - side) / 2, side, side);
         Vector4 ink = enabled ? colors.Text : colors.DisabledText;
-        Vector4 initial = GuiStyle.Default.ResolveText(enabled, hover, press);
+        Vector4 initial = _constructionStyle.ResolveText(enabled, hover, press);
         Vector4? supplied = WidgetPaint.CallerColor(ink, initial);
         if (!paint.Icon(box, id, icon, ink: supplied)) paint.AtlasIcon(IconAtlas, icon, id, paint.Ink(box, supplied));
         paint.End(box);
@@ -127,11 +128,12 @@ public sealed partial class GuiSurface
         Rect inner = box.Content;
         Rect icon = new(inner.X, inner.Y, inner.Height, inner.Height);
         float left = icon.Right + pad;
-        Vector4? ink = WidgetPaint.CallerColor(colors.Text, GuiStyle.Default.Text);
+        Vector4? ink = WidgetPaint.CallerColor(colors.Text, _constructionStyle.Text);
         if (!paint.Icon(box, id, icon, ink: ink)) paint.AtlasIcon(IconAtlas, icon, id, paint.Ink(box, ink));
         if (font is not null)
             paint.Label(box with { Content = inner with { X = left, Width = MathF.Max(0, inner.Right - left) } },
-                FormatStatChipText(label.Resolve(), value.Resolve()), ref part, ThemeTextAnchor.Left, scale);
+                FormatStatChipText(label.Resolve(), value.Resolve()), ref part, ThemeTextAnchor.Left, scale,
+                ink: ink is { } supplied ? (Color)supplied : null);
         paint.End(box);
         return true;
     }

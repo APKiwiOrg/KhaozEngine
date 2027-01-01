@@ -2,6 +2,7 @@
 #include "map_window_oracle_observations.hpp"
 #include "map_window_oracle_paint.hpp"
 #include "map_window_oracle_plants.hpp"
+#include "map_window_oracle_records.hpp"
 #include "map_window_oracle_water.hpp"
 
 #include "worlddata/map/terrain_canonical.hpp"
@@ -312,6 +313,21 @@ auto scene_records(const map_effective_view& view, const record_projection& proj
     return result;
 }
 
+std::string record_contract_errors(const open_map& map, const std::shared_ptr<const scene_generation>& source,
+                                   const scene_scope& scope, const scene_acquisition_result& answer,
+                                   acquisition acquire) {
+    std::ostringstream errors;
+    check_closed(errors, answer);
+    for (const auto& role : oracle_roles) {
+        auto filtered = scope;
+        filtered.surfaces.roles = std::span(&role, 1);
+        const auto subset = acquire(map, source, filtered);
+        check_closed(errors, subset);
+        check_roles(errors, answer, subset, role);
+    }
+    return errors.str();
+}
+
 } // namespace
 
 scene_box window_with_rim(const map_effective_view& view) {
@@ -331,6 +347,11 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
                           const window_case& window, acquisition_methods methods) {
     const auto expected = methods.whole(map, source, window.scope);
     const auto actual = methods.narrow(map, source, window.scope);
+    const auto actual_contract = record_contract_errors(map, source, window.scope, actual, methods.narrow);
+    const auto expected_contract = record_contract_errors(map, source, window.scope, expected, methods.whole);
+    if (!actual_contract.empty() || !expected_contract.empty())
+        return {outcome::difference,
+                describe(window) + " narrow=[" + actual_contract + "] whole=[" + expected_contract + ']'};
     if (actual.status == status::capacity_exceeded)
         return {outcome::narrow_limit, describe(window) + ' ' + describe(actual)};
     if (!expected.scene && expected.status == scoped_scene_status::not_representable &&

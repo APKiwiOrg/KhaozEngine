@@ -1,6 +1,7 @@
 #include "map_window_oracle.hpp"
 #include "map_window_oracle_maps.hpp"
 #include "map_window_oracle_mix.hpp"
+#include "map_window_oracle_records.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 
 #include "map_open_folder.hpp"
@@ -19,6 +20,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <ostream>
 #include <span>
 #include <sstream>
 #include <string>
@@ -28,8 +30,6 @@
 namespace {
 
 using namespace map_window_oracle;
-
-constexpr std::array oracle_roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
 
 std::string mixed_asset(const asset_reference& reference) {
     constexpr std::array folders{"fixtures/map/window-oracle", "fixtures/map/maps/shore", "fixtures/map/maps/cave",
@@ -217,6 +217,11 @@ void probe_windows(std::uint32_t seed, map_kind kind, std::span<const map_border
                                   scene_channels::placements, scene_channels::water,   scene_channels::foliage,
                                   scene_channels::annotations};
     const auto channel = channels[(seed / static_cast<std::uint32_t>(map_kind::count)) % channels.size()];
+    if (kind == map_kind::split_ceiling) {
+        for (const auto x : around(0, .25F))
+            check(scope_for(x - .75F, border.z - .25F, x - .25F, border.z + .25F, scene_channels::all));
+        return;
+    }
     if (kind == map_kind::turned) {
         for (const auto x : x_edges)
             check(scope_for(x - 50, border.z - 1, x + 50, border.z + 1, channel));
@@ -420,6 +425,19 @@ TEST_CASE("a saved map can be replayed from outside the fixture tree" *
         std::istringstream text(*draw);
         auto& box = scope.draw;
         REQUIRE(static_cast<bool>(text >> box.min_x >> box.min_y >> box.min_z >> box.max_x >> box.max_y >> box.max_z));
+    }
+    if (const auto heights = map_trace::environment("KE_MAP_WINDOW_ORACLE_HEIGHTS")) {
+        std::istringstream text(*heights);
+        for (auto* height : {&scope.surfaces.min_y, &scope.surfaces.max_y}) {
+            std::string token;
+            REQUIRE(static_cast<bool>(text >> token));
+            if (token != "null") {
+                std::istringstream value(token);
+                float metres{};
+                REQUIRE(static_cast<bool>(value >> metres));
+                *height = metres;
+            }
+        }
     }
     const auto mask =
         number_from_environment("KE_MAP_WINDOW_ORACLE_CHANNELS", static_cast<std::uint32_t>(scope.channels));

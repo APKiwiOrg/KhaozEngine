@@ -14,6 +14,7 @@
 #include <iomanip>
 #include <numeric>
 #include <optional>
+#include <ostream>
 #include <span>
 #include <sstream>
 #include <string>
@@ -44,6 +45,8 @@ struct floor_spec {
     std::int32_t numerator;
     std::int32_t denominator;
     std::int32_t height;
+    surface_role role = surface_role::support_floor;
+    row_direction rows = row_direction::positive_z;
 };
 
 constexpr std::array<std::int32_t, 4> cell_footprint{0, 1, 64, 65};
@@ -67,6 +70,10 @@ class floor_rows {
         const auto payload =
             patch_storage::retain_view({key, {x, z, side, side}, heights, cells, presence, {}, {}, records});
         const auto digest = surface_patch_digest(payload);
+        if (const auto* error = std::get_if<refusal>(&digest))
+            FAIL("Generated patch refused " << key.surface_id << '/' << key.slot_x << '/' << key.slot_z
+                                            << " field=" << error->field_path().view()
+                                            << " reason=" << static_cast<unsigned>(error->reason));
         REQUIRE(std::holds_alternative<digest256>(digest));
         digests_.push_back({key, std::get<digest256>(digest)});
         const auto encoded = encode_surface_patch(payload);
@@ -86,16 +93,20 @@ class floor_rows {
         const khaoz::fp::FpScope fp;
         root_surface surface{};
         surface.id = floor_.id;
-        surface.frame = root_frame{{floor_.numerator, floor_.denominator}, {1, 100}, 0, 0};
+        surface.role = static_cast<std::int64_t>(floor_.role);
+        surface.frame =
+            root_frame{{floor_.numerator, floor_.denominator}, {1, 100}, static_cast<std::int64_t>(floor_.rows), 0};
         const auto digest = surface_digest(surface, patch_list_text(std::move(digests_), fp), fp);
         REQUIRE(digest);
         if (!std::exchange(map_.first_surface, false))
             map_.surfaces << ',';
-        map_.surfaces
-            << "{\"id\":\"" << floor_.id << R"(","frame":{"cellUnitMetres":{"numerator":)" << floor_.numerator
-            << ",\"denominator\":" << floor_.denominator
-            << R"(},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},)"
-            << R"("role":"SupportFloor","presencePolicy":"Native","semanticSha256":")" << digest.value_or("") << "\"}";
+        map_.surfaces << "{\"id\":\"" << floor_.id << R"(","frame":{"cellUnitMetres":{"numerator":)" << floor_.numerator
+                      << ",\"denominator\":" << floor_.denominator
+                      << R"(},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":")"
+                      << (floor_.rows == row_direction::negative_z ? "NegativeZ" : "PositiveZ")
+                      << R"(","datum":"WorldY0"},)"
+                      << R"("role":")" << (floor_.role == surface_role::ceiling ? "Ceiling" : "SupportFloor")
+                      << R"(","presencePolicy":"Native","semanticSha256":")" << digest.value_or("") << "\"}";
     }
 
   private:
@@ -368,6 +379,61 @@ generated_map buildings(std::uint32_t seed) {
     return {std::move(document), {{-.5F, 0, 1}, {2.5F, 1, 1}}, map_kind::buildings, "rooms"};
 }
 
+void surface_pose(map_rows& map, std::string_view id, double x, double z, double yaw, double scale) {
+    if (map.poses.tellp() != 0)
+        map.poses << ',';
+    map.poses << R"({"kind":"Surface","ownerId":")" << id << R"(","transform":{"x":)" << x << R"(,"y":0,"z":)" << z
+              << R"(,"yawRadians":)" << yaw << R"(,"scale":)" << scale << R"(},"sourceDigest":")"
+              << std::string(64, 'a') << R"("})";
+}
+
+void split_ceiling(map_rows& map, std::uint32_t sample) {
+    const auto rows = sample % 2 == 0 ? row_direction::negative_z : row_direction::positive_z;
+    const auto span = 3 + static_cast<std::int32_t>(sample % 4);
+    const auto reach = 20 + sample % 13;
+    const patch_key_view floor_key{"cave-floor", -1, 0};
+    const patch_key_view ceiling_near{"cave-ceiling", -1, 0};
+    const patch_key_view ceiling_side{"cave-ceiling", 0, 0};
+    const patch_key_view far_key{"cave-yard", reach, 0};
+    const record_ref cave{"cave", floor_key};
+    const record_ref parent{"cave-yard", far_key};
+    const std::array<std::int32_t, 1> cell{63};
+    const std::array floor_records{
+        topology_record{cave.id, space_record{space_kind::cave, {}, {}, {}, {}, {}, {}}},
+        topology_record{"cave-cell", space_footprint{cave,
+                                                     floor_key,
+                                                     cell,
+                                                     {bound_kind::support_floor, floor_key.surface_id, {}},
+                                                     {bound_kind::ceiling, ceiling_near.surface_id, {}}}},
+    };
+    const std::array<water_rect, 1> outline{{{2, 0, span, 2}}};
+    const std::array side_records{
+        topology_record{"side-exterior", space_record{space_kind::exterior, parent, {}, {}, {}, {}, {}}},
+        topology_record{"side-room", space_record{space_kind::room, parent, {}, {}, {}, {}, {}}},
+        topology_record{"side-ring", prism_domain{{"side-room", ceiling_side},
+                                                  parent,
+                                                  "",
+                                                  "storey",
+                                                  {{{1, 1}, {1, 100}, rows}, outline, {}},
+                                                  0.5F,
+                                                  2.5F}},
+    };
+    const std::array yard_records{topology_record{parent.id, exterior}};
+    floor_rows floor(map, {floor_key.surface_id, 1, 1, 0, surface_role::support_floor, rows});
+    floor_rows top(map, {ceiling_near.surface_id, 1, 1, 300, surface_role::ceiling, rows});
+    floor_rows yard(map, {far_key.surface_id, 1, 1, 0, surface_role::support_floor, rows});
+    floor.patch(floor_key, floor_records, 64 - span, 0, span);
+    top.patch(ceiling_near, {}, 64 - span, 0, span);
+    top.patch(ceiling_side, side_records, 0, 0, span);
+    yard.patch(far_key, yard_records);
+    floor.finish();
+    top.finish();
+    yard.finish();
+    surface_pose(map, floor_key.surface_id, 0, 0, 0, 1);
+    surface_pose(map, ceiling_near.surface_id, 0, 0, 0, 1);
+    map.borders.push_back({0, rows == row_direction::negative_z ? -.5F : .5F, 1});
+}
+
 void posed_floor(map_rows& map, map_kind kind, std::uint32_t seed) {
     grid(map, seed % 3);
     const auto pose = [&](std::string_view id, double yaw, double scale) {
@@ -435,6 +501,8 @@ std::string_view kind_name(map_kind kind) noexcept {
         return "water";
     case map_kind::buildings:
         return "buildings";
+    case map_kind::split_ceiling:
+        return "split-ceiling";
     case map_kind::count:
         break;
     }
@@ -479,6 +547,9 @@ generated_map make_map(std::uint32_t seed) {
         return liquid_or_plants(seed, kind);
     case map_kind::buildings:
         return buildings(seed);
+    case map_kind::split_ceiling:
+        split_ceiling(map, seed / static_cast<std::uint32_t>(map_kind::count));
+        break;
     case map_kind::count:
         FAIL("Invalid window map kind");
     }
@@ -490,7 +561,7 @@ generated_map make_map(std::uint32_t seed) {
         << R"("scatterLayers":[],"companionLayers":[],"exclusions":[],"scatterOverrides":[],"placements":[)"
         << map.placements.str()
         << R"(],"spawns":[],"playerSpawns":[],"regions":[],"supportRecipe":"AuthoredBindingsV2",)"
-        << (kind == map_kind::far_ring
+        << (kind == map_kind::far_ring || kind == map_kind::split_ceiling
                 ? R"("buildingIntent":{"payloadVersion":1,"roofLinks":[],"roofGroups":[],"lights":[],"markers":[],"storeys":[{"payloadVersion":1,"id":"storey","name":"Storey","instanceId":null}]},)"
                 : "")
         << (map.poses.str().empty() ? std::string{} : "\"nativeResourceTransforms\":[" + map.poses.str() + "],")

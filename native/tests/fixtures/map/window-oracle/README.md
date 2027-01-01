@@ -17,6 +17,13 @@ windows and uses complete geometry to prepare the foliage chunks selected for th
 | Water | Visible cells, their regions and exact triangles |
 | Foliage | Prepared chunks and their ordered plants, including their position, support, rank and transform |
 
+Each complete answer must resolve the patches, surfaces and records named by its returned records.
+A footprint's space and opening references name records, its bounds name surfaces, and its lattice
+names a surface frame and a slot origin for the cell numbers.
+The check also acquires the same window for each surface role alone. The filtered records must
+appear in the all-role answer with the same anchors, poses, payloads and resolved dependencies.
+These checks run on both acquisition paths before the product comparison.
+
 Page reads, work, acquisition digests and facts about what was read are outside the comparison.
 A suspected rim-only patch must be absent from the narrow view or held there only as a dependency.
 The bounds of the whole patch must also be outside the exact physical window. Ignore the patch's
@@ -49,7 +56,7 @@ KE_MAP_WINDOW_ORACLE_FIRST_SEED=0 KE_MAP_WINDOW_ORACLE_MIX_SEEDS=200 KE_MAP_WIND
 
 The default seeded run visits each family once. There are grids, far walls, third-floor chains,
 seats, paint gaps, strips, room rings, filled ground, transformed floors, portal links, plants, water
-and two placements of the same building. The grid varies floor widths, cell sizes, channels and the
+two placements of the same building, and a cave with a ceiling across two patches. The grid varies floor widths, cell sizes, channels and the
 patch layout. Its chosen patch corner gives five edges in x, z and the corner together, from
 half a cell before to half a cell after the border. The other families move the corresponding
 border or support point and vary the channel. For each family the output gives the number of
@@ -72,4 +79,5 @@ the managed validator, then compare its window path to complete expansion at the
 The replay case accepts `KE_MAP_WINDOW_ORACLE_FILE`, `KE_MAP_WINDOW_ORACLE_ASSETS`, and, optionally,
 `KE_MAP_WINDOW_ORACLE_WINDOW` as four world coordinates in minimum x, minimum z, maximum x,
 maximum z order. `KE_MAP_WINDOW_ORACLE_DRAW` supplies the draw box as minimum x, y, z followed by
-maximum x, y, z. `KE_MAP_WINDOW_ORACLE_CHANNELS` supplies the channel mask.
+maximum x, y, z. `KE_MAP_WINDOW_ORACLE_HEIGHTS` supplies the physical minimum and maximum
+height, with `null` for an open bound. `KE_MAP_WINDOW_ORACLE_CHANNELS` supplies the channel mask.

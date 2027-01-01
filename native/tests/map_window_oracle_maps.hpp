@@ -28,6 +28,7 @@ enum class map_kind : std::uint8_t {
     plants,
     water,
     buildings,
+    split_ceiling,
     count
 };
 

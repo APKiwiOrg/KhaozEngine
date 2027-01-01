@@ -226,6 +226,15 @@ byte_sink own_section(const square_facts& facts, std::size_t body) {
     return sink;
 }
 
+byte_sink descents_section(const square_facts& facts, std::size_t body) {
+    byte_sink sink;
+    const auto& [slice_seconds, slices, live_faces] = facts.trials[body];
+    sink.value(slice_seconds);
+    sink.value(slices);
+    sink.value(live_faces);
+    return sink;
+}
+
 } // namespace
 
 digest256 square_hash(std::span<const std::byte> bytes) {
@@ -236,7 +245,7 @@ digest256 square_hash(std::span<const std::byte> bytes) {
 }
 
 std::vector<std::byte> write_square(const square_facts& facts) {
-    // What the bake read and the descents have a place here and no form yet.
+    // What the bake read has a place here and no form yet.
     std::vector<byte_sink> sections;
     sections.push_back(blocks_section(facts));
     sections.emplace_back();
@@ -244,7 +253,7 @@ std::vector<std::byte> write_square(const square_facts& facts) {
     for (std::size_t body = 0; body < facts.bodies.size(); ++body) {
         sections.push_back(body_section(facts, body));
         sections.push_back(own_section(facts, body));
-        sections.emplace_back();
+        sections.push_back(descents_section(facts, body));
     }
     std::size_t length = lengths_offset + sections.size() * sizeof(uint32_t);
     for (const auto& section : sections)

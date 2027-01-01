@@ -42,8 +42,8 @@ internal sealed partial class ContactDropProof : IDisposable
             _binding.Tuning.WalkSpeed > 0, _binding.Tuning.RunSpeed > 0));
         if (link.Kind != NavLinkKind.Drop || (double)from.Y - to.Y <= _binding.Tuning.StepHeight ||
             (double)from.Y - to.Y > _allowance || !_ground.Accepts(from) || !_ground.Accepts(to)) return false;
-        var footprint = new NavDropFootprint(_ground, _binding.Tuning, from, to, _allowance);
-        if (!footprint.Certify()) return false;
+        var footprint = new NavDropFootprint(_binding.Tuning, from, to, _allowance);
+        if (!footprint.Certify(_ground)) return false;
         MovementBoundary boundary = footprint.Compose(_binding.CaptureOrdinaryBoundary(_frame), _frame);
         bool usable = false;
         foreach (bool run in new[] { false, true })

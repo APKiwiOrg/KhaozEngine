@@ -29,9 +29,9 @@ membership_rect box_of(const cell_polygon& points) noexcept {
 class effective_slots {
   public:
     effective_slots(const fp::FpScope& fp, const space_scope& scope, const acquisition_facts& facts,
-                    const acquisition_keys& reserved, const bound_surface_lookup& surface)
-        : fp_(fp), source_(surface), facts_(facts), limit_(scope.limits.candidate_patches),
-          metadata_(scope.limits.page_reads), inventory_(reserved, limit_, slot_excess::first_slot) {
+                    const acquisition_keys& reserved, const bound_surface_lookup& surface, surface_page_budget& checks)
+        : fp_(fp), source_(surface), facts_(facts), limit_(scope.limits.candidate_patches), metadata_(checks),
+          inventory_(reserved, limit_, slot_excess::first_slot) {
         require(scope_rectangle(scope, window_));
     }
 
@@ -105,7 +105,7 @@ class effective_slots {
     const bound_surface_lookup& source_;
     const acquisition_facts& facts_;
     std::int32_t limit_;
-    surface_page_budget metadata_;
+    surface_page_budget& metadata_;
     bound_slot_inventory inventory_;
     membership_rect window_{};
 };
@@ -114,9 +114,10 @@ class effective_slots {
 
 std::vector<patch_key_view> collect_effective_bound_slots(const space_scope& scope, const acquisition_facts& facts,
                                                           const acquisition_keys& reserved,
-                                                          const bound_surface_lookup& surface) {
+                                                          const bound_surface_lookup& surface,
+                                                          surface_page_budget& checks) {
     const fp::FpScope fp;
-    effective_slots slots(fp, scope, facts, reserved, surface);
+    effective_slots slots(fp, scope, facts, reserved, surface, checks);
     for (const auto& [key, read] : facts.acquired_reads())
         if (read.patch)
             for (const auto& record : read.patch->data().records)

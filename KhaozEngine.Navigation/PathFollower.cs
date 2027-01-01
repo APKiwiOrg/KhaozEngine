@@ -10,7 +10,7 @@ namespace KhaozEngine.Navigation;
 public enum PathFollowState
 {
     /// <summary>Steering toward the active waypoint or the raw goal. <see cref="PathFollowOutput.WorldDir"/>
-    /// is a unit vector, or zero when a retained region waypoint has no horizontal offset.</summary>
+    /// is a unit vector, or zero when that point has no horizontal offset from the agent.</summary>
     Following,
 
     /// <summary>The goal has been reached. Region following requires actual membership. Point following
@@ -49,8 +49,8 @@ public enum PathFollowState
 public readonly struct PathFollowOutput
 {
     /// <summary>Desired horizontal travel direction in world space (XZ), unit length while
-    /// <see cref="State"/> is <see cref="PathFollowState.Following"/>, except at a retained region
-    /// waypoint with no horizontal offset. Zero in other states. Feeds
+    /// <see cref="State"/> is <see cref="PathFollowState.Following"/>. Zero in other states, and while the point
+    /// that the agent follows has no horizontal offset from it, as one on the floor above. Feeds
     /// <c>CharacterMovement.StepTowards</c> directly, or an intermediate avoidance pass first.</summary>
     public Vector2 WorldDir { get; init; }
 
@@ -180,9 +180,8 @@ public sealed partial class PathFollower
 {
     readonly IPathPlanner _planner;
     readonly PathFollowConfig _config;
-    // Resolves the agent's layer for waypoint advance and gives Drops their physical endpoints.
     // Synchronous callers can omit it for XZ-only advancement.
-    readonly NavSpace? _space;
+    readonly NavRouteMap? _map;
 
     // Keep the route reference adjacent to the index and cooldown so the synchronous reset
     // can clear them with a paired store.
@@ -219,10 +218,17 @@ public sealed partial class PathFollower
     /// <exception cref="ObjectDisposedException">The region planning pool is disposed.</exception>
     /// <exception cref="InvalidOperationException">Workspace validation overlaps another call into the pool.</exception>
     public PathFollower(IPathPlanner planner, PathFollowConfig? config = null, NavSpace? space = null)
+        : this(planner, config, space is null ? null : new NavSpaceRouteMap(space))
+    {
+    }
+
+    /// <summary>Follows routes over the map that the planner plans on.</summary>
+    internal PathFollower(IPathPlanner planner, PathFollowConfig? config, NavRouteMap? map)
     {
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));
         _config = config ?? PathFollowConfig.Default;
-        _space = ResolvePlanningSpace(space);
+        _map = ResolvePlanningMap(map);
+        UsesPlanning = _config.Planning is not null || _planner is IIncrementalRegionPathPlanner { AlwaysRequests: true };
     }
 
     /// <summary>
@@ -326,17 +332,24 @@ public sealed partial class PathFollower
         ResetState();
     }
 
-    void ResetState()
+    // The hold of a route on a path world ends with the route.
+    void LeaveRoute()
     {
+        _path?.LetGo();
         _path = null;
         _index = 0;
+    }
+
+    void ResetState()
+    {
+        LeaveRoute();
         _cooldown = 0f;
         _plannedGoalXz = Vector2.Zero;
         _plannedGoalY = 0f;
         _planOriginXz = Vector2.Zero;
         _followingRegion = false;
         _freshRegionTerminal = false;
-        _drop = null;
+        EndDrop();
     }
 
     /// <summary>Point-to-segment distance from <paramref name="posXz"/> to the corridor leading to the

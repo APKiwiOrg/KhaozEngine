@@ -21,7 +21,7 @@ public class ContactTerrainLiveRefusalTests
     {
         using var original = new ContactTerrainScene(4);
         var nav = ContactTerrainRuntimeTests.Load(original);
-        var grid = nav.Space.Layers[0];
+        var grid = nav.Graph.Space.Layers[0];
         var (sx, sz) = grid.CellOf(original.From.X, original.From.Z);
         var (tx, tz) = grid.CellOf(original.To.X, original.To.Z);
         var link = nav.Graph.Links.Single(l => l.Kind == NavLinkKind.Drop && l.FromX == sx && l.FromZ == sz && l.ToX == tx && l.ToZ == tz);

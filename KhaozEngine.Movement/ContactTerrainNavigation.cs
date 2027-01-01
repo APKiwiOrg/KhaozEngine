@@ -33,10 +33,10 @@ internal sealed class ContactTerrainNavigation
         {
             if (_certificates.TryGetValue(link, out certificate)) return true;
             var nav = _navigation;
-            var from = ContactDropProof.Feet(nav.Space.Layers[link.FromLayer], link.FromX, link.FromZ);
-            var to = ContactDropProof.Feet(nav.Space.Layers[link.ToLayer], link.ToX, link.ToZ);
+            var from = ContactDropProof.Feet(nav.Graph.Space.Layers[link.FromLayer], link.FromX, link.FromZ);
+            var to = ContactDropProof.Feet(nav.Graph.Space.Layers[link.ToLayer], link.ToX, link.ToZ);
             certificate = ContactTerrainDropCertificate.Create(Evidence, Sources, nav.Footprint, nav.Identity.Tuning,
-                nav.Space, link, from, to, nav.MaxDropMetres, SlopeCos, preparation)
+                nav.Graph.Space, link, from, to, nav.MaxDropMetres, SlopeCos, preparation)
                 ?? throw new InvalidOperationException("An accepted terrain link has no complete certificate.");
             _certificates.Add(link, certificate);
             return true;
@@ -73,7 +73,7 @@ public sealed partial class GroundNavigation
         }
         if (!AllowTerrainDescents || Terrain is not null) throw new InvalidOperationException("Terrain ownership must be installed once on an enabled profile.");
         _terrain = new(this, evidence, terrainLinks, slopeCos);
-        _view = null;
+        Whole.Renew();
     }
     internal void RebindTerrainEvidence(PhysicsNavDescentEvidence evidence)
     {

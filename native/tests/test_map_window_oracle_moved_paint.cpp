@@ -85,7 +85,7 @@ TEST_CASE("unposed paint should show on its moved target" * doctest::test_suite(
                                  {},
                                  roles,
                                  {},
-                                 {.page_reads = 128, .refinement = {}}},
+                                 {}},
                                 {x - .125F, -64, z - .125F, x + .125F, 32, z + .125F},
                                 scene_channels::terrain};
         const authored_topology raw(product->context().source(), scope.surfaces);

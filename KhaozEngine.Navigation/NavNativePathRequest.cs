@@ -19,8 +19,10 @@ internal abstract class NavNativePathRequest : LeasedPathRequest
     }
 
     public sealed override bool StartsFrom(Vector3 feet)
-        => SameBits(_start.X, feet.X) && SameBits(_start.Y, feet.Y) && SameBits(_start.Z, feet.Z) ||
-            SharesStart(_start, feet);
+        => SameBits(_start, feet) || SharesStart(_start, feet);
+
+    internal static bool SameBits(Vector3 first, Vector3 second)
+        => SameBits(first.X, second.X) && SameBits(first.Y, second.Y) && SameBits(first.Z, second.Z);
 
     private protected abstract bool SharesStart(Vector3 start, Vector3 feet);
 

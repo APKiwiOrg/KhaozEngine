@@ -10,6 +10,7 @@
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace khaoz::worlddata::map {
@@ -28,8 +29,15 @@ scene_box scene_ground_search::box() const noexcept {
         return own_;
     const auto& native = source_.native();
     const auto half = native.posed_floors ? std::max(own_.max_x - own_.min_x, own_.max_z - own_.min_z) / 2 : 0;
-    const auto more = native.search_reach + half;
-    return {own_.min_x - more, own_.min_y, own_.min_z - more, own_.max_x + more, own_.max_y, own_.max_z + more};
+    // A double loses metres there when the place of a turned floor is taken from it.
+    const auto farthest =
+        std::max({std::abs(own_.min_x), std::abs(own_.max_x), std::abs(own_.min_z), std::abs(own_.max_z)});
+    const auto lost = farthest / 0x1p48;
+    const auto more = native.search_reach + half + (lost > 1 ? lost : 0);
+    constexpr auto infinity = std::numeric_limits<double>::infinity();
+    const auto down = [&](double edge) { return std::nextafter(edge - more, -infinity); };
+    const auto up = [&](double edge) { return std::nextafter(edge + more, infinity); };
+    return {down(own_.min_x), own_.min_y, down(own_.min_z), up(own_.max_x), own_.max_y, up(own_.max_z)};
 }
 
 bool scene_ground_search::finds(const scene_resource& row) {

@@ -53,7 +53,6 @@ public sealed class MapWindowOracleSolidTests(ITestOutputHelper output)
         var assets = MapAssetClosure.Load(document.NativeAssets, new MapDirectoryAssetSource(assetDirectory));
         using var stored = MapDocumentSource.FromDocument(document);
         var scope = MapScenesWindow.Create(coordinates[0], coordinates[1], coordinates[2], coordinates[3]);
-        scope = scope with { Surfaces = scope.Surfaces with { Limits = new(MaxPageReads: 128) } };
         var actual = MapScenesWindow.Open(stored, assets).Acquire(scope);
         var full = MapPrefabResolver.Expand(document, assets, new(), null, MapDocumentSurfaceSource.Capture(document),
             MapWindowOracleTests.WholeQuery);

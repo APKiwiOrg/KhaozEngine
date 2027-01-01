@@ -59,6 +59,7 @@ public sealed partial class PathFollower
     PathFollowOutput TickCore<TPlanning>(Vector3 position, Vector3 goal, float agentRadius, float dt, NavGoalRegion? region,
         bool preparingDrop) where TPlanning : struct
     {
+        HeldByAChange = UnsureOfLevel = false;
         if (_drop is not null && !preparingDrop)
         {
             AdvanceDropTime(dt);
@@ -86,6 +87,14 @@ public sealed partial class PathFollower
         {
             if (typeof(TPlanning) == typeof(IncrementalPlanning)) CancelPlanning();
             return Arrive();
+        }
+
+        // The body only walks a route while the map has the blocks that it was found on. One that runs for an edge has
+        // a hold of its own on those that it still needs, and may be too far out to stop.
+        if (typeof(TPlanning) == typeof(IncrementalPlanning) && _path is { IsCurrent: false } && _drop?.World is not { IsHeld: true })
+        {
+            LeaveRoute();
+            _cooldown = 0f;
         }
 
         bool pointIntentMatches;
@@ -128,9 +137,17 @@ public sealed partial class PathFollower
                 pointIntentMatches = true;
                 goto FollowRoute;
             }
+            _path?.LetGo();
             _path = region is not null
                 ? ((IRegionPathPlanner)_planner).FindPath(position, region, agentRadius, _config.Budget)
                 : _planner.FindPath(position, goal, agentRadius, _config.Budget);
+            if (!_path.IsCurrent)
+            {
+                LeaveRoute();
+                _cooldown = 0f;
+                HeldByAChange = true;
+                return HoldForPlanning();
+            }
             _freshRegionTerminal = false;
             _plannedGoalXz = goalXz;
             _plannedGoalY = goal.Y;
@@ -138,7 +155,7 @@ public sealed partial class PathFollower
             _planOriginXz = posXz;
             _index = 0;
             _cooldown = _config.ReplanCooldownSeconds;
-            _drop = null;
+            EndDrop();
         }
 
     FollowRoute:
@@ -171,8 +188,7 @@ public sealed partial class PathFollower
             }
 
             NavPathStatus status = _path.Status;
-            _path = null;
-            _index = 0;
+            LeaveRoute();
             if (status == NavPathStatus.Complete)
             {
                 return pointIntentMatches ? Arrive()
@@ -180,7 +196,7 @@ public sealed partial class PathFollower
             }
 
             // Preserve the point overload's raw-goal steering on Partial exhaustion.
-            Vector2 towardGoal = Vector2.Normalize(goalXz - posXz);
+            Vector2 towardGoal = Direction(goalXz - posXz);
             return new PathFollowOutput { WorldDir = towardGoal, State = PathFollowState.Following, ActiveWaypoint = Vector2.Zero, HopStart = Vector2.Zero };
         }
 
@@ -192,16 +208,17 @@ public sealed partial class PathFollower
             return new PathFollowOutput { WorldDir = Vector2.Zero, State = PathFollowState.Hopping, ActiveWaypoint = active.Position, HopStart = hopStart };
         }
 
-        Vector2 offset = active.Position - posXz;
-        Vector2 dir = followingRegion && offset == Vector2.Zero ? Vector2.Zero : Vector2.Normalize(offset);
-        return new PathFollowOutput { WorldDir = dir, State = PathFollowState.Following, ActiveWaypoint = active.Position, HopStart = Vector2.Zero };
+        return new PathFollowOutput { WorldDir = Direction(active.Position - posXz), State = PathFollowState.Following, ActiveWaypoint = active.Position, HopStart = Vector2.Zero };
     }
+
+    // A point on another floor can lie right above the feet, and one that they stand on stays active while its level is
+    // unknown.
+    static Vector2 Direction(Vector2 offset) => offset.LengthSquared() > 0f ? Vector2.Normalize(offset) : Vector2.Zero;
 
     PathFollowOutput Arrive()
     {
-        _drop = null;
-        _path = null;
-        _index = 0;
+        EndDrop();
+        LeaveRoute();
         _freshRegionTerminal = false;
         return new PathFollowOutput { WorldDir = Vector2.Zero, State = PathFollowState.Arrived, ActiveWaypoint = Vector2.Zero, HopStart = Vector2.Zero };
     }
@@ -215,9 +232,8 @@ public sealed partial class PathFollower
             return false;
 
         IReadOnlyList<NavWaypoint> waypoints = _path.Waypoints;
-        int? agentLayer = _space?.LayerAt(position);
         while (_index < waypoints.Count && waypoints[_index].Kind != NavWaypointKind.Drop
-            && Reached(_index, posXz, agentLayer))
+            && Reached(_index, position, posXz))
         {
             if (retainCompleteTerminal && _path.Status == NavPathStatus.Complete && _index == waypoints.Count - 1)
                 return true;
@@ -229,12 +245,16 @@ public sealed partial class PathFollower
             && waypoints[_index - 1].Kind == NavWaypointKind.Drop;
     }
 
-    // Whether the waypoint at index is reached under the configured radius, layer and passed-collinear checks.
-    bool Reached(int index, Vector2 posXz, int? agentLayer)
+    // The level is asked last, because over the blocks of a path world it is a question of its own.
+    bool Reached(int index, Vector3 feet, Vector2 posXz)
     {
-        NavWaypoint waypoint = _path!.Waypoints[index];
-        return (Vector2.Distance(posXz, waypoint.Position) <= _config.AcceptRadius
-                && (agentLayer is null || waypoint.Layer == agentLayer.Value))
-            || (_config.ConsumePassedCollinearWaypoints && PassedWaypoint(index, posXz, agentLayer));
+        bool near = Vector2.Distance(posXz, _path!.Waypoints[index].Position) <= _config.AcceptRadius
+            || (_config.ConsumePassedCollinearWaypoints && PassedWaypoint(index, posXz));
+        if (!near || _map is null) return near;
+        NavRouteAnswer level = _map.OnLevel(_path, index, _planOriginXz, feet);
+        // A missing block gives no answer either, but on a map that stays.
+        if (level == NavRouteAnswer.Unknown && !_path.IsOnTheSameMap) HeldByAChange = true;
+        if (level == NavRouteAnswer.Unsure) UnsureOfLevel = true;
+        return level == NavRouteAnswer.Yes;
     }
 }

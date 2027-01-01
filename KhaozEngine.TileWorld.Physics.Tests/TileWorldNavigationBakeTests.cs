@@ -173,7 +173,7 @@ public class TileWorldNavigationBakeTests
 
     private static void AssertNoSurface(GroundNavigation nav, Vector3 feet)
     {
-        foreach (NavGrid grid in nav.Space.Layers)
+        foreach (NavGrid grid in nav.Graph.Space.Layers)
         {
             (int x, int z) = grid.CellOf(feet.X, feet.Z);
             Assert.True(grid.InBounds(x, z));
@@ -188,15 +188,15 @@ public class TileWorldNavigationBakeTests
     {
         Bits(fresh.AgentRadius, loaded.AgentRadius, "AgentRadius");
         Bits(fresh.AgentHeight, loaded.AgentHeight, "AgentHeight");
-        Assert.Equal(fresh.Space.Layers.Count, loaded.Space.Layers.Count);
-        for (int layer = 0; layer < fresh.Space.Layers.Count; layer++)
+        Assert.Equal(fresh.Graph.Space.Layers.Count, loaded.Graph.Space.Layers.Count);
+        for (int layer = 0; layer < fresh.Graph.Space.Layers.Count; layer++)
             AssertSameLayer(fresh, loaded, layer);
-        Assert.Equal(fresh.Space.Links, loaded.Space.Links);
+        Assert.Equal(fresh.Graph.Space.Links, loaded.Graph.Space.Links);
         Assert.Equal(fresh.Graph.Links, loaded.Graph.Links);
 
         foreach (Vector3 from in queries)
             foreach (Vector3 to in queries) AssertSameQuery(fresh, loaded, from, to);
-        List<Vector3> centres = CellCentres(fresh.Space);
+        List<Vector3> centres = CellCentres(fresh.Graph.Space);
         long pairs = (long)centres.Count * centres.Count;
         long stride = Math.Max(1, (pairs + MaxSampledPairs - 1) / MaxSampledPairs);
         for (long pair = 0; pair < pairs; pair += stride)
@@ -205,7 +205,7 @@ public class TileWorldNavigationBakeTests
 
     private static void AssertSameLayer(GroundNavigation fresh, GroundNavigation loaded, int layer)
     {
-        NavGrid a = fresh.Space.Layers[layer], b = loaded.Space.Layers[layer];
+        NavGrid a = fresh.Graph.Space.Layers[layer], b = loaded.Graph.Space.Layers[layer];
         Assert.Equal((a.Width, a.Height, a.HasSurfaceHeights), (b.Width, b.Height, b.HasSurfaceHeights));
         Bits(a.CellSize, b.CellSize, "CellSize");
         Bits(a.OriginX, b.OriginX, "OriginX");

@@ -9,6 +9,8 @@ Consumer captures remain the IC6 adoption gate.
 
 The rulings and API sketch below preserve the approved design history. The shipped contracts differ here:
 
+- The native library collects the rooms and roofs of a tile world and makes the field. `TileWorldInteriors`, the C#
+  adapter below, is the reference in `KhaozEngine.WorldData.Tests` that the native one is compared with.
 - Captures configure `InteriorMeshes` and `RoofMode` through `TileWorldViewOptions`. Offline settling
   completes and publishes the requested interior field before the first frame and after camera re-centring.
 - H1 sizes a 512 m window with `InteriorWindow.CellsFor(512f, cellSize)`, capped at 4096. The view reports

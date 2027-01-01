@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 fixtures = runpy.run_path(str(Path(__file__).with_name("pack-stage-fixture.py")))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -19,6 +20,7 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 RID = "linux-x64"
 TODAY = datetime.now(timezone.utc).isoformat()
 RERUNS = {"is being rerun": None, "failed when rerun": "failure", "passed again after the first list": "success"}
+MAC_NOTICE_INPUTS = [f"third_party/fixture/src/translation_unit_{index:04d}.cpp" for index in range(1500)]
 
 GH = """#!{python}
 import json, os, sys
@@ -38,6 +40,9 @@ elif args[:1] == ['api']:
     if '--include' in args:
         sys.stdout.buffer.write(b'HTTP/2 200 OK\\r\\n\\r\\n')
     sys.stdout.buffer.write((host / name).read_bytes())
+    if (advance := host / (name + '.advance')).exists():
+        for endpoint, response in json.loads(advance.read_text()).items():
+            (host / endpoint).write_text(json.dumps(response))
 else:
     sys.exit(2)
 """
@@ -60,6 +65,8 @@ class Fixture(unittest.TestCase):
         self.repo = self.temp / "repo"
         (self.repo / "scripts").mkdir(parents=True)
         fixtures["copy_validation"](self.repo)
+        for name in ("native_object_cache.py", "native_macos_toolchain.py", "native_build_tools.py"):
+            shutil.copy2(fixtures["NATIVE_SCRIPTS"] / name, self.repo / "native/scripts")
         for name in ("native-object-cache.py", "native_object_policy.py"):
             shutil.copy2(SCRIPTS / name, self.repo / "scripts")
         self.git("init", "-q")
@@ -129,6 +136,30 @@ class Fixture(unittest.TestCase):
             entry["source"]["commit"] = merge
         write_inventory(stage, inventory)
         return self.publish(stage, run_id=run_id, event="pull_request", commit=head, checkout=merge, day=day)
+
+    def publish_upload(self, run, job_id, name, files, *, conclusion="success", keep_results=False):
+        listing = self.host / f"actions_runs_{run}_attempts_1_jobs?per_page=100"
+        recorded = json.loads(listing.read_text())
+        job = next(row for row in recorded["jobs"] if row["id"] == job_id)
+        upload = job["steps"][-1]
+        action = next(step["name"] for step in job["steps"] if "Run actions/upload-artifact@" in step["name"])
+        job["steps"].append(dict(upload, number=upload["number"] + 1, conclusion=conclusion,
+                                 name=f"Keep test results: {name}" if keep_results else action))
+        listing.write_text(json.dumps(recorded))
+        (self.host / f"actions_jobs_{job_id}").write_text(json.dumps(job))
+        artifact_id = job_id + 200 + upload["number"]
+        archive = self.host / f"actions_artifacts_{artifact_id}_zip"
+        rows = [f"##[group]{action}", f"  name: {name}", "##[endgroup]"]
+        if conclusion == "success":
+            with ZipFile(archive, "w") as bundle:
+                for path, contents in files.items():
+                    bundle.writestr(path, contents)
+            rows.extend((f"SHA256 digest of uploaded artifact is {sha256(archive)}",
+                         f"Artifact {name} has been successfully uploaded! Final size is {archive.stat().st_size} bytes. "
+                         f"Artifact ID is {artifact_id}"))
+        with (self.host / f"actions_jobs_{job_id}_logs").open("a") as log:
+            log.writelines(f"2026-01-01T00:00:00Z {row}\n" for row in rows)
+        return archive
 
     def another_tree(self):
         """A commit after a change outside native/, so the native inputs stay and the tree does not."""

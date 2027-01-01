@@ -1,6 +1,7 @@
 #include "composed_source.hpp"
 
 #include "resource_pose.hpp"
+#include "search_margin.hpp"
 #include "surface_scope.hpp"
 
 #include "common/fp_scope.hpp"
@@ -47,11 +48,9 @@ lattice_result<space_scope> composed_local_scope(const space_scope& scope, space
 }
 
 double search_reach(const fp::FpScope&, const searched_floor& floor) noexcept {
-    // window_cells looks up to two cells beside the window, which is less than three to the side of a turned floor.
+    using namespace search_margin;
     const auto cell = floor.cell_metres * floor.scale;
-    // composed_local_scope takes the window to the nearest float and one further. In both directions of a turned floor
-    // that is less than four steps, and a step is at most 2^-23 of the number. The metre covers the doubles of a pose.
-    return std::max(1.0, 4 * floor.farthest_cell * cell / 0x1p23) + 3 * cell;
+    return std::max(least_metres, float_steps * floor.farthest_cell * cell / float_parts) + turned_cells * cell;
 }
 
 double farthest_cell(const surface_slot_rect& cells) noexcept {

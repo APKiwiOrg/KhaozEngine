@@ -277,7 +277,7 @@ public class ContactTerrainRepresentationTests
 
     static RangeMoveStatus Preview(GroundNavigation navigation, ContactTerrainScene live, GroundMoveContext? context = null)
     {
-        var grid = navigation.Space.Layers[0];
+        var grid = navigation.Graph.Space.Layers[0];
         var (sx, sz) = grid.CellOf(live.From.X, live.From.Z);
         var (tx, tz) = grid.CellOf(live.To.X, live.To.Z);
         var link = navigation.Graph.Links.Single(l => l.Kind == NavLinkKind.Drop &&

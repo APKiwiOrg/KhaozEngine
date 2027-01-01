@@ -18,6 +18,15 @@ internal sealed record TileInteriorBuildOutput(InteriorHeightField? Field, IRead
 /// <summary>Makes an interior field from a leased version, off the thread that owns the document.</summary>
 internal static unsafe class TileInteriorBuild
 {
+    /// <summary>The largest cell no wider than 25 cm that divides an authored tile pitch.</summary>
+    internal static float CellSizeFor(float tileSize)
+    {
+        if (!float.IsFinite(tileSize) || tileSize <= 0f) throw new ArgumentOutOfRangeException(nameof(tileSize));
+        // Preserve the authored decimal pitch, so 1.2 / 5 rounds to 0.24 rather than the next float.
+        double size = double.Parse(tileSize.ToString("R", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+        return (float)(size / Math.Ceiling(size / 0.25d));
+    }
+
     internal static TileInteriorBuildOutput Run(TileInteriorBuildInput input)
     {
         InteriorWindow window = input.Window;
@@ -73,7 +82,6 @@ internal static unsafe class TileInteriorBuild
         }
     }
 
-    // The lines of TileWorldInteriors.Collect, with one for each room that is left out.
     static string Line(float step, in khaoz_producers_interior_issue issue, ReadOnlySpan<char> text,
         InteriorWindow window, string[] names, string?[] errors)
     {

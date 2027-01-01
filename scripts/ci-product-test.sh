@@ -12,20 +12,27 @@ run_test() {
     --logger "trx;LogFileName=$name.trx" --results-directory "$results"
 }
 
+# A covered project leaves out exactly what NATIVE_FILTER in native/scripts/run-managed-tests.py takes.
+test_projects() {
+  local suite=$1 roots=$2 part filter status=0
+  for part in covered default; do
+    filter='Category!=LiveSocket&Category!=Diagnostic&NativeRendererGpu!=Required'
+    if [[ "$part" == covered ]]; then
+      filter="$filter&((Category!=Native&Category!=NativePhysics)|VulkanFixture=Required|GpuCandidate=Required)"
+    fi
+    if [[ -f "obj/ci-product/$suite-$part.slnx" ]]; then
+      dotnet test "obj/ci-product/$suite-$part.slnx" -c Release --no-build --no-restore \
+        --filter "$filter" --logger trx --results-directory "$results" || status=$?
+    fi
+  done
+  jq -r --arg roots "$roots" '.[$roots][] | split("/")[-1] | sub("\\.csproj$"; "")' "$selection" \
+    | xargs python3 -B scripts/ci-product-trx.py "$results" || status=1
+  return "$status"
+}
+
 case "$mode" in
-  product)
-    dotnet test obj/ci-product/tests.slnx -c Release --no-build --no-restore \
-      --filter 'Category!=LiveSocket&Category!=Diagnostic&NativeRendererGpu!=Required' --logger trx --results-directory "$results"
-    jq -r '.test_roots[] | split("/")[-1] | sub("\\.csproj$"; "")' "$selection" > "$RUNNER_TEMP/product-ci-test-assemblies"
-    mapfile -t assemblies < "$RUNNER_TEMP/product-ci-test-assemblies"
-    python3 -B scripts/ci-product-trx.py "$results" "${assemblies[@]}"
-    ;;
-  arm64)
-    dotnet test obj/ci-product/arm64-tests.slnx -c Release --no-build --no-restore \
-      --filter 'Category!=LiveSocket&Category!=Diagnostic&NativeRendererGpu!=Required' --logger trx --results-directory "$results"
-    mapfile -t assemblies < <(jq -r '.arm64_test_roots[] | split("/")[-1] | sub("\\.csproj$"; "")' "$selection")
-    python3 -B scripts/ci-product-trx.py "$results" "${assemblies[@]}"
-    ;;
+  product) test_projects tests test_roots ;;
+  arm64) test_projects arm64-tests arm64_test_roots ;;
   determinism)
     assembly=${2:?determinism assembly is required}
     case "$assembly" in

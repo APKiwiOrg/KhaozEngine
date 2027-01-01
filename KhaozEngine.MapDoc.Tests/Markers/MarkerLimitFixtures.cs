@@ -6,13 +6,13 @@ using KhaozEngine.Tests.MapDoc.Prefabs;
 
 namespace KhaozEngine.Tests.MapDoc.Markers;
 
-/// <summary>Invented marker fixtures sized against the default query profile. Nothing here reads a committed file.</summary>
+/// <summary>Invented marker fixtures sized against query profiles that the tests name. Nothing here reads a committed file.</summary>
 internal static partial class MarkerFixtures
 {
     /// <summary>Stacked with its top level replaced by one square metre of 1/64 m cells beside the markers and 100 m up, which nine
     /// open exterior spaces cover with one whole-lattice footprint each. Every footprint is anchored on the cave patch, so the
-    /// support scope of the disabled marker inspects all 36,864 cells, more than the 32,769 metadata checks the default 32 page
-    /// reads allow and fewer than 64 page reads allow. The top level makes room, so discovery stays within 32 page reads.
+    /// support scope of the disabled marker inspects all 36,864 cells, more than the 32,769 metadata checks that 32 page reads
+    /// allow and far fewer than the default allows. The top level makes room, so discovery stays within 32 page reads.
     /// An empty prefab section routes every resolver-2 entry point through effective expansion.</summary>
     internal static MarkerFixture WideBounds()
     {

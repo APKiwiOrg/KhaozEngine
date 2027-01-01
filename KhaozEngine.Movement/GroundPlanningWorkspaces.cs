@@ -13,7 +13,7 @@ internal sealed class GroundPlanningWorkspaces : NavNativeWorkspaces
         : base(count, largestBudget)
         => _navigation = navigation;
 
-    internal static GroundPlanningWorkspaces Require(PathPlanWorkspaces workspaces)
+    internal static GroundPlanningWorkspaces Require(PathPlanWorkspaces? workspaces)
     {
         ArgumentNullException.ThrowIfNull(workspaces);
         return workspaces as GroundPlanningWorkspaces
@@ -37,7 +37,8 @@ internal sealed class GroundPlanningWorkspaces : NavNativeWorkspaces
         RequireProfile(planner.Navigation);
         validate();
         ValidateBudget(budget);
-        return Attach(new GroundPathRequest(this, planner, start, goal, budget, planner.BeginRoute()));
+        return Attach(_navigation.Map.Request(this, planner,
+            new(start, goal.Anchor, goal, budget, planner.BeginRoute())));
     }
 
     private void RequireProfile(GroundNavigation navigation)

@@ -284,8 +284,11 @@ curved percentage, elapsed-time threshold or allocation claim.
 Compare actual KENB bytes at identical engine identity between reuse-off serial, footprint-only
 serial, combined stable serial and combined parallel. The contract covers every supported
 positive degree. The finite executable matrix covers 1, 2, 3, 8 and a degree greater than the
-fixture's total layer-row count for each pinned fixture. Also compare each configuration to the
-unchanged normalized full-file hashes below. Keep all existing semantic assertions.
+fixture's total layer-row count for each pinned fixture. It leaves out a degree that splits
+admission, edges and links into the same bands as a lower one, because that bake repeats the
+lower one on more threads. `ParallelContactBakeTests` runs 1, 2, 3 and 8 for every pinned fixture
+with the default settings. Also compare each configuration to the unchanged normalized full-file
+hashes below. Keep all existing semantic assertions.
 
 | Fixture | Normalized SHA-256 |
 | --- | --- |

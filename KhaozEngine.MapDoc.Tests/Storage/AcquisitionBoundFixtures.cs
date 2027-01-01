@@ -39,6 +39,20 @@ internal static class AcquisitionBoundFixtures
     internal static MapDocument AcquiredBounds() => Pair("top", new(1, 1), "low", new(1, 1), "porch", "porch-cells", 0, 1, 1);
     internal static MapDocument AdversarialUnits() => Pair("odd", new(int.MaxValue, int.MaxValue - 1), "fine", new(1, int.MaxValue), "strange", "strange-cells", 5, 8, 1);
 
+    /// <summary>A ceiling with one cell of ten metres over two patches of its floor. The second one names a space far away.</summary>
+    internal static MapDocument LongCell()
+    {
+        MapDocument doc = Document();
+        Surface(doc, "top", MapSurfaceRole.Ceiling, new(10, 1));
+        Surface(doc, "low", MapSurfaceRole.SupportFloor);
+        MapSurfacePatch top = Patch(new("top", 0, 0), 300, 12), beside = Patch(new("low", 2, 0), 0, 0, 0, 2), far = Patch(new("low", 20, 0), 0);
+        Room(top, "hall", "hall-cells", 12, "low", "top");
+        far.Records.Add(Space("far-away"));
+        beside.Records.Add(Space("beside") with { Parent = new("far-away", far.Key) });
+        foreach (MapSurfacePatch patch in new[] { top, Patch(new("low", 1, 0), 0, 56, 0, 8), beside, far }) Add(doc, patch);
+        return doc;
+    }
+
     static MapDocument Pair(string topId, MapRational topUnit, string lowId, MapRational lowUnit,
         string roomId, string footprintId, int cell, int width, int lowWidth)
     {

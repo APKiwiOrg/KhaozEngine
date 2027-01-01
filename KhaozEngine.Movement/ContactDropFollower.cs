@@ -8,7 +8,7 @@ namespace KhaozEngine.Movement;
 
 /// <summary>One body's execution of a named baked Drop. The host still advances the real controller.
 /// Launch preview proves the actual body and controls, never an alternative edge or a predicted arrival.</summary>
-internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTraversal traversal)
+internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTraversal traversal, NavWorldDrop? pieces = null)
 {
     readonly ContactTerrainDropFollower? _terrain = navigation.Terrain?.Route(traversal.Link) == ContactDropRoute.Terrain
         ? new(navigation, traversal) : null;
@@ -22,15 +22,39 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
     internal bool Preparing => _terrain?.Preparing ?? _phase is Phase.Align or Phase.Launch;
     internal ContactDropRuntimeRefusal Refusal => _terrain?.Refusal ?? ContactDropRuntimeRefusal.None;
     internal NavDropTraversal Traversal => traversal;
+    /// <summary>The blocks of a path world that this body runs and falls on, which belong to one route.</summary>
+    internal NavWorldDrop? Pieces => pieces;
 
     internal RangeSteering Tick(in MoveState body, in MoveTuning tuning, bool run, float dt,
         GroundMoveContext context, PlayerPathInput? playerInput, out bool complete, out bool replan)
     {
         if (_terrain is not null)
             return _terrain.Tick(body, tuning, run, dt, context, playerInput, out complete, out replan);
+        try
+        {
+            RangeSteering steering = Step(body, tuning, run, dt, context, playerInput, out complete, out replan);
+            if (steering.Status == RangeMoveStatus.Blocked && pieces is { IsLost: true })
+            {
+                // A dead path world is no obstacle. Planning a route on the ground is what tells the host.
+                replan = body.Grounded && !body.Swimming;
+                steering = Hold(replan ? RangeMoveStatus.Following : RangeMoveStatus.Suspended);
+            }
+            return steering;
+        }
+        finally
+        {
+            // Without a proof the body stays, and may do so for ever. One on its way needs its landing after an exception too.
+            if (_execution is null) pieces?.LetGo();
+        }
+    }
+
+    RangeSteering Step(in MoveState body, in MoveTuning tuning, bool run, float dt,
+        GroundMoveContext context, PlayerPathInput? playerInput, out bool complete, out bool replan)
+    {
         complete = replan = false;
         Vector3 feet = Feet(body, tuning);
-        if (_execution is not null && !_execution.Matches(body, run, dt, context.NavigationFrame)) _interrupted = true;
+        if (_execution is not null &&
+            (!_execution.Matches(body, run, dt, context.NavigationFrame) || !KeepsItsHold(body))) _interrupted = true;
         if (_interrupted)
         {
             replan = body.Grounded && !body.Swimming;
@@ -45,9 +69,12 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
                 if (bound == 0) return Hold(RangeMoveStatus.Following);
                 Vector2 input = BoundedDirection(new(traversal.StartFeet.X - feet.X, traversal.StartFeet.Z - feet.Z), bound);
                 var aligned = Predict(body, input, run, dt, tuning, context, playerInput: playerInput);
-                return Accepted(aligned, tuning, context) && Supported(aligned) &&
-                    navigation.AllowsSegment(feet, AbsoluteFeet(aligned, tuning))
-                    ? new(input, RangeMoveStatus.Following) : Hold(Status(aligned, RangeMoveStatus.Following));
+                bool steps = Accepted(aligned, tuning, context) && Supported(aligned);
+                if (steps && navigation.AllowsSegment(feet, AbsoluteFeet(aligned, tuning)))
+                    return new(input, RangeMoveStatus.Following);
+                // The refusal can be the answer of a map that the route was not found on, and is no obstacle then.
+                return Hold(steps && pieces is { IsOnTheSameMap: false }
+                    ? RangeMoveStatus.WaitingForPath : Status(aligned, RangeMoveStatus.Following));
             }
             _phase = Phase.Launch;
         }
@@ -57,12 +84,19 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
             if (!body.Grounded || body.Swimming) return Hold(RangeMoveStatus.Suspended);
             if (body.SpeedScale == 0 || (run ? tuning.RunSpeed : tuning.WalkSpeed) == 0)
                 return Hold(RangeMoveStatus.Following);
+            // Here the body can still wait. The run for the edge either goes as the preview says or is given up, so this
+            // hold ends by itself, which that of a body that only stands at an edge would not.
+            if (pieces is not null && !pieces.TakeHold())
+            {
+                _phase = Phase.Align;
+                return Hold(RangeMoveStatus.WaitingForPath);
+            }
             var previewBasis = new ContactDropPredictionBasis();
-            RangeMoveStatus preview = ContactDropPreview.Prove(navigation, traversal, body, tuning, run, dt, context, previewBasis, playerInput);
+            RangeMoveStatus preview = ContactDropPreview.Prove(navigation, traversal, body, tuning, run, dt, context, previewBasis, playerInput, pieces);
             if (preview != RangeMoveStatus.Dropping) return Hold(preview);
             _execution = new(previewBasis, run, dt, context.NavigationFrame);
-            _corridor = new(navigation.Footprint, tuning, traversal.StartFeet, traversal.LandingFeet, navigation.MaxDropMetres);
-            if (!_corridor.Certify()) return Hold(RangeMoveStatus.Blocked);
+            _corridor = new(tuning, traversal.StartFeet, traversal.LandingFeet, navigation.MaxDropMetres);
+            if (pieces is null && !_corridor.Certify(navigation.Footprint)) return Hold(RangeMoveStatus.Blocked);
         }
 
         if (!_corridor.Contains(feet) || (double)_highest - feet.Y > navigation.MaxDropMetres)
@@ -73,7 +107,7 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
         if (!body.Grounded) _phase = Phase.Falling;
         if (body.Grounded && !body.Swimming)
         {
-            if (Target(feet) && GroundTraversalProbe.Near(feet, traversal.LandingFeet))
+            if (GroundTraversalProbe.Near(feet, traversal.LandingFeet) && Target(feet))
             {
                 // Completion is witnessed from the supplied body and a real supported Hold at that body.
                 var held = Predict(body, Vector2.Zero, run, dt, tuning, context, _corridor, playerInput: playerInput);
@@ -119,7 +153,12 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
         return new(command, RangeMoveStatus.Dropping);
     }
 
-    bool Target(Vector3 feet) => ContactDropPreview.Target(navigation.Space, traversal, feet);
+    // Another action on the ground ends the hold and can leave the body just as it was. Its run then goes on while the route
+    // is current. In the air only the end of the world takes a hold away.
+    bool KeepsItsHold(in MoveState body)
+        => pieces is null || pieces.IsHeld || (body is { Grounded: true, Swimming: false } && pieces.TakeHold());
+
+    bool Target(Vector3 feet) => ContactDropPreview.Target(navigation, traversal, pieces, feet);
 
     internal static MovementStepResult Predict(in MoveState body, Vector2 input, bool run, float dt,
         in MoveTuning tuning, GroundMoveContext context, NavDropFootprint? corridor = null,

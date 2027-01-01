@@ -177,6 +177,26 @@ class ReportTests(unittest.TestCase):
                 self.assertEqual(1, body.count("receipt could not be read"))
                 self.assertIn(f"`CandidateTests.{named}` failed.", body)
 
+    def test_mac_issue_names_the_function_and_the_source_that_the_strict_header_changes(self):
+        finding = {"source": "src/worlddata/a.cpp", "function": "is_nan`(float)", "problem": "is not the same"}
+        named = "`is_nan'(float)` in `native/src/worlddata/a.cpp` is not the same."
+        for case, findings, expected, absent in (
+            ("one function", [finding], [named, "native/README.md#strict-header-check"], "more in the log"),
+            ("a source alone", [{**finding, "function": "", "problem": "does not compile"}],
+             ["- `native/src/worlddata/a.cpp` does not compile."], "could not be read"),
+            ("many", [finding] * 13, [named, "3 more in the log"], "could not be read"),
+            ("no report", None, ["Its findings could not be read."], "`native/"),
+        ):
+            with self.subTest(case):
+                self.github = GitHub()
+                self.tonight(suite="success", others=[(nightly.STRICT_HEADER, "failure")], attempt=2)
+                if findings is not None:
+                    self.github.downloads[50, "strict-header-2"] = {"findings.json": json.dumps(findings)}
+                self.report(GITHUB_RUN_ATTEMPT="2")
+                body = self.body("create")
+                self.assertTrue(all(text in body for text in expected), body)
+                self.assertNotIn(absent, body)
+
     def test_a_green_run_closes_the_issue_with_a_comment(self):
         self.tonight(suite="success")
         self.report(green=True)
@@ -445,7 +465,7 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual({"Test: renderer-headless", "Test: renderer-fft", "Test: renderer-controls"}, tests)
 
     def test_which_jobs_run(self):
-        for document, calls in ((self.nightly, {"metal", "tooling"}), (read_workflow(WINDOWS), {"vulkan"})):
+        for document, calls in ((self.nightly, {"metal", "tooling", "strict-header"}), (read_workflow(WINDOWS), {"vulkan"})):
             for case, scope, answer, ref, results, cancelled, expected in (
                 ("main changed", "success", "true", "main", {}, False, calls | {"report"}),
                 ("nothing changed", "success", "false", "main", {}, False, {"report"}),
@@ -460,17 +480,31 @@ class WorkflowTests(unittest.TestCase):
                     outcomes = run.with_results(document["jobs"], {"changes": scope, **results})
                     ran = {name for name, result in outcomes.items() if result != "skipped"} - {"changes"}
                     self.assertEqual(expected, ran - (calls if cancelled else set()))
-                    *_, marker, report = document["jobs"]["report"]["steps"]
+                    steps = document["jobs"]["report"]["steps"]
+                    marker, = (step for step in steps if step.get("id") == "cancellation")
+                    report, = (step for step in steps if "scripts/nightly.py" in step.get("run", ""))
                     if run.holds(run.condition(marker["if"])):
                         run.values[f"steps.{marker['id']}.outputs.cancelled"] = "true"
                     self.assertEqual(cancelled, run.text(report["env"]["CANCELLED"]) == "true")
 
-    def test_a_result_is_green_only_when_scope_and_both_calls_passed(self):
-        step = self.jobs["report"]["steps"][-1]
+    def test_a_result_is_green_only_when_every_job_passed(self):
+        step, = (step for step in self.jobs["report"]["steps"] if "scripts/nightly.py" in step.get("run", ""))
         for metal in ("success", "failure", "cancelled", "skipped"):
-            for tooling, scope in product(("success", "failure"), repeat=2):
-                run = ScopedRun({"needs.changes.result": scope, "needs.metal.result": metal, "needs.tooling.result": tooling})
-                self.assertEqual(str(metal == tooling == scope == "success").lower(), run.text(step["env"]["GREEN"]))
+            for tooling, strict, scope in product(("success", "failure"), repeat=3):
+                run = ScopedRun({"needs.changes.result": scope, "needs.metal.result": metal, "needs.tooling.result": tooling,
+                                 "needs.strict-header.result": strict})
+                self.assertEqual(str(metal == tooling == strict == scope == "success").lower(), run.text(step["env"]["GREEN"]))
+
+    def test_the_strict_header_check_waits_for_the_suites_and_uploads_what_the_report_reads(self):
+        job = self.jobs["strict-header"]
+        self.assertEqual(nightly.STRICT_HEADER, job["name"])
+        self.assertLessEqual({"metal", "tooling"}, set(job["needs"]))
+        self.assertLessEqual(job["timeout-minutes"], 15)
+        upload, = (step for step in job["steps"] if "actions/upload-artifact@" in step.get("uses", ""))
+        self.assertEqual("strict-header-2", ScopedRun({"github.run_attempt": "2"}).text(upload["with"]["name"]))
+        folder = upload["with"]["path"].replace("${{ runner.temp }}", "$RUNNER_TEMP")
+        self.assertTrue(any(f'--report "{folder}/findings.json"' in step.get("run", "") for step in job["steps"]))
+        self.assertIn("strict-header", self.jobs["report"]["needs"])
 
     def test_only_the_report_of_main_can_write_and_only_to_issues(self):
         for document in (self.nightly, read_workflow(WINDOWS)):

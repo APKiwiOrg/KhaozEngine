@@ -5,6 +5,7 @@
 #include <atomic>
 #include <memory_resource>
 #include <mutex>
+#include <optional>
 
 namespace khaoz::worlddata::nav {
 
@@ -32,6 +33,7 @@ class world_hold {
     [[nodiscard]] std::span<const std::shared_ptr<const block>> blocks() const noexcept { return blocks_; }
     [[nodiscard]] const std::shared_ptr<const path_world_store>& stream() const noexcept { return stream_; }
     [[nodiscard]] hold_kind kind() const noexcept { return kind_; }
+    [[nodiscard]] uint32_t body() const noexcept { return body_; }
 
   private:
     friend class world_budget;
@@ -117,7 +119,8 @@ class route_hold {
   public:
     explicit route_hold(std::shared_ptr<world_hold> held) : held_(std::move(held)) {}
     [[nodiscard]] bool newest();
-    [[nodiscard]] std::shared_ptr<world_hold> drop(std::span<const block_place> places);
+    /// Nothing when the route has let go. An empty hold when it does not have one of the places.
+    [[nodiscard]] std::optional<std::shared_ptr<world_hold>> drop(std::span<const block_place> places);
 
   private:
     std::mutex mutex_;

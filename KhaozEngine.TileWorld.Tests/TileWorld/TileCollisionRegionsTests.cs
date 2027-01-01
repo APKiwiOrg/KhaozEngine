@@ -170,9 +170,7 @@ public sealed class TileCollisionRegionsTests
             var map = new TileCollisionMap(1);
             for (int i = 0; i < loaded; i++) map.EnsureRegion(new(i % 64, i / 64));
             Swap();
-            long start = GC.GetAllocatedBytesForCurrentThread();
-            Swap();
-            return GC.GetAllocatedBytesForCurrentThread() - start;
+            return AllocationMeasurement.Measure($"one region beside {loaded}", Swap);
 
             void Swap()
             {

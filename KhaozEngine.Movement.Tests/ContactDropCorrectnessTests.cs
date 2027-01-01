@@ -49,7 +49,7 @@ public class ContactDropCorrectnessTests
         using var fixture = new ContactDropFixture();
         var nav = fixture.Capture.BuildProfile(ContactDropFixture.Tuning, default);
         using var capture = SupportQueryCapture.Begin("data-only-drop-candidates");
-        var measurements = ContactDropCandidates.Measure(nav.Space.Layers, nav.Graph.Layers,
+        var measurements = ContactDropCandidates.Measure(nav.Graph.Space.Layers, nav.Graph.Layers,
             ContactDropFixture.Tuning, 6).ToArray();
         Assert.NotEmpty(measurements);
         Assert.All(measurements, row => { Assert.True(row.Walk); Assert.True(row.Run); Assert.Equal(4, row.ExpectedFallMetres); });

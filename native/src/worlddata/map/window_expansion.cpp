@@ -181,7 +181,7 @@ void window_expansion::next_record() {
         else if (fresh)
             beside(reference.anchor, depth);
     }
-    if (facts_.has_record(reference))
+    if (facts_.has_record(reference) || withheld(reference.anchor))
         return;
     if (const auto* record = facts_.stored(reference)) {
         give(reference, *record, depth);
@@ -247,6 +247,11 @@ void window_expansion::ask(patch_key_view key, std::int64_t depth) {
     }
 }
 
+bool window_expansion::withheld(patch_key_view key) const {
+    const auto* read = facts_.read_at(key);
+    return read && read->status == surface_patch_status::present && !read->aside && !window_.holds_whole(key);
+}
+
 void window_expansion::whole(patch_key_view key, std::int64_t depth) {
     key = facts_.key(key);
     const auto* read = facts_.read_at(key);
@@ -257,7 +262,7 @@ void window_expansion::whole(patch_key_view key, std::int64_t depth) {
         return;
     // A scene reads what its windows find before it opens them. Any other patch lacks what its records name, down to
     // the floors.
-    if (read->status == surface_patch_status::present && !window_.holds_whole(key)) {
+    if (withheld(key)) {
         facts_.unavailable("patch", key, surface_patch_status::unloaded);
         return;
     }

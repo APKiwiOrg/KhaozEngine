@@ -23,19 +23,38 @@ internal readonly record struct NavNativeQuery(khaoz_nav_question Question, khao
     internal static NavNativeQuery ToRegion(NavNativeHandle view, Vector3 start, NavGoalRegion goal, float radius,
         PathQueryBudget budget, bool straighten = false, NavSpace? measured = null)
     {
-        khaoz_nav_question question = Base(start, radius, budget, straighten);
-        question.goal.anchor = Vector(goal.Anchor);
-        question.goal.extent = goal.HorizontalExtent;
-        if (goal.Predicate is { } reach && reach.TryDescribe(ref question.goal)) return new(question, []);
+        if (TryToReach(start, goal, radius, budget, straighten, out NavNativeQuery query)) return query;
         // Without a place to stand at the start there is no route, and the caller's function is not asked.
         int chosen = 0;
         khaoz_nav_cell[] cells = view.SharesStart(start, start, radius, budget.SnapRadius)
             ? Choose(view, goal, radius, measured, out chosen)
             : [];
+        return ToCells(query, cells, chosen);
+    }
+
+    /// <summary>A region that the search can judge itself. False when only its own function can.</summary>
+    internal static bool TryToReach(Vector3 start, NavGoalRegion goal, float radius, PathQueryBudget budget,
+        bool straighten, out NavNativeQuery query)
+    {
+        khaoz_nav_question question = Base(start, radius, budget, straighten);
+        question.goal.anchor = Vector(goal.Anchor);
+        question.goal.extent = goal.HorizontalExtent;
+        bool described = goal.Predicate is { } reach && reach.TryDescribe(ref question.goal);
+        query = new(question, []);
+        return described;
+    }
+
+    /// <summary>The same question with chosen cells as its goal.</summary>
+    internal static NavNativeQuery ToCells(in NavNativeQuery query, khaoz_nav_cell[] cells, int chosen)
+    {
+        khaoz_nav_question question = query.Question;
         question.goal.kind = (byte)KHAOZ_NAV_GOAL_CELLS;
         question.goal.cell_count = (uint)chosen;
         return new(question, cells);
     }
+
+    /// <summary>Whether the goal is a list of cells, which belongs to the map that they were read from.</summary>
+    internal bool NamesCells => Question.goal.kind == (byte)KHAOZ_NAV_GOAL_CELLS;
 
     internal ReadOnlySpan<khaoz_nav_cell> ChosenCells => Cells.AsSpan(0, (int)Question.goal.cell_count);
 

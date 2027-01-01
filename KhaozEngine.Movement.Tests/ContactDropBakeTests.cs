@@ -22,13 +22,13 @@ public class ContactDropBakeTests(ITestOutputHelper output)
             DropStep = step => output.WriteLine($"{step.Source} run={step.Run} hold={step.Hold} {step.Outcome} feet={step.Feet} grounded={step.Grounded}"),
         });
         GroundNavigation nav = fixture.Capture.BuildProfile(ContactDropFixture.Tuning, default, DropOptions(6));
-        output.WriteLine($"candidates={nav.Space.Links.Count} anchors={string.Join(',', nav.Space.Layers.SelectMany(grid => Enumerable.Range(0, grid.Width).Select(x => grid.RestingHeightAt(x, 1))))}");
+        output.WriteLine($"candidates={nav.Graph.Space.Links.Count} anchors={string.Join(',', nav.Graph.Space.Layers.SelectMany(grid => Enumerable.Range(0, grid.Width).Select(x => grid.RestingHeightAt(x, 1))))}");
         NavLink[] drops = nav.Graph.Links.Where(link => link.Kind.ToString() == "Drop").ToArray();
         Assert.NotEmpty(drops);
         foreach (NavLink drop in drops)
         {
-            Assert.True(nav.Space.Layers[drop.FromLayer].RestingHeightAt(drop.FromX, drop.FromZ) >
-                nav.Space.Layers[drop.ToLayer].RestingHeightAt(drop.ToX, drop.ToZ));
+            Assert.True(nav.Graph.Space.Layers[drop.FromLayer].RestingHeightAt(drop.FromX, drop.FromZ) >
+                nav.Graph.Space.Layers[drop.ToLayer].RestingHeightAt(drop.ToX, drop.ToZ));
             Assert.DoesNotContain(drops, other => other.FromLayer == drop.ToLayer && other.FromX == drop.ToX &&
                 other.FromZ == drop.ToZ && other.ToLayer == drop.FromLayer && other.ToX == drop.FromX && other.ToZ == drop.FromZ);
         }

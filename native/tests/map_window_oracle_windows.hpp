@@ -15,9 +15,7 @@ namespace map_window_oracle {
 
 inline scene_scope scope_for(float left, float bottom, float right, float top,
                              scene_channels channels = scene_channels::all) {
-    space_query_limits window_limits{};
-    window_limits.page_reads = 128;
-    return {{{}, {left, bottom}, {right, top}, {}, {}, oracle_roles, {}, window_limits},
+    return {{{}, {left, bottom}, {right, top}, {}, {}, oracle_roles, {}, {}},
             {left, -64, bottom, right, 32, top},
             channels};
 }

@@ -130,7 +130,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
         var trace = new StringBuilder();
         foreach (bool withTheFloor in new[] { false, true })
             Assert.All(Beside(trace, "yard", MapScenesPorch.Build(unpacked: false, withTheFloor).Document,
-                [.. MapScenesPorch.Places.Select(p => (p.Name + (withTheFloor ? "WithTheFloor" : ""), MapScenesPorch.At(p.X, p.Z))), ("BesideEverything", MapScenesPorch.At(5, 11))], full: true),
+                [.. MapScenesPorch.Places.Select(p => (p.Name + (withTheFloor ? "WithTheFloor" : ""), MapScenesPorch.At(p.X, p.Z))), (nameof(MapScenesPorch.BesideEverything), MapScenesPorch.BesideEverything)], full: true),
                 status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
         Compare("scene-windows-porch.tsv", trace);
     }
@@ -177,7 +177,9 @@ public sealed partial class MapSceneAcquisitionTraceTests
         {
             var roles = window.Scope.Surfaces.Roles;
             if (roles.Count != Enum.GetValues<MapSurfaceRole>().Length) Row(trace, "R", string.Join(',', roles.Select(role => (int)role)));
-            if (window.Scope.Surfaces.Limits is { MaxPageReads: var pages } && pages != new MapQueryLimits().MaxPageReads) Row(trace, "P", pages.ToString(CultureInfo.InvariantCulture));
+            MapQueryLimits limits = window.Scope.Surfaces.Limits, usual = new();
+            if ((limits.MaxPageReads, limits.MaxCandidatePatches) != (usual.MaxPageReads, usual.MaxCandidatePatches))
+                Row(trace, "P", limits.MaxPageReads, limits.MaxCandidatePatches);
             if (i == 0) Row(trace, "M", map, json);
             return Window(trace, map, window.Label, MapScenesWindow.Open(source, assets), window.Scope, full, seats: seats).Status;
         })];

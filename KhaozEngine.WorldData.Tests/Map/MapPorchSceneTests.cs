@@ -36,10 +36,11 @@ public sealed class MapPorchSceneTests
     }
 
     [Fact]
-    public void AWindowBesideEverything_HoldsNothingOfIt()
+    public void AWindowBesideEverything_ReadsNothingOfIt()
     {
         using var porch = new Porch(withTheFloor: false);
-        Assert.Empty(porch.Over(MapScenesPorch.At(5, 11)));
+        Assert.DoesNotContain(porch.Open(MapScenesPorch.BesideEverything).EffectiveContext!.Surfaces.Patches.Keys, key => key.SurfaceId.Contains("tower/", StringComparison.Ordinal));
+        Assert.Empty(porch.Over(MapScenesPorch.BesideEverything));
     }
 
     sealed class Porch : IDisposable
@@ -54,9 +55,11 @@ public sealed class MapPorchSceneTests
             _source = MapScenesWindow.Open(_stored, assets);
         }
 
+        internal MapScopedSurfaces Open(MapSceneScope window) => MapScenesWindow.Require("porch", _source.Acquire(window)).SurfaceView;
+
         internal string[] Over(MapSceneScope window)
         {
-            string[] held = [.. MapScenesWindow.Require("porch", _source.Acquire(window)).SurfaceView.Witness.Records.Select(r => r.Id)];
+            string[] held = [.. Open(window).Witness.Records.Select(r => r.Id)];
             return [.. MapScenesPorch.All.Where(name => held.Contains("prefab/tower/Record/" + name) || held.Contains("tower/" + name)).Order()];
         }
 

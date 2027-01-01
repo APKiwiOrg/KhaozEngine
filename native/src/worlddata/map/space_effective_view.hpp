@@ -42,7 +42,7 @@ struct space_query_limits {
     std::int32_t candidate_patches = 256;
     std::int32_t inspected_faces = 4096;
     std::int32_t support_intersections = 64;
-    std::int32_t page_reads = 32;
+    std::int32_t page_reads = 128;
     std::int32_t record_reads = 64;
     std::int32_t record_depth = 8;
     std::optional<space_refinement_limits> refinement;

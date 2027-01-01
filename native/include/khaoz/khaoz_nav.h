@@ -244,7 +244,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch);
 enum khaoz_nav_verdict {
     KHAOZ_NAV_VERDICT_NO = 0,
     KHAOZ_NAV_VERDICT_YES = 1,
-    KHAOZ_NAV_VERDICT_BLOCK = 2 /* it takes a block of a path world that exists and is not loaded */
+    KHAOZ_NAV_VERDICT_BLOCK = 2, /* it takes a block of a path world that exists and is not loaded */
+    KHAOZ_NAV_VERDICT_UNSURE = 3 /* only about the level of a leg: nothing where the feet are says it */
 };
 
 /* For each point the cell in which a search from there would start and whether the body may stand there. Without a */
@@ -296,6 +297,13 @@ typedef struct khaoz_nav_square_body {
     uint8_t source[32];
 } khaoz_nav_square_body;
 
+/* How a body tries a drop out before it leaves the edge. The bake proved its drops with the same numbers. */
+typedef struct khaoz_nav_drop_trial {
+    float slice_seconds;
+    uint32_t slices;
+    uint32_t live_faces; /* the most faces that one look at the live shapes takes */
+} khaoz_nav_drop_trial;
+
 /* The exact edge of the path world, which no footprint may pass. */
 typedef struct khaoz_nav_world_edge {
     float min_x, min_z, max_x, max_z;
@@ -311,6 +319,8 @@ typedef struct khaoz_nav_square_desc {
     uint32_t abi_version;
     const khaoz_worldstore_token* maps;
     const khaoz_nav_square_body* bodies; /* one for each map */
+    const khaoz_nav_drop_trial* trials;  /* one for each map. Each number is above zero and below 2^31, others are */
+                                         /* refused in MAP as VALUE */
     khaoz_nav_columns ground;
     const khaoz_nav_water* water;
     uint32_t body_count;
@@ -582,20 +592,108 @@ typedef struct khaoz_nav_world_answer {
 /* Starts or resumes one path world question. Resume uses this same call and repeats the input with the same */
 /* body, areas and world. The caller may change the work limit and route buffer, request a hold and turn on */
 /* close_missing. For MISSING_BLOCK, load the named block or turn on close_missing, then resume. A route is */
-/* delivered once every block is there that the body touches on it. A change can end its hold before the first step. */
+/* delivered once every block is there within the body's radius and half a cell of it. With close_missing the radius */
+/* alone counts. A change can end its hold before the first step. */
 /* For CHANGED, the next resume starts the same question again. A BLOCK_LIMIT ends the question. To retry it */
 /* with a larger limit, start a new question with resume set to zero. A ROUTE_ROOM retry checks the blocks again. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_path(const khaoz_nav_world_question* question,
                                                        khaoz_nav_world_answer* answer);
-/* Before each step of the mover, also the first, checks the blocks touched by the body's walking footprint and */
-/* airborne endpoints. A zero releases the hold: a block changed, or the budget asked for the old ones. Plan again */
-/* before using that route. */
+/* Before each step of the mover, also the first, checks the blocks within the body's radius and half a cell of its */
+/* walking legs and airborne endpoints. A zero releases the hold: a block changed, or the budget asked for the old */
+/* ones. Plan again before using that route. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_step(khaoz_worldstore_token route, uint8_t* newest);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_release(khaoz_worldstore_token route);
-/* Holds one or two blocks of a route separately for the duration of a drop. */
+
+enum khaoz_nav_drop_kind {
+    KHAOZ_NAV_DROP_NONE = 0,
+    KHAOZ_NAV_DROP_EDGE = 1,
+    KHAOZ_NAV_DROP_SLOPE = 2 /* over ground that goes on. What its follower compares with the shapes is in no file */
+};
+
+typedef struct khaoz_nav_column_box {
+    int32_t x, z; /* its first column of the path world */
+    int32_t width, height;
+} khaoz_nav_column_box;
+
+/* What a body needs before it drops from one stand of its route to the next. */
+typedef struct khaoz_nav_drop_rows {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_nav_stand from, to;
+    uint32_t close_missing; /* 1 for a route that closed missing blocks. They have no ground then */
+    uint32_t start_capacity, surface_capacity;
+    uint32_t* starts;            /* by Z and X, first those of from_ground, then those of to_ground, and the end */
+    khaoz_nav_surface* surfaces; /* what the body's footprint reads there */
+    khaoz_nav_world_verdict verdict;
+    uint32_t kind;
+    khaoz_nav_vector from_feet, to_feet; /* at rest */
+    khaoz_nav_drop_trial trial;
+    khaoz_nav_column_box from_ground, to_ground;
+    uint32_t starts_needed, surfaces_needed;
+} khaoz_nav_drop_rows;
+
+/* NO when the view has no drop from one to the other. BLOCK names a block that lacks, and the rest is zero then. */
+/* Both grounds hold the columns within the body's radius and half a cell of its middle. Other columns of the */
+/* boxes are empty. Over the blocks of a current route BLOCK never comes. Without either buffer the call says all */
+/* but the columns. With too little room it does the same and returns KHAOZ_ERROR_INSUFFICIENT_CAPACITY. */
+/* It reads the newest list. Before the body leaves, take the hold of the drop while the route is still current. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_read_drop(khaoz_worldstore_token view, khaoz_nav_drop_rows* rows);
+/* Holds one or two blocks of a route separately for the duration of a drop. Zero when the route has let go: plan */
+/* again. A place that the route does not hold is KHAOZ_ERROR_INVALID_ARGUMENT. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_drop_hold(khaoz_worldstore_token route, const khaoz_nav_block_place* places,
                                                       uint32_t count, khaoz_worldstore_token* drop);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_drop_release(khaoz_worldstore_token drop);
+
+/* A body that follows a route, and the leg that it is on by the stands of the waypoints at both ends. */
+typedef struct khaoz_nav_leg_body {
+    khaoz_nav_stand from;        /* on the way to the first waypoint its rank is KHAOZ_NAV_NO_RANK */
+    float begin_x, begin_z;      /* where that way began. Not read beside a rank */
+    khaoz_nav_waypoint_stand to; /* the level of a leg is the one where it ends */
+    khaoz_nav_vector feet;
+    uint8_t close_missing; /* 1: a block that is not loaded has no stand and no floor, and BLOCK never comes */
+    uint8_t reserved[3];
+} khaoz_nav_leg_body;
+
+/* Whether each body is on the level of its leg. This is meant for a body that something carries, or that has come */
+/* down where it lands. In the air over a level, nearer to it than to any other, it can get YES. */
+/* The level is followed by the layers of the bake, from a waypoint along the leg and then to the side to the feet. */
+/* One of three ways to the side is enough, the straight one or one around a corner. */
+/* YES takes a stand of the level in the column of the feet, and the feet have to rest on it: it is the nearest to */
+/* them by the height of khaoz_nav_rest_heights at their very point, the lower one of two, it lies less than the */
+/* body's height over them, and no captured surface on which the body could be instead can be nearer. */
+/* The column under the middle of the feet decides, as for the start of a search. So a body that hangs on the rim */
+/* of a deck is on the level below it. Between the middles of two columns that a step joins the ground counts as */
+/* even. */
+/* NO says that the level has a stand in that column and the feet do not rest on it, or that it has none and another */
+/* stand lies within a step of them. A leg gets NO too when the list does not have the stand at its nearer end. */
+/* UNSURE says that nothing there tells: beside a wall, over an edge, behind a hole, beyond the edge of the world, */
+/* or where a surface can slope up or down to the feet, carries no stand that says so, and leaves the body room. Go */
+/* on towards the waypoint and ask again. It always lies on a stand. In the middle of its column a body gets YES */
+/* when its feet are within half its height, less half a millimetre, of the height at rest there, and at that very */
+/* height in the whole column. A body that cannot stop in the middle takes the walk to the next waypoint from */
+/* khaoz_nav_world_check_segments instead. */
+/* Areas do not affect any of it. The ground has to lie within 16,384 m above or below zero. Beyond, a float rounds a */
+/* gap between two floors by more than the millimetre that this allows for. */
+/* A view answers from the newest list, and the ranks of a route only hold there while the route is current. Ask */
+/* khaoz_nav_route_step first, and again when a change may have come before the answer is used. */
+/* BLOCK says that no way gives YES and that one needs a block that exists and is not loaded. Between the middle of a */
+/* column and its border the height at the feet needs the next column too. A block that the world does not have */
+/* counts as empty. Over the blocks of a current route, feet within the body's radius of a walking leg never get */
+/* BLOCK, unless its question closed missing blocks. Other feet can. Ask with close_missing for such a route. Then a */
+/* missing block counts as one without any ground, and the heights end level towards it as towards a wall. */
+/* While a body falls, pass its drop in place of the view. Then the one or two blocks that the drop holds answer, */
+/* whatever the newest list has in their place, and every other block that exists counts as not loaded. */
+/* A from rank beyond KHAOZ_NAV_NO_RANK, a close_missing beyond 1 or a reserved byte that is not zero is */
+/* KHAOZ_ERROR_INVALID_ARGUMENT. No row is written then. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_check_levels(khaoz_worldstore_token view,
+                                                               const khaoz_nav_leg_body* bodies, uint32_t count,
+                                                               khaoz_nav_world_verdict* on_level);
+/* The stand under each body: the one whose height at rest is nearest to the feet, the lower one of two, as in */
+/* khaoz_nav_find_rests, but only the block of that column has to be loaded. NO with KHAOZ_NAV_NO_RANK where the */
+/* column has none. It takes a view or a drop too. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_stands_under(khaoz_worldstore_token view,
+                                                               const khaoz_nav_vector* feet, uint32_t count,
+                                                               khaoz_nav_stand* stands, khaoz_nav_world_verdict* found);
 
 /* Where a body rests on its way between the centres of a path world, for a mover without shapes. */
 typedef struct khaoz_nav_rest_point {

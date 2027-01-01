@@ -3,6 +3,7 @@
 #include "nav_retirement.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace khaoz::worlddata::nav {
@@ -107,6 +108,7 @@ block_body::block_body(const body_facts& facts, const std::shared_ptr<const surf
     areas_ = connect_stands(*this);
     if (areas_.count <= 1)
         areas_.labels = std::vector<uint8_t>{};
+    spreads_ = spread_rests(*this);
 }
 
 void block_body::add_links(const body_facts& facts) {
@@ -175,6 +177,21 @@ uint8_t block_body::same_layer(uint32_t surface, stand_place at, std::size_t to)
     return unnoted_rank(at.rank, true, stand_count(nx, nz));
 }
 
+near_stand nearest_stand(const block_body& body, direction column, float height) noexcept {
+    near_stand nearest;
+    uint8_t rank = 0;
+    const auto [first, count] = body.columns().column(column.x, column.z);
+    for (uint32_t surface = first; surface < first + count; ++surface) {
+        if (!body.stands(surface))
+            continue;
+        const float resting = body.resting(surface);
+        if (const float distance = std::abs(height - resting); distance < nearest.distance)
+            nearest = {rank, resting, distance};
+        ++rank;
+    }
+    return nearest;
+}
+
 std::span<const block_link> block_body::links_from(uint32_t surface) const noexcept {
     const auto row = linked_.number(surface);
     return std::span(links_).subspan(first_links_[row], first_links_[row + 1] - first_links_[row]);
@@ -207,9 +224,10 @@ bool block_body::refuses_link(const block_link& link, uint32_t areas) const noex
 
 std::size_t block_body::storage_bytes() const noexcept {
     std::size_t bytes = sizeof(*this) + closed_.storage_bytes() + noted_.storage_bytes() + linked_.storage_bytes() +
-                        bytes_of(steps_) + bytes_of(resting_) + bytes_of(notes_) + bytes_of(note_ranks_) +
-                        bytes_of(first_links_) + bytes_of(links_) + bytes_of(refusals_) + bytes_of(areas_.labels) +
-                        bytes_of(areas_.sizes) + bytes_of(areas_.outer) + bytes_of(areas_.landings);
+                        bytes_of(steps_) + bytes_of(resting_) + bytes_of(spreads_) + bytes_of(notes_) +
+                        bytes_of(note_ranks_) + bytes_of(first_links_) + bytes_of(links_) + bytes_of(refusals_) +
+                        bytes_of(areas_.labels) + bytes_of(areas_.sizes) + bytes_of(areas_.outer) +
+                        bytes_of(areas_.landings);
     for (const auto& plane : refusals_)
         bytes += bytes_of(plane.cells) + bytes_of(plane.links) + bytes_of(plane.steps);
     return own_ == own_columns::none ? bytes : bytes + columns_->storage_bytes();
@@ -233,7 +251,7 @@ std::size_t block::storage_bytes() const noexcept {
 
 std::vector<std::shared_ptr<const block>> make_blocks(const square_facts& facts, uint32_t chosen) {
     const auto source = std::make_shared<const block_source>(
-        block_source{facts.hash, facts.frame, facts.rules, facts.bodies, facts.relied});
+        block_source{facts.hash, facts.frame, facts.rules, facts.bodies, facts.trials, facts.relied});
     std::vector<std::shared_ptr<const block>> blocks;
     for (std::size_t i = 0; i < facts.blocks.size(); ++i)
         if ((chosen >> i & 1u) != 0)

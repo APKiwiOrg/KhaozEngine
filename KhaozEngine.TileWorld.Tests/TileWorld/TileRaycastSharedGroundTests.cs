@@ -67,7 +67,7 @@ public sealed class TileRaycastSharedGroundTests
     }
 
     [Fact]
-    public void NoDraw_IsDescribedForPickingButStillExcludedFromDrawnGround()
+    public void NoDraw_IsPickedButStillExcludedFromDrawnGround()
     {
         TileWorldDocument doc = Tile(TileOverlayShape.CornerQuarter, 0, true);
         doc.SetSettings(3, 5, 0, TileSettings.NoDraw);
@@ -75,16 +75,12 @@ public sealed class TileRaycastSharedGroundTests
         Span<TileLatticeTriangle> triangles = stackalloc TileLatticeTriangle[TileTriangulation.MaxTriangles];
 
         Assert.False(TileGroundTriangles.TryDescribe(doc, 3, 5, 0, out _, triangles));
-        Assert.True(TileGroundTriangles.TryDescribeIncludingNoDraw(doc, 3, 5, 0, out TileGroundCell cell, triangles));
-        Assert.Equal(new TileGroundCell(TileOverlayShape.CornerQuarter, 0, false, 4), cell);
-        Assert.Equal(new TileLatticeTriangle(TileLatticePoint.Sw, TileLatticePoint.MidS, TileLatticePoint.MidW, true),
-            triangles[0]);
         Assert.Empty(TileGroundTriangles.Build(doc, new RegionCoord(0, 0), 0).Positions);
         AssertHit(doc, new Vector3(3.5f, 10f, -5.5f), -Vector3.UnitY, new Vector3(3.5f, 0.25f, -5.5f), 9.75f);
     }
 
     [Fact]
-    public void NoDrawInclusiveDescription_StillRejectsVoidAndLeavesTheBufferUntouched()
+    public void AVoidTileMarkedNoDraw_IsNotPickedAndLeavesTheBufferUntouched()
     {
         var doc = new TileWorldDocument();
         doc.GetOrCreateRegion(new RegionCoord(0, 0));
@@ -94,7 +90,7 @@ public sealed class TileRaycastSharedGroundTests
         var triangles = new TileLatticeTriangle[TileTriangulation.MaxTriangles];
         Array.Fill(triangles, sentinel);
 
-        Assert.False(TileGroundTriangles.TryDescribeIncludingNoDraw(doc, 3, 5, 0, out TileGroundCell cell, triangles));
+        Assert.False(TileGroundTriangles.TryDescribe(doc, 3, 5, 0, out TileGroundCell cell, triangles));
         Assert.Equal(default, cell);
         Assert.All(triangles, triangle => Assert.Equal(sentinel, triangle));
         Assert.Null(TileRaycast.Pick(doc, 0, new Vector3(3.5f, 10f, -5.5f), -Vector3.UnitY));

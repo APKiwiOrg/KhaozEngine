@@ -13,11 +13,12 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 /// <summary>The walls and stairs of a building come by their own shape, before it is unpacked and afterwards.</summary>
 public sealed class MapWalledTowerSceneTests
 {
+    /// <summary>The stairs along a ring have a floor of their own. The list of the building names them there, and the index of a map knows no ring.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AWindowInTheMiddle_HoldsWhatCrossesIt(bool unpacked) => Assert.Equal(
-        [MapScenesWalledTower.Slope, MapScenesWalledTower.StairsAlongTheWall, MapScenesWalledTower.StairsWithoutAWall, MapScenesWalledTower.Wall, MapScenesWalledTower.Borrowed],
+        [MapScenesWalledTower.Slope, .. unpacked ? Array.Empty<string>() : [MapScenesWalledTower.StairsAlongARing], MapScenesWalledTower.StairsAlongTheWall, MapScenesWalledTower.StairsWithoutAWall, MapScenesWalledTower.Wall, MapScenesWalledTower.Borrowed],
         WallsOfTheTower(Acquire(unpacked, MapScenesWalledTower.Middle)));
 
     [Fact]

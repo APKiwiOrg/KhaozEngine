@@ -4,7 +4,7 @@ namespace KhaozEngine.TileWorld.Netcode;
 
 /// <summary>
 /// The document-backed <see cref="ITileGroundHeight"/> samples the terrain triangle used by the full-detail mesh
-/// and colliders through <see cref="TileGroundHeight.TrySample"/>. Where the document draws no triangle, it reads
+/// and colliders in the native library. Where the document draws no triangle, it reads
 /// the bilinear <see cref="TileWorldDocument.HeightAt"/>. If catalogs were supplied, a higher walkable object top
 /// covering the point takes precedence. The document-backed <see cref="TilePresenter"/> constructors wire this
 /// source automatically.

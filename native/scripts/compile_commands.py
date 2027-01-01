@@ -75,7 +75,7 @@ def compiler_options(entry, rid):
     return options
 
 
-def unlaunch_compile_commands(build, entries, *, launcher=None, configured_ccache=False):
+def unlaunch_compile_commands(build, entries, *, launcher=None, configured_ccache=False, require_launcher=False):
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
     settings = re.findall(r"^CMAKE_(?:C|CXX|OBJC|OBJCXX|ASM)_COMPILER(_LAUNCHER)?:\w+=(.+)$", cache, re.M)
     compilers = {os.path.normcase(os.path.normpath(value)) for suffix, value in settings if not suffix}
@@ -88,7 +88,7 @@ def unlaunch_compile_commands(build, entries, *, launcher=None, configured_ccach
     normalized = []
     for entry in entries:
         arguments = compile_arguments(entry, windows=os.name == "nt")
-        if os.path.normcase(os.path.normpath(arguments[0])) in compilers:
+        if not require_launcher and os.path.normcase(os.path.normpath(arguments[0])) in compilers:
             normalized.append(entry)
         elif (arguments[0] in configured and len(arguments) > 1
               and os.path.normcase(os.path.normpath(arguments[1])) in compilers):

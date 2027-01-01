@@ -19,7 +19,7 @@ internal static class ContactTerrainDropCandidates
     {
         if (!float.IsFinite(allowance) || allowance < 0) throw new ArgumentOutOfRangeException(nameof(allowance));
         if (allowance == 0) yield break;
-        var grids = navigation.Space.Layers;
+        var grids = navigation.Graph.Space.Layers;
         var layers = navigation.Graph.Layers;
         using var sharp = ContactDropCandidates.Enumerate(grids, layers, tuning, allowance).GetEnumerator();
         bool hasSharp = sharp.MoveNext();

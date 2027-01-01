@@ -49,7 +49,7 @@ bool save_disk_image::payload::has_pending_bytes() const noexcept {
     return dirty && cached != durable && !std::ranges::equal(view(cached), view(durable));
 }
 
-const save_disk_image::names::directory& save_disk_image::names::entries() const noexcept {
+const save_disk_image::names::directory& save_disk_image::names::entries() const {
     static const directory empty;
     return entries_ ? *entries_ : empty;
 }

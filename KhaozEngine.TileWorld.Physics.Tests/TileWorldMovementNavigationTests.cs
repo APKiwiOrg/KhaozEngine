@@ -46,7 +46,7 @@ public class TileWorldMovementNavigationTests(ITestOutputHelper output)
                     exits += BitOperations.PopCount((uint)layer.ExitMask(x, z));
                 }
         output.WriteLine($"Normal 4x4 fixture profile: {nodes} stored accepted nodes, {exits} stored directed neighbor exits, " +
-            $"{nav.Graph.Links.Count} accepted links, {nav.Space.Links.Count} candidate links.");
+            $"{nav.Graph.Links.Count} accepted links, {nav.Graph.Space.Links.Count} candidate links.");
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public class TileWorldMovementNavigationTests(ITestOutputHelper output)
         foreach (NavWaypoint waypoint in path.Waypoints)
         {
             Assert.Equal(NavWaypointKind.Walk, waypoint.Kind);
-            NavGrid grid = nav.Space.Layers[waypoint.Layer];
+            NavGrid grid = nav.Graph.Space.Layers[waypoint.Layer];
             (int x, int z) = grid.CellOf(waypoint.Position.X, waypoint.Position.Y);
             Vector3 next = new(waypoint.Position.X, grid.SurfaceHeightAt(x, z)!.Value, waypoint.Position.Y);
             Assert.True(nav.AllowsSegment(previous, next), $"Refused route segment {previous} to {next}");
@@ -241,7 +241,7 @@ public class TileWorldMovementNavigationTests(ITestOutputHelper output)
 
     private static float Surface(GroundNavigation nav, Vector3 feet)
     {
-        NavGrid grid = nav.Space.Layers[nav.Space.LayerAt(feet)];
+        NavGrid grid = nav.Graph.Space.Layers[nav.Graph.Space.LayerAt(feet)];
         (int x, int z) = grid.CellOf(feet.X, feet.Z);
         return grid.SurfaceHeightAt(x, z)!.Value;
     }

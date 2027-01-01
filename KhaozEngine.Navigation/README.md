@@ -408,7 +408,10 @@ long as the space or graph. A grid of 1000 by 1000 cells with every tenth cell c
 the copy. (Measured on 30 December 2026 on an Apple M2 Max, the middle of ten rounds.)
 
 The same internal handle can own a [path world](../native/README.md#path-worlds) in place of a map: the loaded blocks of
-a map that is too large for one copy. A search over it gives the routes of the whole map. No public type offers it yet.
+a map that is too large for one copy. A search over it gives the routes of the whole map. `PathFollower` follows such a
+route when its planner asks a path world. It then plans through a request even without a pool, so a question can wait for
+a block over several ticks. No public type offers it yet. How movers use it is in the
+[Movement README](../KhaozEngine.Movement/README.md#a-profile-over-loaded-blocks).
 
 The constructor refuses what the copy cannot hold. A grid whose cell size or origin is not finite, a link of an unknown
 kind and a Stair or Drop without a price in `float` each throw `ArgumentException`. So does a graph of another space.
@@ -732,7 +735,9 @@ them. Resolve each end's Y from the layer's grid via `NavGrid.RestingHeightAt`, 
 The follower owns no hop timer: if the consumer never moves the agent, the landing never comes within
 `AcceptRadius` and the follower re-emits `Hopping` every tick, the honest report that the agent is still
 at the takeoff. Once the agent reaches the landing, following resumes normally (`Following`, or `Arrived`
-when the landing is the goal). `HopStart` is `Vector2.Zero` in every non-`Hopping` state. `WorldDir` is the raw follow direction only: a dynamic-avoidance layer (steering around other
+when the landing is the goal). `HopStart` is `Vector2.Zero` in every non-`Hopping` state. `WorldDir` has unit length
+while `Following`. It is zero when the point that the agent follows has no horizontal offset from it, as a waypoint on
+the floor right above its feet. It is the raw follow direction only: a dynamic-avoidance layer (steering around other
 agents or late-appearing obstacles) is expected to run after the follower and before
 `CharacterMovement.StepTowards`, adjusting `WorldDir` without touching the follower's own path state.
 

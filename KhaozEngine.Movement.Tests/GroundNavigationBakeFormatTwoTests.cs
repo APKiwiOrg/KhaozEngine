@@ -142,15 +142,15 @@ public class GroundNavigationBakeFormatTwoTests
         GroundNavigation a = fresh.GetProfile("player"), b = loaded.GetProfile("player");
         SameGraph(a, b);
         Assert.Equal(a.Identity, b.Identity);
-        for (int layer = 0; layer < a.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < a.Graph.Space.Layers.Count; layer++)
         {
-            NavGrid grid = a.Space.Layers[layer];
-            Assert.True(b.Space.Layers[layer].HasRestingHeights);
+            NavGrid grid = a.Graph.Space.Layers[layer];
+            Assert.True(b.Graph.Space.Layers[layer].HasRestingHeights);
             for (int z = 0; z < grid.Height; z++)
                 for (int x = 0; x < grid.Width; x++)
                 {
                     float? y = grid.RestingHeightAt(x, z);
-                    Assert.Equal(y, b.Space.Layers[layer].RestingHeightAt(x, z));
+                    Assert.Equal(y, b.Graph.Space.Layers[layer].RestingHeightAt(x, z));
                     if (y is not float feetY) continue;
                     Vector2 centre = grid.CellCenter(x, z);
                     Vector3 feet = new(centre.X, feetY, centre.Y);
@@ -191,7 +191,7 @@ public class GroundNavigationBakeFormatTwoTests
         Assert.True(BinaryPrimitives.ReadUInt64LittleEndian(file.AsSpan(12)) > 301318);
         var loaded = Load(file, expected);
         Assert.Equal(file, Write(loaded));
-        Assert.Equal(100, loaded.GetProfile("player").Space.Layers[0].Width);
+        Assert.Equal(100, loaded.GetProfile("player").Graph.Space.Layers[0].Width);
     }
 
     [Theory]
@@ -224,7 +224,7 @@ public class GroundNavigationBakeFormatTwoTests
         float resting = upper ? Tuning.StepHeight : -Tuning.GroundedEpsilon;
         byte[] file = FlatFile(1, 1, Tuning, resting, out var expected);
         var loaded = Load(file, expected);
-        Assert.Equal(resting, loaded.GetProfile("player").Space.Layers[0].RestingHeightAt(0, 0));
+        Assert.Equal(resting, loaded.GetProfile("player").Graph.Space.Layers[0].RestingHeightAt(0, 0));
         Assert.Equal(file, Write(loaded));
     }
 
@@ -247,8 +247,8 @@ public class GroundNavigationBakeFormatTwoTests
         var loaded = Load(file, new(options, Sources(), [contact, legacy]));
         Assert.Equal(file, Write(loaded));
         foreach (string name in fresh.ProfileNames) SameGraph(fresh.GetProfile(name), loaded.GetProfile(name));
-        Assert.False(loaded.GetProfile(legacy.Name).Space.Layers[0].HasRestingHeights);
-        Assert.True(loaded.GetProfile(contact.Name).Space.Layers[0].HasRestingHeights);
+        Assert.False(loaded.GetProfile(legacy.Name).Graph.Space.Layers[0].HasRestingHeights);
+        Assert.True(loaded.GetProfile(contact.Name).Graph.Space.Layers[0].HasRestingHeights);
     }
 
     [Fact]

@@ -34,22 +34,22 @@ public class ContactTerrainPersistenceTests
         Assert.Equal(NavBakeLoadStatus.Loaded, loaded.Status);
         var fresh = bake.GetProfile("player"); var restored = loaded.Bake!.GetProfile("player");
         Assert.True(restored.AllowTerrainDescents);
-        Assert.Equal(fresh.Space.Links.ToArray(), restored.Space.Links.ToArray());
+        Assert.Equal(fresh.Graph.Space.Links.ToArray(), restored.Graph.Space.Links.ToArray());
         Assert.Equal(fresh.Graph.Links.ToArray(), restored.Graph.Links.ToArray());
         Assert.Contains(restored.Graph.Links, link => link.Kind == NavLinkKind.Drop);
         Assert.False(loaded.Bake.GetProfile("creature").AllowTerrainDescents);
-        Assert.DoesNotContain(loaded.Bake.GetProfile("creature").Space.Links, link => link.Kind == NavLinkKind.Drop);
+        Assert.DoesNotContain(loaded.Bake.GetProfile("creature").Graph.Space.Links, link => link.Kind == NavLinkKind.Drop);
         using var rewritten = new MemoryStream(); loaded.Bake.WriteTo(rewritten);
         Assert.Equal(bytes, rewritten.ToArray());
         using var binding = scene.Context.CreateNavigationBakeBinding(ContactTerrainScene.Tuning);
         using var proof = new ContactNavigationProof(capture, scene.Context, binding, fresh.Footprint, maxDropMetres: 6);
         // Refusals belong to bake time. Keep every refusal case on the original complete capture.
         proof.EnableTerrainDescents(capture.DescentEvidence!, new(capture.DescentEvidence!, fresh));
-        Assert.NotEmpty(fresh.Space.Links);
+        Assert.NotEmpty(fresh.Graph.Space.Links);
         int terrainCount = 0, refusedCount = 0;
-        foreach (var link in restored.Space.Links.Where(link => link.Kind == NavLinkKind.Drop))
+        foreach (var link in restored.Graph.Space.Links.Where(link => link.Kind == NavLinkKind.Drop))
         {
-            Assert.Equal(fresh.Graph.Links.Contains(link), proof.TryDrop(fresh.Space, link));
+            Assert.Equal(fresh.Graph.Links.Contains(link), proof.TryDrop(fresh.Graph.Space, link));
             if (!fresh.Graph.Links.Contains(link)) { refusedCount++; continue; }
             Assert.Equal(fresh.Terrain!.Route(link), restored.Terrain!.Route(link));
             if (restored.Terrain.Route(link) != ContactDropRoute.Terrain) continue;

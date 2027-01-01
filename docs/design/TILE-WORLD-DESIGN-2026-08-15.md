@@ -503,7 +503,7 @@ The fields are repurposed for this pipeline only:
   with the magenta of the dangling-id rule (7.1). `ITileGroundSlotMap.MissingSlot` names it and a dangling id maps
   there, which is what carries that rule through texturing: slot 0 stays an ordinary material, because a set built
   in catalog id order would otherwise burn its first layer in every set.
-- `Tangent.z` = the per-vertex brightness jitter, the same sharing-tile average the colour path uses today, so
+- `Tangent.z` = the per-vertex brightness jitter, the average over the tiles that share the corner, so
   it stays soft across corners rather than stepping per tile. `Tangent.w` = 0.
 - `Normal` = the lattice normal as today. No normal maps in R5 (they arrived later as optional relief, see the
   note at the end of this section): the OSRS register is flat low-frequency
@@ -564,19 +564,18 @@ puts two tiles per texture repeat and reads as OSRS-scale grain) and is a per-ma
 `additionalProperties: false`). Loading happens once per view construction or
 catalog change, never mid-frame (a mipped upload opens its own command list, #424).
 
-**The mesher: one material per corner, four slots per tile.** `TileGroundMesher.CornerColor` already walks
-the up-to-four tiles sharing a corner and reads their underlay ids. R5 keeps that walk and picks the corner's
-MATERIAL: the id with the most sharing tiles (void excluded as today, and a `NoDraw` tile COUNTED as today: it
+**The mesher: one material per corner, four slots per tile.** The mesher walks the up-to-four
+tiles sharing a corner, reads their underlay ids and picks the corner's
+MATERIAL: the id with the most sharing tiles (void excluded, and a `NoDraw` tile COUNTED: it
 draws no ground of its own, but its underlay is what keeps the ground continuous across the hole it punches, and
-a rule that dropped it here while the colour path kept it would step at the edge of every object floor), ties broken by the lower
+a rule that dropped it would step at the edge of every object floor), ties broken by the lower
 material id. The tie-break must be the same from every tile that shares the corner or the corner seams, so it
 is deterministic and tile-independent by construction, and a change to it moves the goldens, which is wanted. Each tile then carries its
 four corner materials as its four slots, every vertex of every triangle in the tile gets its weights over those
 slots as described above, and the jitter per vertex is the sharing-tile average. A grass tile next to dirt
 therefore blends from grass at its inner corners to dirt at the boundary corners (whichever id wins the 2 vs 2
-tie), which is the OSRS soft edge, one tile wide, while a shaped overlay cut stays exact. `TileColors.Blend`
-stays for the headless colour readers (`TileGet`, the top-down overlay painter, the flat-layer fill) and for a
-caller that opts out of the textured pipeline. The rule is pinned by a test that meshes two regions sharing a
+tie), which is the OSRS soft edge, one tile wide, while a shaped overlay cut stays exact. A headless
+caller takes a tile's colour from `KhaozEngine.TileWorld.WorldMap`. The rule is pinned by a test that meshes two regions sharing a
 corner and asserts the corner slot and weight agree from every touching triangle.
 
 **The view.** `TileWorldView` asks `ITileWorldScene` for `LoadTileGroundMaterial` once and uploads each

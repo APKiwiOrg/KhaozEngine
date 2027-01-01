@@ -113,19 +113,17 @@ so it can be asked about an id that no vertex names.
   material set's layer slot, and an id the set does not carry lands on its reserved `MissingSlot`, whose layer is
   the magenta `TileGroundMesher.MissingMaterialColor`, so a dangling id is visible rather than invisible. The
   default `IdentitySlotMap` maps every id to itself, for a caller that has not built a set yet.
-- **Jitter is per vertex, averaged at the corner.** `Tangent.z` is the mean of
-  `TileColors.Jitter` (a deterministic multiplier hashed from the world tile coordinate, plus or minus 4 percent
-  by default, `JitterAmplitude` 0 disables it) over the same visible underlays, so the OSRS brightness variation stays soft
+- **Jitter is per vertex, averaged at the corner.** Each tile has a deterministic multiplier hashed from its
+  world coordinate and plane, plus or minus 4 percent by default (`JitterAmplitude` 0 disables it).
+  `Tangent.z` is the mean over the same visible underlays, so the OSRS brightness variation stays soft
   across a corner instead of stepping per tile. It is a MULTIPLIER: no jitter is 1, and a vertex carrying 0
   renders black.
-- **The colour path stays, and nothing in the mesh path reads it.** `TileGroundMesher.CornerColor` still blends
-  the up-to-four sharing visible underlays' jittered material colours (`TileColors.Blend`, all-void blends to
-  `TileColors.Void`), and `TileColors.Parse` still reads `#rrggbb` or `#rrggbbaa` and throws
+- **The vertices carry no colour.** For a tile's colour without the renderer, such as a minimap or a painter,
+  use [`KhaozEngine.TileWorld.WorldMap`](../KhaozEngine.TileWorld.WorldMap/README.md), which reads the catalog
+  colours without jitter or blend. `TileColors.Parse` reads `#rrggbb` or `#rrggbbaa` and throws
   `TileWorldException` on anything else, selecting `TileWorldRefusal.ColourNull`, `ColourShapeInvalid` or
   `ColourDigitInvalid`. Malformed strings carry `ColourText`, and a bad digit also carries `CharacterIndex`
-  and `Character`. A null colour carries no identifiers. That pair is the GPU-free
-  colour surface, for a caller that wants a tile's colour without the textured pipeline behind it: a minimap, a
-  2D painter, a tool query. The vertices do not carry it any more.
+  and `Character`. A null colour carries no identifiers.
 - **Hard overlays use exact authored triangles.** The tile is cut by the shared
   `TileTriangulation.Triangulate` (two triangles for a plain tile or a diagonal half, four for a corner cut) and
   each triangle either names the overlay's slot in all four lanes at weight (1, 0, 0, 0) or is left to the tile's

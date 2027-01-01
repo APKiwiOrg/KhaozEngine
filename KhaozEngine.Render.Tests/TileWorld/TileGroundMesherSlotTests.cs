@@ -285,13 +285,8 @@ public class TileGroundMesherSlotTests
     {
         TileWorldDocument doc = GrassRegion();
 
-        // Hand-computed: the four tiles meeting at the corner each hash their own multiplier, and the corner
-        // carries their mean, which is what keeps the variation soft instead of stepping at every tile edge.
-        float expected = (TileColors.Jitter(39, 39, 0) + TileColors.Jitter(40, 39, 0)
-            + TileColors.Jitter(39, 40, 0) + TileColors.Jitter(40, 40, 0)) / 4f;
-
         GltfMesh mesh = Build(doc);
-        Assert.Equal(expected, At(TileVertices(mesh, doc, 40, 40), doc, 40f, 40f).Tangent.Z, 1e-6f);
+        Assert.Equal(1.0071571f, At(TileVertices(mesh, doc, 40, 40), doc, 40f, 40f).Tangent.Z, 1e-6f);
 
         // The jitter is a MULTIPLIER, so it is never 0: a vertex carrying 0 renders black however bright the
         // material under it is. The default amplitude keeps it within four percent of 1.

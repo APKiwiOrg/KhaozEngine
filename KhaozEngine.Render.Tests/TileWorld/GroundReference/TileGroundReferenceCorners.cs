@@ -51,10 +51,23 @@ internal static class TileGroundReferenceCorners
                 int tx = worldX + dx;
                 int tz = worldZ + dz;
                 if (VisibleUnderlay(doc, tx, tz, plane) == 0) continue;
-                sum += TileColors.Jitter(tx, tz, plane, amplitude);
+                sum += TileJitter(tx, tz, plane, amplitude);
                 count++;
             }
         return count == 0 ? 1f : sum / count;
+    }
+
+    static float TileJitter(int worldX, int worldZ, int plane, float amplitude)
+    {
+        uint h;
+        unchecked
+        {
+            h = (uint)worldX * 73856093u ^ (uint)worldZ * 19349663u ^ (uint)plane * 83492791u;
+            h ^= h >> 13;
+            h *= 0x5bd1e995u;
+            h ^= h >> 15;
+        }
+        return 1f + amplitude * ((h & 0xFFFF) / 65535f * 2f - 1f);
     }
 
     static ushort VisibleUnderlay(TileWorldDocument doc, int x, int z, int plane)

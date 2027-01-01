@@ -36,8 +36,8 @@ MARK = re.compile(r'("[^"]*")| ?\bstrictfp\b')
 STRICT = "\0"
 ORDER = "the order in named sections"
 FUNCTION_EDGE = re.compile(r"\n(?=define )|(?<=\n\})\n")
-# A section has several spellings, and inline assembly can switch to one without its name.
-PLACED = re.compile(r' section "|-section(?:-name)?"=|(?<!module )\basm (?:\w+ )*"[^"]')
+# A section has several spellings, and a directive of inline assembly can switch to one without its name.
+PLACED = re.compile(r' section "|-section(?:-name)?"=|(?<!module )\basm (?:\w+ )*"(?:[^"]*(?:[\s;]|\\0[9A]))?\.[a-z]')
 FLOATING_POINT = re.compile(r'"[^"]*"|(?<![@%.$])\b(half|bfloat|float|double|fp128|x86_fp80)\b')
 
 

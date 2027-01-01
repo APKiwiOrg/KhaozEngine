@@ -82,7 +82,7 @@ define i1 @over(float %0) #1 {
 
 define void @empty(ptr %0) #1 {
   call void @llvm.lifetime.end.p0(ptr %0) #3
-  call void asm "", ""(), !srcloc !8
+  call void asm "umov w0, v1.b[0]", ""(), !srcloc !8
   ret void
 }
 
@@ -92,7 +92,7 @@ define void @fifth() {
 }
 
 define void @sixth() {
-  call void asm sideeffect ".data\\0A.long 6", ""()
+  call void asm sideeffect "nop\\0A\\09.data\\0A.long 6", ""()
   ret void
 }
 
@@ -439,6 +439,7 @@ class DevSourceCheck(unittest.TestCase):
             ("the order in a section", f"{first}\n{second}", f"{second}\n{first}", [strict_header.ORDER]),
             ("the order in a section of a pragma", f"{second}\n{third}", f"{third}\n{second}", [strict_header.ORDER]),
             ("the order of inline assembly", f"{fifth}\n{sixth}", f"{sixth}\n{fifth}", [strict_header.ORDER]),
+            ("assembly without a section", f"{empty}\n{fifth}", f"{fifth}\n{empty}", []),
             ("the order of values", f"{table}\n{first}", f"{first}\n{table}", []),
             ("a function on one side", "@empty", "@other", ["empty", "other"]),
         ):

@@ -1,41 +1,13 @@
 #include "block_walk.hpp"
 #include "height_forecast.hpp"
 #include "piece_refusal.hpp"
+#include "square_bytes.hpp"
 #include "square_file.hpp"
 
 #include <algorithm>
-#include <type_traits>
 
 namespace khaoz::worlddata::nav {
 namespace {
-
-static_assert(std::endian::native == std::endian::little, "Files hold little endian numbers.");
-
-class byte_sink {
-  public:
-    template <class T> void value(T value) {
-        static_assert(std::is_trivially_copyable_v<T>);
-        append(std::as_bytes(std::span(&value, 1)));
-    }
-    void append(std::span<const std::byte> bytes) { bytes_.insert(bytes_.end(), bytes.begin(), bytes.end()); }
-    void bytes(std::span<const uint8_t> values) { append(std::as_bytes(values)); }
-    /// All first bytes, then all second ones and so on, so that a packer finds what repeats.
-    template <class T> void planes(const std::vector<T>& values) {
-        for (std::size_t byte = 0; byte < sizeof(T); ++byte)
-            for (const auto value : values)
-                bytes_.push_back(static_cast<std::byte>(static_cast<std::make_unsigned_t<T>>(value) >> (8 * byte)));
-    }
-    void bits(const std::vector<uint8_t>& flags) {
-        const auto first = bytes_.size();
-        bytes_.resize(first + (flags.size() + 7) / 8);
-        for (std::size_t i = 0; i < flags.size(); ++i)
-            bytes_[first + i / 8] |= static_cast<std::byte>(flags[i] << (i % 8));
-    }
-    [[nodiscard]] const std::vector<std::byte>& data() const noexcept { return bytes_; }
-
-  private:
-    std::vector<std::byte> bytes_;
-};
 
 struct surface_rows {
     std::vector<uint8_t> counts;

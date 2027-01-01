@@ -3268,7 +3268,8 @@ classes. An operation that needs a block which is not loaded ends the search.
 
 `khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
 with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the
-body's footprint and resting layer. A refusal there answers unreachable. It then searches and, when
+body's footprint and resting layer. A refused goal answers unreachable, and so does a refused start from which
+the body cannot [go back from an edge](#back-from-an-edge). It then searches and, when
 asked, straightens: a waypoint goes only where the walk rule admits the centre line and both side
 lines, 0.499 cells to each side. Side lines along an axis stay inside their cells, oblique ones also
 judge the neighbour rows. The last waypoint and both ends of a hop, a drop or a layer change always
@@ -3287,6 +3288,23 @@ the rest of the batch alone. A warmed search allocates nothing for an equal batc
 `khaoz_nav_find_starts` gives for each point the cell in which a search from there would start and
 whether the body may stand there. A plain map reads the radius and the snap radius of the question for it. A caller uses it to decide whether a finished route still serves a
 body that has moved.
+
+#### Back from an edge
+
+A live body can hang over an edge where no stand admits its footprint. [`way_back.cpp`](src/worlddata/nav/way_back.cpp)
+finds the nearest stand to which it can go back in a straight line, for both kinds of ground. The route of such a start
+is that stand and then, bit for bit, the route from there. `khaoz_nav_find_starts` answers `KHAOZ_NAV_VERDICT_BACK`
+with the cell of the stand, and the rule `KHAOZ_NAV_SEGMENT_BACK` allows the steps to it. A start that is admitted
+costs nothing more.
+
+- It is asked only for a refused start, and only when a column under the footprint is a hole, when the ground under the
+  middle lies more than a step below the feet, or when a body on the middle of the same cell would hang over a hole.
+  The last one is so just behind the edge, where the cell has no stand although the body is off the hole. The README of
+  [KhaozEngine.Movement](../KhaozEngine.Movement/README.md#back-from-an-edge) says what counts as a hole and as a way.
+- The stands are tried in the order of their distance, then by Z and X. So a block is only waited for when a stand in it
+  could be the nearest one.
+- A step may end anywhere that is no farther from the stand, as long as the stand is still the answer from there or the
+  body may stand there. It need not stay on the straight line.
 
 ### Squares and blocks of a path map
 

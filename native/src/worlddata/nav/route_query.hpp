@@ -3,6 +3,7 @@
 #include "goal_blocks.hpp"
 #include "search.hpp"
 #include "straightening.hpp"
+#include "way_back.hpp"
 
 #include <atomic>
 
@@ -71,14 +72,18 @@ template <class Ground> class ground_route {
     [[nodiscard]] std::size_t storage_bytes() const noexcept;
 
   private:
-    enum class stage : uint8_t { admit_start, admit_goal, search, straighten, done };
+    enum class stage : uint8_t { admit_start, go_back, admit_goal, search, straighten, done };
 
     struct charge {
         uint32_t weight;
         std::size_t kind;
     };
 
+    /// Takes operations of a request up to the limit. False when the question stops there.
+    template <class Request> [[nodiscard]] bool take(Request& request, uint64_t limit, uint64_t& spent);
     [[nodiscard]] bool admit(endpoint_request<Ground>& endpoint, uint64_t limit, uint64_t& spent);
+    [[nodiscard]] bool go_back(way_back_request<Ground>& back, uint64_t limit, uint64_t& spent);
+    void leave_start();
     [[nodiscard]] bool search(basic_search<Ground>& search, uint64_t quota, uint64_t& spent);
     [[nodiscard]] bool straighten(uint64_t limit, uint64_t& spent);
     void pay(charge next, uint32_t count, uint64_t& spent) noexcept;
@@ -98,6 +103,9 @@ template <class Ground> class ground_route {
     basic_workspace<Ground> workspace_;
     std::optional<basic_search<Ground>> search_;
     std::optional<endpoint_request<Ground>> endpoint_;
+    std::optional<way_back_request<Ground>> back_;
+    /// Where a body near an edge goes back to before its route begins.
+    std::optional<khaoz_nav_vector> place_;
     straightening<Ground> straightening_;
     std::vector<node> cells_;
     route_question question_{};

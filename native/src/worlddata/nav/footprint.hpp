@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 
 namespace khaoz::worlddata::nav {
 
@@ -104,7 +105,10 @@ class map_columns {
     const map* owner_{};
 };
 
-enum class footprint_rule : uint8_t { full, exclusions, ignore_closed_blocks };
+struct column_square;
+
+/// Near an edge a body may also hang over a hole, and beside what blocks it where it comes no nearer to it.
+enum class footprint_rule : uint8_t { full, exclusions, ignore_closed_blocks, near_edge };
 
 /// Whether every column that a body touches on its way holds a surface for it, one operation at a time.
 template <class Columns> class footprint_request {
@@ -118,6 +122,17 @@ template <class Columns> class footprint_request {
         sweep_ = sweep;
         next_ = operation::segment_start;
     }
+    /// Whether the last way near an edge went over a hole.
+    [[nodiscard]] bool over_hole() const noexcept { return over_hole_; }
+    /// Whether each column of the last way near an edge has a surface for the body.
+    [[nodiscard]] bool has_room() const noexcept {
+        return accepted_ && !over_hole_ && nearest_ == std::numeric_limits<double>::infinity();
+    }
+    /// From now on no way may come nearer to what blocks the body than the last one did.
+    void keep_distance() noexcept { kept_ = nearest_; }
+    /// The height of the surface nearest to another one that fits the whole last way.
+    [[nodiscard]] std::optional<double> floor_near(const typename Columns::column& column,
+                                                   double height) const noexcept;
     /// Begins in the block that another request on the same columns ended in.
     void begin_where(const footprint_request& other) noexcept { row_ = other.row_; }
     // Takes one operation, or up to that many columns of the current row. Returns how many it took. One that waits for
@@ -136,13 +151,18 @@ template <class Columns> class footprint_request {
     void finish(bool accepted) noexcept;
     [[nodiscard]] bool accepts(const typename Columns::column& column) const noexcept;
     [[nodiscard]] bool fits(const khaoz_nav_surface& surface, double low, double high) const noexcept;
+    /// Whether a column without a surface for the body does not stop it under this rule.
+    [[nodiscard]] bool excused(const typename Columns::column& column, const column_square& square) noexcept;
+    [[nodiscard]] bool is_hole(const typename Columns::column& column) const noexcept;
 
     const Columns* columns_;
     khaoz_nav_segment sweep_;
     uint32_t areas_;
     footprint_rule rule_;
     operation next_{operation::segment_start};
-    bool accepted_{};
+    bool accepted_{}, over_hole_{};
+    /// Squares of distances to what blocks the body: the one to keep, and the smallest one seen.
+    double kept_{}, nearest_{};
     cell_box bounds_;
     footprint_rows rows_;
     typename Columns::row row_;

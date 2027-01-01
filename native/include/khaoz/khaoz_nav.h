@@ -244,13 +244,16 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch);
 enum khaoz_nav_verdict {
     KHAOZ_NAV_VERDICT_NO = 0,
     KHAOZ_NAV_VERDICT_YES = 1,
-    KHAOZ_NAV_VERDICT_BLOCK = 2, /* it takes a block of a path world that exists and is not loaded */
-    KHAOZ_NAV_VERDICT_UNSURE = 3 /* only about the level of a leg: nothing where the feet are says it */
+    KHAOZ_NAV_VERDICT_BLOCK = 2,  /* it takes a block of a path world that exists and is not loaded */
+    KHAOZ_NAV_VERDICT_UNSURE = 3, /* only about the level of a leg: nothing where the feet are says it */
+    KHAOZ_NAV_VERDICT_BACK = 4    /* only about a start: near an edge, from where the body first goes back */
 };
 
 /* For each point the cell in which a search from there would start and whether the body may stand there. Without a */
-/* start cell the row is layer, x and z of -1. A route starts only where admitted is YES. Only a plain map reads the */
-/* two radii, which are those of the question. Without columns admitted says that there is a start cell. */
+/* start cell the row is layer, x and z of -1. A route starts only where admitted is YES or BACK. Only a plain map */
+/* reads the two radii, which are those of the question. Without columns admitted says that there is a start cell. */
+/* BACK is the answer for a body that no stand admits because it hangs over an edge. The cell is then the nearest */
+/* stand to which it can go back in a straight line, and its route is that stand and the route from there. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token view, const khaoz_nav_vector* feet,
                                                         uint32_t count, float radius, float snap_radius,
                                                         khaoz_nav_cell* cells, uint8_t* admitted);
@@ -262,7 +265,9 @@ typedef struct khaoz_nav_segment {
 } khaoz_nav_segment;
 enum khaoz_nav_segment_rule {
     KHAOZ_NAV_SEGMENT_FOOTPRINT = 0, /* the columns alone, a point when both ends are equal */
-    KHAOZ_NAV_SEGMENT_WALK = 1       /* the columns and each crossed step */
+    KHAOZ_NAV_SEGMENT_WALK = 1,      /* the columns and each crossed step */
+    KHAOZ_NAV_SEGMENT_BACK = 2       /* a step of a body whose start is BACK: no farther from its stand, and from its */
+    /* end the body still goes back there or may stand. Never from where it may stand */
 };
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_check_segments(khaoz_worldstore_token view, uint32_t rule,
                                                            const khaoz_nav_segment* segments, uint32_t count,

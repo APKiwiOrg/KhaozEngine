@@ -77,6 +77,8 @@ void ground_route<Ground>::take_list(const selection& selected, bool close_missi
         ground_.take_list(taking);
         if (endpoint_)
             endpoint_->take_list();
+        if (back_)
+            back_->take_list();
         straightening_.take_list();
     } else {
         ground_.ask_again();
@@ -139,6 +141,9 @@ template <class Ground> uint64_t ground_route<Ground>::run(uint64_t quota, route
         case stage::admit_goal:
             more = endpoint_ && admit(*endpoint_, limit, spent);
             break;
+        case stage::go_back:
+            more = back_ && go_back(*back_, limit, spent);
+            break;
         case stage::search:
             more = search_ && search(*search_, quota, spent);
             break;
@@ -191,6 +196,8 @@ template <class Ground> void ground_route<Ground>::finish(route_state state) noe
     stage_ = stage::done;
     search_.reset();
     endpoint_.reset();
+    back_.reset();
+    place_.reset();
     straightening_.release();
     bool keeps_ground = false;
     if constexpr (!Ground::whole_map)
@@ -234,16 +241,21 @@ template <class Ground> bool ground_route<Ground>::waits() noexcept {
 }
 
 template <class Ground>
+template <class Request>
+bool ground_route<Ground>::take(Request& request, uint64_t limit, uint64_t& spent) {
+    const auto next = request.next();
+    const auto weight = work_weight(next);
+    const auto count = affordable(weight, limit, spent);
+    if (count == 0)
+        return false;
+    pay({weight, endpoint_work + static_cast<std::size_t>(next)}, request.step(count), spent);
+    return !waits();
+}
+
+template <class Ground>
 bool ground_route<Ground>::admit(endpoint_request<Ground>& endpoint, uint64_t limit, uint64_t& spent) {
-    const auto next = endpoint.next();
-    if (next != operation::done) {
-        const auto weight = work_weight(next);
-        const auto count = affordable(weight, limit, spent);
-        if (count == 0)
-            return false;
-        pay({weight, endpoint_work + static_cast<std::size_t>(next)}, endpoint.step(count), spent);
-        return !waits();
-    }
+    if (endpoint.next() != operation::done)
+        return take(endpoint, limit, spent);
     const bool closed = [&] {
         if constexpr (Ground::whole_map)
             return false;
@@ -253,21 +265,50 @@ bool ground_route<Ground>::admit(endpoint_request<Ground>& endpoint, uint64_t li
     }();
     if (waits())
         return false;
-    if (!endpoint.result() && !closed)
+    if (stage_ == stage::admit_goal) {
+        if (endpoint.result() || closed)
+            begin_search(ground_.selected(), closed);
+        else
+            finish(route_state::finished);
+    } else if (endpoint.result()) {
+        leave_start();
+    } else {
+        back_.emplace(ground_, question_.search.start);
+        stage_ = stage::go_back;
+    }
+    return true;
+}
+
+template <class Ground>
+bool ground_route<Ground>::go_back(way_back_request<Ground>& back, uint64_t limit, uint64_t& spent) {
+    if (back.next() != operation::done)
+        return take(back, limit, spent);
+    if (const auto place = back.place()) {
+        place_ = ground_.feet(*place);
+        leave_start();
+    } else {
         finish(route_state::finished);
-    else if (stage_ == stage::admit_start && question_.search.goal.kind == goal_kind::point) {
+    }
+    return true;
+}
+
+template <class Ground> void ground_route<Ground>::leave_start() {
+    if (question_.search.goal.kind == goal_kind::point) {
         endpoint_.emplace(ground_, question_.search.goal.anchor);
         stage_ = stage::admit_goal;
     } else {
-        begin_search(ground_.selected(), closed);
+        begin_search(ground_.selected());
     }
-    return true;
 }
 
 template <class Ground> void ground_route<Ground>::begin_search(const selection& selected, bool goal_closed) {
     endpoint_.reset();
     auto request = question_.search;
     request.goal_closed = goal_closed;
+    if (place_) {
+        request.start = *place_;
+        request.keeps_start = true;
+    }
     search_.emplace(workspace_).begin(selected, request);
     stage_ = stage::search;
 }

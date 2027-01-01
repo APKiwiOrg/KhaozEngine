@@ -238,6 +238,24 @@ internal static class DetailRareCases
         }
     });
 
+    private static void StillFocus(CanvasRecordScene s)
+    {
+        var parts = new WidgetPart[2];
+        foreach (double time in (double[])[0, 330, 610])
+            s.At(time, () =>
+            {
+                WidgetPaint paint = Open(s);
+                int at = 0;
+                foreach (string style in (string[])["slider", "menu.row"])
+                {
+                    var box = paint.Begin(new(20, 20 + 50 * at, 90, 30), style, StyleState.Rest, ref parts[at]);
+                    paint.End(box);
+                    paint.FocusOverlay(box);
+                    at++;
+                }
+            });
+    }
+
     private static void Lines(CanvasRecordScene s) => s.At(330, () =>
     {
         WidgetPaint paint = Open(s);
@@ -260,6 +278,6 @@ internal static class DetailRareCases
     [
         new(Family, "what the direct calls answer", Answers), new(Family, "pictures in the frame in which the size changes", Resized), new(Family, "buttons that just fit and sliders beyond their ends", Tight), new(Family, "sliders with a focus light held still", Tight, Steady: true), new(Family, "pictures, borders and contents that come and go", Comes), new(Family, "a picture too wide for a page", Long, 2), new(Family, "words on one line and on many", Lines), new(Family, "changes that the caller leads to their end", Ends), new(Family, "menus with two fonts", Menus), new(Family, "widgets with settings that are seldom used", Settings), new(Family, "dialogs before and after their first frame", Dialogs),
         new(Family, "a window in a window and lights that do not shine", Windows), new(Family, "pictures of which one side fits", Pictures), new(Family, "pictures of which one side fits in a larger window", Pictures, 1),
-        new(Family, "letters that change half way", Letters), new(Family, "words without room or scale", Words),
+        new(Family, "letters that change half way", Letters), new(Family, "a focus light over a box", StillFocus), new(Family, "a focus light over a box held still", StillFocus, Steady: true), new(Family, "words without room or scale", Words),
     ];
 }

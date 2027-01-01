@@ -71,9 +71,8 @@ public sealed class GroundStandTests
         GroundNavigation map = CorpusFixtures.Create("three-layers").Map;
         var feet = new List<Vector3>();
         map.FindStands(new(4f, 0f, 4f), 6f, feet);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        map.FindStands(new(4f, 0f, 4f), 6f, feet);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        AllocationMeasurement.NoPerCallAllocation("a second equal question for stands",
+            () => map.FindStands(new(4f, 0f, 4f), 6f, feet));
         Assert.NotEmpty(feet);
     }
 

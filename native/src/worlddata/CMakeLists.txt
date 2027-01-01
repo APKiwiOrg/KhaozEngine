@@ -2184,7 +2184,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderNames 7 --test-suite=map_folder_names)
     khaoz_add_doctest(worlddata.MapFolderEnds 7 --test-suite=map_folder_ends)
     khaoz_add_doctest(worlddata.MapFolderOwners 13 --test-suite=map_folder_owners)
-    khaoz_add_doctest(worlddata.MapFolderPlants 11 --test-suite=map_folder_plants)
+    khaoz_add_doctest(worlddata.MapFolderPlants 12 --test-suite=map_folder_plants)
     khaoz_add_doctest(worlddata.MapFolderSharing 8 --test-suite=map_folder_sharing)
     khaoz_add_doctest(worlddata.MapFolderWindow 28 --test-suite=map_folder_window)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE

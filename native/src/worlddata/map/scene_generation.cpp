@@ -1,6 +1,7 @@
 #include "scene_generation.hpp"
 
 #include "answer_errors.hpp"
+#include "composed_source.hpp"
 #include "foliage_pack_source.hpp"
 #include "map_tile_buckets.hpp"
 #include "map_write.hpp"
@@ -209,18 +210,22 @@ class scene_capture {
                 native.poses.try_emplace(scene_dependency_key{row.kind, row.owner_id}, &row);
         const fp::FpScope fp;
         for (const auto& surface : picture_.surfaces) {
+            const std::string_view id = surface.ground.id;
             const auto size = surface.ground.frame.lattice.cell_unit_metres;
             exact_value cell;
             require(exact_value::make(size.numerator, size.denominator, cell));
-            native.widest_cell = std::max(native.widest_cell, cell.to_double(fp));
-        }
-        double scale = 1;
-        for (const auto& [key, row] : native.poses)
-            if (key.kind == "Surface") {
+            double scale = 1;
+            double farthest = 0;
+            if (const auto pose = native.poses.find({"Surface", id}); pose != native.poses.end()) {
                 native.posed_floors = true;
-                scale = std::max(scale, row->pose.scale);
+                scale = pose->second->pose.scale;
+                if (const auto patches = native.by_surface.find(id); patches != native.by_surface.end())
+                    for (const auto* entry : patches->second)
+                        farthest = std::max(farthest, farthest_cell(entry->cells));
             }
-        native.widest_cell *= scale;
+            native.search_reach =
+                std::max(native.search_reach, search_reach(fp, {cell.to_double(fp), scale, farthest}));
+        }
     }
 
     scene_generation& output_;

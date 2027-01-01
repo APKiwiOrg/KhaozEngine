@@ -221,6 +221,19 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
     /// <summary>The window that the search opens over a native surface which stands under <paramref name="pose"/>.</summary>
     internal static MapSurfaceScope NativeScope(MapSurfaceScope scope, MapEffectiveTransform? pose) => pose is { } stands ? LocalScope(scope, stands) : scope;
 
+    /// <summary>How far beside a window the search can find a patch of one floor, in metres of the world. On a floor with a pose half of the longer side of the window comes on top, because the search takes the box of the turned window.</summary>
+    internal static double Reach(double cellMetres, double scale, double farthestCell)
+    {
+        // MapSurfaceRanges.Cells looks up to two cells beside the window, which is less than three to the side of a turned floor.
+        double cell = cellMetres * scale;
+        // LocalScope takes the window to the nearest float and one further. In both directions of a turned floor that is less than four steps,
+        // and a step is at most 2^-23 of the number. The metre covers the doubles of a pose. Without a pose farthestCell is 0.
+        return Math.Max(1, 4 * farthestCell * cell / (1 << 23)) + 3 * cell;
+    }
+
+    /// <summary>The largest cell number of a patch.</summary>
+    internal static double Farthest(MapCellRect cells) => new[] { cells.MinX, cells.MinZ, cells.MaxXExclusive, cells.MaxZExclusive }.Max(c => Math.Abs((double)c));
+
     static MapSurfaceScope LocalScope(MapSurfaceScope scope, MapEffectiveTransform pose)
     {
         var rectangle = scope.WorldRectangle();

@@ -1991,7 +1991,7 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-shared-bytes-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-shared-bytes-${fixture}.tsv" COPYONLY)
     endforeach()
-    khaoz_add_doctest(worlddata.MapSceneAcquisitionAllocations 4 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSceneAcquisitionAllocations 5 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_acquisition_allocations)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-growth.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/scene-growth.tsv" COPYONLY)

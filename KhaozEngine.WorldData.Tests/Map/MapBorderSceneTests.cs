@@ -31,10 +31,18 @@ public sealed class MapBorderSceneTests
     [InlineData(BorderCase.ScaledBeside, true)]
     [InlineData(BorderCase.FloorFarBefore, false)]
     [InlineData(BorderCase.FloorJustBefore, true)]
+    [InlineData(BorderCase.FloorFarOut, true)]
+    [InlineData(BorderCase.FineFloorFarOut, true)]
+    [InlineData(BorderCase.TurnedFloorFarOut, true)]
     public void APatchBesideTheWindow_IsThereWithAllItsRecordsOrNotAtAll(BorderCase border, bool found)
     {
         var (document, view) = Open(border, out _);
-        string floor = border is BorderCase.FloorFarBefore or BorderCase.FloorJustBefore ? MapScenesBorders.Third : MapScenesBorders.Floor;
+        string floor = border switch
+        {
+            BorderCase.FloorFarBefore or BorderCase.FloorJustBefore => MapScenesBorders.Third,
+            BorderCase.FloorFarOut or BorderCase.FineFloorFarOut or BorderCase.TurnedFloorFarOut => MapScenesBorders.Distant,
+            _ => MapScenesBorders.Floor,
+        };
         MapSurfacePatch beside = document.Surfaces.Patches.Values.Single(p => p.Key.SurfaceId == floor && p.Key.SlotX != 0);
         Assert.Equal(found, view.Meets(beside.Key));
         foreach (MapPatchKey key in view.Witness.Present.Select(p => p.Key).Where(view.Meets))
@@ -69,13 +77,28 @@ public sealed class MapBorderSceneTests
             opened.Scene.PaintRegions[MapScenesBorders.Painted].Regions.Count);
     }
 
-    [Fact]
-    public void AViewBeyondItsScene_NamesThePatchThatTheSceneDidNotReadWhole()
+    /// <summary>A window for the floors alone asks for the ceiling through the footprint of the cave. It gives each record in the same form as a window for everything.</summary>
+    [Theory]
+    [InlineData(BorderCase.Cave, BorderCase.CaveByItsFloors)]
+    [InlineData(BorderCase.CaveFarOut, BorderCase.CaveFarOutByItsFloors)]
+    public void ARoomOverTheCeilingOfACave_ComesWithItsParent(BorderCase everything, BorderCase floors)
     {
-        var (_, view) = Open(BorderCase.WallFarBefore, out Opened opened);
+        string[] records = Held(everything);
+        Assert.Subset(records.ToHashSet(), new HashSet<string> { "world", MapScenesBorders.Attic, MapScenesBorders.Attic + "-domain" });
+        Assert.Equal(records, Held(floors));
+        static string[] Held(BorderCase border) => [.. Open(border, out _).View.Witness.Records.Select(r => r.Id)];
+    }
+
+    /// <summary>The scene has read the first patch for one record and the second one never. That one names a floor which the scene does not know.</summary>
+    [Theory]
+    [InlineData(BorderCase.WallFarBefore, 20)]
+    [InlineData(BorderCase.RowFarBefore, 2)]
+    public void AViewBeyondItsScene_NamesThePatchThatTheSceneDidNotReadWhole(BorderCase border, long slot)
+    {
+        var (_, view) = Open(border, out Opened opened);
         var beyond = opened.Scene.Product.Acquire(view.Scope with { LocalMax = view.Scope.LocalMax + new System.Numerics.Vector2(2, 0) });
         Assert.Equal(MapAcquireStatus.Incomplete, beyond.Status);
-        Assert.Contains(beyond.Witness.Unavailable, u => u.Key == new MapPatchKey(MapScenesBorders.Floor, 20, 0) && u.Status == MapPatchStatus.Unloaded);
+        Assert.Contains(beyond.Witness.Unavailable, u => u.Key == new MapPatchKey(MapScenesBorders.Floor, slot, 0) && u.Status == MapPatchStatus.Unloaded);
     }
 
     sealed record Opened(KhaozEngine.MapDoc.Assets.MapAssetClosure Assets, MapScopedScene Scene);

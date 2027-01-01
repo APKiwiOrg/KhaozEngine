@@ -25,10 +25,11 @@ internal sealed class MapSceneWindows(MapSceneData data, bool placed)
         _windows.Add(rect);
         var own = Box(0);
         if (placed) return (own, Ground);
-        var cells = new Dictionary<string, MapCellRect>(StringComparer.Ordinal);
-        // The search looks up to two cells beside the window, on a turned floor in the box of the turned window, and a float can miss by less than a metre.
         double half = data.PosedFloors ? Math.Max(own.MaxX - own.MinX, own.MaxZ - own.MinZ) / 2 : 0;
-        return (Box(1 + 3 * data.WidestCell + half), key => Ground(key) && (MapSceneSpatialIndex.Touches(own, data.MetadataByKey[key].Bounds!.Value) || Searched(key)));
+        // Only the last floor is remembered, because nobody would pay for a table of all floors beside the window.
+        string? floor = null;
+        MapCellRect near = default;
+        return (Box(data.SearchReach + half), key => Ground(key) && (MapSceneSpatialIndex.Touches(own, data.MetadataByKey[key].Bounds!.Value) || Searched(key)));
 
         MapBox3 Box(double more) => new(rect.MinX.ToDouble() - more, double.NegativeInfinity, rect.MinZ.ToDouble() - more,
             rect.MaxX.ToDouble() + more, double.PositiveInfinity, rect.MaxZ.ToDouble() + more);
@@ -36,8 +37,8 @@ internal sealed class MapSceneWindows(MapSceneData data, bool placed)
         {
             if (!data.NativePatches.TryGetValue(key, out var patch)) return false;
             string id = patch.Key.SurfaceId;
-            if (!cells.TryGetValue(id, out var near))
-                cells.Add(id, near = MapSurfaceRanges.Cells(MapComposedSurfaceSource.NativeScope(window, Pose(MapPrefabChildKind.Surface, id)).WorldRectangle(), data.NativeRefs[id].Frame));
+            if (id != floor)
+                (floor, near) = (id, MapSurfaceRanges.Cells(MapComposedSurfaceSource.NativeScope(window, Pose(MapPrefabChildKind.Surface, id)).WorldRectangle(), data.NativeRefs[id].Frame));
             return patch.Cells.Overlaps(near);
         }
     }

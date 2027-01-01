@@ -40,8 +40,8 @@ class folder_scene_loads {
             }
         });
     }
-    /// Reads everything that a window on the ground needs in one go, when it asks for the first time: the squares that
-    /// it touches, and two rings around them.
+    /// Reads what nearly every window on the ground needs in one go, when it asks for the first time: the squares that
+    /// it touches, and the ring around them.
     void prepare_once(const scene_box& box);
     /// From now on every load is refused. What has been read stays.
     void end() noexcept { ended_ = true; }
@@ -55,26 +55,30 @@ class folder_scene_loads {
     [[nodiscard]] std::uint64_t held_bytes() const noexcept { return budget_.used(); }
     /// For what a reader of this window builds beside it. It lives shorter than this.
     [[nodiscard]] folder_budget& budget() noexcept { return budget_; }
-    /// What a window hears when its budget has no room left.
-    [[nodiscard]] static refusal no_room();
+    /// Ends the window because its budget has no room left.
+    [[nodiscard]] refusal no_room();
+    /// How reading ended for this window, or null as long as nothing went wrong.
+    [[nodiscard]] const scene_refused* ended() const noexcept { return end_ ? &*end_ : nullptr; }
     /// The digest of everything that the map says, in the place of the digest of the root.
     [[nodiscard]] std::string_view world_digest() const noexcept { return world_digest_; }
 
   private:
     /// Runs work and turns what it throws into the one way in which a window ends.
-    template <typename Work> static auto guarded(const Work& work) {
+    template <typename Work> auto guarded(const Work& work) {
         try {
             return work();
         } catch (const folder_refused& failure) {
-            throw window_end(failure.detail);
+            throw end_with(window_end(failure.detail));
         } catch (const budget_exceeded&) {
-            throw window_end({folder_fault::over_budget, {folder_kind::world}});
+            throw end_with(window_end({folder_fault::over_budget, {folder_kind::world}}));
         }
     }
     [[nodiscard]] static scene_refused window_end(const folder_failure& failure);
+    /// Remembers the first end of the window.
+    [[nodiscard]] scene_refused end_with(scene_refused reason);
     /// Every load of a window goes through here.
     void load(const not_loaded& missing);
-    void before_load() const;
+    void before_load();
 
     folder_budget budget_;
     std::shared_ptr<const verified_assets> assets_;
@@ -85,6 +89,7 @@ class folder_scene_loads {
     folder_reading reading_;
     folder_scene_rows rows_;
     folder_load_counts counts_;
+    std::optional<scene_refused> end_;
     bool ended_ = false;
 };
 

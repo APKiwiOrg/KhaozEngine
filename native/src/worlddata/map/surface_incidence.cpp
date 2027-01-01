@@ -2,12 +2,13 @@
 
 #include "answer_errors.hpp"
 #include "map_text.hpp"
+#include "membership_coordinates.hpp"
 #include "refusal_error.hpp"
+#include "space_effective_view.hpp"
 #include "surface_ranges.hpp"
 
 #include <algorithm>
 #include <array>
-#include <numeric>
 #include <span>
 #include <utility>
 #include <variant>
@@ -40,6 +41,23 @@ void widen(membership_rect& bounds, const membership_rect& other) {
     bounds.minimum.z = std::min(bounds.minimum.z, other.minimum.z);
     bounds.maximum.x = std::max(bounds.maximum.x, other.maximum.x);
     bounds.maximum.z = std::max(bounds.maximum.z, other.maximum.z);
+}
+
+membership_rect grown(membership_rect bounds, const exact_value& by) {
+    const auto add = [&](exact_value& value) {
+        const auto start = value;
+        require(start.add(by, value));
+    };
+    bounds.minimum.x = difference(bounds.minimum.x, by);
+    bounds.minimum.z = difference(bounds.minimum.z, by);
+    add(bounds.maximum.x);
+    add(bounds.maximum.z);
+    return bounds;
+}
+
+/// The corners of a rectangle, one beside the next.
+std::array<exact_xz, 4> corners_of(const membership_rect& rect) {
+    return {rect.minimum, {rect.maximum.x, rect.minimum.z}, rect.maximum, {rect.minimum.x, rect.maximum.z}};
 }
 
 /// A rectangle without corners, or a line of two, or a triangle.
@@ -109,10 +127,16 @@ bool touches(const shape& given, const membership_rect& rect) {
            inside({rect.maximum.x, rect.minimum.z}, corners) || inside(rect.maximum, corners);
 }
 
+/// A rectangle that another place may have turned, as two triangles.
+std::array<std::array<exact_xz, 3>, 2> halves_of(const std::array<exact_xz, 4>& corners) {
+    return {{{corners[0], corners[1], corners[2]}, {corners[0], corners[2], corners[3]}}};
+}
+
 class incidence {
   public:
-    incidence(const resident_records& records, const incidence_limits& limits)
-        : records_(records), limits_(limits), lists_(records.patches().size()), seen_(records.rows().size()) {
+    incidence(const resident_records& records, const incidence_limits& limits, const floor_places& places)
+        : records_(records), limits_(limits), places_(places), lists_(records.patches().size()),
+          seen_(records.rows().size()) {
         bounds_.reserve(lists_.size());
         for (const auto* patch : records.patches()) {
             surface_slot_rect cells{};
@@ -121,11 +145,15 @@ class incidence {
             require(world_of(cells, records.frame(patch->data().key.surface_id), world));
             bounds_.push_back(world);
         }
+        nodes_.reserve(2 * lists_.size());
         std::vector<std::uint32_t> order(lists_.size());
-        std::iota(order.begin(), order.end(), 0U);
-        nodes_.reserve(2 * order.size());
-        if (!order.empty())
-            root_ = build(order, true);
+        for (std::uint32_t place = 0; place < places_.count(); ++place) {
+            order.clear();
+            for (std::uint32_t at = 0; at < lists_.size(); ++at)
+                if (places_.of(records.patches()[at]->data().key.surface_id) == place)
+                    order.push_back(at);
+            roots_.push_back(order.empty() ? no_node : build(order, true));
+        }
     }
 
     std::vector<std::vector<std::uint32_t>> all() && {
@@ -183,6 +211,13 @@ class incidence {
         return at;
     }
 
+    /// Looks for the patches of the place whose metres the shape has.
+    void visit(shape given) {
+        if (rounded_)
+            given.bounds = grown(given.bounds, places_.margin(place_));
+        visit(roots_[place_], given);
+    }
+
     // The depth is the logarithm of the number of patches.
     void visit(std::uint32_t at, const shape& given) {
         work(1);
@@ -197,7 +232,7 @@ class incidence {
         if (here.left == records_.rows()[row_].patch)
             return;
         work(corner_work * static_cast<std::int64_t>(given.corners.size()));
-        if (!touches(given, here.bounds))
+        if (!touches(given, rounded_ ? grown(here.bounds, places_.margin(place_)) : here.bounds))
             return;
         auto& list = lists_[here.left];
         if (!list.empty() && list.back() == row_)
@@ -207,13 +242,18 @@ class incidence {
                        .budget("MaxIncidentRows")
                        .actual_count(found_)
                        .limit(limits_.rows));
+        if (limits_.before_growth && list.size() == list.capacity()) {
+            const auto longer = std::max<std::size_t>(4, 2 * list.size());
+            limits_.before_growth(longer * sizeof(std::uint32_t));
+            list.reserve(longer);
+        }
         list.push_back(row_);
     }
 
     void lines(std::span<const exact_xz> points) {
         for (std::size_t i = 1; i < points.size(); ++i) {
             const auto line = points.subspan(i - 1, 2);
-            visit(root_, {bounds_of(line), line});
+            visit({bounds_of(line), line});
         }
     }
 
@@ -225,34 +265,49 @@ class incidence {
             if (const auto* status = std::get_if<exact_status>(&rect))
                 throw not_exact(*status);
             const auto& corners = *std::get_if<std::array<exact_xz, 2>>(&rect);
-            visit(root_, {{corners[0], corners[1]}, {}});
+            const auto own = places_.of(lattice.surface_id);
+            if (own == place_) {
+                visit({{corners[0], corners[1]}, {}});
+                continue;
+            }
+            auto moved = corners_of({corners[0], corners[1]});
+            for (auto& corner : moved)
+                corner = places_.point(corner, {own, place_});
+            rounded_ = true;
+            for (const auto& half : halves_of(moved))
+                visit({bounds_of(half), half});
         }
     }
 
-    exact_xz world(const lattice_vertex& vertex) const {
+    /// A vertex in the metres of the place that is looked at. Out of another place it is rounded.
+    exact_xz point(const lattice_vertex& vertex) {
         exact_xz result;
         require(frame_world(records_.frame(vertex.surface_id), vertex.address, result));
-        return result;
+        const auto own = places_.of(vertex.surface_id);
+        if (own == place_)
+            return result;
+        rounded_ = true;
+        return places_.point(result, {own, place_});
     }
 
-    std::vector<exact_xz> chain_points(const boundary_chain& chain) const {
+    std::vector<exact_xz> chain_points(const boundary_chain& chain) {
         std::vector<exact_xz> points;
         points.reserve(chain.vertices.size());
         for (const auto& row : chain.vertices)
-            points.push_back(world(row.vertex));
+            points.push_back(point(row.vertex));
         return points;
     }
 
     void shapes(const boundary_chain& chain) { lines(chain_points(chain)); }
     void shapes(const surface_seam& seam) {
         for (const auto& edge : {seam.first, seam.second})
-            lines(std::array{world(edge.from), world(edge.to)});
+            lines(std::array{point(edge.from), point(edge.to)});
     }
     void shapes(const cave_portal& portal) {
         std::vector<exact_xz> points;
         points.reserve(portal.interval.size());
         for (const auto& vertex : portal.interval)
-            points.push_back(world(vertex));
+            points.push_back(point(vertex));
         lines(points);
     }
     void shapes(const space_footprint& footprint) { cells(footprint.lattice, footprint.slot_cells); }
@@ -267,14 +322,14 @@ class incidence {
         if (bottom.size() != top.size()) {
             // A strip whose chains do not fit touches everything around both of them.
             bottom.insert(bottom.end(), top.begin(), top.end());
-            visit(root_, {bounds_of(bottom), {}});
+            visit({bounds_of(bottom), {}});
             return;
         }
         for (std::size_t i = 1; i < bottom.size(); ++i) {
             const std::array first{bottom[i - 1], bottom[i], top[i]};
             const std::array second{bottom[i - 1], top[i], top[i - 1]};
-            visit(root_, {bounds_of(first), first});
-            visit(root_, {bounds_of(second), second});
+            visit({bounds_of(first), first});
+            visit({bounds_of(second), second});
         }
     }
     void shapes(const vertical_link& link) {
@@ -306,15 +361,26 @@ class incidence {
             const auto next = open_.back();
             open_.pop_back();
             work(reference_work);
-            std::visit([this](const auto& value) { shapes(value); }, records_.rows()[next].record->value);
+            for (place_ = 0; place_ < roots_.size(); ++place_) {
+                if (roots_[place_] == no_node)
+                    continue;
+                rounded_ = false;
+                std::visit([this](const auto& value) { shapes(value); }, records_.rows()[next].record->value);
+            }
         }
     }
 
     const resident_records& records_;
     incidence_limits limits_;
+    const floor_places& places_;
+    /// The ground of each patch in the metres of its own place.
     std::vector<membership_rect> bounds_;
     std::vector<node> nodes_;
-    std::uint32_t root_ = 0;
+    /// One tree for each place, or no_node where no patch stands.
+    std::vector<std::uint32_t> roots_;
+    std::uint32_t place_ = 0;
+    /// Whether a point of the record came out of another place.
+    bool rounded_ = false;
     std::vector<std::vector<std::uint32_t>> lists_;
     std::vector<std::uint32_t> seen_;
     std::vector<std::uint32_t> open_;
@@ -325,8 +391,35 @@ class incidence {
 
 } // namespace
 
-std::vector<std::vector<std::uint32_t>> incident_rows(const resident_records& records, const incidence_limits& limits) {
-    return incidence(records, limits).all();
+std::vector<std::vector<std::uint32_t>> incident_rows(const resident_records& records, const incidence_limits& limits,
+                                                      const floor_places& places) {
+    return incidence(records, limits, places).all();
+}
+
+bool window_meets(const space_scope& scope, std::uint32_t place, const surface_patch& patch, const ground_frame& frame,
+                  const floor_places& places) {
+    membership_rect window{};
+    surface_slot_rect cells{};
+    require(scope_rectangle(scope, window));
+    require(patch_cells(patch.data(), cells));
+    const auto own = places.of(patch.data().key.surface_id);
+    if (own == place) {
+        surface_slot_rect searched{};
+        require(window_cells(window, frame, searched));
+        return cells.overlaps(searched);
+    }
+    membership_rect ground{};
+    exact_value cell, edge;
+    require(world_of(cells, frame, ground));
+    require(
+        exact_value::make(frame.lattice.cell_unit_metres.numerator, frame.lattice.cell_unit_metres.denominator, cell));
+    require(places.length(cell, {own, place}).add(places.margin(place), edge));
+    window = grown(window, edge);
+    auto corners = corners_of(ground);
+    for (auto& corner : corners)
+        corner = places.point(corner, {own, place});
+    return std::ranges::any_of(halves_of(corners),
+                               [&](const auto& half) { return touches({bounds_of(half), half}, window); });
 }
 
 } // namespace khaoz::worlddata::map

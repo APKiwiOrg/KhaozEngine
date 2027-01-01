@@ -250,7 +250,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/water_block_write.cpp
     map/resident_pages.cpp
     map/resident_records.cpp
-    map/surface_incidence.cpp
+    map/floor_places.cpp map/surface_incidence.cpp
     map/surface_manifest_overlap.cpp
     map/surface_page_json.cpp
     map/surface_page_lookup.cpp
@@ -2071,7 +2071,7 @@ target_sources(khaoz_native_worlddata_objects PRIVATE map/canonical_text.cpp map
     map/folder_digests.cpp map/folder_lines.cpp map/folder_name_pages.cpp map/folder_names.cpp map/folder_pages.cpp map/folder_pieces.cpp map/folder_row_form.cpp map/folder_settings.cpp
     map/folder_shapes.cpp map/folder_source.cpp map/folder_squares.cpp map/folder_writing.cpp map/map_folder.cpp map/model_digests.cpp map/thing_digests.cpp)
 set_property(SOURCE map/folder_lines.cpp map/folder_name_pages.cpp map/folder_row_form.cpp map/folder_settings.cpp map/folder_writing.cpp
-        map/folder_page_set.cpp map/folder_scene_rows.cpp map/map_folder.cpp
+        map/folder_page_set.cpp map/folder_scene_rows.cpp map/floor_places.cpp map/map_folder.cpp
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_border.cpp"
@@ -2092,7 +2092,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderBorder 11 --test-suite=map_folder_border)
     khaoz_add_doctest(worlddata.MapFolderDense 2 --test-suite=map_folder_dense)
     khaoz_add_doctest(worlddata.MapFolderNames 7 --test-suite=map_folder_names)
-    khaoz_add_doctest(worlddata.MapFolderWindow 13 --test-suite=map_folder_window)
+    khaoz_add_doctest(worlddata.MapFolderWindow 17 --test-suite=map_folder_window)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp")
     khaoz_add_doctest(worlddata.MapFolderMemory 20 TARGET khaoz_native_tiles_allocation_tests

@@ -31,6 +31,8 @@ std::optional<patch_key_view> key_of_patch(std::string_view id) {
 folder_scene_result folder_scene_source::open(std::string_view directory, std::shared_ptr<const verified_assets> assets,
                                               std::uint64_t limit) noexcept {
     return folder_guarded({folder_kind::world}, [&]() -> folder_scene_result {
+        if (!assets)
+            return folder_failure{folder_fault::missing_target, {folder_kind::models}};
         auto loads = std::make_shared<folder_scene_loads>(directory, std::move(assets), limit);
         return std::make_shared<const folder_scene_source>(std::move(loads));
     });

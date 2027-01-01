@@ -153,8 +153,10 @@ std::unique_ptr<square_ground> folder_scene_rows::decoded(const loaded_square& s
     ground->bytes = own_bytes;
     if (square.things) {
         const auto floors = square.things->of(thing_list::surface);
+        // A floor that has moved stands in the lists of places too, which are made anew for each square that has one.
+        constexpr std::uint64_t place = 3 * (sizeof(floor_places::moved_floor) + 2 * sizeof(effective_transform));
         for (const auto text : floors) {
-            const auto bytes = row_form::typed_bytes(text.size());
+            const auto bytes = row_form::typed_bytes(text.size()) + place;
             take(bytes);
             ground->bytes += bytes;
             auto read = read_surfaces(json_value::document(std::string("[").append(text).append("]")));
@@ -217,7 +219,20 @@ const square_ground* folder_scene_rows::ground(square_place square) {
         grounds_.insert(std::ranges::lower_bound(grounds_, square, before, place_of), std::move(added))->get();
     charged.keep(bytes);
     charged_ += bytes;
+    if (std::ranges::any_of(kept->floors, [&](const map_surface& floor) {
+            return transform_in(*kept, {"Surface", floor.ground.id}) != nullptr;
+        }))
+        place_floors();
     return kept;
+}
+
+void folder_scene_rows::place_floors() {
+    std::vector<floor_places::moved_floor> moved;
+    for (const auto& ground : grounds_)
+        for (const auto& floor : ground->floors)
+            if (const auto* row = transform_in(*ground, {"Surface", floor.ground.id}))
+                moved.push_back({floor.ground.id, row->pose});
+    places_ = floor_places(std::move(moved));
 }
 
 void folder_scene_rows::place_patches(square_ground& ground) const {

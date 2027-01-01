@@ -5,6 +5,7 @@
 #include "map_folder_rows.hpp"
 #include "map_loose_pieces.hpp"
 #include "map_made_world.hpp"
+#include "map_wide_ground.hpp"
 
 #include "worlddata/map/answer_errors.hpp"
 #include "worlddata/map/folder_ground.hpp"
@@ -385,14 +386,15 @@ TEST_CASE("the tables that say what touches a patch charge what they take") {
     const map_copy copy("river");
     // So many lines that their tables are more than small change.
     const std::string key = R"({"surfaceId":"floor","slotX":"0","slotZ":"0"})";
+    // They cross the corner in which all four patches meet, so each of them is in three lists.
     const auto point = [](std::int32_t x) {
         return R"({"vertex":{"surfaceId":"floor","address":{"x":")" + std::to_string(x) +
-               R"(","z":"1","d":1}},"heightUnits":null})";
+               R"(","z":"0","d":1}},"heightUnits":null})";
     };
     std::string lines("\"records\":[");
-    for (std::int32_t n = 1000; n < 1600; ++n)
+    for (std::int32_t n = 1000; n < 3000; ++n)
         lines.append(R"({"type":"chain","id":"a)" + std::to_string(n) + R"(","kind":0,"sourcePatch":)" + key +
-                     ",\"vertices\":[" + point(1) + "," + point(2) + "]},");
+                     ",\"vertices\":[" + point(0) + "," + point(1) + "]},");
     copy.edit("pieces/s_0_-1.ground.jsonl", {"\"records\":[", lines});
     const auto loads = std::make_shared<folder_scene_loads>(copy.place(), models_of("river"), 1ULL << 40U);
     const folder_ground ground(loads);
@@ -410,6 +412,59 @@ TEST_CASE("the tables that say what touches a patch charge what they take") {
         const charge_watch watch(loads->budget());
         const auto records = session.incidents(patches.front().key.view());
         CHECK(std::holds_alternative<std::optional<std::span<const surface_incident_record>>>(records));
+        CHECK(watch.uncharged() <= small_change);
+    }
+    {
+        // A slot without ground keeps its name too, so that nobody reads it again.
+        const charge_watch watch(loads->budget());
+        for (std::int64_t slot = 100; slot < 300; ++slot)
+            CHECK(std::holds_alternative<patch_answer>(session.read({"floor", slot, 0}).value));
+        CHECK(watch.uncharged() <= small_change);
+    }
+    {
+        // Many floors over each other. No row leads to another square, so nothing else pays for the lists.
+        const map_copy tower("river");
+        const auto settings = canonical_line(tower.read("map.json"));
+        const std::string level(canonical_items(value_of(settings, "surfaces")).front());
+        std::string levels("[");
+        std::vector<std::string> ground_rows;
+        ground_rows.reserve(40);
+        for (int at = 10; at < 50; ++at) {
+            const auto name = "floor-" + std::to_string(at);
+            levels.append(levels.size() == 1 ? "" : ",");
+            levels.append(changed(level, {R"("id":"floor")", R"("id":")" + name + "\""}));
+            const auto place = patch_key(name, 0, -1);
+            std::vector<std::string> walls;
+            walls.reserve(300);
+            if (at == 10)
+                for (int line = 1000; line < 1300; ++line)
+                    walls.push_back(chain("line-" + std::to_string(line), place, {{20, -32}, {21, -32}}));
+            ground_rows.push_back("patch\t0\t0\t" + patch_text(place, {28, 8}, walls));
+        }
+        const auto settings_row = "settings\t" + changed(settings, {value_of(settings, "surfaces"), levels + "]"});
+        std::vector<std::string_view> tower_rows{settings_row};
+        tower_rows.insert(tower_rows.end(), ground_rows.begin(), ground_rows.end());
+        write_rows(tower, tower_rows);
+        folder_budget budget;
+        const loose_pieces pieces(tower.path(""));
+        const auto pages = write_pages(pieces.pieces(), models_of("river"), budget);
+        REQUIRE(std::holds_alternative<std::vector<written_file>>(pages));
+        for (const auto& page : std::get<std::vector<written_file>>(pages))
+            tower.write({folder_path(page.name).value_or(""), page.text});
+
+        const auto levels_loads = std::make_shared<folder_scene_loads>(tower.place(), models_of("river"), 1ULL << 40U);
+        const folder_ground tower_ground(levels_loads);
+        const space_scope over_lines{{0, 0}, {10, 30}, {30, 34}, {}, {}, roles, {}, {}};
+        const std::array second{tower_ground.surface("floor-11")};
+        auto above = tower_ground.open(over_lines, {.floors = second});
+        REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(above));
+        auto& above_session = *std::get<std::unique_ptr<acquisition_source>>(above);
+        REQUIRE(std::holds_alternative<acquisition_discovery>(above_session.find().value));
+        const charge_watch watch(levels_loads->budget());
+        const auto records = above_session.incidents({"floor-11", 0, -1});
+        const auto* lines_there = std::get_if<std::optional<std::span<const surface_incident_record>>>(&records);
+        REQUIRE(lines_there != nullptr);
+        CHECK(lines_there->value_or(std::span<const surface_incident_record>{}).size() == 300);
         CHECK(watch.uncharged() <= small_change);
     }
     // A session that has read everything and finds no room for its own rows does not blame the system.

@@ -21,31 +21,18 @@ namespace {
 
 using reason = refusal_reason;
 
-/// Every way in which a question can end, as an answer of a session.
-template <typename Result, typename Work> lattice_result<Result> answered(const Work& work) noexcept {
-    try {
-        return work();
-    } catch (const limit_reached& reached) {
-        return reached.detail;
-    } catch (const not_exact& error) {
-        return error.status;
-    } catch (const refusal_error& error) {
-        return error.detail;
-    } catch (const scene_refused& ended) {
-        return ended.detail.value_or(refusal(reason::storage_read_changed));
-    } catch (const budget_exceeded&) {
-        return folder_scene_loads::no_room();
-    } catch (...) {
-        return refusal(reason::out_of_memory);
-    }
-}
-
 /// What the tables over these patches, records and floors take until they have said which record touches which patch.
 constexpr std::uint64_t table_bytes(std::size_t patches, std::size_t records, std::size_t floors) noexcept {
     constexpr std::uint64_t patch = 2 * sizeof(const surface_patch*) + 2 * sizeof(std::size_t) +
-                                    4 * sizeof(membership_rect) + 2 * sizeof(std::vector<std::uint32_t>);
+                                    4 * sizeof(membership_rect) + 2 * sizeof(std::vector<std::uint32_t>) +
+                                    2 * sizeof(std::uint32_t);
     return patches * patch + records * 3 * (sizeof(resident_records::row) + 4 * sizeof(std::uint32_t)) +
            floors * sizeof(ground_surface);
+}
+
+/// What a row of a session takes, in the set of reserved patches or in one of its two tables.
+std::uint64_t row_bytes(patch_key_view key) noexcept {
+    return sizeof(surface_page_key) + sizeof(std::vector<surface_incident_record>) + 64 + key.surface_id.size();
 }
 
 class folder_session final : public acquisition_source {
@@ -74,6 +61,32 @@ class folder_session final : public acquisition_source {
     lattice_result<bool> meets(const surface_patch& patch) noexcept override;
 
   private:
+    /// Every way in which a question can end.
+    template <typename Result, typename Work> lattice_result<Result> answered(const Work& work) noexcept {
+        try {
+            return work();
+        } catch (const limit_reached& reached) {
+            return reached.detail;
+        } catch (const not_exact& error) {
+            return error.status;
+        } catch (const refusal_error& error) {
+            return error.detail;
+        } catch (const scene_refused& ended) {
+            return ended.detail.value_or(refusal(reason::storage_read_changed));
+        } catch (const budget_exceeded&) {
+            return out_of_room();
+        } catch (...) {
+            return refusal(reason::out_of_memory);
+        }
+    }
+    [[nodiscard]] refusal out_of_room() const noexcept {
+        try {
+            return loads_->no_room();
+        } catch (...) {
+            return refusal(reason::out_of_memory);
+        }
+    }
+
     using candidates = std::map<patch_key_view, const folder_patch*, surface_detail::key_less>;
 
     [[nodiscard]] found_patches find_all();
@@ -90,6 +103,7 @@ class folder_session final : public acquisition_source {
     std::vector<surface_role> roles_;
     wanted_patches wanted_;
     space_scope scope_;
+    /// All of them stand in one place, and the window of the scope lies in the metres of that place.
     std::vector<const map_surface*> floors_;
     std::shared_ptr<surface_page_budget> budget_;
     scene_acquisition_admission* admission_;
@@ -112,6 +126,7 @@ void folder_session::reserve(patch_key_view key) {
                                 .limit(limit));
     if (admission_)
         admission_->before_patch(key);
+    kept_.charge(row_bytes(key));
     reserved_.insert({std::string(key.surface_id), key.slot_x, key.slot_z});
 }
 
@@ -124,9 +139,8 @@ patch_answer folder_session::payload(const folder_patch& patch) {
             not_in_this_step("Storeys");
     const surface_page_key name{std::string(key.surface_id), key.slot_x, key.slot_z};
     if (!served_.contains(name)) {
-        // The rows that remember the patch: that it is reserved, that it was given, and what touches it.
-        constexpr std::uint64_t node = sizeof(surface_page_key) + sizeof(std::vector<surface_incident_record>) + 64;
-        kept_.charge(3 * (node + key.surface_id.size()) + sizeof(const folder_patch*));
+        // That it was given, and later what touches it.
+        kept_.charge(2 * row_bytes(key));
         served_.emplace(name, &patch);
     }
     if (admission_) {
@@ -216,13 +230,18 @@ acquisition_observation<patch_answer> folder_session::read(patch_key_view key) n
     return {answered<patch_answer>([&]() -> patch_answer {
                 reserve(key);
                 require(budget_->before_range());
+                surface_slot_rect slot{};
+                require(slot_range(key, slot));
                 const auto* patch = loads_->settled([&](folder_scene_rows& rows) { return rows.patch(key); });
                 if (patch != nullptr)
                     return payload(*patch);
-                const surface_page_key name{std::string(key.surface_id), key.slot_x, key.slot_z};
+                surface_page_key name{std::string(key.surface_id), key.slot_x, key.slot_z};
                 // Nothing stands there, and so nothing touches it either.
-                touching_.try_emplace(name);
-                return {name, surface_patch_status::known_empty, {}, {}, {}};
+                if (!touching_.contains(name)) {
+                    kept_.charge(row_bytes(key));
+                    touching_.try_emplace(name);
+                }
+                return {std::move(name), surface_patch_status::known_empty, {}, {}, {}};
             }),
             0};
 }
@@ -258,12 +277,9 @@ bool folder_session::under_window(const surface_patch& patch) {
     const auto* floor = loads_->settled([&](folder_scene_rows& rows) { return rows.surface(id); });
     if (floor == nullptr)
         reject(refusal(reason::reference_missing).surface_id(id).field_path("Surface"));
-    membership_rect world{};
-    surface_slot_rect near{}, own{};
-    require(scope_rectangle(scope_, world));
-    require(window_cells(world, floor->ground.frame, near));
-    require(patch_cells(patch.data(), own));
-    return own.overlaps(near);
+    const auto& places = loads_->rows().places();
+    const auto searched = floors_.empty() ? 0U : places.of(floors_.front()->ground.id);
+    return window_meets(scope_, searched, patch, floor->ground.frame, places);
 }
 
 lattice_result<bool> folder_session::meets(const surface_patch& patch) noexcept {
@@ -289,7 +305,9 @@ void folder_session::find_touching(const surface_page_key& wanted) {
     for (const auto* patch : near)
         patches.push_back(&patch->patch);
     const resident_records records(std::move(patches), loads_->rows().known_floors());
-    const auto incidents = incident_rows(records);
+    growing_room lists(loads_->budget());
+    const incidence_limits limits{.before_growth = [&](std::uint64_t bytes) { lists.charge(bytes); }};
+    const auto incidents = incident_rows(records, limits, loads_->rows().places());
     const auto all = records.rows();
     for (std::size_t place = 0; place < records.patches().size(); ++place) {
         const auto key = records.patches()[place]->data().key;
@@ -340,6 +358,13 @@ ground_session folder_ground::open(const space_scope& scope, const ground_option
         // The rooms of a patch come with the records that touch it, which find does not look up in this step.
         if (scope.space_ids)
             return refusal(reason::prefab_state_unreadable).operation("FolderScene").field_path("SpaceIds");
+        // A scope has the metres of one place, so it says nothing about floors of another one.
+        const auto& places = loads_->rows().places();
+        const auto elsewhere = [&](const map_surface* floor) {
+            return places.of(floor->ground.id) != places.of(options.floors.front()->ground.id);
+        };
+        if (std::ranges::any_of(options.floors, elsewhere))
+            return refusal(reason::acquisition_contract_mismatch).operation("FolderGround").field_path("Floors");
         auto digest = scope_digest(scope);
         if (auto* error = std::get_if<refusal>(&digest))
             return std::move(*error);

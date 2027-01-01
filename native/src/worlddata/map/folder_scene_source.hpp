@@ -35,6 +35,7 @@ class folder_scene_source final : public scene_source {
     }
     [[nodiscard]] std::string_view digest() const noexcept override { return loads_->world_digest(); }
     [[nodiscard]] std::string_view root_digest() const noexcept override { return loads_->world_digest(); }
+    [[nodiscard]] const scene_refused* ended() const noexcept override { return loads_->ended(); }
     [[nodiscard]] std::optional<scene_whole_counts> whole_counts() const noexcept override { return std::nullopt; }
 
     [[nodiscard]] const scene_resource* row(scene_dependency_key key) const override;

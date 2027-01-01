@@ -21,6 +21,43 @@
 
 namespace khaoz::worlddata::map::test_folder {
 
+/// A rectangle of level cells in a slot.
+struct level_cells {
+    std::size_t min_z;
+    std::size_t depth;
+};
+
+inline std::string patch_key(std::string_view floor, std::int32_t x, std::int32_t z) {
+    return R"({"surfaceId":")" + std::string(floor) + R"(","slotX":")" + std::to_string(x) + R"(","slotZ":")" +
+           std::to_string(z) + "\"}";
+}
+
+inline std::string patch_text(const std::string& key, level_cells shape, const std::vector<std::string>& records) {
+    const auto cells = shape.depth * square_metres, corners = (shape.depth + 1) * (square_metres + 1);
+    const auto text = [](const std::vector<std::byte>& bytes) { return "\"" + encode_base64(bytes) + "\""; };
+    auto row = "{\"key\":" + key + R"(,"cellMinX":0,"cellMinZ":)" + std::to_string(shape.min_z) +
+               R"(,"width":64,"depth":)" + std::to_string(shape.depth) +
+               ",\"heights\":" + text(std::vector<std::byte>(corners * 4)) +
+               ",\"cells\":" + text(std::vector<std::byte>(cells * 8)) +
+               ",\"presence\":" + text(std::vector<std::byte>(cells / 8, std::byte{0xff})) +
+               R"(,"cornerDependencies":[],"edgeSubdivisions":[],"records":[)";
+    for (const auto& record : records)
+        row.append(row.back() == '[' ? "" : ",").append(record);
+    return row.append("]}");
+}
+
+/// A line through lattice points of the floor that the key names.
+inline std::string chain(const std::string& id, const std::string& key,
+                         const std::vector<std::pair<std::int32_t, std::int32_t>>& points) {
+    auto text = R"({"type":"chain","id":")" + id + R"(","kind":0,"sourcePatch":)" + key + ",\"vertices\":[";
+    for (const auto& [x, z] : points) {
+        text.append(text.back() == '[' ? "" : ",").append(R"({"vertex":{"surfaceId":)");
+        text.append(value_of(key, "surfaceId")).append(R"(,"address":{"x":")" + std::to_string(x));
+        text.append(R"(","z":")" + std::to_string(z) + R"(","d":1}},"heightUnits":null})");
+    }
+    return text.append("]}");
+}
+
 /// What the made-up map has beside its strips.
 enum class wide_form : std::uint8_t {
     strips,
@@ -94,43 +131,6 @@ class wide_ground {
         const auto coarse = changed(changed(floor, {R"("id":"floor")", R"("id":"coarse")"}),
                                     {R"("cellUnitMetres":{"numerator":1,)", R"("cellUnitMetres":{"numerator":4,)"});
         return changed(map, {floors, "[" + coarse + "," + floor + "]"});
-    }
-
-    /// A rectangle of level cells in a slot.
-    struct level_cells {
-        std::size_t min_z;
-        std::size_t depth;
-    };
-
-    static std::string patch_key(std::string_view floor, std::int32_t x, std::int32_t z) {
-        return R"({"surfaceId":")" + std::string(floor) + R"(","slotX":")" + std::to_string(x) + R"(","slotZ":")" +
-               std::to_string(z) + "\"}";
-    }
-
-    static std::string patch_text(const std::string& key, level_cells shape, const std::vector<std::string>& records) {
-        const auto cells = shape.depth * square_metres, corners = (shape.depth + 1) * (square_metres + 1);
-        const auto text = [](const std::vector<std::byte>& bytes) { return "\"" + encode_base64(bytes) + "\""; };
-        auto row = "{\"key\":" + key + R"(,"cellMinX":0,"cellMinZ":)" + std::to_string(shape.min_z) +
-                   R"(,"width":64,"depth":)" + std::to_string(shape.depth) +
-                   ",\"heights\":" + text(std::vector<std::byte>(corners * 4)) +
-                   ",\"cells\":" + text(std::vector<std::byte>(cells * 8)) +
-                   ",\"presence\":" + text(std::vector<std::byte>(cells / 8, std::byte{0xff})) +
-                   R"(,"cornerDependencies":[],"edgeSubdivisions":[],"records":[)";
-        for (const auto& record : records)
-            row.append(row.back() == '[' ? "" : ",").append(record);
-        return row.append("]}");
-    }
-
-    /// A line through lattice points of the floor that the key names.
-    static std::string chain(const std::string& id, const std::string& key,
-                             const std::vector<std::pair<std::int32_t, std::int32_t>>& points) {
-        auto text = R"({"type":"chain","id":")" + id + R"(","kind":0,"sourcePatch":)" + key + ",\"vertices\":[";
-        for (const auto& [x, z] : points) {
-            text.append(text.back() == '[' ? "" : ",").append(R"({"vertex":{"surfaceId":)");
-            text.append(value_of(key, "surfaceId")).append(R"(,"address":{"x":")" + std::to_string(x));
-            text.append(R"(","z":")" + std::to_string(z) + R"(","d":1}},"heightUnits":null})");
-        }
-        return text.append("]}");
     }
 
     static std::string coarse_patch() {

@@ -365,6 +365,10 @@ class acquisition {
     }
 
     void refuse(failed_scene failed) {
+        // A session of the ground gives only the reason, and a missing file and a damaged one have the same.
+        if (const auto* ended = generation_->ended())
+            failed = {scoped_status(ended->status), ended->detail,
+                      ended->status == scene_status::capacity_exceeded ? ended->detail : std::nullopt};
         witness_.publish(result_.witness, false, false);
         result_.witness.known_empty.clear();
         result_.status = failed.state;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "floor_places.hpp"
 #include "folder_reading.hpp"
 #include "folder_row_form.hpp"
 #include "scene_source.hpp"
@@ -98,6 +99,8 @@ class folder_scene_rows {
     /// The floors of map.json and those of every square that is decoded, in the ordinal order of their names.
     [[nodiscard]] std::vector<ground_surface> known_floors() const;
     [[nodiscard]] std::size_t floor_count() const noexcept;
+    /// Where the same floors really stand.
+    [[nodiscard]] const floor_places& places() const noexcept { return places_; }
     /// Whether a floor stands in a square with all its patches.
     [[nodiscard]] std::optional<square_place> own_square(const map_surface& surface) const noexcept;
     /// The ground of a loaded square. Nothing when it has none.
@@ -115,6 +118,8 @@ class folder_scene_rows {
     /// Charges what it takes, bytes of the answer included.
     [[nodiscard]] std::unique_ptr<square_ground> decoded(const loaded_square& square);
     void place_patches(square_ground& ground) const;
+    /// Takes in the transforms of every floor that is decoded.
+    void place_floors();
     /// Charges the lists that an answer builds. They die before the next one, so the longest ones count.
     void list_room(std::uint64_t bytes);
     /// Refuses a square in which something stands that this step does not know.
@@ -127,6 +132,7 @@ class folder_scene_rows {
     row_form form_;
     std::vector<map_surface> settings_floors_;
     std::vector<std::unique_ptr<const square_ground>> grounds_;
+    floor_places places_;
     std::vector<known_name> names_;
     std::uint64_t charged_ = 0;
     std::uint64_t lists_ = 0;

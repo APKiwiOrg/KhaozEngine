@@ -23,6 +23,7 @@ class foliage_pack_source;
 class map_root;
 class open_map;
 enum class scene_channels : std::uint8_t;
+struct scene_refused;
 
 /// A patch of the map under the name that a scene gives it.
 struct scene_patch {
@@ -61,6 +62,8 @@ class scene_source {
     [[nodiscard]] virtual std::shared_ptr<const verified_assets> assets_owner() const noexcept = 0;
     [[nodiscard]] virtual std::string_view digest() const noexcept = 0;
     [[nodiscard]] virtual std::string_view root_digest() const noexcept = 0;
+    /// Why this source could not read on, or null. Format 9 reads everything that a scene needs before it is made.
+    [[nodiscard]] virtual const scene_refused* ended() const noexcept { return nullptr; }
     /// Nothing from a source that never counts the whole map.
     [[nodiscard]] virtual std::optional<scene_whole_counts> whole_counts() const noexcept = 0;
 

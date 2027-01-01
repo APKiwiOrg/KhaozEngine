@@ -68,7 +68,7 @@ template <class Ground> operation way_back_request<Ground>::next() const noexcep
         return standing_.next();
     case stage::line:
         return operation::cell_crossing;
-    case stage::own_cell:
+    case stage::around:
     case stage::hidden:
         return centre_.next();
     case stage::done:
@@ -87,8 +87,8 @@ template <class Ground> uint32_t way_back_request<Ground>::step(uint32_t columns
     switch (stage_) {
     case stage::edge:
         return step_edge(columns);
-    case stage::own_cell:
-        return step_own_cell(columns);
+    case stage::around:
+        return step_around(columns);
     case stage::choose:
         if (picking_)
             return choose_stand();
@@ -124,18 +124,18 @@ template <class Ground> uint32_t way_back_request<Ground>::step_edge(uint32_t co
     if (sweep_.over_hole() || beyond) {
         find_choices();
     } else {
-        const auto feet = middle(from_, feet_.y);
-        centre_.restart({feet, feet});
-        stage_ = stage::own_cell;
+        centre_.look_around(feet_, axes_.x.size);
+        stage_ = stage::around;
     }
     return taken;
 }
 
-template <class Ground> uint32_t way_back_request<Ground>::step_own_cell(uint32_t columns) noexcept {
+template <class Ground> uint32_t way_back_request<Ground>::step_around(uint32_t columns) noexcept {
     const auto taken = centre_.step(columns);
     if (centre_.next() != operation::done)
         return taken;
-    // Just behind the edge the body can be off the hole, and its cell has no stand because its middle is not.
+    // The first stands lie up to a column more than a radius behind an edge. On the way there a body can be off the
+    // hole, in a cell that has no stand because its middle is over the hole or too near to a wall.
     if (centre_.over_hole())
         find_choices();
     else

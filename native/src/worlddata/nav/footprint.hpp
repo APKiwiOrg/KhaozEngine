@@ -120,7 +120,13 @@ template <class Columns> class footprint_request {
     /// Asks about another way under the same rule. The block that the last one ended in is still at hand.
     void restart(khaoz_nav_segment sweep) noexcept {
         sweep_ = sweep;
+        wider_ = 0.0;
         next_ = operation::segment_start;
+    }
+    /// Looks for a hole this much farther than the body reaches, wherever something else blocks it.
+    void look_around(khaoz_nav_vector feet, double wider) noexcept {
+        restart({feet, feet});
+        wider_ = wider;
     }
     /// Whether the last way near an edge went over a hole.
     [[nodiscard]] bool over_hole() const noexcept { return over_hole_; }
@@ -146,6 +152,7 @@ template <class Columns> class footprint_request {
 
   private:
     void start() noexcept;
+    void widen() noexcept;
     [[nodiscard]] uint32_t step_columns(uint32_t count) noexcept;
     void finish_row() noexcept;
     void finish(bool accepted) noexcept;
@@ -163,6 +170,7 @@ template <class Columns> class footprint_request {
     bool accepted_{}, over_hole_{};
     /// Squares of distances to what blocks the body: the one to keep, and the smallest one seen.
     double kept_{}, nearest_{};
+    double wider_{};
     cell_box bounds_;
     footprint_rows rows_;
     typename Columns::row row_;

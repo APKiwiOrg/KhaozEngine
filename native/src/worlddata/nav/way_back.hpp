@@ -20,7 +20,7 @@ template <class Ground> class way_back_request {
   private:
     using footprint = footprint_request<typename Ground::column_source>;
     using column = typename Ground::column_source::column;
-    enum class stage : uint8_t { edge, own_cell, choose, stand, way, line, hidden, done };
+    enum class stage : uint8_t { edge, around, choose, stand, way, line, hidden, done };
 
     /// A column by the distance of its middle, counted from the edge of the ground.
     struct choice {
@@ -32,7 +32,7 @@ template <class Ground> class way_back_request {
     };
 
     [[nodiscard]] uint32_t step_edge(uint32_t columns) noexcept;
-    [[nodiscard]] uint32_t step_own_cell(uint32_t columns) noexcept;
+    [[nodiscard]] uint32_t step_around(uint32_t columns) noexcept;
     [[nodiscard]] uint32_t step_stand(uint32_t columns) noexcept;
     [[nodiscard]] uint32_t step_way(uint32_t columns) noexcept;
     [[nodiscard]] uint32_t step_line() noexcept;

@@ -213,10 +213,47 @@ TEST_SUITE("nav_way_back") {
                 if (beyond % 50 == 0)
                     come_back(world, feet);
             }
+        // Off the hole, but in a cell whose middle is too near to the wall. Farther from the edge that is no matter of
+        // the edge any more.
+        CHECK(world.place(world.at(1.8F, 0.96F)) == node{1, 7, 4});
+        come_back(world, world.at(1.8F, 0.96F));
+        CHECK(world.ask(world.at(2.05F, 0.96F)).verdict == no);
+        // The map ends half a metre behind this body.
+        const edge_world border(baked(straight_ledge()));
+        for (const float x : {1.45F, 1.72F}) {
+            CHECK(border.place(border.at(x, 2.0F)) == node{1, 7, 7});
+            come_back(border, border.at(x, 2.0F));
+        }
         // Not nearer to the wall than it is now.
         const auto feet = world.at(1.45F, 0.85F);
         CHECK(world.allows(back_rule, feet, world.at(1.5F, 0.86F)));
         CHECK_FALSE(world.allows(back_rule, feet, world.at(1.55F, 0.84F)));
+    }
+
+    TEST_CASE("a footprint that is asked about one way after another answers as a new one") {
+        const nav_test::held_map held(baked(ledge_where([](int x, int z) { return x >= 6 && (z < 4 || x != 9); })));
+        const nav_test::nav::map_columns columns(*held.whole.bodies[0]->owner);
+        const auto run = [](auto& request) {
+            while (request.next() != nav_test::nav::operation::done)
+                request.step(64);
+            return request.accepted();
+        };
+        nav_test::nav::footprint_request again(columns, {}, 0);
+        int allowed = 0, refused = 0;
+        // Each straight way follows a slanted one, whose limits for a row leave out columns of the straight one.
+        for (int i = 0; i < 400; ++i) {
+            const float x = 1.75F + static_cast<float>(i * 7 % 60) / 100.0F;
+            const float z = 0.4F + static_cast<float>(i * 13 % 120) / 100.0F;
+            const float end = i % 2 == 0 ? 0.4F + static_cast<float>(i * 29 % 120) / 100.0F : z;
+            const khaoz_nav_segment way{{x, ledge_height, z}, {x + 1.1F, ledge_height, end}};
+            nav_test::nav::footprint_request fresh(columns, way, 0);
+            again.restart(way);
+            const bool wanted = run(fresh);
+            CHECK(run(again) == wanted);
+            ++(wanted ? allowed : refused);
+        }
+        CHECK(allowed > 50);
+        CHECK(refused > 50);
     }
 
     TEST_CASE("a closed door ends the way for the view that closes it") {
@@ -244,7 +281,8 @@ TEST_SUITE("nav_way_back") {
         // Something that stands beside the ledge up to the body's head is no hole. The body keeps away from it.
         auto fence = straight_ledge();
         for (int z = 0; z < fence.height; ++z)
-            fence.closed[{5, z}] = {{3.5F, std::numeric_limits<float>::infinity(), 0}};
+            for (const int x : {4, 5})
+                fence.closed[{x, z}] = {{3.5F, std::numeric_limits<float>::infinity(), 0}};
         const edge_world fenced(baked(fence));
         CHECK(fenced.ask(fenced.at(1.6F, 1.11F)).verdict == no);
 

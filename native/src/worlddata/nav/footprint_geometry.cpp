@@ -67,6 +67,7 @@ double squared_distance(khaoz_nav_segment sweep, column_square column) noexcept 
 void footprint_rows::set(khaoz_nav_segment sweep, const capture_extent& extent, double radius,
                          cell_box bounds) noexcept {
     auto [from, to] = sweep;
+    strip_ = 0.0;
     if (bounds.z1 <= bounds.z0 || static_cast<int64_t>(bounds.x1) - bounds.x0 < 4 || from.z == to.z || bounds.x0 < 0 ||
         bounds.z0 < 0 || bounds.x1 == std::numeric_limits<int>::max() || bounds.z1 == std::numeric_limits<int>::max())
         return;

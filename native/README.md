@@ -3297,9 +3297,10 @@ is that stand and then, bit for bit, the route from there. `khaoz_nav_find_start
 with the cell of the stand, and the rule `KHAOZ_NAV_SEGMENT_BACK` allows the steps to it. A start that is admitted
 costs nothing more.
 
-- It is asked only for a refused start, and only when a column under the footprint is a hole, when the ground under the
-  middle lies more than a step below the feet, or when a body on the middle of the same cell would hang over a hole.
-  The last one is so just behind the edge, where the cell has no stand although the body is off the hole. The README of
+- It is asked only for a refused start near an edge: where a column within the radius and one column more is a hole, or
+  where the ground under the middle lies more than a step below the feet. The first stands lie that far behind an edge.
+  A body that is off the hole and not there yet can still be refused, because the middle of its cell is over the hole
+  or too near to a wall. The README of
   [KhaozEngine.Movement](../KhaozEngine.Movement/README.md#back-from-an-edge) says what counts as a hole and as a way.
 - The stands are tried in the order of their distance, then by Z and X. So a block is only waited for when a stand in it
   could be the nearest one.

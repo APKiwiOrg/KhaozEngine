@@ -49,6 +49,8 @@ template <class Columns> void footprint_request<Columns>::start() noexcept {
         return;
     }
     bounds_ = *bounds;
+    if (wider_ > 0.0)
+        widen();
     z_ = bounds_.z0;
     low_y_ = minimum(sweep_.from.y, sweep_.to.y);
     high_y_ = maximum(sweep_.from.y, sweep_.to.y);
@@ -59,6 +61,14 @@ template <class Columns> void footprint_request<Columns>::start() noexcept {
         finish(true);
     else
         next_ = operation::footprint_row;
+}
+
+/// Takes in more columns on each side, as far as the ground goes.
+template <class Columns> void footprint_request<Columns>::widen() noexcept {
+    const int more = static_cast<int>(std::ceil(wider_ / columns_->extent().cell_size));
+    const auto [width, height] = columns_->size();
+    bounds_ = {std::max(0, bounds_.x0 - more), std::min(width - 1, bounds_.x1 + more), std::max(0, bounds_.z0 - more),
+               std::min(height - 1, bounds_.z1 + more)};
 }
 
 template <class Columns> uint32_t footprint_request<Columns>::step(uint32_t columns) noexcept {
@@ -96,7 +106,7 @@ template <class Columns> uint32_t footprint_request<Columns>::step_columns(uint3
             const auto& extent = columns_->extent();
             const auto size = static_cast<double>(extent.cell_size);
             const column_square square{extent.min_x + x * size, bottom_, size};
-            if (touches(sweep_, square, columns_->body().radius)) {
+            if (touches(sweep_, square, columns_->body().radius + wider_)) {
                 row_.require(x);
                 if (columns_->waits()) {
                     x_ = x;
@@ -160,7 +170,7 @@ bool footprint_request<Columns>::excused(const typename Columns::column& column,
     if (rule_ != footprint_rule::near_edge)
         return rule_ == footprint_rule::ignore_closed_blocks && row_.closed();
     if (row_.closed())
-        return false;
+        return wider_ > 0.0;
     if (is_hole(column)) {
         over_hole_ = true;
         return true;

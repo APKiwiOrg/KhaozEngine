@@ -212,6 +212,15 @@ internal static class TileOracleDependencies
             if (operation == OpCodes.Callvirt && (method.Attributes & MethodAttributes.Virtual) != 0 &&
                 (method.Attributes & MethodAttributes.Final) == 0 && (ownerDefinition.Attributes & TypeAttributes.Sealed) == 0)
                 throw new ForbiddenAccess(caller, $"Virtual dispatch to {_metadata.GetString(method.Name)}");
+            TypeName called = _types.Name(_metadata, method.GetDeclaringType());
+            // The text of the collector is pinned, so a call to it is checked like one into another assembly and not followed.
+            if (called.Name == typeof(TileWorldInteriors).FullName)
+            {
+                string target = Member(called, _metadata.GetString(method.Name)) + Signature(method.DecodeSignature(_types, default));
+                if (!TileOracleAllowedCalls.Allows(_types.Name(_metadata, source.GetDeclaringType()).Name, target, genericArguments))
+                    throw new ForbiddenAccess(caller, target);
+                return;
+            }
             Visit(local);
         }
 

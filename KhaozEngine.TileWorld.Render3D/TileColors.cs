@@ -3,14 +3,9 @@ using System.Numerics;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>Turns catalog colours into the vertex colours the ground mesher writes: hex parsing, a
-/// deterministic per-tile brightness jitter (the soft OSRS ground variation) and the corner blend that
-/// averages the tiles meeting at a lattice corner.</summary>
+/// <summary>Reads catalog colours, and names the default brightness jitter of the ground mesh.</summary>
 public static class TileColors
 {
-    /// <summary>The colour of a void tile, which contributes nothing to a corner blend.</summary>
-    public static readonly Vector4 Void = Vector4.Zero;
-
     /// <summary>The default jitter amplitude, plus or minus 4 percent of the material colour.</summary>
     public const float DefaultJitterAmplitude = 0.04f;
 
@@ -47,31 +42,6 @@ public static class TileColors
     {
         ArgumentNullException.ThrowIfNull(material);
         return Parse(material.Color);
-    }
-
-    /// <summary>A deterministic brightness multiplier in [1 - amplitude, 1 + amplitude] for one tile of one
-    /// plane, hashed from the world tile coordinate so every rebuild and every machine agrees.</summary>
-    public static float Jitter(int worldX, int worldZ, int plane, float amplitude = DefaultJitterAmplitude)
-    {
-        uint h;
-        unchecked
-        {
-            h = (uint)worldX * 73856093u ^ (uint)worldZ * 19349663u ^ (uint)plane * 83492791u;
-            h ^= h >> 13;
-            h *= 0x5bd1e995u;
-            h ^= h >> 15;
-        }
-        return 1f + amplitude * ((h & 0xFFFF) / 65535f * 2f - 1f);
-    }
-
-    /// <summary>The average of the colours, at full alpha. An empty span blends to <see cref="Void"/>.</summary>
-    public static Vector4 Blend(ReadOnlySpan<Vector4> colors)
-    {
-        if (colors.Length == 0) return Void;
-        Vector4 sum = Vector4.Zero;
-        for (int i = 0; i < colors.Length; i++) sum += colors[i];
-        Vector4 average = sum / colors.Length;
-        return new Vector4(average.X, average.Y, average.Z, 1f);
     }
 
     static int Nibble(string hex, int index)

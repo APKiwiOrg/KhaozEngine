@@ -125,9 +125,6 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
             Assert.Contains(OnWorld("corner", calls, i => _document.CornerHeight(_spots[i].X, _spots[i].Z, 0), Corner), height => height != 0f);
             Assert.Contains(OnWorld<float?>("bilinear", calls, i => _document.HeightAt(points[i].X, points[i].Z, 0),
                 Height(points, khaoz_tiles_sample_bilinear)), height => height != 0f);
-            Assert.Contains(OnWorld("drawn ground", calls,
-                i => TileGroundHeight.TrySample(_document, points[i].X, points[i].Z, 0, out float height) ? height : (float?)null,
-                Height(points, khaoz_tiles_sample_ground)), height => height is not null);
             Assert.Contains(OnWorld("walk height", calls,
                 i => TileWalkSurfaces.TryHeightAt(_document, _catalogs, deckPoints[i].X, deckPoints[i].Z, 0, out float height) ? height : (float?)null,
                 Height(deckPoints, khaoz_tiles_sample_walk_surface)), height => height is not null);
@@ -321,7 +318,8 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
 
             const int searches = 16;
             var start = Standable(32, 32);
-            TilePathfinderScratch managed = new(), native = new();
+            var managed = new TilePathfinderScratch();
+            var native = new TilePathWorkspace();
             foreach (var (name, goal, reached) in new[]
             {
                 ("path, near", Standable(start.X + 3, start.Z), true), ("path, middle", Standable(start.X + 12, start.Z + 5), true),

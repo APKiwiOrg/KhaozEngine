@@ -2448,7 +2448,7 @@ jobs:
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
           cmake --build --preset "$SANITIZER_PRESET" --target khaoz_checkpoint_identity
           python3 -B scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET" --list-first-party --part "$PART" |
-            xargs -0 -n 1 -P 4 sh scripts/clang-tidy.sh -p "out/build/$SANITIZER_PRESET"
+            xargs -0 -n 1 -P 4 python3 -B scripts/tidy-source.py -p "out/build/$SANITIZER_PRESET"
           OFFLINE
 
   native-sanitized:

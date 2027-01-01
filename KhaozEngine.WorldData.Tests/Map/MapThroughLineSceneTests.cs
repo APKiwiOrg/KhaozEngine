@@ -15,6 +15,8 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 /// <summary>The lines of a wall lead a window to the next floor as long as that floor lies near the window.</summary>
 public sealed class MapThroughLineSceneTests
 {
+    static readonly int Usual = new MapQueryLimits().MaxPageReads;
+
     [Theory]
     [InlineData(LineWay.FarPatch, false)]
     [InlineData(LineWay.FarPatch, true)]
@@ -49,7 +51,7 @@ public sealed class MapThroughLineSceneTests
         Assert.Contains(MapScenesThroughLine.Over, view.Witness.Records.Select(r => r.Id));
     }
 
-    /// <summary>Each house leads to its neighbours, and a window reads those within reach. Behind that the row may go on as it likes, and a quarter of 128 page reads stays free.</summary>
+    /// <summary>Each house leads to its neighbours, and a window reads those within reach. Behind that the row may go on as it likes, and a quarter of the default page reads stays free.</summary>
     [Fact]
     public void ARowOfMovedHouses_CostsTheSameHoweverLongItIs()
     {
@@ -64,7 +66,7 @@ public sealed class MapThroughLineSceneTests
             MapEffectiveResources resources = MapPrefabResolver.Expand(document, assets, new(), null, MapDocumentSurfaceSource.Capture(document));
             return string.Join(' ', over.Select(house =>
             {
-                MapScopedSceneResult scene = source.Acquire(MapScenesThroughLine.House(house, 0, pages: 96));
+                MapScopedSceneResult scene = source.Acquire(MapScenesThroughLine.House(house, 0, pages: Usual * 3 / 4));
                 Assert.True(scene.Status == MapSceneStatus.CompleteForScope, string.Join('|', scene.Findings));
                 // A window without a scene looks into every floor that a pose moves, so only its patches stay the same.
                 MapScopedSurfaces window = resources.Acquire(MapScenesThroughLine.House(house, 0, pages: 4096).Surfaces);
@@ -85,7 +87,7 @@ public sealed class MapThroughLineSceneTests
         MapSceneSource source = MapScenesWindow.Open(stored, assets);
         MapScopedSceneResult Over(int limit) => source.Acquire(MapScenesThroughLine.House(side / 2, side / 2, limit));
 
-        Assert.Equal(opens ? MapSceneStatus.CompleteForScope : MapSceneStatus.CapacityExceeded, Over(128).Status);
+        Assert.Equal(opens ? MapSceneStatus.CompleteForScope : MapSceneStatus.CapacityExceeded, Over(Usual).Status);
         Assert.Equal(MapSceneStatus.CompleteForScope, Over(pages).Status);
         MapScopedSceneResult refused = Over(pages - 1);
         Assert.Equal((MapSceneStatus.CapacityExceeded, new MapSceneCapacity("MaxPageReads", pages, pages - 1)), (refused.Status, refused.Capacity));

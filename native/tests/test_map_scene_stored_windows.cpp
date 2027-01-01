@@ -175,13 +175,14 @@ TEST_CASE("a row of moved houses costs the same however far it goes on" *
     }
 }
 
-// The exception from the quarter of 128 page reads that stays free.
+// The exception from the quarter of the default page reads that stays free.
 TEST_CASE("a block of moved houses opens or names its page reads" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     const auto lines = map_session::lines_of("fixtures/map/scene-windows-rows.tsv");
     for (const auto& [block, pages] : {std::pair{"Block8", 122}, std::pair{"Block12", 225}}) {
         CAPTURE(block);
-        CHECK(cost_of(lines, block, 128).refused == (pages <= 128 ? "" : "MaxPageReads 129 128"));
+        CHECK(cost_of(lines, block, space_query_limits{}.page_reads).refused ==
+              (pages == 122 ? "" : "MaxPageReads 129 128"));
         CHECK(cost_of(lines, block, pages).status == scoped_scene_status::complete_for_scope);
         CHECK(cost_of(lines, block, pages - 1).refused ==
               "MaxPageReads " + std::to_string(pages) + " " + std::to_string(pages - 1));

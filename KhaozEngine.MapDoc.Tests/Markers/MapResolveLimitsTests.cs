@@ -21,14 +21,14 @@ namespace KhaozEngine.Tests.MapDoc.Markers;
 [Collection("AllocSensitive")]
 public sealed class MapResolveLimitsTests
 {
-    static MapResolveOptions Declared() => MarkerFixtures.Options() with { QueryLimits = new(MaxPageReads: 64) };
+    static MapResolveOptions Declared() => MarkerFixtures.Options() with { QueryLimits = new(MaxPageReads: 32) };
 
     [Fact]
-    public void BoundSlotSupport_RefusesAtTheDefaultProfileNamingItsOriginatingPageReads()
+    public void BoundSlotSupport_RefusesAtTheDeclaredProfileNamingItsOriginatingPageReads()
     {
         MarkerFixture fixture = MarkerFixtures.WideBounds();
         using var probe = new CapacityDemandProbe();
-        var error = Assert.Throws<MapDocumentException>(() => MapNativeResolution.Resolve(fixture.Document, fixture.Assets, MarkerFixtures.Options()));
+        var error = Assert.Throws<MapDocumentException>(() => MapNativeResolution.Resolve(fixture.Document, fixture.Assets, Declared()));
         SupportCapacity(error, "stacked-disabled", marker: true);
         Assert.Equal(new MapSceneCapacity("MaxPageMetadataChecks", 32770, 32769), MapSceneCapacity.From(error));
 
@@ -52,17 +52,17 @@ public sealed class MapResolveLimitsTests
     {
         MarkerFixture fixture = MarkerFixtures.WideBounds();
         MapResolveOptions declared = Declared();
-        MapResolvedDocument resolved = MapNativeResolution.Resolve(fixture.Document, fixture.Assets, declared);
-        MapEffectiveResources edited = MapDocumentEditFinalizer.Expand(fixture.Document, fixture.Assets, declared.QueryLimits, declared.ExpansionLimits);
-        Assert.Empty(MapNativeResolution.ResolvePlacements(fixture.Document, fixture.Assets, declared, []));
+        MapResolvedDocument resolved = MapNativeResolution.Resolve(fixture.Document, fixture.Assets, MarkerFixtures.Options());
+        MapEffectiveResources edited = MapDocumentEditFinalizer.Expand(fixture.Document, fixture.Assets);
+        Assert.Empty(MapNativeResolution.ResolvePlacements(fixture.Document, fixture.Assets, MarkerFixtures.Options(), []));
 
         Assert.Equal(3, MapEffectiveAnnotations.Markers(resolved.EffectiveResources!).Count);
         Assert.Equal(Markers(resolved.EffectiveResources!), Markers(edited));
         Assert.Equal(resolved.EffectiveResources!.AnnotationDigest, edited.AnnotationDigest);
         foreach (Action run in new Action[]
         {
-            () => MapNativeResolution.ResolvePlacements(fixture.Document, fixture.Assets, MarkerFixtures.Options(), []),
-            () => MapDocumentEditFinalizer.Expand(fixture.Document, fixture.Assets),
+            () => MapNativeResolution.ResolvePlacements(fixture.Document, fixture.Assets, declared, []),
+            () => MapDocumentEditFinalizer.Expand(fixture.Document, fixture.Assets, declared.QueryLimits, declared.ExpansionLimits),
         })
         {
             var error = Assert.Throws<MapDocumentException>(run);

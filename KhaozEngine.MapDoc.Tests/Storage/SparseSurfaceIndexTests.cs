@@ -37,7 +37,7 @@ public sealed class SparseSurfaceIndexTests
             Assert.Null(unavailable.Patch);
 
             var limits = new MapQueryLimits();
-            Assert.Equal((256, 4096, 64, 32, 64, 8), (limits.MaxCandidatePatches,
+            Assert.Equal((256, 4096, 64, 128, 64, 8), (limits.MaxCandidatePatches,
                 limits.MaxInspectedFaces, limits.MaxSupportIntersections, limits.MaxPageReads,
                 limits.MaxRecordReads, limits.MaxRecordDepth));
             var scope = new MapSurfaceScope(WorldFrame.Origin, new Vector2(61, 1), new Vector2(62, 2),

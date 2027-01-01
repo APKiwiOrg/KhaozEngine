@@ -820,8 +820,9 @@ TEST_CASE("models and buildings that are not there come with all other names wit
     constexpr std::string_view ground = R"({"key":{"surfaceId":"b/ceiling",)";
     for (const auto& row : {
              scenario{true,
-                      {"instance a: asset no-chair", "instance a: asset no-door", "instance a: asset no-roof",
-                       "instance a: asset no-sofa", "instance tower: prefab no-tower", "marker lost: record nowhere",
+                      {"attachment left Light no-lamp: resource no-lamp", "instance a: asset no-chair",
+                       "instance a: asset no-door", "instance a: asset no-roof", "instance a: asset no-sofa",
+                       "instance tower: prefab no-tower", "marker lost: record nowhere",
                        "patch no-floor/0/0: surface no-floor", "placement left: asset no-model",
                        "placement right: asset no-other", "plantLayer moss: asset no-tree",
                        "plantLayer moss: material no-soil", "storey low: instance nobody",
@@ -850,6 +851,9 @@ TEST_CASE("models and buildings that are not there come with all other names wit
                                              R"("clearanceRules":[{"id":"rule","assetId":"no-tree","kind":"Door",)"
                                              R"("footprint":{"minX":0,"minZ":0,"maxX":1,"maxZ":1}}])"});
             text = with_rows(std::move(text), {"materials", R"({"id":2,"resourceId":"no-soil","kind":"Ordinary"})"});
+            text = with_rows(std::move(text),
+                             {"attachments", R"({"placementId":"left","resourceId":"no-lamp","resourceSha256":")" +
+                                                 std::string(64, '0') + R"(","kind":"Light","children":[]})"});
             const auto patch = canonical_items(canonical_object(text).at("surfacePatches")).front();
             REQUIRE(patch.starts_with(ground));
             text = with_rows(std::move(text), {"surfacePatches", R"({"key":{"surfaceId":"no-floor",)" +
@@ -932,9 +936,10 @@ class text_members {
 };
 
 TEST_CASE("each text in a map is known to be a name of something else or to be none") {
-    // What a page has to lead to, or a model, a material or the file of a building.
+    // What a page has to lead to, or a model, one of its files, a material or the file of a building.
     const std::set<std::string> names{"anchor.surfaceId",
                                       "attachments.placementId",
+                                      "attachments.resourceId",
                                       "bandBottom.id",
                                       "bandTop.id",
                                       "bodies.medium",
@@ -990,7 +995,6 @@ TEST_CASE("each text in a map is known to be a name of something else or to be n
                                       "vertex.surfaceId"};
     // Own names, names of layers inside of the settings, kinds, words for people, digests and packed numbers.
     const std::set<std::string> others{"attachments.kind",
-                                       "attachments.resourceId",
                                        "attachments.resourceSha256",
                                        "binding.worldId",
                                        "bodies.id",

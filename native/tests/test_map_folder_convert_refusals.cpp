@@ -193,6 +193,8 @@ TEST_CASE("a row that names nothing is refused with its own name and the missing
         const lost& row : {
             lost{"attachment", "gone", R"("attachments":[{"placementId":"b/deck")",
                  R"("attachments":[{"placementId":"gone")", "placement"},
+            lost{"attachment", "b/deck Light gone", R"("resourceId":"glow-light")", R"("resourceId":"gone")",
+                 "resource"},
             lost{"storey", "added", R"("storeys":[)",
                  R"("storeys":[{"payloadVersion":1,"id":"added","name":"","instanceId":"gone"},)", "instance"},
             lost{"roofGroup", "shared-huts", R"("rooms":[{"scope":"World","kind":"Record","id":"a/room"})",

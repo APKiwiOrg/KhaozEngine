@@ -169,15 +169,13 @@ TEST_CASE("digests that format 9 never compares are counted and stop nothing") {
         return std::string(attachments) + R"({"placementId":"crate","resourceId":")" + std::string(resource) +
                R"(","resourceSha256":")" + wrong + R"(","kind":"Light","children":[])" + std::string(retired) + "},";
     };
-    const auto lost = attached("nobody", ""), other = attached("glow-light", ""),
-               retired = attached("glow-light", R"(,"retired":true)");
+    const auto other = attached("glow-light", ""), retired = attached("glow-light", R"(,"retired":true)");
     const auto text = canonical_line(read_bytes("fixtures/map/maps/yard/whole.json"));
     for (const auto& row : {
              counted{std::nullopt, {28, 0, 0}, {2, 0, 0}},
              counted{text_change{transforms, group}, {29, 0, 0}, {2, 0, 0}},
              counted{text_change{transforms, without_owner}, {28, 0, 1}, {2, 0, 0}},
              counted{text_change{attachments, other}, {28, 0, 0}, {2, 1, 0}},
-             counted{text_change{attachments, lost}, {28, 0, 0}, {2, 0, 1}},
              counted{text_change{attachments, retired}, {28, 0, 0}, {2, 0, 0}},
          }) {
         CAPTURE(row.change.value_or(text_change{}).to);

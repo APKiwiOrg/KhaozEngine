@@ -668,14 +668,11 @@ class link_reader::work {
             for (const auto& layer : plants->layers)
                 add_layer(layer);
     }
-    static bool of_files(check_kind kind) noexcept {
-        return kind == check_kind::asset || kind == check_kind::prefab || kind == check_kind::material;
-    }
     /// Compares the names of these rows with those that their text has.
     void compare_texts(std::size_t from) {
         std::pmr::set<std::pair<link_name, link_name>, pair_less> listed(&memory_);
         for (const auto& link : std::span(result_->links).subspan(from))
-            if (!of_files(link.target.kind))
+            if (!from_models(link.target.kind))
                 listed.insert({link.holder, link.target});
         const auto count = listed.size();
         const auto unknown = [&](link_name holder, link_name target, std::string_view where) {
@@ -747,6 +744,8 @@ class link_reader::work {
             const auto own =
                 name(check_kind::attachment, {attachment.placement_id, attachment.kind, attachment.resource_id});
             add_link(own, {check_kind::placement, attachment.placement_id});
+            if (models_->graph().find_resource(attachment.resource_id) == nullptr)
+                add_link(own, {check_kind::resource, attachment.resource_id});
             for (const auto& child : attachment.children) {
                 add_link(own, {kind_of(child.local_child.kind), child.world_id});
                 if (child.anchor)
@@ -826,7 +825,7 @@ class link_reader::work {
                 ++result_->resting.roofs_without_object;
                 continue;
             }
-            const bool of_assets = of_files(link.target.kind);
+            const bool of_assets = from_models(link.target.kind);
             // Format 9 builds no scene around a light without its object, even in a building.
             const bool inside = (link.row.kind == check_kind::instance || link.row != link.holder) &&
                                 !(link.holder.kind == check_kind::light && link.target.kind == check_kind::placement) &&

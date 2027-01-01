@@ -72,17 +72,25 @@ enum class check_kind : std::uint8_t {
     /// The entry of a square on the page of its region.
     region,
     /// The file of a material, for a layer of plants that asks for one that is not there.
-    material
+    material,
+    /// The file that gives a model its lights or its floors, for an attachment that asks for one that is not there.
+    resource
 };
-inline constexpr std::array<std::string_view, 41> check_kind_names{
+inline constexpr std::array<std::string_view, 42> check_kind_names{
     "settings",   "medium",     "plantLayer", "area",     "placement", "instance",    "transfer",
     "attachment", "transform",  "light",      "marker",   "spawn",     "playerSpawn", "roof",
     "roofLink",   "roofGroup",  "storey",     "surface",  "water",     "plantOwner",  "plantMask",
     "plantChunk", "patch",      "record",     "number",   "square",    "id",          "place",
     "object",     "seat",       "floor",      "roofPlan", "paint",     "link",        "backLink",
-    "box",        "plantReach", "asset",      "prefab",   "region",    "material"};
+    "box",        "plantReach", "asset",      "prefab",   "region",    "material",    "resource"};
 [[nodiscard]] constexpr std::string_view name_of(check_kind kind) noexcept {
     return check_kind_names[static_cast<std::size_t>(kind)];
+}
+/// Whether the models that the caller gives have things of this kind, and not the map. When one of them is missing, the
+/// set of models may be incomplete.
+[[nodiscard]] constexpr bool from_models(check_kind kind) noexcept {
+    return kind == check_kind::asset || kind == check_kind::prefab || kind == check_kind::material ||
+           kind == check_kind::resource;
 }
 
 struct check_count {
@@ -179,7 +187,8 @@ struct check_report {
     name_ways ways{};
     /// The digests in the transforms of the old map, each of the thing that it moves.
     pin_count transform_pins{};
-    /// The digests of model files in the attachments of the old map that are in use.
+    /// The digests of model files in the attachments of the old map that are in use. A file that is not there is a
+    /// missing name.
     pin_count attachment_pins{};
 
     [[nodiscard]] const check_count& of(check_kind kind) const noexcept {

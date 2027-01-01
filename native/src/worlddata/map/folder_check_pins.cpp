@@ -137,9 +137,9 @@ pin_count count_attachment_pins(const map_root& root, const verified_assets& mod
         if (row.retired)
             continue;
         const auto* file = models.graph().find_resource(row.resource_id);
-        ++(file == nullptr                                               ? count.unknown
-           : file->declaration().reference.sha256 == row.resource_sha256 ? count.right
-                                                                         : count.wrong);
+        if (file == nullptr)
+            continue;
+        ++(file->declaration().reference.sha256 == row.resource_sha256 ? count.right : count.wrong);
     }
     return count;
 }

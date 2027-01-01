@@ -220,8 +220,8 @@ TEST_CASE("two lights and two supports of one object stay apart by their resourc
             .append(R"("}]},)");
     };
     const auto lamp =
-        added("Light", "a-lamp", "lamp", "Light", "bd7c2358ca02540d022b7f66a525f52f5dae09135b30e9d509276d99c25ae4bf");
-    const auto ceiling = added("Support", "a-ceiling", "ceiling", "Surface",
+        added("Light", "light", "lamp", "Light", "bd7c2358ca02540d022b7f66a525f52f5dae09135b30e9d509276d99c25ae4bf");
+    const auto ceiling = added("Support", "surface", "ceiling", "Surface",
                                "016d5db9d457f64bd4bce27c36bcea2e112e564d1f4fcde4788967d305614024");
     const auto text = changed(canonical_line(read_bytes("fixtures/map/maps/yard/whole.json")),
                               {attachments, std::string(attachments) + ceiling + lamp});
@@ -236,7 +236,7 @@ TEST_CASE("two lights and two supports of one object stay apart by their resourc
         folder.files, [](const written_file& file) { return file.name == folder_file{folder_kind::things, {0, -1}}; });
     REQUIRE(home != folder.files.end());
     std::size_t last = 0;
-    for (const std::string_view resource : {"a-lamp", "glow-light", "a-ceiling", "deck-support"}) {
+    for (const std::string_view resource : {"glow-light", "light", "deck-support", "surface"}) {
         CAPTURE(resource);
         const auto at = home->text.find(std::string(R"("placementId":"b/deck","resourceId":")").append(resource));
         REQUIRE(at != std::string::npos);

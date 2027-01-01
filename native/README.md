@@ -7678,7 +7678,7 @@ Agreed are the digest over the whole map that a floor held in format 9, and the 
 outline. Any other difference is `self_check` with the kind, the name and the square of the first one. An old map that
 format 9 does not open as a whole is `unreadable_source` with its `refusal_reason`.
 `check_report::transform_pins` and `attachment_pins` count the digests of the old map that format 9 never compares: right,
-wrong, and unknown when the map has nothing under that name. A wrong one stops nothing.
+wrong, and unknown when the map has no such owner. A wrong one stops nothing.
 
 The names and boxes of the `reach` pages are compared too, in both directions: a row that is missing and a row that
 nothing in the map asks for are both a difference. Every thing that has a name of its own has to stand in both maps, so
@@ -7724,9 +7724,11 @@ refused there too. Four kinds of rows may outlive what they name and do nothing 
 of its owner, a retired attachment, a transfer without its building and a roof whose object is gone while something
 keeps its name. They are carried over, and `converted_folder::resting` counts all but the attachments.
 
-A model, a material or the file of a building that is not there is a name without a target too, and so is the floor of
-a patch. Format 9 stops at some of them, and then the names come from the rows of the map alone. A name that the model of an object could bring is
-undecided in that case and only counted. `convert_failure::cause` says why format 9 stopped.
+A model, one of its files, a material or the file of a building that is not there is a name without a target too, and so
+is the floor of a patch. `from_models` tells the first four from a thing of the map. The set of models that the caller
+gives may then be incomplete, and the map may be good. Format 9 stops at some of them, and then the names come from the
+rows of the map alone. A name that the model of an object could bring is undecided in that case and only counted.
+`convert_failure::cause` says why format 9 stopped.
 
 Without a set of models nobody can say which of them are missing, so that is `unreadable_source` at `models`.
 

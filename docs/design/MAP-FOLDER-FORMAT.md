@@ -122,7 +122,7 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 - **Any other transform rests.** Nobody has its owner, the owner is removed, or it comes out of a building or a model, which place it themselves. Format 9 keeps such a row and moves nothing with it in a scene, though a full resolution moves the floor, the record or the light of a model with it and refuses it for the child of a standing building. Here it stays in its file, moves nothing and leads nowhere. The building of a removed child still keeps the name, so the row stays in the square of that building, and whoever puts the child back finds it there. It counts only in the digests of its square (section 7), like every other transform. A medium of `map.json` may have a transform too, which also moves nothing.
 - **A transfer whose building nobody has rests too.** Format 9 takes it everywhere. It leads nowhere, and its name and its number stay kept. A name that only a transfer keeps is no home for a transform.
 - **A roof rests when its object is gone** and a removed building, a removed child or a retired transfer keeps the name. Format 9 leaves it in the list and passes over it.
-- **The conversion carries rows that rest over as they are** and counts them. A map in which any other row names something that nobody has is refused, with all these names at once.
+- **The conversion carries rows that rest over as they are** and counts them. A map in which any other row names something that nobody has is refused, with all these names at once. A name of a model, of one of its files (`resource`, which an attachment names), of a building file or of a material is looked for in the models that the conversion gets. When one is missing, look first whether those models are complete.
 - **An attachment needs its object beside it,** alive and in the same square, else it is `missing_target`. With `retired` it names nothing, and its object and its children may be gone.
 - **A water row takes a medium of `map.json`.** The medium of a building belongs to that building alone.
 - **The id of an object, a spawn and a player spawn and the name of an area are not blank.** An area has its name alone in the whole map, because people and scripts find it by that name.
@@ -323,7 +323,7 @@ A save or conversion refuses a rectangle touching more than 256 squares after cl
 | Count | What it means |
 |---|---|
 | `sourceDigest` of a transform | right, wrong, or unknown when the map itself has nothing under the name. Format 9 compares it only for what an attachment holds. The new map keeps the digest as it is |
-| `resourceSha256` of an attachment in use | right, wrong, or unknown when its model is not there. The new map keeps it too |
+| `resourceSha256` of an attachment in use | right or wrong. The new map keeps it too |
 | files under `tiles` that `map.json` does not name | their paths. A tile that fell out of the list is such a file, and **what stands on it is not in the new map**. Nothing else says so |
 
 ## 7. Digests

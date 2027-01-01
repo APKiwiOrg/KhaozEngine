@@ -514,10 +514,11 @@ with drops (`MaxDropMetres` above zero) refuses it with `NotSupportedException` 
 walk over blocks would end at the edge of each drop. While every block that a mover asks about is loaded,
 `MoveToRange` and `GroundPursuit` walk as on the whole map, bit for bit, with two exceptions. A sliced plan can be
 ready on another call, because its work units differ. And where a deck lies so near above the floor that nothing
-beside the middle of a column tells the level, a mover with `CarryThroughStraightRuns` steps onto each middle. That
-costs up to a tenth of its ticks with feet a centimetre off the height at rest, and can double them the farther off
-the feet are. Farther off it can stop on a waypoint until its feet come nearer, and only `RouteApproachOptions.Stall`
-ends that.
+beside the middle of a column tells the level, a mover with `CarryThroughStraightRuns` steps onto each middle, and a
+pursuit lets `AllowsSegment` decide. Under a deck 0.42 m over the floor a body of 0.4 m came up to a tenth later with
+feet a centimetre off the height at rest, and a pursuit one tick later. A mover needs more the farther off its feet
+are. From about half the body's height on it can stop on a waypoint until they come nearer, and only
+`RouteApproachOptions.Stall` ends that.
 
 - `Space` and `WholeSpace` are null, and no copy of the map is kept in C#. `NavWaypoint.Layer` counts the changes of
   level along the route. Callers that already require a whole bake read its graph's space.

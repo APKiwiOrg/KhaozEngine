@@ -13,7 +13,7 @@ internal enum NavRouteAnswer : byte
     Unknown,
 
     /// <summary>Nothing under the feet tells the level. In the middle of a waypoint something does,
-    /// for feet within half the body's height of the height at rest.</summary>
+    /// for feet less than about half the body's height off the height at rest.</summary>
     Unsure,
 }
 

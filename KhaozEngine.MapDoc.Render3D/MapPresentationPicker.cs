@@ -98,8 +98,8 @@ public sealed class MapPresentationPicker
         var roof = _plan.Inventory.Placements.RoofIntent(owner);
         if (roof is null)
         {
-            if (!_plan.RoofIndices.TryGetValue(owner, out int index)) return true;
-            roof = _plan.RoofEvaluation.Roofs[index];
+            if (_plan.RoofEvaluation is not { } roofs || !_plan.RoofIndices.TryGetValue(owner, out int index)) return true;
+            roof = roofs.Roofs[index];
         }
         return channel switch
         {

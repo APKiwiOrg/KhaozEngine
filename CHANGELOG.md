@@ -28,6 +28,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   window refused before. The digest of a window (`MapReadWitness.ScopedDigest`) changes where it got smaller. The
   engine saves it nowhere. **Breaking** for a tool that reads records or drawn terrain of patches outside of its
   window.
+- A window of a map that holds no roof is prepared faster and with less memory. It no longer works out its rooms, which
+  only decide whether a roof shows. Such a window also opens when its rooms are broken or too many to work out.
+  **Breaking.** `MapRenderPlan.RoofEvaluation` is null for it.
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object is a roof in every window of a map as soon as the map or any standing building names it. Before, a window

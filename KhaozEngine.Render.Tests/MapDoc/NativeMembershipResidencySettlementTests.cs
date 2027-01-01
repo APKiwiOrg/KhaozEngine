@@ -17,16 +17,15 @@ public sealed class NativeMembershipResidencySettlementTests
     [InlineData(2)]
     public void ActiveWindows_ChargeExactUniqueRootInventory(int windows)
     {
-        using var native = MembershipAdmissionFixtures.Create();
-        using var fixture = new ResidencyFixture(native.Document, native.Assets);
+        using var fixture = NativeMembershipResidencyInventory.Roofed();
         var a = NativePresentationFixtures.Scope;
         var b = a with { MotionPaddingMetres = 1 };
         var state = fixture.State(windows == 1 ? [a] : [a, b]);
         var scheduler = new ResidencyScheduler();
-        using var residency = new MapRenderResidency(state, new ResidencyDevice(), new(MaxPlanBytes: 67108864), scheduler);
+        using var residency = new MapRenderResidency(state, new ResidencyDevice { UploadCpuBytes = 0 }, new(MaxPlanBytes: 67108864), scheduler);
         ResidencyFixture.Complete(residency, scheduler);
         Assert.Equal(windows, residency.AcceptedPlans.Count);
-        Assert.Equal(windows - 1, residency.AcceptedPlans.Sum(p => p.RoofEvaluation.Counts.FootprintCacheHits));
+        Assert.Equal(windows - 1, residency.AcceptedPlans.Sum(p => p.RoofEvaluation!.Counts.FootprintCacheHits));
         Assert.Equal(ActiveCpu(state, residency), residency.Lifetime.CpuBytes);
         residency.SetWindows([]);
         ResidencyFixture.Complete(residency, scheduler);
@@ -38,13 +37,12 @@ public sealed class NativeMembershipResidencySettlementTests
     [InlineData(true)]
     public void UnloadEitherWindow_LeavesExactRemainingObligation(bool unloadFirst)
     {
-        using var native = MembershipAdmissionFixtures.Create();
-        using var fixture = new ResidencyFixture(native.Document, native.Assets);
+        using var fixture = NativeMembershipResidencyInventory.Roofed();
         var a = NativePresentationFixtures.Scope;
         var b = a with { MotionPaddingMetres = 1 };
         var state = fixture.State(a, b);
         var scheduler = new ResidencyScheduler();
-        using var residency = new MapRenderResidency(state, new ResidencyDevice(), new(MaxPlanBytes: 67108864), scheduler);
+        using var residency = new MapRenderResidency(state, new ResidencyDevice { UploadCpuBytes = 0 }, new(MaxPlanBytes: 67108864), scheduler);
         ResidencyFixture.Complete(residency, scheduler);
         residency.SetWindows([unloadFirst ? b : a]);
         ResidencyFixture.Complete(residency, scheduler);
@@ -59,15 +57,14 @@ public sealed class NativeMembershipResidencySettlementTests
     [Fact]
     public void RecenterWindow_KeepsTheOriginalFootprintThroughSuccessiveBorrowers()
     {
-        using var native = MembershipAdmissionFixtures.Create();
-        using var fixture = new ResidencyFixture(native.Document, native.Assets);
+        using var fixture = NativeMembershipResidencyInventory.Roofed();
         var a = NativePresentationFixtures.Scope;
         var b = a with { MotionPaddingMetres = 1 };
         var c = a with { DrawBounds = a.DrawBounds with { MinX = -15, MaxX = 17 } };
         var d = a with { DrawBounds = a.DrawBounds with { MinX = -14, MaxX = 18 } };
         var state = fixture.State(a, b);
         var scheduler = new ResidencyScheduler();
-        using var residency = new MapRenderResidency(state, new ResidencyDevice(), new(MaxPlanBytes: 67108864), scheduler);
+        using var residency = new MapRenderResidency(state, new ResidencyDevice { UploadCpuBytes = 0 }, new(MaxPlanBytes: 67108864), scheduler);
         ResidencyFixture.Complete(residency, scheduler);
         Audit();
         residency.SetWindows([b, c]);
@@ -110,8 +107,7 @@ public sealed class NativeMembershipResidencySettlementTests
     [Trait("Issue", "2321")]
     public void ImportingArea_LeavesALaterAreaTheExactBuildCeilingOfBuildingItsOwnFootprint()
     {
-        using var native = MembershipAdmissionFixtures.Create(farFootprint: true);
-        using var fixture = new ResidencyFixture(native.Document, native.Assets);
+        using var fixture = NativeMembershipResidencyInventory.Roofed(farFootprint: true);
         var b = NativePresentationFixtures.Scope;
         var c = b with { MotionPaddingMetres = 1 };
         var d = new MapSceneScope(new(WorldFrame.Origin, new(192, -16), new(224, 16), null, null,
@@ -124,7 +120,7 @@ public sealed class NativeMembershipResidencySettlementTests
             new(MaxPlanBytes: 67108864), scheduler))
         {
             ResidencyFixture.Complete(alone, scheduler);
-            Assert.All(alone.AcceptedPlans, plan => Assert.Equal(0, plan.RoofEvaluation.Counts.FootprintCacheHits));
+            Assert.All(alone.AcceptedPlans, plan => Assert.Equal(0, plan.RoofEvaluation!.Counts.FootprintCacheHits));
             ceiling = alone.LastBuildReceipt!.PeakPreparedBytes;
         }
 
@@ -135,7 +131,7 @@ public sealed class NativeMembershipResidencySettlementTests
         residency.SetWindows([b, c, d]);
         ResidencyFixture.Complete(residency, scheduler);
         Assert.Equal(1, residency.LastBuildReceipt!.KeptAreas);
-        Assert.Equal([0L, 1L, 0L], residency.AcceptedPlans.Select(plan => plan.RoofEvaluation.Counts.FootprintCacheHits));
+        Assert.Equal([0L, 1L, 0L], residency.AcceptedPlans.Select(plan => plan.RoofEvaluation!.Counts.FootprintCacheHits));
         Audit();
         residency.SetWindows([c, d]);
         ResidencyFixture.Complete(residency, scheduler);
@@ -153,19 +149,15 @@ public sealed class NativeMembershipResidencySettlementTests
         state.Extents.MetadataBytes + state.Closure.CapturedResources.Sum(r => (long)r.ByteLength);
 
     static long ActiveCpu(MapRenderSourceState state, MapRenderResidency residency, int imported = 0) =>
-        SourceCpu(state) + 512 + imported * 512L +
+        SourceCpu(state) + residency.AssetCache.InventoryForTests.DistinctBy(asset => asset.Identity).Sum(asset => asset.Bytes) +
+        512 + 512L * residency.RecordingCapacityForTests + imported * 512L +
         NativeMembershipResidencyInventory.Preparation(residency.AcceptedPlans, MembershipAdmissionFixtures.Cells);
 
     [Fact]
     public void RecenteredArea_BorrowsAWindowFootprintAcrossDifferentCapturedViews()
     {
-        using var native = MembershipAdmissionFixtures.Create();
-        var closure = NativeRenderAssetFixtures.Presentation();
-        native.Document.NativeAssets = closure.Roots.ToList();
-        native.Document.NumericIdHighWaterMark = 1;
-        native.Document.Placements = [new MapPlacement { Id = "c-only", AssetId = "object", Kind = "invented",
-            NumericId = 1, X = 40, Y = 1, Z = 2 }];
-        using var fixture = new ResidencyFixture(native.Document, closure);
+        using var fixture = NativeMembershipResidencyInventory.Roofed(others: new MapPlacement { Id = "c-only", AssetId = "object",
+            Kind = "invented", NumericId = 2, X = 40, Y = 1, Z = 2 });
         var a = NativePresentationFixtures.Scope;
         var b = a with { MotionPaddingMetres = 1 };
         var c = a with { DrawBounds = a.DrawBounds with { MaxX = 48 } };
@@ -189,13 +181,13 @@ public sealed class NativeMembershipResidencySettlementTests
         var incoming = residency.AcceptedPlans[1];
         Assert.NotEqual(original.Scene.SurfaceView.Witness.SnapshotId, incoming.Scene.SurfaceView.Witness.SnapshotId);
         Assert.Same(original.Inventory, residency.AcceptedPlans[0].Inventory);
-        Assert.Equal(1, incoming.RoofEvaluation.Counts.FootprintCacheHits);
+        Assert.Equal(1, incoming.RoofEvaluation!.Counts.FootprintCacheHits);
         Audit();
 
         residency.SetWindows([c]);
         ResidencyFixture.Complete(residency, scheduler);
         Assert.Same(incoming.Inventory, Assert.Single(residency.AcceptedPlans).Inventory);
-        Assert.Equal(1, Assert.Single(residency.AcceptedPlans).RoofEvaluation.Counts.FootprintCacheHits);
+        Assert.Equal(1, Assert.Single(residency.AcceptedPlans).RoofEvaluation!.Counts.FootprintCacheHits);
         Audit();
         residency.SetWindows([]);
         ResidencyFixture.Complete(residency, scheduler);

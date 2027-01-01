@@ -436,6 +436,9 @@ F1 temporal and point-shadow snapshots remain charged after source columns are c
 `MapRenderPlan` prepares `PresentationGeometry` and `RoofEvaluation` against the same aggregate admission
 as its terrain, placement and foliage products. `Update`, `Record` and `MapPresentationPicker.Pick` reuse
 that buffer for observer motion and roof mode changes. No detached roof result is built in a frame.
+`RoofEvaluation` is null when no roof stands in the window. The rooms there decide nothing that is drawn, so their
+membership is not prepared and broken or too many rooms do not refuse the plan. Each window is asked anew, so a roof
+comes with the first window that holds it. Roof cohorts carry their own evaluation.
 Truncated collider or selection payloads refuse pending preparation with `Invalid`. Accepted draws and
 their witness stay live through the normal replacement refusal path.
 

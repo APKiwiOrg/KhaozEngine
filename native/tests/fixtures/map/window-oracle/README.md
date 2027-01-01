@@ -87,9 +87,9 @@ windows on each building side. Point and short line windows wholly inside a cell
 exercise closed containment independently of edge crossings. Cases where the strip's patch was never read have a separate
 suite and count.
 
-`MapWindowOracleWallThroughLine` requires the window-crossing wall on a patch reached through
-another wall's line. A second map also reaches that patch as a ceiling bound. Both windows
-require the exact strip record and its drawn faces.
+`MapWindowOracle` also requires the window-crossing wall on a patch reached through another
+wall's line. A second map also reaches that patch as a ceiling bound. Both windows require the
+exact strip record and its drawn faces.
 
 > A window may lack only the paint of things that lie wholly outside of it, and only on ground that lies outside of it. Everything else has to be equal.
 

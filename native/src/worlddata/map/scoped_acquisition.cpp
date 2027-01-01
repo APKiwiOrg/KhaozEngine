@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <iterator>
 #include <limits>
 #include <type_traits>
 
@@ -322,7 +323,7 @@ class acquisition_run final : private window_reader {
         return answer_of(source_.over(window));
     }
     bool meets(const surface_patch& patch) override { return answer_of(source_.meets(patch)); }
-    std::vector<patch_key_view> bounds() override;
+    std::vector<patch_key_view> bounds(const acquisition_keys& for_lines) override;
     void check_depth(std::int64_t depth) override { check_count(depth, limits_.record_depth, "MaxRecordDepth"); }
     void reconcile(std::optional<patch_key_view> added = {});
     void reserve(std::uint64_t bytes) override {
@@ -485,9 +486,14 @@ void acquisition_run::discover() {
     reconcile();
 }
 
-std::vector<patch_key_view> acquisition_run::bounds() {
+std::vector<patch_key_view> acquisition_run::bounds(const acquisition_keys& for_lines) {
     try {
-        return window_->bounds(result_.view_.scope, *facts_, reserved_,
+        // What was read for a line alone counts as not asked for.
+        acquisition_keys asked;
+        if (!for_lines.empty())
+            std::ranges::set_difference(reserved_, for_lines, std::inserter(asked, asked.end()),
+                                        surface_detail::key_less{});
+        return window_->bounds(result_.view_.scope, *facts_, for_lines.empty() ? reserved_ : asked,
                                [&](auto id) -> const effective_surface& { return surface(id); });
     } catch (refusal_error& error) {
         if (error.detail.reason == reason::work_capacity_exceeded)

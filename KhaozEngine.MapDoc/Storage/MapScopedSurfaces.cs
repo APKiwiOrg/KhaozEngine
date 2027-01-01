@@ -110,11 +110,13 @@ public sealed class MapScopedSurfaces
         view.PreparationOwnership = preparation?.Complete(new Scene.MapSceneInventory().View(view));
         return view;
     }
-    public static MapScopedSurfaces CompleteView(MapSurfaceSet set)
+    public static MapScopedSurfaces CompleteView(MapSurfaceSet set) => Resident(set, new());
+    /// <summary>The complete view between two steps of an edit, where a room and its ring may lie in two patches.</summary>
+    internal static MapScopedSurfaces ViewOfAStep(MapSurfaceSet set) => Resident(set, new() { PartedRooms = true });
+    static MapScopedSurfaces Resident(MapSurfaceSet set, MapAcquiredFacts facts)
     {
         ArgumentNullException.ThrowIfNull(set);
         using var preparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
-        var facts = new MapAcquiredFacts();
         foreach (MapSurfaceRef surface in set.Refs.OrderBy(s => s.Id, StringComparer.Ordinal)) facts.AddSurface(surface);
         foreach (var entry in set.Patches)
         {

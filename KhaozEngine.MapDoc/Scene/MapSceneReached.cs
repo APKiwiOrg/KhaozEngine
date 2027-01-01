@@ -11,7 +11,20 @@ internal sealed class MapSceneReached(MapSceneWindows windows, MapSurfaceSet rea
 {
     // The walls and links of a patch that did not count, with the patches that they stand in and that were not here.
     readonly Dictionary<MapPatchKey, List<(MapTopologyRecord Record, MapPatchKey[] Elsewhere)>> _open = [];
+    readonly SortedSet<MapPatchKey> _near = [];
     readonly MapRecordShapes _shapes = windows.Shapes(read);
+
+    /// <summary>The next patch near a window that a wall or a link of a read patch stands in and that was not here.</summary>
+    internal MapPatchKey? NextNear()
+    {
+        while (_near.Count != 0)
+        {
+            MapPatchKey key = _near.Min;
+            _near.Remove(key);
+            if (!read.Patches.ContainsKey(key)) return key;
+        }
+        return null;
+    }
 
     internal bool Counts(MapSurfacePatch patch)
     {
@@ -26,6 +39,8 @@ internal sealed class MapSceneReached(MapSceneWindows windows, MapSurfaceSet rea
             {
                 MapSceneAdmission.Current?.ReserveBytes(checked(64L + 24L * elsewhere.Length));
                 open!.Add((record, elsewhere));
+                foreach (MapPatchKey key in elsewhere)
+                    if (_shapes.IsNear(key, windows.Touch) && _near.Add(key)) MapSceneAdmission.Current?.ReserveBytes(64);
             }
         return false;
 

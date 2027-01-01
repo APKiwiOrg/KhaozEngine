@@ -124,14 +124,21 @@ public sealed class TerrainEditsTests
         Assert.Equal((withRoom ? near : next, withRoom ? next : far), (ring.Patch!.Value, ring.ExpectedPatch!.Value));
         Assert.Equal(withRoom ? next : far, Assert.Single(findings, f => f.RecordId is null).Patch);
     }
-    /// <summary>Only the end of an edit counts, so its steps may part the two for a while.</summary>
-    [Fact]
-    public void ARingAndItsRoom_MayMoveInTwoSteps()
+    /// <summary>Only the end of an edit counts, so its steps may part the two for a while, also around a step that looks at the whole map.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARingAndItsRoom_MayMoveInTwoSteps(bool withAConversion)
     {
         MapPatchKey far = WindowGroundFixtures.Far, next = WindowGroundFixtures.Next;
         MapSurfaceSet set = WindowGroundFixtures.Named(WindowGroundFixtures.Row(2), WindowGroundFixtures.Room("hall", 1280));
-        var moved = Prepare(set, new MapCompositeEdit([.. new[] { "hall-ring", "hall" }.Select(id => new MapReanchorRecords([new(id, far, next)]))])).Candidate;
+        var conversion = new MapFinePatchRequest("ground", [new(20, 0, 21, 1)], 2, "fine", AcceptAuthoredDifferences: true);
+        MapReanchorRecords ring = new([new("hall-ring", far, next)]), room = new([new("hall", far, next)]);
+        var moved = Prepare(set, new MapCompositeEdit(withAConversion ? [ring, new MapConvertFinePatch(conversion), room] : [ring, room])).Candidate;
         Assert.Equal(new("hall", next), Assert.Single(moved.Patches[next].Records.OfType<MapPrismDomain>()).Space);
+        Assert.Equal(withAConversion, moved.Refs.Any(s => s.Id == "fine"));
+        Assert.Equal(MapDocumentRefusal.SpacePrismPatchMismatch,
+            Assert.Throws<MapDocumentException>(() => MapFinePatchConversion.Convert(WindowGroundFixtures.Parted(), conversion)).Reason);
     }
     [Fact]
     public void RecordDigest_IsTheEnvelopeDigestEditEffectsReport()

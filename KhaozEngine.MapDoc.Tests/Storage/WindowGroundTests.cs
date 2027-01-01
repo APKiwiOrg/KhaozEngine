@@ -94,19 +94,26 @@ public sealed class WindowGroundTests
         Assert.All(["of-roof", "of-upper"], id => Assert.DoesNotContain(id, Ids(view)));
     }
 
-    /// <summary>A wall that lacks a line has no place, and in a building neither have stairs that lack a part. So they refuse no window but the one over their own patch, and that one
-    /// says what is missing. The index of a map still finds stairs by the gate that is left.</summary>
+    /// <summary>A wall that lacks a line stands where the other one lies, and stairs along it do too. A window there says what is missing, and no other window does. Neither the index of
+    /// a map nor the list of a building has such a wall. Only the index still finds stairs by the gate that is left.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AWallThatLacksALine_IsRefusedOverItsOwnPatchAlone(bool placed)
+    public void AWallThatLacksALine_IsRefusedOverTheOtherLineAlone(bool placed)
     {
         MapScopedSurfaces near = Acquire(Torn(), placed), far = Acquire(Torn(), placed, ScopeFixtures.Around(WorldFrame.Origin, 1281, 0.5f, 0.25f));
-        Assert.All(["across", "stairs-along-a-wall", "stairs-without-a-wall"], id => Assert.DoesNotContain(id, Ids(near)));
-        Assert.Equal(!placed, Ids(near).Contains("gate-stairs"));
-        Assert.Equal(placed ? [] : ["gate-hole"], near.Witness.Unavailable.Select(u => u.What));
-        Assert.Equal(MapAcquireStatus.Incomplete, far.Status);
-        Assert.All(["across-high", "west-gate", "gate-hole"], id => Assert.Contains(far.Witness.Unavailable, u => u.What == id && u.Status == MapPatchStatus.Missing));
+        Assert.DoesNotContain("stairs-without-a-wall", Ids(near));
+        foreach (var (over, gate) in new[] { (near, !placed), (far, true) })
+        {
+            Assert.Equal(MapAcquireStatus.Incomplete, over.Status);
+            Assert.All(["across", "across-low", "stairs-along-a-wall"], id => Assert.Contains(id, Ids(over)));
+            Assert.Equal(gate, Ids(over).Contains("gate-stairs"));
+            Assert.Equal(gate ? ["across-high", "gate-hole", "west-gate"] : ["across-high", "west-gate"],
+                over.Witness.Unavailable.Where(u => u.Status == MapPatchStatus.Missing).Select(u => u.What).Order());
+        }
+        MapScopedSurfaces beside = Acquire(Torn("far-high", "far-hole"), placed);
+        Assert.Equal(MapAcquireStatus.Complete, beside.Status);
+        Assert.All(["far-wall", "far-stairs"], id => Assert.DoesNotContain(id, Ids(beside)));
     }
 
     /// <summary>The window is over it, so it gives all its records also when its heights came first, and their bounds are read.</summary>

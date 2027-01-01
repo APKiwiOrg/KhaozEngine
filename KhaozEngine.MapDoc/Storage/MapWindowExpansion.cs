@@ -20,8 +20,8 @@ internal interface IMapWindowReader
     IReadOnlyList<MapRecordRef> Over();
     /// <summary>True when the window lies over the patch, whatever its filters say.</summary>
     bool Meets(MapSurfacePatch patch);
-    /// <summary>The slots that the footprints of the window need as floors and ceilings and that nobody has asked for.</summary>
-    IReadOnlyList<MapPatchKey> Bounds();
+    /// <summary>The slots that the footprints of the window need as floors and ceilings and that nobody has asked for. What was read <paramref name="forLines"/> alone counts as not asked for.</summary>
+    IReadOnlyList<MapPatchKey> Bounds(IReadOnlySet<MapPatchKey> forLines);
     void CheckDepth(int depth);
 }
 
@@ -34,7 +34,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
     readonly SortedSet<(int Depth, MapPatchKey Key)> _heights = new();
     // No list names the ring of a room, so a ring waits for its room.
     readonly Dictionary<MapRecordRef, List<MapRecordRef>> _rings = new();
-    // No list knows a wall by the real place of its lines. So each patch that is read for its own sake has them read too. A patch that was read only for such a line asks for no more, so nothing leads on.
+    // No list knows a wall by the real place of its lines. So each patch that is read for its own sake has them read too. A patch that was read only for such a line asks only for those near the window, so no row leads on.
     readonly Dictionary<MapPatchKey, List<Need>> _standing = new();
     readonly SortedSet<(int Depth, MapPatchKey Key)> _carriers = new();
     readonly HashSet<MapPatchKey> _readForCarriers = new();
@@ -59,7 +59,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
             if (_pending.Count != 0) Record();
             else if (bounded != (_footprints, facts.SurfaceCount))
             {
-                IReadOnlyList<MapPatchKey> bounds = reader.Bounds();
+                IReadOnlyList<MapPatchKey> bounds = reader.Bounds(_readForCarriers);
                 bounded = (_footprints, facts.SurfaceCount);
                 foreach (MapPatchKey key in bounds) Bound(key);
             }
@@ -79,6 +79,11 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
 
     void Bound(MapPatchKey key)
     {
+        if (facts.HasRead(key))
+        {
+            Ask(key, 0);
+            return;
+        }
         reader.Read(key, recordAnchor: false);
         Arrive(key, 0);
     }
@@ -197,7 +202,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         else
             foreach (MapPatchKey key in Shapes.Elsewhere(record))
             {
-                if (!_readForCarriers.Contains(need.Reference.Anchor)) _carriers.Add((need.Depth, key));
+                if (!_readForCarriers.Contains(need.Reference.Anchor) || Shapes.IsNear(key, Window.Touches)) _carriers.Add((need.Depth, key));
                 if (!_standing.TryGetValue(key, out var standing)) _standing.Add(key, standing = []);
                 else if (standing[^1].Reference == need.Reference) continue;
                 Scene.MapSceneAdmission.Current?.ReserveBytes(96);

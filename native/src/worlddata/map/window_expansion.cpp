@@ -137,7 +137,7 @@ void window_expansion::run() {
         if (!pending_.empty()) {
             next_record();
         } else if (bounded != std::pair(footprints_, facts_.captured_surfaces().size())) {
-            const auto bounds = reader_.bounds();
+            const auto bounds = reader_.bounds(read_for_carriers_);
             bounded.emplace(footprints_, facts_.captured_surfaces().size());
             for (const auto key : bounds)
                 read_bound(key);
@@ -194,6 +194,10 @@ void window_expansion::next_record() {
 }
 
 void window_expansion::read_bound(patch_key_view key) {
+    if (facts_.read_at(key)) {
+        ask(key, 0);
+        return;
+    }
     reader_.read(key, false);
     arrive(key, 0);
 }
@@ -304,7 +308,7 @@ void window_expansion::follow(const record_need& need, const topology_record& re
     }
     visit_elsewhere(record, places_, [&](patch_key_view anchor) {
         const auto key = facts_.key(anchor);
-        if (!read_for_carriers_.contains(need.reference.anchor))
+        if (!read_for_carriers_.contains(need.reference.anchor) || is_near(key))
             carriers_.insert({need.depth, key});
         auto& standing = standing_[key];
         if (!standing.empty() && compare_record_ref(standing.back().reference, need.reference) == 0)
@@ -327,6 +331,11 @@ const effective_surface& window_expansion::look(std::string_view id) {
     if (!looked_ || looked_->ground.id != id)
         looked_ = reader_.look(id);
     return *looked_;
+}
+
+bool window_expansion::is_near(patch_key_view key) const {
+    const fp::FpScope scope;
+    return rectangle_.touches(slots_around(scope, key, places_));
 }
 
 bool window_expansion::lies_over(const topology_record& record) const {

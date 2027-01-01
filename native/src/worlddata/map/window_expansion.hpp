@@ -28,8 +28,9 @@ class window_reader {
     virtual std::span<const surface_incident_record> over(const membership_rect& window) = 0;
     /// True when the window lies over the patch, whatever its filters say.
     virtual bool meets(const surface_patch& patch) = 0;
-    /// The slots that the footprints of the window need as floors and ceilings and that nobody has asked for.
-    virtual std::vector<patch_key_view> bounds() = 0;
+    /// The slots that the footprints of the window need as floors and ceilings and that nobody has asked for. What was
+    /// read for lines alone counts as not asked for.
+    virtual std::vector<patch_key_view> bounds(const acquisition_keys& for_lines) = 0;
     virtual void check_depth(std::int64_t depth) = 0;
     virtual void reserve(std::uint64_t bytes) = 0;
 };
@@ -78,6 +79,8 @@ class window_expansion {
     void follow(const record_need& need, const topology_record& record);
     /// Asks again for what stands on records of a patch that is here now.
     void settle(patch_key_view key);
+    /// True when the slot of a patch or one of the eight slots around it lies under the window.
+    [[nodiscard]] bool is_near(patch_key_view key) const;
     [[nodiscard]] bool lies_over(const topology_record& record) const;
     [[nodiscard]] const effective_surface& look(std::string_view id);
 
@@ -92,10 +95,10 @@ class window_expansion {
     // No list names the ring of a room, so a ring waits for its room.
     std::map<record_ref, std::vector<record_ref>, acquisition_record_order> rings_;
     // No list knows a wall by the real place of its lines. So each patch that is read for its own sake has them read
-    // too. A patch that was read only for such a line asks for no more, so nothing leads on.
+    // too. A patch that was read only for such a line asks only for those near the window, so no row leads on.
     std::map<patch_key_view, std::vector<record_need>, surface_detail::key_less> standing_;
     std::set<patch_need, need_order> carriers_;
-    std::set<patch_key_view, surface_detail::key_less> read_for_carriers_;
+    acquisition_keys read_for_carriers_;
     record_places places_;
     std::optional<effective_surface> looked_;
     std::size_t footprints_ = 0;

@@ -63,16 +63,16 @@ TEST_CASE("a building lists a wall between both of its lines and none that lacks
     CHECK_FALSE(geometry.record(posed_wall::wall(world.low_line, {"lost", {"high", 0, 0}})));
 }
 
-TEST_CASE("a wall has the place of the lines that are here and none when one is missing" *
+TEST_CASE("a wall has the place of the lines that are here, whether the others are unread or missing" *
           doctest::test_suite("map_effective")) {
     const khaoz::fp::FpScope scope;
     posed_wall world;
     const auto wall = posed_wall::wall(world.low_line, world.high_line);
     check_box(record_extent(scope, wall, world.places()), 5, 2, 12, 4);
-    CHECK_FALSE(record_extent(scope, posed_wall::wall(world.low_line, world.hatch), world.places()));
+    check_box(record_extent(scope, posed_wall::wall(world.low_line, world.hatch), world.places()), 5, 2, 7, 2);
     world.unread = "high";
     check_box(record_extent(scope, wall, world.places()), 5, 2, 7, 2);
     world.unread = {};
     world.absent = "high-line";
-    CHECK_FALSE(record_extent(scope, wall, world.places()));
+    check_box(record_extent(scope, wall, world.places()), 5, 2, 7, 2);
 }

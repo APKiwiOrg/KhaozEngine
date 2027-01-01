@@ -12,19 +12,35 @@ internal sealed class MapRecordShapes(Func<string, MapLatticeFrame> frame, Func<
     Func<MapPatchKey, bool> read)
 {
     /// <summary>True when the box around a record touches the ground that <paramref name="touches"/> knows. A wall has the box around its lines, and a link lies where any record does that carries it.
-    /// What stands in a patch that nobody has read does not count yet. A wall or a link that lacks a part has no place.</summary>
-    internal bool LiesOver(MapTopologyRecord record, Func<MapExactRect, bool> touches) => !LacksAPart(record) && record switch
+    /// What stands in a patch that nobody has read does not count yet. A wall that lacks a line has the place of the other one.</summary>
+    internal bool LiesOver(MapTopologyRecord record, Func<MapExactRect, bool> touches) => record switch
     {
         MapVerticalLink link => MapSurfaceReferences.Carriers(link).Any(c => stored(c) is { } carrier and not MapVerticalLink && LiesOver(carrier, touches)),
         MapWallStrip wall => Touches(MapSurfaceReferences.Carriers(wall).Select(stored).OfType<MapBoundaryChain>().SelectMany(Points), touches),
         _ => Touches(Points(record), touches),
     };
-    bool LacksAPart(MapTopologyRecord record) => MapSurfaceReferences.Carriers(record).Any(c => read(c.Anchor) && (record is MapWallStrip ? stored(c) is not MapBoundaryChain : stored(c) is null));
     static bool Touches(IEnumerable<MapExactXz> points, Func<MapExactRect, bool> touches) => points.ToArray() is { Length: > 0 } corners && touches(MapEffectiveGeometry.Bounds(corners));
 
     /// <summary>The patches that nobody has read and that can tell the place of a wall or a link.</summary>
-    internal IEnumerable<MapPatchKey> Elsewhere(MapTopologyRecord record) => LacksAPart(record) ? [] : MapSurfaceReferences.Carriers(record).SelectMany(c =>
+    internal IEnumerable<MapPatchKey> Elsewhere(MapTopologyRecord record) => MapSurfaceReferences.Carriers(record).SelectMany(c =>
         !read(c.Anchor) ? [c.Anchor] : stored(c) is MapWallStrip wall ? Elsewhere(wall) : []);
+
+    /// <summary>True when the slot of a patch or one of the eight slots around it lies over the ground that <paramref name="touches"/> knows, at their real place.</summary>
+    internal bool IsNear(MapPatchKey key, Func<MapExactRect, bool> touches)
+    {
+        const long last = long.MaxValue / MapPatchKey.SlotCells;
+        MapLatticeFrame lattice = frame(key.SurfaceId);
+        MapResourceTransform? stands = pose(MapPrefabChildKind.Surface, key.SurfaceId);
+        var (x, endX) = Around(key.SlotX);
+        var (z, endZ) = Around(key.SlotZ);
+        return Touches(new[] { (x, z), (endX, z), (endX, endZ), (x, endZ) }.Select(corner =>
+        {
+            var local = lattice.WorldXz(MapLatticeAddress.Corner(corner.Item1, corner.Item2));
+            return stands?.Xz(local) ?? local;
+        }), touches);
+
+        static (long From, long To) Around(long slot) => ((Math.Max(slot, 1 - last) - 1) * MapPatchKey.SlotCells, (Math.Min(slot, last - 2) + 2) * MapPatchKey.SlotCells);
+    }
 
     /// <summary>The corners of a record of its own.</summary>
     internal IEnumerable<MapExactXz> Points(MapTopologyRecord record)

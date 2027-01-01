@@ -42,7 +42,15 @@ public sealed partial class SlotGrid
         internal WidgetPart Part;
         internal int Count;
         internal string? CountText;
+        internal float Seconds;
+        internal string? SecondsText;
     }
+
+    /// <summary>The text style for the cooldown countdown, defaulting to slot.count.</summary>
+    public string? CooldownTextStyleName { get; set; }
+
+    /// <summary>Optionally chooses a canvas style for each cell.</summary>
+    public Func<int, string?>? CellStyle { get; set; }
 
     private string SlotStyle => StyleName ?? "slot";
 
@@ -79,7 +87,8 @@ public sealed partial class SlotGrid
         bool occupied = _content.TryGetValue(index, out SlotContent content);
         bool current = paint.Current(_themeUpdate);
         bool drop = current && index == DropTargetSlot;
-        string style = drop ? DropStyleName ?? "slot.drop" : occupied ? SlotStyle : EmptyStyleName ?? "slot.empty";
+        string style = drop ? DropStyleName ?? "slot.drop" :
+            CellStyle?.Invoke(index) ?? (occupied ? SlotStyle : EmptyStyleName ?? "slot.empty");
         StyleState state = WidgetPaint.State(drop ? DropTargetAccepted : !content.Disabled, current && index == PressedSlot,
             hovered: current && index == HoveredSlot || drop);
         _themeSlots.TryGetValue(index, out SlotPaint drawn);
@@ -92,7 +101,7 @@ public sealed partial class SlotGrid
                 drawn.CountText = content.Count > 0 ? content.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
             }
             string? count = CountFormatter is null ? drawn.CountText : CountFormatter(index, content);
-            DrawThemedContent(paint, box, content, count);
+            DrawThemedContent(paint, box, content, count, ref drawn);
         }
         if (DrawSlotContent is { } draw)
         {
@@ -109,23 +118,42 @@ public sealed partial class SlotGrid
         _themeSlots[index] = drawn;
     }
 
-    private void DrawThemedContent(WidgetPaint paint, WidgetBox box, in SlotContent content, string? count)
+    private void DrawThemedContent(WidgetPaint paint, WidgetBox box, in SlotContent content, string? count, ref SlotPaint drawn)
     {
         Rect icon = IconInset == 4 ? box.Content : Inset(box.Bounds, IconInset);
         if (TryResolveIcon(content, out Texture2D texture, out Vector4 uv))
         {
             Vector4 tint = content.Disabled ? DimRgb(content.Tint, DisabledIconDim) : content.Tint;
-            paint.Image(icon, texture, uv, GuiDraw.WithOpacity(tint, Opacity));
+            paint.ContentPicture(box, icon, texture, uv, (Color)tint);
         }
         else if (content.IconId is { } name)
             paint.Icon(box, name, icon, content.Tint);
 
         if (content.Cooldown > 0)
+        {
             paint.Cooldown(icon, content.Cooldown, WidgetPaint.CallerColor(CooldownTint, GuiSurface.DefaultCooldownTint),
                 CooldownStyleName ?? "slot.cooldown", Opacity);
+            float seconds = MathF.Ceiling(content.CooldownSeconds);
+            if (float.IsFinite(seconds) && seconds > 0)
+            {
+                paint.Label(box, icon, CooldownTextStyleName ?? "slot.count",
+                    ResolveSeconds(seconds, ref drawn), ThemeTextAnchor.Centre, 1);
+            }
+        }
         if (!string.IsNullOrEmpty(count))
             paint.Label(box, Inset(box.Bounds, CountPad), CountStyleName ?? "slot.count", count, ThemeTextAnchor.BottomRight,
                 CountScale, CountColor == _initialTheme.Text ? null : (Color)CountColor);
+    }
+
+    private static string ResolveSeconds(float seconds, ref SlotPaint drawn)
+    {
+        seconds = MathF.Ceiling(seconds);
+        if (drawn.Seconds != seconds || drawn.SecondsText is null)
+        {
+            drawn.Seconds = seconds;
+            drawn.SecondsText = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return drawn.SecondsText;
     }
 
     private static Rect Inset(Rect bounds, float pad) =>

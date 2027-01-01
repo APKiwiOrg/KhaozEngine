@@ -108,9 +108,12 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         bool focus = false, bool window = false) =>
         EndBox(BeginBox(bounds, style, state, ref transition, focus, window));
 
-    internal void Content(in ThemeBox draw, IGpuTexture texture, Vector4 bounds, Vector4 uv, bool linear = false)
+    internal void Content(in ThemeBox draw, IGpuTexture texture, Vector4 bounds, Vector4 uv, bool linear = false,
+        Vector4? tint = null)
     {
-        _pictures.Content(texture, Pixels(bounds + new Vector4(draw.Move, 0, 0)), uv, ContentPaint(_styles, draw), linear);
+        ThemeContent content = ContentPaint(_styles, draw);
+        if (tint is { } color) content = content with { Tint = (Primitives.Color)((Vector4)content.Tint * color) };
+        _pictures.Content(texture, Pixels(bounds + new Vector4(draw.Move, 0, 0)), uv, content, linear);
     }
 
     internal static ThemeContent ContentPaint(ThemeStyles styles, in ThemeBox draw)

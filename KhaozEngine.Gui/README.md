@@ -1445,6 +1445,54 @@ until the widget draws in its window again.
 Widgets use the pointer state recorded during Update for the current theme frame and the following one, so Update can run before or after BeginFrame.
 A size equal to the old default leaves sizing to the theme, except that the grid and list honour explicit assignments of their defaults.
 
+### Key screen widgets
+
+Use the window metrics for its title, hit target and body. Pass the footer height to the footer geometry.
+
+```csharp
+var frame = theme.Frame();
+Rect close = PanelFrame.CloseRect(window, 0, frame);
+Rect body = PanelFrame.BodyRect(window, 0, frame);
+Rect footer = PanelFrame.FooterRect(window, frame.FooterHeight, frame);
+PanelFrame.DrawFrame(batch, white, window, metrics: frame);
+PanelFrame.DrawTitle(batch, font, white, window, 0, Strings.Title, showClose: true, metrics: frame);
+ThemeDraw.Box(batch, footer, "window.footer");
+```
+
+Use two to six localized options for a segmented choice. A list with a theme reserves the scrollbar
+under the same geometry used for rows. Drag its thumb or press the track to page.
+
+```csharp
+var choice = new TabBar([Strings.First, Strings.Second], font, choiceBounds) { StyleName = "segment" };
+var list = new ScrollablePanel(listBounds) { Theme = theme, ItemCount = records.Count };
+var row = new ListRow { Theme = theme, Bounds = list.ItemBounds(index), Name = Strings.Name,
+    Detail = Strings.Detail, Value = Strings.Value, Picture = thumbnail, ControlWidth = 30 };
+if (row.Update(pointer)) Select(index);
+row.Draw(batch, white, font);
+```
+
+Supply a trailing value yourself or let the style's bar.loss duration drive it. A grid can choose a
+style per cell and display the remaining cooldown seconds over the sweep.
+
+```csharp
+bar.LossFraction = previousValue;
+bar.FollowLoss = useThemeDuration;
+grid.CellStyle = index => CanAfford(index) ? null : "slot.unavailable";
+grid.SetContent(index, new SlotContent(icon, Vector4.One, cooldown: .4f) { CooldownSeconds = 2 });
+```
+
+A ribbon queues localized messages and advances on real time. Use the key and picture calls to draw
+themed controls with the normal sprite batch.
+
+```csharp
+ribbon.Show(Strings.Title, Strings.Description, thumbnail);
+ribbon.Update(realSeconds);
+ribbon.Draw(batch, white, font);
+Rect sign = ThemeDraw.Key(batch, position, LocalizedText.Raw("1"));
+ThemeDraw.Picture(batch, portraitBounds, "portrait", WidgetState.Selected,
+    portrait, new Vector4(0, 0, 1, 1), Color.White);
+```
+
 ### Theme files
 
 The built-in `plain` theme is available without a folder. Both of its font names, `plain` and `strong`, use the

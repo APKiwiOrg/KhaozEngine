@@ -115,12 +115,14 @@ public sealed class WindowTheme : IFrameTheme
         if (!WidgetMetrics.TryGet(this, style, out var window)) return defaults;
         WidgetMetrics.TryGet(this, "window.title", out var title);
         WidgetMetrics.TryGet(this, "window.close", out var close);
+        WidgetMetrics.TryGet(this, "window.footer", out var footer);
         float side = Math.Max(defaults.CloseSize, Math.Max(close.Minimum.X, close.Minimum.Y));
         return defaults with
         {
             Insets = window.HasPad ? window.Pad : null,
             TitleHeight = Math.Max(side + title.Vertical, Math.Max(title.Minimum.Y, Font("text.title").LineHeight + title.Vertical)),
             CloseSize = side,
+            FooterHeight = Math.Max(footer.Minimum.Y, PartFont("window.footer", ThemePass.Default).LineHeight + footer.Vertical),
             TextPad = title.HasPad ? title.Pad.X : defaults.TextPad,
         };
     }

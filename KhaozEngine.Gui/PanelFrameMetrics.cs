@@ -21,6 +21,9 @@ namespace KhaozEngine.Gui
         /// <summary>Optional frame insets in left, top, right, bottom order.</summary>
         public System.Numerics.Vector4? Insets { get; init; }
 
+        /// <summary>The height reserved for themed window actions.</summary>
+        public float FooterHeight { get; init; }
+
         /// <summary>The title's horizontal alignment in the canvas theme.</summary>
         public GuiAlign? TitleAlignment { get; init; }
 

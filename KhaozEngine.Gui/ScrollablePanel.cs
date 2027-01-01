@@ -249,7 +249,9 @@ namespace KhaozEngine.Gui
             // guard is load-bearing: a header drag that grows the panel moves ContentBounds up past the fixed
             // press-origin, so GetDragDelta's press-origin test would start returning the drag delta and pan the
             // list while the user is only resizing. Latching on _resizing keeps resize and scroll mutually exclusive.
-            float dragY = _resizing || !DragScrollingEnabled ? 0f : pointer.GetDragDelta(content).Y;
+            bool scrollbarOwnsPointer = UpdateScrollbar(pointer);
+            float dragY = scrollbarOwnsPointer || _resizing || !DragScrollingEnabled ? 0f : pointer.GetDragDelta(
+                LayoutTheme is null ? content : RowsBounds).Y;
             if (dragY != 0f)
                 ScrollOffset -= dragY;
 

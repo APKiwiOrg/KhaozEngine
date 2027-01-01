@@ -1484,8 +1484,9 @@ endif()
 add_subdirectory(math)
 
 target_sources(khaoz_native_worlddata_objects PRIVATE
-    map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp map/scene_native.cpp)
-set_property(SOURCE map/scoped_acquisition.cpp map/scene_native.cpp APPEND PROPERTY
+    map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp map/scene_native.cpp
+    map/window_expansion.cpp)
+set_property(SOURCE map/scoped_acquisition.cpp map/scene_native.cpp map/window_expansion.cpp APPEND PROPERTY
     COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapAcquisition 2 --test-suite=map_acquisition)
@@ -1495,7 +1496,7 @@ if(BUILD_TESTING)
         --test-suite=map_acquisition_allocations)
     set_tests_properties(worlddata.MapAcquisition worlddata.MapAcquisitionSeeds worlddata.MapAcquisitionAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture acquisition-directed.tsv acquisition-seeds.tsv)
+    foreach(fixture acquisition-directed.tsv acquisition-seeds.tsv window-ground.json)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
@@ -1779,7 +1780,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_terrain_canonical_memory.cpp")
     khaoz_add_doctest(worlddata.MapTerrainCanonicalAllocations 1 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_terrain_canonical_allocations)
-    khaoz_add_doctest(worlddata.MapTerrainCanonicalSeeds 3 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapTerrainCanonicalSeeds 4 TARGET khaoz_native_map_seed_tests
         --test-suite=map_terrain_canonical_seeds)
     set_tests_properties(worlddata.MapTerrainCanonicalSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/terrain-canonical-directed.tsv"
@@ -1820,7 +1821,7 @@ if(BUILD_TESTING)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_terrain_window.cpp" APPEND PROPERTY
         COMPILE_OPTIONS ${worlddata_fp_environment_options})
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_terrain_window_memory.cpp")
-    khaoz_add_doctest(worlddata.MapTerrainWindow 7 --test-suite=map_terrain_window)
+    khaoz_add_doctest(worlddata.MapTerrainWindow 8 --test-suite=map_terrain_window)
     khaoz_add_doctest(worlddata.MapTerrainWindowAllocations 1 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_terrain_window_allocations)
     set_tests_properties(worlddata.MapTerrainWindow PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

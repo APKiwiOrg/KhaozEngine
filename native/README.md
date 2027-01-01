@@ -4740,7 +4740,11 @@ the files with `KE_MAP_SESSION_OUTPUT`.
 
 [Scoped acquisition](src/worlddata/map/scoped_acquisition.hpp) asks a pinned session to discover a
 window, then follows record references by depth, anchor and ordinal ID. Only an unread anchor
-charges the record depth and read allowances. It captures the surfaces used by geometry and follows
+charges the record depth and read allowances. [`window_expansion`](src/worlddata/map/window_expansion.hpp)
+chooses the records: a patch that the window meets gives all of them and asks what touches it, and any
+other patch gives only what the window needs. Such a patch is `space_patch_read::aside`. Its payload is
+whole, `map_effective_view::holds` tells which of its records count, and the terrain mesh takes its paint
+for the fade and none of its faces. The acquisition captures the surfaces used by geometry and follows
 paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
 An unposed footprint skips cells outside the exact touching range when every corner of its slot is

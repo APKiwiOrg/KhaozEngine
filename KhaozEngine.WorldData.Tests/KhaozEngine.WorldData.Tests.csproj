@@ -10,6 +10,7 @@
     <None Include="../native/tests/fixtures/json/*" Link="Fixtures/json/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/*.tsv" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/session-document.json" Link="Fixtures/map/session-document.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/window-ground.json" Link="Fixtures/map/window-ground.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/water-scoped-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/prefab-inventory-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/prefab-instance-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
@@ -25,6 +26,7 @@
     <Compile Include="../KhaozEngine.MapDoc.Tests/Spaces/CaveFixtures.cs" Link="Map/Shared/CaveFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Spaces/MixedResolutionFixtures.cs" Link="Map/Shared/MixedResolutionFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Storage/ScopeFixtures.cs" Link="Map/Shared/ScopeFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Storage/WindowGroundFixtures.cs" Link="Map/Shared/WindowGroundFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Editing/ConversionFixtures.cs" Link="Map/Shared/ConversionFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Spaces/FilteredSurfaceSourceFixtures.cs" Link="Map/Shared/FilteredSurfaceSourceFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterCaveFixtures.cs" Link="Map/Shared/WaterCaveFixtures.cs" />

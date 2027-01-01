@@ -48,7 +48,7 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
                 Scene.MapSceneAdmission.Current?.ReserveBytes(checked(512L + 192L * MapSurfaceSourcePreparation.Vertices(record)));
                 IEnumerable<MapExactXz> vertices = record switch
                 {
-                    MapPrismDomain prism => PrismPoints(prism),
+                    MapPrismDomain prism => MapEffectiveGeometry.Outline(context, prism),
                     MapSpaceFootprint footprint => footprint.SlotCells.SelectMany(c => MapEffectiveGeometry.CellPolygon(context, footprint.Lattice, c)),
                     MapHorizontalOpening opening => opening.SlotCells.SelectMany(c => MapEffectiveGeometry.CellPolygon(context, opening.Patch, c)),
                     MapBoundaryChain chain => chain.Vertices.Select(v => MapEffectiveGeometry.Vertex(context, v.Vertex)),
@@ -62,18 +62,6 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
         _records = records.AsReadOnly();
         _recordCapacity = records.Capacity;
         PreparationOwnership = preparation?.Complete(IndexBytes);
-    }
-    IEnumerable<MapExactXz> PrismPoints(MapPrismDomain prism)
-    {
-        var addresses = prism.Footprint.Rects.SelectMany(r => new[] { MapLatticeAddress.Corner(r.MinX, r.MinZ),
-            MapLatticeAddress.Corner(r.MaxX, r.MinZ), MapLatticeAddress.Corner(r.MaxX, r.MaxZ), MapLatticeAddress.Corner(r.MinX, r.MaxZ) })
-            .Concat(prism.Footprint.Rings.SelectMany(r => r.Vertices));
-        foreach (var address in addresses)
-        {
-            var point = prism.Footprint.Frame.WorldXz(address);
-            var world = EffectiveContext.Point(MapPrefabChildKind.Record, prism.Id, new(point.X, default, point.Z));
-            yield return new(world.X, world.Z);
-        }
     }
     MapExactRect Bounds(MapSurfacePatch patch)
     {
@@ -103,7 +91,7 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
     public IMapSurfaceAcquisitionSession OpenAcquisition(MapSurfaceScope scope) => new Acquisition(this, scope);
 
     sealed class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations,
-        IMapDigestedPayloadSession
+        IMapDigestedPayloadSession, IMapPlacedSession
     {
         readonly MapPatchDigests _handed = new();
         public string? TakeDigest(MapSurfacePatch payload) => _handed.Take(payload);
@@ -135,6 +123,7 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
             surface = _source.Surfaces.FirstOrDefault(s => s.Id == surfaceId);
             return surface is not null;
         }
+        public bool Meets(MapSurfacePatch patch) => _source._bounds.TryGetValue(patch.Key, out var bounds) && _scope.WorldRectangle().Touches(bounds);
         public MapPatchFindResult FindPatches()
         {
             ObjectDisposedException.ThrowIf(_disposed, this);

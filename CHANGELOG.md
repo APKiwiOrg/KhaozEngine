@@ -19,6 +19,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   all ground between its rooms. A link stands at its roof now, and a group comes with its links and buildings. A tool that
   counts what a window holds, such as its objects, reads or bytes, finds fewer there. A roof that such a building names
   stays a roof in every window. **Breaking.** `MapSceneResourceMetadata.Bounds` can be null.
+- A window of a map no longer follows connected ground from patch to patch. It read every patch of a long row, and more
+  than eight in a row refused it with `MaxRecordDepth`. It takes in the patches that it lies over, what touches them
+  and what those records name. A patch that is read for one record gives that record and its heights: its other records
+  are not in the window, and the terrain there is not drawn. Neither is the ground next to it that a scene holds only
+  for the fade at a common edge. A view, an editor view included, shows no ground of a patch that its window does not
+  lie over. A wall strip or an opening that takes its heights from another patch now brings that patch, where the
+  window refused before. The digest of a window (`MapReadWitness.ScopedDigest`) changes where it got smaller. The
+  engine saves it nowhere. **Breaking** for a tool that reads records or drawn terrain of patches outside of its
+  window.
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object of a map is a roof in every window as soon as the map or any of its buildings names it, also when that

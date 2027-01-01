@@ -274,6 +274,16 @@ partial-window key, and makes acquisition incomplete. Incident-only remote ancho
 when ordinary references and spatial payload selection do not discover them. Missing, corrupt and
 unloaded data never become known-empty facts.
 
+A patch that the window lies over gives all its records, and with them each record that touches it, wherever that
+record is stored. Any other patch is read because a record needs it, and gives that record, the records that it names,
+each room whose ring (`MapPrismDomain`) meets the window, the ring of each room that the window holds, because a room
+without its ring refuses every point, and in placed buildings each wall strip and vertical link whose chain, opening or
+portal the window holds. A chain's `SourcePatch` and an opening's `Patch` are read for their
+heights alone. So a window does not grow along a row of connected ground. The payload of such a patch is whole. Its
+other records are not in `Witness.Records`, `TryRecord` answers `Unloaded` for them, and
+`NativeMapTerrain.Prepare` uses the paint of the patch at a common edge and draws none of its faces. The same goes for
+the neighbours that the window did not read and only the scene holds for that fade.
+
 The session shares candidate, directory/index visit, metadata and range allowances across all three
 phases. Stored and captured implementations charge visits before cache checks, metadata before inspection,
 range bookkeeping before work, and decode attempts before I/O. Metadata and range allowances are separate,

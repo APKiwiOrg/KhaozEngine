@@ -57,9 +57,9 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
     public IMapSurfaceAcquisitionSession OpenAcquisition(MapSurfaceScope scope) => new Acquisition(this, scope);
 
     sealed partial class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations,
-        IMapDigestedPayloadSession
+        IMapDigestedPayloadSession, IMapPlacedSession
     {
-        sealed record Part(IMapSurfaceAcquisitionSession Session, IReadOnlySet<string> Ids);
+        sealed record Part(IMapSurfaceAcquisitionSession Session, IReadOnlySet<string> Ids, MapSurfaceScope Scope);
         readonly MapComposedSurfaceSource _source;
         readonly MapSurfaceScope _scope;
         readonly List<Part> _parts = new();
@@ -110,7 +110,7 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
                         session.Dispose();
                         throw refusal;
                     }
-                    _parts.Add(new(session, ids));
+                    _parts.Add(new(session, ids, request));
                     // Several parts share one ceiling only while every native session reports its work before doing it.
                     _unobservable = Unobservable(session, pages: groups.Length > 1, work: groups.Length > 1 || generated);
                     if (_unobservable is not null) break;
@@ -127,11 +127,17 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
                 if (generated)
                 {
                     var session = source._generated.OpenAcquisition(scope with { SharedBudget = budget });
-                    _parts.Add(new(session, source._generated.Surfaces.Select(s => s.Id).ToHashSet(StringComparer.Ordinal)));
+                    _parts.Add(new(session, source._generated.Surfaces.Select(s => s.Id).ToHashSet(StringComparer.Ordinal), scope));
                     Observe(session, ref pageOpaque, ref workOpaque);
                 }
             }
             catch { Dispose(); throw; }
+        }
+        public bool Meets(MapSurfacePatch patch)
+        {
+            var part = Owner(patch.Key.SurfaceId)!;
+            return part.Session is IMapPlacedSession placed ? placed.Meets(patch) : MapSurfaceRanges.Rectangle(patch).Overlaps(
+                MapSurfaceRanges.Cells(part.Scope.WorldRectangle(), _source.EffectiveContext.Surface(patch.Key.SurfaceId).Frame));
         }
         Part? Owner(string id) => _parts.FirstOrDefault(p => p.Ids.Contains(id));
         public bool TryGetSurface(string id, out MapSurfaceRef? surface)

@@ -6,11 +6,13 @@
 #include "worlddata/map/ground_topology.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/scene_demand.hpp"
+#include "worlddata/map/surface_session.hpp"
 #include "worlddata/map/terrain_boundary.hpp"
 #include "worlddata/map/terrain_canonical.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -187,6 +189,27 @@ TEST_CASE("acquired terrain faces preserve their exact geometry, order and first
         }
     }
     CHECK(count == 60);
+}
+
+TEST_CASE("a window knows and builds its own walls and none of a patch that it read for one record" *
+          doctest::test_suite("map_terrain_canonical_seeds")) {
+    constexpr static std::array roles{surface_role::support_floor, surface_role::ceiling};
+    const auto map = accepted(open_map::from_file("fixtures/map/window-ground.json"));
+    space_scope scope{};
+    scope.minimum = {0.75F, 0.25F};
+    scope.maximum = {1.25F, 0.75F};
+    scope.roles = roles;
+    const auto session = accepted(surface_session::open(map->lease(), scope));
+    const auto window = accepted(scoped_acquisition::acquire(*session, {scope}));
+    REQUIRE(window->view().status == space_acquire_status::complete);
+    CHECK(window->view().record({"wall", {"ground", 0, 0}}).status == surface_patch_status::present);
+    CHECK(window->view().record({"far-wall", {"ground", 20, 0}}).status == surface_patch_status::unloaded);
+    const auto faces = accepted(capture_terrain(window->view(), map_terrain_trace::admission()));
+    const auto built = [&](std::string_view owner) {
+        return std::ranges::any_of(faces.rows, [&](const auto* row) { return row->key.owner == owner; });
+    };
+    CHECK(built("wall"));
+    CHECK_FALSE(built("far-wall"));
 }
 
 TEST_CASE("sparse and disabled terrain and competing limits match managed capture" *

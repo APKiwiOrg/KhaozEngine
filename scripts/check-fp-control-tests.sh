@@ -63,8 +63,8 @@ fail=0
 violation() { echo "check-fp-control-tests: $1" >&2; fail=1; }
 fatal() { echo "check-fp-control-tests: $1" >&2; exit 2; }
 tab=$(printf '\t')
-# Everything is read from Git's own store, because on a Mac a virus scanner looks at every file that is opened, and
-# 17,000 of them took a minute. For --tree a private index takes up what the work tree changed.
+# Everything is read from Git's own store, because opening every file takes a minute on a machine that scans each open.
+# For --tree a private index takes up what the work tree changed.
 if [ "$mode" = --tree ]; then
   objects=$(git rev-parse --path-format=absolute --git-path objects)
   cp "$(git rev-parse --git-path index)" "$TMP/index" || fatal 'could not copy the index'
@@ -105,7 +105,7 @@ join_() {
 # name, or an extern or partial method named for it. A half is a partial class of the fixture's name.
 setter_pattern="\"($SETTERS)\"|(extern|partial)[^;=]*[^A-Za-z0-9_]($SETTERS)[[:space:]]*\\("
 half_pattern='partial[[:space:]]+class[[:space:]]+WaterFloatingPointEnvironment([^A-Za-z0-9_]|$)'
-# Plain words, because the regular expressions of a Mac's Git take twenty times as long.
+# Plain words, because the regular expressions of Git on macOS take twenty times as long.
 words=$(printf '%s\n' "$SETTERS|WaterFloatingPointEnvironment" | tr '|' '\n')
 search -lF -e "$words" -- '*.cs' > "$TMP/candidates"
 join_ "$TMP/candidates" "$TMP/joined"

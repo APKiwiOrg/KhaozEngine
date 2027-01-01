@@ -24,7 +24,7 @@ def tracked(root, *paths, accept=lambda _: True, working=False):
     def names(*args):
         return subprocess.check_output([*git, "ls-files", "-z", *args, "--", *paths]).decode("utf-8").split("\0")
 
-    # A search for untracked files opens every folder, which takes a minute where a virus scanner looks at each of them.
+    # A search for untracked files opens every folder, which takes a minute on a machine that scans each open.
     changes = {path for path in names("-m", "-d") if path and accept(path)} if working else set()
     blobs = []
     for entry in filter(None, names("-s")):

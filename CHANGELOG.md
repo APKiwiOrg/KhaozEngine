@@ -30,6 +30,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   as that floor lies within one slot of 64 cells of the window. The digest of a window (`MapReadWitness.ScopedDigest`)
   and the dependency digest of its plants change where it got smaller. The engine saves neither. **Breaking** for a tool
   that reads records, drawn terrain or collision of patches outside of its window.
+- `MapQueryLimits.MaxPageReads` is 128 by default. It was 32. A window holds the ground just beside its border whole, so
+  it reads more, and over ground with a patch in every square the old default refused nearly every window. The checks
+  that follow from this limit, `MaxPageMetadataChecks` and `MaxPageRangeOperations`, grow with it. The digest of a window
+  with the default limits changes, and the engine saves none. A caller that wants the old limit names it.
 - A window over ground with a footprint in each patch and another floor beside it opens. It could be refused as
   `Corrupt` with `ReferenceMissing`, although the map is right, because a scene did not ask for the neighbours of a
   patch that it had read before for one record alone.

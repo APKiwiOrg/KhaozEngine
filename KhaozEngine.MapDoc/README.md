@@ -3093,7 +3093,7 @@ global decoded inventory. `MapPreparedInputLease` owns selected decoded material
 present, known-empty and unavailable resources. `CompleteForScope` certifies the requested acquisition,
 not the whole world. Scope defaults admit 4096 selected resources, 256 patch scopes, 262,144 prepared
 faces and 67,108,864 prepared bytes before work. Point-query limits remain 256 patches, 4096 faces,
-64 intersections, 32 page reads, 64 record reads and depth 8. Explicit `MapQueryLimits` propagate through
+64 intersections, 128 page reads, 64 record reads and depth 8. Explicit `MapQueryLimits` propagate through
 nested native acquisition, dependency closure and retained foliage, water, cluster and membership scopes.
 
 Scene windows use the spatial index to find nearby standalone and generated paint. Capture widens each paint patch's

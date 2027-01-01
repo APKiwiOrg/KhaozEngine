@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime;
 using System.Runtime.CompilerServices;
 using Xunit;
 using Xunit.Sdk;
@@ -103,6 +104,34 @@ public sealed class AllocationMeasurementTests
         Assert.Equal("ended region", failure.Description);
         Assert.NotNull(failure.RuntimeReason);
         region.Dispose();
+    }
+
+    [Fact]
+    public void ACollectionBeforeTheWindowOpensTheRegionAgain()
+    {
+        int openings = 0;
+        using var region = AllocationRegion.Start("early collection", opened: () => { if (++openings == 1) GC.Collect(); });
+        region.Dispose();
+        Assert.True(openings > 1, "The region was not opened again.");
+    }
+
+    [Fact]
+    public void ARegionThatNeverLastsUntilTheWindowIsRefused()
+    {
+        var refusal = Assert.Throws<AllocationMeasurementException>(() => AllocationRegion.Start("lost openings", opened: GC.Collect));
+        Assert.Equal(AllocationMeasurementRefusal.RegionEnded, refusal.Reason);
+        Assert.Equal("lost openings", refusal.Description);
+        Assert.Null(refusal.ProcessBytes);
+        Assert.NotEqual(GCLatencyMode.NoGCRegion, GCSettings.LatencyMode);
+    }
+
+    [Fact]
+    public void ACollectionAfterTheWindowDoesNotInvalidateIt()
+    {
+        using var region = AllocationRegion.Start("late collection");
+        region.Closing = GC.Collect;
+        region.Dispose();
+        Assert.NotEqual(GCLatencyMode.NoGCRegion, GCSettings.LatencyMode);
     }
 
     [Fact]

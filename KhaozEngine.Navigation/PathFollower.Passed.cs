@@ -10,23 +10,15 @@ public sealed partial class PathFollower
     // 1.5e-5 m, above a strict 1e-5 m radius, so a body on the line would otherwise miss by rounding alone.
     const double PassedLateralFloatSteps = 4d;
 
-    /// <summary>
-    /// Whether the feet have passed the waypoint at <paramref name="index"/> on a straight run. It must be a
-    /// <see cref="NavPath.IsCollinearPassThrough"/> waypoint on the agent's layer (when the follower has a
-    /// space), the feet must sit at or beyond it along the line to its successor, and their lateral distance
-    /// from that line must be at most <see cref="PathFollowConfig.AcceptRadius"/> plus four float steps at the
-    /// largest absolute coordinate involved. All geometry runs in double precision.
-    /// </summary>
-    bool PassedWaypoint(int index, Vector2 feetXz, int? agentLayer)
+    /// <summary>Whether the feet have passed a collinear waypoint, within the accept radius and four float steps of
+    /// the line to its successor.</summary>
+    bool PassedWaypoint(int index, Vector2 feetXz)
     {
         if (!_path!.IsCollinearPassThrough(index))
             return false;
 
         IReadOnlyList<NavWaypoint> waypoints = _path.Waypoints;
         NavWaypoint waypoint = waypoints[index];
-        if (agentLayer is not null && waypoint.Layer != agentLayer.Value)
-            return false;
-
         Vector2 w = waypoint.Position;
         Vector2 n = waypoints[index + 1].Position;
         double dx = (double)n.X - w.X;

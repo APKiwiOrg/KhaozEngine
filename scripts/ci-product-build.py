@@ -257,6 +257,13 @@ def read_repository():
     return Repository(manifest, graph, canonical, outside, registered_native_projects(graph), world_data['test_projects'])
 
 
+def write_test_solutions(folder, name, roots, covered):
+    """Write the roots whose native tests run in other jobs of this run apart from the rest."""
+    for suffix, selected in (('default', set(roots) - covered), ('covered', set(roots) & covered)):
+        if selected:
+            write_solution(folder / f'{name}-{suffix}.slnx', selected)
+
+
 def partition_tests(tests, weights, seconds_per_part, max_parts):
     seconds = sum(weights[root] for root in tests)
     count = min(max_parts, len(tests), (seconds + seconds_per_part - 1) // seconds_per_part)
@@ -376,23 +383,21 @@ def plan(args, repository):
                               | ({'linux-arm64'} if arm64 else set()))
     if args.solutions:
         args.solutions.mkdir(parents=True, exist_ok=True)
+        covered = native_projects if args.native_covered else set()
         write_solution(args.solutions / 'product.slnx', build)
-        write_solution(args.solutions / 'tests.slnx', tests)
+        write_test_solutions(args.solutions, 'tests', tests, covered)
         write_solution(args.solutions / 'output.slnx', outputs)
         water = [*manifest['water-kernel']['roots'], PHYSICS_CANARY]
         write_solution(args.solutions / 'water.slnx', water)
         write_solution(args.solutions / 'arm64-build.slnx', {*water, *arm64_tests})
-        write_solution(args.solutions / 'arm64-tests.slnx', arm64_tests)
+        write_test_solutions(args.solutions, 'arm64-tests', arm64_tests, covered)
         selected_windows = set(windows_roots)
         if windows_part := getattr(args, 'windows_test_part', None):
             index, total = windows_part
             if total != len(windows_parts) or index > total:
                 raise ValueError(f'Expected one of {len(windows_parts)} Windows test parts, got part {index} of {total}')
             selected_windows = set(windows_parts[index - 1])
-            covered = selected_windows & native_projects if args.windows_native_covered else set()
-            for name, roots in (('windows-default', selected_windows - covered), ('windows-covered', covered)):
-                if roots:
-                    write_solution(args.solutions / f'{name}.slnx', roots)
+            write_test_solutions(args.solutions, 'windows', selected_windows, covered)
         write_solution(args.solutions / 'windows-build.slnx', selected_windows)
         windows_roots = sorted(selected_windows)
     routes, reasons, pr_rids, ordinary, pr_full, pr_full_skips, pr_suites = {}, {}, [], True, False, (), []
@@ -432,8 +437,8 @@ def argument_parser():
                        help='Build and test only this part of the selected test roots')
     parts.add_argument('--windows-test-part', type=test_part, metavar='INDEX/TOTAL',
                        help='Write the Windows Release build and test solutions for this part')
-    parser.add_argument('--windows-native-covered', action='store_true',
-                        help='Omit native traits in projects covered by separate managed native Windows jobs')
+    parser.add_argument('--native-covered', action='store_true',
+                        help='Write the projects whose native tests run in the native jobs of this run into solutions of their own')
     parser.add_argument('--include-candidate-gate', action='store_true',
                         help='Include extra build roots for the Product CI Vulkan candidate gate')
     parser.add_argument('--native-base', default='', help='Pull request or merge group base for native stage reuse')

@@ -1,5 +1,3 @@
-using System;
-
 namespace KhaozEngine.Navigation;
 
 /// <summary>Native searches leased to one planner's requests. Nothing here has the size of the map.</summary>
@@ -20,16 +18,10 @@ internal abstract class NavNativeWorkspaces : LeasedPlanWorkspaces
     internal void GiveUp(int slot)
     {
         if (_searches[slot] is not { } search) return;
-        try
-        {
-            search.Settle();
-        }
-        catch (Exception error) when (error is InvalidOperationException or OutOfMemoryException)
-        {
-            // The slot must still reach the next request, so a search that cannot let go is replaced.
-            search.Dispose();
-            _searches[slot] = null;
-        }
+        if (search.TrySettle()) return;
+        // The slot must still reach the next request, so a search that cannot let go is replaced.
+        search.Dispose();
+        _searches[slot] = null;
     }
 
     private protected sealed override void ClearWorkspaces()

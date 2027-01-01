@@ -480,13 +480,15 @@ class WorkflowTests(unittest.TestCase):
                     outcomes = run.with_results(document["jobs"], {"changes": scope, **results})
                     ran = {name for name, result in outcomes.items() if result != "skipped"} - {"changes"}
                     self.assertEqual(expected, ran - (calls if cancelled else set()))
-                    *_, marker, report = document["jobs"]["report"]["steps"]
+                    steps = document["jobs"]["report"]["steps"]
+                    marker, = (step for step in steps if step.get("id") == "cancellation")
+                    report, = (step for step in steps if "scripts/nightly.py" in step.get("run", ""))
                     if run.holds(run.condition(marker["if"])):
                         run.values[f"steps.{marker['id']}.outputs.cancelled"] = "true"
                     self.assertEqual(cancelled, run.text(report["env"]["CANCELLED"]) == "true")
 
     def test_a_result_is_green_only_when_every_job_passed(self):
-        step = self.jobs["report"]["steps"][-1]
+        step, = (step for step in self.jobs["report"]["steps"] if "scripts/nightly.py" in step.get("run", ""))
         for metal in ("success", "failure", "cancelled", "skipped"):
             for tooling, strict, scope in product(("success", "failure"), repeat=3):
                 run = ScopedRun({"needs.changes.result": scope, "needs.metal.result": metal, "needs.tooling.result": tooling,

@@ -13,6 +13,7 @@ namespace KhaozEngine.Tests.Movement;
 public class ContactDropPhysicalEvidenceTests(ITestOutputHelper output)
 {
     // #1711. Area views retain the terrain policy through later source ownership installation and rebinding.
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Theory]
     [InlineData("source")]
     [InlineData("view")]
@@ -53,8 +54,8 @@ public class ContactDropPhysicalEvidenceTests(ITestOutputHelper output)
         navigation.PrepareTerrainDescents();
         Assert.Equal(terrainLinks.Length, source.Terrain.CertificateCountForTests);
 
-        var link = terrainLinks.Single(link => ContactDropProof.Feet(source.Space.Layers[link.FromLayer], link.FromX, link.FromZ) == fixture.From &&
-            ContactDropProof.Feet(source.Space.Layers[link.ToLayer], link.ToX, link.ToZ) == fixture.To);
+        var link = terrainLinks.Single(link => ContactDropProof.Feet(source.Graph.Space.Layers[link.FromLayer], link.FromX, link.FromZ) == fixture.From &&
+            ContactDropProof.Feet(source.Graph.Space.Layers[link.ToLayer], link.ToX, link.ToZ) == fixture.To);
         var traversal = new NavDropTraversal(link, fixture.From, fixture.To);
         var body = new MoveState { Position = fixture.From + Vector3.UnitY * tuning.CapsuleHalfHeight, Grounded = true, SpeedScale = 1 };
         Assert.Equal(RangeMoveStatus.Dropping, ContactDropPreview.Prove(navigation, traversal, body, tuning, false,
@@ -95,8 +96,8 @@ public class ContactDropPhysicalEvidenceTests(ITestOutputHelper output)
         var navigation = source.ExcludingAreas(1);
         var control = source.ExcludingAreas(2).Planner.FindPath(fixture.From, fixture.To, tuning.CapsuleRadius, PathQueryBudget.Default);
         Assert.Equal(NavPathStatus.Complete, control.Status);
-        var link = source.Graph.Links.Single(link => ContactDropProof.Feet(source.Space.Layers[link.FromLayer], link.FromX, link.FromZ) == fixture.From &&
-            ContactDropProof.Feet(source.Space.Layers[link.ToLayer], link.ToX, link.ToZ) == fixture.To);
+        var link = source.Graph.Links.Single(link => ContactDropProof.Feet(source.Graph.Space.Layers[link.FromLayer], link.FromX, link.FromZ) == fixture.From &&
+            ContactDropProof.Feet(source.Graph.Space.Layers[link.ToLayer], link.ToX, link.ToZ) == fixture.To);
         var traversal = new NavDropTraversal(link, fixture.From, fixture.To);
         var body = new MoveState { Position = fixture.From + Vector3.UnitY * tuning.CapsuleHalfHeight, Grounded = true, SpeedScale = 1 };
         Assert.Equal(RangeMoveStatus.Dropping, ContactDropPreview.Prove(source, traversal, body, tuning, false, 1f / 30, fixture.Context, new()));
@@ -122,7 +123,7 @@ public class ContactDropPhysicalEvidenceTests(ITestOutputHelper output)
             new GroundProfileOptions { MaxDropMetres = 6 });
         Assert.True(nav.Footprint.Accepts(fixture.From));
         Assert.True(nav.Footprint.Accepts(fixture.To));
-        Assert.Empty(ContactDropCandidates.Generate(nav.Space.Layers, nav.Graph.Layers, ContactTerrainFixture.Tuning, 6));
+        Assert.Empty(ContactDropCandidates.Generate(nav.Graph.Space.Layers, nav.Graph.Layers, ContactTerrainFixture.Tuning, 6));
         var corridor = new NavDropFootprint(nav.Footprint, ContactTerrainFixture.Tuning, fixture.From, fixture.To, 6);
         Assert.False(corridor.Certify());
         Assert.DoesNotContain(nav.Graph.Links, link => link.Kind == KhaozEngine.Navigation.NavLinkKind.Drop);

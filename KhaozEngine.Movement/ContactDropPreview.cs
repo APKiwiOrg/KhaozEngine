@@ -40,14 +40,14 @@ internal static class ContactDropPreview
             feet = AbsoluteFeet(result, tuning);
             if (!Accepted(result, tuning, context) || !corridor.Contains(feet) ||
                 (double)highest - feet.Y > navigation.MaxDropMetres ||
-                result.ContactFirstAirLandingFeet is { } first && !Target(navigation.Space, traversal, first + frame.PhysicsOrigin))
+                result.ContactFirstAirLandingFeet is { } first && !Target(navigation.Graph.Space, traversal, first + frame.PhysicsOrigin))
                 return Status(result, RangeMoveStatus.Blocked);
             bool supported = Supported(result);
             flew |= !result.State.State.Grounded || result.ContactAirLanded;
             if (supported && !flew) highest = MathF.Max(highest, feet.Y);
             else if (supported)
             {
-                if (!Target(navigation.Space, traversal, feet)) return RangeMoveStatus.Blocked;
+                if (!Target(navigation.Graph.Space, traversal, feet)) return RangeMoveStatus.Blocked;
                 landed = true;
             }
             else if (result.State.State.Grounded || landed) return RangeMoveStatus.Blocked;
@@ -56,7 +56,7 @@ internal static class ContactDropPreview
                 if (slice + 1 >= steps) return RangeMoveStatus.Blocked;
                 held = context.PredictContactStep(result.State, Vector2.Zero, run, dt, tuning, basis, corridor, playerInput);
                 feet = AbsoluteFeet(held, tuning);
-                return Accepted(held, tuning, context) && Supported(held) && Target(navigation.Space, traversal, feet) &&
+                return Accepted(held, tuning, context) && Supported(held) && Target(navigation.Graph.Space, traversal, feet) &&
                     corridor.Contains(feet) && GroundTraversalProbe.Near(feet, traversal.LandingFeet) &&
                     (double)highest - feet.Y <= navigation.MaxDropMetres
                     ? RangeMoveStatus.Dropping : Status(held, RangeMoveStatus.Blocked);

@@ -10,6 +10,7 @@ namespace KhaozEngine.Tests.Movement;
 
 public sealed partial class MoveToRangePlanningTests
 {
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Fact]
     public void PendingRefreshOfSupportedDropHoldsAndRetainsTheStallWindow()
     {

@@ -28,7 +28,7 @@ internal sealed class ContactTerrainCommandDriver
             GoalRetargetTolerance = 0.1f,
             ReplanCooldownSeconds = 30
         };
-        if (point) _point = new(navigation.Planner, config, navigation.Space);
+        if (point) _point = new(navigation.Planner, config, navigation.Graph.Space);
         else _region = new(navigation, config);
     }
 

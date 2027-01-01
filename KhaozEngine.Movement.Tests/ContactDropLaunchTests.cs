@@ -10,6 +10,7 @@ namespace KhaozEngine.Tests.Movement;
 
 public class ContactDropLaunchTests
 {
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Fact]
     public void LiveBlockerBeforeLaunchReturnsBlockedWithoutDeparting()
     {
@@ -41,15 +42,16 @@ public class ContactDropLaunchTests
         var tuning = ContactDropFixture.Tuning with { Water = new(WaterTraversalMode.SurfaceSwimmer) };
         using var fixture = new ContactDropFixture(tuning: tuning, water: MovementWaterField.Level("world", 0.985f, 0.01f));
         var nav = fixture.Capture.BuildProfile(tuning, default, new GroundProfileOptions { MaxDropMetres = 6 });
-        NavLink link = Assert.Single(nav.Space.Links, link => link.Kind == NavLinkKind.Drop &&
+        NavLink link = Assert.Single(nav.Graph.Space.Links, link => link.Kind == NavLinkKind.Drop &&
             link.FromX == 2 && link.FromZ == 1 && link.ToX == 3 && link.ToZ == 1);
-        var traversal = new NavDropTraversal(link, ContactDropProof.Feet(nav.Space.Layers[link.FromLayer], link.FromX, link.FromZ),
-            ContactDropProof.Feet(nav.Space.Layers[link.ToLayer], link.ToX, link.ToZ));
+        var traversal = new NavDropTraversal(link, ContactDropProof.Feet(nav.Graph.Space.Layers[link.FromLayer], link.FromX, link.FromZ),
+            ContactDropProof.Feet(nav.Graph.Space.Layers[link.ToLayer], link.ToX, link.ToZ));
         var body = new MoveState { Position = traversal.StartFeet + Vector3.UnitY * tuning.CapsuleHalfHeight, Grounded = true };
         Assert.Equal(RangeMoveStatus.Blocked, ContactDropPreview.Prove(nav, traversal, body, tuning, false, 1f / 30,
             fixture.Context, new ContactDropPredictionBasis()));
     }
 
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Fact]
     public void RootedDropAlignmentDoesNotLatchGroundStall()
     {
@@ -68,6 +70,7 @@ public class ContactDropLaunchTests
         }
     }
 
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Theory]
     [InlineData("body")]
     [InlineData("one-bit")]

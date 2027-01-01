@@ -21,7 +21,7 @@ internal sealed class ContactTerrainProfileBuild
     {
         _evidence = evidence; _tuning = tuning; _sources = new(evidence, navigation);
         _slopeCos = MathF.Cos(tuning.MaxSlopeRadians);
-        _sharp = ContactDropCandidates.Enumerate(navigation.Space.Layers, navigation.Graph.Layers, tuning, allowance).ToHashSet();
+        _sharp = ContactDropCandidates.Enumerate(navigation.Graph.Space.Layers, navigation.Graph.Layers, tuning, allowance).ToHashSet();
         Candidates = ContactTerrainDropCandidates.Generate(navigation, evidence, _sources, tuning, allowance);
     }
     internal void Register(ContactNavigationProof proof)

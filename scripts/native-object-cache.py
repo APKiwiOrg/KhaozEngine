@@ -2,25 +2,33 @@
 """Decide what a Product CI run may reuse, take over and save of the native builds."""
 
 import argparse
+from datetime import datetime, timedelta, timezone
+from functools import cache
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 from urllib.parse import quote
+from zipfile import BadZipFile
 
 RESOLVER = runpy.run_path(str(Path(__file__).with_name("resolve-native-stage.py")))
-from native_object_policy import (CACHE_ENTRIES, LIBRARY_RUNS, LINUX_RIDS, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS,
-                                  byte_check_passed, library_runs, switched_off)
+from native_object_policy import (CACHE_ENTRIES, CLEAN_TITLE, COMPARE_JOB, COMPARED_RIDS, LIBRARY_RUNS, LINUX_RIDS,
+                                  MAC_RID, NO_PARTNER_STEP, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS,
+                                  byte_check_passed, cache_prefix, library_runs, switched_off)
 from native_source import NATIVE, git_command, pack_source_identity
-from native_stage import (domain_set, inventory_files, read_inventory, require_fresh_objects, sha256, validate,
+from native_object_cache import mac_cache_digest
+from native_stage import (domain_set, inventory_files, object_reuse_count, read_inventory, require_fresh_objects, sha256, validate,
                           write_inventory)
 
 REPO = RESOLVER["REPO"]
 StageUnavailable = RESOLVER["StageUnavailable"]
+MAC_RECEIPT_MAX_BYTES = 256 * 1024
+MAC_OBJECT_ROW = re.compile(r"([0-9a-f]{64})  ((?:[A-Za-z0-9_.+-]+/)*[A-Za-z0-9_.+-]+\.(?:o|pch))")
 
 
 def shipping_domains():
@@ -44,16 +52,26 @@ def output(name, value):
     print(f"{name}={value if isinstance(value, str) else json.dumps(value, separators=(',', ':'))}")
 
 
+@cache
+def library_listing():
+    return RESOLVER["github_object"](LIBRARY_RUNS)
+
+
+@cache
+def library_jobs(run_id, attempt, head):
+    return RESOLVER["jobs_in_attempt"](run_id, attempt, head)
+
+
 def confirmed_rids():
     """The platforms that the newest library run of main found nothing wrong with. Without any there is no cache."""
-    listing = RESOLVER["github_object"](LIBRARY_RUNS)
+    listing = library_listing()
     for run in library_runs(listing["workflow_runs"], REPO):
         if run["status"] != "completed":
             # A rerun takes back the verdict of its run, and an older green run must not stand in for it.
             if run["run_attempt"] > 1:
                 return set()
             continue
-        jobs = RESOLVER["jobs_in_attempt"](run["id"], run["run_attempt"], run["head_sha"])
+        jobs = library_jobs(run["id"], run["run_attempt"], run["head_sha"])
         # A run that a newer one replaced while it waited has no job and judged nothing.
         if not jobs and run["conclusion"] == "cancelled" and run["run_attempt"] == 1:
             continue
@@ -61,6 +79,77 @@ def confirmed_rids():
     if listing["total_count"] > len(listing["workflow_runs"]):
         raise ValueError("The newest library run is older than the listed runs")
     return set(LINUX_RIDS)
+
+
+def mac_comparison(run, attempt):
+    """The status and age of the finished comparison of one attempt."""
+    for job in library_jobs(run["id"], attempt, run["head_sha"]):
+        if job["name"] != COMPARE_JOB + MAC_RID or job["conclusion"] not in {"success", "failure"}:
+            continue
+        steps = {step["name"] for step in job["steps"] if step["conclusion"] == "success"}
+        if NO_PARTNER_STEP in steps:
+            continue
+        status = ("equal" if job["conclusion"] == "success" else
+                  "different" if "Record a Mac object difference" in steps else "unreadable")
+        return status, datetime.now(timezone.utc) - datetime.fromisoformat(job["completed_at"])
+    return None, None
+
+
+def mac_comparisons():
+    for run in library_runs(library_listing()["workflow_runs"], REPO):
+        if run["display_title"] != CLEAN_TITLE:
+            continue
+        last = run["run_attempt"]
+        if run["status"] != "completed":
+            # A rerun takes back the verdict of its run, and an older equal one must not stand in for it.
+            if last > 1:
+                yield run, "open", None
+            continue
+        for attempt in range(last, 0, -1):
+            status, age = mac_comparison(run, attempt)
+            # Of a cancelled run or a replaced attempt only a red comparison counts.
+            if status and (status != "equal" or attempt == last and run["conclusion"] != "cancelled"):
+                yield run, status, age
+                break
+
+
+def mac_verdict():
+    red = None
+    for run, status, age in mac_comparisons():
+        if status == "equal":
+            return run, age, red
+        red = red or (run, status)
+    return None, None, red
+
+
+def mac_reuse_refusal(passing, age, red):
+    if red:
+        run, status = red
+        return f"[Product CI]({run_url(run['id'])}) {'is being rerun' if status == 'open' else 'had a red Mac comparison'}"
+    if passing is None:
+        return "no equal Mac comparison"
+    if age > timedelta(days=7):
+        return "the last equal comparison is more than seven days old"
+
+
+def mac_night(args):
+    if args.report:
+        passing, age, red = mac_verdict()
+        last = f"[Product CI]({run_url(passing['id'])}), {age.total_seconds() / 86400:.1f} days old" if passing else "none"
+        reason = mac_reuse_refusal(passing, age, red)
+        if MAC_RID in read_switch_issues():
+            reason = f"{reason}; the Mac switch issue is open" if reason else "the Mac switch issue is open"
+        summarize(f"Last passing Mac object comparison: {last}. Reuse {'off: ' + reason if reason else 'on'}.")
+        landing = native_landing()
+        runs = RESOLVER["github_object"](f"actions/workflows/native-library.yml/runs?head_sha={landing}&event=push&branch=main")
+        keys = RESOLVER["github_object"](f"actions/caches?key={cache_prefix('build', MAC_RID)}&ref=refs/heads/main")
+        if not {str(run['id']) for run in runs['workflow_runs']} & {entry['key'].rsplit('-', 1)[-1] for entry in keys['actions_caches']}:
+            summarize(f"::warning::The newest native landing {landing[:12]} has no Mac object cache entry.")
+        return
+    run, status, age = next((found for found in mac_comparisons() if found[1] != "open"), (None, None, None))
+    # The artifacts of a landing live seven days, so an equal comparison is refreshed while its partner still exists.
+    output("build", status in {None, "unreadable"} or status == "equal" and age > timedelta(days=4)
+           or RESOLVER["checkout_identity"](run["head_sha"])[0]["native_inputs"] != pack_source_identity()["native_inputs"])
 
 
 def foreign_refs():
@@ -72,11 +161,16 @@ def foreign_refs():
                   if RESOLVER["github_object"](CACHE_ENTRIES + quote(ref))["total_count"])
 
 
+def read_switch_issues():
+    return switched_off(RESOLVER["github_object"](f"issues?labels={SWITCH_LABEL}&state=open&per_page=100"))
+
+
 def switch(_args):
     off = set(LINUX_RIDS)
+    mac_reuse = False
     if os.environ["GITHUB_EVENT_NAME"] in REUSE_EVENTS:
         try:
-            issues = switched_off(RESOLVER["github_object"](f"issues?labels={SWITCH_LABEL}&state=open&per_page=100"))
+            issues = read_switch_issues()
             unconfirmed = set(LINUX_RIDS) - confirmed_rids()
             if unconfirmed:
                 summarize(f"The newest library run on main did not confirm {', '.join(sorted(unconfirmed))}, "
@@ -88,7 +182,15 @@ def switch(_args):
             off = set(LINUX_RIDS) if foreign else issues | unconfirmed
         except Exception as error:  # Any doubt about the switch compiles everything.
             summarize(f"The object cache switch could not be read, so this run compiles everything: {error}")
+        else:
+            if not foreign and MAC_RID not in issues:
+                try:
+                    mac_reuse = mac_reuse_refusal(*mac_verdict()) is None
+                except (*RESOLVER["INVALID_INVENTORY"], RESOLVER["GitHubTransientFailure"],
+                        subprocess.CalledProcessError) as error:
+                    summarize(f"The Mac object verdict could not be read: {error}")
     output("reuse", [rid for rid in LINUX_RIDS if rid not in off])
+    output("mac-reuse", mac_reuse)
     output("hash", os.environ["IMAGE_HASH"])
 
 
@@ -105,19 +207,68 @@ def differing_files(fresh, partner, rid):
                   if path not in listed[0] or path not in listed[1] or sha256(fresh / path) != sha256(partner / path))
 
 
+def mac_objects(folder, source, reused):
+    receipt, manifest = (folder / name for name in ("qualified-build.json", "shipping-objects.txt"))
+    if receipt.stat().st_size > MAC_RECEIPT_MAX_BYTES or manifest.stat().st_size > 2 * 1024 * 1024:
+        raise ValueError("Mac object evidence is too large")
+    record = json.loads(receipt.read_text())
+    if record["rid"] != MAC_RID or record["source"] != source or object_reuse_count(MAC_RID, record) != reused:
+        raise ValueError("Mac build receipt differs from the qualified stage")
+    toolchain = record["mac_toolchain"]
+    for field, pattern in (("digest", r"[0-9a-f]{64}"), ("compiler", r"[A-Za-z0-9 .()+/-]{1,160}"),
+                           ("sdk", r"[A-Za-z0-9 .()+/-]{1,160}")):
+        if not re.fullmatch(pattern, toolchain[field]):
+            raise ValueError("Invalid Mac toolchain")
+    objects = {}
+    for line in manifest.read_text().splitlines():
+        match = MAC_OBJECT_ROW.fullmatch(line)
+        if not match or ".." in match[2] or "." in match[2].split("/") or match[2] in objects:
+            raise ValueError("Invalid Mac object digest list")
+        objects[match[2]] = match[1]
+    objects = {path: digest for path, digest in objects.items() if path.endswith(".o")}
+    if not objects:
+        raise ValueError("Mac object digest list contains no shipping objects")
+    return toolchain, objects
+
+
+def mac_upload(folder, record, name, *, request_seconds=60):
+    producer = record["producer"]
+    job = RESOLVER["github_object"](f"actions/jobs/{producer['job']}")
+    if (job["id"], job["run_id"], job["name"], job["conclusion"]) != (
+            producer["job"], producer["run"], f"Build: native-{MAC_RID}", "success"):
+        raise ValueError("Mac artifact does not come from the qualified stage job")
+    upload = RESOLVER["logged_upload"](job, RESOLVER["rows_for_job"](job), name)
+    return RESOLVER["download_verified"](upload, folder, request_seconds=request_seconds)
+
+
+def mac_differences(folder, fresh, record):
+    mac_upload(folder, record, f"native-results-{MAC_RID}")
+    toolchain, objects = mac_objects(folder, record["producer_source"], record["reused_objects"])
+    clean, expected = fresh
+    if clean["digest"] != toolchain["digest"]:
+        summarize(f"Mac toolchains differ: clean {clean['compiler']} with {clean['sdk']} ({clean['digest'][:12]}), "
+                  f"landing {toolchain['compiler']} with {toolchain['sdk']} ({toolchain['digest'][:12]}).")
+        return None
+    return sorted(f"objects/{MAC_RID}/{path}" for path in objects.keys() | expected.keys()
+                  if objects.get(path) != expected.get(path))[:32]
+
+
 def commit_and_parents(commit):
     return set(subprocess.check_output([*git_command(NATIVE), "rev-list", "--parents", "-n", "1", commit],
                                        text=True).split())
 
 
+def native_landing():
+    # HEAD can be a later commit that left native/ alone. A merge names main before it first, then its pull request.
+    return subprocess.check_output([*git_command(NATIVE), "rev-list", "--first-parent", "-n", "1", "HEAD", "--", "native"],
+                                   text=True).strip()
+
+
 def landing_heads():
     """The heads of the runs that tested the landing of these native inputs."""
-    # HEAD can be a later commit that left native/ alone. A merge names main before it first, then its pull request.
-    git = git_command(NATIVE)
-    landing = subprocess.check_output([*git, "rev-list", "--first-parent", "-n", "1", "HEAD", "--", "native"],
-                                      text=True).strip()
-    commit, _, *merged = subprocess.check_output([*git, "rev-list", "--parents", "-n", "1", landing], text=True).split()
-    return {commit, *merged}
+    commit, *parents = subprocess.check_output([*git_command(NATIVE), "rev-list", "--parents", "-n", "1", native_landing()],
+                                              text=True).split()
+    return {commit, *parents[1:]}
 
 
 def rerun_runs(heads, listed):
@@ -154,6 +305,7 @@ def compare(args):
     domains = shipping_domains()
     fresh = args.stage.resolve(strict=True)
     require_fresh_objects(validate(fresh, domains, {rid}, source, require_current_commit=True))
+    clean_objects = mac_objects(args.results, source, 0) if rid == MAC_RID else None
     # A listing that fails raises here, so it never reads as a run without a partner.
     runs = [run for run in RESOLVER["successful_runs"]() if run["event"] in REUSE_EVENTS]
     heads = landing_heads()
@@ -166,11 +318,21 @@ def compare(args):
         libraries = [library_of([run], temp, domains, source, rid, refused) for run in landing]
         refused.extend(rerun_runs(heads, {run["databaseId"] for run in runs}))
         stands_in = not any(libraries) and not refused
-        if stands_in:
+        if stands_in and rid != MAC_RID:
             libraries = [library_of(others, temp, domains, source, rid, refused)]
         for stage, record in filter(None, libraries):
             producer, reused = record["producer"], record["reused_objects"] or 0
-            differences = differing_files(fresh, stage, rid)
+            try:
+                differences = (mac_differences(stage.parent / "results", clean_objects, record) if rid == MAC_RID
+                               else differing_files(fresh, stage, rid))
+            except RESOLVER["ArtifactUnavailable"]:
+                continue
+            except (*RESOLVER["INVALID_INVENTORY"], BadZipFile, RESOLVER["GitHubTransientFailure"],
+                    subprocess.CalledProcessError) as error:
+                refused.append({"run": producer["run"], "reason": str(error)})
+                continue
+            if differences is None:
+                continue
             compared.append((differences, {
                 "run": producer["run"], "attempt": producer["attempt"], "commit": record["producer_source"]["commit"],
                 "reused_objects": reused}))
@@ -204,19 +366,61 @@ def landing_runs_first():
     return sorted(RESOLVER["successful_runs"](), key=lambda run: run["headSha"] not in near)
 
 
+def prepare_mac_cache(folder, record):
+    size = mac_upload(folder, record, f"native-objects-build-{MAC_RID}", request_seconds=180)
+    receipt = folder / "qualified-build.json"
+    if receipt.stat().st_size > MAC_RECEIPT_MAX_BYTES:
+        raise ValueError("Mac object receipt is too large")
+    built = json.loads(receipt.read_text())
+    if (built["rid"], built["source"], object_reuse_count(MAC_RID, built)) != (
+            MAC_RID, record["producer_source"], record["reused_objects"]):
+        raise ValueError("The Mac object folder does not describe the tested landing")
+    toolchain = built["mac_toolchain"]["digest"]
+    if not re.fullmatch(r"[0-9a-f]{64}", toolchain):
+        raise ValueError("The Mac object folder lacks a toolchain digest")
+    (folder / "cache.sha256").write_text(mac_cache_digest(folder))
+    receipt.unlink()
+    summarize(f"Verified {size:,} bytes of Mac objects from {run_url(record['producer']['run'])}.")
+    return toolchain
+
+
+def promote_mac(args):
+    source = pack_source_identity()
+    candidates = [run for run in landing_runs_first() if run["event"] in REUSE_EVENTS]
+    destination = args.destination.resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+        work = Path(temp)
+        _, record = hosted_stage(work / "stage", shipping_domains(), source, MAC_RID, work / "proof.json", candidates,
+                                 tree=source["tree"], allow_reused_objects=True)
+        folder = work / "objects"
+        toolchain = prepare_mac_cache(folder, record)
+        producer = record["producer"]
+        candidate = next(run for run in candidates if run["databaseId"] == producer["run"])
+        job = RESOLVER["producer"](RESOLVER["attempt_jobs"](candidate), f"Build: native-{MAC_RID}")
+        if job["id"] != producer["job"]:
+            raise ValueError("A newer Product CI attempt replaced the Mac object producer")
+        if RESOLVER["github_object"]("git/ref/heads/main")["object"]["sha"] != source["commit"]:
+            raise ValueError("Main advanced before this Mac object folder could be promoted")
+        folder.rename(destination)
+    output("toolchain", toolchain)
+
+
 def takeover(args):
     source = pack_source_identity()
     domains = shipping_domains()
     args.destination.mkdir(parents=True, exist_ok=True)
     producers = {}
+    runs = landing_runs_first()
     for rid in TAKEOVER_RIDS:
         with tempfile.TemporaryDirectory(dir=args.destination) as temp:
             try:
                 # The same tree is every source and script byte for byte, whichever commit and event built it.
                 stage, record = hosted_stage(Path(temp) / "stage", domains, source, rid, Path(temp) / "proof.json",
-                                             landing_runs_first(), tree=source["tree"])
-            except (StageUnavailable, RESOLVER["GitHubTransientFailure"]) as error:
-                summarize(f"`{rid}`: no library from nothing of this tree to take over, so it is built. {error}")
+                                             runs, tree=source["tree"], allow_reused_objects=rid == MAC_RID)
+                object_reuse_count(rid, record)
+            except (ValueError, StageUnavailable, RESOLVER["GitHubTransientFailure"]) as error:
+                summarize(f"`{rid}`: no qualified library of this tree to take over, so it is built. {error}")
                 continue
             shutil.move(stage, args.destination / rid)
             producer = record["producer"]
@@ -231,9 +435,11 @@ def verify_takeover(args):
     stage = args.stage.resolve(strict=True)
     source = pack_source_identity()
     domains = shipping_domains()
-    require_fresh_objects(validate(stage, domains, {args.rid}, source))
-    entries = read_inventory(stage)
+    entries = validate(stage, domains, {args.rid}, source)
+    if args.rid != MAC_RID:
+        require_fresh_objects(entries)
     entry = entries[args.rid]
+    object_reuse_count(args.rid, entry)
     origin = entry["source"]
     if (origin["tree"], origin["native_inputs"]) != (source["tree"], source["native_inputs"]):
         raise ValueError(f"The {args.rid} stage was built from another tree than {source['commit']}")
@@ -268,9 +474,12 @@ def main():
 
     command("switch", switch)
     added = command("compare", compare)
-    added.add_argument("--rid", required=True, choices=LINUX_RIDS)
+    added.add_argument("--rid", required=True, choices=COMPARED_RIDS)
     added.add_argument("--stage", required=True, type=Path)
+    added.add_argument("--results", type=Path)
     added.add_argument("--finding", required=True, type=Path)
+    command("mac-night", mac_night).add_argument("--report", action="store_true")
+    command("promote-mac", promote_mac).add_argument("destination", type=Path)
     command("takeover", takeover).add_argument("destination", type=Path)
     taken = {"verify-takeover": command("verify-takeover", verify_takeover), "world-data": command("world-data", world_data)}
     for added in taken.values():
@@ -280,9 +489,12 @@ def main():
     args = parser.parse_args()
     try:
         return args.handler(args) or 0
-    except (*RESOLVER["INVALID_INVENTORY"], StageUnavailable, RESOLVER["GitHubTransientFailure"],
+    except (*RESOLVER["INVALID_INVENTORY"], BadZipFile, StageUnavailable, RESOLVER["GitHubTransientFailure"],
             subprocess.CalledProcessError) as error:
-        print(f"native-object-cache: {error}", file=sys.stderr)
+        if args.handler == mac_night and args.report:
+            summarize(f"Mac object cache status is unavailable: {error}")
+        else:
+            print(f"native-object-cache: {error}", file=sys.stderr)
         return 1
 
 

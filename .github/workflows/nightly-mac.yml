@@ -140,3 +140,9 @@ jobs:
           DUE: ${{ needs.changes.outputs.run }}
           GREEN: ${{ needs.changes.result == 'success' && needs.metal.result == 'success' && needs.tooling.result == 'success' && needs.strict-header.result == 'success' }}
         run: python3 -B scripts/nightly.py mac report
+      - name: Report the Mac object comparison
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/native-object-cache.py mac-night --report

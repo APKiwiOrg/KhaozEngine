@@ -110,6 +110,8 @@ struct connected_areas {
 
 class block_body;
 [[nodiscard]] connected_areas connect_stands(const block_body& body);
+/// The spread of each stand that has all its neighbours in the block, or nothing when none of these has any.
+[[nodiscard]] std::vector<float> spread_rests(const block_body& body);
 
 /// One body in one block.
 class block_body {
@@ -135,6 +137,14 @@ class block_body {
     }
     [[nodiscard]] uint8_t steps(uint32_t surface) const noexcept { return steps_[surface]; }
     [[nodiscard]] float resting(uint32_t surface) const noexcept { return resting_[surface]; }
+    /// How far a body at rest in the column of this stand can be from the height in its middle. Infinite at the border
+    /// of the block, because the stands beside it lie in another one.
+    [[nodiscard]] float spread(uint32_t surface, direction column) const noexcept {
+        if (static_cast<unsigned>(column.x - 1) >= block_side - 2 ||
+            static_cast<unsigned>(column.z - 1) >= block_side - 2)
+            return std::numeric_limits<float>::infinity();
+        return spreads_.empty() ? 0.0F : spreads_[surface];
+    }
     [[nodiscard]] bool noted(uint32_t surface) const noexcept { return noted_.at(surface); }
     /// The rank in a neighbour column that lies in the same layer as this stand, or no_rank. The surface is the
     /// stand's.
@@ -174,7 +184,7 @@ class block_body {
     std::shared_ptr<const surface_columns> columns_;
     row_marks closed_, noted_, linked_;
     std::vector<uint8_t> steps_;
-    std::vector<float> resting_;
+    std::vector<float> resting_, spreads_;
     /// The first rank of each noted stand above its directions.
     std::vector<uint32_t> notes_;
     std::vector<uint8_t> note_ranks_;
@@ -183,6 +193,14 @@ class block_body {
     std::vector<refusal_plane> refusals_;
     connected_areas areas_;
 };
+
+/// The stand in a column of a block that is nearest to a height, and the lower one of two at the same distance.
+struct near_stand {
+    uint8_t rank{no_rank};
+    float height{std::numeric_limits<float>::quiet_NaN()};
+    float distance{std::numeric_limits<float>::infinity()};
+};
+[[nodiscard]] near_stand nearest_stand(const block_body& body, direction column, float height) noexcept;
 
 /// What the blocks of one file share: where they are from and what the file relied on.
 struct block_source {
@@ -203,6 +221,10 @@ class block : public retired_nav {
     [[nodiscard]] const digest256& digest() const noexcept { return digest_; }
     [[nodiscard]] const block_source& source() const noexcept { return *source_; }
     [[nodiscard]] const surface_columns& ground() const noexcept { return *ground_; }
+    /// The columns that the footprint of a body reads. Heights that no captured surface has only carry the ranks.
+    [[nodiscard]] const surface_columns& read_by(const block_body& body) const noexcept {
+        return body.own() == own_columns::stands ? *ground_ : body.columns();
+    }
     [[nodiscard]] std::span<const water_facts> water() const noexcept { return water_; }
     [[nodiscard]] std::span<const block_body> bodies() const noexcept { return bodies_; }
     /// Without what the blocks of one file share.

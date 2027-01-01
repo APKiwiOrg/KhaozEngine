@@ -99,6 +99,16 @@ class FloorAuditTests(unittest.TestCase):
             generator.update(directory=str(real), output="CMakeFiles/native.dir/cmake_pch.hxx.pch")
             audit_target_flags("osx-arm64", [generator])
 
+    def test_accepts_the_apple_clang_timestamp_option_for_jolt_only(self):
+        directory = Path(__file__).resolve().parent / "build"
+        baseline = CASES["osx-arm64"][0]
+        row = entry("library.cpp", (*baseline, "-Xclang", "-fno-pch-timestamp"))
+        row.update(directory=str(directory), output="CMakeFiles/Jolt.dir/library.cpp.o")
+        audit_target_flags("osx-arm64", [row])
+        row["output"] = "CMakeFiles/native.dir/library.cpp.o"
+        with self.assertRaises(ValueError):
+            audit_target_flags("osx-arm64", [row])
+
     def test_requires_baseline_evidence_for_each_production_rid(self):
         for rid in CASES:
             for entries in ([], [entry("baseline.cpp", ())]):

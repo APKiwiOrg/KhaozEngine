@@ -33,6 +33,10 @@ template <class Ground> void ground_route<Ground>::start(const selection& select
     } else {
         reads_.begin(question_.search.block_limit, question_.search.close_missing);
         ground_.select({selected.owner, selected.body, selected.areas, &reads_}, question_.search.radius);
+        chosen_from_.clear();
+        if (const auto& goal = question_.search.goal; goal.kind == goal_kind::cells)
+            chosen_from_.note(*selected.owner,
+                              ground_.inside(ground_.region(0, goal.anchor, goal.extent), goal.anchor, goal.extent));
     }
     if (ground_.empty()) {
         finish(route_state::finished);
@@ -48,6 +52,10 @@ void ground_route<Ground>::take_list(const selection& selected, bool close_missi
 {
     const bool holds =
         state_ == route_state::running || state_ == route_state::missing_block || state_ == route_state::finished;
+    if (holds && !chosen_from_.same_in(*selected.owner)) {
+        invalidate();
+        return;
+    }
     const bool closing = close_missing && !question_.search.close_missing;
     question_.search.close_missing |= close_missing;
     if (state_ == route_state::changed || (holds && closing)) {
@@ -156,10 +164,13 @@ template <class Ground>
 void ground_route<Ground>::check_route() noexcept
     requires(!Ground::whole_map)
 {
-    const auto missing = missing_under(ground_.world(), ground_.selected().body, question_.search.start, result_.route);
+    // A search that closes missing blocks keeps the footprint clear of them and nothing more.
+    const auto reach = question_.search.close_missing ? route_reach::footprint : route_reach::rests;
+    const auto missing =
+        missing_under(ground_.world(), ground_.selected().body, question_.search.start, result_.route, reach);
     if (!missing)
         return;
-    // A question that closes missing blocks takes no step over one, so this one went after the step.
+    // It takes no step over one, so this one went after the step.
     if (question_.search.close_missing) {
         invalidate();
         return;
@@ -193,7 +204,7 @@ template <class Ground> std::size_t ground_route<Ground>::storage_bytes() const 
         if constexpr (Ground::whole_map)
             return std::size_t{0};
         else
-            return reads_.storage_bytes();
+            return reads_.storage_bytes() + chosen_from_.storage_bytes();
     }();
     return workspace_.storage_bytes() - sizeof(workspace_) + straightening_.storage_bytes() +
            cells_.capacity() * sizeof(node) + block_storage;
@@ -233,20 +244,31 @@ bool ground_route<Ground>::admit(endpoint_request<Ground>& endpoint, uint64_t li
         pay({weight, endpoint_work + static_cast<std::size_t>(next)}, endpoint.step(count), spent);
         return !waits();
     }
-    if (!endpoint.result())
+    const bool closed = [&] {
+        if constexpr (Ground::whole_map)
+            return false;
+        else
+            return !endpoint.result() && stage_ == stage::admit_goal &&
+                   ground_.closed_goal(question_.search.goal).has_value();
+    }();
+    if (waits())
+        return false;
+    if (!endpoint.result() && !closed)
         finish(route_state::finished);
     else if (stage_ == stage::admit_start && question_.search.goal.kind == goal_kind::point) {
         endpoint_.emplace(ground_, question_.search.goal.anchor);
         stage_ = stage::admit_goal;
     } else {
-        begin_search(ground_.selected());
+        begin_search(ground_.selected(), closed);
     }
     return true;
 }
 
-template <class Ground> void ground_route<Ground>::begin_search(const selection& selected) {
+template <class Ground> void ground_route<Ground>::begin_search(const selection& selected, bool goal_closed) {
     endpoint_.reset();
-    search_.emplace(workspace_).begin(selected, question_.search);
+    auto request = question_.search;
+    request.goal_closed = goal_closed;
+    search_.emplace(workspace_).begin(selected, request);
     stage_ = stage::search;
 }
 
@@ -343,10 +365,8 @@ void route_query::take_list(const world_view& selected, bool close_missing) {
     world_->take_list(selected, close_missing);
     if (world_->state() != route_state::changed)
         held_world_ = selected;
-    else {
-        held_world_.owner.reset();
-        held_world_.pin.reset();
-    }
+    else
+        drop_list();
 }
 
 void route_query::unclaim() noexcept {
@@ -371,9 +391,13 @@ void route_query::evict_world(const world_hold& held) noexcept {
     if (held_world_.pin.get() == &held) {
         world_->invalidate();
         change_reported_ = false;
-        held_world_.owner.reset();
-        held_world_.pin.reset();
+        drop_list();
     }
+}
+
+void route_query::drop_list() noexcept {
+    held_world_.owner.reset();
+    held_world_.pin.reset();
 }
 
 uint64_t route_query::run(uint64_t quota) {
@@ -384,6 +408,8 @@ uint64_t route_query::run(uint64_t quota) {
     const auto spent = world_->run(quota, meter_);
     if (held_world_.pin && held_world_.pin->changed())
         evict_world(*held_world_.pin);
+    else if (world_->state() == route_state::changed)
+        drop_list();
     return spent;
 }
 

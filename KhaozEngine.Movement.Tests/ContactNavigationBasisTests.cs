@@ -26,7 +26,7 @@ public class ContactNavigationBasisTests
         Assert.Equal(MovementAvailability.Unresolved, failure.Availability);
         Assert.IsAssignableFrom<InvalidOperationException>(failure);
         unresolved = false;
-        Assert.NotEmpty(capture.BuildProfile(Tuning, default).Space.Layers);
+        Assert.NotEmpty(capture.BuildProfile(Tuning, default).Graph.Space.Layers);
     }
 
     [Fact]

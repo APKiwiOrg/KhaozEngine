@@ -6,6 +6,8 @@ from .steps import Step, python
 from .tree import is_compiled
 
 TIDY = "native/scripts/tidy-source.py"
+# What TIDY makes the precompiled header of a local lint with.
+LINT_HEADER = ("native/scripts/lint_header.py", "native/cmake/precompiled/standard.hpp")
 # Words in the path or the text of a source that only a Mac compiles, or compiles in part.
 MAC_PATH, MAC_TEXT = re.compile(r"\.mm?$|metal|cocoa"), re.compile(r"\b(?:__APPLE__|__emutls_\w+|metal_stdlib)\b")
 
@@ -46,7 +48,7 @@ class Tidy(Step):
     def files(self):
         gate, source = self.gate, self.details["source"]
         return [gate.build.files_read(source), gate.build.units[source].arguments,
-                gate.tree.files["native/.clang-tidy"], gate.tree.files[TIDY]]
+                *(gate.tree.files.get(path) for path in ("native/.clang-tidy", TIDY, *LINT_HEADER))]
 
     def tools(self):
         return [self.gate.tools.describe(*self.gate.tools.clang_tidy(), "--version"), *self.gate.tools.compiler()]
@@ -56,6 +58,8 @@ class Tidy(Step):
 
     def perform(self, log):
         gate = self.gate
-        self.call(log, *python(TIDY), "-p", gate.build.folder / "lint", gate.root / self.details["source"],
+        # Nobody else lints what only a Mac compiles, so a final run takes no header that could hide something.
+        header = ["--without-header"] if gate.options.final else []
+        self.call(log, *python(TIDY), *header, "-p", gate.build.folder / "lint", gate.root / self.details["source"],
                   environment={"CLANG_TIDY": gate.tools.clang_tidy()[0]})
         return {}

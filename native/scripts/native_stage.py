@@ -85,10 +85,12 @@ def object_reuse_count(rid, record):
     return count
 
 
-def require_fresh_objects(entries):
+def require_fresh_objects(entries, *, allow_carried=True):
     for rid, entry in entries.items():
         if count := object_reuse_count(rid, entry):
             raise StageRefusal("REUSED_OBJECTS", f"{rid} reused {count} compiled objects", rid=rid, actual=count)
+        if not allow_carried and "taken_over" in entry:
+            raise StageRefusal("CARRIED_STAGE", f"{rid} took over a stage from another run", rid=rid)
 
 
 def check_entry(rid, entry, domains, abi, recipe):

@@ -54,13 +54,23 @@ void folder_scene_loads::before_load() const {
         throw scene_refused{scene_status::invalid, refusal(reason::prefab_state_unreadable).operation("FolderLoad")};
 }
 
-void folder_scene_loads::prepare_once(const square_window& window) {
+void folder_scene_loads::prepare_once(const scene_box& box) {
     if (counts_.windows != 0)
         return;
+    const auto window = squares_touched(box);
+    // Each patch under the window is read in a search of its own, which is one cell wider and so takes in the patches
+    // beside it. What touches those stands in the next square again. A floor with cells over a metre has wider patches,
+    // and their squares come when somebody asks.
+    constexpr std::int32_t rings = 2, lowest = -32768, highest = 32767;
+    const auto searched =
+        squares_touched({box.min_x - 1, box.min_y, box.min_z - 1, box.max_x + 1, box.max_y, box.max_z + 1});
+    const square_window around{
+        {std::max(searched.first.x - rings, lowest), std::max(searched.first.z - rings, lowest)},
+        {std::min(searched.last.x + rings, highest), std::min(searched.last.z + rings, highest)}};
     guarded([&] {
         before_load();
         ++counts_.windows;
-        if (const auto failure = squares_.load(window))
+        if (const auto failure = squares_.load(window, around))
             throw folder_refused(*failure);
         return true;
     });

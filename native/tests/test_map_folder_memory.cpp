@@ -328,7 +328,7 @@ TEST_CASE("the squares of a window charge what they take") {
 /// the answer that the caller keeps for the next question.
 std::ptrdiff_t ask_for_ground(folder_scene_loads& loads, const scene_box& box, std::string_view floor) {
     const charge_watch watch(loads.budget());
-    loads.prepare_once(squares_touched(box));
+    loads.prepare_once(box);
     const auto found =
         loads.settled([&](folder_scene_rows& rows) { return rows.touching(box, scene_channels::terrain); });
     REQUIRE_FALSE(found.empty());

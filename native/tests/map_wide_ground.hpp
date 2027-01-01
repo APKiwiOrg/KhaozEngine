@@ -21,14 +21,22 @@
 
 namespace khaoz::worlddata::map::test_folder {
 
+/// What the made-up map has beside its strips.
+enum class wide_form : std::uint8_t {
+    strips,
+    /// A wall whose two lines stand two squares to the left and to the right of square 0, 0, and the wall itself in the
+    /// first square. No mesh can show it.
+    long_wall,
+    /// Ground up to all four borders of each square in the place of its strip.
+    whole_squares
+};
+
 /// Writes a made-up map in both formats, with the models of river. A strip of level ground lies through the middle of
 /// each square but two, in one patch, and on the border to the next square in the east a wall stands in both. The patch
 /// of square 0, 0 of a second floor with cells of 4 m lies under the squares around 2, 2, with a line of its own there.
-/// The two lines of the long wall, which no mesh can show, stand two squares to the left and to the right of square 0,
-/// 0, and the wall itself in the first square.
 class wide_ground {
   public:
-    wide_ground(std::filesystem::path folder, const square_window& window, bool long_wall)
+    wide_ground(std::filesystem::path folder, const square_window& window, wide_form form)
         : folder_(std::move(folder)) {
         std::filesystem::create_directories(folder_ / "ten/pages");
         std::filesystem::create_directory(folder_ / "ten/pieces");
@@ -45,7 +53,7 @@ class wide_ground {
                 std::vector<std::string> rows;
                 if (x == 0 && z == 0)
                     rows.push_back(coarse_patch());
-                rows.push_back(patch_row({x, z}, window, long_wall));
+                rows.push_back(patch_row({x, z}, window, form));
                 for (const auto& row : rows)
                     patches.append(patches.size() == 1 ? "" : ",").append(row);
                 const std::vector<std::string_view> texts(rows.begin(), rows.end());
@@ -131,7 +139,8 @@ class wide_ground {
         return patch_text(key, {24, 4}, {chain("coarse-wall", key, {{37, -40}, {37, -39}, {37, -38}})});
     }
 
-    static std::string patch_row(square_place square, const square_window& window, bool long_wall) {
+    static std::string patch_row(square_place square, const square_window& window, wide_form form) {
+        const bool long_wall = form == wide_form::long_wall;
         // The rows of the floor run to the south, so its slots count the other way round.
         const auto slot_x = square.x, slot_z = -1 - square.z;
         const auto key = patch_key("floor", slot_x, slot_z);
@@ -152,7 +161,7 @@ class wide_ground {
         if (square.x < window.last.x)
             records.push_back(chain("wall_" + std::to_string(square.x) + "_" + std::to_string(square.z), key,
                                     {at(62), at(63), at(64), at(65), at(66)}));
-        return patch_text(key, {28, 8}, records);
+        return patch_text(key, form == wide_form::whole_squares ? level_cells{0, 64} : level_cells{28, 8}, records);
     }
 
     void write(const std::string& name, std::string_view text) const {

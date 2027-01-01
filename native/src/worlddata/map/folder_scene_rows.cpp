@@ -88,9 +88,12 @@ void not_loaded::add(const not_loaded& other) {
 }
 
 square_window squares_touched(const scene_box& box) noexcept {
+    // A scene widens the box of a thing by one of these and a rounding step, so a window can touch a thing that ends
+    // just before it. Twice as much stands above every rounding.
+    constexpr double margin = 2.0 / pose_quantum;
     const auto square = [](double at) { return static_cast<std::int32_t>(std::clamp(at, -32768.0, 32767.0)); };
-    const auto low = [&](double metres) { return square(std::ceil(metres / square_metres) - 1); };
-    const auto high = [&](double metres) { return square(std::floor(metres / square_metres)); };
+    const auto low = [&](double metres) { return square(std::ceil((metres - margin) / square_metres) - 1); };
+    const auto high = [&](double metres) { return square(std::floor((metres + margin) / square_metres)); };
     return {{low(box.min_x), low(box.min_z)}, {high(box.max_x), high(box.max_z)}};
 }
 

@@ -7631,8 +7631,9 @@ is refused with the operation `FolderScene`, never answered as if nothing was th
 
 `folder_scene_rows` never loads. What nobody has read is the answer `not_loaded`, with the squares, reach pages or names
 that are missing. `folder_scene_loads::settled` loads them and asks again, so a reader sees only complete answers. The
-squares of a window come in one go with the first question about a box. Every file goes through that class, and it ends a
-window in one place: a damaged file is `corrupt`, a save that ran is `stale`, too little room is `capacity_exceeded`
+squares of a window come in one go with the first question about a box, with two rings of squares around them: a patch
+under the window is read together with the patches beside it, and those end in the next square. Only a floor with cells
+over a metre needs more. Every file goes through that class, and it ends a window in one place: a damaged file is `corrupt`, a save that ran is `stale`, too little room is `capacity_exceeded`
 with `MaxFolderBytes`. After `end_reading` every load is refused.
 
 What touches the patches under a window is looked up for all of them at once. A patch beside the window is read for one

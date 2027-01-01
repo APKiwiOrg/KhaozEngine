@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -108,8 +109,11 @@ void write_pose(std::ostream& out, const std::optional<space_pose>& pose) {
 
 /// Everything that a window holds of its ground. A floor without any cell is the one entry that may differ, and the
 /// digest over all patches of a floor stands only in format 9.
-std::string ground_of(const map_effective_view& view, const scene_generation& nine) {
+std::string ground_of(const scoped_scene& scene, const scene_generation& nine) {
+    const auto view = scene.surface_view();
     std::ostringstream out;
+    for (const auto& patch : scene.patches())
+        out << "holds " << scene_patch_id(patch.patch->data().key) << '\n';
     for (const auto& surface : view.surfaces) {
         if (nine.patches_of(surface.ground.id).empty())
             continue;
@@ -209,8 +213,8 @@ void compare_window(const both_formats& map, const ground_box& box, compared_win
     counts.most.single = std::max(counts.most.single, ten->loads().single);
     if (!folder.scene || !pinned.scene)
         return;
-    const auto expected = ground_of(pinned.scene->surface_view(), *map.nine);
-    CHECK(ground_of(folder.scene->surface_view(), *map.nine) == expected);
+    const auto expected = ground_of(*pinned.scene, *map.nine);
+    CHECK(ground_of(*folder.scene, *map.nine) == expected);
     const auto mesh = mesh_of(*pinned.scene);
     CHECK(mesh_of(*folder.scene) == mesh);
     CAPTURE(mesh);
@@ -264,16 +268,19 @@ TEST_CASE("a window over many squares is equal in both formats, with walls that 
           doctest::test_suite("map_folder_window")) {
     const map_trace::scratch_folder made;
     // Squares on both sides of the borders of four regions.
-    const both_formats map(wide_ground(made.path, {{-4, -3}, {3, 2}}, false));
+    const both_formats map(wide_ground(made.path, {{-4, -3}, {3, 2}}, wide_form::strips));
     compared_windows counts;
     for (const auto& box : {ground_box{10, 10, 30, 30}, ground_box{60, 20, 62, 40}, ground_box{0, 0, 64, 64},
-                            ground_box{-100, -100, 90, 60}, ground_box{-256, -192, -200, -130},
-                            ground_box{190, 120, 300, 200}, ground_box{135, 140, 185, 170}})
+                            ground_box{-100, -100, 90, 60}, ground_box{-256, -192, -200, -130}})
+        compare_window(map, box, counts);
+    CHECK(counts.most.rounds == 0);
+    for (const auto& box : {ground_box{190, 120, 300, 200}, ground_box{135, 140, 185, 170}})
         compare_window(map, box, counts);
     CHECK(counts.equal == 7);
     CHECK(counts.with_ground == 7);
     CAPTURE(counts.why);
     CHECK(counts.meshes == 7);
+    // Only the wide patch of the coarse floor brings squares that no window takes at its start.
     MESSAGE("at most " << counts.most.single << " loads in " << counts.most.rounds << " rounds after the first batch");
 
     // A wall belongs to one patch and is listed with the other one that it touches.
@@ -350,7 +357,7 @@ TEST_CASE("a patch of a map folder is touched by the same records as in format 9
           doctest::test_suite("map_folder_window")) {
     const map_trace::scratch_folder made;
     const both_formats maps[] = {both_formats("river"), both_formats("rooms"), both_formats("stacked"),
-                                 both_formats(wide_ground(made.path, {{-4, -3}, {3, 2}}, true))};
+                                 both_formats(wide_ground(made.path, {{-4, -3}, {3, 2}}, wide_form::long_wall))};
     for (const auto& map : maps) {
         CAPTURE(map.folder);
         const auto lists = [&](const scene_source& source, const ground_box& box) {
@@ -407,7 +414,7 @@ TEST_CASE("a patch of a map folder is touched by the same records as in format 9
 TEST_CASE("a patch beside the window is read for its records, and nobody looks around it until it is asked about" *
           doctest::test_suite("map_folder_window")) {
     const map_trace::scratch_folder made;
-    const both_formats map(wide_ground(made.path, {{-4, -3}, {3, 2}}, true));
+    const both_formats map(wide_ground(made.path, {{-4, -3}, {3, 2}}, wide_form::long_wall));
     const auto ten = map.ten();
     // The window lies over the middle patch, which the long wall crosses. One line of that wall stands in the other.
     const auto scope = scope_of({10, 20, 29, 35}).surfaces;
@@ -451,9 +458,68 @@ TEST_CASE("a patch beside the window is read for its records, and nobody looks a
     CHECK(squares_of(*ten).contains({-3, 0}));
 }
 
+TEST_CASE("a window that starts or ends a hair beside a border finds the same patches as in format 9" *
+          doctest::test_suite("map_folder_window")) {
+    // The corner in which four squares meet, and at a multiple of 512 m four regions too.
+    struct cornered {
+        both_formats map;
+        double corner;
+    };
+    const map_trace::scratch_folder folders[4];
+    const auto made = [&](std::size_t at, std::int32_t square) {
+        const wide_ground wide(folders[at].path, {{square - 1, square - 1}, {square, square}},
+                               wide_form::whole_squares);
+        return cornered{both_formats(wide), square * 64.0};
+    };
+    const cornered maps[] = {{both_formats("river"), 0}, made(0, 0), made(1, 1), made(2, 8), made(3, -8)};
+    const scene_row_filter patches{
+        nullptr, [](const void*, const scene_resource& row) noexcept { return row.key.kind == "Patch"; }};
+    const auto found = [&](const scene_source& source, const scene_box& box) {
+        std::uint64_t visits = 0;
+        std::vector<std::string> ids;
+        for (const auto key : source.touching(box, scene_channels::terrain, patches, 100, visits))
+            ids.emplace_back(key.id);
+        return ids;
+    };
+    for (const auto& [map, corner] : maps) {
+        CAPTURE(map.folder);
+        CAPTURE(corner);
+        // A scene widens the box of each patch by this and one rounding step.
+        constexpr double widened = 1.0 / pose_quantum, far = 100'000;
+        std::size_t over_the_border = 0;
+        for (const double towards : {-far, far})
+            for (const double step : {0.0, widened / 2, widened, 2 * widened}) {
+                auto side = corner + std::copysign(step, towards);
+                for (int rounding = 0; rounding < 3; ++rounding, side = std::nextafter(side, towards)) {
+                    CAPTURE(side - corner);
+                    const double in = corner + 20, out = corner + 23;
+                    for (const auto& box :
+                         {ground_box{side, in, side + 3, out}, ground_box{side - 3, in, side, out},
+                          ground_box{in, side, out, side + 3}, ground_box{in, side - 3, out, side},
+                          ground_box{side, side, side + 3, side + 3}, ground_box{side - 3, side - 3, side, side}}) {
+                        const auto draw = scope_of(box).draw;
+                        const auto expected = found(*map.nine, draw);
+                        CHECK(found(*map.ten(), draw) == expected);
+                        const bool outside = box.min_x > corner || box.max_x < corner;
+                        over_the_border += outside && expected.size() == 4 ? 1 : 0;
+                    }
+                }
+            }
+        // Past the corner on each side, and still on all four patches.
+        CHECK(over_the_border >= 2);
+        compared_windows counts;
+        for (const double side : {corner - widened / 2, corner + widened / 2}) {
+            compare_window(map, {side, side, side + 3, side + 3}, counts);
+            compare_window(map, {side - 3, side - 3, side, side}, counts);
+        }
+        CHECK(counts.equal == 4);
+        CHECK(counts.with_ground == 4);
+    }
+}
+
 TEST_CASE("an answer does not depend on what was read before" * doctest::test_suite("map_folder_window")) {
     const map_trace::scratch_folder made;
-    const wide_ground wide(made.path, {{-4, -3}, {3, 2}}, true);
+    const wide_ground wide(made.path, {{-4, -3}, {3, 2}}, wide_form::long_wall);
     const auto models = models_of("river");
     const scene_box box{135, -64, 140, 185, 64, 170};
     const auto names = [](const std::vector<const folder_patch*>& patches) {
@@ -465,7 +531,7 @@ TEST_CASE("an answer does not depend on what was read before" * doctest::test_su
     const auto found_by = [&](bool batch, const scene_box& place) {
         folder_scene_loads loads(wide.ten(), models, enough);
         if (batch)
-            loads.prepare_once(squares_touched(place));
+            loads.prepare_once(place);
         const auto found = loads.settled([&](auto& rows) { return rows.touching(place, scene_channels::terrain); });
         const auto near = loads.settled([&](auto& rows) { return rows.around(found); });
         return std::pair(names(found), names(near));
@@ -606,6 +672,14 @@ TEST_CASE("a window of a map folder ends with the file that is damaged, and read
     CHECK(reason_of(damaged.detail).path().view() == ground);
     // Who asks again hears the same, and not that nothing stands there.
     CHECK_THROWS_AS(static_cast<void>(before->patch("floor/0/-1")), scene_refused);
+
+    // The squares around a window come with its first batch. Nobody asks for one of them in a window without ground, so
+    // its damage ends only the window that has a patch there.
+    const map_trace::scratch_folder made;
+    const both_formats wide(wide_ground(made.path, {{-1, -3}, {3, 0}}, wide_form::strips));
+    std::ofstream(made.path / "ten/pieces/s_3_-1.ground.jsonl", std::ios::binary) << "x";
+    CHECK(acquire_scene(scene_manifest{}, wide.ten(), scope_of({95, -97, 97, -95}), {}).scene);
+    CHECK_FALSE(acquire_scene(scene_manifest{}, wide.ten(), scope_of({135, -33, 140, -31}), {}).scene);
 }
 
 TEST_CASE("a limit that lets a window of format 9 pass lets the same window of a map folder pass" *
@@ -653,7 +727,7 @@ TEST_CASE("a limit that lets a window of format 9 pass lets the same window of a
 TEST_CASE("a window of a map folder that finds no room says so, wherever it happens" *
           doctest::test_suite("map_folder_window")) {
     const map_trace::scratch_folder made;
-    const both_formats map(wide_ground(made.path, {{-1, -1}, {2, 1}}, false));
+    const both_formats map(wide_ground(made.path, {{-1, -1}, {2, 1}}, wide_form::strips));
     const auto scope = scope_of({60, 20, 62, 40});
     const auto whole = map.ten();
     REQUIRE(acquire_scene(scene_manifest{}, whole, scope, {}).scene);

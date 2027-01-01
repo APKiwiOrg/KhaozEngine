@@ -52,7 +52,7 @@ struct folder_patch {
     [[nodiscard]] patch_key_view key() const noexcept { return patch.data().key; }
 };
 
-/// The squares that a box touches, and those that only end on its border.
+/// The squares of everything that a scene can find in a box. Every question about a box takes them from here.
 [[nodiscard]] square_window squares_touched(const scene_box& box) noexcept;
 
 /// The ground of one square, and the floors and transforms that stand in it.

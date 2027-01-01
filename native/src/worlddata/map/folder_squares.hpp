@@ -62,6 +62,9 @@ class folder_squares {
     /// a name stands that one of these uses, and checks the numbers of all. Corners in the wrong order are
     /// out_of_range.
     [[nodiscard]] std::optional<folder_failure> load(const square_window& window) noexcept;
+    /// The same, and after it the squares of a wider window with the records that reach into them. Damage out there is
+    /// no failure here. Who asks for the square hears of it.
+    [[nodiscard]] std::optional<folder_failure> load(const square_window& window, const square_window& around) noexcept;
     /// Reads the page that says what reaches into a square.
     [[nodiscard]] std::optional<folder_failure> load_reach(square_place square) noexcept;
     /// Reads the plants that can stand in a window. Plants of this reach stand there although their root is outside. A
@@ -81,6 +84,10 @@ class folder_squares {
     [[nodiscard]] loaded_region* region_at(square_place region);
     /// Reads a square that has a row in its region, and says whether it is damaged.
     std::optional<folder_failure> add_square(square_place square);
+    /// Reads every one of them and says what is wrong with the first damaged one.
+    std::optional<folder_failure> add_squares(std::span<const square_place> places);
+    std::optional<folder_failure> add_window(const square_window& window);
+    void add_around(const square_window& window);
     void read_content(loaded_square& square, const square_entry& entry);
     [[nodiscard]] const reach_page* reach_of(square_place square);
     /// Visits every square of a window that has a row in its region.

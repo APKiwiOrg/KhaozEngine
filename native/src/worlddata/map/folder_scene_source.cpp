@@ -84,7 +84,7 @@ bool folder_scene_source::is_global(scene_dependency_key) const { not_in_this_st
 std::vector<scene_dependency_key> folder_scene_source::touching(scene_box box, scene_channels channels,
                                                                 scene_row_filter filter, std::size_t maximum,
                                                                 std::uint64_t& visits) const {
-    loads_->prepare_once(squares_touched(box));
+    loads_->prepare_once(box);
     const auto patches = loads_->settled([&](folder_scene_rows& rows) { return rows.touching(box, channels); });
     visits += patches.size();
     std::vector<scene_dependency_key> matches;

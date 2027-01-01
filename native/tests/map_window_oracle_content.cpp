@@ -130,14 +130,14 @@ class window_geometry {
         points.insert(points.end(), upper.begin(), upper.end());
         window_geometry wall_box(polygon_extent(points));
         for (const auto& read : view.reads) {
-            const auto* floor = view.surface(read.key.surface_id);
-            if (!floor || !read.payload)
+            const auto* surface = view.surface(read.key.surface_id);
+            if (!surface || !read.payload)
                 return false;
-            if (static_cast<surface_role>(floor->ground.role) != surface_role::support_floor)
+            if (static_cast<surface_role>(surface->ground.role) == surface_role::paint_override)
                 continue;
             const auto patch = read.payload->data();
-            const auto pose = pose_for(floor->pose);
-            const auto corners = grid_rectangle(floor->ground.frame, pose_ptr(pose), patch_rectangle_at(patch));
+            const auto pose = pose_for(surface->pose);
+            const auto corners = grid_rectangle(surface->ground.frame, pose_ptr(pose), patch_rectangle_at(patch));
             if (!corners)
                 return false;
             if (!wall_box.hits(*corners))
@@ -149,7 +149,7 @@ class window_geometry {
                 const auto x = patch.rectangle.min_x + static_cast<std::int32_t>(at % width);
                 const auto z = patch.rectangle.min_z + static_cast<std::int32_t>(at / width);
                 const auto polygon =
-                    authored_cell(fp_, *floor, patch.key, z * static_cast<std::int32_t>(slot_cells_per_side) + x);
+                    authored_cell(fp_, *surface, patch.key, z * static_cast<std::int32_t>(slot_cells_per_side) + x);
                 const auto* cell = std::get_if<cell_polygon>(&polygon);
                 if (!cell || wall_box.hits(*cell))
                     return false;

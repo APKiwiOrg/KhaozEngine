@@ -38,8 +38,8 @@ only by its ring. Its shared omission is tracked in #2605.
 
 The three opt-in format 9 windows require `far-wall` or `wall-2-0` in both answers when
 the window reads no patch of the strip (#2585). Format 10 stores the wall's real position and
-includes it in these windows.
-The third fixture, `seed-unread-moved-wall.json`, has a wall over no ground.
+includes it in the first two windows. The third fixture, `seed-unread-moved-wall.json`, has
+a wall over no ground that format 10 still misses.
 
 From the CTest build directory, run the C++ cases with
 `./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_unread_walls`.
@@ -53,7 +53,7 @@ slot crosses the window while its ground sits beside it, and whose wall or stair
 from another moved floor. The stair and wall cases at that boundary also run in the directed suite.
 The crossed-floor sweep and mixes containing it can count one #2585 wall omission in a window
 when both answers lack that wall, the narrow view never read its storage patch, no record
-in a read patch names that floor, and no ground of any floor touches the wall's real box.
+in a read patch names that floor, and no floor or ceiling cell touches the wall's real box.
 The other answer checks still apply to that window.
 
 Run a crossed-floor-only range with `KE_MAP_WINDOW_ORACLE_KIND=crossed-floors` and

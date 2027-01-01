@@ -22,6 +22,9 @@ internal sealed class WaypointProgress
     // A body that turns around on its waypoint once or twice before the map says yes is not worth a report.
     internal const int TicksOffLevel = 30;
 
+    // In metres. A body at rest trembles by less, and every walk comes that much nearer.
+    private const double LeastGain = 0.01d;
+
     // Less than the way to the next column, so a new plan that leads one on has led to another place.
     private const float SamePlaceInCells = 0.75f;
 
@@ -29,7 +32,7 @@ internal sealed class WaypointProgress
     private khaoz_nav_waypoint_stand[]? _route;
     private int _waypoint;
     private khaoz_nav_stand _stand;
-    private Vector2 _at, _step;
+    private Vector2 _at, _step, _idleFrom;
     private float _dt;
     private double _nearest, _idle, _sincePlan;
     private (Vector2 At, bool Refused)? _plannedAgain;
@@ -48,24 +51,33 @@ internal sealed class WaypointProgress
     {
         khaoz_nav_stand stand = stands.Rows[waypoint].stand;
         Vector2 to = path.Waypoints[waypoint].Position;
-        double distance = Squared(to, at);
+        double distance = Distance(to, at);
         float samePlace = SamePlaceInCells * stands.World.Frame.CellSize;
         bool first = _route is null;
         bool another = first || stand.x != _stand.x || stand.z != _stand.z || stand.rank != _stand.rank;
         // Too far beside its own step, so something else moved it there.
         bool thrown = !first && BesideTheStep(at - _at) > samePlace;
-        if (thrown || (_route == stands.Rows && waypoint > _waypoint)) _plannedAgain = null;
-        if (another) _reported = false;
-        if (!first) _sincePlan += _dt;
-        if (another || thrown || distance < _nearest)
+        bool passed = _route == stands.Rows && waypoint > _waypoint;
+        if (thrown || passed) _plannedAgain = null;
+        if (another)
         {
             _nearest = distance;
+            _offLevel = 0;
+            _reported = false;
+        }
+        _sincePlan += _dt;
+        // A new plan can begin with another waypoint each time, and gives a body that stays where it is no time back.
+        bool elsewhere = another && Vector2.Distance(at, _idleFrom) > samePlace;
+        if (first || thrown || passed || elsewhere || distance <= _nearest - LeastGain)
+        {
+            _nearest = distance;
+            _idleFrom = at;
             _idle = 0d;
             _offLevel = 0;
             if (_sincePlan >= PatienceSeconds) _plannedAgain = null;
         }
         // A body that something pushed back is behind its best, but on its way again.
-        else if (distance >= Squared(to, _at))
+        else if (distance >= Distance(to, _at))
         {
             _idle += _dt;
         }
@@ -80,6 +92,7 @@ internal sealed class WaypointProgress
             return WaypointAdvice.GiveUp;
         }
         _plannedAgain = (at, refused);
+        _idleFrom = at;
         _nearest = distance;
         _idle = _sincePlan = 0d;
         return WaypointAdvice.PlanAgain;
@@ -93,10 +106,10 @@ internal sealed class WaypointProgress
         return Vector2.Distance(moved, part * _step);
     }
 
-    private static double Squared(Vector2 to, Vector2 from)
+    private static double Distance(Vector2 to, Vector2 from)
     {
         double x = (double)to.X - from.X, z = (double)to.Y - from.Y;
-        return x * x + z * z;
+        return Math.Sqrt(x * x + z * z);
     }
 
     private void Report(NavPathStands stands, NavRouteAnswer? level)

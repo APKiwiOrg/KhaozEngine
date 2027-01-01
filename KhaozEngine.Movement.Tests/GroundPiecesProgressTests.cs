@@ -262,6 +262,84 @@ public sealed class GroundPiecesProgressTests
         Assert.Equal(RangeMoveStatus.InRange, walk.Go(1500)[^1].Status);
     }
 
+    [Theory]
+    [InlineData(0.001f, 180, 181)]
+    [InlineData(0.0001f, 1, 2 * TenSeconds)]
+    public void AMoverThatTremblesGivesUp(float metres, int every, int latest)
+    {
+        using PathWorldLoader pieces = Field();
+        using GroundMoveContext context = Ground();
+        PiecesWalk walk = Walk(pieces.Navigation, context);
+        var noise = new Random(1);
+        List<WalkTick> ticks = walk.Go(2 * TenSeconds, tick =>
+            walk.Body = At(5.5f + (tick % every == 0 ? metres * (every == 1 ? noise.NextSingle() : 1f) : 0f), 5.5f));
+        walk.Mover.Reset();
+
+        Assert.InRange(ticks.FindIndex(tick => tick.Status == RangeMoveStatus.Blocked), 2 * Patience, latest);
+    }
+
+    [Fact]
+    public void AMoverWhoseRoutesBeginWithTwoWaypointsInTurnGivesUp()
+    {
+        using PathWorldLoader pieces = Field();
+        using GroundMoveContext context = Ground();
+        PiecesWalk walk = Walk(pieces.Navigation, context, follow: new() { CorridorTolerance = 0.0001f });
+        var waypoints = new HashSet<Vector2>();
+        List<WalkTick> ticks = walk.Go(TenSeconds, tick =>
+        {
+            if (walk.Mover.ActivePathForTests is { } route)
+                waypoints.Add(route.Waypoints[walk.Mover.ActiveWaypointIndexForTests].Position);
+            // It trembles across the border of two cells.
+            float beside = tick / 20 % 2 == 0 ? -0.001f : 0.001f;
+            walk.Body = At(6f + beside, 5.5f + beside);
+        });
+        walk.Mover.Reset();
+
+        Assert.True(waypoints.Count > 1);
+        Assert.Contains(ticks, tick => tick.Status == RangeMoveStatus.Blocked);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMoverWhoseTargetCirclesOnlyGivesUpWhenItIsHeld(bool held)
+    {
+        using PathWorldLoader pieces = Field();
+        using GroundMoveContext context = Ground();
+        PiecesWalk walk = Walk(pieces.Navigation, context);
+        walk.Body = At(30.5f, 30.5f);
+        MoveState place = walk.Body;
+        List<WalkTick> ticks = walk.Go(2 * TenSeconds, tick =>
+        {
+            if (held) walk.Body = place;
+            (float sin, float cos) = MathF.SinCos(tick * MathF.Tau / 90f);
+            walk.Target = Target(30.5f + 8f * cos, 30.5f + 8f * sin);
+        });
+        walk.Mover.Reset();
+
+        Assert.Equal(held ? 2 * Patience : -1, ticks.FindIndex(tick => tick.Status == RangeMoveStatus.Blocked));
+    }
+
+    [Fact]
+    public void AMoverThatIsCarriedToAnotherPlaceMayStandThereAsLong()
+    {
+        using PathWorldLoader pieces = Field();
+        using GroundMoveContext context = Ground();
+        PiecesWalk walk = Walk(pieces.Navigation, context, follow: new() { CorridorTolerance = 0.5f });
+        Hold(walk, 60);
+
+        // Two metres beside its way, too slowly for a throw. New plans begin with other waypoints.
+        for (int tick = 1; tick <= 40; tick++)
+        {
+            walk.Body = At(5.5f, 5.5f + 0.05f * tick);
+            Assert.NotEqual(RangeMoveStatus.Blocked, walk.Tick().Status);
+        }
+        walk.Body = At(5.5f, 7.5f);
+
+        Hold(walk, 150);
+        walk.Mover.Reset();
+    }
+
     [Fact]
     public void AMoverThatIsHeldForEverGivesUpAndHasAllItsTimeAgainAfterAReset()
     {

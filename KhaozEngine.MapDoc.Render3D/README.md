@@ -88,12 +88,16 @@ sampling density within the captured scene allowance refuse with `CapacityExceed
 Canonical geometry never changes with observer distance. Ceilings retain inward normals and wall sides
 retain their compiled winding and normals. Colour and shadows consume the same geometry.
 
-A scene holds more ground than its window draws. The renderer does not compile that ground when no drawn face has a
-soft edge. Otherwise it compiles these parts of each patch that is held and not drawn:
+A scene holds more ground than its window draws. The renderer does not compile that ground when the drawn patches have
+no soft paint, in their own cells, in an override on their surface or in a paint region on their faces. Otherwise it
+compiles these parts of each patch that is held and not drawn:
 - The cells that show a soft paint of the drawn ground. A soft edge is the outline of all ground with that paint, and the
   distance to an outline depends in its last bit on the length of the outline, so no part of it may be left out.
 - The outermost cells, because patches of one surface join there.
 - All of a patch that a seam names or whose surface has a paint override.
+
+The patches are compiled in one order whether they are drawn or not. Compiling needs room for a whole patch at a time, so
+another order could raise the peak of prepared bytes and refuse a window that fits today.
 
 Material zero has no invented layer. Missing selected materials refuse before registration. Sets split
 deterministically at `TileGroundMaterialConfig.MaxMaterials`, keeping every canonical face's materials

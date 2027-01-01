@@ -11,7 +11,6 @@ using System.Text.Json;
 using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
-using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Render3D;
 
@@ -102,17 +101,21 @@ public static class NativeMapTerrain
     internal static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission) =>
         Capture(scene, admission, new MapBoundarySources(scene.SurfaceView), everything: true);
 
-    /// <summary>Works out the cells that <paramref name="cellsOf"/> names of each patch. Null leaves the patch out.</summary>
-    static void CapturePatches(MapScopedSurfaces view, MapSurfaceSet surfaces, MapSceneAdmission admission,
-        List<MapTerrainCanonicalFace> result, Func<MapSurfacePatch, MapSlotCellMask?> cellsOf)
+    static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission, MapBoundarySources sources, bool everything)
     {
+        using var preparation = admission.BeginPreparation();
+        var result = new List<MapTerrainCanonicalFace>();
+        if (!scene.Scope.Channels.HasFlag(MapSceneChannels.Terrain)) return result;
+        var view = scene.SurfaceView;
+        var surfaces = scene.Surfaces;
+        var neighbours = everything ? null : new MapTerrainNeighbours(scene, surfaces);
         foreach (var surface in surfaces.Refs.Where(s => s.Role != MapSurfaceRole.PaintOverride).OrderBy(s => s.Id, StringComparer.Ordinal))
         {
             var paint = view.Surfaces.Where(s => s.Role == MapSurfaceRole.PaintOverride && s.PaintTargetSurfaceId == surface.Id &&
                 view.EffectiveContext?.IsPartialPaint(s) != true).OrderBy(s => s.PaintPriority).ThenByDescending(s => s.Id, StringComparer.Ordinal).ToArray();
             foreach (var patch in surfaces.Patches.Values.Where(p => p.Key.SurfaceId == surface.Id))
             {
-                if (cellsOf(patch) is not { } cells) continue;
+                if ((neighbours is null ? MapSlotCellMask.All : neighbours.Cells(patch)) is not { } cells) continue;
                 using var patchPreparation = admission.BeginPreparation();
                 int start = result.Count;
                 var compiled = MapSurfaceCompiler.Compile(surface, patch, cells, MapSurfaceCompiler.MaxFacesPerPatch);
@@ -130,18 +133,6 @@ public static class NativeMapTerrain
                 patchPreparation.Complete(checked(CanonicalRowBytes * (result.Count - start)));
             }
         }
-    }
-
-    static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission, MapBoundarySources sources, bool everything)
-    {
-        using var preparation = admission.BeginPreparation();
-        var result = new List<MapTerrainCanonicalFace>();
-        if (!scene.Scope.Channels.HasFlag(MapSceneChannels.Terrain)) return result;
-        var view = scene.SurfaceView;
-        var surfaces = scene.Surfaces;
-        CapturePatches(view, surfaces, admission, result, patch => everything || view.Meets(patch.Key) ? MapSlotCellMask.All : null);
-        if (!everything && MapTerrainNeighbours.Of(scene, surfaces, result) is { } neighbours)
-            CapturePatches(view, surfaces, admission, result, patch => view.Meets(patch.Key) ? null : neighbours.Cells(patch));
         sources.Plan<MapWallStrip>();
         sources.Plan<MapSurfaceSeam>();
         foreach (var strip in MapSpaceGeometry.Records(view).OfType<MapWallStrip>().OrderBy(s => s.Id, StringComparer.Ordinal))

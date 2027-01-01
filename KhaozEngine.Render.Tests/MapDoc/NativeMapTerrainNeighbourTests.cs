@@ -81,8 +81,7 @@ public sealed class NativeMapTerrainNeighbourTests
         {
             var scene = Acquire(fixture, 57.5f, -61.5f, 61.5f, -57.5f);
             var held = scene.Surfaces;
-            var drawn = NativeMapTerrain.Capture(scene, new(new())).Where(f => scene.SurfaceView.Meets(f.Face.Key.Patch!.Value));
-            return MapTerrainNeighbours.Of(scene, held, drawn)!.Cells(held.Patches[new("ground", 1, 0)]);
+            return new MapTerrainNeighbours(scene, held).Cells(held.Patches[new("ground", 1, 0)])!;
         }
         var kept = Kept();
         Assert.True(kept.Contains(soft));
@@ -148,16 +147,64 @@ public sealed class NativeMapTerrainNeighbourTests
         AssertSame(Draw(fixture, padded, whole: false), drawn);
     }
 
+    /// <summary>One cell in the corner of a large empty patch. Compiling it needs room for the whole patch, and the drawn patch comes later.</summary>
     [Fact]
-    public void GroundWithoutASoftEdge_PreparesOnlyWhatItDraws()
+    public void AlmostEmptyNeighbour_IsCompiledInItsOldPlace()
     {
-        using var fixture = Corner(1, 1, wide: true);
-        foreach (var patch in fixture.Document.Surfaces.Patches.Values) patch.Cells.AsSpan().Fill(Bare);
+        using var fixture = Empty(new MapLatticeFrame(new(1, 8), new(1, 100), MapRowDirection.NegativeZ, MapHeightDatum.WorldY0));
+        AddPatch(fixture, 0, 0, 64, 64, (_, _) => Bare, (x, z) => (x, z) == (63, 0));
+        AddPatch(fixture, 1, 1, 1, 1, (_, _) => Soft);
         Refresh(fixture);
-        var scene = Acquire(fixture, 57.5f, -61.5f, 61.5f, -57.5f);
-        Assert.Equal(4, scene.Surfaces.Patches.Count);
+        var scene = Acquire(fixture, 8.18f, -.1f, 8.21f, -.03f, padding: .5);
+        Assert.Equal(2, scene.Surfaces.Patches.Count);
+        var actual = Draw(fixture, scene, whole: false);
+        Assert.Equal(1, actual.Patches);
+        AssertSame(Draw(fixture, scene, whole: true), actual);
+    }
+
+    /// <summary>The drawn ground has its soft paint from an override alone. A moved override covers parts of faces.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SoftPaintOfAnOverride_ReachesTheNeighbour(bool partial)
+    {
+        using var fixture = Pair();
+        var surfaces = fixture.Document.Surfaces;
+        surfaces.Patches[new("ground", 0, 0)].Cells.AsSpan().Fill(Bare);
+        surfaces.Refs.Add(surfaces.Refs[0] with { Id = "paint", Role = MapSurfaceRole.PaintOverride, PaintTargetSurfaceId = "ground" });
+        AddPatch(fixture, 0, 62, 2, 5, (_, _) => Soft, surface: "paint");
+        if (partial) fixture.Document.NativeResourceTransforms = [new(MapPrefabChildKind.Surface, "paint", new(.25, 0, 0, 0, 1), new string('a', 64))];
+        Refresh(fixture);
+        var scene = Acquire(fixture, 62.25f, -.75f, 62.75f, -.25f, padding: 2);
+        Assert.Equal(partial, scene.PaintRegions.Values.Any(p => p.Regions.Count > 0));
         var drawn = Draw(fixture, scene, whole: false);
         Assert.Equal(1, drawn.Patches);
+        Assert.Contains(Vertices(drawn, "ground"), c => c.X is > 0 and < 1);
+        AssertSame(Draw(fixture, scene, whole: true), drawn);
+    }
+
+    /// <summary>Soft paint lies only beside the drawn ground, in its cells or in a region over part of its faces.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DrawnGroundWithoutSoftPaint_PreparesOnlyWhatItDraws(bool region)
+    {
+        using var fixture = region ? Pair() : Corner(1, 1, wide: true);
+        var surfaces = fixture.Document.Surfaces;
+        foreach (var patch in surfaces.Patches.Values) if (region || patch.Key == new MapPatchKey("ground", 0, 0)) patch.Cells.AsSpan().Fill(Bare);
+        if (region)
+        {
+            surfaces.Refs.Add(surfaces.Refs[0] with { Id = "paint", Role = MapSurfaceRole.PaintOverride, PaintTargetSurfaceId = "ground" });
+            AddPatch(fixture, 0, 0, 1, 1, (_, _) => Soft, surface: "paint");
+            surfaces.Patches[new("paint", 0, 0)].Heights.AsSpan().Clear();
+            fixture.Document.NativeResourceTransforms = [new(MapPrefabChildKind.Surface, "paint", new(64.25, 0, -.25, 0, .5f), new string('a', 64))];
+        }
+        Refresh(fixture);
+        var scene = region ? Acquire(fixture, 62.25f, -.75f, 62.75f, -.25f, padding: 2) : Acquire(fixture, 57.5f, -61.5f, 61.5f, -57.5f);
+        Assert.Equal(region, scene.PaintRegions.Values.Any(p => p.Regions.Count > 0));
+        var drawn = Draw(fixture, scene, whole: false);
+        Assert.Equal(1, drawn.Patches);
+        AssertSame(Draw(fixture, scene, whole: true), drawn);
         // Each face is counted once as ground and once as mesh.
         Assert.Equal(2L * drawn.Faces.Count, drawn.PreparedFaces);
     }
@@ -209,14 +256,19 @@ public sealed class NativeMapTerrainNeighbourTests
         return fixture;
     }
 
-    static void AddPatch(NativeSceneFixture fixture, int slot, int first, int width, int depth, Func<int, int, MapSurfaceCell> cell) =>
-        fixture.Document.Surfaces.Patches.Add(new("ground", slot, 0), new()
+    static void AddPatch(NativeSceneFixture fixture, int slot, int first, int width, int depth, Func<int, int, MapSurfaceCell> cell,
+        Func<int, int, bool>? present = null, string surface = "ground")
+    {
+        var patch = new MapSurfacePatch
         {
-            Key = new("ground", slot, 0), CellMinX = first, Width = width, Depth = depth,
+            Key = new(surface, slot, 0), CellMinX = first, Width = width, Depth = depth,
             Heights = Enumerable.Repeat(125, (width + 1) * (depth + 1)).ToArray(),
             Cells = Enumerable.Range(0, width * depth).Select(i => cell(slot * 64 + first + i % width, i / width)).ToArray(),
-            Presence = [(1UL << (width * depth)) - 1],
-        });
+            Presence = new ulong[(width * depth + 63) / 64],
+        };
+        for (int i = 0; i < width * depth; i++) patch.SetPresent(i % width, i / width, present?.Invoke(i % width, i / width) ?? true);
+        fixture.Document.Surfaces.Patches.Add(patch.Key, patch);
+    }
 
     /// <summary>The seam lies at the west end of the deck, on the rim of a drawn floor patch. Or it lies at the east end, in the
     /// middle of the bare ground of a floor patch that is not drawn.</summary>

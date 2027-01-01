@@ -44,7 +44,10 @@ public sealed class GroundPiecesProgressTests
 
         Assert.Equal([(RangeMoveStatus.Following, Patience), (RangeMoveStatus.Blocked, Patience)], ends);
         Assert.Equal(Vector2.Zero, steering.WorldDirection);
-        NavStuckWaypoint last = pieces.World.Stuck.Read().Last.GetValueOrDefault();
+        // It stood on two waypoints, each far longer than it takes to report one.
+        (long count, NavStuckWaypoint? reported) = pieces.World.Stuck.Read();
+        NavStuckWaypoint last = reported.GetValueOrDefault();
+        Assert.Equal(2, count);
         Assert.Equal(NavRouteAnswer.Unsure, last.Level);
         Assert.Equal(pieces.World.Frame.ColumnOf(body.Position.X, body.Position.Z), (last.Stand.x, last.Stand.z));
         Assert.Equal(RangeMoveStatus.Blocked, Tick().Status);

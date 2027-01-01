@@ -1,4 +1,5 @@
 #include "failing_allocations.hpp"
+#include "map_dense_world.hpp"
 #include "map_folder_border.hpp"
 #include "map_folder_copy.hpp"
 #include "map_folder_rows.hpp"
@@ -6,18 +7,24 @@
 #include "map_made_world.hpp"
 
 #include "worlddata/map/answer_errors.hpp"
+#include "worlddata/map/folder_ground.hpp"
 #include "worlddata/map/folder_hash.hpp"
 #include "worlddata/map/folder_homes.hpp"
 #include "worlddata/map/folder_page_sources.hpp"
 #include "worlddata/map/folder_refusal.hpp"
 #include "worlddata/map/folder_row_form.hpp"
+#include "worlddata/map/folder_scene_loads.hpp"
+#include "worlddata/map/folder_scene_source.hpp"
 #include "worlddata/map/folder_squares.hpp"
 #include "worlddata/map/folder_writing.hpp"
 #include "worlddata/map/map_folder.hpp"
 #include "worlddata/map/prefab_set.hpp"
 #include "worlddata/map/refusal_error.hpp"
 #include "worlddata/map/root_digest.hpp"
+#include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/scene_capture_checks.hpp"
+#include "worlddata/map/scene_manifest.hpp"
+#include "worlddata/map/scoped_scene.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -315,6 +322,137 @@ TEST_CASE("the squares of a window charge what they take") {
     REQUIRE(std::holds_alternative<map_folder>(many));
     check_charges(
         [&](folder_budget& budget) { return load_window(std::get<map_folder>(many), {{0, 0}, {15, 15}}, budget); });
+}
+
+/// Asks a map folder everything that a window of ground asks. Gives the most that it took and did not charge, without
+/// the answer that the caller keeps for the next question.
+std::ptrdiff_t ask_for_ground(folder_scene_loads& loads, const scene_box& box, std::string_view floor) {
+    const charge_watch watch(loads.budget());
+    loads.prepare_once(squares_touched(box));
+    const auto found =
+        loads.settled([&](folder_scene_rows& rows) { return rows.touching(box, scene_channels::terrain); });
+    REQUIRE_FALSE(found.empty());
+    const auto near = loads.settled([&](folder_scene_rows& rows) { return rows.around(found); });
+    REQUIRE(near.size() >= found.size());
+    static_cast<void>(loads.settled([&](folder_scene_rows& rows) { return rows.surface(floor); }));
+    static_cast<void>(loads.settled([&](folder_scene_rows& rows) { return rows.record("nobody"); }));
+    return watch.uncharged() - static_cast<std::ptrdiff_t>(found.capacity() * sizeof(const folder_patch*));
+}
+
+TEST_CASE("the ground of a window charges what it takes") {
+    const map_trace::scratch_folder made;
+    // Enough squares that a list of them is more than small change.
+    const dense_world world(made.path, {12, 12, 0});
+    const auto many = made.path.u8string();
+    struct window {
+        std::string folder;
+        std::string_view models;
+        scene_box box;
+        std::string_view floor;
+    };
+    for (const auto& asked : {window{"fixtures/map/format-10/river", "river", {-8, -64, -8, 16, 64, 12}, "floor"},
+                              {{many.begin(), many.end()}, "yard", {1, -64, 1, 767, 64, 767}, "floor_1"}}) {
+        CAPTURE(asked.folder);
+        const auto models = models_of(asked.models);
+        const auto before = counted::live_bytes();
+        std::uint64_t most = 0;
+        {
+            folder_scene_loads loads(asked.folder, models, 1ULL << 40U);
+            const auto opened = counted::live_bytes() - before;
+            CHECK(opened <= static_cast<std::ptrdiff_t>(loads.held_bytes()) + small_change);
+            const auto uncharged = ask_for_ground(loads, asked.box, asked.floor);
+            CHECK(uncharged <= small_change);
+            most = loads.budget().peak();
+        }
+        CHECK(counted::live_bytes() == before);
+        const auto asking_with = [&](std::uint64_t limit) {
+            folder_scene_loads loads(asked.folder, models, limit);
+            static_cast<void>(ask_for_ground(loads, asked.box, asked.floor));
+        };
+        CHECK_NOTHROW(asking_with(most));
+        std::optional<scene_status> refused;
+        try {
+            asking_with(most - 1);
+        } catch (const scene_refused& ended) {
+            refused = ended.status;
+        }
+        CHECK((refused == scene_status::capacity_exceeded));
+        CHECK(counted::live_bytes() == before);
+    }
+}
+
+TEST_CASE("the tables that say what touches a patch charge what they take") {
+    const map_copy copy("river");
+    // So many lines that their tables are more than small change.
+    const std::string key = R"({"surfaceId":"floor","slotX":"0","slotZ":"0"})";
+    const auto point = [](std::int32_t x) {
+        return R"({"vertex":{"surfaceId":"floor","address":{"x":")" + std::to_string(x) +
+               R"(","z":"1","d":1}},"heightUnits":null})";
+    };
+    std::string lines("\"records\":[");
+    for (std::int32_t n = 1000; n < 1600; ++n)
+        lines.append(R"({"type":"chain","id":"a)" + std::to_string(n) + R"(","kind":0,"sourcePatch":)" + key +
+                     ",\"vertices\":[" + point(1) + "," + point(2) + "]},");
+    copy.edit("pieces/s_0_-1.ground.jsonl", {"\"records\":[", lines});
+    const auto loads = std::make_shared<folder_scene_loads>(copy.place(), models_of("river"), 1ULL << 40U);
+    const folder_ground ground(loads);
+    constexpr std::array roles{surface_role::support_floor};
+    const space_scope scope{{0, 0}, {-8, -8}, {16, 12}, {}, {}, roles, {}, {}};
+    const std::array floors{ground.surface("floor")};
+    auto opened = ground.open(scope, {.floors = floors});
+    REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(opened));
+    auto& session = *std::get<std::unique_ptr<acquisition_source>>(opened);
+    const auto found = session.find();
+    REQUIRE(std::holds_alternative<acquisition_discovery>(found.value));
+    const auto& patches = std::get<acquisition_discovery>(found.value).found.patches;
+    REQUIRE(patches.size() == 4);
+    {
+        const charge_watch watch(loads->budget());
+        const auto records = session.incidents(patches.front().key.view());
+        CHECK(std::holds_alternative<std::optional<std::span<const surface_incident_record>>>(records));
+        CHECK(watch.uncharged() <= small_change);
+    }
+    // A session that has read everything and finds no room for its own rows does not blame the system.
+    auto next = ground.open(scope, {.floors = floors});
+    REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(next));
+    REQUIRE(loads->budget().charge(loads->budget().left()));
+    const auto answer = std::get<std::unique_ptr<acquisition_source>>(next)->find();
+    const auto* full = std::get_if<refusal>(&answer.value);
+    REQUIRE(full != nullptr);
+    CHECK(full->budget().view() == "MaxFolderBytes");
+}
+
+TEST_CASE("a window of a map folder reports every failed allocation") {
+    const auto models = models_of("river");
+    constexpr std::array roles{surface_role::support_floor};
+    const scene_scope scope{
+        {{0, 0}, {-8, -8}, {16, 12}, {}, {}, roles, {}, {}}, {-8, -64, -8, 16, 64, 12}, scene_channels::terrain};
+    // Every place counts, and a step that grows keeps the test short.
+    for (std::size_t allowed = 0;; allowed += 1 + allowed / 64) {
+        CAPTURE(allowed);
+        const auto before = counted::live_bytes();
+        bool failed = false;
+        {
+            counted::fail_allocation_after(allowed);
+            auto opened = folder_scene_source::open("fixtures/map/format-10/river", models, 1ULL << 40U);
+            if (const auto* failure = std::get_if<folder_failure>(&opened)) {
+                failed = !counted::allocation_failure_pending();
+                counted::cancel_allocation_failure();
+                REQUIRE(failed);
+                CHECK(failure->fault == folder_fault::out_of_memory);
+            } else {
+                const auto scene = acquire_scene(
+                    scene_manifest{}, std::get<std::shared_ptr<const folder_scene_source>>(opened), scope, {});
+                failed = !counted::allocation_failure_pending();
+                counted::cancel_allocation_failure();
+                CHECK((scene.scene == nullptr) == failed);
+                CHECK((!failed || scene.status == scoped_scene_status::out_of_memory));
+            }
+        }
+        CHECK(counted::live_bytes() == before);
+        if (!failed)
+            return;
+    }
 }
 
 TEST_CASE("a square that found no memory was not looked at") {

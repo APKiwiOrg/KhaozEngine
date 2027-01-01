@@ -1,0 +1,113 @@
+#include "folder_scene_source.hpp"
+
+#include "answer_errors.hpp"
+#include "folder_refusal.hpp"
+#include "map_json.hpp"
+#include "refusal_error.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+/// The key that the name of a patch stands for, which is surface/x/z.
+std::optional<patch_key_view> key_of_patch(std::string_view id) {
+    const auto z = id.rfind('/');
+    if (z == std::string_view::npos || z == 0)
+        return std::nullopt;
+    const auto x = id.rfind('/', z - 1);
+    if (x == std::string_view::npos)
+        return std::nullopt;
+    const auto slot_x = canonical_int64(id.substr(x + 1, z - x - 1));
+    const auto slot_z = canonical_int64(id.substr(z + 1));
+    if (!slot_x || !slot_z)
+        return std::nullopt;
+    return patch_key_view{id.substr(0, x), *slot_x, *slot_z};
+}
+
+} // namespace
+
+folder_scene_result folder_scene_source::open(std::string_view directory, std::shared_ptr<const verified_assets> assets,
+                                              std::uint64_t limit) noexcept {
+    return folder_guarded({folder_kind::world}, [&]() -> folder_scene_result {
+        auto loads = std::make_shared<folder_scene_loads>(directory, std::move(assets), limit);
+        return std::make_shared<const folder_scene_source>(std::move(loads));
+    });
+}
+
+void folder_scene_source::compare_manifest(const open_map*) const {}
+
+const scene_resource* folder_scene_source::row(scene_dependency_key key) const {
+    if (key.kind == "Patch") {
+        const auto patch = key_of_patch(key.id);
+        const auto* found =
+            patch ? loads_->settled([&](folder_scene_rows& rows) { return rows.patch(*patch); }) : nullptr;
+        return found != nullptr ? &found->resource : nullptr;
+    }
+    // The floors and the records of the map itself have no row of their own.
+    if ((key.kind == "Surface" && surface(key.id) != nullptr) || (key.kind == "Record" && record(key.id)))
+        return nullptr;
+    not_in_this_step("Row");
+}
+
+const scene_owner* folder_scene_source::owner(std::string_view) const { not_in_this_step("Owner"); }
+
+std::optional<scene_patch> folder_scene_source::patch(std::string_view id) const {
+    const auto key = key_of_patch(id);
+    const auto* found = key ? loads_->settled([&](folder_scene_rows& rows) { return rows.patch(*key); }) : nullptr;
+    return found != nullptr ? std::optional(scene_patch{found->id, found->key()}) : std::nullopt;
+}
+
+std::vector<patch_key_view> folder_scene_source::patches_of(std::string_view surface) const {
+    std::vector<patch_key_view> keys;
+    for (const auto* patch : loads_->settled([&](folder_scene_rows& rows) { return rows.patches_of(surface); }))
+        keys.push_back(patch->key());
+    return keys;
+}
+
+const map_surface* folder_scene_source::surface(std::string_view id) const {
+    return loads_->settled([&](folder_scene_rows& rows) { return rows.surface(id); });
+}
+
+std::optional<patch_key_view> folder_scene_source::record(std::string_view id) const {
+    const auto* holder = loads_->settled([&](folder_scene_rows& rows) { return rows.record(id); });
+    return holder != nullptr ? std::optional(holder->key()) : std::nullopt;
+}
+
+const standalone_transform* folder_scene_source::pose(scene_dependency_key key) const {
+    return loads_->settled([&](folder_scene_rows& rows) { return rows.pose(key); });
+}
+
+bool folder_scene_source::is_global(scene_dependency_key) const { not_in_this_step("IsGlobal"); }
+
+std::vector<scene_dependency_key> folder_scene_source::touching(scene_box box, scene_channels channels,
+                                                                scene_row_filter filter, std::size_t maximum,
+                                                                std::uint64_t& visits) const {
+    loads_->prepare_once(squares_touched(box));
+    const auto patches = loads_->settled([&](folder_scene_rows& rows) { return rows.touching(box, channels); });
+    visits += patches.size();
+    std::vector<scene_dependency_key> matches;
+    for (const auto* patch : patches) {
+        if (!filter.accepts(filter.context, patch->resource))
+            continue;
+        if (matches.size() >= maximum)
+            throw limit_reached(refusal(refusal_reason::work_capacity_exceeded)
+                                    .budget("MaxSelectedResources")
+                                    .actual_count(static_cast<std::int64_t>(matches.size()) + 1)
+                                    .limit(static_cast<std::int64_t>(maximum)));
+        matches.push_back(patch->resource.key);
+    }
+    std::ranges::sort(matches, scene_key_less{});
+    return matches;
+}
+
+std::span<const prefab_reference* const> folder_scene_source::roofs_of(scene_dependency_key) const {
+    not_in_this_step("RoofsOf");
+}
+
+const scene_foliage_metadata& folder_scene_source::foliage_metadata() const { not_in_this_step("FoliageMetadata"); }
+
+std::optional<scene_chunk> folder_scene_source::chunk(std::string_view) const { not_in_this_step("Chunk"); }
+
+} // namespace khaoz::worlddata::map

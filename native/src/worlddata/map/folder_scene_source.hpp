@@ -1,0 +1,73 @@
+#pragma once
+
+#include "folder_answers.hpp"
+#include "folder_ground.hpp"
+#include "scene_source.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string_view>
+#include <variant>
+
+namespace khaoz::worlddata::map {
+
+class folder_scene_source;
+using folder_scene_result = std::variant<std::shared_ptr<const folder_scene_source>, folder_failure>;
+
+/// A map folder as the source of one window. It reads what the window asks for, and everything that it has read lives
+/// as long as the last product of the window.
+class folder_scene_source final : public scene_source {
+  public:
+    explicit folder_scene_source(std::shared_ptr<folder_scene_loads> loads)
+        : loads_(std::move(loads)), ground_(std::make_shared<const folder_ground>(loads_)) {}
+
+    /// Reads the start page and the settings. The limit is for everything that the window reads of the folder.
+    [[nodiscard]] static folder_scene_result
+    open(std::string_view directory, std::shared_ptr<const verified_assets> assets, std::uint64_t limit) noexcept;
+
+    [[nodiscard]] const std::shared_ptr<const map_root>& root() const noexcept override { return loads_->root(); }
+    [[nodiscard]] const std::shared_ptr<const stored_ground>& ground() const noexcept override { return ground_; }
+    void compare_manifest(const open_map* map) const override;
+    [[nodiscard]] const verified_assets& assets() const noexcept override { return *loads_->assets(); }
+    [[nodiscard]] std::shared_ptr<const verified_assets> assets_owner() const noexcept override {
+        return loads_->assets();
+    }
+    [[nodiscard]] std::string_view digest() const noexcept override { return loads_->world_digest(); }
+    [[nodiscard]] std::string_view root_digest() const noexcept override { return loads_->world_digest(); }
+    [[nodiscard]] std::optional<scene_whole_counts> whole_counts() const noexcept override { return std::nullopt; }
+
+    [[nodiscard]] const scene_resource* row(scene_dependency_key key) const override;
+    [[nodiscard]] const scene_owner* owner(std::string_view id) const override;
+    [[nodiscard]] std::optional<scene_patch> patch(std::string_view id) const override;
+    [[nodiscard]] std::vector<patch_key_view> patches_of(std::string_view surface) const override;
+    [[nodiscard]] const map_surface* surface(std::string_view id) const override;
+    [[nodiscard]] std::optional<patch_key_view> record(std::string_view id) const override;
+    [[nodiscard]] const standalone_transform* pose(scene_dependency_key key) const override;
+    [[nodiscard]] bool is_global(scene_dependency_key key) const override;
+    [[nodiscard]] std::vector<scene_dependency_key> touching(scene_box box, scene_channels channels,
+                                                             scene_row_filter filter, std::size_t maximum,
+                                                             std::uint64_t& visits) const override;
+    [[nodiscard]] std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const override;
+    [[nodiscard]] const scene_roofs& map_roofs() const override { return no_roofs_; }
+    [[nodiscard]] const scene_foliage_metadata& foliage_metadata() const override;
+    [[nodiscard]] std::optional<scene_chunk> chunk(std::string_view id) const override;
+    [[nodiscard]] const foliage::foliage_pack_source* foliage_source() const noexcept override { return nullptr; }
+
+    /// Ends the reading. Every load after it is refused.
+    void end_reading() const noexcept { loads_->end(); }
+    /// Every square of which the window has taken something, by z and then x.
+    [[nodiscard]] std::span<const square_read> read_squares() const noexcept { return loads_->reading().read(); }
+    /// Every rectangle in which the window has looked for squares, those without anything included.
+    [[nodiscard]] std::span<const asked_squares> searched() const noexcept { return loads_->reading().searched(); }
+    [[nodiscard]] const folder_load_counts& loads() const noexcept { return loads_->counts(); }
+    [[nodiscard]] std::uint64_t held_bytes() const noexcept { return loads_->held_bytes(); }
+
+  private:
+    std::shared_ptr<folder_scene_loads> loads_;
+    std::shared_ptr<const stored_ground> ground_;
+    /// Nobody asks it in this step, because no object can come in.
+    scene_roofs no_roofs_;
+};
+
+} // namespace khaoz::worlddata::map

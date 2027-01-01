@@ -51,7 +51,7 @@ class scene_generation final : public scene_source {
         return lease_->picture().root;
     }
     [[nodiscard]] const std::shared_ptr<const stored_ground>& ground() const noexcept override { return ground_; }
-    void compare_manifest(const open_map& map) const override;
+    void compare_manifest(const open_map* map) const override;
     [[nodiscard]] const verified_assets& assets() const noexcept override { return *assets_; }
     [[nodiscard]] std::shared_ptr<const verified_assets> assets_owner() const noexcept override { return assets_; }
     [[nodiscard]] std::string_view digest() const noexcept override { return digest_; }
@@ -61,13 +61,14 @@ class scene_generation final : public scene_source {
     [[nodiscard]] const scene_resource* row(scene_dependency_key key) const override;
     [[nodiscard]] const scene_owner* owner(std::string_view id) const override;
     [[nodiscard]] std::optional<scene_patch> patch(std::string_view id) const override;
-    [[nodiscard]] std::span<const surface_index_entry* const> patches_of(std::string_view surface) const override;
+    [[nodiscard]] std::vector<patch_key_view> patches_of(std::string_view surface) const override;
     [[nodiscard]] const map_surface* surface(std::string_view id) const override { return lease_->surface(id); }
     [[nodiscard]] std::optional<patch_key_view> record(std::string_view id) const override;
     [[nodiscard]] const standalone_transform* pose(scene_dependency_key key) const override;
     [[nodiscard]] bool is_global(scene_dependency_key key) const override;
-    [[nodiscard]] std::vector<scene_dependency_key> touching(scene_box box, scene_row_filter filter,
-                                                             std::size_t maximum, std::uint64_t& visits) const override;
+    [[nodiscard]] std::vector<scene_dependency_key> touching(scene_box box, scene_channels channels,
+                                                             scene_row_filter filter, std::size_t maximum,
+                                                             std::uint64_t& visits) const override;
     [[nodiscard]] std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const override;
     [[nodiscard]] const scene_roofs& map_roofs() const noexcept override { return contents_.roofs; }
     [[nodiscard]] const scene_foliage_metadata& foliage_metadata() const noexcept override { return foliage_; }

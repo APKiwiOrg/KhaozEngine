@@ -4,7 +4,6 @@
 #include "scene_owners.hpp"
 #include "scene_spatial_index.hpp"
 #include "stored_ground.hpp"
-#include "surface_pages.hpp"
 #include "verified_assets.hpp"
 
 #include <cstddef>
@@ -23,6 +22,7 @@ class foliage_pack_source;
 
 class map_root;
 class open_map;
+enum class scene_channels : std::uint8_t;
 
 /// A patch of the map under the name that a scene gives it.
 struct scene_patch {
@@ -54,8 +54,9 @@ class scene_source {
     /// What map.json says.
     [[nodiscard]] virtual const std::shared_ptr<const map_root>& root() const noexcept = 0;
     [[nodiscard]] virtual const std::shared_ptr<const stored_ground>& ground() const noexcept = 0;
-    /// Ends the window when map.json is another one than the one that this source was made from.
-    virtual void compare_manifest(const open_map& map) const = 0;
+    /// Ends the window when the map has another revision than the one that this source was made from. A map of format 9
+    /// is compared through its open map, a map folder by itself.
+    virtual void compare_manifest(const open_map* map) const = 0;
     [[nodiscard]] virtual const verified_assets& assets() const noexcept = 0;
     [[nodiscard]] virtual std::shared_ptr<const verified_assets> assets_owner() const noexcept = 0;
     [[nodiscard]] virtual std::string_view digest() const noexcept = 0;
@@ -66,7 +67,7 @@ class scene_source {
     [[nodiscard]] virtual const scene_resource* row(scene_dependency_key key) const = 0;
     [[nodiscard]] virtual const scene_owner* owner(std::string_view id) const = 0;
     [[nodiscard]] virtual std::optional<scene_patch> patch(std::string_view id) const = 0;
-    [[nodiscard]] virtual std::span<const surface_index_entry* const> patches_of(std::string_view surface) const = 0;
+    [[nodiscard]] virtual std::vector<patch_key_view> patches_of(std::string_view surface) const = 0;
     /// Null for a floor that is not the map's own.
     [[nodiscard]] virtual const map_surface* surface(std::string_view id) const = 0;
     /// The patch in which a record stands.
@@ -75,9 +76,11 @@ class scene_source {
     [[nodiscard]] virtual const standalone_transform* pose(scene_dependency_key key) const = 0;
     /// Whether the name belongs to the whole map and to no owner.
     [[nodiscard]] virtual bool is_global(scene_dependency_key key) const = 0;
-    /// The rows that touch a box, in the order of their keys. Visits grows by the work of the question.
-    [[nodiscard]] virtual std::vector<scene_dependency_key>
-    touching(scene_box box, scene_row_filter filter, std::size_t maximum, std::uint64_t& visits) const = 0;
+    /// The rows that touch a box, in the order of their keys. The channels are those of every kind of row that the
+    /// filter can accept. Visits grows by the work of the question.
+    [[nodiscard]] virtual std::vector<scene_dependency_key> touching(scene_box box, scene_channels channels,
+                                                                     scene_row_filter filter, std::size_t maximum,
+                                                                     std::uint64_t& visits) const = 0;
 
     /// The rows by which the map itself says that this is a roof.
     [[nodiscard]] virtual std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const = 0;

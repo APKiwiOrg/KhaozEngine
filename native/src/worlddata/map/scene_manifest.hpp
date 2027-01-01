@@ -27,6 +27,8 @@ class scene_manifest {
     // Implicit, so that an acquisition takes either.
     scene_manifest(const open_map& map) noexcept : map_(&map) {}
     scene_manifest(window_manifest& window) noexcept : window_(&window) {}
+    /// For a source that compares itself.
+    scene_manifest() noexcept = default;
 
     void before_reads(const scene_source& source) const;
     /// Leaves the comparison to the window, which may read on.

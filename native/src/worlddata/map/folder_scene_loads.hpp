@@ -1,0 +1,90 @@
+#pragma once
+
+#include "folder_scene_rows.hpp"
+#include "scene_capture_checks.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <utility>
+
+namespace khaoz::worlddata::map {
+
+/// What a window had to read beside its first batch.
+struct folder_load_counts {
+    std::uint64_t windows = 0;
+    /// How often a question had to wait for something that was not read yet.
+    std::uint64_t rounds = 0;
+    /// The squares, reach pages and names that were read in these rounds.
+    std::uint64_t single = 0;
+};
+
+/// An opened map folder with everything that one window reads of it, and the one place that reads. One thread uses it
+/// at a time, and it lives as long as the last product that points into it.
+class folder_scene_loads {
+  public:
+    /// Throws folder_refused.
+    folder_scene_loads(std::string_view directory, std::shared_ptr<const verified_assets> assets, std::uint64_t limit);
+    folder_scene_loads(const folder_scene_loads&) = delete;
+    folder_scene_loads& operator=(const folder_scene_loads&) = delete;
+
+    /// Asks until nothing is missing any more. Throws scene_refused when something cannot be read.
+    template <typename Ask> auto settled(const Ask& ask) {
+        return guarded([&] {
+            for (;;) {
+                auto answer = ask(rows_);
+                const auto* missing = std::get_if<not_loaded>(&answer);
+                if (missing == nullptr)
+                    return std::get<0>(std::move(answer));
+                load(*missing);
+            }
+        });
+    }
+    /// Reads everything around a window in one go, when it asks for the first time.
+    void prepare_once(const square_window& window);
+    /// From now on every load is refused. What has been read stays.
+    void end() noexcept { ended_ = true; }
+
+    [[nodiscard]] const map_folder& map() const noexcept { return map_; }
+    [[nodiscard]] const std::shared_ptr<const map_root>& root() const noexcept { return root_; }
+    [[nodiscard]] const std::shared_ptr<const verified_assets>& assets() const noexcept { return assets_; }
+    [[nodiscard]] folder_scene_rows& rows() noexcept { return rows_; }
+    [[nodiscard]] const folder_reading& reading() const noexcept { return reading_; }
+    [[nodiscard]] const folder_load_counts& counts() const noexcept { return counts_; }
+    [[nodiscard]] std::uint64_t held_bytes() const noexcept { return budget_.used(); }
+    /// For what a reader of this window builds beside it. It lives shorter than this.
+    [[nodiscard]] folder_budget& budget() noexcept { return budget_; }
+    /// What a window hears when its budget has no room left.
+    [[nodiscard]] static refusal no_room();
+    /// The digest of everything that the map says, in the place of the digest of the root.
+    [[nodiscard]] std::string_view world_digest() const noexcept { return world_digest_; }
+
+  private:
+    /// Runs work and turns what it throws into the one way in which a window ends.
+    template <typename Work> static auto guarded(const Work& work) {
+        try {
+            return work();
+        } catch (const folder_refused& failure) {
+            throw window_end(failure.detail);
+        } catch (const budget_exceeded&) {
+            throw window_end({folder_fault::over_budget, {folder_kind::world}});
+        }
+    }
+    [[nodiscard]] static scene_refused window_end(const folder_failure& failure);
+    /// Every load of a window goes through here.
+    void load(const not_loaded& missing);
+    void before_load() const;
+
+    folder_budget budget_;
+    std::shared_ptr<const verified_assets> assets_;
+    map_folder map_;
+    std::shared_ptr<const map_root> root_;
+    std::string world_digest_;
+    folder_squares squares_;
+    folder_reading reading_;
+    folder_scene_rows rows_;
+    folder_load_counts counts_;
+    bool ended_ = false;
+};
+
+} // namespace khaoz::worlddata::map

@@ -1,0 +1,69 @@
+#include "folder_reading.hpp"
+
+#include "folder_refusal.hpp"
+
+#include <algorithm>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+bool covers(const asked_squares& wide, const asked_squares& narrow) noexcept {
+    return (wide.parts | narrow.parts) == wide.parts && wide.window.first.x <= narrow.window.first.x &&
+           wide.window.first.z <= narrow.window.first.z && wide.window.last.x >= narrow.window.last.x &&
+           wide.window.last.z >= narrow.window.last.z;
+}
+
+} // namespace
+
+void folder_reading::charge(std::uint64_t bytes) {
+    if (!budget_.charge(bytes))
+        throw budget_exceeded{};
+    charged_ += bytes;
+}
+
+void folder_reading::note(square_place square, square_parts parts) {
+    const auto before = [](square_place a, square_place b) { return place_order(a, b) < 0; };
+    const auto at = std::ranges::lower_bound(read_, square, before, &square_read::place);
+    if (at != read_.end() && at->place == square) {
+        at->parts = at->parts | parts;
+        return;
+    }
+    // Room for the row and for the older half of the list while it grows.
+    charge(3 * sizeof(square_read));
+    read_.insert(at, {square, parts});
+}
+
+const loaded_square* folder_reading::take(square_place square, square_parts parts) {
+    if (squares_.state(square) == square_state::not_loaded)
+        return nullptr;
+    note(square, parts);
+    const auto* found = squares_.find(square);
+    if (found != nullptr && found->damage)
+        throw folder_refused(*found->damage);
+    if (found == nullptr)
+        if (const auto* region = squares_.region(region_of(square)); region != nullptr && region->damage)
+            throw folder_refused(*region->damage);
+    return found;
+}
+
+void folder_reading::look(const square_window& window, square_parts parts) {
+    const asked_squares row{window, parts};
+    if (std::ranges::any_of(asked_, [&](const asked_squares& other) { return covers(other, row); }))
+        return;
+    std::erase_if(asked_, [&](const asked_squares& other) { return covers(row, other); });
+    charge(3 * sizeof(asked_squares));
+    asked_.push_back(row);
+}
+
+bool folder_reading::reach_read(square_place square) const noexcept {
+    const auto* region = squares_.region(region_of(square));
+    return region != nullptr ? region->reach_read : squares_.state(square) != square_state::not_loaded;
+}
+
+std::span<const reach_entry> folder_reading::reaching(square_place square) {
+    note(square, square_part::reach);
+    const auto* region = squares_.region(region_of(square));
+    return region != nullptr && region->reach ? region->reach->things_of(square) : std::span<const reach_entry>{};
+}
+
+} // namespace khaoz::worlddata::map

@@ -2015,6 +2015,8 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
     map/scene_foliage_kernel.cpp map/scene_foliage_clearance.cpp
     map/plant_binding_band.cpp map/plant_compact_budget.cpp map/plant_dependencies.cpp
     map/plant_ledger.cpp map/scene_plant_area.cpp map/scene_plant_chunk.cpp map/scene_plant_input.cpp
+    map/folder_ground.cpp map/folder_reading.cpp map/folder_root.cpp map/folder_scene_loads.cpp
+    map/folder_scene_rows.cpp map/folder_scene_source.cpp
     map/scene_manifest.cpp map/window_inputs.cpp map/window_owner.cpp map/window_plants.cpp map/window_preparation.cpp
     map/plant_chunk_summary.cpp map/plant_row_bounds.cpp
     map/flat_array_digest.cpp)
@@ -2068,13 +2070,13 @@ target_sources(khaoz_native_worlddata_objects PRIVATE map/canonical_text.cpp map
     map/folder_digests.cpp map/folder_lines.cpp map/folder_name_pages.cpp map/folder_names.cpp map/folder_pages.cpp map/folder_pieces.cpp map/folder_row_form.cpp map/folder_settings.cpp
     map/folder_shapes.cpp map/folder_source.cpp map/folder_squares.cpp map/folder_writing.cpp map/map_folder.cpp map/model_digests.cpp map/thing_digests.cpp)
 set_property(SOURCE map/folder_lines.cpp map/folder_name_pages.cpp map/folder_row_form.cpp map/folder_settings.cpp map/folder_writing.cpp
-        map/folder_page_set.cpp map/map_folder.cpp
+        map/folder_page_set.cpp map/folder_scene_rows.cpp map/map_folder.cpp
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_border.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_damage.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_dense.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_names.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_pages.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_squares.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_squares.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_window.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_writing.cpp")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_border.cpp"
@@ -2089,12 +2091,13 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderBorder 11 --test-suite=map_folder_border)
     khaoz_add_doctest(worlddata.MapFolderDense 2 --test-suite=map_folder_dense)
     khaoz_add_doctest(worlddata.MapFolderNames 7 --test-suite=map_folder_names)
+    khaoz_add_doctest(worlddata.MapFolderWindow 11 --test-suite=map_folder_window)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp")
-    khaoz_add_doctest(worlddata.MapFolderMemory 17 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapFolderMemory 20 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_folder_memory)
     set_tests_properties(worlddata.MapFolderDigests worlddata.MapFolderRead worlddata.MapFolderDamage
-        worlddata.MapFolderSquares worlddata.MapFolderWriting worlddata.MapFolderPages worlddata.MapFolderBorder worlddata.MapFolderDense worlddata.MapFolderNames worlddata.MapFolderMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+        worlddata.MapFolderSquares worlddata.MapFolderWriting worlddata.MapFolderPages worlddata.MapFolderBorder worlddata.MapFolderDense worlddata.MapFolderNames worlddata.MapFolderWindow worlddata.MapFolderMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/unpacked-marker.tsv"
         "${PROJECT_BINARY_DIR}/fixtures/map/unpacked-marker.tsv" COPYONLY)
     foreach(fixture folder-border.tsv folder-names.tsv)

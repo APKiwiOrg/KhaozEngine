@@ -241,6 +241,13 @@ std::optional<folder_failure> folder_squares::load(square_place square) noexcept
     return failure_of([&] { return add_square(square); });
 }
 
+std::optional<folder_failure> folder_squares::load_reach(square_place square) noexcept {
+    return failure_of([&]() -> std::optional<folder_failure> {
+        static_cast<void>(reach_of(square));
+        return std::nullopt;
+    });
+}
+
 std::optional<folder_failure> folder_squares::load(const square_window& window) noexcept {
     return failure_of([&]() -> std::optional<folder_failure> {
         require_window(window);

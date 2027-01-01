@@ -215,9 +215,11 @@ class scene_capture {
     const map_root& root_;
 };
 
-void scene_generation::compare_manifest(const open_map& map) const {
+void scene_generation::compare_manifest(const open_map* map) const {
+    if (map == nullptr)
+        reject(refusal(reason::prefab_state_unreadable));
     scene_scan unlimited({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
-    attest_scene_manifest(map, *lease_, unlimited);
+    attest_scene_manifest(*map, *lease_, unlimited);
 }
 
 std::optional<scene_whole_counts> scene_generation::whole_counts() const noexcept {
@@ -241,11 +243,15 @@ std::optional<scene_patch> scene_generation::patch(std::string_view id) const {
     return scene_patch{found->first, found->second->key.view()};
 }
 
-std::span<const surface_index_entry* const> scene_generation::patches_of(std::string_view surface) const {
+std::vector<patch_key_view> scene_generation::patches_of(std::string_view surface) const {
+    std::vector<patch_key_view> keys;
     const auto found = native_.by_surface.find(surface);
     if (found == native_.by_surface.end())
-        return {};
-    return found->second;
+        return keys;
+    keys.reserve(found->second.size());
+    for (const auto* entry : found->second)
+        keys.push_back(entry->key.view());
+    return keys;
 }
 
 std::optional<patch_key_view> scene_generation::record(std::string_view id) const {
@@ -260,7 +266,7 @@ const standalone_transform* scene_generation::pose(scene_dependency_key key) con
 
 bool scene_generation::is_global(scene_dependency_key key) const { return contents_.globals.contains(key); }
 
-std::vector<scene_dependency_key> scene_generation::touching(scene_box box, scene_row_filter filter,
+std::vector<scene_dependency_key> scene_generation::touching(scene_box box, scene_channels, scene_row_filter filter,
                                                              std::size_t maximum, std::uint64_t& visits) const {
     return spatial_.query(box, filter, maximum, visits);
 }

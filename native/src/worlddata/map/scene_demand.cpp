@@ -123,13 +123,15 @@ class scene_discovery {
         if (foliage)
             for (const auto name : foliage->owners)
                 add_key(name);
-        discover(draw, [&](const scene_resource& row) { return draw_kind(row.key.kind, scope.channels); });
+        discover(draw, scope.channels,
+                 [&](const scene_resource& row) { return draw_kind(row.key.kind, scope.channels); });
         const auto ground = world_box(fp, scope.surfaces);
         if (!foliage || static_cast<std::uint8_t>(scope.channels) != 0)
-            discover(ground, [](const scene_resource& row) { return physical(row.key.kind); });
+            discover(ground, scene_channels::terrain, [](const scene_resource& row) { return physical(row.key.kind); });
         if (foliage)
             for (const auto& seat : foliage->seats)
-                discover(world_box(fp, seat), [](const scene_resource& row) { return physical(row.key.kind); });
+                discover(world_box(fp, seat), scene_channels::terrain,
+                         [](const scene_resource& row) { return physical(row.key.kind); });
         while (!pending_.empty()) {
             const auto id = pending_.front();
             pending_.pop_front();
@@ -274,12 +276,12 @@ class scene_discovery {
         return {*transient_->emplace(key.kind).first, *transient_->emplace(key.id).first};
     }
 
-    template <typename Filter> void discover(scene_box bounds, const Filter& filter) {
+    template <typename Filter> void discover(scene_box bounds, scene_channels channels, const Filter& filter) {
         const scene_row_filter accepts{&filter, [](const void* context, const scene_resource& row) noexcept {
                                            return (*static_cast<const Filter*>(context))(row);
                                        }};
-        const auto hits = capture_.touching(bounds, accepts, static_cast<std::size_t>(limits_.selected_resources),
-                                            result_.nodes_visited);
+        const auto hits = capture_.touching(
+            bounds, channels, accepts, static_cast<std::size_t>(limits_.selected_resources), result_.nodes_visited);
         for (const auto key : hits)
             add_key(key);
     }
@@ -311,8 +313,8 @@ class scene_discovery {
         for (const auto& attachment : owner.attachments)
             for (const auto& child : attachment.children) {
                 if (child.local_child.kind == "Surface")
-                    for (const auto* row : capture_.patches_of(child.world_id))
-                        add_patch(row->key.view());
+                    for (const auto key : capture_.patches_of(child.world_id))
+                        add_patch(key);
                 if (const auto anchor = child.anchor)
                     add_patch(*anchor);
             }
@@ -328,12 +330,12 @@ class scene_discovery {
             std::set<std::string_view, ordinal_less> target_ids;
             for (const auto dependency : row.dependencies)
                 target_ids.insert(dependency.id);
-            discover(row.bounds, [&](const scene_resource& found) {
+            discover(row.bounds, scene_channels::terrain, [&](const scene_resource& found) {
                 return found.key.kind == "Patch" && target_ids.contains(capture_.patch(found.key.id)->key.surface_id);
             });
         }
         const auto discover_seat = [&](double x, double z) {
-            discover({x - 2, -infinity, z - 2, x + 2, infinity, z + 2},
+            discover({x - 2, -infinity, z - 2, x + 2, infinity, z + 2}, scene_channels::terrain,
                      [](const scene_resource& row) { return physical(row.key.kind); });
         };
         for (const auto& [x, z] : owner.placement_seats)

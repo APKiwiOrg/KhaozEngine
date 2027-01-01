@@ -7565,6 +7565,9 @@ logging to print a specific underlying render stream.
 | `folder_homes` | the square of every name and number, and the names that a square uses from another one |
 | `folder_page_set` | `write_pages`, which makes every page from the pieces, the start page last |
 | `folder_digests`, `thing_digests`, `model_digests` | every digest of the format, from rows that are already checked |
+| `folder_scene_source`, `folder_scene_loads` | a map folder as the source of one window, and the one place that reads for it |
+| `folder_scene_rows`, `folder_ground` | the answers out of the squares that are loaded, and the ground of a window |
+| `folder_reading` | the only way of a window to a square, with the list of all that it has read |
 
 `map_folder::open` reads `world.jsonl` and `map.json` and nothing else. Every call takes a `folder_budget`. It is charged
 before memory is taken, for the bytes of a file, for the rows that are kept and for the room that a check needs in
@@ -7613,6 +7616,25 @@ conversion or a rebuild does that, never a player who opens a map.
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.
 
+A window asks a `scene_source`, and its readers do not know the format. `scene_generation` answers for format 9 and
+`folder_scene_source` for a map folder. **So far a folder answers only about ground:** floors, patches, records, their
+poses and which patches touch a box. A building, an object whose model brings floors, plants, water and everything else
+is refused with the operation `FolderScene`, never answered as if nothing was there. No product uses a folder yet, and
+`compare_manifest` does not look whether a save ran.
+
+`folder_scene_rows` never loads. What nobody has read is the answer `not_loaded`, with the squares, reach pages or names
+that are missing. `folder_scene_loads::settled` loads them and asks again, so a reader sees only complete answers. The
+squares of a window come in one go with the first question about a box. Every file goes through that class, and it ends a
+window in one place: a damaged file is `corrupt`, a save that ran is `stale`, too little room is `capacity_exceeded`
+with `MaxFolderBytes`. After `end_reading` every load is refused.
+
+`read_squares` lists each square that a window took something from, with the parts in the order of the digests, and
+`searched` the rectangles in which it looked. A square that is not there is in no list of squares but in such a
+rectangle, because somebody can build there later. Both are filled where a square is handed out and not by the readers.
+
+A limit of format 9 never stops a window of a folder earlier. One visit of `MaxPageReads` stands for up to 256 patches
+of a floor, as many as a page of an index holds.
+
 `worlddata.MapFolderDigests` holds every name against a written answer, seventeen single edits against the kinds that
 they may change, the digest of every thing in the six public maps, and all digests in the pages of these maps in
 `tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
@@ -7623,6 +7645,9 @@ and compares the bytes. `worlddata.MapFolderPages` makes every page of these map
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
 its marker must keep its place. `worlddata.MapFolderBorder` does the same with a made-up map whose things reach over the
 border of two regions: walls on floors outside, things on the floor that a model brings, lines, openings and lights.
+`worlddata.MapFolderWindow` opens the same ground in both formats, in the public maps and in a made-up one with many
+squares, and compares the floors, patches, records and meshes of every window. Floors without any cell stand only in the
+window of format 9.
 `MapFolderBorderTraceTests` writes its rows, the points of its things and what format 9 finds in each square.
 `MapFolderNameTraceTests` writes more than sixty small maps with a good or a bad name: whether format 9 saves, captures,
 shows and resolves each, and what format 10 answers. `worlddata.MapFolderNames` makes the pages of all of them, and of

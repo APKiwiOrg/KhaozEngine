@@ -443,6 +443,32 @@ TEST_CASE("the pages of the public maps hold the digests of their pieces" * doct
     }
 }
 
+TEST_CASE("the format text states the answers that the tests hold" * doctest::test_suite("map_folder_digests")) {
+    const auto text = read_bytes("docs/MAP-FOLDER-FORMAT.md");
+    for (const auto& [name, answer] : written_answers()) {
+        CAPTURE(name);
+        CHECK(text.find(std::string("`").append(answer).append("`")) != std::string::npos);
+    }
+    const auto heading = text.find("| Map | Revision | World digest |");
+    REQUIRE(heading != std::string::npos);
+    std::set<std::string, std::less<>> stated, written;
+    for (const auto line : split(std::string_view(text).substr(heading), '\n'))
+        if (line.find("` | `") != std::string_view::npos)
+            stated.emplace(line.substr(0, line.rfind('|') + 1));
+    const auto table = read_bytes("fixtures/map/format-10/worlds.tsv");
+    for (const auto line : split(table, '\n')) {
+        const auto columns = split(line, '\t');
+        written.insert(std::string("| ")
+                           .append(columns[0])
+                           .append(" | `")
+                           .append(columns[1])
+                           .append("` | `")
+                           .append(columns[4])
+                           .append("` |"));
+    }
+    CHECK(stated == written);
+}
+
 TEST_CASE("the models page holds the digests of the models in use" * doctest::test_suite("map_folder_digests")) {
     const khaoz::fp::FpScope scope;
     std::size_t maps = 0;

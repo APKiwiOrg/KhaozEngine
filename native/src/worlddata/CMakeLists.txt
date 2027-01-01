@@ -2132,7 +2132,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_scene.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_plant_pages.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_links.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_values.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_names.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
-    khaoz_add_doctest(worlddata.MapFolderDigests 9 --test-suite=map_folder_digests)
+    khaoz_add_doctest(worlddata.MapFolderDigests 10 --test-suite=map_folder_digests)
     khaoz_add_doctest(worlddata.MapFolderRead 12 --test-suite=map_folder_read)
     khaoz_add_doctest(worlddata.MapFolderDamage 9 --test-suite=map_folder_damage)
     khaoz_add_doctest(worlddata.MapFolderSquares 15 --test-suite=map_folder_squares)
@@ -2175,6 +2175,8 @@ if(BUILD_TESTING)
         worlddata.MapFolderSquares worlddata.MapFolderWriting worlddata.MapFolderConvert worlddata.MapFolderPages worlddata.MapFolderBorder worlddata.MapFolderDense worlddata.MapFolderNames worlddata.MapFolderMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/unpacked-marker.tsv"
         "${PROJECT_BINARY_DIR}/fixtures/map/unpacked-marker.tsv" COPYONLY)
+    configure_file("${PROJECT_SOURCE_DIR}/../docs/design/MAP-FOLDER-FORMAT.md"
+        "${PROJECT_BINARY_DIR}/docs/MAP-FOLDER-FORMAT.md" COPYONLY)
     foreach(fixture folder-border.tsv folder-names.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
             "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)

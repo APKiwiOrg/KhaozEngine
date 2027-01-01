@@ -7739,7 +7739,8 @@ format and gets `kemap/foliage-batch/3`.
 
 `worlddata.MapFolderDigests` holds every name against a written answer, seventeen single edits against the kinds that
 they may change, the digest of every thing in six public maps, and all digests in the pages of every public map in
-`tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
+`tests/fixtures/map/format-10/`. The answers and the revisions in `docs/design/MAP-FOLDER-FORMAT.md` have to be
+the same. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
 parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
 loads their squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files.
 Each expects the fault, the file and the line. `worlddata.MapFolderConvert` converts every public map, compares

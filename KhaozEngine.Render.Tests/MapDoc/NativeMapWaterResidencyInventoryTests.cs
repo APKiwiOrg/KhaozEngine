@@ -33,6 +33,7 @@ public sealed class NativeMapWaterResidencyInventoryTests
         // The fixture has a footprint but no roof, so no window prepares it.
         Assert.Contains(plans[0].Scene.SurfaceView.Witness.Records, record => record.Id == "wet-footprint");
         long preparation = NativeMembershipResidencyInventory.Preparation(plans);
+        Assert.All(plans.SelectMany(p => p.Resources), resource => Assert.IsType<MapWaterResource>(resource.Payload));
         long uploads = 100L * device.Live.Count;
         long recording = 512L + 512L * plans.Sum(p => p.Resources.Count);
         Assert.Equal(source + 512 + preparation + canonical + uploads + recording,

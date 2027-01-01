@@ -43,6 +43,7 @@ public sealed class NativeMapRoofTests
         Assert.NotEmpty(plan.Scene.SurfaceView.Witness.Records);
         Assert.Null(plan.RoofEvaluation);
         Assert.Empty(ColourOfRoofs(plan, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => plan.Update(NativePresentationFixtures.Frame(mode: (MapRoofMode)99)));
 
         residency.SetWindows([bare, building]);
         ResidencyFixture.Complete(residency, scheduler);

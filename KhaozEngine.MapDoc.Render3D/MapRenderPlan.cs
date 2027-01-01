@@ -141,7 +141,11 @@ public sealed partial class MapRenderPlan : IDisposable
             ? resource with { Payload = foliage.Detached() } : resource);
     }
     public void Update(MapFrameState frame)
-    { ObjectDisposedException.ThrowIf(_disposed, this); RoofEvaluation?.Evaluate(frame.Observer, frame.RoofMode); Inventory.Placements.UpdateRoofs(frame); }
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!Enum.IsDefined(frame.RoofMode)) throw new ArgumentOutOfRangeException(nameof(frame));
+        RoofEvaluation?.Evaluate(frame.Observer, frame.RoofMode); Inventory.Placements.UpdateRoofs(frame);
+    }
     public void Record(MapFrameState frame, IMapDrawSink sink)
     {
         ObjectDisposedException.ThrowIf(_disposed, this); ArgumentNullException.ThrowIfNull(sink);

@@ -102,7 +102,9 @@ explicit. Upserts retain current shared-corner owners. Removing an owner or anch
 of its dependants or re-anchoring of its records, respectively. Re-anchoring updates every `MapRecordRef`,
 including surface span metadata, and a Room takes its prism domain along. `MapCompositeEdit` prepares its ordered edits as one candidate.
 A Room and its prism domain are stored in one patch, so that a patch answers alone whether it has both. Any edit whose
-result parts them is refused with `SpacePrismPatchMismatch`. The steps of a composite edit may part them for a while.
+result parts them is refused with `SpacePrismPatchMismatch`. The steps of a composite edit may part them for a while,
+also around a fine patch conversion. A placed building may remove a Room and let its prism bound another one. The rule
+holds for what then stands, and not for the removed Room that the instance keeps.
 `MapConvertFinePatch` reuses `MapFinePatchConversion`, including its authored-difference policy.
 Preparation validates references, seams and owners and refreshes affected surface semantic digests.
 The effects name patches with changed payloads, patches with changes to their surface frame, role or

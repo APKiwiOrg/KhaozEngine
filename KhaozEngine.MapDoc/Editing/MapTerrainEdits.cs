@@ -100,7 +100,7 @@ public static class MapTerrainEdits
                 MapTerrainTopologyEdits.Replace(candidate, topology);
                 return All;
             case MapConvertFinePatch conversion:
-                candidate = MapFinePatchConversion.Convert(candidate, conversion.Request).Candidate;
+                candidate = MapFinePatchConversion.Convert(candidate, conversion.Request, step: true).Candidate;
                 return All;
             case MapCompositeEdit composite:
                 MapNativeInvalidation invalidates = MapNativeInvalidation.None;

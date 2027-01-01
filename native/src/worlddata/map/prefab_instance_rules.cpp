@@ -10,8 +10,8 @@ namespace {
 
 void check_asset(const prefab_asset& asset, const verified_assets& assets,
                  std::optional<std::span<const prefab_local_materialization>> suppressed = {},
-                 const prefab_reuse* reuse = nullptr) {
-    if (auto error = validate_prefab_asset(asset, &assets, suppressed, reuse)) {
+                 const prefab_reuse* reuse = nullptr, bool history = false) {
+    if (auto error = validate_prefab_asset(asset, &assets, suppressed, reuse, history)) {
         if (const auto* first = std::get_if<refusal>(&*error))
             reject(*first);
         throw collected_refusal(std::get<findings_refusal>(std::move(*error)));
@@ -79,7 +79,7 @@ void check_replacement_assets(const prefab_instance& instance, const asset_graph
 void check_retained(prefab_asset& retained, const prefab_asset& original, const verified_assets& assets,
                     const prefab_reuse* reuse = nullptr) {
     retained.materialized_attachments.clear();
-    check_asset(retained, assets, std::span(original.materialized_attachments), reuse);
+    check_asset(retained, assets, std::span(original.materialized_attachments), reuse, true);
     if (const auto error = validate_leaf_resources(retained.children, assets, {}, reuse))
         reject(*error);
 }

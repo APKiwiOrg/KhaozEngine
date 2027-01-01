@@ -60,7 +60,7 @@ CustomChecks:
       let taking cxxConstructorDecl(anyOf(ofClass(owner4), allOf(isMoveConstructor(), ofClass(holder))))
       let filling cxxMethodDecl(isMoveAssignmentOperator(), isDefaulted(), ofClass(holder))
       let failure cxxRecordDecl(hasAnyName("::std::bad_alloc", "::std::exception"))
-      let caught cxxTryStmt(has(cxxCatchStmt(anyOf(isCatchAll(), has(varDecl(anyOf(
+      let caught cxxTryStmt(forFunction(equalsBoundNode("function")), has(cxxCatchStmt(anyOf(isCatchAll(), has(varDecl(anyOf(
         hasType(references(failure)), hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(failure)))))))))))
       let unevaluated expr(anyOf(unaryExprOrTypeTraitExpr(), cxxNoexceptExpr()))
       let elsewhere anyOf(hasAncestor(caught), hasAncestor(unevaluated), hasAncestor(typeLoc()))

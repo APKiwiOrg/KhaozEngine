@@ -1,5 +1,6 @@
 """Hold clang-tidy to our own rules in native/.clang-tidy, which an experimental switch turns on."""
 
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import re
@@ -28,6 +29,7 @@ SOURCE = """#include <algorithm>
 #include <vector>
 using rows = std::map<int, int>;
 struct written { written() noexcept {} rows held; };  // memory
+struct texts { texts(int count = 1'000, const char* name = "(/*", char mark = ')') noexcept; rows held; };  // memory
 struct defaulted { defaulted() noexcept = default; std::unordered_map<int, int> held; };  // memory
 struct moved { moved(moved&&) noexcept = default; std::set<int> held; };  // memory
 struct outside { outside(outside&&) noexcept; std::list<int> held; };  // memory
@@ -61,6 +63,7 @@ class owner {
 int local() noexcept { plain here; return int(here.held.size()); }  // memory
 int caught() noexcept { try { rows here; return int(here.size()); } catch (const std::bad_alloc&) { return 0; } }
 int caught_by_value() noexcept { try { rows here; return int(here.size()); } catch (std::bad_alloc) { return 0; } }
+int uncaught() { try { return []() noexcept { rows here; return int(here.size()); }(); } catch (...) { return 0; } }  // memory
 int within() noexcept { auto later = [] { rows here; return int(here.size()); }; return later(); }
 std::optional<plain> some(plain& from) noexcept { return std::move(from); }  // memory
 std::optional<plain> none() noexcept { return std::nullopt; }
@@ -107,10 +110,19 @@ void sizes(const std::string& word, bool some) {
     static_cast<void>(narrow), static_cast<void>(braces), static_cast<void>(cast), static_cast<void>(length), static_cast<void>(least), static_cast<void>(few), static_cast<void>(huge);
 }
 """
-# clang-tidy names the first row for the rule as well, and the wrapper hides it.
-BROKEN = """#include <map>
+# Each source fails the lint for its rule alone.
+ALONE = {
+    "custom-size-into-fewer-bits": """#include <string>
+unsigned length(const std::string& word) { return word.size(); }
+""",
+    "custom-noexcept-takes-memory": """#include <map>
+struct written { written() noexcept {} std::map<int, int> held; };
+"""}
+# clang-tidy names this class for the rule as well, and the wrapper hides it.
+SILENT = """#include <map>
 struct silent { silent() = default; std::map<int, int> held; };
-static_assert(sizeof(int) == 3, "first line\\nsecond line");
+"""
+BROKEN = SILENT + """static_assert(sizeof(int) == 3, "first line\\nsecond line");
 """
 
 
@@ -127,11 +139,12 @@ def lint(text):
 class TidyRules(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.result = lint(SOURCE)
+        with ThreadPoolExecutor(3) as pool:
+            cls.result, cls.silent, cls.broken, *alone = pool.map(lint, [SOURCE, SILENT, BROKEN, *ALONE.values()])
+        cls.alone = dict(zip(ALONE, alone))
 
     def check(self, rule, mark):
         self.assertNotIn("clang-diagnostic-error", self.result.stdout)
-        self.assertNotEqual(0, self.result.returncode, self.result.stdout + self.result.stderr)
         rows = SOURCE.splitlines()
         found = re.findall(rf":(\d+):\d+: (?:error|warning): .*\[{rule}\b", self.result.stdout)
         self.assertEqual([row for row in rows if row.endswith(mark)], [rows[int(line) - 1] for line in found])
@@ -142,11 +155,17 @@ class TidyRules(unittest.TestCase):
     def test_a_written_noexcept_over_a_container_that_takes_memory_on_windows_is_found(self):
         self.check("custom-noexcept-takes-memory", "// memory")
 
+    def test_a_finding_of_one_rule_fails_the_lint_and_a_finding_that_the_wrapper_hides_does_not(self):
+        for rule, result in self.alone.items():
+            with self.subTest(rule):
+                self.assertEqual([rule], re.findall(r": (?:error|warning): .*\[([\w-]+)", result.stdout))
+                self.assertNotEqual(0, result.returncode)
+        self.assertEqual((0, ""), (self.silent.returncode, self.silent.stdout))
+
     def test_an_error_keeps_its_text_after_a_finding_that_the_wrapper_hides(self):
-        result = lint(BROKEN)
-        self.assertNotEqual(0, result.returncode)
-        self.assertIn("first line", result.stdout)
-        self.assertNotIn("custom-noexcept-takes-memory", result.stdout)
+        self.assertNotEqual(0, self.broken.returncode)
+        self.assertIn("first line", self.broken.stdout)
+        self.assertNotIn("custom-noexcept-takes-memory", self.broken.stdout)
 
 
 if __name__ == "__main__":

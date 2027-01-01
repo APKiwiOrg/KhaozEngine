@@ -168,8 +168,10 @@ container when it was empty. The rule finds that in a move constructor and in a 
 `noexcept = default`, for an optional that is a member of the class itself.
 
 It stays silent for an assignment, an `emplace` or a `std::swap` in the body of a function, a `catch` handler, a lambda
-capture, a default argument, a destructor without a written `noexcept`, a `noexcept` from a macro, a C array,
-`std::variant`, `std::tuple`, an optional in a member of a member, and a container more than four classes deep.
+capture, a default argument, a lambda in a default argument or in a written type, a destructor without a written
+`noexcept`, a `noexcept` from a macro, a C array, `std::variant`, `std::tuple`, an optional in a member of a member, and
+a container more than four classes deep. It also reports a container in a `requires` expression or a `typeid`, which
+never runs.
 
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.

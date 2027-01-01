@@ -12,21 +12,22 @@ CONFIGURATION = Path(__file__).resolve().parents[1] / ".clang-tidy"
 OWN_RULES = "--experimental-custom-checks"
 # To the rule a constructor is noexcept as well when the compiler found that out for a plain "= default".
 WRITTEN = b"[custom-noexcept-takes-memory]"
-DIAGNOSTIC = re.compile(rb"(?:(?P<file>.+?):(?P<line>\d+):(?P<column>\d+): )?(?:error|warning): ")
-COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+DIAGNOSTIC = re.compile(rb"(?:(?P<file>\S.*?):(?P<line>\d+):(?P<column>\d+): )?(?:error|warning): ")
+# A number stands here because of the quotes that part its digits.
+NO_CODE = re.compile(r'''//[^\n]*|/\*.*?\*/|R"([^(\s]*)\(.*?\)\1"|\b\d[\w.']*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"''', re.S)
 UNCONDITIONAL = re.compile(r"\bnoexcept\b(?!\s*\(\s*(?!true\s*\)))")
 
 
 def says_noexcept(source, line, column):
     """Tell whether the function that starts there is written noexcept, without a condition."""
     start = sum(map(len, source.splitlines(keepends=True)[:line - 1])) + column - 1
-    # clang counts bytes, and in this encoding each byte is one character.
-    text = COMMENT.sub(lambda comment: " " * len(comment[0]), source.decode("latin-1"))
+    # clang counts bytes, and this encoding reads every one of them.
+    text = NO_CODE.sub(" ", source[start:].decode("latin-1"))
     # A lambda starts at its specifiers.
-    if text.startswith("noexcept", start):
-        return bool(UNCONDITIONAL.match(text, start))
-    call = re.compile(r"operator\s*\(\s*\)").search(text, start, text.index("(", start) + 1 + len("operator ( )"))
-    end, depth = text.index("(", call.end() if call else start), 0
+    if text.startswith("noexcept"):
+        return bool(UNCONDITIONAL.match(text))
+    call = re.compile(r"operator\s*\(\s*\)").search(text, 0, text.index("(") + 1 + len("operator ( )"))
+    end, depth = text.index("(", call.end() if call else 0), 0
     while True:
         depth += {"(": 1, ")": -1}.get(text[end], 0)
         end += 1

@@ -368,6 +368,8 @@ class scene_discovery {
                        target_ids.contains(capture_.native().patches.find(found.key.id)->second->key.surface_id);
             });
         }
+        for (const auto& footprint : owner.footprints)
+            result_.footprints.push_back(&footprint);
         for (const auto& [x, z] : owner.placement_seats)
             if (in_world(x, z))
                 discover_seat(

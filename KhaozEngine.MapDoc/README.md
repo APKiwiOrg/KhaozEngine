@@ -316,12 +316,17 @@ drawn and solid, also where the ground beside it is neither.
 
 A scene opens more windows than its own: one of two metres to each side around every object and marker that takes its
 height from the ground, and those of its plants. Before it resolves anything it reads whole what any of them finds, on
-every floor of the map. `MapSceneWindows` asks the index of the scene for it, as far beside the window as the search can
-reach (`MapComposedSurfaceSource.Reach`), and tells it by the rule of the search itself. A window that finds a patch
-which the scene did not read whole is incomplete with `Unloaded` and takes nothing from that patch. A window over
-painted buildings asks for cells and heights alone, so what lies between two of them names nothing. A scene and its
-plants are resolved from the records that its windows hold, so a record that no window holds cannot refuse them. When
-the ring of a room reaches over the scene where no ground lies, the patch that stores it counts as needed.
+every floor of the map. `MapSceneWindows` asks the index of the scene for it, as far beside the window as the search
+can reach (`MapComposedSurfaceSource.Reach`), and tells it by the rule of the search itself. A window also asks for
+patches by their slots alone and may not meet their ground: on each moved support floor that it knows, and on the floor
+and the ceiling of each footprint under it. Where one of these surfaces is moved, or where the footprint belongs to a
+placed building and ends at ground of the map, `MapSceneSlots` asks for the same slots before, and the scene reads the
+patches in them that it does not have yet. A footprint of the map never ends at ground of a building, because such a
+map is refused when it is saved and when it is loaded. A window that finds a patch which the scene did not read whole
+is incomplete with `Unloaded` and takes nothing from that patch. A window over painted buildings asks for cells and
+heights alone, so what lies between two of them names nothing. A scene and its plants are resolved from the records
+that its windows hold, so a record that no window holds cannot refuse them. When the ring of a room reaches over the
+scene where no ground lies, the patch that stores it counts as needed.
 
 The session shares candidate, directory/index visit, metadata and range allowances across all three
 phases. Stored and captured implementations charge visits before cache checks, metadata before inspection,

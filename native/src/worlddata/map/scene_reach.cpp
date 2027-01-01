@@ -10,13 +10,28 @@
 
 namespace khaoz::worlddata::map {
 
+std::optional<space_pose> scene_pose(const scene_native_ground& ground, std::string_view kind, std::string_view id) {
+    const auto at = ground.rows->poses.find({kind, id});
+    if (at == ground.rows->poses.end())
+        return std::nullopt;
+    const auto& row = at->second->pose;
+    return space_pose{row.x, row.y, row.z, row.yaw_radians, row.scale};
+}
+
+effective_surface scene_surface(const scene_native_ground& ground, const map_lease& lease, std::string_view id) {
+    const auto* found = lease.surface(id);
+    if (!found)
+        reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Surface"));
+    return {found->ground, {}, scene_pose(ground, "Surface", id)};
+}
+
 scene_reach::scene_reach(const scene_native_ground& ground, const map_lease& lease,
                          stored_records::patch_lookup patches, scene_acquisition_admission::workspace* workspace)
     : ground_(&ground), lease_(&lease), workspace_(workspace), patches_(patches),
       stored_(std::move(patches), [this](std::uint64_t bytes) { reserve(bytes); }),
       places_{[this](std::string_view id) -> const effective_surface& { return surface(id); },
               [this](const record_ref& reference) { return stored_.find(reference); },
-              [this](std::string_view id) { return pose("Record", id); },
+              [this](std::string_view id) { return scene_pose(*ground_, "Record", id); },
               [this](patch_key_view key) { return patches_(key) != nullptr; }} {}
 
 scene_reach::~scene_reach() {
@@ -31,21 +46,9 @@ void scene_reach::reserve(std::uint64_t bytes) {
 }
 
 const effective_surface& scene_reach::surface(std::string_view id) {
-    if (stands_.ground.id != id) {
-        const auto* found = lease_->surface(id);
-        if (!found)
-            reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Surface"));
-        stands_ = {found->ground, {}, pose("Surface", id)};
-    }
+    if (stands_.ground.id != id)
+        stands_ = scene_surface(*ground_, *lease_, id);
     return stands_;
-}
-
-std::optional<space_pose> scene_reach::pose(std::string_view kind, std::string_view id) const {
-    const auto at = ground_->rows->poses.find({kind, id});
-    if (at == ground_->rows->poses.end())
-        return std::nullopt;
-    const auto& row = at->second->pose;
-    return space_pose{row.x, row.y, row.z, row.yaw_radians, row.scale};
 }
 
 bool scene_reach::touches(const membership_rect& extent) const {
@@ -58,8 +61,8 @@ bool scene_reach::counts(const surface_patch_view& patch) {
     std::vector<const topology_record*> records;
     auto at = open_.find(patch.key);
     if (at == open_.end()) {
-        const auto id = patch.key.surface_id;
-        if (ground_->placed && touches(patch_extent(scope, surface(id).ground.frame, pose("Surface", id), patch)))
+        const auto& stands = surface(patch.key.surface_id);
+        if (ground_->placed && touches(patch_extent(scope, stands.ground.frame, stands.pose, patch)))
             return true;
         for (const auto& record : patch.records)
             if (!covers_cells_of(patch.key, record))

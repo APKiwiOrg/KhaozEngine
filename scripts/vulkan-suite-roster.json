@@ -1004,6 +1004,7 @@
         "KhaozEngine.Tests.WorldData.MapScenes.MapScenesTests.PublicFilesMatchTheBuilderByteForByte",
         "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
         "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+        "KhaozEngine.Tests.WorldData.TileCellsParityTests.ANoDrawTileIsDescribedOnlyWhenAsked",
         "KhaozEngine.Tests.WorldData.TileCellsParityTests.AnAbortedQuestionCannotReplaceThePublishedWorld",
         "KhaozEngine.Tests.WorldData.TerrainParityTests.CompanionScatterSamplesEachHostBeforeReadingTheNextIndexer",
         "KhaozEngine.Tests.WorldData.TerrainParityTests.ConfigPublishesOnlyWhenBitsChange",

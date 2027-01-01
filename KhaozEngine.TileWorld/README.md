@@ -15,13 +15,13 @@ A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`.
 TileWorld is a sibling of `KhaozEngine.MapDoc`. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
 
-Comparison tests also read published worlds and catalogs back through the native tiles ABI. The comparison
+File loading reads worlds and catalogs through the native tiles ABI. The
 reader adopts each region or catalog request after the full readback succeeds, and a failure keeps the previously
 loaded objects and catalog selection. Catalogs load one at a time in caller order. A failed native append needs a
-fresh catalog request, even when an allocation failed. The reader can rebuild a streaming source and its catalog from
-a retained lease after the files are gone, and compares the world, catalog and combined identities of scheme 2 on that
-lease. The native calls reject output storage that overlaps their input. The engine decodes refusal details for
-these reads, including their structured identifiers and underlying causes, and releases the detail after projection.
+fresh catalog request, even when an allocation failed. Tests also rebuild a streaming source and its catalog from
+a retained lease after the files are gone, and check the world, catalog and combined identities on that lease.
+The native calls reject output storage that overlaps their input. The engine decodes refusal details for these reads,
+including their structured identifiers and underlying causes, and releases the detail after projection.
 
 The region materializer can take ownership of native layer and row shares while it builds a detached region.
 Layers keep their original storage until the first write. The materializer decodes objects and markers once and
@@ -33,8 +33,8 @@ change. A failed materialization releases all its shares before the caller can a
 A document can have a native counterpart, a native document of its own that is made at the first use. A
 [height, ray or box](#heights-rays-and-boxes), a question about water, a world or catalog hash, a clearance check, a
 collision bake or rebake, the editor, a save, a world map source and the picks and builds of
-`KhaozEngine.TileWorld.Render3D` make one. The other public methods read the managed document and hand nothing over. The
-counterpart needs no owner, its handles are freed with the document.
+`KhaozEngine.TileWorld.Render3D` make one. Direct reads of authored rows and layers need no hand-over.
+Collision queries read their own live map. The document owns the lifetime of its counterpart.
 
 The counterpart holds versions. A version is the whole world, with what its source knows of the regions that are not
 loaded, at one time of the document. Nothing changes it afterwards.
@@ -115,35 +115,25 @@ a share of its own before the lease ends, as
 
 ### Compared products
 
-The [tiles ABI](../native/README.md#world-data-domain) also computes what this package derives from a document or a collision
-map. Comparison tests ask a hold of a version, or a borrow of a map, for each answer and compare it with the managed one:
+Public methods call the [tiles ABI](../native/README.md#world-data-domain) for
+[heights, rays and placed boxes](#heights-rays-and-boxes), water bodies and mask cuts, clearance, identities,
+and [collision bakes](#collision-bakes). Movement, path and reach queries use the live collision map.
+[Native tile world reads](../docs/design/TILEWORLD-NATIVE-READS.md) describes the remaining managed calculations.
 
-| Native answer | Managed counterpart |
-| --- | --- |
-| Ground cells, lattice positions and region meshes | `TileGroundTriangles` |
-| Drawn ground heights | `TileGroundHeight` |
-| Object placements and walk surface rows | `TileObjectPlacement` |
-| Box and deck rows | The colliders of `KhaozEngine.TileWorld.Physics` |
-
-The public methods in the table read the managed document. The rules of [collision](#collision-bakes), of
-[heights, rays and boxes](#heights-rays-and-boxes), of water bodies and mask cuts, and of the clearance check exist in
-C++ only.
-
-All answers of one hold or borrow are for the same version of its world or map. An edit, a new publication or a save
-changes none of them, even between the call that counts a result and the call that fills it. The next one answers for
-the edit.
-A comparison leaves the dirty flags, the layers and the order of objects and tags as they were.
-
-A refused native path search keeps the scratch capacity unchanged. The managed search can raise it first.
+The comparison tests check ground, placement, walk, collider, water and clearance rows, as well as collision and
+path answers. They use public entry points, reference calculations and frozen fixtures. Tests also hold earlier
+versions and copies of collision maps across edits and saves. In those tests a count and a fill on the same held
+input see the same data, even after a new publication. See [collision map storage](#collision-map-storage) for
+concurrent writes to a live map.
 
 ### Heights, rays and boxes
 
 `CornerHeightCm`, `CornerHeight`, `HeightAt`, `TileRaycast.Pick`, `TileWalkSurfaces` and the placed collision boxes ask
-the native world data library, so they need its worlddata domain. Every call answers for the document and the catalogs
-as they are when it begins.
+the native worlddata library. Each native call uses one version of the document and catalogs. A filtered walk ray
+checks hits near to far and can refresh its candidates after a filter edits the document or catalogs.
 
-- The first question after an edit hands over what changed and pays for it. The next ones cost no hand-over and allocate
-  nothing. Many heights over an unchanged world are therefore cheap, and a write before each read is not.
+- The first question after an edit hands over what changed. Repeated height queries over an unchanged version reuse
+  its query view without another hand-over or allocation.
 - A loaded region with another plane count than the document makes them throw `TileWorldException` with
   `RegionPlaneCountMismatch`, also when that region is far from the question. Set the plane count before you add regions.
 - Several threads may ask one document while nobody writes or saves it.
@@ -193,30 +183,12 @@ alone. A `Regions` view taken before a rebake stays valid.
 
 ### Path search comparison
 
-`TilePathAdapter.Search` runs one native [path search](../native/README.md#world-data-domain) on a borrowed copy of a
-collision map, in the arrays of a `TilePathfinderScratch`. Only comparison tests call it. The public `TilePathfinder`
-searches the live map in the same scratch, and the two can take turns. One goal gets the answer of `FindPath`, and its index is 0
-when it was reached. A list gets the answer of `FindPathToAny`. Without a scratch the search gets new arrays.
+Public `TilePathfinder` calls search the live map through `khaoz_tiles_find_paths`. Give frequent searches a
+`TilePathfinderScratch` to reuse the window arrays and buffers. Each worker needs its own scratch. Returned paths
+own their steps and stay valid after the scratch is reused.
 
-Both searches use the distances and parents of the scratch. Each also needs a queue with one `int` for each window cell
-and one `int` for each goal of a list. The adapter adds its own two arrays to the scratch, so a caller that never uses it
-does not pay for them.
-
-The arrays and the goal list stay pinned from the search until its walk is read. When the native side reports short
-scratch, the adapter ends the pins, grows the arrays to the reported counts and searches again. Only a search that has
-passed its checks and opens a window reports that. So a refused search, a start on its goal and an empty list leave
-`Capacity` as it was.
-
-- Each path owns its steps, so later searches do not change it.
-- `CellsExpanded` and `SearchesRun` grow by what a search reports, once and before its walk is read. A refused search
-  adds nothing.
-- The scratch keeps the record of its last completed native search. Each one gets a new id, also one without a window.
-  The walk that the record names ends with the next completed adapter search, or with the next search of either kind that
-  opens a window.
-- The adapter checks the radius and the window with the two checks of `TilePathfinder`, after the borrow and before it
-  allocates or pins anything, so both searches throw the same exception. A bad size comes back from the native search and
-  throws the exception with the same parameter name. The map has to be borrowed for every search, also for one that opens
-  no window.
+`TilePathBridgeTests` in `KhaozEngine.WorldData.Tests` compare those answers with the native snapshot path exports.
+Their `TilePathAdapter` uses a borrowed copy of the flags and arrays of its own.
 
 ### Clearance snapshot
 
@@ -254,14 +226,13 @@ are `TileObject.X/Z` and `TileMarker.X/Z`. The owning region is always `RegionCo
 a negative coordinate lands in a negative region with a local coordinate in 0..63. **Rotation is quarter turns
 clockwise from above**, 0 west, 1 north, 2 east, 3 south, on objects, overlay shapes and prefab stamps.
 
-**World z is MINUS tile z, and `TileWorldSpace` is the only place that knows it.** The engine renders in a
+**World z is MINUS tile z.** The engine renders in a
 right-handed space with y up, where a camera facing +z has +x on its left, so mapping the document's north
 (+tile z) onto +world z renders the world mirrored against a compass and makes a north-up minimap contradict
 what the player sees. Negating z instead puts north on -z, which is also a right-handed camera's default
 forward, and keeps (east, north, up) = (+x, -z, +y) a right-handed triple, so one top-down view has north up
-AND east right. `TileWorldSpace.WorldX/WorldZ/TileX/TileZ/ToWorld` are the whole seam: every conversion between
-the two spaces goes through them, including `HeightAt`, the raycast, the ground mesher's vertices and region
-transform, and the prop anchors. Two consequences worth stating outright: a region-local ground mesh runs from
+AND east right. C# callers use `TileWorldSpace` for the conversion. Native height, ray and mesh kernels follow
+the same convention. A region-local ground mesh runs from
 0 to MINUS 64 tiles on z, and an object's yaw is NEGATIVE per quarter turn, which is what makes a rotation turn
 clockwise viewed from above with north up.
 
@@ -1186,14 +1157,14 @@ above the ground by up to half the tile's rise: reeds on a river's sloped rim by
 carve, walk surface with it, because the deck is authored against the centre sample. A piece that has to meet
 sloped ground carries its own skirt or foundation below y 0.
 
-`TileWorldInteriors(detached, catalogs, meshes)` implements the Primitives `IInteriorSource` seam.
-`Collect(window)` returns simple rectangle volumes, source-wide encoding and issue strings, with structured
-issues also on `LastIssues`. The cell size divides `TileSize`, at most 25 cm (`CellSizeFor`). Indoor columns
+The native library collects the rooms and roofs of a world for the interior cut of
+`KhaozEngine.TileWorld.Render3D`, which has no headless call. A test of the C++ collector compares it with
+`TileWorldInteriors`, a C# collector in `KhaozEngine.WorldData.Tests` that no package holds. Rooms are simple
+rectangles of tiles. The cell size of the field divides `TileSize`, at most 25 cm. Indoor columns
 keep only their lowest contiguous run of retained indoor planes, never bridging an outdoor gap or a storey
 excluded by a wall check. Roofs apply only if that run reaches the column's highest indoor plane.
-`TileInteriorRoofSamples` uses `ClearanceSamples.Build(mesh, cellSize / 2f)`, not the clearance distance field.
-The core clips the retained source mesh triangles to each field cell and takes their exact minimum height.
-`CeilingY` is the fallback where no roof triangle intersects, including unreadable roofs and courtyards.
+The raster clips the roof triangles to each field cell and takes their exact minimum height.
+The ceiling is the fallback where no roof triangle intersects, including unreadable roofs and courtyards.
 On the highest plane the fallback ceiling is the corner height plus `PlaneHeight`. Inner-edge and diagonal
 boundary walls leave affected tiles uncut and report `interior.wall-inner-edge` or `interior.diagonal-wall`.
 Unreadable roofs report `interior.roof-mesh`, and coarser vertical encoding reports `interior.step` at
@@ -1301,9 +1272,9 @@ None of its members takes catalogs.
 - `LatticePosition(doc, worldX, worldZ, plane, point, originX, originZ)` places one `TileLatticePoint` relative to a
   tile corner. A corner is taken as it stands and a mid-edge point is the midpoint of its two corners, so every copy
   of a shared corner is bit-identical across tiles and regions.
-- `TileGroundHeight.TrySample(doc, worldX, worldZ, plane, out height)` samples those triangles at a world position
-  in metres and returns false where the tile draws no ground. `TileWorldDocument.HeightAt` supplies bilinear
-  lattice heights for callers such as prop placement and presentation over undrawn tiles.
+- `TileWorldDocument.HeightAt` supplies bilinear lattice heights for callers such as prop placement. For the height
+  of the triangles at a point, ask `TileDocumentGroundHeight` in `KhaozEngine.TileWorld.Netcode`. It takes tile
+  units and gives the bilinear height where `IsDrawable` is false.
 - `Build(doc, region, plane)` returns a `TileGroundMesh` of one region-plane: `Region`, `Plane`, region-local
   `Positions` with three fresh points per triangle, and `Indices` running 0, 1, 2 and on. A region-plane with no
   drawable tile has both arrays empty. Tiles marked `FeatherOverlay` draw smaller triangles in the mesher, on this

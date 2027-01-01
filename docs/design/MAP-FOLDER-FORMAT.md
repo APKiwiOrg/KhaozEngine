@@ -202,6 +202,7 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 - **Two kinds of records have no shape at a patch, and so no border brings them there.** A room has no row at all. A prism, the ring of a room, ends before its upper border, because format 9 never names it at a patch. With both borders a room that fills its square would name eight squares for nothing, and its row does not say that it is a prism.
 - **So a record of the map that touches a patch stands in a square that the patch touches, or has an `in` row there.** A reader needs no ring of squares around a patch to find a wall. What stands in a building or comes with an object is found through the box of the whole, as in format 9. **The box of a building or an object is also the box of each of its records,** because a record has none of its own. It holds the points of all of them and each light where it really stands.
 - **Every row can be checked by itself:** a box that does not touch the square of its row is `malformed`. A row that is missing can be seen only by whoever has the thing. `rebuild` finds each one. The reader of a window finds none, because it has the thing only when a row has led to it.
+- **A missing row fails without a word: the wall is simply not there.** So the check that finds it runs over every whole map before the map goes out, in the check command of the map tool and after a conversion. The converter compares its own finished pages with a second calculation and gives no map when a row is missing. A save of the editor checks the squares that it has written, with everything that reaches into them or out of them.
 - **Every box covers the thing as it stands, with its transform.** `kemap/thing/1` in the last column says when a thing changed inside the same box.
 
 | Thing | Its box |
@@ -495,6 +496,20 @@ The same window of the same map gives the same in both formats, with these excep
 | while it deleted pages that are no longer used | the new map |
 
 After such a stop **a staged file can be the only copy.** A reader reports it: the answer to `open` counts the files that it found staged, and the editor shows "The last save did not finish". A person sees `*.new` in `git status`. The next save or `rebuild` finishes the renames under the lock. Until then nobody should commit or copy the folder.
+
+### What one edit rewrites
+
+Counted by making all files of the map before and after the edit, in a map whose ground fills every square. Each one rewrites the piece that changed, the region page above it and the start page. The rest comes from the squares that the thing reaches: their reach pages, and the region pages that hold the digest of what reaches in.
+
+| Edit | Files | Pieces | Region pages | Reach pages | Start page |
+|---|---:|---:|---:|---:|---:|
+| a wall away from every border | 3 | 1 | 1 | 0 | 1 |
+| a wall or a footprint at a border inside a region | 4 | 1 | 1 | 1 | 1 |
+| a footprint at the border of two regions | 6 | 1 | 2 | 2 | 1 |
+| a wall that ends in the corner of four regions | 9 | 1 | 4 | 3 | 1 |
+| a footprint that fills its square in the corner of four regions | 10 | 1 | 4 | 4 | 1 |
+
+None of these edits changes a page of names or numbers. A new or a removed thing also changes its page of names, and a numbered one its page of numbers. The size of the map plays no part, the start page alone grows with it.
 
 ### `rebuild`
 

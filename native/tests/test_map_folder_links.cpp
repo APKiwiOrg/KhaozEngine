@@ -378,6 +378,39 @@ TEST_CASE("each member of a row in a reach page counts, and each row once") {
     }
 }
 
+TEST_CASE("a record without one of its rows behind a border is refused") {
+    const auto map = map_in(yard());
+    const auto models = models_of("yard");
+    folder_budget budget;
+    const auto files = written(*map, models, budget);
+    std::size_t taken = 0;
+    for (std::size_t at = 0; at < files.size(); ++at) {
+        if (files[at].name.kind != folder_kind::reach)
+            continue;
+        for (const auto line : split(files[at].text, '\n')) {
+            if (!line.starts_with(R"(["in",)") || canonical_items(line)[3] != R"("record")")
+                continue;
+            CAPTURE(line);
+            ++taken;
+            auto fewer = files;
+            fewer[at].text = changed(files[at].text, {std::string(line) + "\n", ""});
+            // The start page names the shorter page, as a writer that loses the row would do it.
+            auto& start = fewer.back().text;
+            start = changed(start, {reference(files[at].text), reference(fewer[at].text)});
+            const auto answer = check_folder_links(*map, fewer, models, budget);
+            const auto* failure = std::get_if<check_failure>(&answer);
+            REQUIRE(failure != nullptr);
+            const auto cells = canonical_items(line);
+            const auto gap = failure->gap.value_or(link_gap{});
+            CHECK(failure->kind.view() == "box");
+            CHECK(failure->name.view() == "record " + canonical_decoded(cells[4]));
+            CHECK(gap.fault == row_fault::missing);
+            CHECK(gap.square == square_place{number(cells[1]), number(cells[2])});
+        }
+    }
+    CHECK(taken == 5);
+}
+
 TEST_CASE("the floors of a plant layer and the room of a storey count behind a border") {
     struct far_row {
         text_change change;

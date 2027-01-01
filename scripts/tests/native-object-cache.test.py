@@ -533,14 +533,14 @@ if args[:1] == ['api']:
                 self.assertEqual([], self.opened(calls))
 
     def test_an_older_download_goes_only_after_a_job_has_restored_the_new_one(self):
-        nuget, linux, arm, windows = (policy.DOWNLOAD_CACHE_PREFIXES[index] for index in (0, 1, 2, 4))
-        self.assertEqual(("nuget-Windows-", "native-build-tool-archives-linux-x64-", "native-build-tool-archives-win-x64-"),
-                         (nuget, linux, windows))
+        nuget, linux, arm, mac = policy.DOWNLOAD_CACHE_PREFIXES
+        self.assertEqual(("nuget-Windows-", "native-build-tool-archives-linux-x64-", "native-build-tool-archives-osx-arm64-"),
+                         (nuget, linux, mac))
         new = "b" * 64
         for case, entries, expected in (
             ("the new copy is there and was restored",
              [self.download(601, nuget, 3), self.download(602, nuget, 2), self.download(603, nuget, 1, digest=new),
-              self.download(604, windows, 2), self.download(605, windows, 1, digest=new)], {601, 602, 604}),
+              self.download(604, mac, 2), self.download(605, mac, 1, digest=new)], {601, 602, 604}),
             ("no new copy", [self.download(601, nuget, 2)], set()),
             ("no job has restored the new copy",
              [self.download(601, nuget, 2), self.download(602, nuget, 1, digest=new, restored=False)], set()),

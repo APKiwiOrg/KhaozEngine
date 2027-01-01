@@ -13,7 +13,7 @@ matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified b
 native inputs from the current commit. In the example, `native_build` is an absolute path
 to a new directory. The shipping build matrix and toolchains come from
 [`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact build tools from
-SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID and recipe hash, verifies restored archives before extraction and downloads replacements for any
+SHA-256-pinned release archives on every shipping RID. CI caches the Linux and macOS archives by RID and recipe hash, verifies restored archives before extraction and downloads replacements for any
 that fail verification. Failed downloads retry with increasing delays. Qualified staging compares
 the recorded tool versions, compiler and build image with the recipe. The macOS and Windows image
 rules allow the hosted image to roll, and so does the AppleClang rule. Windows builds select MSVC
@@ -8832,10 +8832,11 @@ oldest one after the last mark. A rerun counts only while no newer one is done. 
 
 Maintenance keeps the newest archive on `main` for each Linux object job and platform, the Mac build,
 each shader runner OS and architecture, and the sanitizer objects. It trims even when no library is due.
-Of the downloads that `DOWNLOAD_CACHE_PREFIXES` names, the Windows NuGet packages and the build tool archives of each
-platform, an older copy goes only after a job has restored a newer one. A branch that still needs the older copy goes on
-without it. On Windows that took about 15 seconds more for NuGet, which starts from the newest copy, and no more time
-for the tools.
+Of the downloads that `DOWNLOAD_CACHE_PREFIXES` names, the Windows NuGet packages and the build tool archives of Linux
+and macOS, an older copy goes only after a job has restored a newer one. A branch that still needs the older copy goes
+on without it. On Windows that took about 15 seconds more for NuGet, which starts from the newest copy. Windows keeps no
+copy of its build tools, because its jobs needed 16 seconds to restore and install them and 5 to 9 to install them
+straight from their releases.
 An incomplete or failed cache listing
 leaves the archives alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
 difference purge is due. A failed list request leaves the job red. An archive already removed counts as deleted.
@@ -8847,11 +8848,11 @@ those of the landing and a run of the landing reused objects, since any other sa
 reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
 no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
 
-The repository budgets 8.5 GB for lasting caches and 10 GB during fills. One entry of each kind came to 6.8 GB on 2
+The repository budgets 8.5 GB for lasting caches and 10 GB during fills. One entry of each kind came to 5.9 GB on 2
 January 2027. The four Linux object jobs held 2.14 GB of it, the Mac objects 0.54 GB, the sanitizer objects 0.47 GB,
-Windows NuGet 1.55 GB, the build tool archives 1.17 GB, shader stages 0.12 GB and the other caches 0.85 GB. NuGet grows
+Windows NuGet 1.55 GB, the build tool archives 0.21 GB, shader stages 0.12 GB and the other caches 0.85 GB. NuGet grows
 with every save, because a new copy starts from the one before. One replacement each for the native, sanitizer and
-shader archives brings the total to 10.1 GB, and a landing that also changes the build recipe and a project file to 12.8
+shader archives brings the total to 9.2 GB, and a landing that also changes the build recipe and a project file to 10.9
 GB. So such a landing passes the budget until the next trimming, which waits for the end of the next Product CI or
 Shader stage cache run.
 A second library run can save more archives before then.

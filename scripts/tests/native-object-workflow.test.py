@@ -168,6 +168,16 @@ class ReuseTests(unittest.TestCase):
                                         and status in ("equal", "no-partner"))
                             self.assertEqual(expected, saved, (name, event, library, ref, status))
 
+    def test_every_platform_but_windows_keeps_a_copy_of_its_build_tools(self):
+        systems = {"linux-x64": "Linux", "linux-arm64": "Linux", "osx-arm64": "macOS", "win-x64": "Windows"}
+        for rid, system in systems.items():
+            for job, kinds in ((f"native-build-{rid}", {"restore", "save"}), ("native-worlddata", {"restore"})):
+                with self.subTest(job=job, rid=rid):
+                    run = dispatched(False, **{"github.event_name": "push", "matrix.rid": rid, "runner.os": system})
+                    used = {item["uses"].partition("@")[0].rpartition("/")[2] for item in steps_that_run(job, run)
+                            if "actions/cache/" in item.get("uses", "") and "build-tool-archives" in item["with"]["path"]}
+                    self.assertEqual(kinds if system != "Windows" else set(), used)
+
     def test_the_cache_keys_of_the_save_match_those_of_the_restores(self):
         for job, rid in zip(COMPARES, policy.LINUX_RIDS):
             keys = [item["with"]["key"].replace("${{ env.RID }}", rid) for item in JOBS[job]["steps"]

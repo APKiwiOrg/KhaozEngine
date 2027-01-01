@@ -1,5 +1,6 @@
 #pragma once
 
+#include "map_random_counts.hpp"
 #include "map_random_world.hpp"
 #include "worlddata/map/scene_generation.hpp"
 
@@ -36,8 +37,8 @@ class old_map {
     ~old_map();
 
     [[nodiscard]] std::string window(square place, std::string* ground_chain = nullptr,
-                                     std::string* roof_expansion = nullptr) const;
-    [[nodiscard]] std::string plant_window(square place) const;
+                                     std::string* roof_expansion = nullptr, counters* shown = nullptr) const;
+    [[nodiscard]] std::string plant_window(square place, counters* shown = nullptr) const;
     [[nodiscard]] const khaoz::worlddata::map::open_map& map() const { return *map_; }
     [[nodiscard]] std::shared_ptr<const khaoz::worlddata::map::verified_assets> models() const { return models_; }
     [[nodiscard]] const std::optional<window_refusal>& refusal() const { return refusal_; }

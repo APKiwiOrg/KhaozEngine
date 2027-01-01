@@ -182,8 +182,30 @@ std::string annotations_in(const effective_product& product, const scene_names& 
     return std::get<std::string>(std::move(digest));
 }
 
+void count_resource(const scene_generation& generation, const scene_resource_identity& name, counters& shown) {
+    const auto& contents = generation.contents();
+    const scene_dependency_key key{name.kind, name.id};
+    ++shown["rows"];
+    if (key.kind == "Light")
+        ++shown["lights"];
+    if (key.kind == "WaterBody")
+        ++shown["water"];
+    if (key.kind == "Placement" && contents.poses.contains(key))
+        ++shown["seats"];
+    const auto row = contents.rows.find(key);
+    if (row == contents.rows.end())
+        return;
+    const auto& named = row->second.owner;
+    if (!named)
+        return;
+    const auto owner = contents.owners.find(*named);
+    if (owner != contents.owners.end() && owner->second.instance != nullptr)
+        ++shown["buildings"];
+}
+
 std::string digest_scene(const scene_acquisition_result& acquired, const scene_generation& generation,
-                         const scene_demand_result* demand, bool filter_roofs, std::string* ground_chain) {
+                         const scene_demand_result* demand, bool filter_roofs, std::string* ground_chain,
+                         counters& shown) {
     const auto selected = demand ? needed_patches(generation, *demand) : patch_names{};
     scene_names resources;
     if (filter_roofs)
@@ -200,8 +222,10 @@ std::string digest_scene(const scene_acquisition_result& acquired, const scene_g
             for (const auto& name : acquired.witness.required) {
                 const auto keep = name.kind == "Patch" ? !incidental(name.id)
                                                        : !filter_roofs || resources.contains({name.kind, name.id});
-                if (keep)
-                    write_resource(out, generation, name);
+                if (!keep)
+                    continue;
+                write_resource(out, generation, name);
+                count_resource(generation, name, shown);
             }
         });
         out.array([&] {
@@ -221,8 +245,10 @@ std::string digest_scene(const scene_acquisition_result& acquired, const scene_g
                     out.text(id);
                     out.text(patch.digest);
                     write_native_pose(out, generation, {"Surface", key.surface_id});
-                    for (const auto& record : patch.patch->data().records)
+                    for (const auto& record : patch.patch->data().records) {
                         write_native_pose(out, generation, {"Record", record.id});
+                        count_shown(record, shown);
+                    }
                 });
             }
         });
@@ -268,7 +294,8 @@ old_map::old_map(std::string_view document, std::span<const asset_file> files,
 
 old_map::~old_map() = default;
 
-std::string old_map::window(square place, std::string* ground_chain, std::string* roof_expansion) const {
+std::string old_map::window(square place, std::string* ground_chain, std::string* roof_expansion,
+                            counters* shown) const {
     if (const auto& saved = refusal_)
         throw window_refusal{saved->stage, saved->status, saved->reason, saved->at, saved->capacity};
     const auto request = window_scope(place, limits_);
@@ -276,13 +303,16 @@ std::string old_map::window(square place, std::string* ground_chain, std::string
     if (!acquired.scene || !acquired.witness.unavailable.empty())
         throw window_refusal{"window", static_cast<std::uint8_t>(acquired.status), acquired.detail, place,
                              acquired.capacity};
+    counters unused;
+    auto& counts = shown ? *shown : unused;
     if (!ground_chain && !roof_expansion)
-        return digest_scene(acquired, *generation_, nullptr, false, nullptr);
+        return digest_scene(acquired, *generation_, nullptr, false, nullptr, counts);
 
     const auto demand = demand_for(*map_, generation_, request, false);
     if (demand.status != scene_status::ready)
         throw window_refusal{"discovery", static_cast<std::uint8_t>(demand.status), demand.detail, place};
-    auto ordinary = digest_scene(acquired, *generation_, &demand, false, ground_chain);
+    auto ordinary =
+        digest_scene(acquired, *generation_, &demand, false, ground_chain, roof_expansion ? unused : counts);
     if (!roof_expansion)
         return ordinary;
 
@@ -291,7 +321,7 @@ std::string old_map::window(square place, std::string* ground_chain, std::string
     const auto filtered = demand_for(*map_, generation_, request, true);
     if (filtered.status != scene_status::ready)
         throw window_refusal{"discovery", static_cast<std::uint8_t>(filtered.status), filtered.detail, place};
-    return digest_scene(acquired, *generation_, &filtered, true, nullptr);
+    return digest_scene(acquired, *generation_, &filtered, true, nullptr, counts);
 }
 
 } // namespace map_random

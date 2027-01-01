@@ -60,7 +60,7 @@ scene_dependency_key key_of(const foliage::owner_ref& owner) {
 
 } // namespace
 
-std::string old_map::plant_window(square place) const {
+std::string old_map::plant_window(square place, counters* shown) const {
     const auto* foliage_block = generation_->lease().picture().root->foliage();
     if (!foliage_block)
         return {};
@@ -105,6 +105,8 @@ std::string old_map::plant_window(square place) const {
                 return !meets(bounds, window->dependency_scope.draw);
             });
             foliage::write_layer_projection(out, projected, chunks);
+            if (shown)
+                (*shown)["plants"] += chunks.size();
         }
         for (const auto owner : owners) {
             out.text(owner.kind);

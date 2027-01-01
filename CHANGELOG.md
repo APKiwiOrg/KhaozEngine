@@ -27,9 +27,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   editor view included, shows no ground of a patch that its window does not lie over, and `MapTerrainPhysics.Compile`
   makes no collision there. A wall strip or an opening that takes its heights from another patch now brings that patch,
   where the window refused before. Where only the lines of other walls lead to a wall on a moved floor, it comes as long
-  as that floor lies within one slot of 64 cells of the window. The digest of a window (`MapReadWitness.ScopedDigest`)
-  and the dependency digest of its plants change where it got smaller. The engine saves neither. **Breaking** for a tool
-  that reads records, drawn terrain or collision of patches outside of its window.
+  as that floor lies within one slot of 64 cells of the window. What a window reads for such a wall counts toward its
+  limits, so one that just kept a limit before can be refused now. The digest of a window
+  (`MapReadWitness.ScopedDigest`) and the dependency digest of its plants change where it got smaller. The engine saves
+  neither. **Breaking** for a tool that reads records, drawn terrain or collision of patches outside of its window.
 - `MapQueryLimits.MaxPageReads` is 128 by default. It was 32. A window holds the ground just beside its border whole, so
   it reads more, and over ground with a patch in every square the old default refused nearly every window. The checks
   that follow from this limit, `MaxPageMetadataChecks` and `MaxPageRangeOperations`, grow with it. The digest of a window
@@ -41,7 +42,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `ReferenceMissing` when that patch named another floor, because the window finds the patch and the scene had not read
   it. The same refusal met an object or marker that takes its height from the ground beside such a patch, and two
   buildings that paint one floor with such a patch between them. Ground that starts less than a cell beside a window is
-  now always in it, also when nothing else brings that floor.
+  now always in it, also when nothing else brings that floor. So is a moved floor whose own cell numbers are very large,
+  which the rounding of these numbers could hide from a window beside it or over its edge.
 - A window of a map that asks for some roles of ground alone, or cuts the height, gives each record together with what
   it names. A room over the ceiling of a cave could come without its parent when only the footprint of the cave had
   asked for that ceiling, and the answer still said that it was complete.

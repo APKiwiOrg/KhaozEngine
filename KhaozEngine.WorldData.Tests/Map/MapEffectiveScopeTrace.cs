@@ -81,6 +81,26 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
         }
     }
 
+    /// <summary>A cave on a floor with a pose, so each of its cells is looked at. Its ceiling names a space of a third floor, which is new to the window, so the bounds are collected twice.</summary>
+    static void MakeCaveOfTwoPasses(Dictionary<string, Scene> scenes)
+    {
+        const int side = 60;
+        MapPatchKey floor = new("cave-floor", 0, 0), roof = new("cave-roof", 0, 0), third = new("third-floor", 40, 0);
+        var set = new MapSurfaceSet();
+        foreach (var (key, role, size) in new[] { (floor, MapSurfaceRole.SupportFloor, side), (roof, MapSurfaceRole.Ceiling, 1), (third, MapSurfaceRole.SupportFloor, 1) })
+        {
+            set.Refs.Add(new(key.SurfaceId, MapLatticeFrame.ImportedMetreCentimetre, role, MapPresencePolicy.Native, null, null, new string('a', 64)));
+            set.Patches.Add(key, KhaozEngine.Tests.MapDoc.MixedResolutionFixtures.Patch(key, size, size, (_, _) => 0));
+        }
+        set.Patches[floor].Records.AddRange([WindowGroundFixtures.Space("cave"), new MapSpaceFootprint("cave-cells", new("cave", floor), floor,
+            [.. from z in Enumerable.Range(0, side) from x in Enumerable.Range(0, side) select z * MapPatchKey.SlotCells + x],
+            new(MapBoundKind.SupportFloor, floor.SurfaceId, null), new(MapBoundKind.Ceiling, roof.SurfaceId, null))]);
+        set.Patches[roof].Records.Add(WindowGroundFixtures.Space("attic") with { Parent = new("yard", third) });
+        set.Patches[third].Records.Add(WindowGroundFixtures.Space("yard"));
+        var poses = new Dictionary<string, MapEffectiveTransform>(System.StringComparer.Ordinal) { ["Surface:" + floor.SurfaceId] = new(0, 0, 0, 0, 1) };
+        scenes.Add("cave-of-two-passes", new("cave", scenes["cave"].Document, new MapEffectiveContext(set, poses, new string('b', 64))));
+    }
+
     static void MakeIncidentScene(Dictionary<string, Scene> scenes)
     {
         var source = scenes["cave"];

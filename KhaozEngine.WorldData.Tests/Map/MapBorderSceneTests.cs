@@ -6,6 +6,7 @@ using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
+using KhaozEngine.MapDoc.Support;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.WorldData.MapScenes;
@@ -34,16 +35,18 @@ public sealed class MapBorderSceneTests
     [InlineData(BorderCase.FloorFarOut, true)]
     [InlineData(BorderCase.FineFloorFarOut, true)]
     [InlineData(BorderCase.TurnedFloorFarOut, true)]
+    [InlineData(BorderCase.LessDistantWindow, false)]
+    [InlineData(BorderCase.DistantWindow, true)]
     public void APatchBesideTheWindow_IsThereWithAllItsRecordsOrNotAtAll(BorderCase border, bool found)
     {
         var (document, view) = Open(border, out _);
         string floor = border switch
         {
             BorderCase.FloorFarBefore or BorderCase.FloorJustBefore => MapScenesBorders.Third,
-            BorderCase.FloorFarOut or BorderCase.FineFloorFarOut or BorderCase.TurnedFloorFarOut => MapScenesBorders.Distant,
+            BorderCase.FloorFarOut or BorderCase.FineFloorFarOut or BorderCase.TurnedFloorFarOut or BorderCase.DistantWindow or BorderCase.LessDistantWindow => MapScenesBorders.Distant,
             _ => MapScenesBorders.Floor,
         };
-        MapSurfacePatch beside = document.Surfaces.Patches.Values.Single(p => p.Key.SurfaceId == floor && p.Key.SlotX != 0);
+        MapSurfacePatch beside = document.Surfaces.Patches.Values.Single(p => p.Key.SurfaceId == floor && (floor == MapScenesBorders.Distant || p.Key.SlotX != 0));
         Assert.Equal(found, view.Meets(beside.Key));
         foreach (MapPatchKey key in view.Witness.Present.Select(p => p.Key).Where(view.Meets))
             Assert.Equal(document.Surfaces.Patches[key].Records.Select(r => r.Id).Order(StringComparer.Ordinal), view.RecordsIn(key).Select(r => r.Id).Order(StringComparer.Ordinal));
@@ -57,6 +60,29 @@ public sealed class MapBorderSceneTests
         Assert.Contains(MapScenesBorders.Ring, view.Witness.Records.Select(r => r.Id));
         Assert.Equal(new MapSpaceMembership(MapPrefabResolver.Expand(document, opened.Assets).CompleteView()).Query(point).SpaceId,
             new MapSpaceMembership(view).Query(point).SpaceId);
+    }
+
+    /// <summary>The search looks further than the window for patches of the map alone. Ground of a building beside the window stays out, and no answer in the window misses it.</summary>
+    [Fact]
+    public void ATurnedBuildingHalfACellBesideTheWindow_ChangesNoAnswerInIt()
+    {
+        var (document, view) = Open(BorderCase.TurnedBuildingBeside, out Opened opened);
+        MapScopedSurfaces whole = MapPrefabResolver.Expand(document, opened.Assets).CompleteView();
+        Assert.Contains(whole.EffectiveContext!.Surfaces.Patches.Keys, OfTheTower);
+        Assert.DoesNotContain(view.Witness.Present.Select(p => p.Key), OfTheTower);
+        var (low, high) = (view.Scope.LocalMin, view.Scope.LocalMax);
+        Assert.Equal(MapSupportStatus.Supported, Answer(view, 4, 4).Item2);
+        foreach (int row in Enumerable.Range(0, 9))
+            foreach (int column in Enumerable.Range(0, 9))
+                Assert.Equal(Answer(whole, row, column), Answer(view, row, column));
+
+        static bool OfTheTower(MapPatchKey key) => key.SurfaceId.StartsWith("tower/", StringComparison.Ordinal);
+        (string?, MapSupportStatus, string?, float) Answer(MapScopedSurfaces held, int row, int column)
+        {
+            var at = new MapFramePoint(view.Scope.Frame, new(low.X + column / 8f * (high.X - low.X), 6, low.Y + row / 8f * (high.Y - low.Y)));
+            MapSupportResult support = new MapSupportQuery(held).Select(new(at, null, null, null, 1, 12, null));
+            return (new MapSpaceMembership(held).Query(at).SpaceId, support.Status, support.Face?.OwnerId, support.WorldY);
+        }
     }
 
     [Theory]
@@ -98,7 +124,9 @@ public sealed class MapBorderSceneTests
         var (_, view) = Open(border, out Opened opened);
         var beyond = opened.Scene.Product.Acquire(view.Scope with { LocalMax = view.Scope.LocalMax + new System.Numerics.Vector2(2, 0) });
         Assert.Equal(MapAcquireStatus.Incomplete, beyond.Status);
-        Assert.Contains(beyond.Witness.Unavailable, u => u.Key == new MapPatchKey(MapScenesBorders.Floor, slot, 0) && u.Status == MapPatchStatus.Unloaded);
+        var missed = new MapPatchKey(MapScenesBorders.Floor, slot, 0);
+        Assert.Contains(beyond.Witness.Unavailable, u => u.Key == missed && u.Status == MapPatchStatus.Unloaded);
+        Assert.DoesNotContain(beyond.Witness.Records, r => r.Anchor == missed);
     }
 
     sealed record Opened(KhaozEngine.MapDoc.Assets.MapAssetClosure Assets, MapScopedScene Scene);

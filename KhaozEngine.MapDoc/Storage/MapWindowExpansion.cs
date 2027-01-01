@@ -143,7 +143,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
             if (reader.Meets(patch)) Whole(reference.Anchor, need.Depth);
             else if (fresh) Beside(reference.Anchor, need.Depth);
         }
-        if (facts.HasRecord(reference)) return;
+        if (facts.HasRecord(reference) || Withheld(reference.Anchor)) return;
         if (facts.Stored(reference) is { } record) Give(reference, record, need.Depth);
         else
         {
@@ -159,7 +159,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         facts.SetAside(key, false);
         if (scope.GroundAlone) return;
         // A scene reads what its windows find before it opens them. Any other patch lacks what its records name, down to the floors.
-        if (facts.Status(key) == MapPatchStatus.Present && context?.HoldsWhole(key) == false)
+        if (Withheld(key))
         {
             facts.AddUnavailable("patch", key, MapPatchStatus.Unloaded);
             return;
@@ -171,6 +171,9 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         if (facts.Status(key) != MapPatchStatus.Present) return;
         foreach (MapRecordRef reference in reader.Incidents(key) ?? []) Schedule(reference, depth + 1);
     }
+
+    /// <summary>True for a patch that the window meets and that its scene did not read whole.</summary>
+    bool Withheld(MapPatchKey key) => facts.Status(key) == MapPatchStatus.Present && !facts.IsAside(key) && context?.HoldsWhole(key) == false;
 
     /// <summary>A patch that the window does not meet. It gives what lies over the window at its real place, and the rings of the rooms that the window holds.</summary>
     void Beside(MapPatchKey key, int depth)

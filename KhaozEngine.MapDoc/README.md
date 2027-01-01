@@ -295,21 +295,24 @@ a vertical link that no record names comes when its own shape touches a patch th
 its chains, a link along its owners, openings and portals. The index of a map and the list of a placed building both
 know that, the building by the box around each record. That list also names what stands over the window where the
 building has no floor, such as the walls of a porch. A window finds a building by the box around its floors, rings,
-objects and lights, and not by its lines. So a wall that stands beyond that whole box does not come. The index of a map
-knows the place of a record before a pose moves its ground. A strip that lacks a chain stands where its other chain
-lies. A window there takes it and says what is missing, and no other window does. Neither the index nor the list of a
-building has such a strip, so it comes only when its patch is read for another record. The format does not say where
-stairs run that name no owner, so a map does not find such a link between its portals. A chain's `SourcePatch` and an
-opening's `Patch` are read for their heights alone. So a window does not grow along a row of connected ground, or of
-rooms, walls and stairs that follow each other. Only parents lead on, one patch for each level of spaces inside each
-other, up to `MaxRecordDepth`.
+objects and lights, and not by its lines. So a wall that stands beyond that whole box does not come. A room with a ring
+and no footprint of its own is found only when its patch is read for another reason, because the index of a map knows no
+ring. The index of a map knows the place of a record before a pose moves its ground. A strip that lacks a chain stands
+where its other chain lies. A window there takes it and says what is missing, and no other window does. Neither the
+index nor the list of a building has such a strip, so it comes only when its patch is read for another record. The
+format does not say where stairs run that name no owner, so a map does not find such a link between its portals. Stairs
+whose only owner is a ring come like the ring itself when their patch is read for another reason. The list of a placed
+building always finds them. A chain's `SourcePatch` and an opening's `Patch` are read for their heights alone. So a
+window does not grow along a row of connected ground, or of rooms, walls and stairs that follow each other. Only parents
+lead on, one patch for each level of spaces inside each other, up to `MaxRecordDepth`.
 
-The payload of a patch that was read for a record is whole. In a map with buildings or poses all its stored records
-count toward `MaxWindowRecords`, and hand-placed ground counts none. The records that the window does not hold are not
-in `Witness.Records`, and `TryRecord` answers `Unloaded` for them. `NativeMapTerrain.Prepare` uses the paint of the
-patch at a common edge and draws none of its ground. The same goes for the neighbours that the window did not read and
-only the scene holds for that fade. `MapTerrainPhysics.Compile` makes no ground there. A wall strip that the window
-holds is drawn and solid, also where the ground beside it is neither.
+The payload of a patch that was read for a record is whole. Whoever serves the patch decides what counts toward
+`MaxWindowRecords`: the source of the placed buildings counts all stored records of a patch when it is first read, and
+ground of the map itself counts none, also when it has a pose. The records that the window does not hold are not in
+`Witness.Records`, and `TryRecord` answers `Unloaded` for them. `NativeMapTerrain.Prepare` uses the paint of the patch
+at a common edge and draws none of its ground. The same goes for the neighbours that the window did not read and only
+the scene holds for that fade. `MapTerrainPhysics.Compile` makes no ground there. A wall strip that the window holds is
+drawn and solid, also where the ground beside it is neither.
 
 A scene opens more windows than its own: one of two metres to each side around every object and marker that takes its
 height from the ground, and those of its plants. Before it resolves anything it reads whole what any of them finds, on

@@ -74,7 +74,7 @@ public sealed class GroundPiecesRouteLifetimeTests
             new Vector3(63.5f, 0, 5.5f), Tuning.CapsuleRadius, PathQueryBudget.Default);
         try
         {
-            Assert.Equal(told ? NavRouteAnswer.Yes : NavRouteAnswer.Unknown, pieces.Navigation.Map.Routes.OnLevel(path,
+            Assert.Equal(told ? NavRouteAnswer.Yes : NavRouteAnswer.Unsure, pieces.Navigation.Map.Routes.OnLevel(path,
                 path.Waypoints.Count - 1, new(5.5f, 5.5f), new(x, 0, 5.5f)));
         }
         finally

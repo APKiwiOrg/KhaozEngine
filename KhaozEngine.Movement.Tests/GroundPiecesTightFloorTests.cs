@@ -16,6 +16,9 @@ public sealed class GroundPiecesTightFloorTests
 
     private static readonly Vector2 Start = new(4.125f, 4.125f), End = new(14.125f, 5.125f);
 
+    // From here a pursuit at 7 m/s steps over the middle of a column, where alone it hears its level, again and again.
+    private static readonly Vector2 StartOfAPursuit = new(4.209f, 4.125f);
+
     /// <summary>Under a deck the level stays in doubt beside the middle of a column. Over ground it never does.</summary>
     private sealed record TightFloor(float Floor, float Other, MoveTuning Tuning, float FeetAbove)
     {
@@ -90,7 +93,7 @@ public sealed class GroundPiecesTightFloorTests
     [InlineData(false, 4f)]
     [InlineData(false, 8f)]
     [InlineData(true, 4f)]
-    [InlineData(true, 8f)]
+    [InlineData(true, 7f)]
     public void APursuitArrives(bool underDeck, float speed)
     {
         var tight = TightFloor.Of(underDeck);
@@ -107,7 +110,7 @@ public sealed class GroundPiecesTightFloorTests
         {
             using GroundMoveContext context = tight.Ground();
             var pursuit = new GroundPursuit(map);
-            MoveState body = tight.At(Start);
+            MoveState body = tight.At(StartOfAPursuit);
             GroundPursuitResult found = pursuit.Admit(body, tight.Tuning, tight.Target, new(100f, 200f, 0.5f), context);
             Assert.Equal(GroundPursuitStatus.Ready, found.Status);
             body.Commitment = MovementCommitment.ForGroundTravel(1, found.Direction, speed, found.RemainingPathLength,

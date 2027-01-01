@@ -86,13 +86,14 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
                 if (groups.Length != 0 && source._native is not IMapSurfaceAcquisitionSource)
                     throw new MapDocumentException(MapDocumentRefusal.AcquisitionUnsupported, "surface source does not support bounded scoped acquisition")
                     { SourceType = source._native.GetType() };
+                var paintSearch = new MapPaintSearch(scope, source.EffectiveContext);
                 foreach (var group in groups)
                 {
                     var request = NativeScope(scope, group.Key);
                     var ids = group.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
                     var discovery = scope.DiscoverySurfaces is { } selected
                         ? ids.Where(selected.Contains).ToHashSet(StringComparer.Ordinal) : ids;
-                    var session = ((IMapSurfaceAcquisitionSource)source._native).OpenAcquisition(request with { SharedBudget = budget, DiscoverySurfaces = discovery });
+                    var session = ((IMapSurfaceAcquisitionSource)source._native).OpenAcquisition(request with { SharedBudget = budget, DiscoverySurfaces = discovery, PaintSearch = paintSearch });
                     // Each producer value is read once, so the refusal describes the comparison that failed.
                     string snapshot = session.SnapshotId;
                     bool snapshotDiffers = snapshot != source._nativeSnapshot;
@@ -242,19 +243,41 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
 
     static MapSurfaceScope LocalScope(MapSurfaceScope scope, MapEffectiveTransform pose)
     {
-        var rectangle = scope.WorldRectangle();
+        var (min, max) = LocalBounds(scope.WorldRectangle().Corners(), pose);
+        return new(WorldFrame.Origin, min, max, null, null, scope.Roles, scope.SpaceIds, scope.Limits);
+    }
+
+    internal static MapExactRect LocalRectangle(IEnumerable<MapExactXz> corners, MapEffectiveTransform pose,
+        MapEffectiveTransform? from = null)
+    {
+        var (min, max) = LocalBounds(corners, pose, from);
+        return new(MapExactValue.FromSingle(min.X), MapExactValue.FromSingle(min.Y),
+            MapExactValue.FromSingle(max.X), MapExactValue.FromSingle(max.Y));
+    }
+
+    static (Vector2 Min, Vector2 Max) LocalBounds(IEnumerable<MapExactXz> corners, MapEffectiveTransform pose,
+        MapEffectiveTransform? from = null)
+    {
         var (sin, cos) = MapYawMath.SinCos(pose.YawRadians);
-        var points = new[] { (rectangle.MinX, rectangle.MinZ), (rectangle.MinX, rectangle.MaxZ),
-            (rectangle.MaxX, rectangle.MinZ), (rectangle.MaxX, rectangle.MaxZ) }.Select(p =>
+        var (fromSin, fromCos) = from is { } previous ? MapYawMath.SinCos(previous.YawRadians) : (0.0, 1.0);
+        var points = corners.Select(p =>
         {
-            double x = p.Item1.ToDouble() - pose.X, z = p.Item2.ToDouble() - pose.Z;
+            double x = p.X.ToDouble(), z = p.Z.ToDouble();
+            if (from is { } placed)
+            {
+                x *= placed.Scale;
+                z *= placed.Scale;
+                (x, z) = (placed.X + fromCos * x + fromSin * z, placed.Z - fromSin * x + fromCos * z);
+            }
+            x -= pose.X;
+            z -= pose.Z;
             return ((cos * x - sin * z) / pose.Scale, (sin * x + cos * z) / pose.Scale);
         }).ToArray();
-        // Frozen vertices can move by half a tick. Expand discovery only, never the final exact query.
+        // Frozen vertices can move by half a tick.
         double halo = 1.0 / MapResourceTransform.Quantum / pose.Scale;
         float Lower(double value) => FloatUlp.Down((float)(value - halo));
         float Upper(double value) => FloatUlp.Up((float)(value + halo));
-        return new(WorldFrame.Origin, new(Lower(points.Min(p => p.Item1)), Lower(points.Min(p => p.Item2))),
-            new(Upper(points.Max(p => p.Item1)), Upper(points.Max(p => p.Item2))), null, null, scope.Roles, scope.SpaceIds, scope.Limits);
+        return (new(Lower(points.Min(p => p.Item1)), Lower(points.Min(p => p.Item2))),
+            new(Upper(points.Max(p => p.Item1)), Upper(points.Max(p => p.Item2))));
     }
 }

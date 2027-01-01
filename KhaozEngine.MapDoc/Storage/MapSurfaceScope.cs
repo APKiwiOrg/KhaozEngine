@@ -15,6 +15,7 @@ public sealed record MapSurfaceScope(WorldFrame Frame, Vector2 LocalMin, Vector2
     internal MapPageBudget? SharedBudget { get; init; }
     internal Scene.MapSceneAdmission? SceneAdmission { get; init; }
     internal IReadOnlySet<string>? DiscoverySurfaces { get; init; }
+    internal MapPaintSearch? PaintSearch { get; init; }
     /// <summary>The window needs cells and heights alone, so it takes in no record.</summary>
     internal bool GroundAlone { get; init; }
     public Vector2 LocalMin { get; init; } = ValidateInitial(LocalMin, LocalMax, MinY, MaxY, Roles, SpaceIds, Limits);
@@ -65,6 +66,8 @@ public sealed record MapSurfaceScope(WorldFrame Frame, Vector2 LocalMin, Vector2
 
 internal readonly record struct MapExactRect(MapExactValue MinX, MapExactValue MinZ, MapExactValue MaxX, MapExactValue MaxZ)
 {
+    internal MapExactXz[] Corners() => [new(MinX, MinZ), new(MinX, MaxZ), new(MaxX, MinZ), new(MaxX, MaxZ)];
+
     internal bool Touches(MapExactRect b) => MinX.CompareTo(b.MaxX) <= 0 && MaxX.CompareTo(b.MinX) >= 0 &&
         MinZ.CompareTo(b.MaxZ) <= 0 && MaxZ.CompareTo(b.MinZ) >= 0;
     internal bool Contains(MapExactRect b) => MinX.CompareTo(b.MinX) <= 0 && MaxX.CompareTo(b.MaxX) >= 0 &&
@@ -74,15 +77,19 @@ internal readonly record struct MapExactRect(MapExactValue MinX, MapExactValue M
 /// <summary>Exact rectangle conversion shared by window reads, queries and reverse-knowledge checks.</summary>
 internal static class MapSurfaceRanges
 {
-    internal static MapCellRect Cells(MapExactRect world, MapLatticeFrame frame)
+    internal static MapCellRect Cells(MapExactRect world, MapLatticeFrame frame) => Cells(world, frame, 1);
+
+    internal static MapCellRect CoveringCells(MapExactRect world, MapLatticeFrame frame) => Cells(world, frame, 0);
+
+    static MapCellRect Cells(MapExactRect world, MapLatticeFrame frame, int margin)
     {
         MapExactValue unit = frame.CellUnitMetres.Exact();
         MapExactValue minZ = world.MinZ, maxZ = world.MaxZ;
         if (frame.RowDirection == MapRowDirection.NegativeZ) (minZ, maxZ) = (maxZ.Negate(), minZ.Negate());
         try
         {
-            return new(checked(world.MinX.Divide(unit).Floor() - 1), checked(minZ.Divide(unit).Floor() - 1),
-                checked(world.MaxX.Divide(unit).Ceiling() + 1), checked(maxZ.Divide(unit).Ceiling() + 1));
+            return new(checked(world.MinX.Divide(unit).Floor() - margin), checked(minZ.Divide(unit).Floor() - margin),
+                checked(world.MaxX.Divide(unit).Ceiling() + margin), checked(maxZ.Divide(unit).Ceiling() + margin));
         }
         catch (OverflowException) { throw new MapExactOverflowException(); }
     }

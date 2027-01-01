@@ -1,0 +1,67 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Storage;
+using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Primitives;
+using Xunit;
+
+namespace KhaozEngine.Tests.MapDoc.Storage;
+
+public sealed class MapStandalonePaintSearchTests
+{
+    static readonly string Fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures", "paint-search");
+
+    [Theory]
+    [InlineData("soft-paint-floor-025.json", 1.2f, true)]
+    [InlineData("soft-paint-floor-100.json", 1.2f, true)]
+    [InlineData("soft-paint-floor-025.json", 0f, false)]
+    public void AWindow_FindsStandalonePaintInThePaintedFloorCell(string file, float maxX, bool found)
+    {
+        var document = MapDocumentFile.Load(Path.Combine(Fixtures, file));
+        var transforms = (document.NativeResourceTransforms ?? []).ToDictionary(
+            t => MapEffectiveContext.Key(t.Kind, t.OwnerId), t => t.Transform, StringComparer.Ordinal);
+        var context = new MapEffectiveContext(document.Surfaces, transforms, new string('a', 64));
+        var source = new MapComposedSurfaceSource(context, MapDocumentSurfaceSource.Capture(document));
+        var result = source.FindPatches(new MapSurfaceScope(WorldFrame.Origin, new(-9.5f, -7), new(maxX, 3),
+            null, null, [MapSurfaceRole.SupportFloor, MapSurfaceRole.PaintOverride], null, new(MaxPageReads: 128)));
+        Assert.Equal(MapFindStatus.Complete, result.Status);
+        if (found)
+            Assert.Contains(result.Patches, patch => patch.Key.SurfaceId == "a/paint");
+        else
+            Assert.DoesNotContain(result.Patches, patch => patch.Key.SurfaceId == "a/paint");
+    }
+
+    public static IEnumerable<object[]> MovedWindows()
+    {
+        foreach (string line in File.ReadLines(Path.Combine(Fixtures, "moved-paint-windows.tsv")))
+        {
+            string[] columns = line.Split('\t');
+            string[] label = columns[0].Split('-');
+            yield return [label[0] + "-paint", float.Parse(columns[1], CultureInfo.InvariantCulture),
+                float.Parse(columns[2], CultureInfo.InvariantCulture), label[1] == "moved"];
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(MovedWindows))]
+    public void AWindow_FindsUnposedPaintAtThePaintedFloorPose(string id, float x, float z, bool found)
+    {
+        var document = MapDocumentFile.Load(Path.Combine(Fixtures, "paint-on-moved-floor.json"));
+        var assets = MapAssetClosure.Load(document.NativeAssets, new MapDirectoryAssetSource(Fixtures));
+        var source = MapPrefabResolver.Expand(document, assets, new(), null, MapDocumentSurfaceSource.Capture(document));
+        var result = source.Acquire(new MapSurfaceScope(WorldFrame.Origin, new(x - 0.125f, z - 0.125f),
+            new(x + 0.125f, z + 0.125f), null, null,
+            [MapSurfaceRole.SupportFloor, MapSurfaceRole.PaintOverride], null, new(MaxPageReads: 128)));
+        Assert.Equal(MapAcquireStatus.Complete, result.Status);
+        if (found)
+            Assert.Contains(result.Witness.Present, patch => patch.Key.SurfaceId == id);
+        else
+            Assert.DoesNotContain(result.Witness.Present, patch => patch.Key.SurfaceId == id);
+    }
+}

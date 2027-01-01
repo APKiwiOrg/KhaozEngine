@@ -2048,6 +2048,7 @@ macOS do, Windows has no equivalent primitive and orders metadata through the NT
 their index entries, so the document knows they exist and a later `SaveTiled` back to the SAME directory
 carries them through untouched. Surface reads map the window's world rectangle into each rational lattice,
 expand it by one cell, and load intersecting patches through covering directory and index pages.
+For standalone paint the extra cell comes from the painted floor. Paint without its own transform is searched at the painted floor's pose.
 `MapTileIndex.IsPartial` is the unified partial flag. It includes unloaded tiles and unloaded surface pages
 and patches. `HasUnloadedTiles` retains the tile-only meaning.
 

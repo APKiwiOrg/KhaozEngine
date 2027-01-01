@@ -64,25 +64,23 @@ public class ContactTerrainMovingGoalTests
     }
 
     [Fact]
-    public void AGoalThatComesBackBeforeTheSlopeCostsNoQuestion()
+    public void AGoalThatGoesBackUpIsAskedAboutBeforeTheSlope()
     {
         using var scene = new ContactTerrainScene(Top);
         GroundNavigation navigation = ContactTerrainRuntimeTests.Load(scene);
         using var pool = navigation.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
         var mover = new MoveToRange(navigation, new() { GoalRetargetTolerance = 0.1f, Planning = new(new(20), pool) });
         MoveState body = OnTop(scene);
-        int strayed = 0;
-        bool planned = false;
-        for (int tick = 0; Feet(body).Y > Top - 0.01f; tick++)
+        int tick = 0;
+        for (; Vector3.Distance(Feet(body), scene.From) < 0.05f; tick++)
         {
-            bool strays = planned && Vector3.Distance(Feet(body), scene.From) < 0.15f;
-            if (strays) strayed++;
-            body = Step(scene, mover, body, strays ? Above(scene) : scene.To, tick);
-            Assert.False(planned && mover.PlanningPending, $"Asked again on tick {tick}.");
-            planned |= !mover.PlanningPending;
-            Assert.InRange(tick, 0, 400);
+            body = Step(scene, mover, body, scene.To, tick);
+            Assert.InRange(tick, 0, 200);
         }
-        Assert.InRange(strayed, 1, 20);
+        Vector3 from = Feet(body);
+        body = Step(scene, mover, body, Above(scene), tick);
+        Assert.True(mover.PlanningPending);
+        Assert.Equal(from, Feet(body));
     }
 
     private static Vector3 Above(ContactTerrainScene scene) => scene.From + new Vector3(-0.25f, 0f, 0.75f);

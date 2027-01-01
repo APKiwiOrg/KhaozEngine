@@ -154,23 +154,25 @@ TerminalHold from the shared policy. Alignment follows admitted
 support to the named source using the shared physical arrival rule. The follower's broad accept radius never
 authorizes departure. Commitments, buffered jumps and unrelated airborne bodies remain Suspended.
 
-Supported preparation is reversible, including Align, rooted holds and launch-prefix steps that retain support.
-Before issuing departure, the host reconsiders actual current range membership and refreshes due goal drift through
-the follower's single query site, even inside cooldown. Membership or a replacement without that Drop releases its
-untraversed preparation without calling `CompleteDrop()`. An unchanged Drop retains its prepared state and preview.
-A refreshed Drop keeps the ordinary cooldown and locks normally. A body in the run of a sharp Drop keeps its preview
-and goes on when the same Drop comes first on the refreshed route, because a goal that moves all the time would
-otherwise call it back from every run. It stands still while that question is open, and its run is then proved anew from
-where it stands. A question in slices would stop the body with every step, so there a goal that moved is only asked about
-before the departure, when the route does not lead to it any more. That check comes behind the proof and directly before
-the command, for an edge and for the descent of a slope alike, because an answer can be older than the goal of the tick
-that adopts it. Where one straight walk leads from the end of the route as far as the goal has moved, the route is as good
-an answer as before, also when it ends short of its goal. So a target that walks on below costs nothing. A refresh from a place near the
-edge that no stand admits begins with the [way back from the edge](../../KhaozEngine.Movement/README.md#back-from-an-edge). Without one it returns Unreachable and
-cancels preparation. It never borrows the old source node as a substitute query origin. Each tick queries at most once. The first command
-whose proved step enters certified descent, including steep sliding or a same-tick fall and landing, commits the
-transition through the supported lower fringe until terminal Hold. Unsupported
-ticks never replan or retarget that flight, even when the latest goal contains the airborne body.
+Supported preparation is reversible, including Align, rooted holds and launch-prefix steps that retain support. Before
+issuing departure, the host reconsiders actual current range membership and refreshes due goal drift through the
+follower's single query site, even inside cooldown. Membership or a replacement without that Drop releases its
+untraversed preparation without calling `CompleteDrop()`. An unchanged Drop retains its prepared state and preview. A
+refreshed Drop keeps the ordinary cooldown and locks normally. A body in the run of a sharp Drop keeps its preview and
+goes on when the same Drop comes first on the refreshed route, because a goal that moves all the time would otherwise
+call it back from every run. It stands still while that question is open, and its run is then proved anew from where it
+stands. A question in slices would stop the body with every step, so there a goal that moved is only asked about when
+the route does not lead to it any more, and then at once, because the last step before the edge is the worst place to
+turn round. The same check comes once more behind the proof, directly before the command that leaves the ground, for an
+edge and for the descent of a slope alike, because an answer can be older than the goal of the tick that adopts it.
+Where one straight walk leads from the end of the route as far as the goal has moved, the route is as good an answer as
+before, also when it ends short of its goal. So a target that walks on below costs nothing. A refresh from a place near
+the edge that no stand admits begins with the [way back from the
+edge](../../KhaozEngine.Movement/README.md#back-from-an-edge). Without one it returns Unreachable and cancels
+preparation. It never borrows the old source node as a substitute query origin. Each tick queries at most once. The
+first command whose proved step enters certified descent, including steep sliding or a same-tick fall and landing,
+commits the transition through the supported lower fringe until terminal Hold. Unsupported ticks never replan or
+retarget that flight, even when the latest goal contains the airborne body.
 
 Before launch, one bounded preview checks the actual body, walk/run mode, SpeedScale, momentum, timestep and live
 environment. It uses the same bounded control law and original-boundary composition as the bake. The preview slice

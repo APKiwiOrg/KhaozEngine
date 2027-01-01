@@ -7,14 +7,11 @@ namespace KhaozEngine.Movement;
 public sealed partial class MoveToRange
 {
     // The route can turn out to have no drop any more, and the question can throw after the follower gave its drop up.
-    PathFollowOutput PrepareDrop<TPlanning>(Vector3 feet, NavGoalRegion goal, float radius, bool mustAsk = false)
-        where TPlanning : struct
+    PathFollowOutput PrepareDrop<TPlanning>(Vector3 feet, NavGoalRegion goal, float radius) where TPlanning : struct
     {
-        if (!mustAsk && _follower.AsksAtDeparture && _drop!.Runs && !PlanningPending && !goal.Contains(feet))
-            return _follower.GoOnWithDrop();
         try
         {
-            PathFollowOutput route = _follower.TickDropPreparation<TPlanning>(feet, goal, radius, _drop!.Runs, mustAsk);
+            PathFollowOutput route = _follower.TickDropPreparation<TPlanning>(feet, goal, radius, _drop!.Runs);
             if (route.State == PathFollowState.WaitingForPath) _drop.Pause();
             return route;
         }

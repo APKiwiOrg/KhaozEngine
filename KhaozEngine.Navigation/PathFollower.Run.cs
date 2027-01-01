@@ -10,12 +10,13 @@ public sealed partial class PathFollower
     // would otherwise call it back from every run.
     bool _runs;
 
-    /// <summary>Whether the owner asks <see cref="LeadsTo"/> before its body leaves the ground.</summary>
-    internal bool OwnerChecksDepartures { get; init; }
+    /// <summary>Whether one straight walk is allowed, from an owner that asks <see cref="LeadsTo"/> before its body leaves
+    /// the ground.</summary>
+    internal Func<Vector3, Vector3, bool>? Walks { get; init; }
 
-    /// <summary>Whether only the step that leaves the ground asks about a goal that moved. A question in slices stops the
-    /// body, and each step before that one can be taken back.</summary>
-    internal bool AsksAtDeparture => OwnerChecksDepartures && _config.Planning is not null;
+    // A question in slices stops the body, so it is not asked while the route over the edge still leads to the goal.
+    bool GoesOnOverTheEdge(Vector3 position, Vector2 posXz, NavGoalRegion? goal)
+        => Walks is not null && goal is not null && _config.Planning is not null && DropIsNext(position, posXz) && LeadsTo(goal);
 
     bool HasMoved(Vector3 goal)
         => Vector2.Distance(new(goal.X, goal.Z), _plannedGoalXz) > _config.GoalRetargetTolerance
@@ -23,7 +24,7 @@ public sealed partial class PathFollower
 
     /// <summary>Whether the route leads to a goal as it is now: it was found for a place within the tolerances, or its end
     /// lies in the region, or one straight walk leads on from there as far as the goal has moved.</summary>
-    internal bool LeadsTo(NavGoalRegion goal, Func<Vector3, Vector3, bool> walks)
+    internal bool LeadsTo(NavGoalRegion goal)
     {
         if (!HasMoved(goal.Anchor)) return true;
         Vector3 end = default;
@@ -33,7 +34,7 @@ public sealed partial class PathFollower
         // Moved as far as the goal, the end lies as near to it as it lay to the old one. So the route is as good an answer
         // as it was, also where it ends short of its goal.
         Vector3 moved = end + goal.Anchor - new Vector3(_plannedGoalXz.X, _plannedGoalY, _plannedGoalXz.Y);
-        var walk = new WalkQuestion(walks, end, moved);
+        var walk = new WalkQuestion(Walks!, end, moved);
         return path.TryAsk(ref walk) && walk.Allowed;
     }
 
@@ -43,9 +44,6 @@ public sealed partial class PathFollower
 
         public void Ask() => Allowed = walks(from, to);
     }
-
-    /// <summary>The active Drop without a look at the route.</summary>
-    internal PathFollowOutput GoOnWithDrop() => DropOutput();
 
     // Puts a new route in the place of the old one. The run goes on when the same Drop comes first on it.
     void Take(NavPath path)

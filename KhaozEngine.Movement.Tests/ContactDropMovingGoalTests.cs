@@ -119,27 +119,35 @@ public sealed class ContactDropMovingGoalTests
         MoveState body = Assert.NotNull(scene.Settled(-0.375f, -0.375f));
         bool left = false, waited = false;
         int turns = 0;
-        // Once it runs its goal goes behind the fence, which costs a question before the step off the ledge. The goal
-        // turns back on each tick until that step, also on the one that brings the answer.
+        float last = body.Position.X;
+        PiecesWalk ahead = scene.Walk(map, body, BesideTheFence, Stalls, follow);
+        TickUntil(ahead, _ =>
+        {
+            if (ahead.Body.Grounded) last = ahead.Feet.X;
+            return !ahead.Body.Grounded;
+        });
+        ahead.Mover.Reset();
+        // Right before the step off the ledge its goal goes behind the fence, which costs a question there. The goal turns
+        // back on each tick until that step, also on the one that brings the answer.
         for (; !left; turns++)
         {
             Assert.InRange(turns, 0, 200);
             PiecesWalk walk = scene.Walk(map, body, BesideTheFence, Stalls, follow);
             PiecesWalk other = scene.Walk(map, body, BehindTheFence, Stalls, follow);
-            bool runs = false;
-            WalkTick last = default;
-            for (int tick = 0; tick < 700 && !left && last.Status != RangeMoveStatus.InRange; tick++)
+            bool behind = false;
+            WalkTick at = default;
+            for (int tick = 0; tick < 700 && !left && at.Status != RangeMoveStatus.InRange; tick++)
             {
                 float up = tick < turns ? 0f : stairs == 0 ? 1f : Math.Min(1f, (tick - turns + 1f) / stairs);
-                walk.Target = At(Vector3.Lerp(runs ? BehindTheFence : BesideTheFence, OnTheLedge, up));
-                last = walk.Tick();
+                walk.Target = At(Vector3.Lerp(behind ? BehindTheFence : BesideTheFence, OnTheLedge, up));
+                at = walk.Tick();
                 if (sharesItsPool) other.Tick();
-                runs |= last.Status == RangeMoveStatus.Dropping;
-                waited |= runs && walk.Mover.PlanningPending && tick == turns;
+                behind |= walk.Feet.X >= last - 0.001f;
+                waited |= behind && walk.Mover.PlanningPending && tick == turns;
                 left = !walk.Body.Grounded;
                 Assert.False(left && tick >= turns, $"Fell on tick {tick} for a goal that turned back on tick {turns}.");
             }
-            Assert.True(left || last.Status == RangeMoveStatus.InRange, $"Ended with {last} after turn {turns}.");
+            Assert.True(left || at.Status == RangeMoveStatus.InRange, $"Ended with {at} after turn {turns}.");
             walk.Mover.Reset();
             other.Mover.Reset();
         }
@@ -276,22 +284,42 @@ public sealed class ContactDropMovingGoalTests
         });
     }
 
-    [Fact]
-    public void AGoalThatComesBackBeforeTheEdgeCostsNoQuestion()
+    [Theory]
+    [InlineData(20, false)]
+    [InlineData(20, true)]
+    [InlineData(200, false)]
+    public void AGoalThatGoesBackUpIsAskedAboutAtOnce(int quota, bool overPieces)
     {
-        using var scene = new EdgeScene(LedgeShape.Straight, drops: true, fenced: true);
-        using var pool = scene.Whole.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
-        PiecesWalk walk = scene.Walk(scene.Whole, Assert.NotNull(scene.Settled(-0.375f, -0.375f)), BesideTheFence, Stalls,
-            Sliced(20, pool));
-        ReachTarget beside = walk.Target, behind = ReachTarget.Point(BehindTheFence + Vector3.UnitY * scene.Tuning.CapsuleHalfHeight);
-        TickUntil(walk, tick => tick.Status == RangeMoveStatus.Dropping);
-        Assert.True(walk.Feet.X < -0.1f);
-        TickUntil(walk, _ =>
+        using var scene = new PiecesDrop(cut: 3);
+        GroundNavigation map = overPieces ? scene.Pieces.Navigation : scene.Whole;
+        using var pool = map.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
+        for (int at = 0; ; at++)
         {
-            Assert.False(walk.Mover.PlanningPending);
-            walk.Target = walk.Feet.X < -0.1f ? behind : beside;
-            return !walk.Body.Grounded;
-        });
+            PiecesWalk walk = scene.From(Above, map, Stalls, Sliced(quota, pool)), atOnce = scene.From(Above, map, Stalls, Strict);
+            if (!Runs(walk) | !Runs(atOnce))
+            {
+                Assert.InRange(at, 3, 50);
+                walk.Mover.Reset();
+                break;
+            }
+            walk.Target = atOnce.Target = Ledge;
+            float from = walk.Feet.X;
+            int waits = 0;
+            List<WalkTick> ticks = walk.Go(300, _ =>
+            {
+                Assert.True(walk.Feet.X <= from + 0.001f, $"Went on to {walk.Feet} from {from} after {at} ticks of its run.");
+                if (walk.Mover.PlanningPending) waits++;
+            });
+            Assert.Equal(RangeMoveStatus.InRange, ticks[^1].Status);
+            Assert.InRange(ticks.Count, 1, atOnce.Go(300).Count + waits);
+
+            bool Runs(PiecesWalk one)
+            {
+                TickUntil(one, tick => tick.Status == RangeMoveStatus.Dropping);
+                for (int tick = 0; tick < at; tick++) one.Tick();
+                return one.Body.Grounded;
+            }
+        }
     }
 
     [Fact]

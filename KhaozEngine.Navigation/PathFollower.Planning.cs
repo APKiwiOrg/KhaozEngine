@@ -78,10 +78,10 @@ public sealed partial class PathFollower
     /// The host must have advanced the Drop cooldown once.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal PathFollowOutput TickDropPreparation<TPlanning>(Vector3 feet, NavGoalRegion goal, float radius,
-        bool runs = false, bool mustAsk = false) where TPlanning : struct
+        bool runs = false) where TPlanning : struct
     {
         if (_drop is null) throw new InvalidOperationException("No active Drop to prepare.");
-        return TickCore<TPlanning>(feet, goal.Anchor, radius, 0f, goal, preparingDrop: true, runs, mustAsk);
+        return TickCore<TPlanning>(feet, goal.Anchor, radius, 0f, goal, preparingDrop: true, runs);
     }
 
     NavRouteMap? ResolvePlanningMap(NavRouteMap? map)

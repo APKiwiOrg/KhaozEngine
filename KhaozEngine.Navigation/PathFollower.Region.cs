@@ -57,7 +57,7 @@ public sealed partial class PathFollower
     }
 
     PathFollowOutput TickCore<TPlanning>(Vector3 position, Vector3 goal, float agentRadius, float dt, NavGoalRegion? region,
-        bool preparingDrop, bool runs = false, bool mustAsk = false) where TPlanning : struct
+        bool preparingDrop, bool runs = false) where TPlanning : struct
     {
         _runs = runs;
         HeldByAChange = UnsureOfLevel = false;
@@ -119,7 +119,7 @@ public sealed partial class PathFollower
 
         bool needsPlan = _path is null
             || _index >= _path.Waypoints.Count
-            || HasMoved(goal)
+            || (HasMoved(goal) && !GoesOnOverTheEdge(position, posXz, region))
             || completeAtTerminal
             || DistanceToActiveCorridor(posXz) > _config.CorridorTolerance;
 
@@ -128,8 +128,7 @@ public sealed partial class PathFollower
         // A due query is also immediate before an unlocked one-way Drop, which must never launch on an
         // obsolete route. The refreshed route locks any Drop that is next in this same tick.
         bool staleCompleteTerminal = completeAtTerminal && !_freshRegionTerminal;
-        replanned = needsPlan && (_cooldown == 0f || staleCompleteTerminal ||
-            ((mustAsk || !AsksAtDeparture) && DropIsNext(position, posXz)));
+        replanned = needsPlan && (_cooldown == 0f || staleCompleteTerminal || DropIsNext(position, posXz));
         if (replanned)
         {
             if (typeof(TPlanning) == typeof(IncrementalPlanning) && region is not null)

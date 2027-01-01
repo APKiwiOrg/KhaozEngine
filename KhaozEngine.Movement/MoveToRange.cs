@@ -78,10 +78,10 @@ public sealed partial class MoveToRange
         _straightener = options.StraightenRoutes ? planner as IStraighteningPlanner : null;
         // The follower validates the planning pairing. Nothing sized by the options is allocated before it accepts.
         _follower = new PathFollower(planner,
-            StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), map) { OwnerChecksDepartures = true };
+            StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), map) { Walks = _allowsSegment };
         if (options.Stall is { } stall) _stallRing = new RangeProgressRing(stall.WindowTicks);
         _admits = AllowsStep;
-        _leadsToGoal = () => _follower.LeadsTo(_goal!, _allowsSegment);
+        _leadsToGoal = () => _follower.LeadsTo(_goal!);
     }
 
     /// <summary>Returns bounded requested input without writing the supplied state or stepping the world.
@@ -159,7 +159,7 @@ public sealed partial class MoveToRange
             if (TickDrop<TPlanning>(body, tuning, run, dt, context, playerInput, out dropping)) return dropping;
             if (asked || _drop is not { MustAsk: true }) return Counted(body, Hold(RangeMoveStatus.Following));
             preparingDrop = true;
-            route = PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius, mustAsk: true);
+            route = PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius);
         }
         if (preparingDrop)
         {

@@ -152,8 +152,7 @@ template <class Ground> uint32_t way_back_request<Ground>::step_around(uint32_t 
 }
 
 template <class Ground> void way_back_request<Ground>::find_choices() noexcept {
-    // Up to one radius beyond the edge, one more behind it, and what the columns round off on the way.
-    const double reach = 2.0 * ground_->body().radius + 1.5 * axes_.x.size;
+    const double reach = way_back_reach(ground_->body().radius, axes_.x.size);
     const auto [width, height] = ground_->columns().size();
     const auto x = columns_near(feet_.x, axes_.x, reach);
     const auto z = columns_near(feet_.z, axes_.z, reach);

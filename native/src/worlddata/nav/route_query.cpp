@@ -171,8 +171,10 @@ void ground_route<Ground>::check_route() noexcept
 {
     // A search that closes missing blocks keeps the footprint clear of them and nothing more.
     const auto reach = question_.search.close_missing ? route_reach::footprint : route_reach::rests;
-    const auto missing =
-        missing_under(ground_.world(), ground_.selected().body, question_.search.start, result_.route, reach);
+    const auto& start = question_.search.start;
+    auto missing = missing_under(ground_.world(), ground_.selected().body, start, result_.route, reach);
+    if (!missing && result_.goes_back && !question_.search.close_missing)
+        missing = missing_around(ground_.world(), ground_.selected().body, start);
     if (!missing)
         return;
     // It takes no step over one, so this one went after the step.
@@ -342,6 +344,7 @@ bool ground_route<Ground>::search(basic_search<Ground>& search, uint64_t quota, 
     }
     result_ = {found.status, found.price, found.expanded, found.raw_count, found.certified,
                found.pulled, {},          found.route};
+    result_.goes_back = place_.has_value();
     if (!question_.straighten || found.status == search_status::unreachable) {
         answer();
         return true;

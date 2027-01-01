@@ -312,7 +312,8 @@ khaoz_status deliver_world(route_query& query, const khaoz_nav_world_question& i
     case route_state::finished: {
         const auto& view = query.held_world();
         if (input.keep_route && query.result().route.size() <= input.waypoint_capacity && view.pin) {
-            auto held = view.stream->keep_route(*view.pin, input.question.start, query.result().route);
+            const auto& found = query.result();
+            auto held = view.stream->keep_route(*view.pin, input.question.start, found.route, found.goes_back);
             if (const auto status = store_route(std::move(held), answer.route); status != KHAOZ_OK)
                 return status;
         }

@@ -1349,6 +1349,8 @@ anew on the first step that is refused.
   column shows, such as a wall thinner than a column. No way leads through that cell. A thin wall right beside the edge
   can leave no such cell. The live shapes then stop the body. The mover keeps `Following` there as at any other
   obstacle, and `RouteApproachOptions.Stall` ends it with `Blocked`.
+- Over pieces such a route also relies on the blocks around its start, within three radii and two and a half columns along
+  each axis. When one of them goes, the mover plans anew or waits.
 - No step ends farther from the stand than it began, and none more than a quarter of the radius beside the straight line
   there. One that ends where the body may stand counts only when it can walk on from there to the stand, so none leads
   to a floor below. A missing block on the way is waited for like any other.

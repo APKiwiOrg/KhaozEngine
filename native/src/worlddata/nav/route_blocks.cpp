@@ -1,6 +1,7 @@
 #include "route_blocks.hpp"
 #include "footprint_geometry.hpp"
 #include "path_world_store.hpp"
+#include "way_back.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -22,6 +23,22 @@ struct block_axis {
     [[nodiscard]] double edge(int block_index) const noexcept { return origin + block_index * size; }
 };
 
+struct block_axes {
+    block_axis x, z;
+};
+
+block_axes axes_of(const path_world& world) noexcept {
+    const auto& extent = world.extent();
+    const auto first = world.first_column();
+    const auto size = world.size();
+    const auto begin = block_of(first.x, first.z);
+    const auto end = block_of(first.x + size.x - 1, first.z + size.z - 1);
+    const double cell = extent.cell_size;
+    const double stride = cell * block_side;
+    return {{extent.min_x - first.x * cell, stride, begin.x, end.x},
+            {extent.min_z - first.z * cell, stride, begin.z, end.z}};
+}
+
 /// How much larger a block counts, on each side.
 double beyond_edge(const path_world& world, route_reach reach) noexcept {
     if (reach == route_reach::footprint)
@@ -38,15 +55,8 @@ template <class Visit>
 void for_touched(const path_world& world, uint32_t body, khaoz_nav_segment leg, route_reach reach, Visit visit) {
     const double beyond = beyond_edge(world, reach);
     const double radius = world.identity().bodies[body].numbers.radius;
-    const auto& extent = world.extent();
-    const auto first = world.first_column();
-    const auto size = world.size();
-    const auto begin = block_of(first.x, first.z);
-    const auto end = block_of(first.x + size.x - 1, first.z + size.z - 1);
-    const double cell = extent.cell_size;
-    const double stride = cell * block_side;
-    const block_axis x{extent.min_x - first.x * cell, stride, begin.x, end.x};
-    const block_axis z{extent.min_z - first.z * cell, stride, begin.z, end.z};
+    const auto [x, z] = axes_of(world);
+    const double stride = x.size;
     if (leg.from.z > leg.to.z)
         std::swap(leg.from, leg.to);
     const double around = radius + beyond;
@@ -72,6 +82,18 @@ void for_touched(const path_world& world, uint32_t body, khaoz_nav_segment leg, 
             if (touches(leg, {x.edge(column) - beyond, bottom - beyond, stride + 2.0 * beyond}, radius))
                 visit({column, row});
     }
+}
+
+/// Visits the blocks that decide where a body near an edge goes back to. It looks for a hole a column beyond its
+/// radius, and that around each place of the way.
+template <class Visit> void for_reached(const path_world& world, uint32_t body, khaoz_nav_vector start, Visit visit) {
+    const double radius = world.identity().bodies[body].numbers.radius;
+    const double cell = world.extent().cell_size;
+    const double around = way_back_reach(radius, cell) + radius + cell;
+    const auto [x, z] = axes_of(world);
+    for (int row = z.index(start.z - around); row <= z.index(start.z + around); ++row)
+        for (int column = x.index(start.x - around); column <= x.index(start.x + around); ++column)
+            visit(block_place{column, row});
 }
 
 /// Visits where a body touches the ground on a route, first at rest and then leg by leg.
@@ -112,8 +134,18 @@ std::optional<block_place> missing_under(const path_world& world, uint32_t body,
     return missing;
 }
 
+std::optional<block_place> missing_around(const path_world& world, uint32_t body, khaoz_nav_vector start) noexcept {
+    std::optional<block_place> missing;
+    if (world.has_rim())
+        for_reached(world, body, start, [&](block_place place) {
+            if (!missing && !world.find(place) && world.exists(place))
+                missing = place;
+        });
+    return missing;
+}
+
 std::shared_ptr<world_hold> path_world_store::keep_route(const world_hold& searched, khaoz_nav_vector start,
-                                                         std::span<const raw_waypoint> route) const {
+                                                         std::span<const raw_waypoint> route, bool goes_back) const {
     if (route.empty() || searched.stream_.get() != this || !searched.list_)
         return {};
     const auto& world = *searched.list_;
@@ -125,12 +157,14 @@ std::shared_ptr<world_hold> path_world_store::keep_route(const world_hold& searc
     held->body_ = searched.body_;
     held->stream_ = shared_from_this();
     std::unordered_set<const block*> seen;
-    for_legs(start, route, [&](khaoz_nav_segment leg) {
-        for_touched(world, searched.body_, leg, route_reach::rests, [&](block_place place) {
-            if (const auto* found = world.find(place); found && seen.insert(found->facts.get()).second)
-                held->blocks_.push_back(found->facts);
-        });
-    });
+    const auto keep = [&](block_place place) {
+        if (const auto* found = world.find(place); found && seen.insert(found->facts.get()).second)
+            held->blocks_.push_back(found->facts);
+    };
+    for_legs(start, route,
+             [&](khaoz_nav_segment leg) { for_touched(world, searched.body_, leg, route_reach::rests, keep); });
+    if (goes_back)
+        for_reached(world, searched.body_, start, keep);
     const std::scoped_lock server(budget_->mutex_);
     budget_->record(held);
     return held;

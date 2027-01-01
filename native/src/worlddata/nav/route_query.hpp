@@ -46,6 +46,8 @@ struct route_result {
     block_place missing{};
     std::span<const raw_waypoint> route;
     bool used_closed{};
+    /// The start lies near an edge, and the route begins with the stand that it goes back to.
+    bool goes_back{};
 };
 
 // One question over one kind of ground: the admission of the start and of a point goal by the captured columns when the

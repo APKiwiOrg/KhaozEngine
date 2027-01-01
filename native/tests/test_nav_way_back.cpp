@@ -368,6 +368,59 @@ TEST_SUITE("nav_way_back") {
         CHECK(answer == 7);
     }
 
+    TEST_CASE("a route from near an edge holds and waits for every block that its start can depend on") {
+        auto beside_a_wall = straight_ledge();
+        for (int x = 0; x < beside_a_wall.width; ++x)
+            for (int z = 0; z < 3; ++z) {
+                beside_a_wall.at({0, x, z}) = beside_a_wall.at({1, x, z}) = gap;
+                beside_a_wall.closed[{x, z}] = {{5.0F, std::numeric_limits<float>::infinity(), 0}};
+            }
+        struct example {
+            level_map map;
+            direction first;
+            khaoz_nav_vector near, stands, goal;
+            khaoz_nav_block_place other;
+        };
+        // The hole lies in the other block, and then the farthest stands do, which no leg of the route touches.
+        const std::array<example, 2> examples{
+            {{beside_a_wall, {58, 0}, {1.9F, 0, 0.96F}, {1.9F, 0, 1.125F}, {2.875F, 0, 1.625F}, {0, 0}},
+             {straight_ledge(), {53, 0}, {1.7F, 0, 1.11F}, {1.9F, 0, 1.125F}, {2.125F, 0, 1.375F}, {1, 0}}}};
+        for (const auto& [map, first, near_edge, on_a_stand, end, other] : examples) {
+            CAPTURE(first.x);
+            const edge_world world(baked(map), first);
+            const auto token = world.world().token();
+            const auto goal = world.at(end.x, end.z);
+            const nav_test::kept_route near(token, world.at(near_edge.x, near_edge.z), goal, 0.2);
+            const nav_test::kept_route ordinary(token, world.at(on_a_stand.x, on_a_stand.z), goal, 0.2);
+            REQUIRE(world.ask(near.start).verdict == back);
+            REQUIRE(world.ask(ordinary.start).verdict == yes);
+            khaoz_nav_refusal refusal{};
+            REQUIRE(khaoz_nav_world_change(token, nullptr, 0, &other, 1, &refusal) == KHAOZ_OK);
+            REQUIRE(refusal.present == 0);
+            CHECK_FALSE(near.current());
+            CHECK(ordinary.current());
+
+            for (const auto start : {near.start, ordinary.start}) {
+                const nav_test::search_token search;
+                std::array<khaoz_nav_waypoint, 64> waypoints{};
+                khaoz_nav_world_question question{};
+                question.byte_size = sizeof(question);
+                question.abi_version = khaoz_native_abi_version();
+                question.question = world.question(true, search.value, start, goal);
+                question.waypoints = waypoints.data();
+                question.waypoint_capacity = static_cast<uint32_t>(waypoints.size());
+                khaoz_nav_world_answer answer{};
+                REQUIRE(khaoz_nav_world_path(&question, &answer) == KHAOZ_OK);
+                const bool waits = start.x == near.start.x && start.z == near.start.z;
+                CHECK(answer.answer.state == (waits ? KHAOZ_NAV_STATE_MISSING_BLOCK : KHAOZ_NAV_STATE_READY));
+                if (waits) {
+                    CHECK(answer.missing.x == other.x);
+                    CHECK(answer.missing.z == other.z);
+                }
+            }
+        }
+    }
+
     TEST_CASE("the block of the stand is waited for, and closed it is no ground and no hole") {
         // The edge lies in block 0 and its first stands in block 1.
         const auto map = baked(straight_ledge());

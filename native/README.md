@@ -3410,7 +3410,9 @@ the associated budget. An update drains the queue outside the publication locks,
 A retained route covers the blocks within the body's radius and half a cell along its walking legs and at airborne
 endpoints. The half cell on each axis is there because the height at which a body rests between the middle of a column
 and its border depends on the next column too. Those are the same blocks that a question asks for before it delivers the
-route, unless it closed missing blocks. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
+route, unless it closed missing blocks. A route whose start [goes back from an edge](#back-from-an-edge) also covers every
+block within three radii and two and a half columns of its start along each axis, because any of them can decide which
+stand it goes back to. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
 a change in between can have replaced a block, and one that the budget refused can have asked old searches and routes to
 let go. Then the search answers `CHANGED` and the route zero, although the published list is still the same.
 
@@ -3448,7 +3450,8 @@ square counts as read from the start, because the caller read the cells there. A
 again and ask a new question. A search that answered `CHANGED` holds no block.
 
 A search does not ask for a block that a step only touches. Before a route is delivered, each block within the body's
-radius and half a cell of its legs has to be there, and the question stops at the first one that is not. When it has
+radius and half a cell of its legs has to be there, and around a start near an edge those that a retained route covers.
+The question stops at the first one that is not. When it has
 come, the same route is delivered. A list notes for each block in which directions an existing block is missing, so a
 question asks only beside those. A goal with an extent needs the columns whose centres lie in its square, and not the
 blocks around them.

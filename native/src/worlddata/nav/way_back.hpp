@@ -6,6 +6,10 @@
 
 namespace khaoz::worlddata::nav {
 
+/// How far along each axis the nearest stand can lie from a body near an edge: up to one radius beyond it, one more
+/// behind it, and what the columns round off on the way.
+[[nodiscard]] constexpr double way_back_reach(double radius, double cell) noexcept { return 2.0 * radius + 1.5 * cell; }
+
 /// Finds the nearest stand to which a body that hangs over an edge can go back in a straight line. It is asked only
 /// for feet that no stand admits.
 template <class Ground> class way_back_request {

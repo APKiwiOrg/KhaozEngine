@@ -72,7 +72,7 @@ internal sealed class CanvasRecordScene : IDisposable
             _record = new(null!);
             _rig.CommandList.SpriteDraw = call =>
             {
-                if (_output is { } output) SpriteRecord.Sum(output, call);
+                if (_output is { } output) SpriteRecord.Sum(output, call, places: !SystemCurves || !call.Textures.Resources.Contains(White.Handle));
             };
             return;
         }
@@ -111,6 +111,8 @@ internal sealed class CanvasRecordScene : IDisposable
     internal CanvasCase Case { get; private set; } = null!;
     internal int Rows => _record.Rows;
     internal int FrameLimit { private get; set; } = int.MaxValue;
+    /// <summary>The plain sprites follow curves that each system rounds in its own way.</summary>
+    internal bool SystemCurves { private get; set; }
     internal bool RefuseTextureUpload { set => _rig.RefuseTextureUpload = value; }
     internal InputState FrameInput { get; private set; } = default!;
 

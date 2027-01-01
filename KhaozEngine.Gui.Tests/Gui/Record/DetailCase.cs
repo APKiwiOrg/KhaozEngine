@@ -7,7 +7,7 @@ namespace KhaozEngine.Tests.Gui;
 
 /// <summary>One named case of the detail theme. Its name says what it shows.</summary>
 internal sealed record DetailCase(string Family, string Name, Action<CanvasRecordScene> Draw, int Screen = 0,
-    ThemePass Pass = ThemePass.Default, bool Steady = false, bool Reduce = false, int Frames = int.MaxValue, string? Theme = CanvasRecordFixture.Detail)
+    ThemePass Pass = ThemePass.Default, bool Steady = false, bool Reduce = false, int Frames = int.MaxValue, string? Theme = CanvasRecordFixture.Detail, bool SystemCurves = false)
 {
     internal CanvasCase Variant => new($"{Family}/{Name}", Screen, WidgetState.Rest, Steady: Steady, Reduce: Reduce, Pass: Pass);
 }

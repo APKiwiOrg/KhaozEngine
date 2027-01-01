@@ -38,11 +38,12 @@ internal static class SpriteRecord
     }
 
     /// <summary>Only the number of sprites and the sum of their corners, for widgets that no theme draws.</summary>
-    internal static void Sum(StringBuilder output, in TreeViewDrawRig.SpriteCall call)
+    internal static void Sum(StringBuilder output, in TreeViewDrawRig.SpriteCall call, bool places)
     {
-        ReadOnlySpan<float> vertices = call.Vertices.Floats(call.Start * VertexFloats * sizeof(float), (int)call.Count * VertexFloats);
-        output.Append("sprites=").Append(call.Count / CornerCount).Append("\tsha256=")
-            .Append(Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(vertices))).AsSpan(0, 16)).Append('\n');
+        float[] vertices = call.Vertices.Floats(call.Start * VertexFloats * sizeof(float), (int)call.Count * VertexFloats).ToArray();
+        for (int at = 0; !places && at < vertices.Length; at += VertexFloats) vertices.AsSpan(at, Fields[0].Count).Clear();
+        output.Append("sprites=").Append(call.Count / CornerCount).Append(places ? "\tsha256=" : "\twithout-places-sha256=")
+            .Append(Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes<float>(vertices))).AsSpan(0, 16)).Append('\n');
     }
 
     private static void Quad(StringBuilder output, ReadOnlySpan<float> quad)

@@ -37,7 +37,7 @@ public sealed class CanvasDetailRecordTests
         string[] names = ["sliders", "toggles", "buttons", "tabs", "labels and panels", "number fields", "text fields", "text areas", "bars in all directions", "dropdowns", "context menus", "dialogs", "rings", "notices",
             "tooltips", "ribbons", "immediate widgets", "slots", "lists", "windows", "sheets", "chats", "rows", "what the direct calls answer", "menus with two fonts"];
         DetailCase[] all = [.. DetailControlCases.All, .. DetailOverlayCases.All, .. DetailHolderCases.All, .. DetailRareCases.All];
-        return names.Select(name => all.Single(entry => entry.Name == name) with { Family = "DetailWithoutTheme", Theme = null, Frames = 2 });
+        return names.Select(name => all.Single(entry => entry.Name == name) with { Family = "DetailWithoutTheme", Theme = null, Frames = 2, SystemCurves = name == "rings" });
     }
 
     private static readonly Lazy<SortedDictionary<string, string>> Records = new(() => Draw(reverse: false));
@@ -86,6 +86,7 @@ public sealed class CanvasDetailRecordTests
     {
         var output = new StringBuilder();
         scene.FrameLimit = entry.Frames;
+        scene.SystemCurves = entry.SystemCurves;
         scene.Record(entry.Variant, output, entry.Draw);
         return output.ToString();
     }

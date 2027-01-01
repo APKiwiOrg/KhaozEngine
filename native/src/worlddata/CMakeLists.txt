@@ -2179,7 +2179,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderOwners 13 --test-suite=map_folder_owners)
     khaoz_add_doctest(worlddata.MapFolderPlants 11 --test-suite=map_folder_plants)
     khaoz_add_doctest(worlddata.MapFolderClearing 6 --test-suite=map_folder_clearing)
-    khaoz_add_doctest(worlddata.MapFolderWindow 28 --test-suite=map_folder_window)
+    khaoz_add_doctest(worlddata.MapFolderWindow 29 --test-suite=map_folder_window)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_allocations.cpp")

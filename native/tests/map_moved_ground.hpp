@@ -144,6 +144,31 @@ class moved_ground {
     map_copy copy_{"river"};
 };
 
+/// Hands every question on to another search.
+class passing_session : public acquisition_source {
+  public:
+    explicit passing_session(std::unique_ptr<acquisition_source> inner) : inner_(std::move(inner)) {}
+
+    std::string_view snapshot_id() const noexcept override { return inner_->snapshot_id(); }
+    std::string_view root_sha256() const noexcept override { return inner_->root_sha256(); }
+    acquisition_observation<acquisition_discovery> find() noexcept override { return inner_->find(); }
+    acquisition_observation<patch_answer> read(patch_key_view key) noexcept override { return inner_->read(key); }
+    lattice_result<std::optional<effective_surface>> surface(std::string_view id) noexcept override {
+        return inner_->surface(id);
+    }
+    lattice_result<std::optional<std::span<const surface_incident_record>>>
+    incidents(patch_key_view key) noexcept override {
+        return inner_->incidents(key);
+    }
+    lattice_result<bool> meets(const surface_patch& patch) noexcept override { return inner_->meets(patch); }
+    const acquisition_reservations& reserved() const noexcept override { return inner_->reserved(); }
+    std::int32_t pages_read() const noexcept override { return inner_->pages_read(); }
+    bool vouches_for_patch_digests() const noexcept override { return inner_->vouches_for_patch_digests(); }
+
+  private:
+    std::unique_ptr<acquisition_source> inner_;
+};
+
 /// The ground of format 9 with lists that know where each floor really stands, as a map folder answers them.
 class corrected_ground final : public stored_ground {
   public:
@@ -177,22 +202,12 @@ class corrected_ground final : public stored_ground {
     }
 
   private:
-    class corrected_session final : public acquisition_source {
+    class corrected_session final : public passing_session {
       public:
         corrected_session(const corrected_ground& ground, std::unique_ptr<acquisition_source> inner,
                           const space_scope& scope, std::uint32_t place)
-            : ground_(ground), inner_(std::move(inner)), scope_(scope), place_(place) {}
+            : passing_session(std::move(inner)), ground_(ground), scope_(scope), place_(place) {}
 
-        std::string_view snapshot_id() const noexcept override { return inner_->snapshot_id(); }
-        std::string_view root_sha256() const noexcept override { return inner_->root_sha256(); }
-        acquisition_observation<acquisition_discovery> find() noexcept override { return inner_->find(); }
-        acquisition_observation<patch_answer> read(patch_key_view key) noexcept override { return inner_->read(key); }
-        lattice_result<std::optional<effective_surface>> surface(std::string_view id) noexcept override {
-            return inner_->surface(id);
-        }
-        const acquisition_reservations& reserved() const noexcept override { return inner_->reserved(); }
-        std::int32_t pages_read() const noexcept override { return inner_->pages_read(); }
-        bool vouches_for_patch_digests() const noexcept override { return inner_->vouches_for_patch_digests(); }
         lattice_result<bool> meets(const surface_patch& patch) noexcept override {
             return window_meets(scope_, place_, patch, ground_.records_.frame(patch.data().key.surface_id),
                                 ground_.places_);
@@ -202,7 +217,7 @@ class corrected_ground final : public stored_ground {
             const auto patches = ground_.records_.patches();
             // A map in tiles has its patches in files, and none of these floors has moved.
             if (patches.empty())
-                return inner_->incidents(key);
+                return passing_session::incidents(key);
             for (std::size_t at = 0; at < patches.size(); ++at)
                 if (key_compare(patches[at]->data().key, key) == 0)
                     return std::optional(std::span<const surface_incident_record>(ground_.lists_[at]));
@@ -211,7 +226,6 @@ class corrected_ground final : public stored_ground {
 
       private:
         const corrected_ground& ground_;
-        std::unique_ptr<acquisition_source> inner_;
         space_scope scope_;
         std::uint32_t place_;
     };
@@ -252,6 +266,7 @@ class scene_on_ground : public scene_source {
     std::shared_ptr<const verified_assets> assets_owner() const noexcept override { return scene_->assets_owner(); }
     std::string_view digest() const noexcept override { return scene_->digest(); }
     std::string_view root_digest() const noexcept override { return scene_->root_digest(); }
+    const scene_refused* ended() const noexcept override { return scene_->ended(); }
     std::optional<scene_whole_counts> whole_counts() const noexcept override { return scene_->whole_counts(); }
     const scene_resource* row(scene_dependency_key key) const override { return scene_->row(key); }
     const scene_owner* owner(std::string_view id) const override { return scene_->owner(id); }

@@ -1257,6 +1257,20 @@ TEST_CASE("the comparison names a difference that follows from nothing that was 
     CHECK(tried > 0);
 }
 
+TEST_CASE("a map folder searches around one patch more only when format 9 finds it through a moved floor" *
+          doctest::test_suite("map_folder_window")) {
+    // Without its transform the line lies on the first floor, and with it 64 m to the east.
+    for (const bool is_moved : {true, false}) {
+        CAPTURE(is_moved);
+        const moved_ground made({is_moved ? 64.0 : 0.0, 0, 0, 0, 1}, {{"floor", 0}, {"moved", 0, {{"line", 33}}}});
+        const both_formats map(made);
+        tally counts;
+        compare_map(map, counts);
+        CHECK(counts.products > 0);
+        CHECK((counts.by_place > 0) == is_moved);
+    }
+}
+
 TEST_CASE("asking a map folder again for the same place takes no more memory" *
           doctest::test_suite("map_folder_window")) {
     for (const std::string_view name : {"river", "yard"}) {

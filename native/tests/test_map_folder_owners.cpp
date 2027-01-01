@@ -184,8 +184,8 @@ TEST_CASE("a window of a map folder takes the same buildings and objects as one 
                      << counts.otherwise[box_cause::far_points] << " by far points, "
                      << counts.otherwise[box_cause::no_box] << " without any box, "
                      << counts.otherwise[box_cause::lone_group] << " by a lone group, "
-                     << counts.otherwise[box_cause::floor_without_cells] << " by a floor without cells, and "
-                     << counts.held_text());
+                     << counts.otherwise[box_cause::floor_without_cells] << " by a floor without cells, "
+                     << counts.by_place << " with a patch more because of a moved floor, and " << counts.held_text());
     }
     all.require_every_kind();
     CHECK(all.otherwise[box_cause::hanging_light] > 0);

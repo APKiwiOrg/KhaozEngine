@@ -1,6 +1,7 @@
 #pragma once
 
 #include "map_both_formats.hpp"
+#include "map_ground_searches.hpp"
 #include "map_whole_boxes.hpp"
 #include "map_window_plants.hpp"
 #include "map_window_product.hpp"
@@ -18,6 +19,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -103,7 +105,7 @@ struct tally {
     compared_counts held{};
     /// The windows that format 9 fills otherwise, by the reason.
     std::map<box_cause, std::size_t> otherwise;
-    /// The windows for which format 9 opens fewer patches, because it takes a moved floor for one that lies under them.
+    /// The windows for which a folder searches around more patches, because format 9 finds a moved floor elsewhere.
     std::size_t by_place = 0;
 
     void add(const tally& other) {
@@ -323,6 +325,45 @@ class window_comparison {
         return names;
     }
 
+    /// Whether a folder searches around more patches than format 9. It may do so only for a patch that a search of
+    /// format 9 reads for a floor at another place, and the window has to hold the same with it.
+    bool searches_more(const scene_scope& scope) const {
+        const scene_manifest old_map(*map_.map), no_map;
+        const std::shared_ptr<const scene_source> plain = map_.nine, folder = map_.ten();
+        const auto [nine, old_views] = searches_of(old_map, plain, scope);
+        const auto [ten, new_views] = searches_of(no_map, folder, scope);
+        CHECK(new_views == old_views);
+        for (const auto& [place, read] : nine) {
+            CAPTURE(text_of(place));
+            CHECK(ten.contains(place));
+        }
+        bool more = false;
+        for (const auto& [place, read] : ten) {
+            if (nine.contains(place))
+                continue;
+            CAPTURE(text_of(place));
+            CHECK(std::ranges::any_of(nine, [&](const auto& search) {
+                return search.second.contains(place) && pose_of(search.first.floor) != pose_of(place.floor);
+            }));
+            more = true;
+        }
+        if (more) {
+            const auto wanted = product_of(old_map, plain, scope, acquire_scene(old_map, plain, scope, {}));
+            const auto found = product_of(no_map, folder, scope, acquire_scene(no_map, folder, scope, {}));
+            CHECK(difference(wanted.lines, found.lines) == "");
+        }
+        return more;
+    }
+
+    /// The transform that the map gives a floor.
+    std::optional<std::array<double, 5>> pose_of(std::string_view floor) const {
+        const auto* given = map_.nine->pose({"Surface", floor});
+        if (given == nullptr)
+            return std::nullopt;
+        const auto& pose = given->pose;
+        return std::array<double, 5>{pose.x, pose.y, pose.z, pose.yaw_radians, pose.scale};
+    }
+
     /// What just opens in format 9 opens in a folder. A window that takes other things there, or that gets a moved
     /// floor for nothing, has the limits of the corrected format 9.
     void under_the_limits_of(const scene_scope& scope) {
@@ -330,16 +371,11 @@ class window_comparison {
         auto free = acquire_scene(*map_.map, corrected_, scope, {});
         const auto demand = discover_scene(*map_.map, map_.nine, scope);
         if (choice_of(demand) == choice_of(discover_scene(*map_.map, corrected_, scope))) {
-            auto plain = acquire_scene(*map_.map, map_.nine, scope, {});
-            if (plain.work.patch_scopes < free.work.patch_scopes) {
-                const auto has_moved = [&](patch_key_view key) {
-                    return map_.nine->pose({"Surface", key.surface_id}) != nullptr;
-                };
-                CHECK(std::ranges::any_of(demand.native_patches, has_moved));
+            if (searches_more(scope)) {
                 ++counts_.by_place;
             } else {
                 reference = map_.nine;
-                free = std::move(plain);
+                free = acquire_scene(*map_.map, map_.nine, scope, {});
             }
         }
         REQUIRE(free.scene);

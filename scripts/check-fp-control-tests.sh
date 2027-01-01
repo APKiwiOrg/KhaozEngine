@@ -25,7 +25,8 @@
 # is not honoured, which only widens. The literal part of a path is compared as written: a percent escape, a
 # recursive wildcard that spans no folder and a different letter case are not resolved, so a link that reaches a file
 # only through one of those can pass. Markdown files are not read, as MSBuild never imports documentation. Machine
-# code a test writes and runs itself is not recognised.
+# code a test writes and runs itself is not recognised. --tree judges what git add -u would store, so it does not read a
+# submodule, a file behind a folder that became a link, or the text from before an attribute or a filter changed it.
 # Exit 0 clean, 1 on a violation, 2 on bad usage or a git error.
 set -eu
 
@@ -39,7 +40,8 @@ top=$(git rev-parse --show-toplevel 2>/dev/null) || {
   exit 2
 }
 cd "$top"
-g() { git -c core.quotePath=false "$@"; }
+# The user's settings must not let Git take a changed file for an unchanged one.
+g() { git -c core.quotePath=false -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default "$@"; }
 
 # The native calls that write a rounding, flush or trap control. Left out because they only reset to the default or
 # only touch status flags: _fpreset, feclearexcept, fesetexceptflag, feraiseexcept, fesetexcept, fpsetsticky.
@@ -67,13 +69,16 @@ tab=$(printf '\t')
 # For --tree a private index takes up what the work tree changed.
 if [ "$mode" = --tree ]; then
   objects=$(git rev-parse --path-format=absolute --git-path objects)
-  cp "$(git rev-parse --git-path index)" "$TMP/index" || fatal 'could not copy the index'
+  # Git compares the time of the index with that of each file to find an edit made in the second of git add.
+  cp -p "$(git rev-parse --git-path index)" "$TMP/index" || fatal 'could not copy the index'
   mkdir "$TMP/objects"
   GIT_INDEX_FILE=$TMP/index
   GIT_OBJECT_DIRECTORY=$TMP/objects
   GIT_ALTERNATE_OBJECT_DIRECTORIES=$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}
   export GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-  g add -u || fatal 'git could not read the work tree'
+  # Exits 1 when a file has changed, and takes the assume-unchanged mark off such a file.
+  g update-index -q --really-refresh > "$TMP/refreshed" || [ $? -eq 1 ] || fatal 'git could not refresh the index'
+  g add -u --sparse || fatal 'git could not read the work tree'
 fi
 # git grep on the index. It exits 1 on no match, and only prints an error for a file that it could not read.
 search() {
@@ -84,8 +89,7 @@ search() {
   case "$errors" in *error:*) status=2 ;; esac
   if [ "$status" -gt 1 ]; then printf '%s\n' "$errors" >&2; fatal 'git could not search the index'; fi
 }
-# Writes each file of the list $1 to $2 as one line: its path, a tab, a semicolon and its text. Only tr, awk, cut and
-# sort work on bytes, because a declaration can hold a space that only the locale of the caller knows.
+# Writes each file of the list $1 to $2 as one line: its path, a tab, a semicolon and its text.
 join_() {
   list=$1 joined=$2
   : > "$joined"
@@ -110,9 +114,12 @@ words=$(printf '%s\n' "$SETTERS|WaterFloatingPointEnvironment" | tr '|' '\n')
 search -lF -e "$words" -- '*.cs' > "$TMP/candidates"
 join_ "$TMP/candidates" "$TMP/joined"
 # Writes the path of each joined file that matches $1 to $2. Neither pattern crosses the semicolon, so none begins in a path.
+# The second search works on bytes, because the first stops at one that is no character in the locale of the caller.
 declaring() {
   grep -aE "$1" "$TMP/joined" > "$TMP/matches" || [ $? -eq 1 ] || fatal 'grep failed'
-  LC_ALL=C cut -f1 "$TMP/matches" > "$2" || fatal 'cut failed'
+  LC_ALL=C grep -aE "$1" "$TMP/joined" >> "$TMP/matches" || [ $? -eq 1 ] || fatal 'grep failed'
+  LC_ALL=C cut -f1 "$TMP/matches" > "$TMP/paths" || fatal 'cut failed'
+  LC_ALL=C sort -u "$TMP/paths" > "$2" || fatal 'sort failed'
 }
 declaring "$setter_pattern" "$TMP/setters"
 declaring "$half_pattern" "$TMP/halves"
@@ -134,7 +141,7 @@ $project
   case "$project" in */*.FloatingPoint.Tests.csproj) printf '%s\n' "$project" >> "$TMP/fpprojects" ;; esac
 done < "$TMP/csprojs"
 join_ "$TMP/renamed" "$TMP/named"
-sed -n "s/^\([^$tab]*\)$tab;.*<AssemblyName>[[:space:]]*\([^<[:space:]]*\)[[:space:]]*<\/AssemblyName>.*/\1$tab\2/p" "$TMP/named" > "$TMP/names" || fatal 'sed failed'
+LC_ALL=C sed -n "s/^\([^$tab]*\)$tab;.*<AssemblyName>[[:space:]]*\([^<[:space:]]*\)[[:space:]]*<\/AssemblyName>.*/\1$tab\2/p" "$TMP/named" > "$TMP/names" || fatal 'sed failed'
 while IFS=$tab read -r project name; do
   case "$name" in *.FloatingPoint.Tests) printf '%s\n' "$project" >> "$TMP/fpprojects" ;; esac
 done < "$TMP/names"

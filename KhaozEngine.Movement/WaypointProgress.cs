@@ -34,6 +34,9 @@ internal sealed class WaypointProgress
     private Vector2 _at, _step, _idleFrom;
     private float _dt;
     private double _nearest, _idle, _sincePlan;
+
+    // A new plan does not start it anew, so a place that the body comes to now and then is a gain only once.
+    private double _nearestEver;
     private (Vector2 At, bool Refused)? _plannedAgain;
     private int _offLevel;
     private bool _reported;
@@ -59,13 +62,18 @@ internal sealed class WaypointProgress
         bool thrown = !first && BesideTheStep(at - _at) > samePlace;
         bool passes = !first && passed != _passed;
         if (thrown || passes) _plannedAgain = null;
-        if (another || thrown) _nearest = distance;
+        if (another || thrown) _nearest = _nearestEver = distance;
         if (another)
         {
             _offLevel = 0;
             _reported = false;
         }
         _sincePlan += _dt;
+        if (distance <= _nearestEver - LeastGain)
+        {
+            _nearestEver = distance;
+            if (_sincePlan >= PatienceSeconds) _plannedAgain = null;
+        }
         // A new plan can begin with another waypoint each time, and gives a body that stays where it is no time back.
         bool elsewhere = another && Vector2.Distance(at, _idleFrom) > samePlace;
         if (first || thrown || passes || elsewhere || distance <= _nearest - LeastGain)
@@ -74,7 +82,6 @@ internal sealed class WaypointProgress
             _idleFrom = at;
             _idle = 0d;
             _offLevel = 0;
-            if (_sincePlan >= PatienceSeconds) _plannedAgain = null;
         }
         // A body that something pushed back is behind its best, but on its way again.
         else if (distance >= Distance(to, _at))

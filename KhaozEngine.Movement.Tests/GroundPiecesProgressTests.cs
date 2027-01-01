@@ -199,8 +199,9 @@ public sealed class GroundPiecesProgressTests
     [InlineData(5.5f, 1f, 0.6f, 2, true, true)]
     [InlineData(5.5f, 1f, 1f, 4, true, false)]
     [InlineData(5.95f, 1f, 0f, 3, false, false)]
-    [InlineData(5.5f, 0.01f, 0f, 80, false, true)]
-    [InlineData(5.5f, 0.01f, 0f, 100, false, false)]
+    [InlineData(5.5f, 0.01f, 0f, 100, false, true)]
+    [InlineData(5.95f, 0.01f, 0f, 80, false, true)]
+    [InlineData(5.95f, 0.01f, 0f, 100, false, false)]
     public void AMoverThatIsHeldAgainOnlyGivesUpAtTheSamePlace(float from, float speed, float thrown, int ticks,
         bool straighten, bool givesUp)
     {
@@ -218,6 +219,24 @@ public sealed class GroundPiecesProgressTests
         Assert.Equal(givesUp, IsBlockedWhileHeld(walk, 1 + Patience));
         walk.Body = walk.Body with { SpeedScale = 1f };
         Assert.Equal(givesUp ? RangeMoveStatus.Blocked : RangeMoveStatus.InRange, walk.Go(200)[^1].Status);
+    }
+
+    [Fact]
+    public void AMoverThatWalksAfterItsNewPlanGetsItsTimeBack()
+    {
+        using PathWorldLoader pieces = Field();
+        using GroundMoveContext context = Ground();
+        PiecesWalk walk = Walk(pieces.Navigation, context, speed: 0.01f);
+        walk.Body = At(5.9f, 5.5f) with { SpeedScale = 0.01f };
+        walk.Tick();
+        walk.Body = At(5.5f, 5.5f) with { SpeedScale = 0.01f };
+        Hold(walk, Patience + 50);
+
+        // Four centimetres, and still far behind where it was first.
+        walk.Go(20);
+
+        Hold(walk, 80);
+        walk.Mover.Reset();
     }
 
     [Fact]
@@ -287,6 +306,7 @@ public sealed class GroundPiecesProgressTests
 
     [Theory]
     [InlineData(0.001f, 180, 181)]
+    [InlineData(0.012f, 180, 270)]
     [InlineData(0.0001f, 1, 2 * TenSeconds)]
     public void AMoverThatTremblesGivesUp(float metres, int every, int latest)
     {

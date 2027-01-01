@@ -46,17 +46,15 @@ public sealed class ShaderBundleCachePublicationTests : ShaderBundleCacheCase
         var compiler = Path.Combine(_folder, OperatingSystem.IsWindows() ? "slangc.cmd" : "slangc");
         var pins = SlangcPins.Load(PinsPath);
         var realCompiler = ResolvePinnedCompiler(pins);
-        File.WriteAllText(compiler, OperatingSystem.IsWindows()
+        ExecutableStub.Write(compiler, OperatingSystem.IsWindows()
             ? $"@\"{realCompiler}\" %*\r\n"
             : $"#!/bin/sh\nexec '{realCompiler.Replace("'", "'\\''", StringComparison.Ordinal)}' \"$@\"\n");
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(compiler, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var output = Path.Combine(_folder, "bundle.json");
         using var error = new StringWriter();
         Assert.True(RunBuild(manifest, output, error, compiler) == 0, error.ToString());
         var firstBundle = File.ReadAllBytes(output);
 
-        File.WriteAllText(compiler, OperatingSystem.IsWindows()
+        ExecutableStub.Write(compiler, OperatingSystem.IsWindows()
             ? $"@if \"%~1\"==\"-version\" (echo {pins.Version}& exit /b 0)\r\n@exit /b 1\r\n"
             : $"#!/bin/sh\nif [ \"$1\" = '-version' ]; then echo '{pins.Version}'; exit 0; fi\nexit 1\n");
 

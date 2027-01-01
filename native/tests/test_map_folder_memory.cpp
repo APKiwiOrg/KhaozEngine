@@ -601,7 +601,10 @@ TEST_CASE("the buildings and objects of a window charge what they take") {
         R"({"id":"far-roof","kind":"roof","x":-40,"z":-40,"y":3,"yaw":0,"scale":1,"tags":[],"assetId":"roof"})";
     constexpr std::string_view far_roof = R"({"scope":"World","kind":"Placement","id":"far-roof"})";
     std::string intent(R"("buildingIntent":{"payloadVersion":1,"roofLinks":[{"id":"far-link","roof":)");
-    intent.append(far_roof).append(R"(,"rooms":[],"groups":[)").append(names).append(R"(],"aboveY":3}],"roofGroups":[)");
+    intent.append(far_roof)
+        .append(R"(,"rooms":[],"groups":[)")
+        .append(names)
+        .append(R"(],"aboveY":3}],"roofGroups":[)");
     intent.append(groups).append(R"(],"lights":[],"markers":[],"roofs":[)").append(far_roof);
     intent.append(R"(],"storeys":[]},"supportRecipe":)");
     // The yard keeps the hash of its deck, so this is another map.
@@ -609,11 +612,11 @@ TEST_CASE("the buildings and objects of a window charge what they take") {
     const auto broad_models = yard_models_with({{"assets/deck-support", deck_of_patches(300)}});
     const auto& root = *broad_models->graph().roots().front();
     const auto root_row = std::string(R"([{"id":")").append(root.id).append(R"(","path":")").append(root.path);
-    const auto own_river = changed(river, {value_of(river, "nativeAssets"), root_row + R"(","payloadVersion":1,"sha256":")" +
-                                                                                root.sha256 + "\"}]"});
+    const auto own_river = changed(river, {value_of(river, "nativeAssets"),
+                                           root_row + R"(","payloadVersion":1,"sha256":")" + root.sha256 + "\"}]"});
     const auto yard_prefabs = value_of(yard_map, "prefabs");
-    // A canopy needs nothing around it. The second one has a deck in the place of its table, so its layout is not the one
-    // of the first.
+    // A canopy needs nothing around it. The second one has a deck in the place of its table, so its layout is not the
+    // one of the first.
     const auto hash = value_of(canonical_items(value_of(yard_prefabs, "instances"))[3], "resourceSha256");
     std::string canopies;
     for (const std::string_view name : {"plain", "with-deck"}) {
@@ -638,7 +641,9 @@ TEST_CASE("the buildings and objects of a window charge what they take") {
             canopies.append(canopies.ends_with('[') ? "" : ",").append(R"({"child":{"kind":")").append(kind);
             canopies.append(R"(","key":")").append(key).append(R"("},"worldId":")").append(name).append("/");
             // Two markers of a map may not have one name.
-            canopies.append(key).append(R"(","numericId":null,"removed":)").append(kind == "Marker" ? "true}" : "false}");
+            canopies.append(key)
+                .append(R"(","numericId":null,"removed":)")
+                .append(kind == "Marker" ? "true}" : "false}");
         }
         canopies.append(R"(]},"overrides":[{"type":"Remove","child":{"kind":"Marker","key":"entry"}})");
         if (has_deck)
@@ -656,8 +661,8 @@ TEST_CASE("the buildings and objects of a window charge what they take") {
         broad_models);
     const auto broad_map =
         both_formats::converted(with_rows(own_river, {"placements", deck_row}), broad.path, broad_models);
-    const auto built_map = both_formats::converted(
-        changed(own_river, {R"("supportRecipe":)", prefabs}), built.path, broad_models);
+    const auto built_map =
+        both_formats::converted(changed(own_river, {R"("supportRecipe":)", prefabs}), built.path, broad_models);
     for (const auto& asked : {window{"fixtures/map/format-10/yard", {-64, -64, -64, 64, 64, 64}, models},
                               window{{many.begin(), many.end()}, {1, -64, 1, 127, 64, 127}, models},
                               window{crowd, {-64, -64, -64, 64, 64, 64}, models},

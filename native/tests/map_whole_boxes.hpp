@@ -28,9 +28,9 @@ namespace khaoz::worlddata::map::test_folder {
 /// Why format 9 places a thing without a box of its own elsewhere than a folder.
 enum class box_cause : std::uint8_t { hanging_light, far_points, no_box, lone_group, floor_without_cells };
 
-/// Format 9 with the boxes that a folder has and with floors where they really stand. A thing without a box of its own has the box of its whole building or
-/// object, with every light and every point where it really stands. This is worked out from what format 9 says about
-/// the whole map and from nothing that the reader of a folder uses.
+/// Format 9 with the boxes that a folder has and with floors where they really stand. A thing without a box of its own
+/// has the box of its whole building or object, with every light and every point where it really stands. This is worked
+/// out from what format 9 says about the whole map and from nothing that the reader of a folder uses.
 class scene_with_whole_boxes final : public scene_on_ground {
   public:
     explicit scene_with_whole_boxes(const both_formats& map)

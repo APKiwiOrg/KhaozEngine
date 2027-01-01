@@ -32,8 +32,11 @@ namespace {
 std::string digest_of(const check::fact_values& values) { return hex_text(values.digest()); }
 
 std::string patch_text(patch_key_view key) {
-    return std::string(key.surface_id).append(" ").append(std::to_string(key.slot_x)).append(" ").append(
-        std::to_string(key.slot_z));
+    return std::string(key.surface_id)
+        .append(" ")
+        .append(std::to_string(key.slot_x))
+        .append(" ")
+        .append(std::to_string(key.slot_z));
 }
 
 std::array<float, 5> along(float from, float to) {
@@ -112,8 +115,7 @@ class product_writer {
             count(compared::patch, read.status == surface_patch_status::present ? 1 : 0);
         }
         for (const auto& empty : view.known_empty)
-            line("empty", empty.surface_id, empty.slots.min_x, empty.slots.min_z, empty.slots.max_x,
-                 empty.slots.max_z);
+            line("empty", empty.surface_id, empty.slots.min_x, empty.slots.min_z, empty.slots.max_x, empty.slots.max_z);
         for (const auto& row : view.unavailable)
             line("unavailable", row.what, patch_text(row.key), static_cast<int>(row.status));
         for (const auto& row : view.records) {
@@ -149,8 +151,7 @@ class product_writer {
     /// The room and the roofs at points in the window, on its borders and just inside of them.
     void points() {
         const auto view = scene_.surface_view();
-        const auto prepared =
-            roof_evaluation_buffer::prepare({view, scene_.product().roofs().intent, {}, true, false});
+        const auto prepared = roof_evaluation_buffer::prepare({view, scene_.product().roofs().intent, {}, true, false});
         line("rooms", static_cast<int>(prepared.status()));
         if (!prepared.buffer)
             return;
@@ -176,8 +177,8 @@ class product_writer {
 
     /// The ground that is drawn and walked on.
     void triangles() {
-        const auto input = prepare_terrain_window(scene_.surface_view(), scene_.product().paint_regions(),
-                                                  scene_.limits());
+        const auto input =
+            prepare_terrain_window(scene_.surface_view(), scene_.product().paint_regions(), scene_.limits());
         if (const auto* error = std::get_if<refusal>(&input)) {
             line("no triangles", whole_text(*error));
             return;
@@ -268,8 +269,8 @@ class product_writer {
 std::string whole_text(const refusal& error) {
     std::string text("reason ");
     text.append(std::to_string(static_cast<int>(error.reason)));
-    for (const auto part : {error.operation().view(), error.field_path().view(), error.entity_id().view(),
-                            error.budget().view()})
+    for (const auto part :
+         {error.operation().view(), error.field_path().view(), error.entity_id().view(), error.budget().view()})
         text.append(" ").append(part);
     return text.append(" ").append(digest_of(check::fact_values{}.add(refusal_record(error))));
 }

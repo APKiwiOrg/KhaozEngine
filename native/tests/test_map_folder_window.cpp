@@ -208,7 +208,8 @@ void compare_window(const both_formats& map, const ground_box& box, compared_win
     counts.with_ground += expected.find("patch ") != std::string::npos ? 1 : 0;
 }
 
-/// Damages every file of a folder in turn and checks that a window ends exactly when it names the file. Gives the names.
+/// Damages every file of a folder in turn and checks that a window ends exactly when it names the file. Gives the
+/// names.
 std::set<std::string> files_of_window(const std::filesystem::path& folder,
                                       const std::shared_ptr<const verified_assets>& models, const ground_box& box) {
     const auto scope = scope_of(box, static_cast<scene_channels>(47));
@@ -1159,9 +1160,8 @@ TEST_CASE("a window of a map folder names every file that it was made from, and 
         std::string_view map;
         ground_box box;
     };
-    for (const auto& [name, box] :
-         {one_window{"yard", {-8, -8, 16, 12}}, one_window{"yard", {40, -50, 44, -46}},
-          one_window{"wing", {-8, -8, 48, 48}}, one_window{"river", {-8, -8, 16, 12}}}) {
+    for (const auto& [name, box] : {one_window{"yard", {-8, -8, 16, 12}}, one_window{"yard", {40, -50, 44, -46}},
+                                    one_window{"wing", {-8, -8, 48, 48}}, one_window{"river", {-8, -8, 16, 12}}}) {
         CAPTURE(name);
         CAPTURE(box.min_x);
         const map_copy copy(name);
@@ -1189,8 +1189,8 @@ TEST_CASE("asking a map folder again for the same place takes no more memory" *
         const both_formats map(name);
         const auto source = map.ten();
         const auto ask = [&] {
-            static_cast<void>(discover_scene(scene_manifest{}, source,
-                                             scope_of({-8, -8, 48, 48}, static_cast<scene_channels>(47))));
+            static_cast<void>(
+                discover_scene(scene_manifest{}, source, scope_of({-8, -8, 48, 48}, static_cast<scene_channels>(47))));
             return source->held_bytes();
         };
         const auto first = ask();

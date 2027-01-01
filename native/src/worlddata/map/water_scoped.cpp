@@ -61,8 +61,8 @@ class scoped_compiler {
   public:
     scoped_compiler(scene_manifest manifest, const scoped_scene& scene, std::shared_ptr<const scene_witness> witness,
                     const water_scoped_request& request, scene_acquisition_admission& admission, const fp::FpScope& fp)
-        : manifest_(manifest), scene_(scene), parent_witness_(std::move(witness)), request_(request), admission_(admission),
-          preparation_(admission.begin()), witness_work_(admission.begin()),
+        : manifest_(manifest), scene_(scene), parent_witness_(std::move(witness)), request_(request),
+          admission_(admission), preparation_(admission.begin()), witness_work_(admission.begin()),
           dependencies_(scene.generation(), admission), fp_(fp),
           pairs_(request.limits.pair_checks, water_budget_mode::compile),
           grid_{request.cell_size, scene.generation().root()->tile_size()}, policy_(water_cell_geometry_policy(grid_)) {

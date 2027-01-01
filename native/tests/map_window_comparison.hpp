@@ -245,8 +245,8 @@ class window_comparison {
         return names;
     }
 
-    /// What just opens in format 9 opens in a folder. A window that takes other things there, or that gets a moved floor
-    /// for nothing, has the limits of the corrected format 9.
+    /// What just opens in format 9 opens in a folder. A window that takes other things there, or that gets a moved
+    /// floor for nothing, has the limits of the corrected format 9.
     void under_the_limits_of(const scene_scope& scope) {
         std::shared_ptr<const scene_source> reference = corrected_;
         auto free = acquire_scene(*map_.map, corrected_, scope, {});

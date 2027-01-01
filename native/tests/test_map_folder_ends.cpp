@@ -205,8 +205,8 @@ TEST_CASE("the first question to a map folder has the answer of the whole map") 
         std::ostringstream text;
         if (row == nullptr)
             return std::string("nothing");
-        text << std::hexfloat << name_of(row->key) << " of " << row->owner.value_or("nobody") << " in " << row->storage.x
-             << ' ' << row->storage.z;
+        text << std::hexfloat << name_of(row->key) << " of " << row->owner.value_or("nobody") << " in "
+             << row->storage.x << ' ' << row->storage.z;
         if (const auto& box = row->bounds)
             text << " at " << box->min_x << ' ' << box->min_y << ' ' << box->min_z << ' ' << box->max_x << ' '
                  << box->max_y << ' ' << box->max_z;

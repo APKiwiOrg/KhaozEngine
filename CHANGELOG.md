@@ -175,7 +175,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     cell size, and `TileWorldViewOptions.Log` gets the issues. Without a view there is no such question any more.
   - `TileGroundMesher.CornerMaterial` and `CornerJitter`. Read a corner vertex of `TileGroundMesher.Build` in a
     triangle that no overlay paints. `Color` has the weight 1 for one of the four slots in `Uv` and `Tangent.XY`, and
-    `Tangent.Z` is the brightness. With `IdentitySlotMap` the slot is the material id, up to id 62.
+    `Tangent.Z` is the brightness. With `IdentitySlotMap` the slot is the material id, up to id 62. `JitterAmplitude` of
+    the options sets the amplitude. A corner that no drawn tile touches has no vertex, and there is no other way to ask
+    for it.
   - `TileGroundMesher.CornerColor`, and `Jitter`, `Blend` and `Void` of `TileColors`. For a tile's colour without the
     renderer, such as a minimap, use `KhaozEngine.TileWorld.WorldMap`, which reads the catalog colours without jitter or
     blend, paints an overlay over its whole tile and leaves an unknown underlay transparent. The brightness of drawn

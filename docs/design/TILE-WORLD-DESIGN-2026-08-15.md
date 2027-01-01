@@ -343,19 +343,19 @@ coalescing scheduler. Sub-chunking is not built until measured.
 
 - Each tile is two triangles, split along the diagonal whose two corners differ least in height (removes
   saddle artifacts, deterministic). A `DiagonalHalf` overlay forces the split along its diagonal.
-- Vertices are the existing `ModelVertex` (position, normal, colour, uv, tangent) through the existing lit
-  model shader. The OSRS look is vertex colour: no new material, no new shader.
-- Corner colour = the average of the underlay colours of the up-to-4 tiles sharing that corner (void tiles
-  excluded), plus a small deterministic per-tile hue jitter hashed from the world tile coordinate. This is
-  the soft grass-to-dirt gradient.
+- Vertices are the existing `ModelVertex` (position, normal, colour, uv, tangent). They carry the material slots,
+  weights and brightness of 7.5.
+- A corner takes its material from the up-to-4 tiles that share it (void tiles excluded), and its brightness from
+  their mean. Each tile has a small deterministic brightness hashed from its world coordinate. This is the soft
+  grass-to-dirt gradient.
 - Overlays are flat per tile (no blend), cut by shape: `Full` replaces the tile's two triangles,
   `DiagonalHalf` colours one triangle, `CornerQuarter` and `CornerThreeQuarter` add sub-triangles. The
   underlay fills the remainder.
 - Smooth normals from the lattice. Void tiles emit nothing. No skirts and no seams: the lattice is global,
   so neighbouring regions share corner heights exactly.
-- v1 was colour-only, with UVs written tile-local (0..1) and `Kind = Water` rendering as flat colour. R5
-  replaces both: the ground material in 7.5 and the water planes in 7.6. The mesher's geometry, split rule,
-  corner blend and overlay cut do not change, only what a vertex carries and which pipeline draws it.
+- v1 was colour-only. It averaged the underlay colours at each corner, and `Kind = Water` rendered as flat colour. R5
+  replaced both: the ground material in 7.5 and the water planes in 7.6. The mesher's geometry, split rule and
+  overlay cut stayed.
 
 **Fold-backs from the R2 implementation.** Five things this sketch left open were decided while building it, and
 the shipped behaviour is the authority:

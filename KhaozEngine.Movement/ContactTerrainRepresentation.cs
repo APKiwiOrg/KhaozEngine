@@ -10,7 +10,7 @@ namespace KhaozEngine.Movement;
 
 /// <summary>Requires the live installed geometry behind a certificate's frozen faces to equal the retained represented evidence in absolute coordinates.</summary>
 internal sealed class ContactTerrainRepresentation(PhysicsNavDescentEvidence evidence, IReadOnlyCollection<int> projected,
-    (int X0, int X1, int Z0, int Z1) columns)
+    NavColumnRange columns)
 {
     sealed record Frozen(int[] Faces, PhysicsEvidencePoint Minimum, PhysicsEvidencePoint Maximum);
     readonly record struct Live(PhysicsEvidenceFace Face, MovementSupportKey Owner, bool Analytic, PhysicsEvidencePoint[] Points);

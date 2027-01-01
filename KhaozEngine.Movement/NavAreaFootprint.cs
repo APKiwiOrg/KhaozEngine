@@ -145,7 +145,13 @@ internal sealed class NavAreaFootprint
     private bool AcceptsColumn(int x, int z, double lowY, double highY, bool onlyExclusions)
     {
         if ((uint)x >= (uint)_columns.Width || (uint)z >= (uint)_columns.Height) return false;
-        ReadOnlySpan<PhysicsNavSurface> column = _columns.GetColumn(x, z);
+        return AcceptsSurfaces(_columns.GetColumn(x, z), lowY, highY, onlyExclusions);
+    }
+
+    /// <summary>The full rule of one touched column, whose surfaces can come from elsewhere.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool AcceptsSurfaces(ReadOnlySpan<PhysicsNavSurface> column, double lowY, double highY, bool onlyExclusions)
+    {
         if (column.IsEmpty) return false;
         bool matched = false;
         for (int i = 0; i < column.Length; i++)

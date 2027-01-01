@@ -74,13 +74,15 @@ internal sealed unsafe class NavWorldRouteMap(NavPathWorld world, NavNativeHandl
         if (index == 0) throw new InvalidOperationException("A Drop requires a mandatory source waypoint.");
         NavPathStands stands = Stands(path);
         khaoz_nav_stand from = stands.Rows[index - 1].stand, to = stands.Rows[index].stand;
-        var question = new DropQuestion(view, from, to, stands.ClosesMissing);
+        var question = new DropQuestion(view, from, to, stands.ClosesMissing, world.Frame);
         if (!stands.TryAsk(ref question)) return NavRouteAnswer.Unknown;
         khaoz_nav_drop_rows read = question.Read;
-        // The file has nothing yet that a body could compare with the shapes of a slope.
-        if (read.kind != (uint)khaoz_nav_drop_kind.KHAOZ_NAV_DROP_EDGE) return NavRouteAnswer.No;
+        if (read.kind == (uint)khaoz_nav_drop_kind.KHAOZ_NAV_DROP_NONE) return NavRouteAnswer.No;
+        if (read.kind == (uint)khaoz_nav_drop_kind.KHAOZ_NAV_DROP_SLOPE && question.Descent is null)
+            return NavRouteAnswer.Unknown;
         var link = new NavLink((int)from.rank, from.x, from.z, (int)to.rank, to.x, to.z) { Kind = NavLinkKind.Drop };
-        drop = new(new(link, Feet(read.from_feet), Feet(read.to_feet)), new(world, stands, from, to, read.trial));
+        drop = new(new(link, Feet(read.from_feet), Feet(read.to_feet)),
+            new(world, stands, from, to, read.trial) { Descent = question.Descent });
         return NavRouteAnswer.Yes;
 
         static Vector3 Feet(khaoz_nav_vector at) => new(at.x, at.y, at.z);
@@ -106,13 +108,17 @@ internal sealed unsafe class NavWorldRouteMap(NavPathWorld world, NavNativeHandl
         }
     }
 
-    private struct DropQuestion(NavNativeHandle view, khaoz_nav_stand from, khaoz_nav_stand to, bool closesMissing)
-        : INavRouteQuestion
+    private struct DropQuestion(NavNativeHandle view, khaoz_nav_stand from, khaoz_nav_stand to, bool closesMissing,
+        NavWorldFrame frame) : INavRouteQuestion
     {
         internal khaoz_nav_drop_rows Read { get; private set; }
 
+        /// <summary>The record of a drop down a slope.</summary>
+        internal NavWorldDescent? Descent { get; private set; }
+
         public void Ask()
         {
+            Descent = null;
             var rows = new khaoz_nav_drop_rows
             {
                 byte_size = (uint)sizeof(khaoz_nav_drop_rows),
@@ -121,9 +127,10 @@ internal sealed unsafe class NavWorldRouteMap(NavPathWorld world, NavNativeHandl
                 to = to,
                 close_missing = closesMissing ? 1u : 0u,
             };
-            int status = khaoz_nav_world_read_drop(view.Token, &rows);
+            NavNativeStatus.ThrowIfFailed(khaoz_nav_world_read_drop(view.Token, &rows), "drop");
+            if (rows.kind == (uint)khaoz_nav_drop_kind.KHAOZ_NAV_DROP_SLOPE)
+                Descent = NavWorldDescent.Read(view, ref rows, frame);
             GC.KeepAlive(view);
-            NavNativeStatus.ThrowIfFailed(status, "drop");
             Read = rows;
         }
     }

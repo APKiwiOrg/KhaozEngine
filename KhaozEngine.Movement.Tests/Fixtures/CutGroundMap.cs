@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
+using Xunit;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
@@ -23,6 +24,13 @@ internal sealed class CutGroundMap : GroundMap
     private CutGroundMap(Func<GroundMap> cut) => _map = new(cut, LazyThreadSafetyMode.ExecutionAndPublication);
 
     internal static GroundMap Of(GroundNavigation whole) => new CutGroundMap(() => Cut(whole));
+
+    /// <summary>Fails when this run cuts every map and that of the profile stayed whole, which its test would not
+    /// notice.</summary>
+    internal static void ExpectPieces(GroundNavigation navigation)
+    {
+        if (CutsEveryMap) Assert.IsNotType<WholeGroundMap>(Assert.IsType<CutGroundMap>(navigation.Map)._map.Value);
+    }
 
     private static GroundMap Cut(GroundNavigation whole)
     {

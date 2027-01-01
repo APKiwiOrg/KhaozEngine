@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using KhaozEngine.Movement;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Navigation;
@@ -143,8 +144,10 @@ internal static unsafe class PathWorldFixture
 
     /// <summary>The file of a square, or nothing for a map that no path world can hold.</summary>
     internal static byte[]? TryWrite(GroundNavigation navigation, PhysicsNavColumns ground, khaoz_nav_square_body body,
-        int x, int z, PathWorldPlace place, ReadOnlySpan<PhysicsNavWater> water, int capacity = 1 << 20)
+        int x, int z, PathWorldPlace place, ReadOnlySpan<PhysicsNavWater> water, GroundNativeDescents? descents = null,
+        int capacity = 1 << 20)
     {
+        descents ??= GroundNativeDescents.Of(navigation);
         PhysicsNavBakeOptions options = ground.Options;
         ulong map = navigation.NativeView.Token;
         var file = new byte[capacity];
@@ -160,7 +163,29 @@ internal static unsafe class PathWorldFixture
         fixed (PhysicsNavSurface* surfaces = ground.Surfaces)
         fixed (PhysicsNavWater* wetRows = water)
         fixed (byte* bytes = file)
+        fixed (khaoz_nav_descent* drops = CollectionsMarshal.AsSpan(descents.Drops))
+        fixed (khaoz_nav_descent_face* faces = CollectionsMarshal.AsSpan(descents.Faces))
+        fixed (khaoz_nav_shape_point* points = CollectionsMarshal.AsSpan(descents.Points))
+        fixed (khaoz_nav_shape_owner* owners = CollectionsMarshal.AsSpan(descents.Owners))
+        fixed (byte* names = CollectionsMarshal.AsSpan(descents.Names))
+        fixed (byte* fringe = CollectionsMarshal.AsSpan(descents.Fringe))
         {
+            var records = new khaoz_nav_descents
+            {
+                drops = drops,
+                faces = faces,
+                points = points,
+                owners = owners,
+                names = names,
+                fringe = fringe,
+                drop_count = (uint)descents.Drops.Count,
+                face_count = (uint)descents.Faces.Count,
+                point_count = (uint)descents.Points.Count,
+                owner_count = (uint)descents.Owners.Count,
+                name_bytes = (uint)descents.Names.Count,
+                fringe_bytes = (uint)descents.Fringe.Count,
+                drifted = descents.Drifted ? 1u : 0u,
+            };
             var desc = new khaoz_nav_square_desc
             {
                 byte_size = (uint)sizeof(khaoz_nav_square_desc),
@@ -168,6 +193,7 @@ internal static unsafe class PathWorldFixture
                 maps = &map,
                 bodies = &body,
                 trials = &trial,
+                descents = &records,
                 ground = new()
                 {
                     starts = (uint*)starts,
@@ -192,7 +218,7 @@ internal static unsafe class PathWorldFixture
             };
             int status = khaoz_nav_square_write(&desc, bytes, (ulong)file.Length, &needed, &refusal);
             if (status == (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
-                return TryWrite(navigation, ground, body, x, z, place, water, (int)needed);
+                return TryWrite(navigation, ground, body, x, z, place, water, descents, (int)needed);
             Assert.Equal(0, status);
         }
         GC.KeepAlive(navigation);

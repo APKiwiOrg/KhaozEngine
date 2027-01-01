@@ -479,22 +479,25 @@ public sealed class GroundPiecesDropTests
         }
     }
 
-    [Fact]
-    public void AnEdgeThatBecomesASlopeIsRefusedUntilItIsAnEdgeAgain()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEdgeThatBecomesASlopeIsProvedAsOneUntilItIsAnEdgeAgain(bool leavesAsASlope)
     {
         using var scene = new PiecesDrop(cut: 3);
         PiecesWalk walk = scene.From(Above, scene.Pieces.Navigation);
         walk.Body = walk.Body with { SpeedScale = 0f };
         Assert.Equal(RangeMoveStatus.Following, walk.Tick().Status);
 
-        scene.Pieces.Show(scene.WithSlopes());
+        scene.Pieces.Show(scene.WithSlopes(), scene.MadeUpSlopes());
 
-        Assert.All(walk.Go(5), tick => Assert.Equal(RangeMoveStatus.UnsupportedTransition, tick.Status));
-
-        scene.Pieces.Show(scene.Whole);
+        Assert.All(walk.Go(5), tick => Assert.Equal(RangeMoveStatus.Following, tick.Status));
+        if (!leavesAsASlope) scene.Pieces.Show(scene.Whole);
         walk.Body = walk.Body with { SpeedScale = 1f };
-        Assert.Equal(RangeMoveStatus.InRange, walk.Go(240)[^1].Status);
-        Assert.Equal(0f, walk.Feet.Y, 3);
+        // The scene has none of the faces in the record.
+        Assert.Equal(leavesAsASlope ? RangeMoveStatus.Blocked : RangeMoveStatus.InRange, walk.Go(240)[^1].Status);
+        Assert.Equal(leavesAsASlope ? 4f : 0f, walk.Feet.Y, 3);
+        Assert.Equal(0UL, scene.Pieces.OldBlocks.drops);
     }
 
     [Fact]
@@ -506,30 +509,6 @@ public sealed class GroundPiecesDropTests
         var walk = new PiecesWalk(mover, Standing(Above), Tuning, Floor, 0.01f, run: false, scene.Context);
 
         Assert.All(walk.Go(12), tick => Assert.Equal(RangeMoveStatus.WaitingForPath, tick.Status));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ADropOverASlopeInPiecesIsRefusedAsATransition(bool goesWithoutMissingBlocks)
-    {
-        using var fixture = new ContactTerrainFixture(4, terrainEvidence: true);
-        MoveTuning tuning = ContactTerrainFixture.Tuning;
-        using var pieces = new PathWorldLoader(fixture.Capture.BuildProfile(tuning, default,
-            new GroundProfileOptions { MaxDropMetres = 6, AllowTerrainDescents = true })).LoadAll();
-        var mover = new MoveToRange(pieces.Navigation, null,
-            new RouteApproachOptions { GoesWithoutMissingBlocks = goesWithoutMissingBlocks });
-        var body = new MoveState
-        {
-            Position = fixture.From + Vector3.UnitY * tuning.CapsuleHalfHeight,
-            Grounded = true,
-            SpeedScale = 1f,
-        };
-        var walk = new PiecesWalk(mover, body, tuning, ReachTarget.Point(fixture.To + Vector3.UnitY * tuning.CapsuleHalfHeight),
-            0.01f, run: false, fixture.Context);
-
-        Assert.Equal(RangeMoveStatus.UnsupportedTransition, walk.Go(120)[^1].Status);
-        Assert.Equal(fixture.From.Y, walk.Feet.Y, 1);
     }
 
     /// <summary>The drop from the ledge to the floor on a route that was just found.</summary>

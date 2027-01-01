@@ -14,11 +14,7 @@ internal sealed class PiecesSlope : IDisposable
 {
     private readonly ContactTerrainFixture _scene;
 
-    /// <param name="cut">The column of the map where a new block begins, zero for one block.</param>
-    /// <param name="acrossSquares">Whether the blocks on both sides lie in two files.</param>
-    /// <param name="oldBlockBytes">How much the holds may keep.</param>
-    /// <param name="extra">What else stands in the scene.</param>
-    /// <param name="minX">Where the map begins on the upper level.</param>
+    /// <summary>A new block begins at the column <paramref name="cut"/> of the map, unless it is zero.</summary>
     internal PiecesSlope(int cut, bool acrossSquares = false, ulong oldBlockBytes = 1 << 20,
         Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null, float minX = -1f)
     {

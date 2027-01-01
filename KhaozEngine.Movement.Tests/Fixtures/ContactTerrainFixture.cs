@@ -26,14 +26,6 @@ internal sealed class ContactTerrainFixture : IDisposable, IMovementAnalyticSupp
     internal Vector3 From { get; }
     internal Vector3 To => new(1.375f, 0, 0.125f);
 
-    /// <param name="height">How far the upper level lies over the lower one.</param>
-    /// <param name="terrainEvidence">Whether the capture keeps what drops down a slope need.</param>
-    /// <param name="classify">The areas of a surface.</param>
-    /// <param name="water">The water around it, or none.</param>
-    /// <param name="extra">What else stands in the scene.</param>
-    /// <param name="otherDiagonal">Whether each strip of the same ground is cut along its other diagonal.</param>
-    /// <param name="minX">Where the capture begins on the upper level.</param>
-    /// <param name="width">How wide the steep band is.</param>
     internal ContactTerrainFixture(float height, bool terrainEvidence = false, NavAreaClassifier? classify = null,
         IMovementWaterField? water = null, Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null,
         bool otherDiagonal = false, float minX = -1f, float width = 1f)

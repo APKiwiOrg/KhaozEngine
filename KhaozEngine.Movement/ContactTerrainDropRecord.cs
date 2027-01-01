@@ -18,10 +18,6 @@ internal sealed class ContactTerrainDropRecord : ContactTerrainDropGround
     private readonly NavAreaFootprint _body;
     private readonly (int X, int Z) _first;
 
-    /// <param name="descent">What the path world keeps of the drop.</param>
-    /// <param name="traversal">Both ends, whose link counts the columns of the path world.</param>
-    /// <param name="tuning">The body.</param>
-    /// <param name="areas">The areas that it needs and refuses.</param>
     internal ContactTerrainDropRecord(NavWorldDescent descent, NavDropTraversal traversal, in MoveTuning tuning,
         NavAreaFilter areas)
     {

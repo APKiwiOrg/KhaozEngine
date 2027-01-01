@@ -365,6 +365,58 @@ public sealed class GroundPiecesDropTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void AJumpThatLeavesTheBodyAsItWasStopsItsRunForOneTickAsOnTheWholeMap(int ticks)
+    {
+        using var scene = new PiecesDrop(cut: 3);
+
+        List<WalkTick> whole = Jumped(scene.Whole);
+
+        Assert.Equal(RangeMoveStatus.InRange, whole[^1].Status);
+        PiecesWalk.Same(whole, Jumped(scene.Pieces.Navigation));
+
+        List<WalkTick> Jumped(GroundNavigation map)
+        {
+            PiecesWalk walk = scene.From(Above, map);
+            for (int tick = 0; tick < ticks; tick++) Assert.Equal(RangeMoveStatus.Dropping, walk.Tick().Status);
+            Assert.True(walk.Body.Grounded);
+            Assert.Equal(RangeMoveStatus.Suspended, walk.Mover.Tick(walk.Body with { JumpBufferRemaining = 0.1f }, Tuning,
+                Floor, 0.01f, false, PiecesWalk.Dt, scene.Context).Status);
+            return walk.Go(240);
+        }
+    }
+
+    [Fact]
+    public void OnlyABodyOnTheGroundThatIsAsItWasTakesItsHoldAgain()
+    {
+        using var scene = new PiecesDrop(cut: 3);
+
+        Assert.Equal((RangeMoveStatus.Dropping, true), WithoutItsHold(falls: false, speed: 1f));
+        Assert.Equal((RangeMoveStatus.Following, false), WithoutItsHold(falls: false, speed: 0.5f));
+        Assert.Equal((RangeMoveStatus.Suspended, false), WithoutItsHold(falls: true, speed: 1f));
+
+        (RangeMoveStatus Status, bool IsHeld) WithoutItsHold(bool falls, float speed)
+        {
+            (_, NavDropTraversal traversal, NavWorldDrop pieces) = Drop(scene.Pieces.Navigation);
+            var follower = new ContactDropFollower(scene.Pieces.Navigation, traversal, pieces);
+            MoveState body = Standing(Above);
+            for (int tick = 0; tick < (falls ? 10 : 1) && body.Grounded; tick++)
+                body = NpcGroundMovement.Step(body, Tick(), false, PiecesWalk.Dt, Tuning, scene.Context);
+            Assert.Equal(falls, !body.Grounded);
+            pieces.LetGo();
+            body = body with { SpeedScale = speed };
+            RangeMoveStatus status = Tick().Status;
+            bool held = pieces.IsHeld;
+            pieces.LetGo();
+            return (status, held);
+
+            RangeSteering Tick() => follower.Tick(body, Tuning, false, PiecesWalk.Dt, scene.Context, null, out _, out _);
+        }
+    }
+
+    [Theory]
     [InlineData("jump", true)]
     [InlineData("jump", false)]
     [InlineData("root", true)]

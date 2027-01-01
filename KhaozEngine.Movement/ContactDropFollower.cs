@@ -53,9 +53,8 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
     {
         complete = replan = false;
         Vector3 feet = Feet(body, tuning);
-        // Another action on the ground ends the hold and can leave the body just as it was.
         if (_execution is not null &&
-            (pieces is { IsHeld: false } || !_execution.Matches(body, run, dt, context.NavigationFrame))) _interrupted = true;
+            (!_execution.Matches(body, run, dt, context.NavigationFrame) || !KeepsItsHold(body))) _interrupted = true;
         if (_interrupted)
         {
             replan = body.Grounded && !body.Swimming;
@@ -153,6 +152,11 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
         if (!next.State.State.Grounded || next.ContactFirstAirLandingFeet is not null) _phase = Phase.Falling;
         return new(command, RangeMoveStatus.Dropping);
     }
+
+    // Another action on the ground ends the hold and can leave the body just as it was. Its run then goes on while the route
+    // is current. In the air only the end of the world takes a hold away.
+    bool KeepsItsHold(in MoveState body)
+        => pieces is null || pieces.IsHeld || (body is { Grounded: true, Swimming: false } && pieces.TakeHold());
 
     bool Target(Vector3 feet) => ContactDropPreview.Target(navigation, traversal, pieces, feet);
 

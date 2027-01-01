@@ -839,6 +839,12 @@ Vulkan skips and required test names, the Mac tests of a landing, and the docume
 baseline of the prose or the file size check is gone, because those two pass without one. Through build-slot it is one
 job of kind `lint`.
 
+Install Node.js 22 or newer for the root instruction check and its fixtures. The check reads the staged
+index in pre-commit and the working tree with `--tree` in CI. It checks the 16 KiB root budget, the
+`CLAUDE.md` import and the tracked targets in the root instructions. Keep every Markdown file directly
+under `docs/` reachable within two links from the root instructions. Add living references to
+[the docs index](INDEX.md).
+
 Run by hand, the checks of the managed renderer tests and of the Mac tests see tracked files only, so add a new file with
 `git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
 file by its content in the index, or by its working copy when `git diff` lists it, because opening every file takes

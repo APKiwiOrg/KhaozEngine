@@ -419,6 +419,12 @@ TEST_SUITE("nav_world_levels") {
             CHECK(different == 0);
             CHECK(standing > count / 2);
             CHECK(standing < count);
+            // Halfway between the ground and the bridge the lower one counts.
+            const auto halfway = world.at(3.125F, 1.5F, 1.125F);
+            khaoz_nav_stand stand{};
+            khaoz_nav_world_verdict verdict{};
+            REQUIRE(khaoz_nav_world_stands_under(world.token(), &halfway, 1, &stand, &verdict) == KHAOZ_OK);
+            CHECK(stand.rank == 0);
         }
     }
 

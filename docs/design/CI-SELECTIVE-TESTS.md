@@ -366,6 +366,11 @@ job that does not build, package or check the library, and passes `full: false` 
 marks its tree as tested. Its jobs and the switch that turns reuse off are described under
 [Object cache of Product CI](../../native/README.md#object-cache-of-product-ci). A failed dispatch counts as a
 failed full run to `ci-scope`, so a red library run makes the next push to `main` run in full.
+The clean library dispatch also compares the Mac shipping object digests. Its 18:10 UTC schedule starts a build
+unless the newest finished comparison covers the current native tree and is `different`, or `equal` and at most four
+days old. On a native push to `main`,
+the Native library workflow can promote the exact landing build's Mac objects from Ubuntu. The automatic
+library dispatch can package the landing's tested Mac stage for CI, including when it reused objects.
 
 Linux product builds stage a verified host part when they include a physics test or a test project
 that reaches Terrain, TileWorld or MapDoc. This covers outside-solution compile roots and GPU

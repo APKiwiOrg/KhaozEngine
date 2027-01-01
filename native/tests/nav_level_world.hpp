@@ -17,6 +17,14 @@ inline constexpr uint8_t unsure = KHAOZ_NAV_VERDICT_UNSURE;
 /// Within a block, over a border, over a corner of four and over a corner of squares.
 inline constexpr std::array<nav::direction, 4> places{{{0, 0}, {52, 0}, {53, 60}, {-11, 252}}};
 
+/// Takes blocks out of a world.
+inline void take_out(khaoz_worldstore_token world, std::span<const khaoz_nav_block_place> blocks) {
+    khaoz_nav_refusal refusal{};
+    REQUIRE(khaoz_nav_world_change(world, nullptr, 0, blocks.data(), static_cast<uint32_t>(blocks.size()), &refusal) ==
+            KHAOZ_OK);
+    REQUIRE(refusal.present == 0);
+}
+
 /// Two waypoints as cells of the map, whose layer is a level.
 struct map_leg {
     std::optional<nav::node> from;
@@ -66,12 +74,7 @@ class level_world {
         return layer_at(*loaded_.held.whole.bodies[0]->owner, feet).layer == leg.to.layer;
     }
     [[nodiscard]] const loaded_world& loaded() const noexcept { return loaded_; }
-    void change(std::span<const khaoz_nav_block_place> remove) const {
-        khaoz_nav_refusal refusal{};
-        REQUIRE(khaoz_nav_world_change(token(), nullptr, 0, remove.data(), static_cast<uint32_t>(remove.size()),
-                                       &refusal) == KHAOZ_OK);
-        REQUIRE(refusal.present == 0);
-    }
+    void change(std::span<const khaoz_nav_block_place> remove) const { take_out(token(), remove); }
 
   private:
     loaded_world loaded_;

@@ -65,6 +65,7 @@ struct square_ground {
     std::vector<std::unique_ptr<const root_surface>> floor_rows;
     std::vector<map_surface> floors;
     std::unique_ptr<const root_block> transforms;
+    std::unique_ptr<const root_block> storeys;
     /// In the order of their keys.
     std::vector<std::unique_ptr<folder_patch>> patches;
     std::uint64_t bytes = 0;
@@ -85,6 +86,7 @@ class folder_scene_rows {
     [[nodiscard]] row_answer<const folder_patch*> patch(patch_key_view key);
     [[nodiscard]] row_answer<const folder_patch*> record(std::string_view id);
     [[nodiscard]] row_answer<const standalone_transform*> pose(scene_dependency_key key);
+    [[nodiscard]] row_answer<const prefab_storey*> storey(std::string_view id);
     /// Every patch of a floor that stands in a square as a whole.
     [[nodiscard]] row_answer<std::vector<const folder_patch*>> patches_of(std::string_view surface);
     /// The squares of a window that have a row on the page of their region, damaged ones too.
@@ -118,6 +120,8 @@ class folder_scene_rows {
     };
 
     [[nodiscard]] const known_name* known(std::string_view name) const noexcept;
+    /// The ground of the square in which something living of this kind has the name.
+    [[nodiscard]] row_answer<const square_ground*> ground_named(thing_kind kind, std::string_view id);
     /// Charges what it takes, bytes of the answer included.
     [[nodiscard]] std::unique_ptr<square_ground> decoded(const loaded_square& square);
     void place_patches(square_ground& ground) const;

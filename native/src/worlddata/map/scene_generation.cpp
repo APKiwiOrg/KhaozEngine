@@ -1,6 +1,7 @@
 #include "scene_generation.hpp"
 
 #include "answer_errors.hpp"
+#include "building_intent.hpp"
 #include "foliage_pack_source.hpp"
 #include "map_tile_buckets.hpp"
 #include "map_write.hpp"
@@ -115,8 +116,8 @@ class scene_capture {
         auto registry = scene_value(prefab_identity_registry::start(root_));
         scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_,
                                       output_.foliage_);
-        scene_owner_capture owners(picture_.root, output_.assets_, output_.root_digest_, world, output_.contents_,
-                                   scan_, foliage, observer_);
+        scene_owner_capture owners(picture_.root, owner_lists_of(root_), output_.assets_, output_.root_digest_, world,
+                                   output_.contents_, scan_, foliage, observer_);
         capture_native(owners, *registry, world, foliage, metadata.entries());
         std::vector<root_tile> tile_hashes;
         if (resident) {
@@ -270,6 +271,18 @@ std::optional<patch_key_view> scene_generation::record(std::string_view id) cons
 const standalone_transform* scene_generation::pose(scene_dependency_key key) const {
     const auto found = native_.poses.find(key);
     return found == native_.poses.end() ? nullptr : found->second;
+}
+
+std::optional<std::span<const prefab_storey>> scene_generation::storeys() const noexcept {
+    const auto* intent = root()->building_intent();
+    return intent != nullptr ? std::span(intent->data().storeys) : std::span<const prefab_storey>();
+}
+
+const prefab_storey* scene_generation::storey(std::string_view id) const {
+    for (const auto& row : storeys().value_or(std::span<const prefab_storey>()))
+        if (row.id == id)
+            return &row;
+    return nullptr;
 }
 
 bool scene_generation::is_global(scene_dependency_key key) const { return contents_.globals.contains(key); }

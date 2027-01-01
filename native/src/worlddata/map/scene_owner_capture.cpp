@@ -87,12 +87,12 @@ class scene_owner_capture::owner_rows {
             if (!capture_.placements_.insert(key.id).second)
                 reject(refusal(reason::identity_duplicate).placement_id(key.id));
             if (const auto number = placement->numeric_id) {
-                const auto cause = *number <= 0                     ? reason::value_outside_range
-                                   : *number > capture_.high_water_ ? reason::numeric_id_high_water_exceeded
-                                                                    : reason::identity_duplicate;
-                if (*number <= 0 || *number > capture_.high_water_ || !capture_.numeric_.insert(*number).second)
-                    reject(
-                        refusal(cause).placement_id(key.id).numeric_id(*number).high_water_mark(capture_.high_water_));
+                const auto cause = *number <= 0                           ? reason::value_outside_range
+                                   : *number > capture_.lists_.high_water ? reason::numeric_id_high_water_exceeded
+                                                                          : reason::identity_duplicate;
+                if (*number <= 0 || *number > capture_.lists_.high_water || !capture_.numeric_.insert(*number).second)
+                    reject(refusal(cause).placement_id(key.id).numeric_id(*number).high_water_mark(
+                        capture_.lists_.high_water));
             }
             if (!placement->y)
                 owner_.placement_seats.emplace_back(effective.pose.x, effective.pose.z);
@@ -145,25 +145,48 @@ class scene_owner_capture::owner_rows {
     std::optional<scene_refused> failed_;
 };
 
-scene_owner_capture::scene_owner_capture(std::shared_ptr<const map_root> root,
+scene_owner_lists owner_lists_of(const map_root& root) {
+    scene_owner_lists lists;
+    if (const auto* rows = root.resource_transforms())
+        lists.transforms = rows->rows();
+    if (const auto* set = root.prefabs()) {
+        lists.attachments = set->data().attachments;
+        lists.instances = set->data().instances;
+    }
+    if (const auto* block = root.building_intent()) {
+        const auto& intent = block->data();
+        lists.lights = intent.lights;
+        lists.markers = intent.markers;
+        lists.roofs = intent.roofs;
+        lists.roof_links = intent.roof_links;
+        lists.roof_groups = intent.roof_groups;
+        lists.storeys = intent.storeys;
+    }
+    if (const auto* water = root.water()) {
+        lists.water_media = water->media();
+        lists.water_bodies = water->bodies();
+    }
+    if (const auto mark = root.member("numericIdHighWaterMark"))
+        lists.high_water = numeric_id_of(*mark, true);
+    return lists;
+}
+
+scene_owner_capture::scene_owner_capture(std::shared_ptr<const map_root> root, const scene_owner_lists& lists,
                                          std::shared_ptr<const verified_assets> assets, std::string_view digest,
                                          scene_box world, scene_owners& output, scene_scan& scan,
                                          scene_foliage_capture& foliage, const scene_observer& observer)
-    : root_(std::move(root)), assets_(std::move(assets)), digest_(digest), world_(world), output_(output), scan_(scan),
-      foliage_(foliage), observer_(observer), shapes_(std::shared_ptr<const asset_graph>(assets_, &assets_->graph())) {
+    : root_(std::move(root)), lists_(lists), assets_(std::move(assets)), digest_(digest), world_(world),
+      output_(output), scan_(scan), foliage_(foliage), observer_(observer),
+      shapes_(std::shared_ptr<const asset_graph>(assets_, &assets_->graph())) {
     layouts_ = scene_value(make_effective_layout_cache(assets_));
-    if (const auto* rows = root_->resource_transforms())
-        for (const auto& row : rows->rows()) {
-            native_poses_.try_emplace(scene_dependency_key{row.kind, row.owner_id}, &row);
-            poses_by_owner_[row.owner_id].push_back(&row);
-        }
-    if (const auto* set = root_->prefabs())
-        for (const auto& row : set->data().attachments)
-            attachments_[row.placement_id].push_back(&row);
-    if (const auto mark = root_->member("numericIdHighWaterMark"))
-        high_water_ = numeric_id_of(*mark, true);
-    if (const auto* water = root_->water(); water && !water->bodies().empty())
-        for (const auto& medium : water->media()) {
+    for (const auto& row : lists_.transforms) {
+        native_poses_.try_emplace(scene_dependency_key{row.kind, row.owner_id}, &row);
+        poses_by_owner_[row.owner_id].push_back(&row);
+    }
+    for (const auto& row : lists_.attachments)
+        attachments_[row.placement_id].push_back(&row);
+    if (!lists_.water_bodies.empty())
+        for (const auto& medium : lists_.water_media) {
             media_bytes_ += 80U + medium.key.size();
             output_.globals.insert({"WaterMedium", medium.key});
         }
@@ -269,109 +292,120 @@ void scene_owner_capture::add_globals(const scene_owners::record_places& records
         reject(std::get<findings_refusal>(*error).first);
     }
     bases_ = std::get<std::shared_ptr<const prefab_document::prefab_base_cache>>(std::move(validated));
-    if (const auto* set = root_->prefabs())
-        for (const auto& row : set->data().instances)
-            add_instance(row);
-
-    if (const auto* block = root_->building_intent()) {
-        const auto& intent = block->data();
-        for (const auto& light : intent.lights) {
-            const auto [id, owner] = output_.start({.kind = "Light", .id = light.id}, {});
-            require_prospective_scene_rows(scan_, 1);
-            owner.light = &light;
-            const auto explicit_pose = native_poses_.find({"Light", light.id});
-            if (explicit_pose != native_poses_.end())
-                owner.transforms.push_back(*explicit_pose->second);
-            const auto placed = light.owner ? output_.poses.find({"Placement", light.owner->id}) : output_.poses.end();
-            const auto pose = explicit_pose != native_poses_.end() ? explicit_pose->second->pose
-                              : placed != output_.poses.end()      ? placed->second
-                                                                   : identity;
-            owner_rows rows(*this, id, owner);
-            rows.add(annotation("Light", light), scene_value(scene_light(light, pose)), false,
-                     native_pose({"Light", light.id}));
-            if (light.owner)
-                lights_.push_back({{"Light", light.id}, light.owner->id, pose, light, true});
-        }
-        for (const auto& storey : intent.storeys) {
-            require(scan_.retain(64U + storey.id.size() + storey.name.size()));
-            output_.globals.insert({"Storey", storey.id});
-        }
-        for (const auto& roof : intent.roofs)
-            output_.roof_annotations[{roof.kind, roof.id}].push_back(&roof);
-        roof_names_.add(intent.roofs, output_, scan_);
-        for (const auto& marker : intent.markers) {
-            const auto [id, owner] = output_.start({.kind = "Marker", .id = marker.id}, {});
-            require_prospective_scene_rows(scan_, 1);
-            owner.marker = &marker;
-            const auto found = native_poses_.find({"Marker", marker.id});
-            if (found != native_poses_.end())
-                owner.transforms.push_back(*found->second);
-            const auto pose = native_pose({"Marker", marker.id});
-            owner_rows rows(*this, id, owner);
-            rows.add(annotation("Marker", marker), scene_value(scene_point(marker.position, pose)), false, pose);
-            if (marker.height_mode == "Support")
-                owner.marker_seats.push_back(
-                    {marker.id, marker.position,
-                     found == native_poses_.end() ? std::nullopt : std::optional(found->second->pose)});
-        }
-        for (const auto& link : intent.roof_links) {
-            const auto [id, owner] = output_.start({.kind = "RoofLink", .id = link.id}, {});
-            require_prospective_scene_rows(scan_, 1);
-            owner.roof_link = &link;
-            owner_rows rows(*this, id, owner);
-            rows.add(annotation("RoofLink", link), {}, false, native_pose({"RoofLink", link.id}));
-            rows.finish();
-        }
-        for (const auto& group : intent.roof_groups) {
-            const auto [id, owner] = output_.start({.kind = "RoofGroup", .id = group.id}, {});
-            require_prospective_scene_rows(scan_, 1);
-            owner.roof_group = &group;
-            owner_rows rows(*this, id, owner);
-            rows.add(annotation("RoofGroup", group), {}, false, native_pose({"RoofGroup", group.id}));
-            rows.finish();
-        }
-    }
-    if (const auto* water = root_->water())
-        for (const auto& body : water->bodies()) {
-            const auto [id, owner] = output_.start({.kind = "WaterBody", .id = body.id}, {});
-            owner.water = &body;
-            owner.media = water->media();
-            const auto found = native_poses_.find({"WaterBody", body.id});
-            if (found != native_poses_.end())
-                owner.transforms.push_back(*found->second);
-            const auto pose = native_pose({"WaterBody", body.id});
-            auto block = water_block::retain_views({}, std::span(&body, 1));
-            prefab_child child{
-                {"WaterBody", body.id}, prefab_water_child{std::move(block)}, identity_frame, {}, "WaterBody"};
-            const auto deps = child_dependencies(child);
-            const auto bytes = static_cast<std::uint64_t>(scene_value(scene_child_bytes(child)));
-            require(scan_.retain(bytes + id.size() + 128U + media_bytes_, deps.size() + 1));
-            owner_rows rows(*this, id, owner);
-            rows.add(child, scene_value(scene_domain(body.domain, pose)), true, pose);
-        }
-    if (observer_.all_seen != nullptr)
-        observer_.all_seen(observer_.context);
-    patch_lights();
+    add_rows();
+    patch_lights([](const owned_light& light) {
+        reject(refusal(reason::reference_missing)
+                   .placement_id(light.placement)
+                   .entity_id(light.key.id)
+                   .subject_kind("light owner"));
+    });
     output_.roofs = roof_names_.finish(root_->prefabs() ? &root_->prefabs()->data() : nullptr, output_);
     output_.complete_edges(records, observer_);
 }
 
-void scene_owner_capture::patch_lights() {
-    const fp::FpScope scope;
-    for (const auto& pending : lights_) {
-        const auto owner = output_.poses.find({"Placement", pending.placement});
-        if (owner == output_.poses.end())
-            reject(refusal(reason::reference_missing)
-                       .placement_id(pending.placement)
-                       .entity_id(pending.key.id)
-                       .subject_kind("light owner"));
-        auto pose = pending.local;
-        if (!native_poses_.contains(pending.key))
-            pose = pending.authored ? owner->second : scene_value(compose_pose(scope, owner->second, pending.local));
-        else if (const auto found = output_.poses.find(pending.key); found != output_.poses.end())
-            pose = found->second;
-        output_.rows.find(pending.key)->second.bounds = scene_value(scene_light(pending.light, pose));
+std::vector<scene_owner_capture::owned_light> scene_owner_capture::add_part() {
+    add_rows();
+    std::vector<owned_light> elsewhere;
+    patch_lights([&](const owned_light& light) { elsewhere.push_back(light); });
+    output_.complete_edges({}, observer_);
+    return elsewhere;
+}
+
+void scene_owner_capture::add_rows() {
+    for (const auto& row : lists_.instances)
+        add_instance(row);
+    for (const auto& light : lists_.lights) {
+        const auto [id, owner] = output_.start({.kind = "Light", .id = light.id}, {});
+        require_prospective_scene_rows(scan_, 1);
+        owner.light = &light;
+        const auto explicit_pose = native_poses_.find({"Light", light.id});
+        if (explicit_pose != native_poses_.end())
+            owner.transforms.push_back(*explicit_pose->second);
+        const auto placed = light.owner ? output_.poses.find({"Placement", light.owner->id}) : output_.poses.end();
+        const auto pose = explicit_pose != native_poses_.end() ? explicit_pose->second->pose
+                          : placed != output_.poses.end()      ? placed->second
+                                                               : identity;
+        owner_rows rows(*this, id, owner);
+        rows.add(annotation("Light", light), scene_value(scene_light(light, pose)), false,
+                 native_pose({"Light", light.id}));
+        if (light.owner)
+            lights_.push_back({{"Light", light.id}, light.owner->id, pose, light, true});
     }
+    for (const auto& storey : lists_.storeys) {
+        require(scan_.retain(64U + storey.id.size() + storey.name.size()));
+        output_.globals.insert({"Storey", storey.id});
+    }
+    for (const auto& roof : lists_.roofs)
+        output_.roof_annotations[{roof.kind, roof.id}].push_back(&roof);
+    roof_names_.add(lists_.roofs, output_, scan_);
+    for (const auto& marker : lists_.markers) {
+        const auto [id, owner] = output_.start({.kind = "Marker", .id = marker.id}, {});
+        require_prospective_scene_rows(scan_, 1);
+        owner.marker = &marker;
+        const auto found = native_poses_.find({"Marker", marker.id});
+        if (found != native_poses_.end())
+            owner.transforms.push_back(*found->second);
+        const auto pose = native_pose({"Marker", marker.id});
+        owner_rows rows(*this, id, owner);
+        rows.add(annotation("Marker", marker), scene_value(scene_point(marker.position, pose)), false, pose);
+        if (marker.height_mode == "Support")
+            owner.marker_seats.push_back(
+                {marker.id, marker.position,
+                 found == native_poses_.end() ? std::nullopt : std::optional(found->second->pose)});
+    }
+    for (const auto& link : lists_.roof_links) {
+        const auto [id, owner] = output_.start({.kind = "RoofLink", .id = link.id}, {});
+        require_prospective_scene_rows(scan_, 1);
+        owner.roof_link = &link;
+        owner_rows rows(*this, id, owner);
+        rows.add(annotation("RoofLink", link), {}, false, native_pose({"RoofLink", link.id}));
+        rows.finish();
+    }
+    for (const auto& group : lists_.roof_groups) {
+        const auto [id, owner] = output_.start({.kind = "RoofGroup", .id = group.id}, {});
+        require_prospective_scene_rows(scan_, 1);
+        owner.roof_group = &group;
+        owner_rows rows(*this, id, owner);
+        rows.add(annotation("RoofGroup", group), {}, false, native_pose({"RoofGroup", group.id}));
+        rows.finish();
+    }
+    for (const auto& body : lists_.water_bodies) {
+        const auto [id, owner] = output_.start({.kind = "WaterBody", .id = body.id}, {});
+        owner.water = &body;
+        owner.media = lists_.water_media;
+        const auto found = native_poses_.find({"WaterBody", body.id});
+        if (found != native_poses_.end())
+            owner.transforms.push_back(*found->second);
+        const auto pose = native_pose({"WaterBody", body.id});
+        auto block = water_block::retain_views({}, std::span(&body, 1));
+        prefab_child child{
+            {"WaterBody", body.id}, prefab_water_child{std::move(block)}, identity_frame, {}, "WaterBody"};
+        const auto deps = child_dependencies(child);
+        const auto bytes = static_cast<std::uint64_t>(scene_value(scene_child_bytes(child)));
+        require(scan_.retain(bytes + id.size() + 128U + media_bytes_, deps.size() + 1));
+        owner_rows rows(*this, id, owner);
+        rows.add(child, scene_value(scene_domain(body.domain, pose)), true, pose);
+    }
+    if (observer_.all_seen != nullptr)
+        observer_.all_seen(observer_.context);
+}
+
+scene_box scene_owner_capture::light_bounds(const owned_light& light, const effective_transform& object) const {
+    const fp::FpScope scope;
+    auto pose = light.local;
+    if (!native_poses_.contains(light.key))
+        pose = light.authored ? object : scene_value(compose_pose(scope, object, light.local));
+    else if (const auto found = output_.poses.find(light.key); found != output_.poses.end())
+        pose = found->second;
+    return scene_value(scene_light(light.light, pose));
+}
+
+template <typename Missing> void scene_owner_capture::patch_lights(const Missing& missing) {
+    for (const auto& pending : lights_)
+        if (const auto object = output_.poses.find({"Placement", pending.placement}); object != output_.poses.end())
+            output_.rows.find(pending.key)->second.bounds = light_bounds(pending, object->second);
+        else
+            missing(pending);
 }
 
 } // namespace khaoz::worlddata::map

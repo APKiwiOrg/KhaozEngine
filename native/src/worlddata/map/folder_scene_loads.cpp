@@ -96,6 +96,7 @@ void folder_scene_loads::load(const not_loaded& missing) {
     }
     for (const auto& name : missing.names) {
         ++counts_.single;
+        ++counts_.names;
         auto homes = map_.find_name(name, budget_);
         if (const auto* failure = std::get_if<folder_failure>(&homes))
             throw folder_refused(*failure);

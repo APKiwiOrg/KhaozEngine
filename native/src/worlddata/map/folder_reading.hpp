@@ -67,6 +67,9 @@ class folder_reading {
     [[nodiscard]] bool reach_read(square_place square) const noexcept;
     /// What reaches into a square. Nothing when no page says anything about it.
     [[nodiscard]] std::span<const reach_entry> reaching(square_place square);
+    /// The square to which a row of any square leads for a name that it uses, when this window has read such a row. The
+    /// name is the exact bytes of the page.
+    [[nodiscard]] std::optional<square_place> led_to(thing_kind kind, std::string_view id) const noexcept;
     /// The page of a region, which says which squares there are. Nothing before it has been read.
     [[nodiscard]] const loaded_region* region(square_place region) const noexcept { return squares_.region(region); }
 

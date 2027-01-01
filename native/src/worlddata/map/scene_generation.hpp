@@ -68,6 +68,8 @@ class scene_generation final : public scene_source {
     [[nodiscard]] const map_surface* surface(std::string_view id) const override { return lease_->surface(id); }
     [[nodiscard]] std::optional<patch_key_view> record(std::string_view id) const override;
     [[nodiscard]] const standalone_transform* pose(scene_dependency_key key) const override;
+    [[nodiscard]] std::optional<std::span<const prefab_storey>> storeys() const noexcept override;
+    [[nodiscard]] const prefab_storey* storey(std::string_view id) const override;
     [[nodiscard]] bool is_global(scene_dependency_key key) const override;
     [[nodiscard]] std::vector<scene_dependency_key> touching(scene_box box, scene_channels channels,
                                                              scene_row_filter filter, std::size_t maximum,

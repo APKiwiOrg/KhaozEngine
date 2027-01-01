@@ -8,31 +8,61 @@ namespace khaoz::worlddata::map {
 
 class scene_foliage_capture;
 
+/// The rows beside the objects out of which owners are made, of a whole map or of a part of it. The rows outlive this.
+struct scene_owner_lists {
+    std::span<const standalone_transform> transforms;
+    std::span<const prefab_attachment_transfer> attachments;
+    std::span<const prefab_instance> instances;
+    std::span<const prefab_light> lights;
+    std::span<const prefab_marker> markers;
+    std::span<const prefab_reference> roofs;
+    std::span<const prefab_roof_link> roof_links;
+    std::span<const prefab_roof_group> roof_groups;
+    std::span<const prefab_storey> storeys;
+    std::span<const water_medium> water_media;
+    std::span<const water_body> water_bodies;
+    /// No object has a higher number.
+    std::int64_t high_water = 0;
+};
+
+[[nodiscard]] scene_owner_lists owner_lists_of(const map_root& root);
+
 class scene_owner_capture {
   public:
-    scene_owner_capture(std::shared_ptr<const map_root> root, std::shared_ptr<const verified_assets> assets,
-                        std::string_view digest, scene_box world, scene_owners& output, scene_scan& scan,
-                        scene_foliage_capture& foliage, const scene_observer& observer);
-    void add_placement(prefab_placement value, map_tile_coord storage);
-    void add_globals(const scene_owners::record_places& records);
-    [[nodiscard]] effective_transform native_pose(scene_dependency_key name) const noexcept;
-
-  private:
-    struct external_light {
+    /// A light that stands where an object stands.
+    struct owned_light {
         scene_dependency_key key;
         std::string_view placement;
         effective_transform local;
         prefab_light light;
         bool authored;
     };
+
+    scene_owner_capture(std::shared_ptr<const map_root> root, const scene_owner_lists& lists,
+                        std::shared_ptr<const verified_assets> assets, std::string_view digest, scene_box world,
+                        scene_owners& output, scene_scan& scan, scene_foliage_capture& foliage,
+                        const scene_observer& observer);
+    void add_placement(prefab_placement value, map_tile_coord storage);
+    /// Checks the whole document and adds everything but the objects, for a whole map.
+    void add_globals(const scene_owners::record_places& records);
+    /// The same for a part of a map that is checked already. It gives the lights whose object stands in another part.
+    [[nodiscard]] std::vector<owned_light> add_part();
+    [[nodiscard]] effective_transform native_pose(scene_dependency_key name) const noexcept;
+    /// The box of a light whose object stands here.
+    [[nodiscard]] scene_box light_bounds(const owned_light& light, const effective_transform& object) const;
+
+  private:
     class owner_rows;
 
+    void add_rows();
     void add_instance(const prefab_instance& instance);
     void capture_rows(std::string_view id, scene_owner& owner);
-    void patch_lights();
+    /// Gives each light that it cannot place to the work.
+    template <typename Missing> void patch_lights(const Missing& missing);
     [[nodiscard]] prefab_placement own_placement(prefab_placement value);
 
     std::shared_ptr<const map_root> root_;
+    scene_owner_lists lists_;
     std::shared_ptr<const verified_assets> assets_;
     std::string_view digest_;
     scene_box world_;
@@ -46,11 +76,10 @@ class scene_owner_capture {
     std::map<scene_dependency_key, const standalone_transform*, scene_key_less> native_poses_;
     std::map<std::string_view, std::vector<const standalone_transform*>, ordinal_less> poses_by_owner_;
     std::map<std::string_view, std::vector<const prefab_attachment_transfer*>, ordinal_less> attachments_;
-    std::vector<external_light> lights_;
+    std::vector<owned_light> lights_;
     scene_roof_names roof_names_;
     std::set<std::string_view, ordinal_less> placements_;
     std::set<std::int64_t> numeric_;
-    std::int64_t high_water_ = 0;
     std::uint64_t media_bytes_ = 0;
 };
 

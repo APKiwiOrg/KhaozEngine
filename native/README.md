@@ -7740,9 +7740,9 @@ format and gets `kemap/foliage-batch/3`.
 
 A window asks a `scene_source`, and its readers do not know the format. `scene_generation` answers for format 9 and
 `folder_scene_source` for a map folder. **So far a folder answers only about ground:** floors, patches, records, their
-poses and which patches touch a box. A building, an object whose model brings floors, plants, water and everything else
-is refused with the operation `FolderScene`, never answered as if nothing was there. No product uses a folder yet, and
-`compare_manifest` does not look whether a save ran.
+poses, the storeys that they name and which patches touch a box. A building, an object whose model brings floors,
+plants, water and everything else is refused with the operation `FolderScene`, never answered as if nothing was there.
+No product uses a folder yet, and `compare_manifest` does not look whether a save ran.
 
 `folder_scene_rows` never loads. What nobody has read is the answer `not_loaded`, with the squares, reach pages or names
 that are missing. `folder_scene_loads::settled` loads them and asks again, so a reader sees only complete answers. The
@@ -7751,7 +7751,11 @@ it, and no ring of squares is read in advance: on three made-up maps every fifth
 Every file goes through that class, and it ends a window in one place: a damaged file is `corrupt`, a save that ran is
 `stale`, too little room is `capacity_exceeded` with `MaxFolderBytes`. After `end_reading` every load is refused.
 
-What touches the patches under a window is looked up for all of them at once. A patch beside the window is read for one
+A name leads to its square through the `ref` row of a square that has been read, and only without one through the pages
+of the names. A window of format 9 gives every storey of the map, and one of a folder only those that its records name.
+
+What touches the patches under a window is looked up for all of them at once. A window that asks for rooms does that
+before it chooses its patches, because the record of one patch can put another one into a room. A patch beside the window is read for one
 record, and what touches it is looked up only when somebody asks. `folder_scene_rows::around` takes the squares that
 the patch covers and the squares whose records have a row there. That finds every wall at the border, because the row of
 a record reaches a centimetre over it. Only a floor with a scale above 600 needs a wider box.

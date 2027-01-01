@@ -77,6 +77,10 @@ class scene_source {
     [[nodiscard]] virtual std::optional<patch_key_view> record(std::string_view id) const = 0;
     /// The transform that the map gives a floor or a record.
     [[nodiscard]] virtual const standalone_transform* pose(scene_dependency_key key) const = 0;
+    /// Every storey of the map. Nothing from a source that finds them by the names in the records of a window.
+    [[nodiscard]] virtual std::optional<std::span<const prefab_storey>> storeys() const noexcept = 0;
+    /// The storey of the map with this name, or null.
+    [[nodiscard]] virtual const prefab_storey* storey(std::string_view id) const = 0;
     /// Whether the name belongs to the whole map and to no owner.
     [[nodiscard]] virtual bool is_global(scene_dependency_key key) const = 0;
     /// The rows that touch a box, in the order of their keys. The channels are those of every kind of row that the

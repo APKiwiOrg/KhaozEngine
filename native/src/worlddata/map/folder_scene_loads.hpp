@@ -17,6 +17,8 @@ struct folder_load_counts {
     std::uint64_t rounds = 0;
     /// The squares, reach pages and names that were read in these rounds.
     std::uint64_t single = 0;
+    /// The names among them, for which no row has led to a square.
+    std::uint64_t names = 0;
 };
 
 /// An opened map folder with everything that one window reads of it, and the one place that reads. One thread uses it

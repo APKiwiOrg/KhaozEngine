@@ -73,7 +73,7 @@ scene_merge_result merge(std::shared_ptr<const scene_source> source, std::span<c
     }
     const auto& root = *generation.root();
     auto input = empty_scene_input();
-    if (const auto* block = root.building_intent()) {
+    if (root.building_intent() != nullptr) {
         std::vector<const prefab_reference*> selected_roofs;
         for (const auto resource : resources) {
             const auto roofs = generation.roofs_of(resource);
@@ -82,8 +82,8 @@ scene_merge_result merge(std::shared_ptr<const scene_source> source, std::span<c
         std::ranges::sort(selected_roofs);
         for (const auto* roof : selected_roofs)
             owned->roofs.push_back(*roof);
-        input.storeys = std::span(block->data().storeys);
     }
+    input.storeys = generation.storeys().value_or(std::span<const prefab_storey>());
     input.placements = owned->placements;
     input.instances.emplace(std::span<const prefab_instance* const>(owned->instances));
     input.attachments = owned->attachments;

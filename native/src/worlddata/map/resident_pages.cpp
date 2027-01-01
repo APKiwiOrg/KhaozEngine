@@ -43,22 +43,6 @@ surface_slot_rect covered(page_place place, std::int64_t side) {
     return {place.x * side, place.z * side, (place.x + 1) * side, (place.z + 1) * side};
 }
 
-struct space_names {
-    std::set<std::string_view, ordinal_less>& names;
-
-    void operator()(const prism_domain& prism) const { names.insert({prism.space.id, prism.parent.id}); }
-    void operator()(const space_footprint& footprint) const { names.insert(footprint.space.id); }
-    void operator()(const cave_portal& portal) const { names.insert({portal.from_space.id, portal.to_space.id}); }
-    void operator()(const vertical_link& link) const { names.insert({link.upper_space.id, link.lower_space.id}); }
-    void operator()(const auto&) const {}
-};
-
-void add_spaces(std::set<std::string_view, ordinal_less>& names, const topology_record& record) {
-    if (std::holds_alternative<space_record>(record.value))
-        names.insert(record.id);
-    std::visit(space_names{names}, record.value);
-}
-
 using directory_contents = std::vector<std::shared_ptr<const directory_content>>;
 
 struct resident_entry {
@@ -185,13 +169,13 @@ surface_index_entry index_entry_of(const resident_records& records, std::size_t 
     const auto rows = records.rows();
     std::set<std::string_view, ordinal_less> spaces;
     for (const auto& row : records.rows_of(place))
-        add_spaces(spaces, *row.record);
+        each_space(*row.record, [&](std::string_view id) { spaces.insert(id); });
     entry.incident_records.reserve(touching.size());
     for (const auto row : touching) {
         const auto anchor = records.patches()[rows[row].patch]->data().key;
         entry.incident_records.push_back(
             {std::string(rows[row].record->id), {std::string(anchor.surface_id), anchor.slot_x, anchor.slot_z}});
-        add_spaces(spaces, *rows[row].record);
+        each_space(*rows[row].record, [&](std::string_view id) { spaces.insert(id); });
     }
     entry.space_ids.assign(spaces.begin(), spaces.end());
     return entry;

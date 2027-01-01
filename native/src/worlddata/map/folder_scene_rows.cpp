@@ -1,6 +1,7 @@
 #include "folder_scene_rows.hpp"
 
 #include "answer_errors.hpp"
+#include "building_intent.hpp"
 #include "filled.hpp"
 #include "folder_refusal.hpp"
 #include "patch_storage.hpp"
@@ -11,6 +12,7 @@
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
 
+#include "../json/js_escape.hpp"
 #include "../tiles/byte_codec.hpp"
 
 #include "common/fp_scope.hpp"
@@ -142,6 +144,23 @@ const folder_scene_rows::known_name* folder_scene_rows::known(std::string_view n
     return at != names_.end() && at->name == name ? &*at : nullptr;
 }
 
+row_answer<const square_ground*> folder_scene_rows::ground_named(thing_kind kind, std::string_view id) {
+    std::string quoted("\"");
+    json::append_escaped(quoted, id);
+    auto home = reading_.led_to(kind, quoted.append("\""));
+    if (!home) {
+        const auto* name = known(id);
+        if (name == nullptr)
+            return not_loaded{.names = {std::string(id)}};
+        for (const auto& one : name->homes)
+            if (!one.kept && one.kind == kind)
+                home = one.square;
+    }
+    if (home && reading_.state(*home) == square_state::not_loaded)
+        return not_loaded{.squares = {*home}};
+    return home ? ground(*home) : nullptr;
+}
+
 void folder_scene_rows::add_name(std::string name, std::vector<name_home> homes) {
     const auto at = std::ranges::lower_bound(names_, name, std::ranges::less{}, &known_name::name);
     if (at != names_.end() && at->name == name)
@@ -178,15 +197,20 @@ std::unique_ptr<square_ground> folder_scene_rows::decoded(const loaded_square& s
         ground->floors.reserve(floors.size());
         for (const auto& row : ground->floor_rows)
             ground->floors.push_back(map_surface_of(*row));
-        if (const auto moved = square.things->of(thing_list::transform); !moved.empty()) {
+        const auto typed = [&](thing_list list) -> std::unique_ptr<const root_block> {
+            const auto rows = square.things->of(list);
+            if (rows.empty())
+                return nullptr;
             std::uint64_t size = 0;
-            for (const auto text : moved)
+            for (const auto text : rows)
                 size += text.size();
             const auto bytes = row_form::typed_bytes(size);
             take(bytes);
             ground->bytes += bytes;
-            ground->transforms = form_.read(thing_list::transform, moved);
-        }
+            return form_.read(list, rows);
+        };
+        ground->transforms = typed(thing_list::transform);
+        ground->storeys = typed(thing_list::storey);
     }
     if (square.ground) {
         const auto& rows = square.ground->patches;
@@ -348,21 +372,13 @@ row_answer<const map_surface*> folder_scene_rows::surface(std::string_view id) {
     for (const auto& ground : grounds_)
         if (const auto at = std::ranges::find(ground->floors, id, name_of); at != ground->floors.end())
             return &*at;
-    const auto* name = known(id);
-    if (name == nullptr)
-        return not_loaded{.names = {std::string(id)}};
-    for (const auto& home : name->homes) {
-        if (home.kept || home.kind != thing_kind::surface)
-            continue;
-        if (reading_.state(home.square) == square_state::not_loaded)
-            return not_loaded{.squares = {home.square}};
-        // The floor of a building has a home too, but no row of its own.
-        const auto* here = ground(home.square);
-        if (here == nullptr)
-            continue;
+    const auto named = ground_named(thing_kind::surface, id);
+    if (const auto* missing = std::get_if<not_loaded>(&named))
+        return *missing;
+    // The floor of a building has a home too, but no row of its own.
+    if (const auto* here = std::get<const square_ground*>(named))
         if (const auto at = std::ranges::find(here->floors, id, name_of); at != here->floors.end())
             return &*at;
-    }
     return static_cast<const map_surface*>(nullptr);
 }
 
@@ -390,19 +406,30 @@ row_answer<const folder_patch*> folder_scene_rows::record(std::string_view id) {
     for (const auto& ground : grounds_)
         if (const auto* row = find(*ground))
             return row;
-    const auto* name = known(id);
-    if (name == nullptr)
-        return not_loaded{.names = {std::string(id)}};
-    for (const auto& home : name->homes) {
-        if (home.kept || home.kind != thing_kind::record)
-            continue;
-        if (reading_.state(home.square) == square_state::not_loaded)
-            return not_loaded{.squares = {home.square}};
-        if (const auto* here = ground(home.square))
-            if (const auto* row = find(*here))
-                return row;
-    }
-    return static_cast<const folder_patch*>(nullptr);
+    const auto named = ground_named(thing_kind::record, id);
+    if (const auto* missing = std::get_if<not_loaded>(&named))
+        return *missing;
+    const auto* here = std::get<const square_ground*>(named);
+    return here != nullptr ? find(*here) : nullptr;
+}
+
+row_answer<const prefab_storey*> folder_scene_rows::storey(std::string_view id) {
+    const auto find = [&](const square_ground& ground) -> const prefab_storey* {
+        const auto* block = dynamic_cast<const building_intent_block*>(ground.storeys.get());
+        if (block == nullptr)
+            return nullptr;
+        const auto& rows = block->data().storeys;
+        const auto at = std::ranges::find(rows, id, &prefab_storey::id);
+        return at != rows.end() ? &*at : nullptr;
+    };
+    for (const auto& ground : grounds_)
+        if (const auto* row = find(*ground))
+            return row;
+    const auto named = ground_named(thing_kind::storey, id);
+    if (const auto* missing = std::get_if<not_loaded>(&named))
+        return *missing;
+    const auto* here = std::get<const square_ground*>(named);
+    return here != nullptr ? find(*here) : nullptr;
 }
 
 row_answer<const standalone_transform*> folder_scene_rows::pose(scene_dependency_key key) {

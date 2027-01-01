@@ -91,6 +91,7 @@ class folder_session final : public acquisition_source {
 
     [[nodiscard]] found_patches find_all();
     void find_on(const map_surface& floor, const membership_rect& world, candidates& found, found_patches& result);
+    void add_candidate(const folder_patch& patch, candidates& found) const;
     void reserve(patch_key_view key);
     [[nodiscard]] patch_answer payload(const folder_patch& patch);
     /// The rule of the search for one patch, without its filters.
@@ -98,6 +99,11 @@ class folder_session final : public acquisition_source {
     /// Finds what touches the asked patch and every other one under the window that this session has given and that
     /// nobody has asked about yet. Nobody asks about a patch beside the window.
     void find_touching(const surface_page_key& wanted);
+    /// Looks up what touches these patches. The work gets the tables and the place of each patch in them.
+    template <typename Work> void look_around(std::span<const folder_patch* const> asked, const Work& work) const;
+    /// Whether a patch is in one of the rooms that the scope asks for, by its own records and those that touch it.
+    [[nodiscard]] bool in_asked_room(const resident_records& records, std::size_t place,
+                                     std::span<const std::uint32_t> touching) const;
 
     std::shared_ptr<folder_scene_loads> loads_;
     std::vector<surface_role> roles_;
@@ -132,11 +138,6 @@ void folder_session::reserve(patch_key_view key) {
 
 patch_answer folder_session::payload(const folder_patch& patch) {
     const auto key = patch.key();
-    // A scene takes the storeys out of map.json, and a folder has them in its squares.
-    for (const auto& record : patch.patch.data().records)
-        if (const auto* prism = std::get_if<prism_domain>(&record.value);
-            prism && !prism->storey_id.value_or("").empty())
-            not_in_this_step("Storeys");
     const surface_page_key name{std::string(key.surface_id), key.slot_x, key.slot_z};
     if (!served_.contains(name)) {
         // That it was given, and later what touches it.
@@ -163,6 +164,9 @@ void folder_session::find_on(const map_surface& floor, const membership_rect& wo
     const auto window = loads_->rows().homes_of(floor, slots);
     const auto squares = loads_->settled([&](folder_scene_rows& rows) { return rows.present(window, patch_parts); });
     free_slots empty(slots, *budget_);
+    // The rooms of a patch come with the records that touch it, so these patches are looked up together.
+    std::vector<const folder_patch*> by_room;
+    growing_room room_for_list(loads_->budget());
     std::size_t looked_at = 0;
     for (const auto square : squares) {
         const auto* here = loads_->settled(
@@ -180,18 +184,44 @@ void folder_session::find_on(const map_surface& floor, const membership_rect& wo
             require(slot_range(key, slot));
             empty.subtract(slot);
             const auto entry = index_entry_of(patch->patch.data());
-            if (!entry.cells.overlaps(cells) || !wanted_(entry, floor))
+            if (!entry.cells.overlaps(cells) || !wanted_(entry, floor, true))
                 continue;
-            if (found.size() >= static_cast<std::size_t>(std::max(scope_.limits.candidate_patches, 0)))
-                throw limit_reached(refusal(reason::work_capacity_exceeded)
-                                        .budget("MaxCandidatePatches")
-                                        .actual_count(static_cast<std::int64_t>(found.size()) + 1)
-                                        .limit(scope_.limits.candidate_patches));
-            found.emplace(key, patch.get());
+            if (wanted_(entry, floor)) {
+                add_candidate(*patch, found);
+                continue;
+            }
+            room_for_list.charge(3 * sizeof(const folder_patch*));
+            by_room.push_back(patch.get());
         }
     }
+    if (!by_room.empty())
+        look_around(by_room, [&](const folder_patch& patch, const resident_records& records, std::size_t place,
+                                 std::span<const std::uint32_t> touching) {
+            if (in_asked_room(records, place, touching))
+                add_candidate(patch, found);
+        });
     for (const auto& range : empty.ranges())
         result.known_empty.push_back({std::string(id), range});
+}
+
+void folder_session::add_candidate(const folder_patch& patch, candidates& found) const {
+    if (found.size() >= static_cast<std::size_t>(std::max(scope_.limits.candidate_patches, 0)))
+        throw limit_reached(refusal(reason::work_capacity_exceeded)
+                                .budget("MaxCandidatePatches")
+                                .actual_count(static_cast<std::int64_t>(found.size()) + 1)
+                                .limit(scope_.limits.candidate_patches));
+    found.emplace(patch.key(), &patch);
+}
+
+bool folder_session::in_asked_room(const resident_records& records, std::size_t place,
+                                   std::span<const std::uint32_t> touching) const {
+    const auto asked = [&](const topology_record& record) {
+        bool found = false;
+        each_space(record, [&](std::string_view id) { found = found || wanted_.room(id); });
+        return found;
+    };
+    return std::ranges::any_of(records.rows_of(place), [&](const auto& row) { return asked(*row.record); }) ||
+           std::ranges::any_of(touching, [&](std::uint32_t row) { return asked(*records.rows()[row].record); });
 }
 
 found_patches folder_session::find_all() {
@@ -295,6 +325,26 @@ void folder_session::find_touching(const surface_page_key& wanted) {
     for (const auto& [name, patch] : served_)
         if (is_asked(name, patch->patch))
             asked.push_back(patch);
+    look_around(asked, [&](const folder_patch& patch, const resident_records& records, std::size_t,
+                           std::span<const std::uint32_t> touching) {
+        const auto all = records.rows();
+        std::uint64_t bytes = touching.size() * sizeof(surface_incident_record);
+        for (const auto row : touching)
+            bytes += all[row].record->id.size() + records.patches()[all[row].patch]->data().key.surface_id.size();
+        kept_.charge(bytes);
+        const auto key = patch.key();
+        auto& list = touching_[{std::string(key.surface_id), key.slot_x, key.slot_z}];
+        list.reserve(touching.size());
+        for (const auto row : touching) {
+            const auto anchor = records.patches()[all[row].patch]->data().key;
+            list.push_back(
+                {std::string(all[row].record->id), {std::string(anchor.surface_id), anchor.slot_x, anchor.slot_z}});
+        }
+    });
+}
+
+template <typename Work>
+void folder_session::look_around(std::span<const folder_patch* const> asked, const Work& work) const {
     const auto near = loads_->settled([&](folder_scene_rows& rows) { return rows.around(asked); });
     std::size_t rows = 0;
     for (const auto* patch : near)
@@ -308,24 +358,11 @@ void folder_session::find_touching(const surface_page_key& wanted) {
     growing_room lists(loads_->budget());
     const incidence_limits limits{.before_growth = [&](std::uint64_t bytes) { lists.charge(bytes); }};
     const auto incidents = incident_rows(records, limits, loads_->rows().places());
-    const auto all = records.rows();
-    for (std::size_t place = 0; place < records.patches().size(); ++place) {
-        const auto key = records.patches()[place]->data().key;
-        const surface_page_key name{std::string(key.surface_id), key.slot_x, key.slot_z};
-        // The squares around any other patch were not read, so a list for it would have gaps.
-        if (!served_.contains(name) || !is_asked(name, *records.patches()[place]))
-            continue;
-        std::uint64_t bytes = incidents[place].size() * sizeof(surface_incident_record);
-        for (const auto row : incidents[place])
-            bytes += all[row].record->id.size() + records.patches()[all[row].patch]->data().key.surface_id.size();
-        kept_.charge(bytes);
-        auto& list = touching_[name];
-        list.reserve(incidents[place].size());
-        for (const auto row : incidents[place]) {
-            const auto anchor = records.patches()[all[row].patch]->data().key;
-            list.push_back(
-                {std::string(all[row].record->id), {std::string(anchor.surface_id), anchor.slot_x, anchor.slot_z}});
-        }
+    for (const auto* patch : asked) {
+        const auto key_of = [](const surface_patch* row) { return row->data().key; };
+        const auto at = std::ranges::lower_bound(records.patches(), patch->key(), surface_detail::key_less{}, key_of);
+        const auto place = static_cast<std::size_t>(at - records.patches().begin());
+        work(*patch, records, place, std::span<const std::uint32_t>(incidents[place]));
     }
 }
 
@@ -355,9 +392,6 @@ ground_session folder_ground::open(const space_scope& scope, const ground_option
     try {
         if (auto refused = check_scope(scope))
             return *std::move(refused);
-        // The rooms of a patch come with the records that touch it, which find does not look up in this step.
-        if (scope.space_ids)
-            return refusal(reason::prefab_state_unreadable).operation("FolderScene").field_path("SpaceIds");
         // A scope has the metres of one place, so it says nothing about floors of another one.
         const auto& places = loads_->rows().places();
         const auto elsewhere = [&](const map_surface* floor) {

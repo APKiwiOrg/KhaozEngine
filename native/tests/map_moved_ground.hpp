@@ -40,6 +40,8 @@ struct ground_strip {
     std::vector<ground_line> free_lines{};
     std::int32_t slot_z = -1;
     level_cells cells{28, 8};
+    /// Whole rows of other records.
+    std::vector<std::string> records{};
 };
 
 /// How many cells of a floor lie on a metre of its lattice.
@@ -48,11 +50,12 @@ struct cells_in_a_metre {
     std::int32_t moved = 1;
 };
 
-/// Writes a made-up map in both formats. Its floor "floor" stands in map.json, and "moved" has the transform.
+/// Writes a made-up map in both formats. Its floor "floor" stands in map.json, and "moved" has the transform. A storey
+/// stands in square 0, 0, so the first ring that names it has to stand there too.
 class moved_ground {
   public:
-    moved_ground(const effective_transform& pose, const std::vector<ground_strip>& strips,
-                 cells_in_a_metre cells = {}) {
+    moved_ground(const effective_transform& pose, const std::vector<ground_strip>& strips, cells_in_a_metre cells = {},
+                 std::string_view storey = {}) {
         constexpr std::string_view metre_cells = R"("cellUnitMetres":{"numerator":1,"denominator":1})";
         const auto with_cells = [&](const std::string& floor, std::int32_t parts) {
             return changed(floor, {metre_cells,
@@ -62,6 +65,10 @@ class moved_ground {
         const std::string plain(canonical_items(value_of(settings, "surfaces")).front());
         const auto floor = with_cells(plain, cells.floor);
         settings = changed(settings, {plain, floor});
+        const auto storey_row =
+            R"({"payloadVersion":1,"id":")" + std::string(storey) + R"(","name":"Ground floor","instanceId":null})";
+        if (!storey.empty())
+            settings.insert(settings.size() - 1, R"(,"buildingIntent":{"payloadVersion":1})");
         const auto moved = with_cells(changed(plain, {R"("id":"floor")", R"("id":"moved")"}), cells.moved);
         const auto number = [](double value) { return json_number(value); };
         const auto transform = R"({"kind":"Surface","ownerId":"moved","transform":{"x":)" + number(pose.x) +
@@ -75,12 +82,14 @@ class moved_ground {
             square(std::llround(std::floor(pose.x / square_metres)), std::llround(std::floor(pose.z / square_metres)));
         std::vector<std::string> lines{"settings\t" + settings, "thing\t" + home + "surface\t" + moved,
                                        "thing\t" + home + "transform\t" + transform};
+        if (!storey.empty())
+            lines.push_back("thing\t" + square(0, 0) + "storey\t" + storey_row);
         std::string patches("[");
         lines.reserve(lines.size() + strips.size());
         for (const auto& strip : strips) {
             const auto key = patch_key(strip.floor, strip.slot_x, strip.slot_z);
-            std::vector<std::string> records;
-            records.reserve(strip.lines.size() + strip.free_lines.size());
+            auto records = strip.records;
+            records.reserve(records.size() + strip.lines.size() + strip.free_lines.size());
             for (const auto& [id, x] : strip.lines)
                 records.push_back(chain(id, key, {{x, -32}, {x + 1, -32}}));
             for (const auto& [id, from, to] : strip.free_lines)
@@ -112,6 +121,12 @@ class moved_ground {
         whole = changed(whole, {value_of(whole, "surfaces"), "[" + first + "," + second + "]"});
         whole = changed(
             whole, {R"("supportRecipe":)", R"("nativeResourceTransforms":[)" + transform + R"(],"supportRecipe":)"});
+        if (!storey.empty())
+            whole = changed(
+                whole,
+                {R"("supportRecipe":)",
+                 R"("buildingIntent":{"payloadVersion":1,"roofLinks":[],"roofGroups":[],"lights":[],"markers":[],"storeys":[)" +
+                     storey_row + R"(]},"supportRecipe":)"});
         copy_.write({"whole.json", whole});
     }
 
@@ -244,6 +259,8 @@ class scene_on_ground final : public scene_source {
     const map_surface* surface(std::string_view id) const override { return scene_->surface(id); }
     std::optional<patch_key_view> record(std::string_view id) const override { return scene_->record(id); }
     const standalone_transform* pose(scene_dependency_key key) const override { return scene_->pose(key); }
+    std::optional<std::span<const prefab_storey>> storeys() const noexcept override { return scene_->storeys(); }
+    const prefab_storey* storey(std::string_view id) const override { return scene_->storey(id); }
     bool is_global(scene_dependency_key key) const override { return scene_->is_global(key); }
     std::vector<scene_dependency_key> touching(scene_box box, scene_channels channels, scene_row_filter filter,
                                                std::size_t maximum, std::uint64_t& visits) const override {

@@ -36,7 +36,8 @@ wanted_patches::wanted_patches(const space_scope& scope) : min_y_(scope.min_y), 
         spaces_.emplace(scope.space_ids->begin(), scope.space_ids->end());
 }
 
-bool wanted_patches::operator()(const surface_index_entry& entry, const map_surface& surface) const {
+bool wanted_patches::operator()(const surface_index_entry& entry, const map_surface& surface,
+                                bool in_asked_room) const {
     const auto& frame = surface.ground.frame;
     const auto metres = [&](std::int32_t units) {
         exact_value height;
@@ -56,13 +57,11 @@ bool wanted_patches::operator()(const surface_index_entry& entry, const map_surf
         return false;
     if (max_y_ && low > exact(*max_y_))
         return false;
-    if (!spaces_)
-        return true;
-    const auto asked = [&](std::string_view id) { return spaces_->contains(id); };
-    if (std::ranges::any_of(entry.space_ids, asked))
+    if (!spaces_ || in_asked_room ||
+        std::ranges::any_of(entry.space_ids, [&](std::string_view id) { return room(id); }))
         return true;
     const auto& span = surface.row->indoor_span;
-    return span && span->parent_space && span->parent_space->id && asked(*span->parent_space->id);
+    return span && span->parent_space && span->parent_space->id && room(*span->parent_space->id);
 }
 
 } // namespace khaoz::worlddata::map

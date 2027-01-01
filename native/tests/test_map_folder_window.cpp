@@ -18,6 +18,7 @@
 #include "worlddata/map/scene_generation.hpp"
 #include "worlddata/map/scene_manifest.hpp"
 #include "worlddata/map/scoped_scene.hpp"
+#include "worlddata/map/surface_finding.hpp"
 #include "worlddata/map/terrain_window.hpp"
 #include "worlddata/map/verified_assets.hpp"
 
@@ -64,6 +65,8 @@ class both_formats {
         REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(graph));
         assets = std::get<std::shared_ptr<const verified_assets>>(std::move(graph));
         auto captured = scene_generation::capture(*map, assets);
+        if (const auto* failure = std::get_if<scene_capture_failure>(&captured); failure && failure->detail)
+            FAIL("reason " << static_cast<int>(failure->detail->reason));
         REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
         nine = std::get<std::shared_ptr<const scene_generation>>(std::move(captured));
     }
@@ -110,8 +113,18 @@ void write_pose(std::ostream& out, const std::optional<space_pose>& pose) {
         out << " at " << pose->x << ' ' << pose->y << ' ' << pose->z << ' ' << pose->yaw_radians << ' ' << pose->scale;
 }
 
+/// The storeys that the records of a window name.
+std::set<std::string_view> named_storeys(const scoped_scene& scene) {
+    std::set<std::string_view> names;
+    for (const auto& patch : scene.patches())
+        for (const auto& record : patch.patch->data().records)
+            if (const auto* prism = std::get_if<prism_domain>(&record.value))
+                names.insert(prism->storey_id.value_or(""));
+    return names;
+}
+
 /// Everything that a window holds of its ground. A floor without any cell is the one entry that may differ, and the
-/// digest over all patches of a floor stands only in format 9.
+/// digest over all patches of a floor stands only in format 9. So does a storey that nothing in the window names.
 std::string ground_of(const scoped_scene& scene, const scene_generation& nine) {
     const auto view = scene.surface_view();
     std::ostringstream out;
@@ -139,6 +152,10 @@ std::string ground_of(const scoped_scene& scene, const scene_generation& nine) {
         write_pose(out, record.pose);
         out << '\n';
     }
+    const auto storeys = named_storeys(scene);
+    for (const auto& storey : view.building.storeys)
+        if (storeys.contains(storey.id))
+            out << "storey " << storey.id << " of " << storey.instance.value_or("-") << ' ' << storey.version << '\n';
     out << "missing " << view.unavailable.size() << '\n';
     return out.str();
 }
@@ -238,10 +255,13 @@ void compare_window(const both_formats& map, const ground_box& box, compared_win
     CHECK((folder.scene != nullptr) == (pinned.scene != nullptr));
     counts.most.rounds = std::max(counts.most.rounds, ten->loads().rounds);
     counts.most.single = std::max(counts.most.single, ten->loads().single);
+    counts.most.names = std::max(counts.most.names, ten->loads().names);
     if (!folder.scene || !pinned.scene)
         return;
     const auto expected = ground_of(*pinned.scene, *map.nine);
     CHECK(ground_of(*folder.scene, *map.nine) == expected);
+    for (const auto& storey : folder.scene->surface_view().building.storeys)
+        CHECK(named_storeys(*folder.scene).contains(storey.id));
     const auto mesh = mesh_of(*pinned.scene);
     CHECK(mesh_of(*folder.scene) == mesh);
     CAPTURE(mesh);
@@ -281,7 +301,10 @@ TEST_CASE("a terrain window of a map folder has the ground and the mesh of forma
         CHECK(counts.equal > 0);
         MESSAGE(name << ": " << counts.equal << " equal, " << counts.with_ground << " with ground, " << counts.meshes
                      << " with a mesh, " << counts.later << " for a later step, at most " << counts.most.single
-                     << " loads in " << counts.most.rounds << " rounds after the first batch");
+                     << " loads in " << counts.most.rounds << " rounds after the first batch, " << counts.most.names
+                     << " of them names");
+        // Every row of a square that has been read leads to what it names.
+        CHECK(counts.most.names == 0);
         if (name == "river")
             river = counts;
     }
@@ -499,6 +522,7 @@ TEST_CASE("the ground of a map folder is filtered and counted as in format 9" *
     };
     static constexpr std::array floors_only{surface_role::support_floor}, ceilings_only{surface_role::ceiling},
         paint_only{surface_role::paint_override};
+    static constexpr std::array<std::string_view, 1> loft{"loft"}, outside{"outside"}, nobody{"nobody"};
     const filter filters[] = {
         {"nothing", [](space_scope&) {}},
         {"above 1 m", [](space_scope& scope) { scope.min_y = 1.0F; }},
@@ -511,6 +535,9 @@ TEST_CASE("the ground of a map folder is filtered and counted as in format 9" *
         {"no patch", [](space_scope& scope) { scope.limits.candidate_patches = 0; }},
         {"one patch", [](space_scope& scope) { scope.limits.candidate_patches = 1; }},
         {"three patches", [](space_scope& scope) { scope.limits.candidate_patches = 3; }},
+        {"the loft", [](space_scope& scope) { scope.space_ids = loft; }},
+        {"outside", [](space_scope& scope) { scope.space_ids = outside; }},
+        {"nobody", [](space_scope& scope) { scope.space_ids = nobody; }},
     };
     std::set<std::string_view> narrower;
     for (const auto name : public_maps) {
@@ -536,6 +563,20 @@ TEST_CASE("the ground of a map folder is filtered and counted as in format 9" *
     CHECK((narrower.contains("above 1 m") || narrower.contains("above 4 m")));
     CHECK((narrower.contains("below 0 m") || narrower.contains("below -2 m")));
     CHECK((narrower.contains("floors") || narrower.contains("ceilings")));
+    CHECK(narrower.contains("the loft"));
+
+    // The row of a floor can name its room, and then no record has to.
+    const both_formats yard("yard");
+    const auto* ledge = yard.nine->surface("ledge");
+    REQUIRE((ledge != nullptr && ledge->row->indoor_span.has_value()));
+    auto scope = scope_of({-64, -64, 64, 64}).surfaces;
+    const auto is_wanted = [&](std::span<const std::string_view> rooms) {
+        scope.space_ids = rooms;
+        return wanted_patches(scope)(surface_index_entry{}, *ledge);
+    };
+    static constexpr std::array<std::string_view, 1> parent{"exterior"};
+    CHECK(is_wanted(parent));
+    CHECK_FALSE(is_wanted(nobody));
 }
 
 TEST_CASE("a slot without ground and a floor are described as in format 9" * doctest::test_suite("map_folder_window")) {
@@ -937,18 +978,75 @@ TEST_CASE("an answer does not depend on what was read before" * doctest::test_su
         CHECK(middle.contains(id));
 }
 
-TEST_CASE("ground that names a storey is refused and not given without it" * doctest::test_suite("map_folder_window")) {
-    const both_formats map("cave");
+TEST_CASE("a window that begins where a room ends still finds the room" * doctest::test_suite("map_folder_window")) {
+    // The room fills its square, and the page of no other square names it. The windows lie in the next square alone,
+    // once behind the border and once behind the corner.
+    const auto home = patch_key("floor", 0, -1);
+    const auto reference = [&](const std::string& id) { return R"({"id":")" + id + R"(","anchor":)" + home + "}"; };
+    const auto space = [](const std::string& id, const std::string& kind_and_parent) {
+        return R"({"type":"space","id":")" + id + R"(","kind":)" + kind_and_parent +
+               R"(,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]})";
+    };
+    const std::vector<std::string> room{
+        space("outside", R"(1,"parent":null)"), space("room", R"(2,"parent":)" + reference("outside")),
+        R"({"type":"prism","id":"room-ring","payloadVersion":1,"space":)" + reference("room") + R"(,"parent":)" +
+            reference("outside") +
+            R"(,"instanceId":"","storeyId":"one","footprint":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},)"
+            R"("heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},)"
+            R"("rects":[{"minX":"0","minZ":"-64","maxX":"64","maxZ":"0"}],"rings":[]},"lowerY":1,"upperY":3.5})"};
+    constexpr level_cells whole{0, 64};
+    const moved_ground made(
+        {0, 0, 0, 0, 1},
+        {{"floor", 0, {}, {}, -1, whole, room}, {"floor", 1, {}, {}, -1, whole}, {"floor", 1, {}, {}, -2, whole}}, {},
+        "one");
+    const both_formats map(made);
+    compared_windows counts;
+    for (const bool corner : {false, true})
+        for (const double steps : {0.0, 0.5, 2.0, 4.0}) {
+            CAPTURE(corner);
+            CAPTURE(steps);
+            const double side = 64 + steps / pose_quantum;
+            const ground_box window{side, corner ? side : 20.0, 74, corner ? 74.0 : 30.0};
+            compare_window(map, window, counts);
+            const auto scope = scope_of(window);
+            // Up to the margin of a window the home of the room is one of its squares. Further away only the search
+            // under the next patch finds it, which goes one cell wider.
+            CHECK(squares_touched(scope.draw).first.x == (steps > 2 ? 1 : 0));
+            const auto ten = map.ten();
+            const auto folder = acquire_scene(scene_manifest{}, ten, scope, {});
+            REQUIRE(folder.scene);
+            const auto view = folder.scene->surface_view();
+            CHECK(std::ranges::any_of(view.records, [](const auto& row) { return row.reference.id == "room"; }));
+        }
+    CHECK(counts.with_ground == 8);
+}
+
+TEST_CASE("a window that asks for a room finds a patch that only the record of another one puts into it" *
+          doctest::test_suite("map_folder_window")) {
+    // The outline of the room ends at the border, and the patch on the other side has no record at all.
+    const auto east = patch_key("floor", 1, -1);
+    const auto room = R"({"id":"room","anchor":)" + east + "}";
+    std::string cells;
+    for (std::int32_t z = 28; z < 36; ++z)
+        cells.append(cells.empty() ? "" : ",").append(std::to_string(z * square_metres));
+    ground_strip with_room{"floor", 1};
+    with_room.records = {
+        R"({"type":"space","id":"room","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]})",
+        R"({"type":"footprint","id":"room-cells","space":)" + room + ",\"lattice\":" + east + ",\"slotCells\":[" +
+            cells +
+            R"(],"lower":{"kind":0,"surfaceId":"floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}})"};
+    const moved_ground made({0, 0, 0, 0, 1}, {{"floor", 0}, with_room, {"floor", 2}});
+    const both_formats map(made);
+    const std::array<std::string_view, 1> asked{"room"}, nobody{"nobody"};
+    auto scope = scope_of({10, 30, 150, 34}).surfaces;
+    const auto patches = [&](const scene_source& source, std::span<const std::string_view> rooms) {
+        scope.space_ids = rooms;
+        return ask_ground(source, *map.nine, scope).patches;
+    };
     const auto ten = map.ten();
-    const std::array floors{ten->surface("outer")};
-    REQUIRE(floors.front() != nullptr);
-    auto opened = ten->ground()->open(scope_of({0, -8, 8, 0}).surfaces, {.floors = floors});
-    REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(opened));
-    const auto found = std::get<std::unique_ptr<acquisition_source>>(opened)->find();
-    const auto* refused = std::get_if<refusal>(&found.value);
-    REQUIRE(refused != nullptr);
-    CHECK(of_a_later_step(*refused));
-    CHECK(refused->field_path().view() == "Storeys");
+    CHECK(patches(*map.nine, asked) == 2);
+    CHECK(patches(*ten, asked) == 2);
+    CHECK(patches(*ten, nobody) == 0);
 }
 
 TEST_CASE("a question about ground that nobody has read names what is missing, and never says that nothing is there" *

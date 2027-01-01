@@ -81,6 +81,10 @@ const standalone_transform* folder_scene_source::pose(scene_dependency_key key) 
     return loads_->settled([&](folder_scene_rows& rows) { return rows.pose(key); });
 }
 
+const prefab_storey* folder_scene_source::storey(std::string_view id) const {
+    return loads_->settled([&](folder_scene_rows& rows) { return rows.storey(id); });
+}
+
 bool folder_scene_source::is_global(scene_dependency_key) const { not_in_this_step("IsGlobal"); }
 
 std::vector<scene_dependency_key> folder_scene_source::touching(scene_box box, scene_channels channels,

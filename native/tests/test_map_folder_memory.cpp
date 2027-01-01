@@ -498,6 +498,33 @@ TEST_CASE("the tables that say what touches a patch charge what they take") {
         CHECK(pair_loads.settled([&](folder_scene_rows& rows) { return rows.around(asked); }).size() == 2);
         CHECK(watch.uncharged() <= small_change);
     }
+    {
+        // The patches of a window that asks for a room are looked up together. Everything is read before.
+        const map_trace::scratch_folder place;
+        const dense_world world(place.path, {12, 12, 0});
+        const auto folder = place.path.u8string();
+        const auto many = std::make_shared<folder_scene_loads>(std::string(folder.begin(), folder.end()),
+                                                               models_of("yard"), 1ULL << 40U);
+        const folder_ground wide(many);
+        std::vector<const map_surface*> all_floors;
+        for (const auto& floor : many->rows().settings_floors())
+            all_floors.push_back(&floor);
+        const std::array<std::string_view, 1> nobody{"nobody"};
+        space_scope whole{{0, 0}, {1, 1}, {767, 767}, {}, {}, roles, {}, {}};
+        whole.limits.candidate_patches = 1000;
+        for (const bool by_room : {false, true}) {
+            if (by_room)
+                whole.space_ids = nobody;
+            auto answer = wide.open(whole, {.floors = all_floors});
+            REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(answer));
+            const charge_watch watch(many->budget());
+            const auto inside = std::get<std::unique_ptr<acquisition_source>>(answer)->find();
+            REQUIRE(std::holds_alternative<acquisition_discovery>(inside.value));
+            CHECK(std::get<acquisition_discovery>(inside.value).found.patches.empty() == by_room);
+            if (by_room)
+                CHECK(watch.uncharged() <= small_change);
+        }
+    }
     // A session that has read everything and finds no room for its own rows does not blame the system.
     auto next = ground.open(scope, {.floors = floors});
     REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(next));

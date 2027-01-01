@@ -60,6 +60,20 @@ bool folder_reading::reach_read(square_place square) const noexcept {
     return region != nullptr ? region->reach_read : squares_.state(square) != square_state::not_loaded;
 }
 
+std::optional<square_place> folder_reading::led_to(thing_kind kind, std::string_view id) const noexcept {
+    for (const auto& row : read_) {
+        const auto* region = row.parts.has(square_part::reach) ? squares_.region(region_of(row.place)) : nullptr;
+        if (region == nullptr || !region->reach)
+            continue;
+        const auto names = region->reach->names_of(row.place);
+        const auto before = [](const name_entry& a, const name_entry& b) { return page_before(a, b); };
+        const auto at = std::ranges::lower_bound(names, name_entry{row.place, {}, id, kind}, before);
+        if (at != names.end() && at->kind == kind && at->id == id)
+            return at->owner;
+    }
+    return std::nullopt;
+}
+
 std::span<const reach_entry> folder_reading::reaching(square_place square) {
     note(square, square_part::reach);
     const auto* region = squares_.region(region_of(square));

@@ -109,13 +109,14 @@ class field_sheet {
     [[nodiscard]] std::vector<uint8_t> far_from_rest() const {
         std::vector<khaoz_nav_leg_body> bodies;
         for (const auto& point : points())
-            for (const auto& at_rest : point.rests) {
-                if (!at_rest)
-                    continue;
-                for (const double off : {-0.5371, -0.4637, -0.1713, 0.3129})
-                    for (const int level : {0, 1})
-                        bodies.push_back(leg_body(point, {level}, *at_rest + static_cast<float>(off * body_.height())));
-            }
+            for (const auto& at_rest : point.rests)
+                if (at_rest) {
+                    const float height = *at_rest;
+                    for (const double off : {-0.5371, -0.4637, -0.1713, 0.3129})
+                        for (const int level : {0, 1})
+                            bodies.push_back(
+                                leg_body(point, {level}, height + static_cast<float>(off * body_.height())));
+                }
         std::vector<uint8_t> said;
         for (const auto& verdict : check(bodies))
             said.push_back(verdict.verdict);

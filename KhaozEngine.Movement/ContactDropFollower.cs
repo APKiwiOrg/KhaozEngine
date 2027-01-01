@@ -30,16 +30,22 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
     {
         if (_terrain is not null)
             return _terrain.Tick(body, tuning, run, dt, context, playerInput, out complete, out replan);
-        RangeSteering steering = Step(body, tuning, run, dt, context, playerInput, out complete, out replan);
-        if (steering.Status == RangeMoveStatus.Blocked && pieces is { IsLost: true })
+        try
         {
-            // A dead path world is no obstacle. Planning a route on the ground is what tells the host.
-            replan = body.Grounded && !body.Swimming;
-            steering = Hold(replan ? RangeMoveStatus.Following : RangeMoveStatus.Suspended);
+            RangeSteering steering = Step(body, tuning, run, dt, context, playerInput, out complete, out replan);
+            if (steering.Status == RangeMoveStatus.Blocked && pieces is { IsLost: true })
+            {
+                // A dead path world is no obstacle. Planning a route on the ground is what tells the host.
+                replan = body.Grounded && !body.Swimming;
+                steering = Hold(replan ? RangeMoveStatus.Following : RangeMoveStatus.Suspended);
+            }
+            return steering;
         }
-        // Without a proof the body stays, and may do so for ever.
-        if (_execution is null) pieces?.LetGo();
-        return steering;
+        finally
+        {
+            // Without a proof the body stays, and may do so for ever. One on its way needs its landing after an exception too.
+            if (_execution is null) pieces?.LetGo();
+        }
     }
 
     RangeSteering Step(in MoveState body, in MoveTuning tuning, bool run, float dt,
@@ -47,7 +53,9 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
     {
         complete = replan = false;
         Vector3 feet = Feet(body, tuning);
-        if (_execution is not null && !_execution.Matches(body, run, dt, context.NavigationFrame)) _interrupted = true;
+        // Another action on the ground ends the hold and can leave the body just as it was.
+        if (_execution is not null &&
+            (pieces is { IsHeld: false } || !_execution.Matches(body, run, dt, context.NavigationFrame))) _interrupted = true;
         if (_interrupted)
         {
             replan = body.Grounded && !body.Swimming;

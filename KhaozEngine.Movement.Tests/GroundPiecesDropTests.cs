@@ -297,7 +297,7 @@ public sealed class GroundPiecesDropTests
     {
         using var scene = new PiecesDrop(cut: 3, roofed: true);
         GroundNavigation map = scene.Pieces.Navigation;
-        (NavPath path, NavWorldDrop drop) = Read();
+        (NavPath path, _, NavWorldDrop drop) = Drop(map);
         Assert.False(drop.Lands(Below));
 
         Assert.Equal(0u, scene.Pieces.Edit(scene.Landing).reason);
@@ -306,7 +306,7 @@ public sealed class GroundPiecesDropTests
         Assert.Equal(0UL, scene.Pieces.OldBlocks.drops);
         Assert.Equal(NavRouteAnswer.Unknown, map.Map.Routes.Drop(path, path.Waypoints.Count - 1, out _));
 
-        (path, drop) = Read();
+        (path, _, drop) = Drop(map);
         Assert.True(drop.TakeHold());
         path.LetGo();
         scene.Pieces.Unload([.. scene.Pieces.Blocks]);
@@ -319,14 +319,6 @@ public sealed class GroundPiecesDropTests
         drop.LetGo();
         Assert.False(drop.Lands(Below));
         Assert.Equal(0UL, scene.Pieces.OldBlocks.drops);
-
-        (NavPath, NavWorldDrop) Read()
-        {
-            NavPath route = map.Planner.FindPath(Above, Below, map.AgentRadius, PathQueryBudget.Default);
-            Assert.Equal(NavRouteAnswer.Yes, map.Map.Routes.Drop(route, route.Waypoints.Count - 1, out NavRouteDrop found));
-            Assert.Equal((Above, Below), (found.Traversal.StartFeet, found.Traversal.LandingFeet));
-            return (route, Assert.IsType<NavWorldDrop>(found.World));
-        }
     }
 
     [Fact]
@@ -334,37 +326,69 @@ public sealed class GroundPiecesDropTests
     {
         using var scene = new PiecesDrop(cut: 3);
         GroundNavigation map = scene.Pieces.Navigation;
-        NavPath route = map.Planner.FindPath(Above, Below, map.AgentRadius, PathQueryBudget.Default);
-        Assert.Equal(NavRouteAnswer.Yes, map.Map.Routes.Drop(route, route.Waypoints.Count - 1, out NavRouteDrop drop));
-        NavWorldDrop pieces = Assert.IsType<NavWorldDrop>(drop.World);
+        (_, NavDropTraversal traversal, NavWorldDrop pieces) = Drop(map);
         // A plate that the map does not know lies on the floor.
         using var covered = new ContactDropFixture(install: (world, builder) =>
             ContactNavigationFixture.Box(world, builder, "plate", new(0, 0, -8), new(8, 1, 8)));
 
-        RangeMoveStatus Tick(GroundMoveContext context) => new ContactDropFollower(map, drop.Traversal, pieces)
-            .Tick(Standing(Above), Tuning, false, PiecesWalk.Dt, context, null, out _, out _).Status;
+        RangeMoveStatus Tick(GroundMoveContext context, float dt) => new ContactDropFollower(map, traversal, pieces)
+            .Tick(Standing(Above), Tuning, false, dt, context, null, out _, out _).Status;
 
-        Assert.Equal(RangeMoveStatus.Blocked, Tick(covered.Context));
+        Assert.Equal(RangeMoveStatus.Blocked, Tick(covered.Context, PiecesWalk.Dt));
         Assert.False(pieces.IsHeld);
-        Assert.Equal(RangeMoveStatus.Dropping, Tick(scene.Context));
+        // The preview would have more ticks than it can count.
+        Assert.Throws<ArgumentOutOfRangeException>(() => Tick(scene.Context, 1e-10f));
+        Assert.False(pieces.IsHeld);
+        Assert.Equal(RangeMoveStatus.Dropping, Tick(scene.Context, PiecesWalk.Dt));
         Assert.True(pieces.IsHeld);
     }
 
     [Fact]
-    public void ABodyThatDoesSomethingElseInItsRunEndsTheHold()
+    public void ABodyInTheAirKeepsItsHoldThroughAnException()
+    {
+        using var scene = new PiecesDrop(cut: 3);
+        (_, NavDropTraversal traversal, NavWorldDrop pieces) = Drop(scene.Pieces.Navigation);
+        var follower = new ContactDropFollower(scene.Pieces.Navigation, traversal, pieces);
+        MoveState body = Standing(Above);
+        for (int tick = 0; tick < 10 && body.Grounded; tick++)
+            body = NpcGroundMovement.Step(body, Tick(Tuning), false, PiecesWalk.Dt, Tuning, scene.Context);
+        Assert.False(body.Grounded);
+
+        Assert.ThrowsAny<ArgumentException>(() => Tick(Tuning with { WalkSpeed = float.NaN }));
+
+        Assert.True(pieces.IsHeld);
+        Assert.Equal(RangeMoveStatus.Dropping, Tick(Tuning).Status);
+
+        RangeSteering Tick(MoveTuning tuning)
+            => follower.Tick(body, tuning, false, PiecesWalk.Dt, scene.Context, null, out _, out _);
+    }
+
+    [Theory]
+    [InlineData("jump", true)]
+    [InlineData("jump", false)]
+    [InlineData("root", true)]
+    [InlineData("root", false)]
+    public void ABodyThatIsStoppedInItsRunEndsTheHoldAndNeverLeavesWithoutOne(string stop, bool changes)
     {
         using var scene = new PiecesDrop(cut: 3);
         PiecesWalk walk = scene.From(Above, scene.Pieces.Navigation);
         Assert.Equal(RangeMoveStatus.Dropping, walk.Tick().Status);
         Assert.True(walk.Body.Grounded);
-        scene.Pieces.Unload(scene.Source, scene.Landing);
-        Assert.Equal(1UL, scene.Pieces.OldBlocks.drops);
+        if (changes)
+        {
+            scene.Pieces.Unload(scene.Source, scene.Landing);
+            Assert.Equal(1UL, scene.Pieces.OldBlocks.drops);
+        }
 
-        walk.Body = walk.Body with { JumpBufferRemaining = 0.1f };
+        MoveState stopped = stop == "jump" ? walk.Body with { JumpBufferRemaining = 0.1f } : walk.Body with { SpeedScale = 0f };
+        walk.Mover.Tick(stopped, Tuning, Floor, 0.01f, false, PiecesWalk.Dt, scene.Context);
 
-        Assert.Equal(RangeMoveStatus.Suspended, walk.Mover.Tick(walk.Body, Tuning, Floor, 0.01f, false,
-            PiecesWalk.Dt, scene.Context).Status);
         Assert.Equal(0UL, scene.Pieces.OldBlocks.drops);
+        if (changes) scene.Pieces.LoadAll();
+        // The mover gets the body back as it was before the stop.
+        for (int tick = 0; tick < 30 && walk.Body.Grounded; tick++) walk.Tick();
+        scene.Pieces.Unload(scene.Source, scene.Landing);
+        Assert.Equal(walk.Body.Grounded ? 0UL : 1UL, scene.Pieces.OldBlocks.drops);
     }
 
     [Theory]
@@ -389,5 +413,14 @@ public sealed class GroundPiecesDropTests
 
         Assert.Equal(RangeMoveStatus.UnsupportedTransition, walk.Go(120)[^1].Status);
         Assert.Equal(fixture.From.Y, walk.Feet.Y, 1);
+    }
+
+    /// <summary>The drop from the ledge to the floor on a route that was just found.</summary>
+    private static (NavPath Route, NavDropTraversal Traversal, NavWorldDrop Pieces) Drop(GroundNavigation map)
+    {
+        NavPath route = map.Planner.FindPath(Above, Below, map.AgentRadius, PathQueryBudget.Default);
+        Assert.Equal(NavRouteAnswer.Yes, map.Map.Routes.Drop(route, route.Waypoints.Count - 1, out NavRouteDrop drop));
+        Assert.Equal((Above, Below), (drop.Traversal.StartFeet, drop.Traversal.LandingFeet));
+        return (route, drop.Traversal, Assert.IsType<NavWorldDrop>(drop.World));
     }
 }

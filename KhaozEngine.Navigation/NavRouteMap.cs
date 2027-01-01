@@ -12,7 +12,8 @@ internal enum NavRouteAnswer : byte
     /// <summary>A block is missing, or the map changed around the question.</summary>
     Unknown,
 
-    /// <summary>Nothing under the feet tells the level. In the middle of a waypoint something always does.</summary>
+    /// <summary>Nothing under the feet tells the level. In the middle of a waypoint something does,
+    /// for feet within half the body's height of the height at rest.</summary>
     Unsure,
 }
 

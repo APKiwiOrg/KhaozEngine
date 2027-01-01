@@ -509,12 +509,15 @@ route's own map. Compare it with other waypoints of that route and do not index 
 #### A profile over loaded blocks
 
 Inside the engine a `GroundNavigation` can also stand on a [path world](../native/README.md#path-worlds), whose blocks
-a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet. A profile with
-drops (`MaxDropMetres` above zero) refuses it with `NotSupportedException` and keeps its whole map, because a walk over
-blocks would end at the edge of each drop. While every block that a mover asks about is loaded, `MoveToRange` and
-`GroundPursuit` walk as on the whole map, bit for bit, with two exceptions. A sliced plan can be ready on another call,
-because its work units differ. And where floors lie so near above each other that nothing beside the middle of a column
-tells the level, a mover goes to that middle first and can lose a few ticks.
+a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet. A profile
+with drops (`MaxDropMetres` above zero) refuses it with `NotSupportedException` and keeps its whole map, because a
+walk over blocks would end at the edge of each drop. While every block that a mover asks about is loaded,
+`MoveToRange` and `GroundPursuit` walk as on the whole map, bit for bit, with two exceptions. A sliced plan can be
+ready on another call, because its work units differ. And where a deck lies so near above the floor that nothing
+beside the middle of a column tells the level, a mover with `CarryThroughStraightRuns` steps onto each middle. That
+costs up to a tenth of its ticks with feet a centimetre off the height at rest, and can double them the farther off
+the feet are. Farther off it can stop on a waypoint until its feet come nearer, and only `RouteApproachOptions.Stall`
+ends that.
 
 - `Space` and `WholeSpace` are null, and no copy of the map is kept in C#. `NavWaypoint.Layer` counts the changes of
   level along the route. Callers that already require a whole bake read its graph's space.

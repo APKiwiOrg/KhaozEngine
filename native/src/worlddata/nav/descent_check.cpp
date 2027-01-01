@@ -2,7 +2,12 @@
 #include "descent_file.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
+#include <optional>
+#include <string_view>
+#include <utility>
 
 namespace khaoz::worlddata::nav {
 namespace {
@@ -12,6 +17,50 @@ constexpr unsigned every_set = unsigned{KHAOZ_NAV_FACE_ON_WAY} | KHAOZ_NAV_FACE_
 
 bool finite(khaoz_nav_vector vector) noexcept {
     return std::isfinite(vector.x) && std::isfinite(vector.y) && std::isfinite(vector.z);
+}
+
+/// Takes the next character from a text in UTF-8, or nothing where its bytes are none.
+std::optional<char32_t> take_character(std::string_view& text) {
+    constexpr std::array<char32_t, 5> least{0, 0, 0x80, 0x800, 0x10000};
+    const auto first = static_cast<unsigned char>(text.front());
+    const auto size = static_cast<std::size_t>(std::max(std::countl_one(first), 1));
+    if (size > 4 || size > text.size() || std::countl_one(first) == 1)
+        return {};
+    char32_t letter = size == 1 ? first : first & (0x7fU >> size);
+    for (const char next : text.substr(1, size - 1)) {
+        const auto byte = static_cast<unsigned char>(next);
+        if (std::countl_one(byte) != 1)
+            return {};
+        letter = letter << 6U | (byte & 0x3fU);
+    }
+    if (letter < least.at(size) || letter > 0x10ffff || (letter >= 0xd800 && letter < 0xe000))
+        return {};
+    text.remove_prefix(size);
+    return letter;
+}
+/// What char.IsWhiteSpace of .NET says, because MovementSupportKey there takes no name of these alone.
+bool is_white_space(char32_t letter) noexcept {
+    constexpr std::array<std::pair<char32_t, char32_t>, 10> spaces{{{0x09, 0x0d},
+                                                                    {0x20, 0x20},
+                                                                    {0x85, 0x85},
+                                                                    {0xa0, 0xa0},
+                                                                    {0x1680, 0x1680},
+                                                                    {0x2000, 0x200a},
+                                                                    {0x2028, 0x2029},
+                                                                    {0x202f, 0x202f},
+                                                                    {0x205f, 0x205f},
+                                                                    {0x3000, 0x3000}}};
+    return std::ranges::any_of(spaces, [&](const auto& row) { return letter >= row.first && letter <= row.second; });
+}
+bool is_name(std::string_view text) {
+    bool named = false;
+    while (!text.empty()) {
+        const auto letter = take_character(text);
+        if (!letter)
+            return false;
+        named = named || !is_white_space(*letter);
+    }
+    return named;
 }
 
 /// The records of one block against its links and against themselves.
@@ -190,11 +239,8 @@ void check_descents(const square_facts& facts, uint32_t body, uint32_t section) 
         record_check(block.bodies[body].descents, names, {section, body, place.x * block_side, place.z * block_side})
             .run(block.columns(body), block.bodies[body], used);
     }
-    const auto named = [](const std::string& name) {
-        return std::ranges::any_of(name, [](char letter) { return static_cast<unsigned char>(letter) > ' '; });
-    };
     for (const auto& owner : names.owners)
-        if (!named(owner.world) || !named(owner.local))
+        if (!is_name(owner.world) || !is_name(owner.local))
             refuse_piece(KHAOZ_NAV_PIECE_REASON_VALUE, square);
     const auto ascends = [](const shape_owner& a, const shape_owner& b) { return !(a < b); };
     if (std::ranges::adjacent_find(names.owners, ascends) != names.owners.end() ||

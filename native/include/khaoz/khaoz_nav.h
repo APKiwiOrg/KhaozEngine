@@ -333,7 +333,8 @@ enum khaoz_nav_face_set {
     KHAOZ_NAV_FACE_TARGET = 32  /* joined to the target within its column */
 };
 
-/* The names of what a face belongs to, as their bytes in UTF-8. The names of a list follow one another. */
+/* The names of what a face belongs to, as their bytes in UTF-8. The names of a list follow one another. One of white */
+/* space alone, as .NET counts it, is refused as VALUE. */
 typedef struct khaoz_nav_shape_owner {
     uint32_t world_bytes, local_bytes;
 } khaoz_nav_shape_owner;

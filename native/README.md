@@ -3350,7 +3350,7 @@ over the shapes themselves, so a body compares the live shapes with what the bak
 the records of each map as `khaoz_nav_descents`, in any order and with a face again for each drop that passes it. The
 file has them once for each block of the source, in the order of the links, so a record needs no name of its own:
 
-- **Names.** The owners of the faces, each as the bytes of two names, and whether the shapes drift, which means that
+- **Names.** The owners of the faces, each as the bytes of two names in UTF-8, and whether the shapes drift, which means that
   they can hold a corner off its authored place.
 - **Points.** Each corner once. One that floats hold exactly takes 12 bytes, every other one 24.
 - **Faces.** Each face once for each block. Ground comes first and goes by its address and part at its source and by
@@ -3363,7 +3363,8 @@ file has them once for each block of the source, in the order of the links, so a
 
 The reader refuses a drop down a slope without a record and a record without such a drop as
 `KHAOZ_NAV_PIECE_REASON_DESCENT`. It also refuses a face, point or owner that nothing uses, two faces of one name, a
-set of a drop that is empty or does not fit its others, and a rectangle without both ends. Of every solid that a record
+set of a drop that is empty or does not fit its others, a rectangle without both ends, and a name that is no UTF-8 or
+holds nothing but what .NET counts as white space, which no owner there can have. Of every solid that a record
 has, a face lies on the way, and of one with flat sides it has all that the block has. Of a mesh of loose triangles it
 has those over its way alone. A block holds at most 4,096
 faces for a body, and a drop 1,024. The writer checks the same and refuses two faces of one name that differ. The

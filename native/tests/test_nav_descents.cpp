@@ -480,6 +480,30 @@ TEST_SUITE("nav_descents") {
                 [&](auto& own, auto&) { own.faces[0].installed_owner = 9; });
         refuses(value, "an owner without a name", [&](auto&, auto& names) { names.owners[0].world = " \t"; });
         refuses(value, "an owner without a second name", [&](auto&, auto& names) { names.owners[0].local.clear(); });
+        struct named_bytes {
+            const char *what, *text;
+        };
+        for (const auto& [what, text] : {named_bytes{"a name of wide spaces", "\xc2\xa0\xe3\x80\x80"},
+                                         {"a byte that goes on nothing", "rock\x80"},
+                                         {"a character without its end", "rock\xe2\x82"},
+                                         {"a letter within a character", "\xe2\x82r"},
+                                         {"a zero in two bytes", "\xc0\x80"},
+                                         {"a zero in three bytes", "\xe0\x80\x80"},
+                                         {"half of a pair", "\xed\xa0\x80"},
+                                         {"a character past the last", "\xf4\x90\x80\x80"},
+                                         {"a character of five bytes", "\xf8\x88\x80\x80\x80"},
+                                         {"a byte that is none", "\xff"}}) {
+            refuses(value, what, [&, text = text](auto&, auto& names) { names.owners[0].world = text; });
+            refuses(value, what, [&, text = text](auto&, auto& names) { names.owners[0].local = text; });
+        }
+        // Letters beside spaces, of two, three and four bytes, and a control character.
+        for (const std::string_view text : {" \xc2\xa0r", "\xc3\xa9", "\xe2\x82\xac", "\xf0\x9f\x8c\x8b", "\x01"}) {
+            CAPTURE(text.size());
+            auto other = good;
+            for (auto& owner : other.names[0].owners)
+                owner.world = text;
+            CHECK(read_refusal(nav::write_square(other), expected).present == 0);
+        }
         refuses(value, "a place that is not finite", [&](auto& own, auto&) { own.rounds[0].position.x = endless; });
         refuses(value, "no rotation", [&](auto& own, auto&) { own.rounds[0].rotation = {}; });
         refuses(value, "a rotation that is not finite", [&](auto& own, auto&) { own.rounds[0].rotation[1] = endless; });

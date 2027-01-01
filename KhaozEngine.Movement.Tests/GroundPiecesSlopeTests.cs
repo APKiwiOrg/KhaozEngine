@@ -100,6 +100,35 @@ public sealed class GroundPiecesSlopeTests
     }
 
     [Fact]
+    public void ANameThatNoOwnerCanHaveIsRefusedByTheWriterAndNoOtherIs()
+    {
+        using var scene = new PiecesSlope(cut: 0);
+        PhysicsNavColumns ground = scene.Whole.Footprint.Columns;
+        var body = new khaoz_nav_square_body { numbers = GroundNativeMapBuilder.Body(scene.Whole) };
+        int[] spaces = [.. Enumerable.Range(0, 0x10000).Where(letter => char.IsWhiteSpace((char)letter))];
+        foreach (int letter in spaces.SelectMany(space => new[] { space - 1, space, space + 1 }).Distinct())
+        {
+            string name = ((char)letter).ToString();
+            bool owns = !char.IsWhiteSpace((char)letter);
+            Assert.Equal(owns, Record.Exception(() => new MovementSupportKey(name, name)) is null);
+
+            Assert.True(owns == Takes(name, "terrain") && owns == Takes("world", name), $"U+{letter:X4}");
+        }
+
+        bool Takes(string world, string local)
+        {
+            GroundNativeDescents records = GroundNativeDescents.Of(scene.Whole);
+            byte[] first = Encoding.UTF8.GetBytes(world), second = Encoding.UTF8.GetBytes(local);
+            Assert.Single(records.Owners);
+            records.Owners[0] = new() { world_bytes = (uint)first.Length, local_bytes = (uint)second.Length };
+            records.Names.Clear();
+            records.Names.AddRange([.. first, .. second]);
+            return PathWorldFixture.TryWrite(scene.Whole, ground, body, 0, 0, PathWorldPlace.AtTheOrigin(ground.Options),
+                ground.Water, records) is not null;
+        }
+    }
+
+    [Fact]
     public void SolidsKeepTheirOrderWhicheverDropPassesOneFirst()
     {
         // The first drops of the map pass only the second solid.

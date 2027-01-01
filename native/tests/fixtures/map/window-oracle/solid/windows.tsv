@@ -22,3 +22,5 @@ porch-only	seed-porch-south-plain.json	mixed	0.8	2.8	1.2	3.2	1	1	prefab/east/Rec
 porch-and-floor	seed-porch-south-plain.json	mixed	0.8	1.5	1.2	3.2	1	1	prefab/east/Record/long-wall,prefab/east/Record/stair-flight,prefab/east/Record/porch-room-boundary
 porch-only	seed-porch-south-turned-scaled.json	mixed	2.41164503	2.7672058	2.81164503	3.1672058	1	1	prefab/east/Record/long-wall,prefab/east/Record/stair-flight,prefab/east/Record/porch-room-boundary
 porch-and-floor	seed-porch-south-turned-scaled.json	mixed	1.77884022	1.27048168	2.81164503	3.1672058	1	1	prefab/east/Record/long-wall,prefab/east/Record/stair-flight,prefab/east/Record/porch-room-boundary
+through-line-wall	seed-through-line-wall.json	mixed	.25	.75	.75	1.25	1	0	wall-two
+through-line-ceiling-bound	seed-through-line-ceiling-bound.json	mixed	.25	.75	.75	1.25	1	0	wall-two

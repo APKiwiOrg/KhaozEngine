@@ -2022,6 +2022,8 @@ if(BUILD_TESTING)
         --test-suite=map_window_oracle_moved_walls)
     khaoz_add_doctest(worlddata.MapWindowOracleUnreadWalls 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_unread_walls)
+    khaoz_add_doctest(worlddata.MapWindowOracleWallThroughLine 2 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_wall_through_line)
     khaoz_add_doctest(worlddata.MapWindowOracleLongStairs 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_long_stairs)
     khaoz_add_doctest(worlddata.MapWindowOraclePorches 2 TARGET khaoz_native_map_seed_tests
@@ -2049,7 +2051,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_plants.cpp" APPEND
         PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWindowOracle worlddata.MapWindowOracleSeeds worlddata.MapWindowOracleMixed
-        worlddata.MapWindowOracleMovedWalls worlddata.MapWindowOracleUnreadWalls
+        worlddata.MapWindowOracleMovedWalls worlddata.MapWindowOracleUnreadWalls worlddata.MapWindowOracleWallThroughLine
         worlddata.MapWindowOracleLongStairs worlddata.MapWindowOraclePorches worlddata.MapWindowOracleSoftOutline
         worlddata.MapWindowOraclePresence worlddata.MapWindowOraclePlacedGeometry worlddata.MapWindowOracleCarrierControls
         worlddata.MapWindowOracleSeamStair worlddata.MapWindowOracleDegenerate worlddata.MapWindowOracleFilters
@@ -2075,6 +2077,8 @@ if(BUILD_TESTING)
             seed-stair-diagonal-near.json
             seed-stair-straight-far.json
             seed-stair-straight-near.json
+            seed-through-line-ceiling-bound.json
+            seed-through-line-wall.json
             seed-unseen-strip.json
             windows.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/solid/${fixture}"

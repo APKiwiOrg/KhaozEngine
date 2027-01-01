@@ -349,6 +349,16 @@ TEST_CASE("a translated wall crosses a window that reads no patch of its strip" 
     compare_solid_cases("unread-wall");
 }
 
+TEST_CASE("an aside patch reached through a wall line still supplies its own wall" *
+          doctest::test_suite("map_window_oracle_wall_through_line")) {
+    compare_solid_cases("through-line-wall");
+}
+
+TEST_CASE("an aside ceiling bound still supplies its own wall" *
+          doctest::test_suite("map_window_oracle_wall_through_line")) {
+    compare_solid_cases("through-line-ceiling-bound");
+}
+
 TEST_CASE("a small window holds the wall and its stairs between the ends" *
           doctest::test_suite("map_window_oracle_long_stairs")) {
     compare_solid_cases("long-stair");

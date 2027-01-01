@@ -11,7 +11,8 @@
 
 namespace khaoz::worlddata::map {
 
-/// The patches of a one-file map in the order of their keys, with every record and surface to be looked up.
+/// The patches of a map, or of the part that is read, in the order of their keys, with every record and surface to be
+/// looked up.
 class resident_records {
   public:
     struct row {
@@ -22,6 +23,7 @@ class resident_records {
 
     /// The surfaces are in the ordinal order of their names.
     resident_records(std::span<const surface_patch> patches, std::vector<ground_surface> surfaces);
+    resident_records(std::vector<const surface_patch*> patches, std::vector<ground_surface> surfaces);
 
     [[nodiscard]] std::span<const surface_patch* const> patches() const noexcept { return patches_; }
     /// The records patch by patch, each patch in its own order.

@@ -39,54 +39,17 @@ template <typename Result, typename Work> lattice_result<Result> guarded(const W
     }
 }
 
-/// MapSurfaceQuery.Subtract, with the pieces in C#'s order.
-class free_slots {
-  public:
-    free_slots(surface_slot_rect whole, surface_page_budget& budget) : ranges_{whole}, budget_(budget) {}
-
-    void subtract(surface_slot_rect cut) {
-        for (auto i = ranges_.size(); i-- > 0;) {
-            const auto range = ranges_[i];
-            if (!range.overlaps(cut))
-                continue;
-            ranges_.erase(ranges_.begin() + static_cast<std::ptrdiff_t>(i));
-            const auto x0 = std::max(range.min_x, cut.min_x);
-            const auto x1 = std::min(range.max_x, cut.max_x);
-            const auto z0 = std::max(range.min_z, cut.min_z);
-            const auto z1 = std::min(range.max_z, cut.max_z);
-            add({range.min_x, range.min_z, x0, range.max_z});
-            add({x1, range.min_z, range.max_x, range.max_z});
-            add({x0, range.min_z, x1, z0});
-            add({x0, z1, x1, range.max_z});
-        }
-    }
-    [[nodiscard]] const std::vector<surface_slot_rect>& ranges() const noexcept { return ranges_; }
-
-  private:
-    void add(surface_slot_rect piece) {
-        if (!piece.valid())
-            return;
-        require(budget_.before_range());
-        ranges_.push_back(piece);
-    }
-
-    std::vector<surface_slot_rect> ranges_;
-    surface_page_budget& budget_;
-};
-
 } // namespace
 
 surface_session::surface_session(generation_files files, const space_scope& scope,
                                  const surface_session_options& options)
-    : files_(std::move(files)), roles_(scope.roles.begin(), scope.roles.end()), scope_(scope),
+    : files_(std::move(files)), roles_(scope.roles.begin(), scope.roles.end()), wanted_(scope), scope_(scope),
       local_budget_(scope.limits.page_reads), shared_budget_(options.shared_budget),
       charge_skipped_rows_(options.charge_skipped_rows), scene_admission_(options.scene_admission),
       payloads_(options.payloads) {
     if (options.discovery_rows)
         discovery_rows_.emplace(options.discovery_rows->begin(), options.discovery_rows->end());
     scope_.roles = roles_;
-    if (scope.space_ids)
-        spaces_.insert(scope.space_ids->begin(), scope.space_ids->end());
 }
 
 surface_session_result surface_session::open(map_lease lease, const space_scope& scope,
@@ -126,35 +89,6 @@ page_answer<index_content> surface_session::index(std::string_view surface, cons
     auto answer = files_.page(surface, pages, row, account);
     pages_read_ += account.read;
     return answer;
-}
-
-bool surface_session::wanted(const surface_index_entry& entry, const map_surface& surface) const {
-    const auto& frame = surface.ground.frame;
-    const auto metres = [&](std::int32_t units) {
-        exact_value height;
-        exact_value result;
-        require(exact_value::make(units, 1, height));
-        require(frame_metres(frame, height, result));
-        return result;
-    };
-    const auto exact = [](float value) {
-        exact_value result;
-        require(exact_value::from_single(value, result));
-        return result;
-    };
-    const auto low = metres(entry.min_height_units);
-    const auto high = metres(entry.max_height_units);
-    if (scope_.min_y && high < exact(*scope_.min_y))
-        return false;
-    if (scope_.max_y && low > exact(*scope_.max_y))
-        return false;
-    if (!scope_.space_ids)
-        return true;
-    const auto asked = [&](std::string_view id) { return spaces_.contains(id); };
-    if (std::ranges::any_of(entry.space_ids, asked))
-        return true;
-    const auto& span = surface.row->indoor_span;
-    return span && span->parent_space && span->parent_space->id && asked(*span->parent_space->id);
 }
 
 void surface_session::reserve(patch_key_view key) {
@@ -211,7 +145,7 @@ void surface_session::find_on(const map_surface& surface, const membership_rect&
             surface_slot_rect slot{};
             require(slot_range(entry.key.view(), slot));
             empty.subtract(slot);
-            if (!entry.cells.overlaps(cells) || !wanted(entry, surface))
+            if (!entry.cells.overlaps(cells) || !wanted_(entry, surface))
                 continue;
             require_room(found, scope_.limits.candidate_patches);
             found.emplace(entry.key.view(), candidate{&entry, &entries.patches[i]});

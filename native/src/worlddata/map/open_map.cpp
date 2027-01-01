@@ -94,19 +94,8 @@ lattice_unit unit_of(root_rational value) { return {value.numerator, value.denom
 std::vector<map_surface> surfaces_of(const map_root& root) {
     std::vector<map_surface> rows;
     rows.reserve(root.surfaces().size());
-    for (const auto& row : root.surfaces()) {
-        if (!row.id || !row.frame)
-            throw std::logic_error("a root with a digest names every surface and its frame");
-        const auto& frame = *row.frame;
-        const lattice_frame lattice{unit_of(frame.cell_unit), unit_of(frame.height_unit),
-                                    static_cast<row_direction>(frame.row_direction)};
-        rows.push_back({{*row.id,
-                         {lattice, static_cast<std::uint8_t>(frame.datum)},
-                         static_cast<std::uint8_t>(row.role),
-                         static_cast<std::uint8_t>(row.presence_policy),
-                         row.paint_priority},
-                        &row});
-    }
+    for (const auto& row : root.surfaces())
+        rows.push_back(map_surface_of(row));
     const auto name = [](const map_surface& row) { return row.ground.id; };
     std::ranges::sort(rows, ordinal_less{}, name);
     if (const auto twice = std::ranges::adjacent_find(rows, {}, name); twice != rows.end())
@@ -166,6 +155,20 @@ const directory_cell* map_lease::directory(std::size_t row) const {
 
 const surface_patch* map_lease::embedded_patch(std::size_t row) const {
     return find_entry<patch_entry>(*blocks_, key_of(patch_kind, picture_->patches.at(row)))->patch.get();
+}
+
+map_surface map_surface_of(const root_surface& row) {
+    if (!row.id || !row.frame)
+        throw std::logic_error("a root with a digest names every surface and its frame");
+    const auto& frame = *row.frame;
+    const lattice_frame lattice{unit_of(frame.cell_unit), unit_of(frame.height_unit),
+                                static_cast<row_direction>(frame.row_direction)};
+    return {{*row.id,
+             {lattice, static_cast<std::uint8_t>(frame.datum)},
+             static_cast<std::uint8_t>(row.role),
+             static_cast<std::uint8_t>(row.presence_policy),
+             row.paint_priority},
+            &row};
 }
 
 const map_surface* map_lease::surface(std::string_view id) const noexcept {

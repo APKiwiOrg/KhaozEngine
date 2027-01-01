@@ -2,6 +2,7 @@
 
 #include "generation_files.hpp"
 #include "membership_coordinates.hpp"
+#include "surface_finding.hpp"
 #include "surface_payload_stamps.hpp"
 
 #include <map>
@@ -94,14 +95,13 @@ class surface_session {
     [[nodiscard]] page_answer<index_content> index(std::string_view surface, const directory_content& pages,
                                                    std::size_t row);
     void find_on(const map_surface& surface, const membership_rect& world, candidates& found, found_patches& result);
-    [[nodiscard]] bool wanted(const surface_index_entry& entry, const map_surface& surface) const;
     void reserve(patch_key_view key);
     [[nodiscard]] patch_answer payload(const candidate& found);
     [[nodiscard]] patch_answer answer(patch_key_view key);
 
     generation_files files_;
     std::vector<surface_role> roles_;
-    std::set<std::string, std::less<>> spaces_;
+    wanted_patches wanted_;
     space_scope scope_;
     surface_page_budget local_budget_;
     std::shared_ptr<surface_page_budget> shared_budget_;

@@ -261,7 +261,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/refusal_record.cpp
     map/surface_ranges.cpp
     map/surface_scope.cpp
-    map/surface_session.cpp
+    map/surface_finding.cpp map/surface_session.cpp
     map/surface_storage.cpp
     map/surface_storage_index.cpp
     map/terrain_overrides_value.cpp

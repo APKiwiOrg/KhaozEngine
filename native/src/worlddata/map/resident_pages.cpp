@@ -123,25 +123,13 @@ std::shared_ptr<const resident_pages> pages_of(const map_picture& picture) {
     const auto& root = *picture.root;
     const resident_records records(root.patches(), ground_of(picture));
     const auto incidents = incident_rows(records);
-    const auto rows = records.rows();
     const auto entry_of = [&](std::size_t place) {
         const auto* patch = records.patches()[place];
-        auto entry = index_entry_of(patch->data());
+        auto entry = index_entry_of(records, place, incidents[place]);
         const auto& digest = root.patch_digests()[static_cast<std::size_t>(patch - root.patches().data())];
         if (const auto* refused = std::get_if<refusal>(&digest))
             reject(*refused);
         entry.semantic_sha256 = tiles::digest_hex(*std::get_if<digest256>(&digest));
-        std::set<std::string_view, ordinal_less> spaces;
-        for (const auto& row : records.rows_of(place))
-            add_spaces(spaces, *row.record);
-        entry.incident_records.reserve(incidents[place].size());
-        for (const auto row : incidents[place]) {
-            const auto anchor = records.patches()[rows[row].patch]->data().key;
-            entry.incident_records.push_back(
-                {std::string(rows[row].record->id), {std::string(anchor.surface_id), anchor.slot_x, anchor.slot_z}});
-            add_spaces(spaces, *rows[row].record);
-        }
-        entry.space_ids.assign(spaces.begin(), spaces.end());
         entry.loaded = true;
         return resident_entry{std::move(entry), patch_content_cell::content(picture.root, patch)};
     };
@@ -188,6 +176,24 @@ surface_index_entry index_entry_of(const surface_patch_view& patch) {
     for (const auto& record : patch.records)
         entry.record_ids.emplace_back(record.id);
     std::ranges::sort(entry.record_ids, ordinal_less{});
+    return entry;
+}
+
+surface_index_entry index_entry_of(const resident_records& records, std::size_t place,
+                                   std::span<const std::uint32_t> touching) {
+    auto entry = index_entry_of(records.patches()[place]->data());
+    const auto rows = records.rows();
+    std::set<std::string_view, ordinal_less> spaces;
+    for (const auto& row : records.rows_of(place))
+        add_spaces(spaces, *row.record);
+    entry.incident_records.reserve(touching.size());
+    for (const auto row : touching) {
+        const auto anchor = records.patches()[rows[row].patch]->data().key;
+        entry.incident_records.push_back(
+            {std::string(rows[row].record->id), {std::string(anchor.surface_id), anchor.slot_x, anchor.slot_z}});
+        add_spaces(spaces, *rows[row].record);
+    }
+    entry.space_ids.assign(spaces.begin(), spaces.end());
     return entry;
 }
 

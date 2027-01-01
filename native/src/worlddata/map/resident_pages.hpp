@@ -1,8 +1,12 @@
 #pragma once
 
 #include "open_map.hpp"
+#include "resident_records.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <span>
 #include <variant>
 #include <vector>
 
@@ -21,5 +25,8 @@ resident_pages_of(const map_picture& picture) noexcept;
 
 /// Everything that an index says about a patch out of the patch alone. Throws not_exact.
 [[nodiscard]] surface_index_entry index_entry_of(const surface_patch_view& patch);
+/// The same with the rooms of the patch and with the records of other patches that touch it, given by their places.
+[[nodiscard]] surface_index_entry index_entry_of(const resident_records& records, std::size_t place,
+                                                 std::span<const std::uint32_t> touching);
 
 } // namespace khaoz::worlddata::map

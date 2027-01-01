@@ -10,12 +10,23 @@
 #include <utility>
 
 namespace khaoz::worlddata::map {
+namespace {
+
+std::vector<const surface_patch*> pointers_to(std::span<const surface_patch> patches) {
+    std::vector<const surface_patch*> pointers;
+    pointers.reserve(patches.size());
+    for (const auto& patch : patches)
+        pointers.push_back(&patch);
+    return pointers;
+}
+
+} // namespace
 
 resident_records::resident_records(std::span<const surface_patch> patches, std::vector<ground_surface> surfaces)
-    : surfaces_(std::move(surfaces)) {
-    patches_.reserve(patches.size());
-    for (const auto& patch : patches)
-        patches_.push_back(&patch);
+    : resident_records(pointers_to(patches), std::move(surfaces)) {}
+
+resident_records::resident_records(std::vector<const surface_patch*> patches, std::vector<ground_surface> surfaces)
+    : surfaces_(std::move(surfaces)), patches_(std::move(patches)) {
     std::ranges::sort(patches_, surface_detail::key_less{}, [](const auto* patch) { return patch->data().key; });
 
     starts_.reserve(patches_.size() + 1);

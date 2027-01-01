@@ -54,6 +54,9 @@ struct map_surface {
     const root_surface* row;
 };
 
+/// The surface that a row describes. The row has a name, a frame and known enums, and it outlives the answer.
+[[nodiscard]] map_surface map_surface_of(const root_surface& row);
+
 struct resident_pages;
 
 /// What a generation is, apart from the files it names. The numbers stand in the order of the root's lists.

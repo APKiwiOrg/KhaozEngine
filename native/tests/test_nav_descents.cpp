@@ -257,6 +257,20 @@ slope_records told_otherwise(const slope_records& records) {
     return other;
 }
 
+/// Gives a drop balls on its way until it has this many faces. Each of them is a solid of its own.
+void fill_up(slope_records& records, khaoz_nav_descent& drop, std::size_t faces) {
+    const auto given = records.faces_of(drop);
+    std::vector<khaoz_nav_descent_face> own(given.begin(), given.end());
+    auto ball = *std::ranges::find(records.faces, KHAOZ_NAV_FACE_SPHERE, &khaoz_nav_descent_face::kind);
+    while (own.size() < faces) {
+        ball.address = int64_t{1'000'000} * drop.from_x + static_cast<int64_t>(own.size());
+        own.push_back(ball);
+    }
+    drop.first_face = static_cast<uint32_t>(records.faces.size());
+    drop.face_count = static_cast<uint32_t>(own.size());
+    records.faces.insert(records.faces.end(), own.begin(), own.end());
+}
+
 } // namespace
 
 TEST_SUITE("nav_descents") {
@@ -547,13 +561,72 @@ TEST_SUITE("nav_descents") {
                 own.rounds.push_back(own.rounds.back());
             }
         });
-        refuses(KHAOZ_NAV_PIECE_REASON_COUNT, "more faces than a drop takes",
-                [&](auto& own, auto&) {
-                    auto& last = own.ways.back();
-                    last.use_count = nav::drop_faces_limit + 1;
-                    own.uses.resize(last.first_use + last.use_count, own.uses.back());
-                },
-                {18, 18});
+        const auto too_many = [](nav::descent_facts& own) {
+            auto& last = own.ways.back();
+            last.use_count = nav::drop_faces_limit + 1;
+            own.uses.resize(last.first_use + last.use_count, own.uses.back());
+        };
+        refuses(KHAOZ_NAV_PIECE_REASON_COUNT, "more faces than a drop takes", [&](auto& own, auto&) { too_many(own); });
+        // The count alone is enough, and nothing is read by it.
+        auto changed = good;
+        auto& own = changed.blocks[0].bodies[0].descents;
+        too_many(own);
+        const auto file = nav::write_square(changed);
+        const auto section = section_of(file);
+        const auto by_count = own.uses.size() * 3 + own.fringe.size();
+        CHECK(read_refusal(with_section(file, section.first(section.size() - by_count)), expected).reason ==
+              KHAOZ_NAV_PIECE_REASON_COUNT);
+    }
+
+    TEST_CASE("a drop takes as many faces as the limit says and a block as well, and not one more") {
+        const auto faces_with = [](const std::function<void(slope_records&)>& change) {
+            return given_map(hillside(), {0, 0}, [&](const nav::map& owner) {
+                auto records = nav_test::make_up_records(owner, false);
+                change(records);
+                return records;
+            });
+        };
+        struct face_counts {
+            std::size_t block, drop;
+        };
+        const auto goes_through = [](const given_map& given, face_counts faces) {
+            REQUIRE(given.refusal().present == 0);
+            const auto facts = given.facts();
+            const auto& own = facts.blocks[0].bodies[0].descents;
+            CHECK(own.faces.size() == faces.block);
+            CHECK(own.ways[0].use_count == faces.drop);
+            CHECK(read_refusal(nav::write_square(facts), nav_test::expected_of(facts)).present == 0);
+        };
+        const auto few = faces_with([](auto&) {}).facts().blocks[0].bodies[0].descents.faces.size();
+        const auto of_a_drop = [&](std::size_t faces) {
+            return faces_with([faces](auto& records) { fill_up(records, records.drops[0], faces); });
+        };
+        const auto own = of_a_drop(0).facts().blocks[0].bodies[0].descents.ways[0].use_count;
+        goes_through(of_a_drop(1024), {few + 1024 - own, 1024});
+        const auto refused = of_a_drop(1025).refusal();
+        CHECK(refused.reason == KHAOZ_NAV_PIECE_REASON_COUNT);
+        CHECK(refused.x == 12);
+        CHECK(refused.z == 4);
+        // The count comes first, so nobody puts the faces of such a drop together.
+        const auto torn = faces_with([](auto& records) {
+            fill_up(records, records.drops[0], 1025);
+            records.faces.back() = records.faces[records.faces.size() - 2];
+            records.faces.back().radius *= 2.0F;
+        });
+        CHECK(torn.refusal().reason == KHAOZ_NAV_PIECE_REASON_COUNT);
+
+        const auto of_a_block = [&](std::size_t faces) {
+            return faces_with([&, faces](auto& records) {
+                auto left = faces - few;
+                for (auto& drop : records.drops) {
+                    const auto more = std::min(left, nav::drop_faces_limit - drop.face_count);
+                    fill_up(records, drop, drop.face_count + more);
+                    left -= more;
+                }
+            });
+        };
+        goes_through(of_a_block(4096), {4096, 1024});
+        CHECK(of_a_block(4097).refusal().reason == KHAOZ_NAV_PIECE_REASON_COUNT);
     }
 
     TEST_CASE("a broken section of records gives no facts that write another one, and nothing reads past its end") {

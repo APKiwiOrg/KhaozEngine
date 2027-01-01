@@ -95,6 +95,8 @@ std::vector<given_descents::way_ends> given_descents::drops_in(const square_fact
         const auto to = stand_of({drop.to_layer, drop.to_x, drop.to_z});
         if (from.rank < 0 || to.rank < 0)
             refuse_piece(KHAOZ_NAV_PIECE_REASON_DESCENT, {map_section, body, from.x, from.z});
+        if (drop.face_count > drop_faces_limit)
+            refuse_piece(KHAOZ_NAV_PIECE_REASON_COUNT, {map_section, body, from.x, from.z});
         drops.push_back({from, to, i});
     }
     return drops;
@@ -127,10 +129,13 @@ class given_descents::block_records {
         : rows_(rows), owners_(owners), at_(at) {}
 
     [[nodiscard]] descent_facts make(std::span<const way_ends> drops) {
-        for (const auto& drop : drops)
-            name_faces(drop);
-        if (names_.size() > block_faces_limit || drops.size() > short_limit)
+        if (drops.size() > short_limit)
             refuse_piece(KHAOZ_NAV_PIECE_REASON_COUNT, at_);
+        for (const auto& drop : drops) {
+            name_faces(drop);
+            if (names_.size() > block_faces_limit)
+                refuse_piece(KHAOZ_NAV_PIECE_REASON_COUNT, at_);
+        }
         add_faces();
         for (const auto& drop : drops)
             add_way(drop);
@@ -250,8 +255,6 @@ class given_descents::block_records {
         way.first_use = static_cast<uint32_t>(facts_.uses.size());
         way.use_count = row.face_count;
         way.first_fringe = facts_.fringe.size();
-        if (row.face_count > drop_faces_limit)
-            refuse_piece(KHAOZ_NAV_PIECE_REASON_COUNT, source);
         for (const auto& face : faces_of(drop))
             facts_.uses.push_back({names_.at(name_of(face)).number, face.sets});
         std::ranges::sort(std::span(facts_.uses).subspan(way.first_use), {}, &face_use::face);

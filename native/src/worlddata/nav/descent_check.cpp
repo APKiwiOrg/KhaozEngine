@@ -114,8 +114,6 @@ class record_check {
         const auto holds = [&](int x, int z) { return within(way.x, way.width, x) && within(way.z, way.height, z); };
         if (!holds(0, 0) || !holds(link.dx, link.dz))
             refuse_piece(KHAOZ_NAV_PIECE_REASON_VALUE, source);
-        if (way.use_count > drop_faces_limit)
-            refuse_piece(KHAOZ_NAV_PIECE_REASON_COUNT, source);
         const auto columns = std::size_t{way.width} * std::size_t{way.height};
         if (columns % 8 != 0 && unsigned{facts_.fringe_of(way).back()} >> (columns % 8) != 0)
             refuse_piece(KHAOZ_NAV_PIECE_REASON_ORDER, source);

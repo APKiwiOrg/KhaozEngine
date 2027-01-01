@@ -155,6 +155,8 @@ struct record_rows {
         widths = input.planes<uint16_t>(drops);
         heights = input.planes<uint16_t>(drops);
         use_counts = input.planes<uint16_t>(drops);
+        if (std::ranges::any_of(use_counts, [](uint16_t count) { return count > drop_faces_limit; }))
+            input.refuse(KHAOZ_NAV_PIECE_REASON_COUNT);
         used = input.planes<uint16_t>(sum(use_counts));
         sets = input.bytes(used.size());
         std::size_t bytes = 0;

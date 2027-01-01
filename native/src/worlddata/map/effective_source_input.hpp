@@ -32,9 +32,9 @@ struct effective_patch_rows {
     bool of_scene = false;
 };
 
-/// What a list of names takes. It has no spare room.
+/// What a list of names takes, with its spare room.
 [[nodiscard]] inline std::uint64_t held_bytes(const held_record_ids* held) noexcept {
-    return held ? sizeof(held_record_ids) + sizeof(std::string_view) * held->size() : 0;
+    return held ? sizeof(held_record_ids) + sizeof(std::string_view) * held->capacity() : 0;
 }
 
 struct effective_record_pose {

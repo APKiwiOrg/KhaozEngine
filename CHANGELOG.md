@@ -36,6 +36,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   it. The same refusal met an object or marker that takes its height from the ground beside such a patch, and two
   buildings that paint one floor with such a patch between them. Ground that starts less than a cell beside a window is
   now always in it, also when nothing else brings that floor.
+- A window of a map that asks for some roles of ground alone, or cuts the height, gives each record together with what
+  it names. A room over the ceiling of a cave could come without its parent when only the footprint of the cave had
+  asked for that ceiling, and the answer still said that it was complete.
+- `MapReanchorRecords` moves a room to another patch together with its ring, the `MapPrismDomain` that bounds it. Such
+  a move was always refused with `ReferenceMissing`, because its ring and the rings of the rooms inside it kept naming
+  the old patch.
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object is a roof in every window of a map as soon as the map or any standing building names it. Before, a window

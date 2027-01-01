@@ -2,8 +2,10 @@ using System;
 using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Editing;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Tests.MapDoc.Storage;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc;
@@ -89,6 +91,22 @@ public sealed class TerrainEditsTests
         Assert.Equal(new MapRecordRef("far-chain", farEast), r.Candidate.AllRecords().OfType<MapWallStrip>().Single(w => w.Id == "far-wall").UpperChain);
         Assert.Empty(MapTopologyReferenceValidator.Validate(r.Candidate.Refs, r.Candidate.Patches.Values));
         Assert.True(r.Effects.Invalidates.HasFlag(MapNativeInvalidation.Residency));
+    }
+    [Theory]
+    [InlineData("hall")]
+    [InlineData("hall,hall-ring")]
+    [InlineData("hall-ring,hall")]
+    public void AMovedRoomTakesItsRing_AndTheRoomsInsideItNameItsNewPatch(string listed)
+    {
+        MapRecordRef before = new("hall", WindowGroundFixtures.Far), after = new("hall", WindowGroundFixtures.Next);
+        MapSurfaceSet set = WindowGroundFixtures.Named(WindowGroundFixtures.Row(2),
+            [.. WindowGroundFixtures.Room("hall", 1280), .. WindowGroundFixtures.Room("closet", 1280, parent: before)]);
+        MapSurfaceSet moved = Prepare(set, new MapReanchorRecords([.. listed.Split(',').Select(id => new MapRecordAnchorMove(id, before.Anchor, after.Anchor))])).Candidate;
+        Assert.Equal(["hall", "hall-ring"], moved.Patches[after.Anchor].Records.Where(r => r is MapSpaceDoc or MapPrismDomain).Select(r => r.Id).Order());
+        var rings = moved.AllRecords().OfType<MapPrismDomain>().ToDictionary(p => p.Id);
+        Assert.Equal(after, rings["hall-ring"].Space);
+        Assert.Equal(after, rings["closet-ring"].Parent);
+        Assert.Equal(after, moved.AllRecords().OfType<MapSpaceDoc>().Single(s => s.Id == "closet").Parent);
     }
     [Fact]
     public void RecordDigest_IsTheEnvelopeDigestEditEffectsReport()

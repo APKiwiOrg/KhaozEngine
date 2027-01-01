@@ -31,7 +31,6 @@ class acquisition_facts {
     void read(patch_answer answer, bool digest_vouched);
     /// Takes a record of a read patch into the window. False when the window holds it already.
     bool give(record_ref value);
-    void give_all(patch_key_view anchor);
     void set_aside(patch_key_view anchor, bool aside);
     void empty(std::string_view id, surface_slot_rect slots);
     void unavailable(std::string_view what, patch_key_view anchor, surface_patch_status status);

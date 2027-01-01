@@ -100,7 +100,7 @@ agree on its height. Missing halo geometry or disagreeing neighbours refuse the 
 `MapReassignCornerOwner`, `MapReanchorRecords` and `MapReplaceTopology` make ownership and anchor changes
 explicit. Upserts retain current shared-corner owners. Removing an owner or anchor requires reassignment
 of its dependants or re-anchoring of its records, respectively. Re-anchoring updates every `MapRecordRef`,
-including surface span metadata. `MapCompositeEdit` prepares its ordered edits as one candidate.
+including surface span metadata, and a Room takes its prism domain along. `MapCompositeEdit` prepares its ordered edits as one candidate.
 `MapConvertFinePatch` reuses `MapFinePatchConversion`, including its authored-difference policy.
 Preparation validates references, seams and owners and refreshes affected surface semantic digests.
 The effects name patches with changed payloads, patches with changes to their surface frame, role or
@@ -275,25 +275,28 @@ when ordinary references and spatial payload selection do not discover them. Mis
 unloaded data never become known-empty facts.
 
 A patch that the window lies over gives all its records, and with them each record that touches it, wherever that
-record is stored. The search looks one cell further than the window, so a patch whose ground starts less than a cell
-beside it counts too, with all its records. On a floor with a pose the search takes the box of the turned window. Any
+record is stored. It does so whoever asks for it: the search, a record, or the footprint of a cave that needs it as its
+ceiling in a window for support floors alone. The search looks one cell further than the window, so a patch whose ground
+starts less than a cell beside it counts too, with all its records. On a floor with a pose the search takes the box of
+the turned window and rounds it outward to floats, which matters for a floor with very large numbers of its own. Any
 other patch is read because a record needs it, and gives that record, the records that it names, each room whose ring
 (`MapPrismDomain`) meets the window, the ring of each room that the window holds, because a room without its ring
 refuses every point, and each wall strip and vertical link whose chain, opening or portal the window holds. A chain's
 `SourcePatch` and an opening's `Patch` are read for their heights alone. So a window does not grow along a row of
 connected ground.
 
-The payload of a patch that was read for a record is whole, and all its stored records count toward
-`MaxWindowRecords`. The records that the window does not hold are not in `Witness.Records`, and `TryRecord` answers
-`Unloaded` for them. `NativeMapTerrain.Prepare` uses the paint of the patch at a common edge and draws none of its
-ground. The same goes for the neighbours that the window did not read and only the scene holds for that fade.
-`MapTerrainPhysics.Compile` makes no ground there. A wall strip that the window holds is drawn and solid, also where the
-ground beside it is neither.
+The payload of a patch that was read for a record is whole. In a map with buildings or poses all its stored records
+count toward `MaxWindowRecords`, and hand-placed ground counts none. The records that the window does not hold are not
+in `Witness.Records`, and `TryRecord` answers `Unloaded` for them. `NativeMapTerrain.Prepare` uses the paint of the
+patch at a common edge and draws none of its ground. The same goes for the neighbours that the window did not read and
+only the scene holds for that fade. `MapTerrainPhysics.Compile` makes no ground there. A wall strip that the window
+holds is drawn and solid, also where the ground beside it is neither.
 
 A scene opens more windows than its own: one of two metres to each side around every object and marker that takes its
 height from the ground, and those of its plants. Before it resolves anything it reads whole what any of them finds, on
-every floor of the map. `MapSceneWindows` asks the index of the scene for it and tells it by the rule of the search
-itself. A window that finds a patch which the scene did not read whole is incomplete with `Unloaded`. A window over
+every floor of the map. `MapSceneWindows` asks the index of the scene for it, as far beside the window as the search can
+reach (`MapComposedSurfaceSource.Reach`), and tells it by the rule of the search itself. A window that finds a patch
+which the scene did not read whole is incomplete with `Unloaded` and takes nothing from that patch. A window over
 painted buildings asks for cells and heights alone, so what lies between two of them names nothing. A scene and its
 plants are resolved from the records that its windows hold, so a record that no window holds cannot refuse them. When
 the ring of a room reaches over the scene where no ground lies, the patch that stores it counts as needed.

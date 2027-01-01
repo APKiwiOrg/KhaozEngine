@@ -46,4 +46,19 @@ lattice_result<space_scope> composed_local_scope(const space_scope& scope, space
     return result;
 }
 
+double search_reach(const fp::FpScope&, const searched_floor& floor) noexcept {
+    // window_cells looks up to two cells beside the window, which is less than three to the side of a turned floor.
+    const auto cell = floor.cell_metres * floor.scale;
+    // composed_local_scope takes the window to the nearest float and one further. In both directions of a turned floor
+    // that is less than four steps, and a step is at most 2^-23 of the number. The metre covers the doubles of a pose.
+    return std::max(1.0, 4 * floor.farthest_cell * cell / 0x1p23) + 3 * cell;
+}
+
+double farthest_cell(const surface_slot_rect& cells) noexcept {
+    double farthest = 0;
+    for (const auto cell : {cells.min_x, cells.min_z, cells.max_x, cells.max_z})
+        farthest = std::max(farthest, std::abs(static_cast<double>(cell)));
+    return farthest;
+}
+
 } // namespace khaoz::worlddata::map

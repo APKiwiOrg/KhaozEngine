@@ -98,6 +98,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
     static MapSceneStatus Beside(StringBuilder trace, string map, string label, MapDocument document, MapSceneScope scope, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null)
     {
         string json = JsonNode.Parse(MapDocumentFile.SaveText(document))!.ToJsonString();
+        if (scope.Surfaces.Roles.Count != Enum.GetValues<MapSurfaceRole>().Length) Row(trace, "R", string.Join(',', scope.Surfaces.Roles.Select(role => (int)role)));
         using var source = MapDocumentSource.FromDocument(MapDocumentFile.LoadText(json));
         Row(trace, "M", map, json);
         var assets = MapScenesStorage.ReadAssets(Path.Combine(MapScenesStorage.Fixtures, map), source.Manifest);

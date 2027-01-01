@@ -376,10 +376,16 @@ internal sealed record MapSceneData(string Generation, string? ManifestDigest, s
         .Concat(Storeys.Select(s => new MapSceneResourceKey("Storey", s.Id))).ToHashSet();
     internal IReadOnlyDictionary<MapSceneResourceKey, MapSurfaceIndexEntry> NativePatches { get; } = NativeEntries.ToDictionary(e => MapSceneAcquisition.PatchKey(e.Key));
     internal IReadOnlyDictionary<string, MapSurfaceRef> NativeRefs { get; } = Surfaces.Surfaces.ToDictionary(s => s.Id, StringComparer.Ordinal);
-    /// <summary>No cell of a native floor is wider, in metres.</summary>
-    internal double WidestCell { get; } = Surfaces.Surfaces.Select(s => s.Frame.CellUnitMetres.Exact().ToDouble()).DefaultIfEmpty().Max() *
-        NativeTransforms.Where(t => t.Kind == MapPrefabChildKind.Surface).Select(t => t.Transform.Scale).Append(1).Max();
+    /// <summary>The widest reach of a native floor.</summary>
+    internal double SearchReach { get; } = WidestReach(Surfaces.Surfaces, NativeEntries, NativeTransforms);
     internal bool PosedFloors { get; } = NativeTransforms.Any(t => t.Kind == MapPrefabChildKind.Surface);
+
+    static double WidestReach(IReadOnlyList<MapSurfaceRef> floors, IReadOnlyList<MapSurfaceIndexEntry> patches, IReadOnlyList<MapStandaloneResourceTransform> poses)
+    {
+        var scales = poses.Where(p => p.Kind == MapPrefabChildKind.Surface).ToDictionary(p => p.OwnerId, p => p.Transform.Scale, StringComparer.Ordinal);
+        var farthest = patches.Where(p => scales.ContainsKey(p.Key.SurfaceId)).GroupBy(p => p.Key.SurfaceId, p => MapComposedSurfaceSource.Farthest(p.Cells)).ToDictionary(g => g.Key, g => g.Max(), StringComparer.Ordinal);
+        return floors.Select(f => MapComposedSurfaceSource.Reach(f.Frame.CellUnitMetres.Exact().ToDouble(), scales.GetValueOrDefault(f.Id, 1), farthest.GetValueOrDefault(f.Id))).DefaultIfEmpty().Max();
+    }
     internal IReadOnlyDictionary<string, MapPatchKey> NativeRecords { get; } = NativeEntries.SelectMany(e => e.RecordIds.Select(id => (Id: id, e.Key))).ToDictionary(v => v.Id, v => v.Key, StringComparer.Ordinal);
     internal IReadOnlyDictionary<MapSceneResourceKey, MapFoliageChunk> ResidentFoliageChunks { get; } =
         (ResidentFoliage?.Layers ?? []).SelectMany(l => l.Chunks.Select(c => (Key: MapSceneAcquisition.FoliageKey(l.Id, c.Key), Chunk: c)))

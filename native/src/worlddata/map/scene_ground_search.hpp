@@ -5,7 +5,6 @@
 #include "space_effective_view.hpp"
 #include "surface_patch.hpp"
 
-#include <map>
 #include <string_view>
 
 namespace khaoz::worlddata::map {
@@ -31,7 +30,9 @@ class scene_ground_search {
     bool placed_;
     membership_rect extent_{};
     scene_box own_{};
-    std::map<std::string_view, surface_slot_rect, ordinal_less> cells_;
+    // Only the last floor is remembered, because nobody would pay for a table of all floors beside the window.
+    std::string_view floor_;
+    surface_slot_rect cells_{};
 };
 
 } // namespace khaoz::worlddata::map

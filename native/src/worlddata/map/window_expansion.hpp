@@ -56,6 +56,7 @@ class window_expansion {
     void next_record();
     void next_heights();
     void read_bound(patch_key_view key);
+    /// The only way by which a patch becomes one that the window meets, whoever has asked for it.
     void whole(patch_key_view key, std::int64_t depth);
     void beside(patch_key_view key, std::int64_t depth);
     void give(record_ref reference, const topology_record& record, std::int64_t depth);

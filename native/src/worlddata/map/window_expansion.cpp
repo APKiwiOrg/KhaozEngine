@@ -184,7 +184,7 @@ void window_expansion::read_bound(patch_key_view key) {
     reader_.read(key, false);
     const auto* read = facts_.read_at(key);
     if (read->patch && reader_.meets(*read->patch))
-        facts_.give_all(key);
+        whole(key, 0);
     else
         beside(key, 0);
 }
@@ -206,9 +206,12 @@ void window_expansion::whole(patch_key_view key, std::int64_t depth) {
     facts_.set_aside(key, false);
     if (ground_alone_)
         return;
-    // A scene reads what its windows find before it opens them. Any other patch lacks the ground its records name.
-    if (read->status == surface_patch_status::present && !window_.holds_whole(key))
+    // A scene reads what its windows find before it opens them. Any other patch lacks what its records name, down to
+    // the floors.
+    if (read->status == surface_patch_status::present && !window_.holds_whole(key)) {
         facts_.unavailable("patch", key, surface_patch_status::unloaded);
+        return;
+    }
     if (read->patch)
         for (const auto* record : in_order(*read->patch, window_.held(key)))
             give({record->id, key}, *record, depth);

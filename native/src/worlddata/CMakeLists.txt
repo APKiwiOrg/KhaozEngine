@@ -1170,7 +1170,7 @@ if(BUILD_TESTING)
             placement-cell-routing.tsv placement-cell-routing-open.json
             placement-cell-transforms.tsv placement-cell-stamps.tsv placement-cell-windows.tsv placement-cell-roof-union.json
             placement-cell-roof-across.json placement-cell-roof-alone.json placement-cell-roof-border.json placement-cell-roof-gone.json
-            placement-cell-roof-inside.json placement-cell-roof-linked.json placement-cell-roof-lost.json placement-cell-roof-nowhere.json
+            placement-cell-roof-inside.json placement-cell-roof-later.json placement-cell-roof-linked.json placement-cell-roof-lost.json placement-cell-roof-nowhere.json
             placement-cell-roof-removed.json placement-cell-roof-scope.json placement-cell-roof-single.json placement-cell-roof-thrice.json
             placement-cell-chain.json placement-cell-shore-two-layers.json placement-cell-shore-moved-member.json placement-cell-shore-painted.json
             scene-roof-groups.json plant-scan-cases.tsv plant-scan-groups.tsv
@@ -2037,7 +2037,7 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-shared-bytes-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-shared-bytes-${fixture}.tsv" COPYONLY)
     endforeach()
-    khaoz_add_doctest(worlddata.MapSceneAcquisitionAllocations 4 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSceneAcquisitionAllocations 5 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_acquisition_allocations)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-growth.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/scene-growth.tsv" COPYONLY)

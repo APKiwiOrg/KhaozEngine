@@ -166,10 +166,6 @@ internal sealed class MapAcquiredFacts
         _held++;
         return true;
     }
-    internal void GiveAll(MapPatchKey key)
-    {
-        foreach (MapTopologyRecord record in OwnedPatch(key)!.Records) Give(new(record.Id, key));
-    }
     /// <summary>A record of a read patch, also when the window does not hold it.</summary>
     internal MapTopologyRecord? Stored(MapRecordRef reference) =>
         _reads.TryGetValue(reference.Anchor, out var read) && _recordIds.TryGetValue(reference.Id, out var row) && ReferenceEquals(_reads.GetAt(row.Read).Value, read)

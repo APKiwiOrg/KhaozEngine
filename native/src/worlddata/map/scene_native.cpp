@@ -154,7 +154,8 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
         for (std::size_t next = 0;; ++next) {
             if (next == keys.size()) {
                 const auto ring = ring_over(ground, present);
-                if (!ring)
+                // The window over a patch holds it whole, so no patch is asked for twice.
+                if (!ring || std::ranges::find(keys, *ring) != keys.end())
                     break;
                 keys.push_back(*ring);
             }

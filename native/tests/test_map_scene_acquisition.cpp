@@ -352,7 +352,7 @@ TEST_CASE("a far patch that is read for one record refuses no scene" *
         compare_product(*acquired.scene, row);
         ++cases;
     }
-    CHECK(cases == 8);
+    CHECK(cases == 9);
 }
 
 TEST_CASE("explicit foliage seats contribute facts without widening the main view" *

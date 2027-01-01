@@ -10,7 +10,7 @@ using KhaozEngine.Tests.MapDoc.Water;
 
 namespace KhaozEngine.Tests.WorldData.MapScenes;
 
-public enum FarRecord { ChainOfOtherGround, StripOfANearChain, StripOfTwoWindows, RingWithAPose, RingOverNoGround, LineBehindARow, LineBesideTheWindow }
+public enum FarRecord { ChainOfOtherGround, StripOfANearChain, StripOfTwoWindows, RingWithAPose, RingOverNoGround, RingMovedOverNoGround, LineBehindARow, LineBesideTheWindow }
 
 /// <summary>Puts a patch 1280 metres to the east of a map. It stores the space around the outdoor space of the map, so every window over the map reads it for that record alone.</summary>
 internal sealed class MapScenesFarPatch
@@ -59,11 +59,16 @@ internal sealed class MapScenesFarPatch
                 break;
             case FarRecord.RingWithAPose:
                 Room(new("world", Far.Key));
-                _document.NativeResourceTransforms = [new(MapPrefabChildKind.Record, Ring, new(1280, 0, 0, 0, 1), new string('a', 64))];
+                Move(1280);
                 break;
             case FarRecord.RingOverNoGround:
                 _ledge.Records.Add(Exterior("far-yard"));
                 Room(new("far-yard", _ledge.Key));
+                break;
+            case FarRecord.RingMovedOverNoGround:
+                _ledge.Records.Add(Exterior("far-yard"));
+                Room(new("far-yard", _ledge.Key), 1280);
+                Move(-1280);
                 break;
             case FarRecord.LineBehindARow or FarRecord.LineBesideTheWindow:
                 // The second patch of the row brings the third for the footprint at their common edge. The line touches the third from behind.
@@ -97,7 +102,10 @@ internal sealed class MapScenesFarPatch
     MapWallStrip Strip(string id, MapRecordRef lower, MapRecordRef upper) => new(id, lower, upper, MapStripFacing.TwoSided, Near.Cells[0].Underlay);
 
     // Nothing lies under this ring. The slot to the east of the shore is empty.
-    void Room(MapRecordRef parent) => MapScenesBuilder.AddRoom(Far, parent, "far-room", "lower-storey", new(80, 0, 84, 2), 1, 3.5f);
+    void Room(MapRecordRef parent, int east = 0) =>
+        MapScenesBuilder.AddRoom(Far, parent, "far-room", "lower-storey", new(east + 80, 0, east + 84, 2), 1, 3.5f);
+
+    void Move(double east) => _document.NativeResourceTransforms = [new(MapPrefabChildKind.Record, Ring, new(east, 0, 0, 0, 1), new string('a', 64))];
 
     internal MapSurfacePatch Add(string surface, MapSurfaceRole role, int x, int height) => Add(surface, role, x, x + 8, 8, height).Single();
     MapSurfacePatch[] AddRow(string surface, int from, int to, int height) => Add(surface, MapSurfaceRole.SupportFloor, from, to, 1, height);

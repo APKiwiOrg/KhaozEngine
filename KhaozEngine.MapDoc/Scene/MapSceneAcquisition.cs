@@ -284,7 +284,9 @@ internal static class MapSceneAcquisition
         var refs = new HashSet<string>(StringComparer.Ordinal);
         foreach (var key in needed.Order()) Take(key);
         // A ring can reach over ground of the scene where no patch lies. The patch that stores it is needed then.
-        while (surfaces.Patches.Values.FirstOrDefault(ReachesIn) is { } patch) Take(patch.Key);
+        // The window over a patch holds it whole, so no patch is asked for twice.
+        var asked = needed.ToHashSet();
+        while (surfaces.Patches.Values.FirstOrDefault(ReachesIn) is { } patch && asked.Add(patch.Key)) Take(patch.Key);
         var resultOwnership = preparation.Complete(new MapSceneInventory().Surfaces(surfaces));
         return (surfaces, resultOwnership, digests, held);
 

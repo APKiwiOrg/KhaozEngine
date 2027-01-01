@@ -35,6 +35,8 @@ public sealed class MapFarPatchSceneTests
     [InlineData(FarRecord.RingWithAPose, true, false)]
     [InlineData(FarRecord.RingOverNoGround, false, true)]
     [InlineData(FarRecord.RingOverNoGround, true, true)]
+    [InlineData(FarRecord.RingMovedOverNoGround, false, true)]
+    [InlineData(FarRecord.RingMovedOverNoGround, true, true)]
     public void ARingInAFarPatch_IsHeldWhereItLies(FarRecord record, bool tiled, bool held) => Open("shore", record, tiled, scene =>
         Assert.Equal(held, scene.SurfaceView.Witness.Records.Any(r => r.Id == MapScenesFarPatch.Ring)));
 

@@ -54,7 +54,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
         {
             ("shore", FarRecord.StripOfANearChain), ("yard", FarRecord.ChainOfOtherGround), ("yard", FarRecord.StripOfANearChain),
             ("shore", FarRecord.StripOfTwoWindows), ("shore", FarRecord.RingWithAPose), ("shore", FarRecord.RingOverNoGround),
-            ("shore", FarRecord.LineBehindARow), ("shore", FarRecord.LineBesideTheWindow),
+            ("shore", FarRecord.RingMovedOverNoGround), ("shore", FarRecord.LineBehindARow), ("shore", FarRecord.LineBesideTheWindow),
         })
         {
             string json = MapScenesFarPatch.Text(map, record);

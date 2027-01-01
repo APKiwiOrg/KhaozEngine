@@ -168,14 +168,16 @@ class folder_buildings::observer {
             for (const auto& row : record->envelope.data().records)
                 add_record(row);
         }
-        if (const auto box = scene_value(scene_child_bounds(world, pose, owner_.shapes_, owner_.scan_))) {
+        const auto box = scene_value(scene_child_bounds(world, pose, owner_.shapes_, owner_.scan_));
+        if (box)
             add_box(*box);
-            if (const auto* surface = std::get_if<prefab_surface_child>(&world.value))
-                if (const auto target = painted_floor_of(surface->surface); !target.empty()) {
-                    const fp::FpScope scope;
-                    parts.paints.push_back({std::string(target), paint_search_of(scope, *surface, pose, *box)});
-                }
-        }
+        if (const auto* surface = std::get_if<prefab_surface_child>(&world.value))
+            if (const auto target = painted_floor_of(surface->surface); !target.empty()) {
+                const fp::FpScope scope;
+                parts.paints.push_back(
+                    {std::string(target),
+                     box ? std::optional(paint_search_of(scope, *surface, pose, *box)) : std::nullopt});
+            }
     }
 
     void add_record(const topology_record& row) {
@@ -261,10 +263,12 @@ std::optional<scene_box> whole_box(const fp::FpScope& scope, const standing_part
         cover(light_box(light.position, light.radius, pose));
     }
     for (const auto& paint : parts.paints) {
+        if (!paint.search)
+            continue;
         const auto target = places.floor(paint.target);
         const auto cell =
             target ? painted_cell_metres(scope, {paint.target, target->frame.cell_unit_metres, target->pose}) : 0.0;
-        cover(widen_floor_search(scope, paint.search.box, paint.search.distance, cell));
+        cover(widen_floor_search(scope, paint.search->box, paint.search->distance, cell));
     }
     return box;
 }

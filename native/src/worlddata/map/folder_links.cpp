@@ -342,7 +342,7 @@ class link_reader::work {
     struct observed_paint {
         link_name owner;
         std::string_view target;
-        paint_search search;
+        std::optional<paint_search> search;
     };
     /// Format 9 takes no chain that stands in another patch than its anchor says.
     struct named_chain {
@@ -544,9 +544,11 @@ class link_reader::work {
                             from.row_direction == "NegativeZ" ? row_direction::negative_z : row_direction::positive_z},
                            thing.pose,
                            keep_painted(painted_floor_of(surface->surface))});
-            if (const auto target = painted_floor_of(surface->surface); thing.box && !target.empty()) {
+            if (const auto target = painted_floor_of(surface->surface); !target.empty()) {
                 const fp::FpScope scope;
-                paint_.push_back({row, text(target), paint_search_of(scope, *surface, thing.pose, *thing.box)});
+                paint_.push_back({row, text(target),
+                                  thing.box ? std::optional(paint_search_of(scope, *surface, thing.pose, *thing.box))
+                                            : std::nullopt});
             }
         }
         if (const auto* object = std::get_if<prefab_placement>(&child.value))
@@ -1044,19 +1046,22 @@ class link_reader::work {
 
     void add_paint_areas() {
         const fp::FpScope scope;
+        const auto has_square = [&](link_name floor) {
+            return result_->homes.contains(floor) && !in_settings_.contains(floor);
+        };
         for (const auto& paint : paint_) {
-            const auto& search = paint.search;
             const link_name target{check_kind::surface, paint.target};
-            result_->boxes.push_back({paint.owner, widen_floor_search(scope, search.box, search.distance,
-                                                                      painted_cell(scope, paint.target))});
-            if (!in_settings_.contains(target))
+            if (const auto& search = paint.search)
+                result_->boxes.push_back({paint.owner, widen_floor_search(scope, search->box, search->distance,
+                                                                          painted_cell(scope, paint.target))});
+            if (has_square(target))
                 result_->backs.push_back({paint.owner, target});
         }
         for (const auto& [source, floor] : floors_) {
             const link_name target{check_kind::surface, floor.painted};
             const auto owner = result_->homes.find(source);
             if (!floor.painted.empty() && owner != result_->homes.end() && owner->second == source &&
-                !in_settings_.contains(source) && !in_settings_.contains(target))
+                !in_settings_.contains(source) && has_square(target))
                 result_->backs.push_back({source, target});
         }
     }

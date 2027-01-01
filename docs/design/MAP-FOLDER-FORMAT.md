@@ -271,7 +271,7 @@ margin = max(1, 4 * far * cell / 8388608) + 3 * cell
 - **A turned floor has a mark.** On such a floor the search takes the box of the turned window, which reaches at most half of the longer side of the window further on each side. When `yawRadians` is not 0, the row ends with one more element, `"turned"`. A window looks that much further out for the marked rows alone, so one turned floor makes no other window larger.
 - **A marked row stands in its own square too,** when its box touches it. Otherwise a turned floor that lies inside one square would have no row at all, and a window beside that square would never hear of it.
 - **Paint can affect soft ground that the window sees through a cell of the painted floor.** A paint patch uses the search box even when its declaration stands in `map.json`. Its own corners set `far`. The size of the painted cell sets the margin when it is larger.
-- The floors of a building or of a model have no patch rows of their own. The writer widens each effective paint floor's box by its paint search margin, then includes it in the box of the building or placement. The other children keep their usual extents.
+- The floors of a building or of a model have no patch rows of their own. The writer widens each effective paint floor's box by its paint search margin, then includes it in the box of the building or placement. A paint floor without cells contributes no extent. The other children keep their usual extents.
 
 - **No row has a height.** An object without `y` stands on what is under it, and that can be ground, a floor or another object. An edit there would otherwise change rows in other squares.
 - **A room is in no `in` row,** because it has no place of its own. A name can still give it a `ref` row. A reader follows the anchor to the square of the room.
@@ -306,7 +306,7 @@ margin = max(1, 4 * far * cell / 8388608) + 3 * cell
 | `instance` | `placement` for a World roof in the building's effective roof list, `surface` for a floor painted by an effective child |
 | `placement` | `surface` for a floor painted by its attached model |
 
-A standing building also writes a `back` row for each placement it names as a World roof in another square, after applying its changes. A reader can classify the placement as a roof from this row without loading the building. Removed buildings contribute no roof rows. A paint dependency also leads back to the building or placement when its current paint box stays inside its home square. A change to the target can make that box reach other squares.
+A standing building also writes a `back` row for each placement it names as a World roof in another square, after applying its changes. A reader can classify the placement as a roof from this row without loading the building. Removed buildings contribute no roof rows. A paint dependency also leads back to the building or placement when its paint has no cells or its paint box stays inside its home square. The painted floor needs a square of its own for this row. A change to the target can make the paint box reach other squares.
 
 #### Plant reach
 
@@ -430,7 +430,7 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | record | its row without `materialId`, its transform, a list with the `kemap/thing/1` of each chain that a strip or a portal names, in the order `lowerChain`, `upperChain`, `bandBottom`, `bandTop`, then a list with `[floor,transform]` of each moved floor under its own points, in the ordinal order of the floors. Both lists stand there also when they are empty, as for a link: what it names has rows of its own |
 | light | its row, its transform |
 
-A paint patch, building or placement appends `["paint-targets",[floor,numerator,denominator,transform],...]` after its usual parts. The transform is null when the painted floor has no pose. Each target appears once, in ordinal order. The array is absent when there are no paint targets.
+A paint patch, building or placement appends `["paint-targets",[floor,numerator,denominator,transform],...]` after its usual parts. The transform is null when the painted floor has no pose. Each live target appears once, in ordinal order, including when its paint child has no cells. The array is absent when there are no live paint targets.
 
 **The id of a support or light file belongs to both digests of a model.** It is a part of the names of the floors, rooms and lights in the file, and an attachment row takes a file away by its id. So a file with the same bytes and a new id is another model.
 

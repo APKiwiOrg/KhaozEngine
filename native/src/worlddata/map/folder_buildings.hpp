@@ -78,7 +78,7 @@ struct standing_parts {
 
     struct paint {
         std::string target;
-        paint_search search;
+        std::optional<paint_search> search;
     };
 
     /// The box before adding hanging lights, outside points and the margin of paint.

@@ -24,11 +24,12 @@ def says_noexcept(source, line, column):
     start = sum(map(len, source.splitlines(keepends=True)[:line - 1])) + column - 1
     # clang counts bytes, and this encoding reads every one of them.
     text = NO_CODE.sub(" ", source[start:].decode("latin-1"))
+    # Below zero the start lies between the brackets of a macro.
     depth = 0
     for step in STEP.finditer(text):
-        if depth == 0 and step[0] == "noexcept":
+        if depth <= 0 and step[0] == "noexcept":
             return bool(UNCONDITIONAL.match(text, step.start()))
-        if depth == 0 and step[0] in "{;":
+        if depth <= 0 and step[0] in "{;":
             return False
         depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(step[0], 0)
     return True

@@ -47,6 +47,8 @@ struct maybe_moved { maybe_moved(maybe_moved&&) noexcept = default; std::optiona
 struct filled { filled& operator=(filled&&) noexcept = default; std::optional<rows> held; };  // memory
 struct silent { silent() = default; silent(silent&&) = default; silent& operator=(silent&&) noexcept = default; rows held; };
 struct computed { computed(computed&&) noexcept(std::is_nothrow_move_constructible_v<rows>) = default; rows held; };
+#define MOVED(name) name(name&&) = default
+struct by_macro { MOVED(by_macro); rows held; };
 struct pointer { pointer(pointer&&) noexcept = default; std::unique_ptr<rows> held; rows* other; };
 struct sequence { sequence(sequence&&) noexcept = default; std::vector<rows> held; std::deque<int> line; };
 class owner {
@@ -71,8 +73,9 @@ std::optional<plain> none() noexcept { return std::nullopt; }
 int made_by_the_caller(const rows& given = {}) noexcept { return int(given.size()); }
 int never_made() noexcept { decltype(rows{})* none = nullptr; return int(sizeof(rows{})) + int(noexcept(rows{})) + int(none == nullptr); }
 auto lambda = []() noexcept { rows here; return int(here.size()); };  // memory
+auto asked = [](int (*call)() noexcept) noexcept(std::is_nothrow_move_constructible_v<rows>) { rows here; return call() + int(here.size()); };
 auto trailing = [](int count) noexcept -> int { rows here; return count + int(here.size()); };  // memory
-const char* word = "äöü"; auto after_wide_text = []() noexcept { rows here; return int(here.size()); };  // memory
+const char* word = "äöüäöüäöüäöüäöü"; auto after_wide_text = []() noexcept { rows here; return int(here.size()); };  // memory
 void uses(silent& first, rows& other) {
     silent second(std::move(first));
     first = std::move(second);

@@ -1,5 +1,7 @@
 #include "map_window_oracle_plants.hpp"
 
+#include "map_window_oracle_content.hpp"
+
 #include "worlddata/map/plant_raster.hpp"
 #include "worlddata/map/scene_foliage_kernel.hpp"
 #include "worlddata/map/scene_plant_chunk.hpp"
@@ -132,7 +134,7 @@ std::string_view plant_status_name(plant_status status) {
 
 std::optional<comparison> compare_chunk(const scene_foliage_kernel& narrow, const scene_foliage_kernel& whole,
                                         const scene_foliage_chunk_request& request, const window_case& window,
-                                        bool& origin_plant) {
+                                        bool& origin_plant, compared_content& compared) {
     CAPTURE(request.layer_id);
     CAPTURE(request.key.x);
     CAPTURE(request.key.z);
@@ -176,8 +178,14 @@ std::optional<comparison> compare_chunk(const scene_foliage_kernel& narrow, cons
                             << " whole-outside=" << second.positions.size() - whole_inside);
     }
     std::size_t row = 0;
-    while (row < first.xs.size() && row < second.xs.size() && same_plant(first, second, row))
+    membership_rect physical;
+    const auto representable = scope_rectangle(window.scope.surfaces, physical) == exact_status::ok;
+    while (row < first.xs.size() && row < second.xs.size() && same_plant(first, second, row)) {
+        const auto& point = first.positions[row];
+        if (representable && window_contains(physical, point.x, point.z))
+            ++compared[compared_kind::plants];
         ++row;
+    }
     if (row == first.xs.size() && row == second.xs.size())
         return std::nullopt;
     const auto key = [&](const plant_columns& columns) {
@@ -216,7 +224,7 @@ std::optional<comparison> missing_plants(const scene_foliage_kernel& source,
 } // namespace
 
 std::optional<comparison> compare_plants(const open_map& map, const std::shared_ptr<const scene_generation>& source,
-                                         const window_case& window) {
+                                         const window_case& window, compared_content& compared) {
     const auto& scope = window.scope;
     if (!source->foliage_source() ||
         (static_cast<unsigned>(scope.channels) & static_cast<unsigned>(scene_channels::foliage)) == 0)
@@ -257,7 +265,7 @@ std::optional<comparison> compare_plants(const open_map& map, const std::shared_
     for (const auto& chunk : plan.chunks) {
         if (off_raster(*wide, chunk))
             continue;
-        if (auto delta = compare_chunk(kernel_source, *wide, chunk, window, origin_plant))
+        if (auto delta = compare_chunk(kernel_source, *wide, chunk, window, origin_plant, compared))
             return delta;
     }
     if (window.needs_plant_at_origin)

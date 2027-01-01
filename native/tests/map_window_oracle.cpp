@@ -1,4 +1,5 @@
 #include "map_window_oracle.hpp"
+#include "map_window_oracle_content.hpp"
 #include "map_window_oracle_observations.hpp"
 #include "map_window_oracle_paint.hpp"
 #include "map_window_oracle_plants.hpp"
@@ -375,8 +376,10 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     const auto whole_view_snapshot = expected.scene->surface_view();
     const auto outside = outside_rim_patches({narrow_view, whole_view_snapshot}, window.scope);
     terrain_cut_count cut;
+    compared_content compared;
     const auto with_cut = [&](comparison answer) {
         answer.cut = cut;
+        answer.compared = compared;
         return answer;
     };
     std::optional<comparison> outside_paint;
@@ -408,6 +411,10 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         const auto displayed_whole = visible_faces(whole_faces, whole_view_snapshot, footprint, outside);
         if (const auto delta = first_difference("terrain face", displayed_narrow, displayed_whole, same_face, add_face))
             return {outcome::difference, describe(window) + ' ' + *delta};
+        compared[compared_kind::walls] = compared_walls(displayed_narrow, window.scope.surfaces);
+        if (auto link = compare_visible_links({{narrow_view, displayed_narrow}, {whole_view_snapshot, displayed_whole}},
+                                              window.scope.surfaces, compared))
+            return with_cut({outcome::difference, describe(window) + ' ' + *link});
         narrow_hidden_walls = off_window_walls(narrow_faces, displayed_narrow);
         whole_hidden_walls = off_window_walls(whole_faces, displayed_whole);
         if (auto paint_delta = compare_paint(*actual.scene, *expected.scene, footprint, outside, cut)) {
@@ -416,21 +423,25 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
                 return with_cut(std::move(*paint_delta));
             outside_paint = std::move(paint_delta);
         }
+        compared[compared_kind::triangles] = cut.narrow_triangles;
+    } else if ((static_cast<unsigned>(window.scope.channels) & static_cast<unsigned>(scene_channels::rooms)) != 0) {
+        if (auto link = compare_visible_links({{narrow_view}, {whole_view_snapshot}}, window.scope.surfaces, compared))
+            return with_cut({outcome::difference, describe(window) + ' ' + *link});
     }
     const auto narrow_records = scene_records(narrow_view, {{}, narrow_hidden_walls, whole_view_snapshot});
     const auto whole_records =
         scene_records(whole_view_snapshot, {outside, whole_hidden_walls, narrow_view, &narrow_view});
     if (const auto delta = first_difference("held record", narrow_records, whole_records, same_record, add_record))
         return with_cut({outcome::difference, describe(window) + ' ' + *delta});
-    if (auto observation = compare_observations(*actual.scene, *expected.scene, window.scope)) {
+    if (auto observation = compare_observations(*actual.scene, *expected.scene, window.scope, compared)) {
         observation->description = describe(window) + ' ' + observation->description;
         return with_cut(std::move(*observation));
     }
-    if (auto water_delta = compare_water(map, actual, expected, window.scope)) {
+    if (auto water_delta = compare_water(map, actual, expected, window.scope, compared)) {
         water_delta->description = describe(window) + ' ' + water_delta->description;
         return with_cut(std::move(*water_delta));
     }
-    if (auto plant_delta = compare_plants(map, source, window)) {
+    if (auto plant_delta = compare_plants(map, source, window, compared)) {
         plant_delta->description = describe(window) + ' ' + plant_delta->description;
         return with_cut(std::move(*plant_delta));
     }

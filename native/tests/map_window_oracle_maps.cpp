@@ -287,23 +287,34 @@ void far_ring(map_rows& map, std::uint32_t seed) {
     const patch_key_view near_key{"floor", 0, 0};
     floor_rows floor(map, {"floor", 1, 1, 15});
     floor_rows far(map, {"far", 1, cell, 50});
-    floor_rows other(map, {"ring-floor", 1, 1, 100});
+    floor_rows other(map, {"ring-floor", 1, 1, 100, surface_role::support_floor, row_direction::negative_z});
     const patch_key_view other_key{"ring-floor", slot + 1, 0};
     const auto x = static_cast<std::int64_t>(4 + seed % 8);
-    const record_ref parent{"ring-yard", other_key};
+    const record_ref parent{"ring-yard", far_key};
+    const record_ref outer{"ring-outer", other_key};
     const std::array<water_rect, 1> area{{{x, 0, x + 3, 2}}};
-    const std::array<topology_record, 3> far_records{{
+    const std::array<topology_record, 4> far_records{{
         {"outdoor", exterior},
+        {"ring-yard", space_record{space_kind::exterior, outer, {}, {}, {}, {}, {}}},
         {"room", space_record{space_kind::room, parent, {}, {}, {}, {}, {}}},
         {"ring",
          prism_domain{
-             {"room", far_key}, parent, "", "storey", {{{1, 1}, {1, 100}, row_direction::positive_z}, area, {}}, 1, 4}},
+             {"room", far_key}, parent, "", "storey", {{{1, 1}, {1, 100}, row_direction::negative_z}, area, {}}, 1, 4}},
     }};
     const std::array near_records{footprint("footprint", {"outdoor", far_key}, near_key)};
-    const std::array<topology_record, 1> other_records{{{"ring-yard", exterior}}};
+    const std::array<topology_record, 1> other_records{{{"ring-outer", exterior}}};
     floor.patch(near_key, near_records);
     far.patch(far_key, far_records);
     other.patch(other_key, other_records);
+    const patch_key_view grounded{"ring-floor", 0, 0};
+    const std::array grounded_cell{static_cast<std::int32_t>(x)};
+    const std::array grounded_records{
+        topology_record{"ring-floor-cell", space_footprint{parent,
+                                                           grounded,
+                                                           grounded_cell,
+                                                           {bound_kind::support_floor, grounded.surface_id, {}},
+                                                           {bound_kind::open_top, {}, {}}}}};
+    other.patch(grounded, grounded_records, static_cast<std::int32_t>(x), 0, 1);
     floor.finish();
     far.finish();
     other.finish();
@@ -380,6 +391,13 @@ generated_map buildings(std::uint32_t seed) {
     };
     move_scale(west, "\"scale\": 0.875");
     move_scale(east, seed % 2 == 0 ? "\"scale\": 1.125" : "\"scale\": 1.25");
+    const auto placements = document.find("\"placements\"");
+    REQUIRE(placements != std::string::npos);
+    document.insert(
+        placements,
+        R"("buildingIntent":{"payloadVersion":1,"roofLinks":[],"roofGroups":[],"markers":[],"storeys":[],"lights":[)"
+        R"({"payloadVersion":1,"id":"lamp","owner":null,"position":{"x":-0.5,"y":2,"z":0},)"
+        R"("colour":{"x":1,"y":0.75,"z":0.5},"intensity":1,"radius":2,"castShadows":false}]},)");
     return {std::move(document), {{-.5F, 0, 1}, {2.5F, 1, 1}}, map_kind::buildings, "rooms"};
 }
 

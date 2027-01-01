@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <tuple>
 
@@ -52,7 +53,8 @@ bool same_cell(const water_resource_cell& first, const water_resource_cell& seco
 } // namespace
 
 std::optional<comparison> compare_water(const open_map& map, const scene_acquisition_result& narrow,
-                                        const scene_acquisition_result& whole, const scene_scope& scope) {
+                                        const scene_acquisition_result& whole, const scene_scope& scope,
+                                        compared_content& compared) {
     if ((static_cast<unsigned>(scope.channels) & static_cast<unsigned>(scene_channels::water)) == 0 ||
         !whole.scene->product().annotations().water)
         return std::nullopt;
@@ -86,9 +88,13 @@ std::optional<comparison> compare_water(const open_map& map, const scene_acquisi
                           text.str()};
     }
     std::size_t row = 0;
+    std::set<std::string_view> bodies;
     while (row < actual.visible.size() && row < expected.visible.size() &&
-           same_cell(actual.acquired[actual.visible[row]], expected.acquired[expected.visible[row]]))
+           same_cell(actual.acquired[actual.visible[row]], expected.acquired[expected.visible[row]])) {
+        if (bodies.insert(actual.acquired[actual.visible[row]].key.body).second)
+            ++compared[compared_kind::water_bodies];
         ++row;
+    }
     if (row == actual.visible.size() && row == expected.visible.size())
         return std::nullopt;
     std::ostringstream text;

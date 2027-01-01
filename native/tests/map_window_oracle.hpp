@@ -2,6 +2,7 @@
 
 #include "worlddata/map/scene_acquisition.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -55,12 +56,22 @@ struct terrain_cut_count {
     std::size_t whole_triangles{};
 };
 
+enum class compared_kind : std::uint8_t { rooms, walls, links, plants, seats, lights, water_bodies, triangles, count };
+
+struct compared_content {
+    std::array<std::size_t, static_cast<std::size_t>(compared_kind::count)> rows{};
+
+    std::size_t& operator[](compared_kind kind) { return rows[static_cast<std::size_t>(kind)]; }
+    std::size_t operator[](compared_kind kind) const { return rows[static_cast<std::size_t>(kind)]; }
+};
+
 struct comparison {
     outcome result;
     std::string description;
     outside_paint_pieces paint{};
     std::string whole_problem{};
     terrain_cut_count cut{};
+    compared_content compared{};
 };
 
 struct acquisition_methods {

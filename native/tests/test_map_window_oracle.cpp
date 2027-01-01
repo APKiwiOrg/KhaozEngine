@@ -1,4 +1,5 @@
 #include "map_window_oracle.hpp"
+#include "map_window_oracle_content.hpp"
 #include "map_window_oracle_maps.hpp"
 #include "map_window_oracle_mix.hpp"
 #include "map_window_oracle_records.hpp"
@@ -112,6 +113,7 @@ bool known_base_difference(std::string_view name, const comparison& answer) {
 void check_map(const open_map& map, std::string_view assets, const window_case& window) {
     const auto answer =
         compare_window(map, capture(map, assets), window, {.narrow = narrow_scene, .whole = whole_scene});
+    report_compared(window.map, answer.compared);
     if (answer.cut.measured)
         MESSAGE(window.map << " drawn cut narrow=" << answer.cut.narrow_triangles
                            << " whole=" << answer.cut.whole_triangles);
@@ -218,6 +220,7 @@ struct sweep_counts {
     std::size_t paint_outside{};
     std::size_t cut_windows{};
     std::size_t nonempty_cuts{};
+    compared_content compared;
     outside_paint_pieces paint_pieces{};
     std::size_t calibration_differences{};
     std::size_t first_difference_map{};
@@ -231,6 +234,8 @@ struct sweep_counts {
 
 void count_window(const comparison& answer, sweep_counts& counts, std::chrono::steady_clock::time_point start) {
     ++counts.windows;
+    if ((answer.result == outcome::equal || answer.result == outcome::paint_outside) && answer.whole_problem.empty())
+        add_compared(counts.compared, answer.compared);
     if (answer.cut.measured) {
         ++counts.cut_windows;
         if (answer.cut.narrow_triangles != 0 && answer.cut.whole_triangles != 0)
@@ -354,11 +359,20 @@ void probe_windows(std::uint32_t seed, map_kind kind, std::span<const map_border
         }
         return;
     }
+    if (kind == map_kind::buildings) {
+        const auto& site = borders.front();
+        check(scope_for(site.x - .25F, site.z - .25F, site.x + .25F, site.z + .25F, scene_channels::all));
+    }
     if (kind == map_kind::far_ring) {
+        check(scope_for(border.x + .25F, -.75F, border.x + .75F, -.25F, scene_channels::rooms));
+        check(scope_for(border.x + 1.25F, -.75F, border.x + 1.75F, -.25F, scene_channels::rooms));
         for (const auto x : x_edges)
             check(scope_for(.25F, .1F, x + 3, .9F, scene_channels::rooms));
         return;
     }
+    if (kind == map_kind::far_wall || kind == map_kind::far_strip)
+        check(scope_for(border.x + .25F * border.cell, border.z - .25F * border.cell, border.x + .75F * border.cell,
+                        border.z + .25F * border.cell, scene_channels::terrain));
     if (kind == map_kind::far_wall || kind == map_kind::far_chain || kind == map_kind::far_strip ||
         kind == map_kind::portal_link) {
         for (const auto x : x_edges)
@@ -549,6 +563,7 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
     REQUIRE(count - 1 <= std::numeric_limits<std::uint32_t>::max() - first);
     constexpr auto kinds = static_cast<std::uint32_t>(map_kind::count);
     const auto selector = map_trace::environment("KE_MAP_WINDOW_ORACLE_KIND");
+    const bool full_sweep = !selector && first == 0 && count >= kinds;
     std::array<sweep_counts, kinds> all_counts;
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t i = 0; i < count; ++i) {
@@ -558,9 +573,13 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
             check_seed(seed, generated, all_counts[static_cast<std::size_t>(generated.kind)], start);
     }
     std::size_t tested = 0;
+    compared_content total;
     for (std::uint32_t i = 0; i < kinds; ++i) {
         const auto& counts = all_counts[i];
         tested += counts.maps;
+        add_compared(total, counts.compared);
+        if (counts.maps != 0 && !export_only())
+            report_family(static_cast<map_kind>(i), counts.compared, full_sweep);
         MESSAGE(kind_name(static_cast<map_kind>(i))
                 << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
                 << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only
@@ -587,6 +606,8 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
                                                            << counts.first_difference);
     }
     CHECK(tested > 0);
+    if (!export_only())
+        report_compared("single-family sweep", total, full_sweep);
 }
 
 TEST_CASE("random combinations exercise the borders of several ingredients in one map" *
@@ -686,6 +707,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
         return;
     std::string missing_ingredients;
     std::string missing_pairs;
+    compared_content total;
     for (std::size_t left = 0; left < kinds; ++left) {
         const auto a = kind_name(static_cast<map_kind>(left));
         for (std::size_t right = left + 1; right < kinds; ++right) {
@@ -695,6 +717,9 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                 missing_pairs.append(" ").append(a).append("/").append(b);
         }
         const auto& counts = results[left];
+        add_compared(total, counts.compared);
+        if (counts.maps != 0)
+            report_compared(a, counts.compared);
         if (counts.maps == 0)
             missing_ingredients.append(" ").append(a);
         MESSAGE(a << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
@@ -719,6 +744,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                                                            << " seconds=" << counts.first_difference_time.count() << " "
                                                            << counts.first_difference);
     }
+    report_compared("mixed sweep", total, require_coverage);
     MESSAGE("unseen ingredients:" << (missing_ingredients.empty() ? " none" : missing_ingredients));
     MESSAGE("unseen ingredient pairs:" << (missing_pairs.empty() ? " none" : missing_pairs));
     if (require_coverage) {

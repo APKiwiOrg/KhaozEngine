@@ -8,6 +8,6 @@
 namespace map_window_oracle {
 
 [[nodiscard]] std::optional<comparison> compare_observations(const scoped_scene& narrow, const scoped_scene& whole,
-                                                             const scene_scope& scope);
+                                                             const scene_scope& scope, compared_content& compared);
 
 } // namespace map_window_oracle

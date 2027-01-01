@@ -11,9 +11,10 @@ windows and uses complete geometry to prepare the foliage chunks selected for th
 | Scene status | Complete or the reported refusal. Narrow capacity refusals have their own count and appear in diagnostics |
 | Surface records | Final held records and their poses, in search order |
 | Ground and walls | Canonical triangles that the final view exposes. Ground acquired only as a dependency does not draw |
+| Links | Matched link records with an opening, a portal interval or owned geometry touching the physical window |
 | Paint | Rendered mesh parts first. When they differ, clip ground triangles to the exact window. Compare covered area by material and sample both blend and height on a grid |
 | Rooms and roofs | Point queries at the bounds, one float inward, and the midpoint on both axes, at five heights. Roof rows belong to placements in the draw rectangle |
-| Placements, lights and markers | Ordered answers whose resolved positions lie in the draw rectangle |
+| Placements, lights and markers | Ordered answers whose resolved positions lie in the draw rectangle. Seats include the selected support and resolved pose |
 | Water | Visible cells, their regions and exact triangles |
 | Foliage | Prepared chunks and their ordered plants, including their position, support, rank and transform |
 
@@ -41,6 +42,12 @@ A terrain comparison checks the area that each mesh draws inside the physical wi
 the ground partitions that carry a drawable material. A cut with no triangles fails when a
 drawable partition covers part of the window. Partitions with neither a base material nor a
 covering overlay account for material-hidden ground. The suites report cut checks and nonempty cuts.
+
+The full family sweep and strict mixed sweep require a positive count of matched rooms, walls,
+links, plants, seats, lights, water bodies and drawn triangles. These counts come from actual
+comparison inside the window. Retained records, refusals and limited windows give no coverage.
+The family report names kinds a family does not exercise. The fixed list applies to the complete
+sweep independently of those declarations.
 
 > A window may lack only the paint of things that lie wholly outside of it, and only on ground that lies outside of it. Everything else has to be equal.
 

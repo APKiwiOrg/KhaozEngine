@@ -109,6 +109,11 @@ internal sealed class ThemeStyles
         return new IconNumber(number);
     }
 
+    internal System.Numerics.Vector4? HintInk(StyleState state)
+    {
+        int row = Theme.StyleRow("field.hint", out bool known);
+        return known ? (System.Numerics.Vector4)_table.Look(row, state).Ink : null;
+    }
     internal ref readonly StyleLook Look(StyleNumber style, StyleState state) => ref _table.Look(_styles.Rows[style.Value], state);
 
     internal int Row(TextNumber text) => _texts.Rows[text.Value];

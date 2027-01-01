@@ -42,13 +42,15 @@ public sealed partial class TextArea
     {
         internal WidgetPart Caret = caret;
 
-        public void DrawText(string text, Vector2 position, Vector4 color)
+        public void DrawText(string text, Vector2 position, Vector4 color) =>
+            Line(text, position, WidgetPaint.CallerColor(color, new(0.90f, 0.90f, 0.94f, 1)));
+
+        public void DrawPlaceholder(string text, Vector2 position, Vector4 color) =>
+            Line(text, position, WidgetPaint.CallerColor(color, new(0.39f, 0.39f, 0.47f, 1)) ?? paint.HintInk(box));
+
+        private void Line(string text, Vector2 position, Vector4? ink)
         {
-            if (!(scale > 0) || !float.IsFinite(scale)) return;
-            Vector4? ink = WidgetPaint.CallerColor(color, new(0.90f, 0.90f, 0.94f, 1));
-            if (color == new Vector4(0.39f, 0.39f, 0.47f, 1))
-                ink = paint.Ink(box) with { W = 0.65f };
-            paint.Line(font, text, position, paint.Ink(box, ink), scale);
+            if (scale > 0 && float.IsFinite(scale)) paint.Line(font, text, position, paint.Ink(box, ink), scale);
         }
 
         public void DrawCaret(Rect bounds, Vector4 color) =>

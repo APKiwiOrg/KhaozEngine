@@ -58,6 +58,18 @@ internal sealed class Theme
     /// <summary>The row of a text style, or of the longest known part of its name.</summary>
     internal int TextRow(string name, out bool known) => Row(_textRows, name, out known);
 
+    internal string RibbonText(string style, string suffix, string fallback)
+    {
+        while (true)
+        {
+            string name = string.Concat(style, suffix);
+            if (_textRows.ContainsKey(name)) return name;
+            int dot = style.LastIndexOf('.');
+            if (dot < 0) return fallback;
+            style = style[..dot];
+        }
+    }
+
     /// <summary>The Unicode letter of an icon, or NoLetter.</summary>
     internal int Letter(string name) => _icons.TryGetValue(name, out RawIcon? icon) ? icon.Letter : NoLetter;
 

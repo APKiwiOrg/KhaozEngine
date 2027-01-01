@@ -204,7 +204,7 @@ namespace KhaozEngine.Gui
             {
                 string placeholder = PlaceholderContent.Resolve();
                 if (placeholder.Length > 0)
-                    sink.DrawText(placeholder, Position(inner.X, inner.Y), PlaceholderColor);
+                    sink.DrawPlaceholder(placeholder, Position(inner.X, inner.Y), PlaceholderColor);
             }
             else if (lineHeight > 0f)
             {
@@ -462,6 +462,7 @@ namespace KhaozEngine.Gui
     {
         /// <summary>Draw one line with its top-left at <paramref name="position"/>.</summary>
         void DrawText(string text, Vector2 position, Vector4 color);
+        void DrawPlaceholder(string text, Vector2 position, Vector4 color) => DrawText(text, position, color);
 
         /// <summary>Draw the caret sliver.</summary>
         void DrawCaret(Rect caret, Vector4 color);

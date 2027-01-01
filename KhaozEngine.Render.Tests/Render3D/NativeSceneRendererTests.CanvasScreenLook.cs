@@ -38,7 +38,7 @@ public sealed partial class NativeSceneRendererTests
         grid.SetContent(0, new SlotContent(null, Vector4.One, count: 12345) { CooldownSeconds = 9 });
         const string label = "Material";
         var text = theme.PartFont("probe.tab", ThemePass.Default);
-        float tabWidth = text.Measure(label).X + text.Ascent + theme.Factor * 8;
+        float tabWidth = text.Measure(label).X + text.Ascent + theme.Factor * 14;
         var tabs = new TabBar([new TabBarItem(Caption(label)) { Icon = "mark" }], text, new(10, 105, tabWidth, 42))
         {
             StyleName = "probe.tab", DrawMode = TabBarDrawMode.Flat

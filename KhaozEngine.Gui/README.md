@@ -1503,6 +1503,11 @@ it closes. Its input and occlusion end immediately. A sprite that cannot join th
 makes the window settle at once.
 Under linear sampling, a moving sprite clamps its outermost half texel inside the canvas layer.
 
+Themed ribbon text looks for `<style>.title` and `<style>.text`, then tries the parent names before falling back to
+`text.heading` and `text`. Themed buttons give up side padding down to four units before ellipsizing their labels.
+Themed item badges give up edge and badge padding before scaling five-digit counts down to 13 units.
+`TextInput` and `TextArea` use the optional `field.hint` ink for placeholders. An explicit placeholder color takes precedence.
+
 A ribbon queues localized messages. Only `Update(realDt)` advances its timing. Pass picture bounds to place artwork independently
 of the box inset. Use `ThemeDraw.Label` to draw a caption with the box style's text and ink in the chosen state.
 

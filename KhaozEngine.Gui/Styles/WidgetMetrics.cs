@@ -27,6 +27,16 @@ internal readonly record struct WidgetMetrics(Vector4 Pad, Vector2 Minimum, floa
             look.Min * units, look.Gap * units.X, look.HasPad);
     }
 
+    internal static Rect FitSides(Rect outer, Rect content, float desired, float minimum)
+    {
+        float extra = System.MathF.Max(0, desired - content.Width);
+        float left = System.MathF.Max(0, content.X - outer.X - minimum);
+        float right = System.MathF.Max(0, outer.Right - content.Right - minimum);
+        float takeLeft = System.Math.Clamp(extra / 2, System.MathF.Min(left, System.MathF.Max(0, extra - right)), left);
+        float takeRight = System.MathF.Min(right, extra - takeLeft);
+        return content with { X = content.X - takeLeft, Width = content.Width + takeLeft + takeRight };
+    }
+
     internal float Horizontal => Pad.X + Pad.Z;
     internal float Vertical => Pad.Y + Pad.W;
 

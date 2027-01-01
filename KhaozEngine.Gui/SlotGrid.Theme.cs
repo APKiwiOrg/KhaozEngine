@@ -122,7 +122,7 @@ public sealed partial class SlotGrid
                 drawn.CountText = content.Count > 0 ? content.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
             }
             string? count = CountFormatter is null ? drawn.CountText : CountFormatter(index, content);
-            if (!string.IsNullOrEmpty(count)) DrawThemedCount(paint, box, count, ref drawn.Amount);
+            if (!string.IsNullOrEmpty(count)) DrawThemedCount(paint, box, count, content.Count, ref drawn.Amount);
             float seconds = MathF.Ceiling(content.CooldownSeconds);
             if (float.IsFinite(seconds) && seconds > 0)
                 paint.Label(box, icon, CooldownTextStyleName ?? "slot.count",
@@ -146,25 +146,38 @@ public sealed partial class SlotGrid
                 CooldownStyleName ?? "slot.cooldown", Opacity);
     }
 
-    private void DrawThemedCount(WidgetPaint paint, WidgetBox box, string count, ref WidgetPart amount)
+    private void DrawThemedCount(WidgetPaint paint, WidgetBox box, string count, int quantity, ref WidgetPart amount)
     {
         Rect bounds = Inset(box.Bounds, CountPad);
         string textStyle = CountStyleName ?? "slot.count";
         Vector2 size = paint.TextSize(textStyle, count);
+        float minimumScale = 0;
         if (AmountStyleName is { Length: > 0 } style)
         {
             WidgetMetrics metrics = paint.Metrics(style);
-            float width = MathF.Min(bounds.Width, MathF.Max(metrics.Minimum.X, size.X * CountScale + metrics.Horizontal));
+            float wanted = size.X * CountScale;
+            if (quantity < 100_000 && wanted + metrics.Horizontal > bounds.Width)
+            {
+                float unit = paint.HorizontalUnit;
+                bounds = Inset(box.Bounds, MathF.Min(CountPad, unit));
+                Rect innerPad = WidgetMetrics.FitSides(bounds, metrics.Content(bounds), wanted, unit);
+                metrics = metrics with { Pad = metrics.Pad with { X = innerPad.X - bounds.X, Z = bounds.Right - innerPad.Right } };
+                minimumScale = BadgeMinimum(CountScale, paint.TextUnits(textStyle));
+            }
+            float width = MathF.Min(bounds.Width, MathF.Max(metrics.Minimum.X, wanted + metrics.Horizontal));
             float height = MathF.Min(bounds.Height, MathF.Max(metrics.Minimum.Y, size.Y * CountScale + metrics.Vertical));
             Rect badge = new(bounds.Right - width, bounds.Bottom - height, width, height);
             paint.Box(badge, style, StyleState.Rest, ref amount, opacity: Opacity);
             Rect inner = metrics.Content(badge);
             if (inner.Width > 0 && inner.Height > 0) bounds = inner;
         }
-        float scale = MathF.Min(CountScale, bounds.Width / size.X);
+        float scale = MathF.Max(minimumScale, MathF.Min(CountScale, bounds.Width / size.X));
         paint.Label(box, bounds, textStyle, count, ThemeTextAnchor.BottomRight, scale,
             CountColor == _initialTheme.Text ? null : (Color)CountColor);
     }
+
+    internal static float BadgeMinimum(float requestedScale, float textUnits) =>
+        MathF.Min(requestedScale, 13 / textUnits);
 
     private static string ResolveSeconds(float seconds, ref SlotPaint drawn)
     {

@@ -17,6 +17,7 @@ public sealed class Ribbon
     private float _elapsed;
     private WindowTheme? _theme;
     private WidgetPart _box, _title, _text;
+    private (Theme Theme, string Style, string Title, string Text) _inkStyles;
 
     /// <summary>The caller's ribbon bounds.</summary>
     public Rect Bounds { get; set; }
@@ -66,10 +67,22 @@ public sealed class Ribbon
             {
                 float opacity = steps.Enabled ? 1 : LegacyOpacity;
                 var box = paint.Begin(Bounds, entry.Style, StyleState.Rest, ref _box, opacity: opacity, padX: 8, padY: 6);
+                var theme = paint.HostTheme.Assets.Styles.Theme;
+                if (_inkStyles.Theme != theme || _inkStyles.Style != entry.Style)
+                    _inkStyles = (theme, entry.Style, theme.RibbonText(entry.Style, ".title", "text.heading"),
+                        theme.RibbonText(entry.Style, ".text", "text"));
+                var (_, _, titleStyle, textStyle) = _inkStyles;
+                string titleValue = entry.Title.Resolve(), textValue = entry.Text.Resolve();
                 var (picture, title, text) = Layout(box.Content, entry.Picture, paint.Gap(entry.Style));
                 if (entry.Picture is { } image) paint.ContentPicture(box, picture, image, new(0, 0, 1, 1), Color.White);
-                paint.Label(box, title, "text.heading", entry.Title.Resolve(), ref _title, ThemeTextAnchor.Left);
-                paint.Label(box, text, "text", entry.Text.Resolve(), ref _text, ThemeTextAnchor.Left);
+                if (titleStyle != "text.heading" || textStyle != "text")
+                {
+                    float first = paint.TextSize(titleStyle, titleValue).Y, second = paint.TextSize(textStyle, textValue).Y;
+                    title = title with { Y = title.Y + (box.Content.Height - first - second) / 2, Height = first };
+                    text = text with { Y = title.Bottom, Height = second };
+                }
+                paint.Label(box, title, titleStyle, titleValue, ref _title, ThemeTextAnchor.Left);
+                paint.Label(box, text, textStyle, textValue, ref _text, ThemeTextAnchor.Left);
                 paint.End(box);
                 if (steps.Flare > 0)
                     paint.Flare(box, Math.Max(0, 1 - Math.Abs(2 * (float)(elapsed - steps.Come) / steps.Flare - 1)));

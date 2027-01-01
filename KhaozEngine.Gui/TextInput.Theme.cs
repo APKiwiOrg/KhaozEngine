@@ -29,7 +29,7 @@ public sealed partial class TextInput
         bool empty = Text.Length == 0;
         Vector4? normal = WidgetPaint.CallerColor(TextColor, ThemeDefaultTextColor ?? new Vector4(0.90f, 0.90f, 0.94f, 1));
         Vector4? ink = empty ? WidgetPaint.CallerColor(PlaceholderColor, new(0.39f, 0.39f, 0.47f, 1)) : normal;
-        if (empty && ink is null) ink = paint.Ink(box) with { W = 0.65f };
+        if (empty && ink is null) ink = paint.HintInk(box);
         string prefix = PrefixContent.Resolve();
         string shown = empty ? Hint(font, box.Content.Width / TextScale - font.Measure(prefix).X) : Text;
         paint.FieldText(font, box, shown, prefix,

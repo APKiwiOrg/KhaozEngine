@@ -72,22 +72,21 @@ internal readonly partial struct WidgetPaint
         ref WidgetPart part, bool endsWithDots = false, string? icon = null)
     {
         var box = Begin(bounds, style, state, ref part, opacity: opacity);
-        if (icon is { Length: > 0 })
-        {
-            Rect content = box.Content;
-            var font = Font(null, style, state: state);
-            float side = MathF.Min(MathF.Min(content.Width, content.Height), font.Ascent * scale);
-            float gap = text.Length == 0 ? 0 : MathF.Min(Gap(style), MathF.Max(0, content.Width - side));
-            float desired = side + gap + font.Measure(text).X * scale;
-            if (desired > content.Width) content = content with { X = bounds.X, Width = bounds.Width };
-            float width = MathF.Min(content.Width, desired);
-            float x = content.X + (content.Width - width) / 2;
-            if (side > 0 && Icon(box, icon, new(x, content.Y, side, content.Height)))
-            {
-                box = box with { Content = new(x + side + gap, content.Y, width - side - gap, content.Height) };
-                endsWithDots = desired > bounds.Width;
-            }
-        }
+        Rect content = box.Content;
+        var font = Font(null, style, state: state);
+        bool hasIcon = icon is { Length: > 0 };
+        float side = hasIcon ? MathF.Min(MathF.Min(content.Width, content.Height), font.Ascent * scale) : 0;
+        float gap = side > 0 && text.Length != 0 ? MathF.Min(Gap(style), MathF.Max(0, content.Width - side)) : 0;
+        float labelWidth = font.Measure(text).X * scale;
+        float desired = side + gap + labelWidth;
+        if (desired > content.Width)
+            content = WidgetMetrics.FitSides(bounds, content, desired, 4 * PassUnits.X);
+        box = box with { Content = content };
+        float width = MathF.Min(content.Width, desired);
+        float x = content.X + (content.Width - width) / 2;
+        if (side > 0 && Icon(box, icon!, new(x, content.Y, side, content.Height)))
+            box = box with { Content = new(x + side + gap, content.Y, width - side - gap, content.Height) };
+        endsWithDots |= labelWidth > box.Content.Width;
         Label(box, text, ref part, scale: scale, endsWithDots: endsWithDots);
         End(box);
     }

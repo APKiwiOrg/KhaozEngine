@@ -54,6 +54,11 @@ internal readonly partial struct WidgetPaint
     internal Vector4 TextInk(string style, float opacity) =>
         ThemeBoxPaint.WithAlpha(_frame.Assets.Styles.Look(_frame.Assets.Styles.Text(style)).Color, opacity);
 
+    internal float HorizontalUnit => PassUnits.X;
+    internal float TextUnits(string style) => _frame.Assets.Styles.Look(_frame.Assets.Styles.Text(style)).Size;
+    internal Vector4 HintInk(in WidgetBox box) =>
+        _frame.Assets.Styles.HintInk(box.Draw.Blend.Current) ?? Ink(box) with { W = 0.65f };
+
     internal float TextWidth(string style, string value) => TextSize(style, value).X;
 
     internal Vector2 TextSize(string style, string value) =>

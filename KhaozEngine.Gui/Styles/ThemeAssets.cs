@@ -59,8 +59,6 @@ internal sealed class ThemeAssets : IDisposable
     internal float IconAscent => _fonts.IconAscent;
 
     /// <summary>Prepares a theme, or queues it to start when ApplyReady consumes the active preparation.</summary>
-    internal Task Queue(ThemeLibrary library, string name, float factor) => Queue(new(library, name, factor));
-
     internal Task Resize(float factor)
     {
         if (_sources is null) throw new InvalidOperationException("The theme has no retained image sources.");

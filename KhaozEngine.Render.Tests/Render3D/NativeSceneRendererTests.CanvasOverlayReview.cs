@@ -175,7 +175,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.True(oldLineCount > 0);
 
         WriteOverlayTheme(folder, 24);
-        AwaitOverlayTheme(theme.Assets.Queue(folder.Library, "neutral", theme.Factor));
+        AwaitOverlayTheme(theme.Assets.CheckForChanges(folder.Library));
         theme.BeginFrame(surface.Width, surface.Height, milliseconds: 16);
         Record();
         Assert.True(OverlayPixels(surface, surface.Read(), new(8, 110, 205, 115), 200, 30, 190) > oldTip, "Tooltip grows after reload.");
@@ -203,7 +203,11 @@ public sealed partial class NativeSceneRendererTests
         new(new HashSet<Key>(), new HashSet<Key>(), new HashSet<Key>(), down ? new HashSet<MouseButton> { MouseButton.Left } :
             new HashSet<MouseButton>(), new HashSet<MouseButton>(), position, Vector2.Zero, 0, 576, 420);
 
-    private static void AwaitOverlayTheme(Task task) => task.GetAwaiter().GetResult();
+    private static void AwaitOverlayTheme(Task? task)
+    {
+        Assert.NotNull(task);
+        task.GetAwaiter().GetResult();
+    }
 
     private static void WriteOverlayTheme(ThemeCanvasFolder folder, int size) =>
         File.WriteAllText(folder.File("theme.json"), $$$$"""

@@ -59,7 +59,9 @@ internal sealed class CanvasRecordScene : IDisposable
         _design = new(Width * 4 / 5, Height * 4 / 5);
         _design.Update(Width, Height);
         _rig.CommandList.SetFramebuffer(_target);
-        Theme = new WindowTheme(Batch, fixture.Theme.Library, ThemeFixture.Main, log, development);
+        Theme = log is null && !development
+            ? WindowTheme.Attach(Batch, fixture.Theme.Library, ThemeFixture.Main)
+            : new WindowTheme(Batch, fixture.Theme.Library, ThemeFixture.Main, log, development);
         Theme.BeginFrame(Width, Height, 0);
         Theme.PendingPreparation?.GetAwaiter().GetResult();
         Theme.BeginFrame(Width, Height, 0);
@@ -81,6 +83,7 @@ internal sealed class CanvasRecordScene : IDisposable
     internal SpriteFont Font => Theme.Font("text", Case.Pass);
     internal CanvasCase Case { get; private set; } = null!;
     internal int Rows => _record.Rows;
+    internal bool RefuseTextureUpload { set => _rig.RefuseTextureUpload = value; }
     internal InputState FrameInput { get; private set; } = default!;
 
     internal void Record(CanvasCase variant, StringBuilder output, Action<CanvasRecordScene> scene)
@@ -158,11 +161,14 @@ internal sealed class CanvasRecordScene : IDisposable
         finally { _output = output; }
     }
 
-    internal InputState Input(Vector2 position, bool down = false, bool edge = false)
+    internal InputState Input(Vector2 position, bool down = false, bool edge = false, bool release = false, Key? key = null)
     {
         HashSet<MouseButton> buttons = down ? [MouseButton.Left] : [];
         HashSet<MouseButton> pressed = edge ? [MouseButton.Left] : [];
-        return new(new HashSet<Key>(), new HashSet<Key>(), new HashSet<Key>(), buttons, pressed, position, Vector2.Zero, 0, Width, Height);
+        HashSet<Key> keys = key is { } typed ? [typed] : [];
+        HashSet<MouseButton> released = release ? [MouseButton.Left] : [];
+        return new(keys, keys, new HashSet<Key>(), buttons, pressed, position, Vector2.Zero, 0, Width, Height,
+            mouseReleased: released);
     }
 
     public void Dispose()

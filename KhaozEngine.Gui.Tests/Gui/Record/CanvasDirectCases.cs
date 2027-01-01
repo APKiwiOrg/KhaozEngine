@@ -28,6 +28,13 @@ internal static partial class CanvasWidgetCases
             gui.Button(s.Font, c.Box with { Y = c.Box.Bottom + 8 }, c.Text, GuiStyle.Default, c.Enabled, c.Selected, c.TextScale);
             gui.IconButton(new(140, 124, 54, 42), "mark", GuiStyle.Default, c.Enabled, c.Selected);
             gui.StatChip(new(200, 124, 166, 42), c.Expanded ? "gear" : "mark", c.Text, Text("42"), s.Font, GuiStyle.Default);
+            if (c.Expanded)
+            {
+                gui.Icon(new(25, 170, 30, 32), "gear", Vector4.One);
+                gui.Label(s.Font, Text("Point label"), new Vector2(60, 170), Vector4.One);
+                gui.Slider(new(27, 214, 140, 26), .375f);
+                gui.CooldownOverlay(new(171, 209, 43, 38), .375f);
+            }
         }, p => pointer = p);
     }
 
@@ -36,13 +43,15 @@ internal static partial class CanvasWidgetCases
         var c = s.Case;
         s.Draw(() =>
         {
-            string style = c.Expanded ? "record.mix" : Style;
+            string style = c.Expanded ? c.Content == 4 ? "record.swap" : "record.mix" : Style;
             if (c.Turn == 0)
                 ThemeDraw.Box(s.Batch, c.Box, style, c.State, c.Focus, c.Opacity);
             else
                 ThemeDraw.Box(s.Batch, c.Box, style, new WidgetBlend(
                     c.Turn > 0 ? WidgetState.Rest : WidgetState.Hover,
                     c.Turn > 0 ? WidgetState.Hover : WidgetState.Rest, 1f / 3), c.Focus, c.Opacity);
+            if (c.Expanded && c.Turn < 0)
+                ThemeDraw.Box(s.Batch, c.Box, "record.swap", new WidgetBlend(WidgetState.Rest, WidgetState.Hover, 1));
         });
     }
 

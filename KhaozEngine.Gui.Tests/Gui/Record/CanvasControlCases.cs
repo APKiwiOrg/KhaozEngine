@@ -5,6 +5,7 @@ using KhaozEngine.Gui;
 using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Windowing;
+using Xunit;
 
 namespace KhaozEngine.Tests.Gui;
 
@@ -74,6 +75,7 @@ internal static partial class CanvasWidgetCases
             return;
         }
         bar.OverlayText = Text("Charge");
+        if (c.Content == 1) bar.FrontStyleName = "bar.front.image";
         bar.FillDirection = (FillDirection)(c.Content % 4);
         bar.FollowLoss = true;
         bar.Fraction = .875f;
@@ -119,7 +121,7 @@ internal static partial class CanvasWidgetCases
 
             void Advance(bool pressed)
             {
-                var state = s.Input(point, down: pressed, edge: pressed);
+                var state = s.Input(point, down: pressed, edge: pressed, release: !pressed);
                 pointer.Update(state);
                 area.Update(pointer, state, 0);
                 area.Draw(s.Batch, s.White);
@@ -138,9 +140,11 @@ internal static partial class CanvasWidgetCases
         if (c.Expanded)
         {
             var point = new Vector2(c.Box.X + 24, c.Box.Y + 19);
-            s.Before(0, () => field.Draw(s.Batch, s.White, s.Font));
+            s.Before(0, () => Advance(s.Input(point)));
             s.Before(60, () => Advance(s.Input(point, down: true, edge: true)));
-            s.At(90, () => Advance(s.Input(point)));
+            s.At(90, () => Advance(s.Input(point, release: true)));
+            Assert.True(field.IsEditing);
+            s.At(150, () => Advance(s.Input(point, key: Key.D7)));
             return;
 
             void Advance(InputState state)
@@ -177,9 +181,14 @@ internal static partial class CanvasWidgetCases
             KeybindLabels = c.Icon ? ["K", "L"] : null };
         if (c.Content != 2)
         {
-            grid.IconAtlas = new IconAtlas();
-            grid.IconAtlas.Register("gear", s.White, Full);
-            grid.SetContent(0, new SlotContent(c.Icon ? "gear" : null, Vector4.One, .5f, 48210, !c.Enabled)
+            if (!c.Expanded)
+            {
+                grid.IconAtlas = new IconAtlas();
+                grid.IconAtlas.Register("gear", s.White, Full);
+            }
+            else grid.DrawSlotContent = (_, bounds, batch) =>
+                batch.Draw(s.White, bounds with { Width = 2, Height = 2 }, Color.White);
+            grid.SetContent(0, new SlotContent(c.Icon ? c.Expanded ? "mark" : "gear" : null, Vector4.One, .5f, 48210, !c.Enabled)
                 { CooldownSeconds = c.Content == 1 ? 2 : 0 });
         }
         s.Draw(() => grid.Draw(s.Batch, s.White, s.Font), p => grid.Update(p), grid.SlotRect(0));

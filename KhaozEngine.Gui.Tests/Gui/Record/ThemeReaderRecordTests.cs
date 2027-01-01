@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using KhaozEngine.Gui.Styles;
 using KhaozEngine.Render2D;
 using Xunit;
@@ -70,7 +71,7 @@ public sealed class ThemeReaderRecordTests
             }
             records[i] = output.ToString();
         }
-        return "theme-reader-record-v1\n" + string.Concat(records) + RecordFontRefusals();
+        return "theme-reader-record-v1\n" + string.Concat(records) + RecordFontRefusals() + RecordUnknownFields();
     }
 
     internal static void WriteRefusal(StringBuilder output, ThemeRefusedException error) =>
@@ -93,6 +94,33 @@ public sealed class ThemeReaderRecordTests
         fixture.WriteRenderableFont();
         output.Append("case=font/icon\n");
         WriteRefusal(output, Assert.Throws<ThemeRefusedException>(() => { using var prepared = fixture.Prepare(); }));
+        return output.ToString();
+    }
+
+    private static string RecordUnknownFields()
+    {
+        using var fixture = new CanvasRecordFixture();
+        using var source = CanvasRecordFixture.Open("theme.json");
+        var original = JsonNode.Parse(source)!.AsObject();
+        string[] parents =
+        [
+            "fonts/primary", "icons", "texts/text", "texts/text/outline", "pictures/iron", "pictures/flare/frames",
+            "styles/record.button/rest/content", "styles/record.button/rest/shadow/0",
+            "styles/record.button/rest/fill", "styles/record.button/rest/light",
+            "styles/box/rest/border", "styles/box/focus/border",
+        ];
+        var output = new StringBuilder();
+        foreach (string parent in parents)
+        {
+            var theme = original.DeepClone().AsObject();
+            JsonNode? at = theme;
+            foreach (string key in parent.Split('/'))
+                at = at is JsonArray list ? list[int.Parse(key, CultureInfo.InvariantCulture)] : at![key];
+            at!["unknown"] = 1;
+            fixture.Theme.WriteTheme(theme);
+            output.Append("case=unknown/").Append(parent).Append('\n');
+            WriteRefusal(output, Assert.Throws<ThemeRefusedException>(() => ThemeReader.Read(fixture.Theme.Library, ThemeFixture.Main)));
+        }
         return output.ToString();
     }
 

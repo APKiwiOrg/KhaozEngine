@@ -16,6 +16,7 @@ internal sealed class TreeViewDrawRig : IDisposable
     internal Texture2D White { get; }
     internal SpriteFont Font { get; }
     internal Commands CommandList { get; } = new();
+    internal bool RefuseTextureUpload { set => _device.RefuseTextureUpload = value; }
 
     internal TreeViewDrawRig()
     {
@@ -54,13 +55,17 @@ internal sealed class TreeViewDrawRig : IDisposable
         public IGpuSampler PointSampler { get; } = new Handle();
         public IGpuSampler LinearSampler { get; } = new Handle();
         public bool SyncToVerticalBlank { get; set; }
+        internal bool RefuseTextureUpload { get; set; }
         public void Submit(IGpuCommandList cl) { }
         public void Submit(IGpuCommandList cl, IGpuFence fence) => throw new NotSupportedException();
         public void WaitForIdle() { }
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged { }
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, T[] data) where T : unmanaged { }
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, in T data) where T : unmanaged { }
-        public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height) { }
+        public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height)
+        {
+            if (RefuseTextureUpload) throw new InvalidOperationException("The test device refused this upload.");
+        }
         public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height,
             uint mipLevel, uint arrayLayer)
         { }

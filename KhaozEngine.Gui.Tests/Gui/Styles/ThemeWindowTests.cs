@@ -320,7 +320,7 @@ public sealed class ThemeWindowTests
             {"format":1,"extends":"plain","pictures":{"test":{"file":"test.png","density":1}}}
             """)!);
         fixture.WriteFile("test.png", PngWriter.Encode(new byte[32], 4, 2));
-        _ = theme.Assets.Queue(fixture.Library, Main, 1);
+        _ = theme.Assets.CheckForChanges(fixture.Library, 1);
         AwaitPreparation(theme);
         theme.BeginFrame(3840, 2160, 1, 16, steady: true);
         AwaitPreparation(theme);

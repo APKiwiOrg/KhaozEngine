@@ -77,6 +77,8 @@ public sealed class ThemeAtlasRecordTests
         }
 
         RecordRefusal(output, "capacity", () => ThemeAtlasData.Build(theme, 1, 16));
+        fixture.WriteFile("a.png", "not a PNG"u8);
+        RecordRefusal(output, "not-png", () => ThemeAtlasData.Build(theme, 1));
         fixture.WriteFile("a.png", ThemeFixture.PngStart(26, 26));
         RecordRefusal(output, "decode", () => ThemeAtlasData.Build(theme, 1));
         fixture.WriteFile("a.png", PngWriter.Encode(new byte[4], 1, 1));

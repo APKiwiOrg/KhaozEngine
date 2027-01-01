@@ -19,18 +19,18 @@ public sealed class ThemeReloadTests
         fixture.WriteFile("test.png", PngWriter.Encode(new byte[32], 4, 2));
         fixture.WriteRenderableFont();
         using var device = new TreeViewDrawRig.Device();
-        using var assets = new ThemeAssets(device, fixture.Prepare(1));
+        using var assets = new ThemeAssets(device, fixture.Prepare(keepImages: true));
         var original = Assert.IsType<TreeViewDrawRig.Texture>(assets.Atlas.Texture(0));
 
-        Task? first = assets.Queue(fixture.Library, Main, 1.25f);
-        Task? replaced = assets.Queue(fixture.Library, Main, 1.5f);
-        Task? last = assets.Queue(fixture.Library, Main, 2);
+        Task first = assets.Resize(1.25f);
+        Task replaced = assets.Resize(1.5f);
+        Task last = assets.Resize(2);
         WaitForPreparation(first);
         Assert.False(original.IsDisposed);
         Assert.True(assets.ApplyReady());
         Assert.True(original.IsDisposed);
         WaitForPreparation(replaced);
-        Assert.True(replaced!.IsCanceled);
+        Assert.True(replaced.IsCanceled);
         WaitForPreparation(last);
         Assert.True(assets.ApplyReady());
         Assert.Equal(2, assets.Factor);
@@ -93,22 +93,21 @@ public sealed class ThemeReloadTests
     [Fact]
     public void The_same_face_survives_factor_and_theme_changes_until_the_file_changes()
     {
-        const string Alternate = "alternate";
         using var fixture = new ThemeFixture();
         fixture.WriteSmall(Main, _ => { });
         fixture.WriteRenderableFont();
-        fixture.Offer(Alternate);
-        var alternate = new System.Text.Json.Nodes.JsonObject { ["format"] = 1, ["extends"] = Main };
-        fixture.WriteTheme(alternate, Alternate);
 
         using var device = new TreeViewDrawRig.Device();
-        using var assets = new ThemeAssets(device, fixture.Prepare(1));
+        using var assets = new ThemeAssets(device, fixture.Prepare(keepImages: true));
         var face = assets.Font(0);
 
-        WaitForPreparation(assets.Queue(fixture.Library, Main, 2));
+        WaitForPreparation(assets.Resize(2));
         Assert.True(assets.ApplyReady());
         Assert.Same(face, assets.Font(0));
-        WaitForPreparation(assets.Queue(fixture.Library, Alternate, 2));
+        var revised = SmallNode();
+        Set(revised, "styles/box/pad", "7");
+        fixture.WriteTheme(revised);
+        WaitForPreparation(assets.CheckForChanges(fixture.Library));
         Assert.True(assets.ApplyReady());
         Assert.Same(face, assets.Font(0));
         Assert.True(face.Metrics(16).ascent > 0);
@@ -131,9 +130,9 @@ public sealed class ThemeReloadTests
         fixture.WriteSmall(Main, _ => { });
         fixture.WriteRenderableFont();
         using var device = new TreeViewDrawRig.Device();
-        var assets = new ThemeAssets(device, fixture.Prepare(1));
-        Task first = assets.Queue(fixture.Library, Main, 2);
-        Task waiting = assets.Queue(fixture.Library, Main, 3);
+        var assets = new ThemeAssets(device, fixture.Prepare(keepImages: true));
+        Task first = assets.Resize(2);
+        Task waiting = assets.Resize(3);
         assets.Dispose();
         WaitForPreparation(waiting);
         Assert.True(waiting.IsCanceled);

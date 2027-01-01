@@ -151,7 +151,7 @@ public sealed class ThemeTextDrawingTests
         Assert.Equal(initial, Small("ii"));
         Assert.True(rig.Text.Measure(rig.Assets, rig.Larger, "ii", 400, rig.Layout).Y > initial.Y);
 
-        ThemeReloadTests.WaitForPreparation(rig.Assets.Queue(rig.Fixture.Library, Main, 2));
+        ThemeReloadTests.WaitForPreparation(rig.Assets.Resize(2));
         Assert.True(rig.Assets.ApplyReady());
         rig.Text.Text(rig.Assets, rig.Caption, "ii", rig.Bounds, rig.Layout);
         Assert.Equal(32, rig.Rows.Tables.Texts[0].style.size);
@@ -228,7 +228,7 @@ public sealed class ThemeTextDrawingTests
                 Set(json, "styles/box/pressed/move", "[3,2]");
             });
             Fixture.WriteRenderableFont();
-            Assets = new ThemeAssets(_device, Fixture.Prepare(factor));
+            Assets = new ThemeAssets(_device, Fixture.Prepare(factor, keepImages: true));
             BoxStyle = Assets.Styles.Style("box");
             Caption = Assets.Styles.Text("text");
             Larger = Assets.Styles.Text("larger");

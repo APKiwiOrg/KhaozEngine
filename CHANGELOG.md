@@ -48,6 +48,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   both patches. A room with no ring at all gives this reason instead of `SpaceRoomOccupancyInvalid`. **Breaking** for
   code that stores them apart, and for a tool that adds a room to a building file before its ring. Before, a window over
   such a room said that its geometry is missing.
+- A scene window over a part of a placed building that stands beyond its floors, such as the walls of a porch, stairs at
+  an outside wall or the room of a shed, holds these records, so the walls are drawn and solid there. A window had them
+  only when it also lay over the ground that stores them.
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object is a roof in every window of a map as soon as the map or any standing building names it. Before, a window

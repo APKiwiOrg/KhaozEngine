@@ -34,6 +34,13 @@ class acquisition_source {
     [[nodiscard]] virtual lattice_result<std::optional<effective_surface>> surface(std::string_view id) noexcept = 0;
     [[nodiscard]] virtual lattice_result<std::optional<std::span<const surface_incident_record>>>
     incidents(patch_key_view key) noexcept = 0;
+    /// The records that may lie over a window and that no list of a patch names, until the next question. Only a ring
+    /// may be one that does not.
+    [[nodiscard]] virtual lattice_result<std::span<const surface_incident_record>>
+    over(const membership_rect& window) noexcept {
+        static_cast<void>(window);
+        return std::span<const surface_incident_record>{};
+    }
     /// True when the window lies over the patch by the rule of the search, whatever its filters say.
     [[nodiscard]] virtual lattice_result<bool> meets(const surface_patch& patch) noexcept = 0;
     /// Sorted, unique and append-only for the session.

@@ -101,7 +101,7 @@ public sealed class MapScenePlantWindowTraceTests
         {
             ("shore", FarRecord.ChainOfOtherGround, Windows[1]), ("yard", FarRecord.ChainOfOtherGround, Windows[1]),
             ("shore", FarRecord.StripOfTwoWindows, (-2, -2, 100, 4)), ("shore", FarRecord.RingOverNoGround, (-2, -2, 100, 4)),
-            ("shore", FarRecord.LineBehindARow, (-2, -2, 250, 4)),
+            ("shore", FarRecord.LineBehindARow, (-2, -2, 250, 4)), ("shore", FarRecord.WallBehindHeights, (-2, -2, 100, 4)),
         })
         {
             string json = MapScenesFarPatch.Text(name, record);

@@ -318,6 +318,9 @@ class acquisition_run final : private window_reader {
     void discover();
     void read(patch_key_view key, bool record_anchor) override;
     std::span<const surface_incident_record> incidents(patch_key_view key) override;
+    std::span<const surface_incident_record> over(const membership_rect& window) override {
+        return answer_of(source_.over(window));
+    }
     bool meets(const surface_patch& patch) override { return answer_of(source_.meets(patch)); }
     std::vector<patch_key_view> bounds() override;
     void check_depth(std::int64_t depth) override { check_count(depth, limits_.record_depth, "MaxRecordDepth"); }
@@ -328,6 +331,7 @@ class acquisition_run final : private window_reader {
     }
     void capture_read(patch_answer row, bool vouches);
     const effective_surface& surface(std::string_view id) override;
+    effective_surface look(std::string_view id) override;
 
     scoped_acquisition& result_;
     acquisition_source& source_;
@@ -545,30 +549,32 @@ void acquisition_run::reconcile(std::optional<patch_key_view> added) {
         reject(refusal(reason::acquisition_snapshot_changed).field_path("ReservedPatchKeys"));
 }
 
+effective_surface acquisition_run::look(std::string_view id) {
+    const auto found = answer_of(source_.surface(id));
+    if (!found)
+        reject(refusal(reason::reference_missing).surface_id(id).field_path("Surface"));
+    const auto& ground = found->ground;
+    if (ground.id != id)
+        reject(refusal(reason::authored_value_mismatch).surface_id(id).field_path("Surface.Id").actual_text(ground.id));
+    if (ground.role > 2 || ground.policy > 1) {
+        const bool role = ground.role > 2;
+        reject(refusal(reason::schema_enum_unsupported)
+                   .surface_id(id)
+                   .field_path(role ? "Role" : "PresencePolicy")
+                   .enum_type(role ? "MapSurfaceRole" : "MapPresencePolicy")
+                   .actual_integer(role ? ground.role : ground.policy));
+    }
+    if (auto error = check_frame(ground.frame))
+        reject(*error);
+    return *found;
+}
+
 const effective_surface& acquisition_run::surface(std::string_view id) {
     for (auto next = id; !facts_->surface(next);) {
-        auto captured = answer_of(source_.surface(next));
-        if (!captured)
-            reject(refusal(reason::reference_missing).surface_id(next).field_path("Surface"));
-        const auto& ground = captured->ground;
-        if (ground.id != next)
-            reject(refusal(reason::authored_value_mismatch)
-                       .surface_id(next)
-                       .field_path("Surface.Id")
-                       .actual_text(ground.id));
-        if (ground.role > 2 || ground.policy > 1) {
-            const bool role = ground.role > 2;
-            reject(refusal(reason::schema_enum_unsupported)
-                       .surface_id(next)
-                       .field_path(role ? "Role" : "PresencePolicy")
-                       .enum_type(role ? "MapSurfaceRole" : "MapPresencePolicy")
-                       .actual_integer(role ? ground.role : ground.policy));
-        }
-        if (auto error = check_frame(ground.frame))
-            reject(*error);
+        const auto captured = look(next);
         const auto pinned = static_cast<bool>(result_.data_->pinned_text);
-        reserve(192U + (!pinned && captured->indoor ? 16U * captured->indoor->domain_tags.size() : 0U));
-        facts_->add_surface(*captured, pinned);
+        reserve(192U + (!pinned && captured.indoor ? 16U * captured.indoor->domain_tags.size() : 0U));
+        facts_->add_surface(captured, pinned);
         const auto* owned = facts_->surface(next);
         reconcile();
         if (!owned->paint_target)

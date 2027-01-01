@@ -105,7 +105,7 @@ void check_view_beyond(const scoped_scene& scene, const scene_scope& scope, patc
 
 TEST_CASE("a far patch that is read for one record refuses no scene" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
-    compare_stored_scenes("fixtures/map/scene-windows-far-record.tsv", 13);
+    compare_stored_scenes("fixtures/map/scene-windows-far-record.tsv", 18);
 }
 
 TEST_CASE("a scene that ends beside a patch shows all of it or nothing" *
@@ -121,6 +121,11 @@ TEST_CASE("a window costs the same however many rooms follow in the row" *
 TEST_CASE("a wall and stairs come although both of their ends lie outside" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     compare_stored_scenes("fixtures/map/scene-windows-tower.tsv", 6);
+}
+
+TEST_CASE("what stands beyond all floors of a building comes with the window over it" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    compare_stored_scenes("fixtures/map/scene-windows-porch.tsv", 16);
 }
 
 TEST_CASE("a window that reads a room without its ring or the ring alone is refused" *

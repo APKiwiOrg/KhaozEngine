@@ -169,6 +169,7 @@ internal sealed class MapScopedAcquisition : IMapWindowReader
         return MapBoundAcquisition.Collect(_scope, _facts.OwnedRecords.OfType<MapSpaceFootprint>(),
             _reserved, Surface, _work);
     }
+    public IReadOnlyList<MapRecordRef> Over() => (_session as IMapPlacedSession)?.Over(_scope.WorldRectangle()) ?? [];
     public bool Meets(MapSurfacePatch patch) => _session is IMapPlacedSession placed ? placed.Meets(patch)
         : MapSurfaceRanges.Meets(_scope.WorldRectangle(), Surface(patch.Key.SurfaceId).Frame, patch);
     public void Read(MapPatchKey key, bool recordAnchor)
@@ -189,17 +190,22 @@ internal sealed class MapScopedAcquisition : IMapWindowReader
     public MapSurfaceRef Surface(string id)
     {
         if (_facts.TrySurface(id, out MapSurfaceRef? captured)) return captured!;
+        MapSurfaceRef found = Look(id);
+        _facts.AddSurface(found);
+        ReconcileReservations();
+        if (found.PaintTargetSurfaceId is { } target) Surface(target);
+        // AddSurface just captured this exact id in the same owned dictionary.
+        return _facts.TrySurface(id, out captured) ? captured! : throw new InvalidOperationException("surface capture failed");
+    }
+    public MapSurfaceRef Look(string id)
+    {
         bool declared = _session.TryGetSurface(id, out MapSurfaceRef? found);
         if (!declared || found is null || found.Id != id)
             throw new MapDocumentException(!declared ? MapDocumentRefusal.ReferenceMissing
                 : found is null ? MapDocumentRefusal.SchemaValueRequired : MapDocumentRefusal.AuthoredValueMismatch,
                 "required surface is undeclared: " + id)
             { SurfaceId = id, FieldPath = declared && found is not null ? "Surface.Id" : "Surface", ActualText = found?.Id };
-        _facts.AddSurface(found);
-        ReconcileReservations();
-        if (found.PaintTargetSurfaceId is { } target) Surface(target);
-        // AddSurface just captured this exact id in the same owned dictionary.
-        return _facts.TrySurface(id, out captured) ? captured! : throw new InvalidOperationException("surface capture failed");
+        return found;
     }
     MapPatchKey[] ReservationSnapshot()
     {

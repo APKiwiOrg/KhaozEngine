@@ -56,6 +56,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
             ("shore", FarRecord.StripOfANearChain), ("yard", FarRecord.ChainOfOtherGround), ("yard", FarRecord.StripOfANearChain),
             ("shore", FarRecord.StripOfTwoWindows), ("shore", FarRecord.WallsOfTwoWindows), ("shore", FarRecord.WallOfTwoPoses), ("shore", FarRecord.RingWithAPose), ("shore", FarRecord.RingOverNoGround),
             ("shore", FarRecord.RingMovedOverNoGround), ("shore", FarRecord.LineBehindARow), ("shore", FarRecord.LineBesideTheWindow),
+            ("shore", FarRecord.WallOfAMovedLine), ("shore", FarRecord.WallBeforeItsMovedLine), ("shore", FarRecord.WallsOfUnreadLines), ("shore", FarRecord.WallBehindHeights), ("shore", FarRecord.SeamAndPortalOnMovedGround),
         })
         {
             var (document, _) = MapScenesFarPatch.Build(map, record);
@@ -111,6 +112,18 @@ public sealed partial class MapSceneAcquisitionTraceTests
                 status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
         }
         Compare("scene-windows-tower.tsv", trace);
+    }
+
+    /// <summary>What stands beyond all floors of a building, stored with its floor and with a patch that no window reads.</summary>
+    [Fact]
+    public void Scene_windows_over_a_porch()
+    {
+        var trace = new StringBuilder();
+        foreach (bool withTheFloor in new[] { false, true })
+            Assert.All(Beside(trace, "yard", MapScenesPorch.Build(unpacked: false, withTheFloor).Document,
+                [.. MapScenesPorch.Places.Select(p => (p.Name + (withTheFloor ? "WithTheFloor" : ""), MapScenesPorch.At(p.X, p.Z))), ("BesideEverything", MapScenesPorch.At(5, 11))], full: true),
+                status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
+        Compare("scene-windows-porch.tsv", trace);
     }
 
     /// <summary>A room whose ring is stored in another patch. Each window reads one of the two.</summary>

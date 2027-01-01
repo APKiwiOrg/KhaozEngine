@@ -1,0 +1,50 @@
+#pragma once
+
+#include "effective_source_geometry.hpp"
+#include "scene_native.hpp"
+#include "stored_records.hpp"
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+namespace khaoz::worlddata::map {
+
+/// Tells which of the patches that a scene has read for some of their records count for a window as a whole.
+class scene_reach {
+  public:
+    /// The patches are those that the scene has read. Their number grows while it reads.
+    scene_reach(const scene_native_ground& ground, const map_lease& lease, stored_records::patch_lookup patches,
+                scene_acquisition_admission::workspace* workspace);
+    ~scene_reach();
+    scene_reach(const scene_reach&) = delete;
+    scene_reach& operator=(const scene_reach&) = delete;
+
+    [[nodiscard]] bool counts(const surface_patch_view& patch);
+
+  private:
+    struct open_record {
+        const topology_record* record;
+        std::vector<patch_key_view> elsewhere;
+    };
+
+    void reserve(std::uint64_t bytes);
+    [[nodiscard]] const effective_surface& surface(std::string_view id);
+    [[nodiscard]] std::optional<space_pose> pose(std::string_view kind, std::string_view id) const;
+    [[nodiscard]] bool touches(const membership_rect& extent) const;
+
+    const scene_native_ground* ground_;
+    const map_lease* lease_;
+    scene_acquisition_admission::workspace* workspace_;
+    std::uint64_t reserved_ = 0;
+    stored_records::patch_lookup patches_;
+    stored_records stored_;
+    effective_surface stands_;
+    record_places places_;
+    // The walls and links of a patch that did not count, with the patches that they stand in and that were not here.
+    std::map<patch_key_view, std::vector<open_record>, surface_detail::key_less> open_;
+};
+
+} // namespace khaoz::worlddata::map

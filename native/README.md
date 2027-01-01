@@ -4726,8 +4726,10 @@ lease, for one thread. `find` gives the patches of a scope, `read` one patch by 
 empty ranges, unreadable patches and first limit of C#'s `OpenAcquisition`. `incidents` names the records whose
 shape touches a patch that the session gave.
 
-- A window grows by one cell on each side before the search, as in C#. Heights are compared as exact rationals, so
-  a patch whose highest corner lies on the lower bound is found.
+- The ground search grows the window by one cell on each side, as in C#. Standalone paint uses the painted floor's
+  grid and covers at least one cell and at least 0.3125 m in world space. If the paint has no transform, the search
+  uses the painted floor's pose. Heights are compared as exact rationals, so a patch whose highest corner lies on
+  the lower bound is found.
 - A page that cannot be read makes its whole range unavailable. The search goes on, and its answer is incomplete.
   An answer above a limit holds the limit and no patch.
 - The directory and index pages stay in the cells of the map, so a second session reads them from memory. A patch

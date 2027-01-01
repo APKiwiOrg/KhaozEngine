@@ -7,6 +7,7 @@
 #include "worlddata/map/effective_seats.hpp"
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_cold_query.hpp"
+#include "worlddata/map/resource_transforms.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/surface_page_lookup.hpp"
 
@@ -444,7 +445,70 @@ class search_that_ends_early final : public acquisition_source {
     acquisition_reservations reserved_;
 };
 
+bool finds_paint(const fs::path& file, std::string_view id, float_xz minimum, float_xz maximum,
+                 std::optional<double> paint_x = {}) {
+    const auto name = fs::path("fixtures/map/paint-search") / file;
+    const auto map = map_trace::opened(open_map::from_file(map_trace::text_of(name)));
+    auto lease = map->lease();
+    auto surfaces = std::make_shared<std::vector<effective_surface>>();
+    const auto* transforms = lease.picture().root->resource_transforms();
+    for (const auto& surface : lease.picture().surfaces) {
+        std::optional<space_pose> pose;
+        if (transforms != nullptr)
+            for (const auto& authored : transforms->rows()) {
+                if (authored.kind != "Surface" || authored.owner_id != surface.ground.id)
+                    continue;
+                const auto& value = authored.pose;
+                const auto x = paint_x && authored.owner_id == "painter" ? *paint_x : value.x;
+                pose = space_pose{x, value.y, value.z, value.yaw_radians, value.scale};
+                break;
+            }
+        const auto& target = surface.row->paint_target_surface_id;
+        surfaces->push_back(
+            {surface.ground, {}, pose, target ? std::optional<std::string_view>(*target) : std::nullopt});
+    }
+    constexpr std::string_view digest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    auto built = composed_source::build(std::move(lease), {*surfaces, {}, {}, digest}, surfaces);
+    REQUIRE(std::holds_alternative<composed_source>(built));
+    constexpr std::array paint_roles{surface_role::support_floor, surface_role::paint_override};
+    space_scope scope{{}, minimum, maximum, {}, {}, paint_roles, {}, {}};
+    scope.limits.page_reads = 128;
+    auto source = std::get<composed_source>(built).open(scope);
+    REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(source));
+    const auto found = std::get<std::unique_ptr<acquisition_source>>(source)->find();
+    REQUIRE(std::holds_alternative<acquisition_discovery>(found.value));
+    const auto& patches = std::get<acquisition_discovery>(found.value).found;
+    REQUIRE(patches.status == find_status::complete);
+    return std::ranges::any_of(patches.patches, [id](const patch_answer& patch) { return patch.key.surface_id == id; });
+}
+
 } // namespace
+
+TEST_CASE("standalone paint uses the cells of the painted floor" * doctest::test_suite("map_effective")) {
+    CHECK(finds_paint("soft-paint-floor-025.json", "a/paint", {-9.5F, -7}, {1.2F, 3}));
+    CHECK(finds_paint("soft-paint-floor-100.json", "a/paint", {-9.5F, -7}, {1.2F, 3}));
+    CHECK_FALSE(finds_paint("soft-paint-floor-025.json", "a/paint", {-9.5F, -7}, {0, 3}));
+}
+
+TEST_CASE("standalone paint without a pose is found at its painted floor" * doctest::test_suite("map_effective")) {
+    for (const auto& line : lines_of("fixtures/map/paint-search/moved-paint-windows.tsv")) {
+        const auto fields = split(line, '\t');
+        REQUIRE(fields.size() == 3);
+        const auto label = split(fields[0], '-');
+        REQUIRE(label.size() == 2);
+        CAPTURE(fields[0]);
+        const auto x = std::stof(fields[1]);
+        const auto z = std::stof(fields[2]);
+        CHECK(finds_paint("paint-on-moved-floor.json", label[0] + "-paint", {x - .125F, z - .125F},
+                          {x + .125F, z + .125F}) == (label[1] == "moved"));
+    }
+}
+
+TEST_CASE("coarse and fine paint both reach across fine soft ground" * doctest::test_suite("map_effective")) {
+    CHECK(finds_paint("fine-paint-fade.json", "painter", {.75F, -.75F}, {1, -.25F}, 1.15));
+    CHECK_FALSE(finds_paint("fine-paint-fade.json", "painter", {.75F, -.75F}, {1, -.25F}, 1.5));
+    CHECK(finds_paint("fine-paint-fade.json", "coarse-painter", {10.25F, -.75F}, {10.5F, -.25F}));
+}
 
 TEST_CASE("effective and composed windows reproduce managed facts and rooms" * doctest::test_suite("map_effective")) {
     compare("effective-windows.tsv", 68);

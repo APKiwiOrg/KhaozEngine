@@ -1,5 +1,7 @@
 #include "composed_source.hpp"
+
 #include "lattice_answer.hpp"
+#include "paint_window_search.hpp"
 
 #include "answer_errors.hpp"
 #include "normal_form.hpp"
@@ -96,6 +98,7 @@ class composed_session final : public acquisition_source {
           budget_(options.shared_budget ? options.shared_budget
                                         : std::make_shared<surface_page_budget>(limits_.page_reads)),
           scope_digest_(std::move(digest)) {
+        require(scope_rectangle(scope, paint_world_));
         const std::set<std::string_view, ordinal_less> selected =
             options.discovery_surfaces ? std::set<std::string_view, ordinal_less>(options.discovery_surfaces->begin(),
                                                                                   options.discovery_surfaces->end())
@@ -159,6 +162,7 @@ class composed_session final : public acquisition_source {
     space_query_limits limits_;
     std::shared_ptr<surface_page_budget> budget_;
     std::string scope_digest_;
+    membership_rect paint_world_{};
     std::vector<std::unique_ptr<surface_session>> native_;
     std::unique_ptr<acquisition_source> generated_;
     acquisition_reservations reserved_;
@@ -202,13 +206,19 @@ void composed_session::merge(found_patches& target, found_patches found, const a
 
 acquisition_observation<acquisition_discovery> composed_session::find() noexcept {
     const auto before = pages_;
+    const paint_window_search paint{paint_world_, data_.get(),
+                                    [](const void* context, std::string_view id) noexcept -> std::optional<space_pose> {
+                                        const auto& owners = static_cast<const composed_source_data*>(context)->owners;
+                                        const auto at = owners.find(id);
+                                        return at == owners.end() ? std::nullopt : at->second.pose;
+                                    }};
     auto result = guarded_compose<acquisition_discovery>([&] {
         found_patches found;
         try {
             for (std::size_t index = 0; index < native_.size(); ++index) {
                 auto& part = *native_[index];
                 const auto prior = part.pages_read();
-                auto value = part.find();
+                auto value = part.find(paint);
                 pages_ += part.pages_read() - prior;
                 merge(found, lattice_value(std::move(value)), part.reserved(), index);
             }

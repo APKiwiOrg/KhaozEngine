@@ -24,10 +24,7 @@ public sealed class MapStandalonePaintSearchTests
     public void AWindow_FindsStandalonePaintInThePaintedFloorCell(string file, float maxX, bool found)
     {
         var document = MapDocumentFile.Load(Path.Combine(Fixtures, file));
-        var transforms = (document.NativeResourceTransforms ?? []).ToDictionary(
-            t => MapEffectiveContext.Key(t.Kind, t.OwnerId), t => t.Transform, StringComparer.Ordinal);
-        var context = new MapEffectiveContext(document.Surfaces, transforms, new string('a', 64));
-        var source = new MapComposedSurfaceSource(context, MapDocumentSurfaceSource.Capture(document));
+        var source = Source(document);
         var result = source.FindPatches(new MapSurfaceScope(WorldFrame.Origin, new(-9.5f, -7), new(maxX, 3),
             null, null, [MapSurfaceRole.SupportFloor, MapSurfaceRole.PaintOverride], null, new(MaxPageReads: 128)));
         Assert.Equal(MapFindStatus.Complete, result.Status);
@@ -35,6 +32,33 @@ public sealed class MapStandalonePaintSearchTests
             Assert.Contains(result.Patches, patch => patch.Key.SurfaceId == "a/paint");
         else
             Assert.DoesNotContain(result.Patches, patch => patch.Key.SurfaceId == "a/paint");
+    }
+
+    [Theory]
+    [InlineData("painter", 0.75f, 1f, 1.15, true)]
+    [InlineData("painter", 0.75f, 1f, 1.5, false)]
+    [InlineData("coarse-painter", 10.25f, 10.5f, 1.15, true)]
+    public void AWindow_FindsPaintFarEnoughForSoftOutlines(string id, float minX, float maxX, double paintX, bool found)
+    {
+        var document = MapDocumentFile.Load(Path.Combine(Fixtures, "fine-paint-fade.json"));
+        document.NativeResourceTransforms = document.NativeResourceTransforms!.Select(t => t.OwnerId == "painter"
+            ? t with { Transform = t.Transform with { X = paintX } } : t).ToArray();
+        var result = Source(document).FindPatches(new MapSurfaceScope(WorldFrame.Origin, new(minX, -0.75f),
+            new(maxX, -0.25f), null, null, [MapSurfaceRole.SupportFloor, MapSurfaceRole.PaintOverride],
+            null, new(MaxPageReads: 128)));
+        Assert.Equal(MapFindStatus.Complete, result.Status);
+        if (found)
+            Assert.Contains(result.Patches, patch => patch.Key.SurfaceId == id);
+        else
+            Assert.DoesNotContain(result.Patches, patch => patch.Key.SurfaceId == id);
+    }
+
+    static IMapSurfaceSource Source(MapDocument document)
+    {
+        var transforms = (document.NativeResourceTransforms ?? []).ToDictionary(
+            t => MapEffectiveContext.Key(t.Kind, t.OwnerId), t => t.Transform, StringComparer.Ordinal);
+        var context = new MapEffectiveContext(document.Surfaces, transforms, new string('a', 64));
+        return new MapComposedSurfaceSource(context, MapDocumentSurfaceSource.Capture(document));
     }
 
     public static IEnumerable<object[]> MovedWindows()

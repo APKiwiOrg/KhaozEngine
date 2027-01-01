@@ -17,20 +17,19 @@ bool increment(std::int64_t& value) noexcept {
 }
 
 // Each edge is divided on its own, in C#'s order, and moved one cell outwards.
-exact_status outward(exact_value edge, exact_value unit, bool upper, std::int64_t& cell) noexcept {
+exact_status outward(exact_value edge, exact_value unit, bool upper, std::int64_t margin, std::int64_t& cell) noexcept {
     exact_value place;
     if (const auto status = edge.divide_by(unit, place); status != exact_status::ok)
         return status;
     cell = upper ? place.ceiling() : place.floor();
-    if (cell == (upper ? highest : lowest))
+    if (upper ? cell > highest - margin : cell < lowest + margin)
         return exact_status::overflow;
-    cell += upper ? 1 : -1;
+    cell += upper ? margin : -margin;
     return exact_status::ok;
 }
 
-} // namespace
-
-exact_status window_cells(const membership_rect& world, const ground_frame& frame, surface_slot_rect& cells) noexcept {
+exact_status cells_of(const membership_rect& world, const ground_frame& frame, std::int64_t margin,
+                      surface_slot_rect& cells) noexcept {
     exact_value unit;
     const auto size = frame.lattice.cell_unit_metres;
     if (const auto status = exact_value::make(size.numerator, size.denominator, unit); status != exact_status::ok)
@@ -43,14 +42,30 @@ exact_status window_cells(const membership_rect& world, const ground_frame& fram
         if (const auto status = world.minimum.z.negate(high); status != exact_status::ok)
             return status;
     }
-    auto status = outward(world.minimum.x, unit, false, cells.min_x);
+    auto status = outward(world.minimum.x, unit, false, margin, cells.min_x);
     if (status == exact_status::ok)
-        status = outward(low, unit, false, cells.min_z);
+        status = outward(low, unit, false, margin, cells.min_z);
     if (status == exact_status::ok)
-        status = outward(world.maximum.x, unit, true, cells.max_x);
+        status = outward(world.maximum.x, unit, true, margin, cells.max_x);
     if (status == exact_status::ok)
-        status = outward(high, unit, true, cells.max_z);
+        status = outward(high, unit, true, margin, cells.max_z);
     return status;
+}
+
+} // namespace
+
+exact_status window_cells(const membership_rect& world, const ground_frame& frame, surface_slot_rect& cells) noexcept {
+    return cells_of(world, frame, 1, cells);
+}
+
+exact_status window_cells(const membership_rect& world, const ground_frame& frame, std::int64_t margin,
+                          surface_slot_rect& cells) noexcept {
+    return margin >= 0 ? cells_of(world, frame, margin, cells) : exact_status::overflow;
+}
+
+exact_status covering_cells(const membership_rect& world, const ground_frame& frame,
+                            surface_slot_rect& cells) noexcept {
+    return cells_of(world, frame, 0, cells);
 }
 
 surface_slot_rect slots_of(surface_slot_rect cells) noexcept {

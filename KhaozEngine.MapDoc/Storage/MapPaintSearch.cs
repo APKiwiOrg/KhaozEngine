@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Surfaces;
 
@@ -23,7 +24,9 @@ internal readonly record struct MapPaintSearch(MapSurfaceScope Window, MapEffect
     {
         var local = targetPose is { } targetPlaced
             ? MapComposedSurfaceSource.LocalRectangle(window.Corners(), targetPlaced) : window;
-        var halo = MapSurfaceRanges.World(MapSurfaceRanges.Cells(local, target.Frame), target.Frame);
+        double cell = target.Frame.CellUnitMetres.Exact().ToDouble() * (targetPose?.Scale ?? 1);
+        long margin = checked((long)Math.Max(1, Math.Ceiling(MapPartialPaintCompiler.OutlineSearchReachMetres / cell)));
+        var halo = MapSurfaceRanges.World(MapSurfaceRanges.Cells(local, target.Frame, margin), target.Frame);
         if (paintPose is not { } paintPlaced || paintPose == targetPose)
             return MapSurfaceRanges.CoveringCells(halo, paint.Frame);
 

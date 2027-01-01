@@ -1,5 +1,7 @@
 #include "effective_source.hpp"
 
+#include "paint_window_search.hpp"
+
 #include "answer_errors.hpp"
 #include "effective_record_index.hpp"
 #include "refusal_error.hpp"
@@ -99,15 +101,36 @@ class effective_session final : public acquisition_source {
                         membership_rect window{};
                         require(scope_rectangle(scope_, window));
                         std::vector<patch_key_view> selected;
+                        const effective_surface* last = nullptr;
+                        std::optional<surface_slot_rect> paint;
                         for (const auto& row : data_->patches) {
                             require(budget_->before_metadata());
                             const auto id = row.surface->ground.id;
                             if ((discovery_ && !discovery_->contains(id)) ||
                                 std::ranges::find(roles_, static_cast<surface_role>(row.surface->ground.role)) ==
-                                    roles_.end() ||
-                                !window.touches(row.bounds))
+                                    roles_.end())
                                 continue;
-                            const auto key = row.input->patch->data().key;
+                            if (last != row.surface) {
+                                last = row.surface;
+                                paint.reset();
+                                if (last->ground.role == static_cast<std::uint8_t>(surface_role::paint_override) &&
+                                    last->paint_target)
+                                    if (const auto target = data_->surfaces.find(*last->paint_target);
+                                        target != data_->surfaces.end())
+                                        paint =
+                                            paint_search_cells(window, {last->ground.frame, last->pose},
+                                                               {target->second->ground.frame, target->second->pose});
+                            }
+                            const auto& patch = row.input->patch->data();
+                            if (paint) {
+                                surface_slot_rect cells{};
+                                require(patch_cells(patch, cells));
+                                if (!cells.overlaps(*paint))
+                                    continue;
+                            } else if (!window.touches(row.bounds)) {
+                                continue;
+                            }
+                            const auto key = patch.key;
                             reserve(key);
                             selected.push_back(key);
                         }

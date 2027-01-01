@@ -42,6 +42,7 @@ struct found_patches {
 
 class scene_acquisition_admission;
 class surface_session;
+struct paint_window_search;
 using surface_session_result = std::variant<std::unique_ptr<surface_session>, refusal>;
 
 struct surface_session_options {
@@ -63,6 +64,7 @@ class surface_session {
 
     /// Finds the patches of the scope. Called once, before any read.
     [[nodiscard]] lattice_result<found_patches> find() noexcept;
+    [[nodiscard]] lattice_result<found_patches> find(const paint_window_search& paint) noexcept;
     /// Reads one patch. A limit is a refusal here, as C# throws it.
     [[nodiscard]] lattice_result<patch_answer> read(patch_key_view key) noexcept;
     /// A surface of the map or null. The question counts as one check of metadata.
@@ -88,12 +90,15 @@ class surface_session {
 
     surface_session(generation_files files, const space_scope& scope, const surface_session_options& options);
     [[nodiscard]] surface_page_budget& budget() noexcept { return shared_budget_ ? *shared_budget_ : local_budget_; }
-    void find_owned(const membership_rect& world, candidates& found, found_patches& result);
+    [[nodiscard]] lattice_result<found_patches> find(const paint_window_search* paint) noexcept;
+    void find_owned(const membership_rect& world, candidates& found, found_patches& result,
+                    const paint_window_search* paint);
 
     [[nodiscard]] page_answer<directory_content> directory(const directory_page_ref& page);
     [[nodiscard]] page_answer<index_content> index(std::string_view surface, const directory_content& pages,
                                                    std::size_t row);
-    void find_on(const map_surface& surface, const membership_rect& world, candidates& found, found_patches& result);
+    void find_on(const map_surface& surface, const membership_rect& world, candidates& found, found_patches& result,
+                 const paint_window_search* paint);
     [[nodiscard]] bool wanted(const surface_index_entry& entry, const map_surface& surface) const;
     void reserve(patch_key_view key);
     [[nodiscard]] patch_answer payload(const candidate& found);

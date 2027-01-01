@@ -259,6 +259,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/generation_identity.cpp
     map/open_map.cpp
     map/refusal_record.cpp
+    map/paint_window_search.cpp
     map/surface_ranges.cpp
     map/surface_scope.cpp
     map/surface_session.cpp
@@ -1725,7 +1726,7 @@ endif()
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/composed_scope.cpp map/composed_source.cpp map/effective_record_index.cpp
     map/effective_source.cpp map/effective_source_geometry.cpp)
-set_property(SOURCE map/composed_scope.cpp map/composed_source.cpp map/effective_source.cpp APPEND PROPERTY
+set_property(SOURCE map/composed_scope.cpp map/composed_source.cpp map/effective_source.cpp map/paint_window_search.cpp APPEND PROPERTY
     COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 target_sources(khaoz_native_worlddata_objects PRIVATE
@@ -1741,14 +1742,15 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_memory.cpp")
     khaoz_add_doctest(worlddata.MapEffectiveAcquisitionAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_effective_allocations)
-    khaoz_add_doctest(worlddata.MapEffectiveAcquisition 8 --test-suite=map_effective)
+    khaoz_add_doctest(worlddata.MapEffectiveAcquisition 11 --test-suite=map_effective)
     khaoz_add_doctest(worlddata.MapEffectiveAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_effective_seeds)
     set_tests_properties(worlddata.MapEffectiveAcquisition worlddata.MapEffectiveAcquisitionSeeds
         worlddata.MapEffectiveAcquisitionAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture effective-contexts.tsv effective-windows.tsv effective-window-seeds.tsv effective-local-scopes.tsv
-            effective-seats.tsv)
+            effective-seats.tsv paint-search/soft-paint-floor-025.json paint-search/soft-paint-floor-100.json
+            paint-search/paint-on-moved-floor.json paint-search/moved-paint-windows.tsv paint-search/fine-paint-fade.json)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()

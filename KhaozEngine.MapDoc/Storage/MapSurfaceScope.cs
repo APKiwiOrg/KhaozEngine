@@ -81,7 +81,7 @@ internal static class MapSurfaceRanges
 
     internal static MapCellRect CoveringCells(MapExactRect world, MapLatticeFrame frame) => Cells(world, frame, 0);
 
-    static MapCellRect Cells(MapExactRect world, MapLatticeFrame frame, int margin)
+    internal static MapCellRect Cells(MapExactRect world, MapLatticeFrame frame, long margin)
     {
         MapExactValue unit = frame.CellUnitMetres.Exact();
         MapExactValue minZ = world.MinZ, maxZ = world.MaxZ;

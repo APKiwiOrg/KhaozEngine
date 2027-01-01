@@ -1,0 +1,6 @@
+{"formatVersion":10,"map":"fence","page":"region","x":0,"z":-1}
+{"square":{"x":0,"z":-8,"ground":["5754cbe88e9432d180bbd026e399bf7d9efd0fe574203cabd9138e071aed0c73",3689],"digests":{"ground":"f5b1d273a40c56cb7bb5051fb66de018","rooms":"90ddbd56e1f0a38d28a47786d84617b7","paint":"ce0a985e08db3e0935ab92b8c0437a97"}}}
+{"square":{"x":0,"z":-1,"things":["cdb40dd410cbd7b7d3713c3ab1aa843f4d1e0990910184983d8e36b5356eb4f5",2449],"digests":{"solid":"7d21a6d82244f9ad752bfb457bf7fe5a","looks":"afb51b94a9fb1430eaa2ed308bebfbf1","game":"1f40ea7b3f5e0b017266738b307dfb81"},"reach":"4ff73d3d83b2c7b8b9c523017d980cc4"}}
+{"square":{"x":1,"z":-1,"reach":"4ff73d3d83b2c7b8b9c523017d980cc4"}}
+{"square":{"x":2,"z":-1,"reach":"4ff73d3d83b2c7b8b9c523017d980cc4"}}
+{"end":true}

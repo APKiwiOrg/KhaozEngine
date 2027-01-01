@@ -1,0 +1,9 @@
+{"formatVersion":10,"map":"lamp","page":"reach","x":0,"z":-1}
+["in",0,-1,"patch","ground",["ground","0","0"],0,-8,0,-6400,19200,0,"aca743ba050a70282a0ceac7a1b18551"]
+["ref",0,-1,"placement","post",1,-1]
+["in",1,-1,"instance","lamp",null,0,-1,1916,-5001,13001,1001,"8bf0e5a79324dab9052caa1598dd4fcf"]
+["in",1,-1,"patch","ground",["ground","0","0"],0,-8,0,-6400,19200,0,"aca743ba050a70282a0ceac7a1b18551"]
+["back",1,-1,"placement","post","light","prefab/lamp/Light/lamp",0,-1]
+["in",2,-1,"instance","lamp",null,0,-1,1916,-5001,13001,1001,"8bf0e5a79324dab9052caa1598dd4fcf"]
+["in",2,-1,"patch","ground",["ground","0","0"],0,-8,0,-6400,19200,0,"aca743ba050a70282a0ceac7a1b18551"]
+{"end":true}

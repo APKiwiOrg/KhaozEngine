@@ -32,7 +32,7 @@ using namespace khaoz::worlddata::map::test_folder;
 TEST_SUITE_BEGIN("map_folder_pages");
 
 TEST_CASE("the pieces of the public maps give every page byte for byte") {
-    for (const std::string_view name : {"cave", "river", "rooms", "shore", "stacked", "yard"}) {
+    for (const auto& name : public_maps()) {
         CAPTURE(name);
         const auto folder = std::filesystem::path("fixtures/map/format-10") / name;
         const auto written = pages_of(folder, models_of(name));

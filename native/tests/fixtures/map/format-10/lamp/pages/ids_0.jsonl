@@ -1,0 +1,13 @@
+{"formatVersion":10,"map":"lamp","page":"ids","n":0}
+["lamp","instance",0,-1]
+["outside","record",0,-8]
+["post","placement",1,-1]
+["prefab/lamp/Light/lamp","light",0,-1]
+["prefab/lamp/Marker/entry","marker",0,-1]
+["prefab/lamp/Placement/item","placement",0,-1]
+["prefab/lamp/Placement/roof","placement",0,-1]
+["prefab/lamp/Record/high","record",0,-1]
+["prefab/lamp/Record/low","record",0,-1]
+["prefab/lamp/Record/wall","record",0,-1]
+["prefab/lamp/Surface/sill","surface",0,-1]
+{"end":true}

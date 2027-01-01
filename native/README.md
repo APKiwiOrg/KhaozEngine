@@ -7369,7 +7369,7 @@ its own and borrows the box of the building (`MapScenesBuildings`). In `lamp` a 
 the building hangs on an object in another square. In `wing` a wall of a turned and scaled
 building ends on the floor of the map, far beyond everything else in it. In `fence`
 nothing has a box: a floor without ground, a storey and a water medium. They have no rows
-in `answers.tsv`, because only the window of a map folder asks about them.
+in `answers.tsv`, because only the converter and the window of a map folder ask about them.
 
 Complete expansion counts authored and expanded work before checking ownership,
 document completeness and numeric IDs. It resolves one product against the
@@ -7738,11 +7738,11 @@ The digests copy the exact bytes of the rows and never write a value again. A pl
 format and gets `kemap/foliage-batch/3`.
 
 `worlddata.MapFolderDigests` holds every name against a written answer, seventeen single edits against the kinds that
-they may change, the digest of every thing in the six public maps, and all digests in the pages of these maps in
+they may change, the digest of every thing in six public maps, and all digests in the pages of every public map in
 `tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
 parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
 loads their squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files.
-Each expects the fault, the file and the line. `worlddata.MapFolderConvert` converts the six public maps, compares
+Each expects the fault, the file and the line. `worlddata.MapFolderConvert` converts every public map, compares
 every file byte for byte and checks the digest of each patch untouched by footprint relocation. It also accounts for
 every format 9 document member. `worlddata.MapFolderConvertSeeds` compares all files of 12 seeded
 maps with the independent format writer, including a number above 2^43 on its legacy number page.

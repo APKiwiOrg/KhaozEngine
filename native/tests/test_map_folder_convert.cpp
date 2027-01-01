@@ -163,15 +163,12 @@ TEST_CASE("yard gives every format 10 file and reports its relocated outline") {
     }
 }
 
-TEST_CASE("stacked gives every file and reports no relocated outlines") {
-    const auto result = check_public_map("stacked");
-    CHECK(result.moved_footprints.empty());
-}
-
 TEST_CASE("the other format 9 public maps give every format 10 file") {
-    for (const std::string_view name : {"cave", "river", "rooms", "shore"}) {
+    for (const auto& name : public_maps()) {
+        if (name == "yard")
+            continue;
         const auto result = check_public_map(name);
-        CHECK(result.moved_footprints.empty());
+        CHECK(result.moved_footprints.size() == (name == "ledge" ? 1 : 0));
     }
 }
 

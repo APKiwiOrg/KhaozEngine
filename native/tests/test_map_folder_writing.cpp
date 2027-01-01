@@ -49,10 +49,10 @@ class wanted_files {
 TEST_SUITE_BEGIN("map_folder_writing");
 
 TEST_CASE("what a reader takes from a file is written with the same bytes") {
-    for (const std::string_view name : {"cave", "river", "rooms", "shore", "stacked", "yard"}) {
+    for (const auto& name : public_maps()) {
         CAPTURE(name);
         wanted_files files(name);
-        const opened folder("fixtures/map/format-10/" + std::string(name));
+        const opened folder("fixtures/map/format-10/" + name);
         const auto& map = folder.map();
         const auto& start = map.start();
         const std::string_view id = start.map_id;

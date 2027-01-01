@@ -414,7 +414,7 @@ TEST_CASE("the pages of the public maps hold the digests of their pieces" * doct
     const khaoz::fp::FpScope scope;
     const auto table = read_bytes("fixtures/map/format-10/worlds.tsv");
     const auto maps = split(table, '\n');
-    CHECK(maps.size() == 6);
+    CHECK(maps.size() == public_maps().size());
     for (const auto line : maps) {
         const auto columns = split(line, '\t');
         CAPTURE(columns[0]);

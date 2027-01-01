@@ -1,0 +1,7 @@
+{"formatVersion":10,"map":"ledge","piece":"things","x":20,"z":-1}
+
+{"transform":{"kind":"Record","ownerId":"far-edge","transform":{"x":1280,"y":0,"z":0,"yawRadians":0,"scale":1},"sourceDigest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+
+{"plantMask":{"layer":1,"id":"far-mask","owner":{"scope":"World","kind":"Record","id":"far-edge"},"support":{"kind":"Surface","surfaceId":"floor"},"kind":"Solid","footprint":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100}}}
+
+{"end":true}

@@ -1,0 +1,6 @@
+{"formatVersion":10,"map":"lamp","page":"region","x":0,"z":-1}
+{"square":{"x":0,"z":-8,"ground":["3b3400a98f3354cc0571ec32c3e6782b8500e2ce19ad374524bbe085ee8aa65b",3688],"digests":{"ground":"f5b1d273a40c56cb7bb5051fb66de018","rooms":"90ddbd56e1f0a38d28a47786d84617b7","paint":"ce0a985e08db3e0935ab92b8c0437a97"}}}
+{"square":{"x":0,"z":-1,"things":["65940ebfd0ea7a5332126813ca309de8300f6f829480636b1b29da04e87bf40d",5080],"digests":{"solid":"ba7705e8069cbd875d4a17626adcf5ad","looks":"2bdb75dc348dee886d1e9d9fcde6bbfe","game":"6c9513da08af60dbc34e441668a55b93"},"reach":"4ff73d3d83b2c7b8b9c523017d980cc4"}}
+{"square":{"x":1,"z":-1,"things":["7ca1cfb9b532ede58b90fedf46657373080dae5dbf0170bbf01a526458f50088",206],"digests":{"solid":"ffd22486fe5eb83a65ed326d2671de7b","looks":"edff202a256212833b5ad67343f16340","game":"f86df9921f55b2ac7f2b15c12a7c3c8e"},"reach":"9031e9ce409c4b5237944167c99da20d"}}
+{"square":{"x":2,"z":-1,"reach":"9031e9ce409c4b5237944167c99da20d"}}
+{"end":true}

@@ -1,0 +1,5 @@
+{"formatVersion":10,"map":"ledge","piece":"things","x":-1,"z":-1}
+
+{"water":{"id":"river","surfaceY":0,"medium":"fresh","renderMaterial":"water-material","domain":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"rects":[{"minX":"-4","minZ":"-4","maxX":"4","maxZ":"4"}],"rings":[]},"covers":[{"id":"outside","anchor":{"surfaceId":"floor","slotX":"0","slotZ":"0"}}]}}
+
+{"end":true}

@@ -2157,7 +2157,7 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapFolderConvertSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/format-10-conversion-seeds.tsv"
         "${PROJECT_BINARY_DIR}/fixtures/map/format-10-conversion-seeds.tsv" COPYONLY)
-    khaoz_add_doctest(worlddata.MapFolderPages 14 --test-suite=map_folder_pages)
+    khaoz_add_doctest(worlddata.MapFolderPages 15 --test-suite=map_folder_pages)
     khaoz_add_doctest(worlddata.MapFolderBorder 11 --test-suite=map_folder_border)
     khaoz_add_doctest(worlddata.MapFolderDense 2 --test-suite=map_folder_dense)
     khaoz_add_doctest(worlddata.MapFolderNames 7 --test-suite=map_folder_names)

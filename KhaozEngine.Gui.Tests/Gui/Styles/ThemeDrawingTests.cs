@@ -3,7 +3,6 @@ using System.Numerics;
 using KhaozEngine.Gui.Styles;
 using KhaozEngine.Render2D.Internal;
 using Xunit;
-using static KhaozEngine.Native.Interop.khaoz_canvas_kind;
 using static KhaozEngine.Tests.Gui.ThemeFixture;
 
 namespace KhaozEngine.Tests.Gui;
@@ -38,46 +37,6 @@ public sealed class ThemeDrawingTests
         Assert.Equal(MathF.Floor(box.X + box.Z + 3 * factor + 0.5f), drawn.X + drawn.Z - MathF.Floor(factor + 0.5f));
         Assert.Equal(MathF.Floor(10 * factor + 0.5f), drawn.W - 2 * MathF.Floor(2 * factor + 0.5f));
         Assert.Equal(MathF.Floor(4 * factor + 0.5f), layout.Period.X);
-    }
-
-    [Theory]
-    [InlineData(0, 0, false)]
-    [InlineData(0.001f, 0, true)]
-    [InlineData(0.01f, 1, true)]
-    [InlineData(0.5f, 50, true)]
-    [InlineData(0.99f, 99, true)]
-    [InlineData(1, 100, false)]
-    public void The_bar_cuts_the_full_size_fill_and_only_interior_values_have_a_front(float value, int cut, bool front)
-    {
-        using var fixture = new ThemeFixture();
-        fixture.WriteSmall(Main, json =>
-        {
-            Set(json, "styles/box/rest/fill", "\"#aa0000\"");
-            Set(json, "styles/front/rest/fill", "\"#ffff00\"");
-        });
-        var styles = new ThemeStyles(fixture.Library, Main);
-        var rows = new CanvasRows();
-        var draw = new ThemeDrawing(rows);
-        using var atlas = new ThemeAtlas([], []);
-        draw.BeginFrame(styles, atlas, 1, 0, steady: false);
-        draw.Bar(new(5, 10, 100, 10), styles.Style("box"), styles.Style("front"), StyleState.Rest, value, new(4, 4));
-
-        if (front)
-        {
-            Assert.Equal(4, rows.Written.Length);
-            Assert.Equal((uint)KHAOZ_CANVAS_CLIP_BEGIN, rows.Written[0].kind);
-            Assert.Equal(5 + cut, rows.Written[0].bounds[0] + rows.Written[0].bounds[2]);
-            Assert.Equal(100, rows.Written[1].bounds[2]);
-            Assert.Equal(5 + cut - 2, rows.Written[^1].bounds[0]);
-        }
-        else if (cut == 0)
-            Assert.True(rows.Written.IsEmpty);
-        else
-        {
-            Assert.Equal(1, rows.Written.Length);
-            Assert.Equal((uint)KHAOZ_CANVAS_BOX, rows.Written[0].kind);
-            Assert.Equal(100, rows.Written[0].bounds[2]);
-        }
     }
 
     [Theory]
@@ -124,12 +83,12 @@ public sealed class ThemeDrawingTests
             Set(json, "styles/box/rest/shadow", """{"color":"#ffffff","spread":2}""");
             Set(json, "styles/box/rest/inner", """{"color":"#ffffff","spread":2}""");
         });
-        var styles = new ThemeStyles(fixture.Library, Main);
+        var styles = new ThemeStyles(fixture.Read(), null);
         var rows = new CanvasRows();
         var draw = new ThemeDrawing(rows);
         using var atlas = new ThemeAtlas([], []);
         draw.BeginFrame(styles, atlas, 1, time, steady);
-        draw.Box(new(2, 2, 10, 10), styles.Style("box"), StyleState.Rest);
+        draw.EndBox(draw.BeginBox(new(2, 2, 10, 10), styles.Style("box"), ThemeBlend.At(StyleState.Rest), focus: false, window: false, opacity: 1));
 
         Assert.Equal(2, rows.Written.Length);
         Assert.Equal(alpha, rows.Written[0].color[3]);

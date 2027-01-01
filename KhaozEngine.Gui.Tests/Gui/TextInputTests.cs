@@ -52,7 +52,7 @@ namespace KhaozEngine.Tests.Gui
                 {"format":1,"extends":"plain","styles":{"field.hint":{"ink":"#ff000099"}}}
                 """)!);
             var authored = new ThemeStyles(fixture.Read(), notices: null);
-            var plain = new ThemeStyles(new ThemeLibrary(), ThemeLibrary.Plain);
+            var plain = new ThemeStyles(ThemeReader.Read(new ThemeLibrary(), ThemeLibrary.Plain), null);
             Assert.Equal(new Vector4(1, 0, 0, .6f), authored.HintInk(StyleState.Rest));
             Assert.Null(plain.HintInk(StyleState.Rest));
         }

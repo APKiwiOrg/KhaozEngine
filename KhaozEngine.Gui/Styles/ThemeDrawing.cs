@@ -64,9 +64,6 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         bool focus = false, bool window = false, float opacity = 1, Vector4? fill = null) =>
         BeginBox(bounds, style, transition.Advance(state, _styles.Look(style, state).Change, _clock), focus, window, opacity, fill);
 
-    internal ThemeBox BeginBox(Vector4 bounds, StyleNumber style, StyleState state, bool focus = false, bool window = false) =>
-        BeginBox(bounds, style, ThemeBlend.At(state), focus, window, 1);
-
     internal ThemeBox BeginBox(Vector4 bounds, StyleNumber style, ThemeBlend blend, bool focus, bool window, float opacity, Vector4? fill = null)
     {
         if (opacity <= 0) return default;
@@ -116,13 +113,6 @@ internal sealed class ThemeDrawing(CanvasRows rows)
     internal void FocusBox(Vector4 bounds, StyleNumber style, float opacity) =>
         EndBox(BeginBox(bounds, style, ThemeBlend.At(StyleState.Focus), focus: false, window: false, opacity));
 
-    internal void Box(Vector4 bounds, StyleNumber style, StyleState state, bool focus = false, bool window = false) =>
-        EndBox(BeginBox(bounds, style, state, focus, window));
-
-    internal void Box(Vector4 bounds, StyleNumber style, StyleState state, ref ThemeTransition transition,
-        bool focus = false, bool window = false) =>
-        EndBox(BeginBox(bounds, style, state, ref transition, focus, window));
-
     internal void Content(in ThemeBox draw, IGpuTexture texture, Vector4 bounds, Vector4 uv, bool linear = false,
         Vector4? tint = null)
     {
@@ -139,29 +129,6 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         return new ThemeContent(Primitives.Color.FromVector4(ThemeBoxPaint.Tint(from.Tint, to.Tint, share)),
             ThemeBoxPaint.Lerp(from.Grey, to.Grey, share), ThemeBoxPaint.Lerp(from.Bright, to.Bright, share),
             ThemeBoxPaint.Lerp(from.Opacity, to.Opacity, share) * draw.Opacity);
-    }
-
-    internal void Bar(Vector4 bounds, StyleNumber fill, StyleNumber front, StyleState state, float value, Vector2 frontSize)
-    {
-        if (!float.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
-        if (value <= 0) return;
-        if (value >= 1)
-        {
-            Box(bounds, fill, state);
-            return;
-        }
-
-        Vector4 full = Pixels(bounds);
-        float cut = ThemePixels.Round(full.Z * value);
-        ref readonly StyleLook look = ref _styles.Look(fill, state);
-        Vector4 moved = Pixels(bounds + new Vector4(look.Move, 0, 0));
-        Vector4 clip = ThemeBarClip.Bounds(moved, full.X + cut, look, _styles.Table, _atlas, _factor);
-        _lights.BeginScroll(clip, default, applyRows: true, scissorDepth: 0);
-        Box(bounds, fill, state);
-        _lights.EndScroll();
-        float x = (full.X + cut) / _factor - frontSize.X * 0.5f;
-        float y = bounds.Y + (bounds.W - frontSize.Y) * 0.5f;
-        Box(new(x, y, frontSize.X, frontSize.Y), front, state);
     }
 
     private void Back(in ThemeBox draw, in StyleLook from, in StyleLook to)

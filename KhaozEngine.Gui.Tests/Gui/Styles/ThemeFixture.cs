@@ -100,6 +100,9 @@ internal sealed class ThemeFixture : IDisposable
         return ThemeReader.Read(Library, theme, findHiddenStates);
     }
 
+    internal PreparedTheme Prepare(float factor = 1) =>
+        PreparedTheme.Read(Library, Main, factor, notices: false, [], null);
+
     /// <summary>Puts a value at a way of keys, or takes the key away for null.</summary>
     internal static void Set(JsonObject json, string way, string? value)
     {

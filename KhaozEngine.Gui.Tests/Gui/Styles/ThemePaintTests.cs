@@ -124,13 +124,13 @@ public sealed class ThemePaintTests
 
     private static void Record(ThemeFixture fixture, CanvasRows rows, double time, float factor = 1, int y = 0)
     {
-        var styles = new ThemeStyles(fixture.Library, Main);
+        var styles = new ThemeStyles(fixture.Read(), null);
         var draw = new ThemeDrawing(rows);
         var transition = new ThemeTransition();
         transition.Advance(StyleState.Rest, 100, 0);
         transition.Advance(StyleState.Hover, 100, 0);
         using var atlas = new ThemeAtlas([], []);
         draw.BeginFrame(styles, atlas, factor, time, steady: false);
-        draw.Box(new(0, y, 60, y == 0 ? 40 : 30), styles.Style("box"), StyleState.Hover, ref transition);
+        draw.EndBox(draw.BeginBox(new(0, y, 60, y == 0 ? 40 : 30), styles.Style("box"), StyleState.Hover, ref transition));
     }
 }

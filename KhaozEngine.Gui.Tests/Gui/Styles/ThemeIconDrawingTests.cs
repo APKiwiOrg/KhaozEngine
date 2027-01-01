@@ -25,7 +25,7 @@ public sealed class ThemeIconDrawingTests
         fixture.WriteRenderableFont();
         using var device = new TreeViewDrawRig.Device();
         var notices = new List<ThemeNotice>();
-        using var assets = new ThemeAssets(device, PreparedTheme.Read(fixture.Library, Main, 1, false), notices.Add);
+        using var assets = new ThemeAssets(device, fixture.Prepare(1), notices.Add);
         var rows = new CanvasRows();
         var draw = new ThemeIconDrawing(rows);
         var box = new ThemeBox(default, default, default, assets.Styles.Style("box"), ThemeBlend.At(StyleState.Rest), false, false);
@@ -61,7 +61,7 @@ public sealed class ThemeIconDrawingTests
         });
         fixture.WriteRenderableFont();
         using var device = new TreeViewDrawRig.Device();
-        using var assets = new ThemeAssets(device, PreparedTheme.Read(fixture.Library, Main, 2, false));
+        using var assets = new ThemeAssets(device, fixture.Prepare(2));
         var rows = new CanvasRows();
         var painter = new ThemeDrawing(rows);
         painter.BeginFrame(assets, 0, true);
@@ -69,8 +69,9 @@ public sealed class ThemeIconDrawingTests
         StyleNumber style = assets.Styles.Style("box");
         IconNumber symbol = assets.Styles.Icon("mark");
         var bounds = new Vector4(0, 0, 40, 40);
-        icons.Icon(assets, painter.BeginBox(bounds, style, StyleState.Rest), symbol, new(2, 2), 12);
-        var pressed = painter.BeginBox(bounds, style, StyleState.Pressed);
+        var rest = painter.BeginBox(bounds, style, ThemeBlend.At(StyleState.Rest), false, false, 1);
+        icons.Icon(assets, rest, symbol, new(2, 2), 12);
+        var pressed = painter.BeginBox(bounds, style, ThemeBlend.At(StyleState.Pressed), false, false, 1);
         icons.Icon(assets, pressed, symbol, new(2, 2), 12);
         Assert.Equal(2, rows.Written.Length);
         Assert.Equal(pressed.Move * assets.Factor,
@@ -84,7 +85,7 @@ public sealed class ThemeIconDrawingTests
         using var fixture = new ThemeFixture();
         fixture.WriteSmall(Main, json => Set(json, "icons", """{"font":"plain","names":{"mark":"10ffff"}}"""));
         fixture.WriteRenderableFont();
-        var refusal = Assert.Throws<ThemeRefusedException>(() => PreparedTheme.Read(fixture.Library, Main, 1, false));
+        var refusal = Assert.Throws<ThemeRefusedException>(() => fixture.Prepare(1));
         Assert.Equal((ThemeRefusal.IconGlyphMissing, "plain.ttf", "icons", "names", "mark"),
             (refusal.Reason, refusal.File, refusal.Part, refusal.Name, refusal.Field));
     }

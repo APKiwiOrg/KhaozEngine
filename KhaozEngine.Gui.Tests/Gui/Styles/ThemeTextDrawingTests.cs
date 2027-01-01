@@ -32,7 +32,7 @@ public sealed class ThemeTextDrawingTests
 
         rig.Text.Text(rig.Assets, box, rig.Caption, "AB", rig.Bounds, rig.Layout);
         Assert.Equal((Vector4)Hex("#00ff00"), Ink(rig.Rows.Written[^2]));
-        var disabled = rig.Boxes.BeginBox(rig.Bounds, rig.BoxStyle, StyleState.Disabled);
+        var disabled = rig.Boxes.BeginBox(rig.Bounds, rig.BoxStyle, ThemeBlend.At(StyleState.Disabled), false, false, 1);
         rig.Text.Text(rig.Assets, disabled, rig.Caption, "AB", rig.Bounds, rig.Layout);
         Assert.Equal((Vector4)Hex("#80c080"), Ink(rig.Rows.Written[^2]));
 
@@ -77,13 +77,13 @@ public sealed class ThemeTextDrawingTests
     {
         using var rig = new Rig(1.5f);
         rig.Boxes.BeginFrame(rig.Assets, 0, steady: false);
-        var normal = rig.Boxes.BeginBox(rig.Bounds, rig.BoxStyle, StyleState.Rest);
+        var normal = rig.Boxes.BeginBox(rig.Bounds, rig.BoxStyle, ThemeBlend.At(StyleState.Rest), false, false, 1);
         rig.Text.Label(rig.Assets, normal, "AB", rig.Bounds, rig.Layout);
         var origin = Position(rig.Rows.Written[0]);
         var letters = Position(rig.Rows.Written[1]);
 
         rig.Rows.Clear();
-        var pressed = rig.Boxes.BeginBox(rig.Bounds, rig.BoxStyle, StyleState.Pressed);
+        var pressed = rig.Boxes.BeginBox(rig.Bounds, rig.BoxStyle, ThemeBlend.At(StyleState.Pressed), false, false, 1);
         rig.Text.Label(rig.Assets, pressed, "AB", rig.Bounds, rig.Layout);
         Assert.Equal(origin + new Vector2(4.5f, 3), Position(rig.Rows.Written[0]));
         Assert.Equal(letters + new Vector2(4.5f, 3), Position(rig.Rows.Written[1]));
@@ -228,7 +228,7 @@ public sealed class ThemeTextDrawingTests
                 Set(json, "styles/box/pressed/move", "[3,2]");
             });
             Fixture.WriteRenderableFont();
-            Assets = new ThemeAssets(_device, PreparedTheme.Read(Fixture.Library, Main, factor, notices: false));
+            Assets = new ThemeAssets(_device, Fixture.Prepare(factor));
             BoxStyle = Assets.Styles.Style("box");
             Caption = Assets.Styles.Text("text");
             Larger = Assets.Styles.Text("larger");

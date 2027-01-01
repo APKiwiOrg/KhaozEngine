@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using System.Threading.Tasks;
 using KhaozEngine.Render2D;
 
 namespace KhaozEngine.Gui.Styles;
@@ -26,12 +25,6 @@ internal sealed class PreparedTheme : IDisposable
     internal ThemeAtlasData Atlas { get; }
     internal ThemeFileStamp[] Stamps { get; }
     internal ImageRgba[]? Sources { get; }
-
-    internal static Task<PreparedTheme> PrepareAsync(ThemeLibrary library, string name, float factor, bool notices = false) =>
-        Task.Run(() => Read(library, name, factor, notices));
-
-    internal static PreparedTheme Read(ThemeLibrary library, string name, float factor, bool notices) =>
-        Read(library, name, factor, notices, [], null);
 
     internal static PreparedTheme Read(ThemeLibrary library, string name, float factor, bool notices,
         List<ThemeFileStamp> stamps, ThemeFonts? previous, bool keepImages = false)

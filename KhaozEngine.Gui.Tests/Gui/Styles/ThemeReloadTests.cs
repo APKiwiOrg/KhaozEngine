@@ -19,7 +19,7 @@ public sealed class ThemeReloadTests
         fixture.WriteFile("test.png", PngWriter.Encode(new byte[32], 4, 2));
         fixture.WriteRenderableFont();
         using var device = new TreeViewDrawRig.Device();
-        using var assets = new ThemeAssets(device, PreparedTheme.Read(fixture.Library, Main, 1, notices: false));
+        using var assets = new ThemeAssets(device, fixture.Prepare(1));
         var original = Assert.IsType<TreeViewDrawRig.Texture>(assets.Atlas.Texture(0));
 
         Task? first = assets.Queue(fixture.Library, Main, 1.25f);
@@ -48,7 +48,7 @@ public sealed class ThemeReloadTests
         fixture.WriteFile("test.png", good);
         fixture.WriteRenderableFont();
         using var device = new TreeViewDrawRig.Device();
-        using var assets = new ThemeAssets(device, PreparedTheme.Read(fixture.Library, Main, 1, notices: false));
+        using var assets = new ThemeAssets(device, fixture.Prepare(1));
         if (missing)
             System.IO.File.Delete(System.IO.Path.Combine(fixture.Folder(), "test.png"));
         else
@@ -72,7 +72,7 @@ public sealed class ThemeReloadTests
         fixture.WriteSmall(Main, _ => { });
         fixture.WriteRenderableFont();
         using var device = new TreeViewDrawRig.Device();
-        using var assets = new ThemeAssets(device, PreparedTheme.Read(fixture.Library, Main, 1, notices: false));
+        using var assets = new ThemeAssets(device, fixture.Prepare(1));
         var face = assets.Font(0);
 
         fixture.WriteFile("plain.ttf", "invalid font bytes"u8);
@@ -102,7 +102,7 @@ public sealed class ThemeReloadTests
         fixture.WriteTheme(alternate, Alternate);
 
         using var device = new TreeViewDrawRig.Device();
-        using var assets = new ThemeAssets(device, PreparedTheme.Read(fixture.Library, Main, 1, notices: false));
+        using var assets = new ThemeAssets(device, fixture.Prepare(1));
         var face = assets.Font(0);
 
         WaitForPreparation(assets.Queue(fixture.Library, Main, 2));
@@ -131,7 +131,7 @@ public sealed class ThemeReloadTests
         fixture.WriteSmall(Main, _ => { });
         fixture.WriteRenderableFont();
         using var device = new TreeViewDrawRig.Device();
-        var assets = new ThemeAssets(device, PreparedTheme.Read(fixture.Library, Main, 1, notices: false));
+        var assets = new ThemeAssets(device, fixture.Prepare(1));
         Task first = assets.Queue(fixture.Library, Main, 2);
         Task waiting = assets.Queue(fixture.Library, Main, 3);
         assets.Dispose();

@@ -20,7 +20,7 @@ public sealed class ThemeLookupAllocationTests
             Set(json, "styles/box/rest/border", """{"color":"#ffffff","width":1,"sides":["top","left"]}""");
             Set(json, "styles/box/change", "120");
         });
-        var styles = new ThemeStyles(fixture.Library, Main);
+        var styles = new ThemeStyles(fixture.Read(), null);
         StyleNumber box = styles.Style("box");
         var rows = new CanvasRows();
         var draw = new ThemeDrawing(rows);
@@ -30,11 +30,11 @@ public sealed class ThemeLookupAllocationTests
             var change = new ThemeTransition();
             rows.Clear();
             draw.BeginFrame(styles, atlas, 1, 0, steady: false);
-            draw.Box(new(1, 1, 50, 30), box, StyleState.Rest, ref change);
-            draw.Box(new(1, 1, 50, 30), box, StyleState.Hover, ref change);
+            draw.EndBox(draw.BeginBox(new(1, 1, 50, 30), box, StyleState.Rest, ref change));
+            draw.EndBox(draw.BeginBox(new(1, 1, 50, 30), box, StyleState.Hover, ref change));
             draw.BeginFrame(styles, atlas, 1, 60, steady: false);
             for (int i = 0; i < 20; i++)
-                draw.Box(new(i, 4, 50, 30), box, StyleState.Hover, ref change);
+                draw.EndBox(draw.BeginBox(new(i, 4, 50, 30), box, StyleState.Hover, ref change));
         }
         Frame();
         AllocAssert.NoPerCallAllocation("Warm theme box frame", Frame);
@@ -45,7 +45,7 @@ public sealed class ThemeLookupAllocationTests
     public void A_warm_look_up_makes_no_memory()
     {
         using ThemeFixture themes = Neutral();
-        var styles = new ThemeStyles(themes.Library, Main);
+        var styles = new ThemeStyles(themes.Read(), null);
         StyleNumber window = styles.Style("window"), button = styles.Style("button.primary.unknown");
         TextNumber number = styles.Text("text.number");
         IconNumber close = styles.Icon("close");

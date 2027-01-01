@@ -130,7 +130,7 @@ public sealed class ThemeLookTests
             Set(json, "texts/cleared", """{"parent":"weighted","thicken":0}""");
         });
 
-        var styles = new ThemeStyles(fixture.Library, Main);
+        var styles = new ThemeStyles(fixture.Read(), null);
         var root = styles.Text("text");
         var inherited = styles.Text("inherited");
         var cleared = styles.Text("cleared");

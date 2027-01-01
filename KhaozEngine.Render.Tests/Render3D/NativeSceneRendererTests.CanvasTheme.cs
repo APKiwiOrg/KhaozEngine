@@ -332,7 +332,7 @@ public sealed partial class NativeSceneRendererTests
                 """);
         }
 
-        internal PreparedTheme Prepare(float factor = 1) => PreparedTheme.Read(Library, Name, factor, notices: false);
+        internal PreparedTheme Prepare(float factor = 1) => PreparedTheme.Read(Library, Name, factor, notices: false, [], null);
 
         public void Dispose() => _folder.Delete(recursive: true);
     }

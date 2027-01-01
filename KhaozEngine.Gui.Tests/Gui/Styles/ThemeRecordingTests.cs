@@ -22,7 +22,7 @@ public sealed class ThemeRecordingTests
         using var rig = new Rig("""{"picture":{"name":"a","at":"bottom.right"}}""",
             stretch ? """{"picture":"a"}""" : null, cut: true, margin: true);
         rig.Start();
-        rig.Draw.Box(new(3, 5, 30, 20), rig.Style, stretch ? StyleState.Hover : StyleState.Rest);
+        rig.Draw.EndBox(rig.Draw.BeginBox(new(3, 5, 30, 20), rig.Style, ThemeBlend.At(stretch ? StyleState.Hover : StyleState.Rest), focus: false, window: false, opacity: 1));
 
         khaoz_canvas_row picture = Assert.Single(rig.Rows.Written.ToArray());
         Assert.Equal((uint)KHAOZ_CANVAS_PICTURE, picture.kind);
@@ -35,13 +35,13 @@ public sealed class ThemeRecordingTests
     {
         using var rig = new Rig("""{"picture":"a"}""", frames: true);
         rig.Start(clock: 100, steady: false);
-        rig.Draw.Box(new(0, 0, 8, 8), rig.Style, StyleState.Rest);
+        rig.Draw.EndBox(rig.Draw.BeginBox(new(0, 0, 8, 8), rig.Style, ThemeBlend.At(StyleState.Rest), focus: false, window: false, opacity: 1));
         Vector4 animated = Uv(rig.Rows.Written[0]);
         rig.Start(clock: 100, steady: true);
-        rig.Draw.Box(new(0, 0, 8, 8), rig.Style, StyleState.Rest);
+        rig.Draw.EndBox(rig.Draw.BeginBox(new(0, 0, 8, 8), rig.Style, ThemeBlend.At(StyleState.Rest), focus: false, window: false, opacity: 1));
         Vector4 first = Uv(rig.Rows.Written[0]);
         rig.Start();
-        rig.Draw.Box(new(0, 0, 8, 8), rig.Style, StyleState.Rest);
+        rig.Draw.EndBox(rig.Draw.BeginBox(new(0, 0, 8, 8), rig.Style, ThemeBlend.At(StyleState.Rest), focus: false, window: false, opacity: 1));
 
         Assert.NotEqual(animated, first);
         Assert.Equal(first, Uv(rig.Rows.Written[0]));
@@ -77,7 +77,7 @@ public sealed class ThemeRecordingTests
         using var rig = new Rig("""{"picture":"a","cover":"a"}""", """{"picture":"b","cover":"none"}""", unequal: true);
         var transition = BeginHover();
         rig.Start(clock: 25);
-        rig.Draw.Box(new(0, 0, 24, 20), rig.Style, reverse ? StyleState.Rest : StyleState.Hover, ref transition);
+        rig.Draw.EndBox(rig.Draw.BeginBox(new(0, 0, 24, 20), rig.Style, reverse ? StyleState.Rest : StyleState.Hover, ref transition));
         khaoz_canvas_row[] pictures = rig.Rows.Written.ToArray();
 
         Assert.Equal(2, pictures.Length);
@@ -93,36 +93,12 @@ public sealed class ThemeRecordingTests
         using var rig = new Rig("""{"picture":{"name":"a","opacity":0.4}}""", """{"picture":{"name":"b","opacity":0.8}}""", cut: cut);
         var transition = BeginHover();
         rig.Start(clock: 25);
-        rig.Draw.Box(new(0, 0, 24, 20), rig.Style, StyleState.Hover, ref transition);
+        rig.Draw.EndBox(rig.Draw.BeginBox(new(0, 0, 24, 20), rig.Style, StyleState.Hover, ref transition));
 
         Assert.Equal(0.5f, Assert.Single(rig.Rows.Written.ToArray()).color[3], 5);
         khaoz_canvas_fill mix = Assert.Single(rig.Rows.Tables.Fills.ToArray());
         Assert.Equal((uint)KHAOZ_CANVAS_FILL_PICTURE_MIX, mix.kind);
         Assert.Equal(0.4f, mix.tile[0], 5);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_bar_cuts_its_light_and_preserves_the_other_three_sides(bool window)
-    {
-        using var rig = new Rig("""{"light":{"name":"a","over":[4,4,4,4]},"shadow":{"color":"#ffffff","spread":6},"pulse":{"time":800,"low":0.2,"high":1}}""");
-        rig.Start(clock: 400);
-        if (window) rig.Draw.BeginWindow(new(0, 0, 60, 60));
-        rig.Draw.Bar(new(10, 10, 24, 20), rig.Style, rig.Style, StyleState.Rest, 0.5f, Vector2.Zero);
-        if (window) rig.Draw.EndWindow();
-
-        khaoz_canvas_row[] rows = rig.Rows.Written.ToArray();
-        Vector4 clip = Bounds(rows[0]);
-        Assert.True(clip.X <= 4 && clip.Y <= 4 && clip.Y + clip.W >= 36);
-        Assert.Equal(22, clip.X + clip.Z);
-        int light = System.Array.FindIndex(rows, row => (row.flags & CanvasRows.Additive) != 0);
-        Assert.True(light > 0);
-        Assert.Equal(0.2f, rows[light].color[3], 5);
-        if (window)
-            Assert.Equal(clip, Bounds(rows[light - 1]));
-        else
-            Assert.Equal((uint)KHAOZ_CANVAS_CLIP_END, rows[light + 1].kind);
     }
 
     [Fact]
@@ -132,11 +108,11 @@ public sealed class ThemeRecordingTests
         rig.Start();
         rig.Draw.BeginWindow(new(0, 0, 20, 20));
         rig.Draw.BeginScroll(new(0, 0, 4, 4));
-        rig.Draw.Box(new(0, 0, 8, 8), rig.Style, StyleState.Rest);
+        rig.Draw.EndBox(rig.Draw.BeginBox(new(0, 0, 8, 8), rig.Style, ThemeBlend.At(StyleState.Rest), focus: false, window: false, opacity: 1));
         rig.Start();
         rig.Draw.BeginWindow(new(0, 0, 20, 20));
         rig.Draw.BeginWindow(new(4, 4, 12, 12));
-        rig.Draw.Box(new(4, 4, 12, 12), rig.Style, StyleState.Rest, window: true);
+        rig.Draw.EndBox(rig.Draw.BeginBox(new(4, 4, 12, 12), rig.Style, ThemeBlend.At(StyleState.Rest), focus: false, window: true, opacity: 1));
         rig.Draw.EndWindow();
         Rig.AssertLight(rig.Rows.Written[0]);
         rig.Draw.EndWindow();
@@ -181,7 +157,7 @@ public sealed class ThemeRecordingTests
                 Set(json, "styles/box/change", "100");
             });
             _fixture.WriteRenderableFont();
-            Assets = new ThemeAssets(_device, PreparedTheme.Read(_fixture.Library, Main, 1, notices: false));
+            Assets = new ThemeAssets(_device, _fixture.Prepare(1));
             Draw = new ThemeDrawing(Rows);
             Style = Assets.Styles.Style("box");
         }

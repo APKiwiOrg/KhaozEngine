@@ -146,7 +146,7 @@ public sealed class ThemeAtlasTests
         fixture.WriteSmall(Main, json => Set(json, "pictures/swatch", """{"file":"test.png","density":1}"""));
         fixture.WriteFile("test.png", PngWriter.Encode(new byte[4], 1, 1));
         fixture.WriteRenderableFont();
-        using PreparedTheme prepared = PreparedTheme.Read(fixture.Library, Main, 1, notices: false);
+        using PreparedTheme prepared = fixture.Prepare(1);
         ThemeFileStamp stamp = Assert.Single(prepared.Stamps, entry => entry.File.RelativePath == file);
         Assert.True(stamp.IsCurrent());
         string path = Path.Combine(fixture.Folder(), file);

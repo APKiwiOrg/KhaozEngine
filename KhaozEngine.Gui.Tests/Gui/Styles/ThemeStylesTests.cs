@@ -79,7 +79,7 @@ public sealed class ThemeStylesTests
     {
         using ThemeFixture themes = Neutral();
         var notices = new List<ThemeNotice>();
-        var styles = new ThemeStyles(themes.Library, Main, notices.Add);
+        var styles = new ThemeStyles(themes.Read(findHiddenStates: true), notices.Add);
         StyleNumber known = styles.Style("button.primary"), part = styles.Style("button.primary.large.left"), none = styles.Style("nobody.at.all");
         TextNumber text = styles.Text("text.title.long"), noText = styles.Text("nobody");
         IconNumber icon = styles.Icon("close"), noIcon = styles.Icon("nobody");
@@ -109,7 +109,8 @@ public sealed class ThemeStylesTests
         json["texts"] = texts;
         themes.WriteTheme(json);
         notices.Clear();
-        styles.Load(themes.Library, Main);
+        styles.Replace(themes.Read(findHiddenStates: true));
+        styles.ReportNotices();
         Assert.Equal((30f, 16f), (styles.Look(text).Size, styles.Look(noText).Size));
         Assert.Equal(
         [
@@ -127,7 +128,7 @@ public sealed class ThemeStylesTests
     public void A_refused_theme_leaves_the_running_one_as_it_was()
     {
         using ThemeFixture themes = Neutral();
-        var styles = new ThemeStyles(themes.Library, Main) { Compact = true };
+        var styles = new ThemeStyles(themes.Read(), null) { Compact = true };
         StyleNumber button = styles.Style("button");
         Theme before = styles.Theme;
         StyleLook look = styles.Look(button, StyleState.Rest);
@@ -136,13 +137,13 @@ public sealed class ThemeStylesTests
         Set(json, "styles/button/rest/fill", "\"#123456\"");
         Set(json, "styles/bar/rest/fill", "\"$nobody\"");
         themes.WriteTheme(json);
-        Assert.Throws<ThemeRefusedException>(() => styles.Load(themes.Library, Main));
+        Assert.Throws<ThemeRefusedException>(() => styles.Replace(themes.Read()));
         Assert.Same(before, styles.Theme);
         Assert.Equal((look, true), (styles.Look(button, StyleState.Rest), styles.Compact));
 
         Set(json, "styles/bar/rest/fill", "\"#000000\"");
         themes.WriteTheme(json);
-        styles.Load(themes.Library, Main);
+        styles.Replace(themes.Read());
         Assert.Equal((Hex("#123456"), look.Gap), (styles.Look(button, StyleState.Rest).Fill.Color, styles.Look(button, StyleState.Rest).Gap));
     }
 }

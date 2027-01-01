@@ -233,7 +233,6 @@ internal sealed class ThemeFramePaint(CanvasRows rows)
     internal ThemeFillPaint ArcFill { get; } = new(rows);
     internal ThemeTextLayout DirectText { get; } = new();
     internal ThemeIconDrawing Icons { get; } = new(rows);
-    internal ThemeParagraphDrawing Paragraphs { get; } = new(rows);
 }
 
 internal readonly record struct ThemeFrame(ThemeAssets Assets, ThemeFramePaint Paint, CanvasPassSpace Space)

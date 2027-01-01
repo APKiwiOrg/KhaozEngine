@@ -20,13 +20,6 @@ internal sealed class ThemeStyles
     private ThemeTable _table;
     private bool _compact;
 
-    /// <summary>Starts with a theme. A development build passes a receiver for notices.</summary>
-    /// <exception cref="ThemeRefusedException">The theme breaks a rule of the form.</exception>
-    internal ThemeStyles(ThemeLibrary library, string theme, Action<ThemeNotice>? notices = null)
-        : this(ThemeReader.Read(library, theme, notices is not null), notices)
-    {
-    }
-
     internal ThemeStyles(Theme theme, Action<ThemeNotice>? notices)
     {
         _notices = notices;
@@ -51,14 +44,6 @@ internal sealed class ThemeStyles
             _compact = value;
             _table = value ? Theme.Compact : Theme.Ordinary;
         }
-    }
-
-    /// <summary>Loads another theme or the same one again. When it is refused, the theme that runs stays.</summary>
-    /// <exception cref="ThemeRefusedException">The theme breaks a rule of the form.</exception>
-    internal void Load(ThemeLibrary library, string theme)
-    {
-        Replace(ThemeReader.Read(library, theme, _notices is not null));
-        ReportNotices();
     }
 
     internal void Replace(Theme theme)

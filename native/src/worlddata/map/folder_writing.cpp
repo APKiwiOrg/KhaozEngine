@@ -33,7 +33,7 @@ class file_writer {
     }
     file_writer(const file_writer&) = delete;
     file_writer& operator=(const file_writer&) = delete;
-    ~file_writer() { budget_.release(charged_); }
+    ~file_writer() { budget_.release(charged_ + row_charged_); }
 
     /// One more member at the end of the head.
     void add_to_head(std::string_view name, std::string_view value) {
@@ -60,6 +60,19 @@ class file_writer {
             throw folder_refused({folder_fault::over_limit, file_, std::nullopt, row.size()});
         add({"{\"", name, "\":", row, "}"});
     }
+    /// Charges what a row with these names takes while it is built beside the file, and gives this room.
+    [[nodiscard]] std::size_t row_room(std::initializer_list<std::string_view> names) {
+        // Everything else in a row is short.
+        std::size_t room = 512;
+        for (const auto name : names)
+            room += name.size();
+        if (room > row_charged_) {
+            if (!budget_.charge(room - row_charged_))
+                throw folder_refused({folder_fault::over_budget, file_});
+            row_charged_ = room;
+        }
+        return room;
+    }
     [[nodiscard]] std::string finish() {
         grow(gap_.size() + folder_end_line.size());
         text_.append(gap_).append(folder_end_line);
@@ -84,6 +97,7 @@ class file_writer {
     std::string_view gap_;
     folder_budget& budget_;
     std::uint64_t charged_ = 0;
+    std::uint64_t row_charged_ = 0;
     std::string text_;
 };
 
@@ -93,6 +107,11 @@ std::string file_text(const file_ref& file);
 class row_text {
   public:
     explicit row_text(char open) : text_(1, open) {}
+    /// A row with names out of the map.
+    row_text(file_writer& file, std::initializer_list<std::string_view> names) {
+        text_.reserve(file.row_room(names));
+        text_.push_back('[');
+    }
 
     row_text& name(std::string_view name) {
         comma();
@@ -234,7 +253,7 @@ std::string write_reach(square_place region, std::string_view map_id, std::span<
     const auto add_names = [&](const auto& stays_before) {
         for (; !names.empty() && stays_before(names.front().square); names = names.subspan(1)) {
             const auto& name = names.front();
-            file.add({row_text('[')
+            file.add({row_text(file, {name.id})
                           .quoted("ref")
                           .place(name.square)
                           .quoted(kind_name(name.kind))
@@ -246,7 +265,7 @@ std::string write_reach(square_place region, std::string_view map_id, std::span<
     // The names of a square stand behind its things.
     for (const auto& thing : things) {
         add_names([&](square_place square) { return place_order(square, thing.square) < 0; });
-        row_text row('[');
+        row_text row(file, {thing.id, thing.anchor});
         row.quoted("in").place(thing.square).quoted(thing.patch ? "patch" : kind_name(thing.kind)).raw(thing.id);
         row.raw(thing.anchor).place(thing.owner);
         for (const auto edge : thing.box)
@@ -273,7 +292,7 @@ std::string write_places(square_place region, std::string_view map_id, std::span
         return text;
     };
     for (const auto& place : places) {
-        row_text row('[');
+        row_text row(file, {place.id, place.name, place.role, place.archetype.value_or("null")});
         row.quoted(place_kind_names[static_cast<std::size_t>(place.kind)]).raw(place.id).raw(place.name);
         row.raw(place.role).raw(place.archetype.value_or("null")).raw(place.enabled ? "true" : "false");
         const bool narrow = place.kind == place_kind::spawn || place.kind == place_kind::player_spawn;
@@ -289,7 +308,7 @@ std::string write_places(square_place region, std::string_view map_id, std::span
 std::string write_ids(std::int64_t n, std::string_view map_id, std::span<const id_entry> ids, folder_budget& budget) {
     file_writer file({folder_kind::ids, {}, n}, map_id, budget);
     for (const auto& id : ids) {
-        row_text row('[');
+        row_text row(file, {id.id});
         row.raw(id.id).quoted(kind_name(id.kind)).place(id.square);
         file.add({(id.kept ? row.quoted("kept") : row).close(']')});
     }
@@ -300,7 +319,7 @@ std::string write_numbers(const folder_file& name, std::string_view map_id, std:
                           folder_budget& budget) {
     file_writer file(name, map_id, budget);
     for (const auto& number : numbers) {
-        row_text row('[');
+        row_text row(file, {number.id});
         row.quoted(std::to_string(number.number)).quoted(kind_name(number.kind)).raw(number.id).place(number.square);
         file.add({(number.kept ? row.quoted("kept") : row).close(']')});
     }
@@ -310,7 +329,7 @@ std::string write_numbers(const folder_file& name, std::string_view map_id, std:
 std::string write_models(std::string_view map_id, std::span<const model_entry> models, folder_budget& budget) {
     file_writer file({folder_kind::models}, map_id, budget);
     for (const auto& model : models)
-        file.add({row_text('[')
+        file.add({row_text(file, {model.id})
                       .quoted(model.prefab ? "prefab" : "asset")
                       .raw(model.id)
                       .hash(model.boxes)

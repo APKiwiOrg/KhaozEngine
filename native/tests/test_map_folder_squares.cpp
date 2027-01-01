@@ -252,24 +252,16 @@ TEST_CASE("a damaged square never makes a number of a healthy one wrong") {
     check(folder_fault::missing);
 }
 
-TEST_CASE("a transfer keeps its number unless its building lives in the same square") {
+TEST_CASE("a transfer only keeps its number, wherever its building is") {
     const map_files yard("yard");
     const row_form form{canonical_object(yard.settings_line)};
     // The square holds the buildings a, b, bath and tower, and canopy, which is removed.
     struct moved {
         std::string_view building;
         std::int64_t number;
-        bool kept;
     };
-    constexpr std::array<moved, 9> rows{{{"a", 201, false},
-                                         {"a", 202, false},
-                                         {"aa", 203, true},
-                                         {"canopy", 204, true},
-                                         {"canopy", 205, true},
-                                         {"canopy2", 206, true},
-                                         {"tower", 207, false},
-                                         {"tower", 208, false},
-                                         {"zoo", 209, true}}};
+    constexpr std::array<moved, 6> rows{
+        {{"a", 201}, {"a", 202}, {"aa", 203}, {"canopy", 204}, {"tower", 205}, {"zoo", 206}}};
     auto text = read_bytes(yard.folder / "pieces/s_0_-1.things.jsonl");
     const auto line = [](const moved& row) {
         const auto number = std::to_string(row.number);
@@ -294,7 +286,7 @@ TEST_CASE("a transfer keeps its number unless its building lives in the same squ
         CAPTURE(row.number);
         const auto held = std::ranges::find(piece.numbers, row.number, &held_number::number);
         REQUIRE(held != piece.numbers.end());
-        CHECK(held->kept == row.kept);
+        CHECK(held->kept);
     }
 }
 
@@ -492,6 +484,14 @@ TEST_CASE("a number has one owner and comes from the mark of its square") {
     check(number_of({{0, -1}, 1}).value_or(0), true, false);
     check(number_of({{500, 500}, 1}).value_or(0), false, false);
 
+    // The same thing twice, name and number alike.
+    const map_copy twice("yard");
+    twice.edit(post, {"\"id\":\"post\"", "\"id\":\"crate\""});
+    twice.edit(post, {"\"numericId\":\"117\"", "\"numericId\":\"116\""});
+    const auto doubled = failure_of(loaded_map(twice.place())->load(everything));
+    CHECK(doubled.fault == folder_fault::number_refused);
+    CHECK(doubled.number == 116);
+
     const map_copy marked("yard");
     marked.edit(home, {"\"z\":-1}\n", "\"z\":-1,\"mark\":3}\n"});
     const auto number = std::to_string(number_of({{0, -1}, 3}).value_or(0));
@@ -553,6 +553,8 @@ TEST_CASE("the values inside map.json have one form too") {
     CHECK(opens({"assets/manifest", "assets/deep/manifest.json"}));
     // A name may have letters outside ASCII. Its units count, and not the bytes of its UTF-8.
     CHECK(opens({"assets/manifest", "assets/caf\\u00E9/\\uD83C\\uDF33"}));
+    CHECK(opens({"\"firstX\": 0", "\"firstX\": -1048576"}));
+    CHECK(opens({"\"firstZ\": 0", "\"firstZ\": 1048576"}));
     for (const std::string_view path :
          {"/assets/manifest", "../manifest", "assets/../manifest", "assets//manifest", "assets/manifest/", "", ".",
           "assets\\\\manifest", "C:/manifest", "assets/con", "assets/com\\u00B9"}) {
@@ -571,6 +573,8 @@ TEST_CASE("the values inside map.json have one form too") {
           {"\"expansionVersion\": 1", "\"expansionVersion\": \"1\""},
           {"\"seed\": 23", "\"seed\": 23.5"},
           {"\"firstX\": 0", "\"firstX\": \"0\""},
+          {"\"firstX\": 0", "\"firstX\": -1048577"},
+          {"\"firstZ\": 0", "\"firstZ\": 1048577"},
           {"\"firstX\": 0,\n        \"firstZ\": 0", "\"firstZ\": 0,\n        \"firstX\": 0"},
           {"\"clearanceRules\": []", "\"clearanceRules\": [],\n        \"chunks\": []"}}) {
         CAPTURE(change.to);

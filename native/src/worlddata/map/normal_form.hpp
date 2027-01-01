@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,6 +31,8 @@ class form_writer {
 
     form_writer(const fp::FpScope& document_fp, std::string& output, member_order order) noexcept
         : document_fp_(document_fp), output_(output), order_(order) {}
+    /// The most that waits in the buffer for a hash. A buffer with this room never grows.
+    static constexpr std::size_t hash_buffer = 16384;
     /// Feeds the text into a hash as it grows, holding only its last part in buffer.
     form_writer(const fp::FpScope& document_fp, std::string& buffer, member_order order, sha256_stream& hash) noexcept
         : document_fp_(document_fp), output_(buffer), order_(order), hash_(&hash) {}
@@ -72,12 +75,20 @@ class form_writer {
     void quoted(std::string_view utf8);
     void literal(std::string_view text) {
         begin_value();
-        if (byte_count_ != nullptr)
+        if (byte_count_ != nullptr) {
             *byte_count_ += text.size();
-        else
+        } else if (hash_ != nullptr && text.size() >= hash_piece) {
+            flush();
+            hash_->append(std::as_bytes(std::span(text)));
+        } else {
             output_.append(text);
+        }
     }
 
+    /// A buffer of this size goes to the sink before the next value.
+    static constexpr std::size_t flush_at = hash_buffer / 2;
+    /// A longer value goes into a hash without a copy, and a longer text in pieces of this size.
+    static constexpr std::size_t hash_piece = 1024;
     enum class place : std::uint8_t { member, first_element, later_element };
 
     const fp::FpScope& document_fp_;

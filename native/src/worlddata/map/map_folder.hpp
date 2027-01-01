@@ -15,6 +15,8 @@
 
 namespace khaoz::worlddata::map {
 
+class verified_assets;
+
 /// Where something with a name stands.
 struct name_home {
     square_place square;
@@ -39,6 +41,13 @@ class map_folder {
     /// The files so far that still had the name of a save. A save or a rebuild has to finish them.
     [[nodiscard]] std::uint32_t staged_files() const noexcept { return source_.staged_files(); }
     [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
+    /// Whether nobody has compared the models yet, or the last comparison found a difference. The map is open and whole
+    /// either way.
+    [[nodiscard]] bool models_unchecked() const noexcept { return models_unchecked_; }
+    /// Compares `kemap/model-boxes/1` of every model on the page `models`. No failure proves that the boxes of these
+    /// models are the ones that the pages were made with, and not that the page names every model that the map uses.
+    [[nodiscard]] std::optional<folder_failure> check_models(const verified_assets& assets,
+                                                             folder_budget& budget) noexcept;
 
     /// The pages of one region, or an empty answer for a region that has no such page. The budget keeps the charge for
     /// the retained_bytes of the page.
@@ -73,6 +82,7 @@ class map_folder {
     folder_source source_;
     start_page start_;
     folder_settings settings_;
+    bool models_unchecked_ = true;
 };
 
 } // namespace khaoz::worlddata::map

@@ -1,0 +1,178 @@
+#include "block_walk.hpp"
+#include "descent_file.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace khaoz::worlddata::nav {
+namespace {
+
+constexpr unsigned every_set = KHAOZ_NAV_FACE_ON_WAY | KHAOZ_NAV_FACE_UPPER | KHAOZ_NAV_FACE_STEEP |
+                               KHAOZ_NAV_FACE_LANDING | KHAOZ_NAV_FACE_SOURCE | KHAOZ_NAV_FACE_TARGET;
+
+bool finite(khaoz_nav_vector vector) noexcept {
+    return std::isfinite(vector.x) && std::isfinite(vector.y) && std::isfinite(vector.z);
+}
+
+/// The records of one block against its links and against themselves.
+class record_check {
+  public:
+    record_check(const descent_facts& facts, const descent_names& names, piece_position at) noexcept
+        : facts_(facts), names_(names), at_(at) {}
+
+    void run(const column_facts& columns, const body_facts& body, std::vector<uint8_t>& used_owners) const {
+        check_points();
+        check_faces(used_owners);
+        check_rounds();
+        std::vector<uint8_t> used(facts_.faces.size());
+        std::size_t next = 0;
+        for_links(columns, body, [&](const stand_at& from, const link_facts& link) {
+            if (!link.descends())
+                return;
+            const piece_position source{at_.section, at_.body, at_.x + from.x, at_.z + from.z};
+            if (next == facts_.ways.size())
+                refuse_piece(KHAOZ_NAV_PIECE_REASON_DESCENT, source);
+            check_way(facts_.ways[next++], link, source, used);
+        });
+        if (next != facts_.ways.size())
+            refuse(KHAOZ_NAV_PIECE_REASON_DESCENT);
+        if (std::ranges::find(used, uint8_t{0}) != used.end())
+            refuse(KHAOZ_NAV_PIECE_REASON_ORDER);
+    }
+
+  private:
+    [[noreturn]] void refuse(uint32_t reason) const { refuse_piece(reason, at_); }
+    void require(bool good, uint32_t reason) const {
+        if (!good)
+            refuse(reason);
+    }
+
+    // Each point stands once, in the order in which the faces come to it.
+    void check_points() const {
+        std::vector<std::array<uint64_t, 3>> known;
+        known.reserve(facts_.points.size());
+        for (const auto& [x, y, z] : facts_.points) {
+            require(std::isfinite(x) && std::isfinite(y) && std::isfinite(z), KHAOZ_NAV_PIECE_REASON_VALUE);
+            known.push_back({std::bit_cast<uint64_t>(x), std::bit_cast<uint64_t>(y), std::bit_cast<uint64_t>(z)});
+        }
+        std::ranges::sort(known);
+        require(std::ranges::adjacent_find(known) == known.end(), KHAOZ_NAV_PIECE_REASON_ORDER);
+        std::size_t next = 0;
+        for (const std::size_t corner : facts_.corners) {
+            require(corner < facts_.points.size(), KHAOZ_NAV_PIECE_REASON_VALUE);
+            require(corner <= next, KHAOZ_NAV_PIECE_REASON_ORDER);
+            next += static_cast<std::size_t>(corner == next);
+        }
+        require(next == facts_.points.size(), KHAOZ_NAV_PIECE_REASON_ORDER);
+    }
+
+    // Ground comes first, by the name that finds it, then the sides of each solid.
+    void check_faces(std::vector<uint8_t>& used_owners) const {
+        const descent_face* last = nullptr;
+        for (const auto& face : facts_.faces) {
+            const bool flat = face.kind <= KHAOZ_NAV_FACE_POLYGON;
+            const bool corners = face.kind == KHAOZ_NAV_FACE_TRIANGLE || face.ground ? face.corners == 3
+                                 : flat                                              ? face.corners > 2
+                                                                                     : face.corners == 0;
+            require(face.kind <= KHAOZ_NAV_FACE_CYLINDER && corners && (flat || !face.ground) && face.part >= 0 &&
+                        face.drift >= 0.0F && std::isfinite(face.drift) && face.owner < names_.owners.size() &&
+                        face.installed_owner < names_.owners.size(),
+                    KHAOZ_NAV_PIECE_REASON_VALUE);
+            used_owners[face.owner] = used_owners[face.installed_owner] = 1;
+            require(follows(last, face), KHAOZ_NAV_PIECE_REASON_ORDER);
+            last = &face;
+        }
+    }
+    [[nodiscard]] static bool follows(const descent_face* last, const descent_face& face) noexcept {
+        if (face.ground)
+            return !last || (last->ground && std::tie(last->address, last->part, last->owner) <
+                                                 std::tie(face.address, face.part, face.owner));
+        if (!last || last->ground)
+            return face.address == 0;
+        return face.address == last->address ? face.part > last->part : face.address == last->address + 1;
+    }
+
+    void check_rounds() const {
+        std::size_t next = 0;
+        for (const auto& face : facts_.faces) {
+            if (face.kind <= KHAOZ_NAV_FACE_POLYGON)
+                continue;
+            const auto& [position, rotation, radius, half_length] = facts_.rounds[next++];
+            double turned = 0.0;
+            for (const double number : rotation)
+                turned += number * number;
+            require(finite(position) && std::isfinite(turned) && turned > 0.0 && radius > 0.0F &&
+                        std::isfinite(radius) && half_length >= 0.0F && std::isfinite(half_length) &&
+                        (face.kind != KHAOZ_NAV_FACE_SPHERE || half_length == 0.0F),
+                    KHAOZ_NAV_PIECE_REASON_VALUE);
+        }
+    }
+
+    void check_way(const descent_way& way, const link_facts& link, const piece_position& source,
+                   std::vector<uint8_t>& used) const {
+        const auto within = [](int first, int count, int column) { return column >= first && column - first < count; };
+        const auto holds = [&](int x, int z) { return within(way.x, way.width, x) && within(way.z, way.height, z); };
+        if (!holds(0, 0) || !holds(link.dx, link.dz))
+            refuse_piece(KHAOZ_NAV_PIECE_REASON_VALUE, source);
+        if (way.use_count > drop_faces_limit)
+            refuse_piece(KHAOZ_NAV_PIECE_REASON_COUNT, source);
+        const auto columns = std::size_t{way.width} * std::size_t{way.height};
+        if (columns % 8 != 0 && unsigned{facts_.fringe_of(way).back()} >> (columns % 8) != 0)
+            refuse_piece(KHAOZ_NAV_PIECE_REASON_ORDER, source);
+        unsigned found = 0;
+        int last = -1;
+        for (const auto [index, sets] : facts_.uses_of(way)) {
+            if (index >= facts_.faces.size() || !possible(facts_.faces[index], sets))
+                refuse_piece(KHAOZ_NAV_PIECE_REASON_VALUE, source);
+            if (index <= last)
+                refuse_piece(KHAOZ_NAV_PIECE_REASON_ORDER, source);
+            last = index;
+            used[index] = 1;
+            found |= sets;
+        }
+        if (found != every_set)
+            refuse_piece(KHAOZ_NAV_PIECE_REASON_VALUE, source);
+    }
+    [[nodiscard]] static bool possible(const descent_face& face, unsigned sets) noexcept {
+        const auto in = [&](unsigned set) { return (sets & set) != 0; };
+        if ((sets & ~every_set) != 0)
+            return false;
+        if (!in(KHAOZ_NAV_FACE_ON_WAY))
+            return sets == 0 && !face.ground && face.kind == KHAOZ_NAV_FACE_POLYGON;
+        if (!face.ground)
+            return sets == KHAOZ_NAV_FACE_ON_WAY;
+        return (!in(KHAOZ_NAV_FACE_SOURCE) || in(KHAOZ_NAV_FACE_UPPER)) &&
+               (!in(KHAOZ_NAV_FACE_TARGET) || in(KHAOZ_NAV_FACE_LANDING)) &&
+               (!in(KHAOZ_NAV_FACE_STEEP) || !in(KHAOZ_NAV_FACE_UPPER | KHAOZ_NAV_FACE_LANDING));
+    }
+
+    const descent_facts& facts_;
+    const descent_names& names_;
+    piece_position at_;
+};
+
+} // namespace
+
+void check_descents(const square_facts& facts, uint32_t body, uint32_t section) {
+    const auto& names = facts.names[body];
+    const piece_position square{section, body, facts.x * square_side, facts.z * square_side};
+    std::vector<uint8_t> used(names.owners.size());
+    for (std::size_t i = 0; i < facts.blocks.size(); ++i) {
+        const auto& block = facts.blocks[i];
+        const auto place = facts.place(i);
+        record_check(block.bodies[body].descents, names, {section, body, place.x * block_side, place.z * block_side})
+            .run(block.columns(body), block.bodies[body], used);
+    }
+    const auto named = [](const std::string& name) {
+        return std::ranges::any_of(name, [](char letter) { return static_cast<unsigned char>(letter) > ' '; });
+    };
+    for (const auto& owner : names.owners)
+        if (!named(owner.world) || !named(owner.local))
+            refuse_piece(KHAOZ_NAV_PIECE_REASON_VALUE, square);
+    const auto ascends = [](const shape_owner& a, const shape_owner& b) { return !(a < b); };
+    if (std::ranges::adjacent_find(names.owners, ascends) != names.owners.end() ||
+        std::ranges::find(used, uint8_t{0}) != used.end())
+        refuse_piece(KHAOZ_NAV_PIECE_REASON_ORDER, square);
+}
+
+} // namespace khaoz::worlddata::nav

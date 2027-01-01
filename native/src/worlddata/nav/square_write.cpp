@@ -1,4 +1,5 @@
 #include "block_walk.hpp"
+#include "descent_file.hpp"
 #include "height_forecast.hpp"
 #include "piece_refusal.hpp"
 #include "square_bytes.hpp"
@@ -204,6 +205,7 @@ byte_sink descents_section(const square_facts& facts, std::size_t body) {
     sink.value(slice_seconds);
     sink.value(slices);
     sink.value(live_faces);
+    write_descents(sink, facts, body);
     return sink;
 }
 

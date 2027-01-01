@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Navigation;
 
 namespace KhaozEngine.Movement;
@@ -13,7 +14,7 @@ internal sealed class ContactTerrainDropCertificate
 {
     readonly PhysicsNavDescentEvidence _evidence;
     readonly Dictionary<MovementSurfaceFeatureKey, int> _keys = [];
-    readonly HashSet<int> _upper, _steep, _landing, _sourceCell, _targetCell;
+    readonly HashSet<int> _way, _upper, _steep, _landing, _sourceCell, _targetCell;
     readonly ContactTerrainBandIndex _fringe;
     readonly NavLink _link;
     internal ContactTerrainRepresentation Representation { get; }
@@ -27,7 +28,7 @@ internal sealed class ContactTerrainDropCertificate
 
     ContactTerrainDropCertificate(ContactTerrainDropCertificate source)
     {
-        _evidence = source._evidence; _keys = source._keys; _upper = source._upper;
+        _evidence = source._evidence; _keys = source._keys; _way = source._way; _upper = source._upper;
         _steep = new(source._steep); _landing = source._landing;
         _sourceCell = source._sourceCell; _targetCell = source._targetCell; _fringe = source._fringe;
         _link = source._link; Representation = source.Representation;
@@ -46,7 +47,7 @@ internal sealed class ContactTerrainDropCertificate
         ContactTerrainPreparation? preparation)
     {
         _evidence = evidence; From = from; To = to; _link = link;
-        _upper = upper; _steep = steep; _landing = landing;
+        _way = faces; _upper = upper; _steep = steep; _landing = landing;
         _sourceCell = Component(evidence, [sourceFace], upper.Intersect(evidence.Column(link.FromX, link.FromZ).ToArray().Select(c => c.Face)).ToHashSet());
         _targetCell = Component(evidence, [targetFace], landing.Intersect(evidence.Column(link.ToX, link.ToZ).ToArray().Select(c => c.Face)).ToHashSet());
         _fringe = preparation?.Band(steep) ?? new(evidence, [steep.ToArray()], tuning);
@@ -105,6 +106,28 @@ internal sealed class ContactTerrainDropCertificate
             return false;
         }
     }
+
+    /// <summary>Every face that the live shapes have to show again, and what it is to this drop.</summary>
+    internal IEnumerable<(DescentFace Face, khaoz_nav_face_set Sets)> FaceSets()
+    {
+        var faces = new SortedSet<int>(_way);
+        foreach (int way in _way)
+            foreach (int member in _evidence.SolidInterval(way).Members) faces.Add(member);
+        foreach (int face in faces)
+        {
+            khaoz_nav_face_set sets = 0;
+            if (_way.Contains(face)) sets |= khaoz_nav_face_set.KHAOZ_NAV_FACE_ON_WAY;
+            if (_upper.Contains(face)) sets |= khaoz_nav_face_set.KHAOZ_NAV_FACE_UPPER;
+            if (_steep.Contains(face)) sets |= khaoz_nav_face_set.KHAOZ_NAV_FACE_STEEP;
+            if (_landing.Contains(face)) sets |= khaoz_nav_face_set.KHAOZ_NAV_FACE_LANDING;
+            if (_sourceCell.Contains(face)) sets |= khaoz_nav_face_set.KHAOZ_NAV_FACE_SOURCE;
+            if (_targetCell.Contains(face)) sets |= khaoz_nav_face_set.KHAOZ_NAV_FACE_TARGET;
+            yield return (_evidence.Face(face), sets);
+        }
+    }
+
+    /// <summary>Whether a column lies within the radius of a steep face.</summary>
+    internal bool InBand(int x, int z) => Ground.InBand(x, z);
 
     internal bool Upper(int face) => _upper.Contains(face);
     internal bool Steep(int face) => _steep.Contains(face);

@@ -1,4 +1,5 @@
 #include "block_walk.hpp"
+#include "descent_file.hpp"
 #include "height_forecast.hpp"
 #include "piece_refusal.hpp"
 #include "square_bytes.hpp"
@@ -332,15 +333,16 @@ void read_body(body_sources sources, square_facts& facts, const body_identity& e
     input.end();
 }
 
-void read_descents(byte_source input, square_facts& facts) {
+void read_drops(byte_source input, square_facts& facts) {
     khaoz_nav_drop_trial trial{};
     trial.slice_seconds = input.value<float>();
     trial.slices = input.value<uint32_t>();
     trial.live_faces = input.value<uint32_t>();
     if (!valid_trial(trial))
         input.refuse(KHAOZ_NAV_PIECE_REASON_VALUE);
-    input.end();
     facts.trials.push_back(trial);
+    read_descents(input, facts);
+    input.end();
 }
 
 square_facts read_head(byte_source& head, std::span<const std::byte> bytes, const square_expected& expected) {
@@ -406,12 +408,14 @@ square_facts read_square(std::span<const std::byte> bytes, const square_expected
     section(KHAOZ_NAV_PIECE_INPUTS).end();
     read_ground(section(KHAOZ_NAV_PIECE_GROUND), facts, at);
     for (const auto& body : expected.bodies) {
-        read_descents(section(KHAOZ_NAV_PIECE_DESCENTS), facts);
         const auto own = section(KHAOZ_NAV_PIECE_OWN_COLUMNS);
         read_body({section(KHAOZ_NAV_PIECE_BODY), own}, facts, body, at);
+        read_drops(section(KHAOZ_NAV_PIECE_DESCENTS), facts);
         ++at.body;
     }
     settle_square(facts);
+    for (uint32_t body = 0; body < facts.bodies.size(); ++body)
+        check_descents(facts, body, KHAOZ_NAV_PIECE_DESCENTS);
     return facts;
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "descent_record.hpp"
 #include "world_ground.hpp"
 
 #include <cstdlib>
@@ -9,7 +10,16 @@ namespace khaoz::worlddata::nav {
 struct drop_facts {
     khaoz_nav_vector from, to; ///< The feet at rest on both ends.
     khaoz_nav_drop_trial trial;
-    bool slope;
+    const block_body* body;
+    const block_link* link;
+    const descent_names* names;
+
+    /// The record of a drop that leaves this column down a slope.
+    [[nodiscard]] std::optional<descent_record> record(direction source) const {
+        if (!link->descends())
+            return std::nullopt;
+        return descent_record(body->descents(), *names, body->way_of(*link), source);
+    }
 };
 
 /// What a body that is about to drop reads from a view.

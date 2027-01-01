@@ -487,7 +487,7 @@ public sealed class GroundPiecesDropTests
         walk.Body = walk.Body with { SpeedScale = 0f };
         Assert.Equal(RangeMoveStatus.Following, walk.Tick().Status);
 
-        scene.Pieces.Show(scene.WithSlopes());
+        scene.Pieces.Show(scene.WithSlopes(), scene.MadeUpSlopes());
 
         Assert.All(walk.Go(5), tick => Assert.Equal(RangeMoveStatus.UnsupportedTransition, tick.Status));
 

@@ -13,6 +13,10 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/block_digest.cpp
     nav/block_reads.cpp
     nav/column_interest.cpp
+    nav/descent_check.cpp
+    nav/descent_cut.cpp
+    nav/descent_file.cpp
+    nav/descent_record.cpp
     nav/drop_read.cpp
     nav/endpoint_snap.cpp
     nav/exclusions.cpp
@@ -691,6 +695,7 @@ endif()
 if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
         "${PROJECT_SOURCE_DIR}/tests/test_nav_answers_diagnostic.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_descents.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_map.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_corpus.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_grids.cpp"
@@ -724,6 +729,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/nav_answer_judge.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_corpus_reader.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_piece_judge.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/nav_slope_records.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_world_calls.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_world_judge.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
@@ -959,6 +965,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 12 --test-suite=map_pages)
+    khaoz_add_doctest(worlddata.NavDescents 9 --test-suite=nav_descents)
     khaoz_add_doctest(worlddata.NavMap 2 --test-suite=nav_map)
     khaoz_add_doctest(worlddata.NavCorpus 1 --test-suite=nav_corpus)
     khaoz_add_doctest(worlddata.NavGrids 23 --test-suite=nav_grids)
@@ -1424,6 +1431,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_search_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_answer_judge.cpp" "${PROJECT_SOURCE_DIR}/tests/nav_piece_judge.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/nav_slope_records.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_world_judge.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_flights.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer_abi.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_rows_block.cpp" "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp"

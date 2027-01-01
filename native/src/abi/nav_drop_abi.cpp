@@ -5,17 +5,34 @@
 #include "worlddata/nav/ground_handles.hpp"
 #include "worlddata/nav/map_admission.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace {
 using namespace khaoz::worlddata::nav;
 
 bool writable(const khaoz_nav_drop_rows& rows) noexcept {
-    const output_range own(&rows);
-    const output_range starts(rows.starts, rows.start_capacity);
-    const output_range surfaces(rows.surfaces, rows.surface_capacity);
-    return starts.valid && surfaces.valid && !starts.intersects(own) && !surfaces.intersects(own) &&
-           !starts.intersects(surfaces);
+    const auto& record = rows.descent;
+    const std::array outputs{output_range(&rows),
+                             output_range(rows.starts, rows.start_capacity),
+                             output_range(rows.surfaces, rows.surface_capacity),
+                             output_range(record.faces, record.face_capacity),
+                             output_range(record.points, record.point_capacity),
+                             output_range(record.owners, record.owner_capacity),
+                             output_range(record.names, record.name_capacity),
+                             output_range(record.fringe, record.fringe_capacity)};
+    for (auto output = outputs.begin(); output != outputs.end(); ++output)
+        if (!output->valid ||
+            std::any_of(outputs.begin(), output, [&](const output_range& other) { return output->intersects(other); }))
+            return false;
+    return record.reserved == 0;
+}
+
+/// Whether the call is only to say how much room it takes.
+bool bare(const khaoz_nav_drop_rows& rows) noexcept {
+    const auto& record = rows.descent;
+    return !rows.starts && !rows.surfaces && !record.faces && !record.points && !record.owners && !record.names &&
+           !record.fringe;
 }
 
 /// A rank that no stand has becomes a layer that none has.
@@ -30,6 +47,10 @@ void clear_answer(khaoz_nav_drop_rows& rows) noexcept {
     rows.trial = {};
     rows.from_ground = rows.to_ground = {};
     rows.starts_needed = rows.surfaces_needed = 0;
+    auto& record = rows.descent;
+    record.faces_needed = record.points_needed = record.owners_needed = record.names_needed = record.fringe_needed = 0;
+    record.way = {};
+    record.drifted = 0;
 }
 
 khaoz_status read_drop(const world_ground& ground, khaoz_nav_drop_rows& rows) {
@@ -50,7 +71,8 @@ khaoz_status read_drop(const world_ground& ground, khaoz_nav_drop_rows& rows) {
     const auto needed = surfaces.count();
     if (!needed)
         return KHAOZ_ERROR_UNSUPPORTED;
-    rows.kind = found->slope ? KHAOZ_NAV_DROP_SLOPE : KHAOZ_NAV_DROP_EDGE;
+    const auto record = found->record({ends[0].x, ends[0].z});
+    rows.kind = record ? KHAOZ_NAV_DROP_SLOPE : KHAOZ_NAV_DROP_EDGE;
     rows.from_feet = found->from;
     rows.to_feet = found->to;
     rows.trial = found->trial;
@@ -58,9 +80,12 @@ khaoz_status read_drop(const world_ground& ground, khaoz_nav_drop_rows& rows) {
     rows.to_ground = read.box(ends[1]);
     rows.starts_needed = columns + 1;
     rows.surfaces_needed = *needed;
-    if (!rows.starts && !rows.surfaces)
+    if (record)
+        record->describe(rows.descent);
+    if (bare(rows))
         return KHAOZ_OK;
-    if (rows.start_capacity < rows.starts_needed || rows.surface_capacity < rows.surfaces_needed)
+    if (rows.start_capacity < rows.starts_needed || rows.surface_capacity < rows.surfaces_needed ||
+        (record && !record->fits(rows.descent)))
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
     uint32_t written = 0;
     auto* start = rows.starts;
@@ -71,6 +96,8 @@ khaoz_status read_drop(const world_ground& ground, khaoz_nav_drop_rows& rows) {
                 rows.surfaces[written++] = column.surface(i);
             *start++ = written;
         });
+    if (record)
+        record->write(rows.descent);
     return KHAOZ_OK;
 }
 

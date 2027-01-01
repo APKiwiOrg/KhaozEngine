@@ -12,10 +12,14 @@ namespace {
 
 namespace nav = nav_test::nav;
 
-/// What the call says about one drop, with room for its columns.
+/// What the call says about one drop, with room for its columns and its record.
 struct read_drop {
     std::vector<uint32_t> starts;
     std::vector<khaoz_nav_surface> surfaces;
+    std::vector<khaoz_nav_descent_face> faces;
+    std::vector<khaoz_nav_shape_point> points;
+    std::vector<khaoz_nav_shape_owner> owners;
+    std::vector<uint8_t> names, fringe;
     khaoz_nav_drop_rows rows{};
 
     read_drop(khaoz_worldstore_token view, khaoz_nav_stand from, khaoz_nav_stand to, uint32_t close_missing = 0) {
@@ -33,13 +37,25 @@ struct read_drop {
         rows.surfaces = surfaces.data();
         rows.start_capacity = rows.starts_needed;
         rows.surface_capacity = rows.surfaces_needed;
+        auto& record = rows.descent;
+        const auto room = [](auto& rows_of, auto*& first, uint32_t& capacity, uint32_t needed) {
+            rows_of.resize(needed);
+            first = needed == 0 ? nullptr : rows_of.data();
+            capacity = needed;
+        };
+        room(faces, record.faces, record.face_capacity, record.faces_needed);
+        room(points, record.points, record.point_capacity, record.points_needed);
+        room(owners, record.owners, record.owner_capacity, record.owners_needed);
+        room(names, record.names, record.name_capacity, record.names_needed);
+        room(fringe, record.fringe, record.fringe_capacity, record.fringe_needed);
         REQUIRE(khaoz_nav_world_read_drop(view, &rows) == KHAOZ_OK);
     }
     [[nodiscard]] uint8_t verdict() const noexcept { return rows.verdict.verdict; }
     /// Whether it says nothing beside its verdict.
     [[nodiscard]] bool empty() const noexcept {
         return rows.kind == KHAOZ_NAV_DROP_NONE && rows.starts_needed == 0 && rows.surfaces_needed == 0 &&
-               rows.trial.slices == 0 && rows.from_ground.width == 0 && rows.to_ground.width == 0;
+               rows.trial.slices == 0 && rows.from_ground.width == 0 && rows.to_ground.width == 0 &&
+               rows.descent.faces_needed == 0 && rows.descent.fringe_needed == 0 && rows.descent.way.width == 0;
     }
 };
 

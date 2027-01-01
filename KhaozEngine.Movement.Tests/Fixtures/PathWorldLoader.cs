@@ -14,6 +14,7 @@ namespace KhaozEngine.Tests.Movement.Fixtures;
 internal sealed unsafe class PathWorldLoader : IDisposable
 {
     private GroundNavigation _whole;
+    private GroundNativeDescents? _descents;
     private readonly PathWorldPlace _place;
     private readonly khaoz_nav_square_body _body;
     private readonly NavNativeHandle _budget;
@@ -89,10 +90,12 @@ internal sealed unsafe class PathWorldLoader : IDisposable
         return Change([.. _loaded.Where(held => !old[SquareOf(held)].AsSpan().SequenceEqual(File(SquareOf(held))))], []);
     }
 
-    /// <summary>Replaces every loaded block with that of another profile of the same columns.</summary>
-    internal void Show(GroundNavigation other)
+    /// <summary>Replaces every loaded block with that of another profile of the same columns. Its records are its own or
+    /// these.</summary>
+    internal void Show(GroundNavigation other, GroundNativeDescents? descents = null)
     {
         _whole = other;
+        _descents = descents;
         _files.Clear();
         Load([.. _loaded]);
     }
@@ -144,7 +147,8 @@ internal sealed unsafe class PathWorldLoader : IDisposable
         PhysicsNavColumns ground = _whole.Footprint.Columns;
         PhysicsNavWater[] water = [.. ground.Water.ToArray().Where(row => !_edits.ContainsKey(row.Cell))
             .Concat(_edits.Values).OrderBy(row => row.Cell)];
-        file = PathWorldFixture.TryWrite(_whole, ground, _body, square.X, square.Z, _place, water);
+        file = PathWorldFixture.TryWrite(_whole, ground, _body, square.X, square.Z, _place, water,
+            _descents ??= GroundNativeDescents.Of(_whole));
         if (file is not null) _files.Add(square, file);
         return file;
     }

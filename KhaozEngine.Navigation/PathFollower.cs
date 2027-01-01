@@ -349,7 +349,7 @@ public sealed partial class PathFollower
         _planOriginXz = Vector2.Zero;
         _followingRegion = false;
         _freshRegionTerminal = false;
-        _drop = null;
+        EndDrop();
     }
 
     /// <summary>Point-to-segment distance from <paramref name="posXz"/> to the corridor leading to the

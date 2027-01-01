@@ -208,6 +208,7 @@ struct block_source {
     column_frame frame{};
     uint32_t rules{};
     std::vector<body_identity> bodies;
+    std::vector<khaoz_nav_drop_trial> trials;
     std::vector<relied_block> relied;
 };
 

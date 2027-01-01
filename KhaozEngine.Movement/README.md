@@ -510,8 +510,8 @@ route's own map. Compare it with other waypoints of that route and do not index 
 
 Inside the engine a `GroundNavigation` can also stand on a [path world](../native/README.md#path-worlds), whose blocks
 a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet. A profile
-with drops (`MaxDropMetres` above zero) refuses it with `NotSupportedException` and keeps its whole map, because a
-walk over blocks would end at the edge of each drop. While every block that a mover asks about is loaded,
+with `AllowTerrainDescents` refuses it with `NotSupportedException` and keeps its whole map, because the blocks do not
+hold what a body compares with the shapes of a slope. While every block that a mover asks about is loaded,
 `MoveToRange` and `GroundPursuit` walk as on the whole map, bit for bit, with two exceptions. A sliced plan can be
 ready on another call, because its work units differ. And where a deck lies so near above the floor that nothing
 beside the middle of a column tells the level, a mover with `CarryThroughStraightRuns` steps onto each middle, and a
@@ -549,7 +549,19 @@ From about half the body's height on it can stop on a waypoint until they come n
   rejoins at the tail when the world changes. Pool disposal cancels these requests too. Ticking a mover that needs the
   disposed map fails the same way as a native whole-map query after its map has been released.
 - A question that needs more blocks than its limit ends without a route, and the mover tries again after its cooldown.
-- A route that has a drop all the same, because the blocks hold some, is refused with `UnsupportedTransition`.
+- A body that drops over an edge takes a hold of its own on the blocks of both ends right before its run, in one step
+  with a last look at its route. Until then a change makes the mover plan again or wait with `WaitingForPath`, and one
+  that only stands at the edge holds nothing. From then on the map may change as it likes: the run and the fall go as
+  the preview proved them or are given up, and the held blocks tell the landing. The hold begins with the run and not
+  when the body leaves the ground, because from the first step of the run on no route begins where the body stands, on
+  a whole map either. It ends on the landing, with `Reset`, with another route, with the path world and when the body
+  swims. On the ground it also ends with every tick that does not go on in the run: the body stalls, jumps or commits
+  to another movement, the water gives no answer, or the tick throws. When that leaves the body as it was, the run takes
+  a new hold and goes on while the route is still current. Otherwise it is given up, and the mover plans from where the
+  body stands, which beside the edge can end in `Unreachable`. The loader waits for what falling bodies
+  hold once their old blocks fill the budget. So a host that stops ticking a mover on its way down calls `Reset` or lets
+  go of the mover.
+- A route down a slope, which the blocks can hold all the same, is refused with `UnsupportedTransition`.
 - `AllowsSegment` answers false where a block is missing. `FindStands` lists the places on the loaded blocks and
   answers `Partial` when the square reaches a missing one, or when the map changed while it read the blocks one by one.
 

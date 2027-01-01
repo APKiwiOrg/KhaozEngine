@@ -6,7 +6,20 @@ namespace KhaozEngine.Navigation;
 
 public sealed partial class PathFollower
 {
-    NavDropTraversal? _drop;
+    NavRouteDrop? _drop;
+
+    /// <summary>Whether the follower keeps the endpoints of a Drop until it is completed, reset or planned anew.</summary>
+    internal bool HasDrop => _drop is not null;
+
+    /// <summary>What the body of the active Drop asks over a path world.</summary>
+    internal NavWorldDrop? WorldDrop => _drop?.World;
+
+    // The one way out of a Drop, because its body can hold blocks until then.
+    void EndDrop()
+    {
+        _drop?.World?.LetGo();
+        _drop = null;
+    }
 
     /// <summary>Advances the active lock's clock without selecting a route or changing its landing.
     /// A wrapper that resumes following in this tick must pass zero elapsed time to that selection.</summary>
@@ -41,7 +54,7 @@ public sealed partial class PathFollower
     {
         if (_drop is null) throw new InvalidOperationException("No active Drop to complete.");
         _index++;
-        _drop = null;
+        EndDrop();
     }
 
     bool HasPendingDrop()
@@ -70,16 +83,27 @@ public sealed partial class PathFollower
         if (_path is null || _index >= _path.Waypoints.Count ||
             _path.Waypoints[_index].Kind != NavWaypointKind.Drop) return false;
         if (_map is null) throw new InvalidOperationException("A Drop requires a physical NavSpace.");
-        _drop = _map.Drop(_path, _index);
+        NavRouteAnswer found = _map.Drop(_path, _index, out NavRouteDrop drop);
+        if (found == NavRouteAnswer.Unknown)
+        {
+            HeldByAChange = true;
+            output = HoldForPlanning();
+            return true;
+        }
+        _drop = found == NavRouteAnswer.Yes ? drop : null;
         output = _drop is not null ? DropOutput()
             : new() { State = PathFollowState.Dropping, ActiveWaypoint = _path.Waypoints[_index].Position };
         return true;
     }
 
-    PathFollowOutput DropOutput() => new()
+    PathFollowOutput DropOutput()
     {
-        State = PathFollowState.Dropping,
-        ActiveWaypoint = new(_drop!.Value.LandingFeet.X, _drop.Value.LandingFeet.Z),
-        DropTraversal = _drop,
-    };
+        NavDropTraversal traversal = _drop!.Value.Traversal;
+        return new()
+        {
+            State = PathFollowState.Dropping,
+            ActiveWaypoint = new(traversal.LandingFeet.X, traversal.LandingFeet.Z),
+            DropTraversal = traversal,
+        };
+    }
 }

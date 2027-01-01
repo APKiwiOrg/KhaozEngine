@@ -143,11 +143,17 @@ internal static unsafe class PathWorldFixture
 
     /// <summary>The file of a square, or nothing for a map that no path world can hold.</summary>
     internal static byte[]? TryWrite(GroundNavigation navigation, PhysicsNavColumns ground, khaoz_nav_square_body body,
-        int x, int z, PathWorldPlace place, ReadOnlySpan<PhysicsNavWater> water)
+        int x, int z, PathWorldPlace place, ReadOnlySpan<PhysicsNavWater> water, int capacity = 1 << 20)
     {
         PhysicsNavBakeOptions options = ground.Options;
         ulong map = navigation.NativeView.Token;
-        var file = new byte[1 << 20];
+        var file = new byte[capacity];
+        var trial = new khaoz_nav_drop_trial
+        {
+            slice_seconds = options.EdgeProbeSeconds,
+            slices = (uint)options.MaxEdgeProbeSteps,
+            live_faces = (uint)options.MaxLayerCells,
+        };
         ulong needed = 0;
         khaoz_nav_refusal refusal;
         fixed (int* starts = ground.Starts)
@@ -161,6 +167,7 @@ internal static unsafe class PathWorldFixture
                 abi_version = KHAOZ_NATIVE_ABI_VERSION,
                 maps = &map,
                 bodies = &body,
+                trials = &trial,
                 ground = new()
                 {
                     starts = (uint*)starts,
@@ -183,7 +190,10 @@ internal static unsafe class PathWorldFixture
                 edge = Edge(options),
                 rules = Rules,
             };
-            Assert.Equal(0, khaoz_nav_square_write(&desc, bytes, (ulong)file.Length, &needed, &refusal));
+            int status = khaoz_nav_square_write(&desc, bytes, (ulong)file.Length, &needed, &refusal);
+            if (status == (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
+                return TryWrite(navigation, ground, body, x, z, place, water, (int)needed);
+            Assert.Equal(0, status);
         }
         GC.KeepAlive(navigation);
         return refusal.present == 0 ? file[..(int)needed] : null;

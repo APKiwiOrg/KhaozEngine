@@ -31,6 +31,7 @@ khaoz_nav_world_find_starts
 khaoz_nav_world_list_cells
 khaoz_nav_world_path
 khaoz_nav_world_read_columns
+khaoz_nav_world_read_drop
 khaoz_nav_world_release
 khaoz_nav_world_stands_under
 khaoz_nav_world_view

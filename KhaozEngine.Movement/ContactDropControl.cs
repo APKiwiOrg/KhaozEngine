@@ -8,9 +8,13 @@ namespace KhaozEngine.Movement;
 internal static class ContactDropControl
 {
     internal static int PreviewSteps(PhysicsNavBakeOptions options, float dt)
+        => PreviewSteps(options.EdgeProbeSeconds, options.MaxEdgeProbeSteps, dt);
+
+    /// <summary>The ticks that take as long as the slices with which the bake proved a Drop.</summary>
+    internal static int PreviewSteps(float sliceSeconds, int slices, float dt)
     {
         if (!float.IsFinite(dt) || dt <= 0) throw new ArgumentOutOfRangeException(nameof(dt));
-        double count = Math.Floor((double)options.EdgeProbeSeconds * options.MaxEdgeProbeSteps / dt);
+        double count = Math.Floor((double)sliceSeconds * slices / dt);
         if (!double.IsFinite(count) || count > int.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(dt), "The bounded Drop preview count is not representable.");
         return (int)count;

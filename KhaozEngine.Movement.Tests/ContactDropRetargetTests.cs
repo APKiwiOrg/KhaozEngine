@@ -10,7 +10,6 @@ namespace KhaozEngine.Tests.Movement;
 
 public class ContactDropRetargetTests
 {
-    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Fact]
     public void LandingTickReplansMovedGoalBeforeFollowingNextDrop()
     {

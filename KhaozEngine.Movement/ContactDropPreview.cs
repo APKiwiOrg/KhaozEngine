@@ -12,14 +12,22 @@ internal static class ContactDropPreview
 {
     internal static RangeMoveStatus Prove(GroundNavigation navigation, NavDropTraversal traversal,
         in MoveState body, in MoveTuning tuning, bool run, float dt, GroundMoveContext context,
-        ContactDropPredictionBasis basis, PlayerPathInput? playerInput = null)
+        ContactDropPredictionBasis basis, PlayerPathInput? playerInput = null, NavWorldDrop? pieces = null)
     {
         if (navigation.Terrain?.Route(traversal.Link) == ContactDropRoute.Terrain)
             return ContactTerrainDropPreview.Prove(navigation, traversal, body, tuning, run, dt, context, basis, playerInput);
-        var corridor = new NavDropFootprint(navigation.Footprint, tuning, traversal.StartFeet,
-            traversal.LandingFeet, navigation.MaxDropMetres);
-        if (!corridor.Certify()) return RangeMoveStatus.Blocked;
-        int steps = ContactDropControl.PreviewSteps(navigation.Footprint.Options, dt);
+        var corridor = new NavDropFootprint(tuning, traversal.StartFeet, traversal.LandingFeet, navigation.MaxDropMetres);
+        int steps;
+        if (pieces is null)
+        {
+            if (!corridor.Certify(navigation.Footprint)) return RangeMoveStatus.Blocked;
+            steps = ContactDropControl.PreviewSteps(navigation.Footprint.Options, dt);
+        }
+        else
+        {
+            // The bake of the pieces asked for the corridor with the same numbers.
+            steps = ContactDropControl.PreviewSteps(pieces.Slices.Seconds, pieces.Slices.Count, dt);
+        }
         if (steps < 3) return RangeMoveStatus.Blocked;
         MovementFrameDescriptor frame = context.NavigationFrame;
         var state = new FramedMovementState(body with { Position = body.Position - frame.PhysicsOrigin }, frame, null);
@@ -40,14 +48,14 @@ internal static class ContactDropPreview
             feet = AbsoluteFeet(result, tuning);
             if (!Accepted(result, tuning, context) || !corridor.Contains(feet) ||
                 (double)highest - feet.Y > navigation.MaxDropMetres ||
-                result.ContactFirstAirLandingFeet is { } first && !Target(navigation.Graph.Space, traversal, first + frame.PhysicsOrigin))
+                result.ContactFirstAirLandingFeet is { } first && !Lands(first + frame.PhysicsOrigin))
                 return Status(result, RangeMoveStatus.Blocked);
             bool supported = Supported(result);
             flew |= !result.State.State.Grounded || result.ContactAirLanded;
             if (supported && !flew) highest = MathF.Max(highest, feet.Y);
             else if (supported)
             {
-                if (!Target(navigation.Graph.Space, traversal, feet)) return RangeMoveStatus.Blocked;
+                if (!Lands(feet)) return RangeMoveStatus.Blocked;
                 landed = true;
             }
             else if (result.State.State.Grounded || landed) return RangeMoveStatus.Blocked;
@@ -56,7 +64,7 @@ internal static class ContactDropPreview
                 if (slice + 1 >= steps) return RangeMoveStatus.Blocked;
                 held = context.PredictContactStep(result.State, Vector2.Zero, run, dt, tuning, basis, corridor, playerInput);
                 feet = AbsoluteFeet(held, tuning);
-                return Accepted(held, tuning, context) && Supported(held) && Target(navigation.Graph.Space, traversal, feet) &&
+                return Accepted(held, tuning, context) && Supported(held) && Lands(feet) &&
                     corridor.Contains(feet) && GroundTraversalProbe.Near(feet, traversal.LandingFeet) &&
                     (double)highest - feet.Y <= navigation.MaxDropMetres
                     ? RangeMoveStatus.Dropping : Status(held, RangeMoveStatus.Blocked);
@@ -64,13 +72,21 @@ internal static class ContactDropPreview
             state = result.State;
         }
         return RangeMoveStatus.Blocked;
+
+        bool Lands(Vector3 at) => Target(navigation, traversal, pieces, at);
     }
 
-    internal static bool Target(NavSpace space, NavDropTraversal traversal, Vector3 feet)
+    /// <summary>Whether feet belong to the landing, over pieces as the held blocks have it.</summary>
+    internal static bool Target(GroundNavigation navigation, NavDropTraversal traversal, NavWorldDrop? pieces, Vector3 feet)
+        => pieces is null ? Target(navigation.Graph.Space, traversal, feet) : AtItsHeight(traversal, feet) && pieces.Lands(feet);
+
+    private static bool Target(NavSpace space, NavDropTraversal traversal, Vector3 feet)
     {
         NavLink link = traversal.Link;
         var (x, z) = space.Layers[link.ToLayer].CellOf(feet.X, feet.Z);
-        return x == link.ToX && z == link.ToZ && space.LayerAt(feet) == link.ToLayer &&
-            GroundTraversalProbe.Near(new(traversal.LandingFeet.X, feet.Y, traversal.LandingFeet.Z), traversal.LandingFeet);
+        return x == link.ToX && z == link.ToZ && space.LayerAt(feet) == link.ToLayer && AtItsHeight(traversal, feet);
     }
+
+    private static bool AtItsHeight(NavDropTraversal traversal, Vector3 feet)
+        => GroundTraversalProbe.Near(new(traversal.LandingFeet.X, feet.Y, traversal.LandingFeet.Z), traversal.LandingFeet);
 }

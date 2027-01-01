@@ -392,6 +392,17 @@ void read_body(body_sources sources, square_facts& facts, const body_identity& e
     input.end();
 }
 
+void read_descents(byte_source input, square_facts& facts) {
+    khaoz_nav_drop_trial trial{};
+    trial.slice_seconds = input.value<float>();
+    trial.slices = input.value<uint32_t>();
+    trial.live_faces = input.value<uint32_t>();
+    if (!valid_trial(trial))
+        input.refuse(KHAOZ_NAV_PIECE_REASON_VALUE);
+    input.end();
+    facts.trials.push_back(trial);
+}
+
 square_facts read_head(byte_source& head, std::span<const std::byte> bytes, const square_expected& expected) {
     if (head.value<uint32_t>() != square_magic)
         head.refuse(KHAOZ_NAV_PIECE_REASON_MAGIC);
@@ -455,7 +466,7 @@ square_facts read_square(std::span<const std::byte> bytes, const square_expected
     section(KHAOZ_NAV_PIECE_INPUTS).end();
     read_ground(section(KHAOZ_NAV_PIECE_GROUND), facts, at);
     for (const auto& body : expected.bodies) {
-        section(KHAOZ_NAV_PIECE_DESCENTS).end();
+        read_descents(section(KHAOZ_NAV_PIECE_DESCENTS), facts);
         const auto own = section(KHAOZ_NAV_PIECE_OWN_COLUMNS);
         read_body({section(KHAOZ_NAV_PIECE_BODY), own}, facts, body, at);
         ++at.body;

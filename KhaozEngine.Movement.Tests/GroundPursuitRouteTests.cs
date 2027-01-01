@@ -68,6 +68,10 @@ public sealed class GroundPursuitRouteTests
             return Yes;
         }
 
-        internal override NavDropTraversal? Drop(NavPath path, int index) => null;
+        internal override NavRouteAnswer Drop(NavPath path, int index, out NavRouteDrop drop)
+        {
+            drop = default;
+            return No;
+        }
     }
 }

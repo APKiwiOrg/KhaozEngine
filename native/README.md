@@ -3338,8 +3338,8 @@ those of the whole path world or of a window of it.
 unit in memory. `khaoz_nav_blocks_facts` reads a block back, and a [path world](#path-worlds) answers questions
 over loaded blocks.
 
-**The version of the file is open.** It stays 1 while the format changes, until the sections for the inputs of
-a bake and for descents are filled. Do not keep files of today.
+**The version of the file is open.** It stays 1 while the format changes, until the section for the inputs of a bake is
+filled and the one for descents says what a body compares with the shapes of a slope. Do not keep files of today.
 
 A block never names a layer, because layer numbers belong to a whole map:
 
@@ -3359,7 +3359,7 @@ A block never names a layer, because layer numbers belong to a whole map:
 | Ground | The captured columns with height, headroom and areas of each surface, and the water |
 | Body | Its numbers and the caller's digest of what shaped it, then where it stands, raw steps, notes, heights at rest, links and refusals |
 | Own columns | Only the columns in which the body does not have the captured ones |
-| Descents | Empty |
+| Descents | How the body tries a drop out before it leaves the edge, in 12 bytes: the seconds of a slice, the most slices, and the most faces that one look at the live shapes takes. Nothing about slopes |
 
 The last three repeat for each body. A height is the difference of its bits to a height before it, with the
 sign in the lowest bit, and the four byte positions of a number lie apart, so that Brotli finds what repeats.
@@ -3367,10 +3367,12 @@ The caller packs the file.
 
 **Digest of a block.** It covers the columns, where the bodies stand and rest, and the notes, steps and links
 that lead into another square. A block without anything has a zero digest, whether its square exists or not. The
-relied blocks are those around the square and every one on the way of a link that leaves it, because the
-refusals of a step or a link are read from the columns beside it. They are in no digest, so a change does not
-run on through the world. The reader works out both, the digests and which blocks the list has to name. Whether a
-rank in another square is there, and whether a relied digest still holds, only the other file can tell.
+relied blocks are those around the square and every one on the way of a link that leaves it, because the refusals of a
+step or a link are read from the columns beside it. Around a drop they reach twice the radius of the body that takes
+it, also where it stays in the square, because the bake proves its whole way over that width. They are in no digest,
+so a change does not run on through the world. The reader works out both, the digests and which blocks the list has to
+name. Whether a rank in another square is there, and whether a relied digest still holds, only the other file can
+tell.
 
 **Windows and the edge.** A footprint may not pass the edge of the path world, and the stored refusals say so. The
 edge is a bound of its own, because the last column can be cut. A window ends where the bake cannot look further, so
@@ -3399,8 +3401,8 @@ of each body. A stair leads to a neighbour column, and a hop or drop at most 1,0
 less than its distance, so the search over blocks can keep a price bound of one.
 
 The writer refuses what would pass these limits. It also refuses maps of different frames, a window that is too
-small, an open cell that is not accepted, two stands of one height in a column, and an origin from which a cell
-centre rounds to another place than in the path world.
+small, an open cell that is not accepted, two stands of one height in a column, numbers with which no drop can be tried
+out, and an origin from which a cell centre rounds to another place than in the path world.
 
 Path world creation, writing and reading refuse a body whose height is less than its step, even with headroom
 checks disabled. `KHAOZ_NAV_PIECE_REASON_LOW_BODY` names the body by its zero-based index. The sections are
@@ -3421,7 +3423,8 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_view` | A view of the live world for a body and its excluded areas |
 | `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
 | `khaoz_nav_route_step` | Checks the retained route before each step. A route that changed or that the budget called in releases its blocks |
-| `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
+| `khaoz_nav_world_read_drop` | What a body needs before it drops from one stand of its route to the next: both ends at rest, an edge or a slope, how to try it out and the columns under both feet |
+| `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands. Zero when the route has let go |
 | `khaoz_nav_world_check_levels` | Whether each body is on the level of the leg that it follows |
 | `khaoz_nav_world_stands_under` | The stand under each body |
 | `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal, for the default budget when passed zero |

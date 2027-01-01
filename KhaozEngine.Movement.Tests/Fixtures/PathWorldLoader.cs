@@ -32,9 +32,9 @@ internal sealed unsafe class PathWorldLoader : IDisposable
         PhysicsNavBakeOptions options = whole.Footprint.Columns.Options;
         NavNativeHandle world = PathWorldFixture.Create(whole, _body, _place, [], _budget);
         World = new(world, new(options.CellSize, _place.OriginX, _place.OriginZ, PathWorldFixture.Edge(options)), blockLimit);
-        // A profile with drops refuses a path world. The drops of the map stay in its blocks, so routes still find them.
+        // A profile that takes slopes refuses a path world. The slopes of the map stay in its blocks, so routes still find them.
         Navigation = new(World, 0, whole.Identity.Tuning, whole.Footprint.Areas,
-            new GroundProfileOptions { Aquatic = whole.Aquatic });
+            new GroundProfileOptions { Aquatic = whole.Aquatic, MaxDropMetres = whole.MaxDropMetres });
         PhysicsNavColumns ground = whole.Footprint.Columns;
         for (int z = Block(_place.Z); z <= Block(_place.Z + ground.Height - 1); z++)
             for (int x = Block(_place.X); x <= Block(_place.X + ground.Width - 1); x++)

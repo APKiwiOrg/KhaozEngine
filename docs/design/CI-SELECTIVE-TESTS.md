@@ -236,7 +236,7 @@ it prints its processor. Both are a report and set no limit. The filter excludes
 
 When the run has built the native library of the platform, its native jobs test every project in
 `native/ci/managed-tests.txt`. The test parts and the ARM64 tests then leave out the cases that those jobs select and
-keep every other case of these projects. Without a native build they run all of them with the retained library. A project
+keep every other case of these projects. Without a native build the filter stays the ordinary one. A project
 outside that list keeps its native cases here, because no native job knows it. `scripts/ci-product-test.sh` holds the
 filter, and `scripts/tests/ci-product-native-once.test.py` checks it against the one of the native jobs.
 

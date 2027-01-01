@@ -15,13 +15,13 @@ ROOT = Path(__file__).resolve().parents[2]
 PLANNER = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))
 NATIVE = runpy.run_path(str(ROOT / 'native/scripts/run-managed-tests.py'))
 WORKFLOW = (ROOT / '.github/workflows/product-ci.yml').read_text()
-TRAITS = (('Category', ('', 'Native', 'NativePhysics', 'LiveSocket', 'Diagnostic')), ('VulkanFixture', ('', 'Required')),
-          ('GpuCandidate', ('', 'Required')), ('NativeRendererGpu', ('', 'Required')))
+CATEGORIES = ('Native', 'NativePhysics', 'LiveSocket', 'Diagnostic')
+FIXTURES = ('VulkanFixture', 'GpuCandidate', 'NativeRendererGpu')
 
 
 def selects(expression, traits):
-    """Whether a VSTest filter takes a test with these traits."""
-    terms = re.sub(r'(\w+)(!?=)(\w+)', lambda term: str((traits.get(term[1], '') == term[3]) == (term[2] == '=')), expression)
+    """Whether a VSTest filter takes a test with these traits. A trait can have several values, and != means none of them."""
+    terms = re.sub(r'(\w+)(!?=)(\w+)', lambda term: str((term[3] in traits[term[1]]) == (term[2] == '=')), expression)
     return eval(terms.replace('&', ' and ').replace('|', ' or '), {'__builtins__': {}})
 
 
@@ -80,10 +80,11 @@ class NativeTestsRunOnce(unittest.TestCase):
         for mode, suite in (('product', 'tests'), ('arm64', 'arm64-tests')):
             filters, status = self.run_mode(mode, suite, 'default', 'covered')
             self.assertEqual(0, status)
-            for values in itertools.product(*(options for _, options in TRAITS)):
-                traits = dict(zip((name for name, _ in TRAITS), values))
+            for chosen in itertools.product((False, True), repeat=len(CATEGORIES) + len(FIXTURES)):
+                traits = {'Category': {name for name, has in zip(CATEGORIES, chosen) if has},
+                          **{name: {'Required'} if has else set() for name, has in zip(FIXTURES, chosen[len(CATEGORIES):])}}
                 with self.subTest(mode=mode, **traits):
-                    everywhere = traits['Category'] not in ('LiveSocket', 'Diagnostic') and not traits['NativeRendererGpu']
+                    everywhere = not traits['Category'] & {'LiveSocket', 'Diagnostic'} and not traits['NativeRendererGpu']
                     native = selects(NATIVE['NATIVE_FILTER'], traits)
                     self.assertEqual(everywhere, selects(filters['default'], traits))
                     self.assertEqual(everywhere and not native, selects(filters['covered'], traits))

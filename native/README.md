@@ -8741,8 +8741,10 @@ The Linux jobs `Build: native-linux-<arch>` and `Test: native-worlddata-linux-<a
 or merge group restore the objects that the last build on `main` saved and compile with `--objects`.
 The key is `native-objects-v1-<build or worlddata>-<rid>-<hash>-<run id>`, restored by prefix. The hash
 covers the build recipe, the manylinux Dockerfile, its package lists and their install script. A failed
-restore compiles everything without the cache. Every other event compiles everything, and no pull request
-or merge group saves.
+restore compiles everything. Every other event compiles everything, and no pull request or merge group saves.
+A build that compiles everything still runs GCC through ccache, with `--compile-all`. ccache adds
+`-fdiagnostics-urls=always` to each GCC command, and GCC writes its options into the debug file, so a build without
+ccache has another build ID.
 
 An explicit qualified Mac build can use the recipe ccache with `--objects`. It runs the launcher for
 C, C++, Objective-C and Objective-C++, with direct mode disabled. The compiler check hashes the
@@ -8873,10 +8875,11 @@ Three things turn reuse off, and `Scope` reads them in each pull request and mer
 A run that cannot read one of them compiles everything. The way back is a green library run and, for an open issue,
 its closing. After a real difference, every library run for the same native inputs stays red while the artifact of
 the landing exists, whatever other pull requests build. Reuse then stays off until a later native landing has a
-green comparison. The pull request run of that landing compiled everything, since reuse was off, so it is an
-honest partner. Once the artifact of the landing has expired, after seven days, the wrong library can no longer be
-compared. A Linux comparison can then take another run or find no partner and allow Linux reuse again.
-The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until someone closes it.
+green comparison. The pull request run of that landing compiled everything, since reuse was off, and ran the same
+compiler commands, so it is an honest partner. Once the artifact of the landing has expired, after seven days, the
+wrong library can no longer be compared. A Linux comparison can then take another run or find no partner and allow
+Linux reuse again. The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until
+someone closes it.
 
 The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
 record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI

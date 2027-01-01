@@ -123,6 +123,7 @@ internal sealed class MapAcquiredFacts
                     throw new MapDocumentException(MapDocumentRefusal.IdentityDuplicate, "duplicate acquired record id")
                     { RecordId = record.Id, Patch = read.Key, FieldPath = nameof(record.Id) };
             }
+            MapRoomRings.Require(read.Key, read.Patch.Records);
         }
         else if (read.Patch is not null) throw new MapDocumentException(MapDocumentRefusal.AcquisitionContractMismatch, "unavailable patch carries a payload")
         { Patch = read.Key, PatchStatus = read.Status, FieldPath = nameof(read.Patch) };

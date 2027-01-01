@@ -1,6 +1,7 @@
 #pragma once
 
 #include "acquisition_facts.hpp"
+#include "effective_source_geometry.hpp"
 
 #include <functional>
 
@@ -17,9 +18,14 @@ class window_reader {
     virtual ~window_reader() = default;
 
     virtual const effective_surface& surface(std::string_view id) = 0;
+    /// A surface that the window does not take in.
+    virtual effective_surface look(std::string_view id) = 0;
     virtual void read(patch_key_view key, bool record_anchor) = 0;
     /// The records that touch a read patch, until the next question. None when the source does not know them.
     virtual std::span<const surface_incident_record> incidents(patch_key_view key) = 0;
+    /// The records that may lie over the window and that no list of a patch names, until the next question. Only a ring
+    /// may be one that does not.
+    virtual std::span<const surface_incident_record> over(const membership_rect& window) = 0;
     /// True when the window lies over the patch, whatever its filters say.
     virtual bool meets(const surface_patch& patch) = 0;
     /// The slots that the footprints of the window need as floors and ceilings and that nobody has asked for.
@@ -29,7 +35,8 @@ class window_reader {
 };
 
 /// Chooses the records of a window. A patch that the window meets brings all its records and asks what touches it.
-/// Any other patch is read for a record, for heights or for a bound, and brings only what the window needs of it.
+/// Any other patch is read for a record, for heights or for a bound, and brings what the window needs of it and what
+/// lies over the window.
 class window_expansion {
   public:
     window_expansion(acquisition_facts& facts, const acquisition_request& request, const acquisition_window& window,
@@ -44,25 +51,35 @@ class window_expansion {
         std::int64_t depth;
         record_ref reference;
     };
-    struct height_need {
+    struct patch_need {
         std::int64_t depth;
         patch_key_view key;
     };
     struct need_order {
         bool operator()(const record_need& a, const record_need& b) const noexcept;
-        bool operator()(const height_need& a, const height_need& b) const noexcept;
+        bool operator()(const patch_need& a, const patch_need& b) const noexcept;
     };
 
+    void take_over(record_ref reference);
     void next_record();
     void next_heights();
+    void next_carriers();
     void read_bound(patch_key_view key);
+    void arrive(patch_key_view key, std::int64_t depth);
+    /// A patch that was read only for the line of a wall is now needed for its own sake.
+    void ask(patch_key_view key, std::int64_t depth);
     /// The only way by which a patch becomes one that the window meets, whoever has asked for it.
     void whole(patch_key_view key, std::int64_t depth);
     void beside(patch_key_view key, std::int64_t depth);
     void give(record_ref reference, const topology_record& record, std::int64_t depth);
     void schedule(record_ref reference, std::int64_t depth);
-    void wait_for(record_ref room, record_ref ring);
-    [[nodiscard]] bool ring_meets(const topology_record& ring) const;
+    /// Takes a record of a patch beside the window as soon as it lies over the window, and a ring as soon as the window
+    /// holds its room.
+    void follow(const record_need& need, const topology_record& record);
+    /// Asks again for what stands on records of a patch that is here now.
+    void settle(patch_key_view key);
+    [[nodiscard]] bool lies_over(const topology_record& record) const;
+    [[nodiscard]] const effective_surface& look(std::string_view id);
 
     acquisition_facts& facts_;
     const acquisition_window& window_;
@@ -71,9 +88,16 @@ class window_expansion {
     membership_rect rectangle_{};
     std::set<record_need, need_order> pending_;
     std::set<record_ref, acquisition_record_order> scheduled_;
-    std::set<height_need, need_order> heights_;
+    std::set<patch_need, need_order> heights_;
     // No list names the ring of a room, so a ring waits for its room.
-    std::map<record_ref, std::vector<record_ref>, acquisition_record_order> waiting_;
+    std::map<record_ref, std::vector<record_ref>, acquisition_record_order> rings_;
+    // No list knows a wall by the real place of its lines. So each patch that is read for its own sake has them read
+    // too. A patch that was read only for such a line asks for no more, so nothing leads on.
+    std::map<patch_key_view, std::vector<record_need>, surface_detail::key_less> standing_;
+    std::set<patch_need, need_order> carriers_;
+    std::set<patch_key_view, surface_detail::key_less> read_for_carriers_;
+    record_places places_;
+    std::optional<effective_surface> looked_;
     std::size_t footprints_ = 0;
 };
 

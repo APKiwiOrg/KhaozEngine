@@ -89,7 +89,6 @@ struct comparison {
     std::string whole_problem{};
     terrain_cut_count cut{};
     compared_content compared{};
-    std::vector<std::string> format9_undiscovered{};
 };
 
 struct acquisition_methods {

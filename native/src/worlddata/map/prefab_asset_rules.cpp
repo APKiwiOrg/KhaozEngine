@@ -6,6 +6,7 @@
 #include "prefab_materialization.hpp"
 #include "prefab_reuse.hpp"
 #include "refusal_error.hpp"
+#include "room_rings.hpp"
 #include "water_block.hpp"
 
 #include <set>
@@ -114,6 +115,8 @@ std::optional<prefab_child_refusal> validate_asset(const prefab_asset& asset, co
                 return std::move(*error);
         }
         if (!checked_structure) {
+            if (auto parted = parted_room_ring(asset.children))
+                return std::move(*parted);
             require_roofs(asset, definitions);
             if (auto error = validate_materialization_structure(asset, reuse))
                 return std::move(*error);

@@ -206,16 +206,36 @@ membership_rect patch_extent(const fp::FpScope& scope, const ground_frame& frame
     return bounds.bounds().value_or(membership_rect{});
 }
 
-std::optional<membership_rect> ring_extent(const fp::FpScope& scope, const topology_record& ring,
-                                           std::optional<space_pose> pose) {
-    const auto row = pose ? std::optional(effective_record_pose{ring.id, *pose}) : std::nullopt;
-    const effective_source_geometry::surface_lookup none = [](std::string_view id) -> const effective_surface& {
-        reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Surface"));
-    };
-    const effective_source_geometry::record_lookup alone = [](const record_ref&) { return nullptr; };
-    return effective_source_geometry(scope, none, alone,
+bool lacks_a_part(const topology_record& record, const record_places& places) {
+    const bool wall = std::holds_alternative<wall_strip>(record.value);
+    bool lacks = false;
+    visit_carriers(record, [&](const record_ref& reference) {
+        if (lacks || !places.read(reference.anchor))
+            return;
+        const auto* part = places.stored(reference);
+        lacks = !part || (wall && !std::holds_alternative<boundary_chain>(part->value));
+    });
+    return lacks;
+}
+
+std::optional<membership_rect> record_extent(const fp::FpScope& scope, const topology_record& record,
+                                             const record_places& places) {
+    if (lacks_a_part(record, places))
+        return std::nullopt;
+    if (const auto* wall = std::get_if<wall_strip>(&record.value)) {
+        bounds_accumulator bounds;
+        for (const auto& line : {wall->lower_chain, wall->upper_chain})
+            if (const auto* chain = places.stored(line))
+                bounds.add(record_extent(scope, *chain, places));
+        return bounds.bounds();
+    }
+    if (std::holds_alternative<vertical_link>(record.value))
+        return std::nullopt;
+    const auto pose = places.pose(record.id);
+    const auto row = pose ? std::optional(effective_record_pose{record.id, *pose}) : std::nullopt;
+    return effective_source_geometry(scope, places.surface, places.stored,
                                      row ? std::span(&*row, 1) : std::span<const effective_record_pose>())
-        .record(ring);
+        .record(record);
 }
 
 } // namespace khaoz::worlddata::map

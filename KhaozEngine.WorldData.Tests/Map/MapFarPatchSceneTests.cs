@@ -48,6 +48,21 @@ public sealed class MapFarPatchSceneTests
     public void AWallBetweenTwoGroundsWithPosesOfTheirOwn_ComesFromAThirdPatch(bool tiled) => Open("shore", FarRecord.WallOfTwoPoses, tiled, scene =>
         Assert.Contains(MapScenesFarPatch.PosedWall, scene.SurfaceView.Witness.Records.Select(r => r.Id)));
 
+    /// <summary>A patch that is read for another record gives what lies over the window, also where a pose has moved it there and the list of the map does not say so.</summary>
+    [Theory]
+    [InlineData(FarRecord.WallOfAMovedLine, false, MapScenesFarPatch.MovedWall)]
+    [InlineData(FarRecord.WallOfAMovedLine, true, MapScenesFarPatch.MovedWall)]
+    [InlineData(FarRecord.WallBeforeItsMovedLine, false, MapScenesFarPatch.MovedWall)]
+    [InlineData(FarRecord.WallBeforeItsMovedLine, true, MapScenesFarPatch.MovedWall)]
+    [InlineData(FarRecord.WallsOfUnreadLines, false, MapScenesFarPatch.MovedWall + "," + MapScenesFarPatch.WallBehind)]
+    [InlineData(FarRecord.WallsOfUnreadLines, true, MapScenesFarPatch.MovedWall + "," + MapScenesFarPatch.WallBehind)]
+    [InlineData(FarRecord.WallBehindHeights, false, MapScenesFarPatch.MovedPortal + "," + MapScenesFarPatch.WallBehind)]
+    [InlineData(FarRecord.WallBehindHeights, true, MapScenesFarPatch.MovedPortal + "," + MapScenesFarPatch.WallBehind)]
+    [InlineData(FarRecord.SeamAndPortalOnMovedGround, false, MapScenesFarPatch.MovedPortal + "," + MapScenesFarPatch.MovedSeam)]
+    [InlineData(FarRecord.SeamAndPortalOnMovedGround, true, MapScenesFarPatch.MovedPortal + "," + MapScenesFarPatch.MovedSeam)]
+    public void WhatAFarPatchStoresOverTheWindow_IsHeld(FarRecord record, bool tiled, string held) => Open("shore", record, tiled, scene => Assert.Equal(held.Split(','),
+        scene.SurfaceView.Witness.Records.Select(r => r.Id).Where(id => id is MapScenesFarPatch.MovedWall or MapScenesFarPatch.WallBehind or MapScenesFarPatch.MovedSeam or MapScenesFarPatch.MovedPortal).Order()));
+
     /// <summary>Two floors store the same rings and differ only in the size of their cells.</summary>
     [Theory]
     [InlineData(FineCells.Float)]

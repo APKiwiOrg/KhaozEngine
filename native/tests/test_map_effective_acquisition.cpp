@@ -428,6 +428,10 @@ class search_that_ends_early final : public acquisition_source {
     incidents(patch_key_view key) noexcept override {
         return source_->incidents(key);
     }
+    [[nodiscard]] lattice_result<std::span<const surface_incident_record>>
+    over(const membership_rect& window) noexcept override {
+        return source_->over(window);
+    }
     [[nodiscard]] lattice_result<bool> meets(const surface_patch& patch) noexcept override {
         return source_->meets(patch);
     }

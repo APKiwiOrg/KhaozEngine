@@ -76,8 +76,6 @@ void check_map(const open_map& map, std::string_view assets, const window_case& 
     const auto answer =
         compare_window(map, capture_fixture(map, assets), window, {.narrow = narrow_scene, .whole = whole_scene});
     report_compared(window.map, answer.compared);
-    for (const auto& id : answer.format9_undiscovered)
-        MESSAGE(window.map << " format 9 undiscovered " << id);
     if (answer.cut.measured)
         MESSAGE(window.map << " drawn cut narrow=" << answer.cut.narrow_triangles
                            << " whole=" << answer.cut.whole_triangles);
@@ -162,7 +160,6 @@ struct sweep_counts {
     std::size_t cut_windows{};
     std::size_t nonempty_cuts{};
     compared_content compared;
-    std::size_t format9_undiscovered{};
     outside_paint_pieces paint_pieces{};
     paint_roundoff maximum_roundoff{};
     std::size_t calibration_differences{};
@@ -180,9 +177,6 @@ void count_window(const comparison& answer, sweep_counts& counts, std::chrono::s
     counts.maximum_roundoff.position =
         std::max({counts.maximum_roundoff.position, answer.cut.area_roundoff, answer.paint.used.position});
     counts.maximum_roundoff.height = std::max(counts.maximum_roundoff.height, answer.paint.used.height);
-    counts.format9_undiscovered += answer.format9_undiscovered.size();
-    for (const auto& id : answer.format9_undiscovered)
-        MESSAGE("format 9 undiscovered " << id);
     if ((answer.result == outcome::equal || answer.result == outcome::paint_outside) && answer.whole_problem.empty())
         add_compared(counts.compared, answer.compared);
     if (answer.cut.measured) {
@@ -268,7 +262,6 @@ void compare_solid_cases(std::string_view group) {
     REQUIRE(windows.good());
     std::string line;
     std::size_t checked = 0;
-    std::size_t undiscovered = 0;
     std::size_t unequal = 0;
     while (std::getline(windows, line)) {
         const auto fields = map_prefab_inventory_trace::columns<10>(line, '\t');
@@ -287,9 +280,6 @@ void compare_solid_cases(std::string_view group) {
         const auto generation = capture_fixture(*map, fields[2]);
         const auto answer = compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});
         report_compared(window.map, answer.compared);
-        for (const auto& id : answer.format9_undiscovered)
-            MESSAGE(window.map << " format 9 undiscovered " << id);
-        undiscovered += answer.format9_undiscovered.size();
         CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
         if (answer.result != outcome::equal) {
             ++unequal;
@@ -298,11 +288,9 @@ void compare_solid_cases(std::string_view group) {
         const auto minimum = [&](std::size_t column) { return std::stoull(std::string(fields[column])); };
         CHECK(answer.compared[compared_kind::walls] >= minimum(7));
         CHECK(answer.compared[compared_kind::links] >= minimum(8));
-        CHECK(answer.format9_undiscovered.empty());
     }
     CHECK(checked > 0);
-    MESSAGE(group << " windows=" << checked << " unequal=" << unequal
-                  << " format 9 undiscovered topology=" << undiscovered);
+    MESSAGE(group << " windows=" << checked << " unequal=" << unequal);
 }
 
 } // namespace
@@ -571,8 +559,6 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
                 << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
                 << " paint-disjoint=" << counts.paint_pieces.separated << " paint-rounded-plain-windows="
                 << counts.paint_pieces.rounded_plain << " known=" << counts.calibration_differences);
-        if (counts.format9_undiscovered != 0)
-            MESSAGE("format 9 undiscovered topology=" << counts.format9_undiscovered);
         if (counts.maximum_roundoff.position > 0 || counts.maximum_roundoff.height > 0)
             MESSAGE("largest used roundoff in metres position=" << counts.maximum_roundoff.position
                                                                 << " height=" << counts.maximum_roundoff.height);
@@ -744,8 +730,6 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                   << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
                   << " paint-disjoint=" << counts.paint_pieces.separated
                   << " paint-rounded-plain-windows=" << counts.paint_pieces.rounded_plain);
-        if (counts.format9_undiscovered != 0)
-            MESSAGE("format 9 undiscovered topology=" << counts.format9_undiscovered);
         if (counts.maximum_roundoff.position > 0 || counts.maximum_roundoff.height > 0)
             MESSAGE("largest used roundoff in metres position=" << counts.maximum_roundoff.position
                                                                 << " height=" << counts.maximum_roundoff.height);

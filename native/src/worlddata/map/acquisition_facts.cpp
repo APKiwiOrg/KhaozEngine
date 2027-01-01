@@ -6,6 +6,7 @@
 #include "membership_byte_sizes.hpp"
 #include "normal_form.hpp"
 #include "refusal_error.hpp"
+#include "room_rings.hpp"
 #include "root_surfaces.hpp"
 #include "surface_ranges.hpp"
 
@@ -204,6 +205,8 @@ void acquisition_facts::read(patch_answer answer, bool digest_vouched) {
             if (!record_ids_.try_emplace(record.id, record_row{anchor, &record, false}).second)
                 reject(refusal(reason::identity_duplicate).patch(anchor).record_id(record.id).field_path("Id"));
         }
+        if (const auto parted = parted_room_ring(anchor, answer.patch->data().records))
+            reject(*parted);
     }
     if (answer.status == surface_patch_status::known_empty) {
         surface_slot_rect rect{};

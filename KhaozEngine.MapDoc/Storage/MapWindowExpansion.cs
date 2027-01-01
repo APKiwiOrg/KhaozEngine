@@ -11,9 +11,13 @@ namespace KhaozEngine.MapDoc.Storage;
 internal interface IMapWindowReader
 {
     MapSurfaceRef Surface(string id);
+    /// <summary>A surface that the window does not take in.</summary>
+    MapSurfaceRef Look(string id);
     void Read(MapPatchKey key, bool recordAnchor);
     /// <summary>The records that touch a read patch, or null when the source does not know them.</summary>
     IReadOnlyList<MapRecordRef>? Incidents(MapPatchKey key);
+    /// <summary>The records that may lie over the window and that no list of a patch names. Only a ring may be one that does not.</summary>
+    IReadOnlyList<MapRecordRef> Over();
     /// <summary>True when the window lies over the patch, whatever its filters say.</summary>
     bool Meets(MapSurfacePatch patch);
     /// <summary>The slots that the footprints of the window need as floors and ceilings and that nobody has asked for.</summary>
@@ -22,15 +26,21 @@ internal interface IMapWindowReader
 }
 
 /// <summary>Chooses the records of a window. A patch that the window meets brings all its records and asks what touches it.
-/// Any other patch is read for a record, for heights or for a bound, and brings only what the window needs of it.</summary>
+/// Any other patch is read for a record, for heights or for a bound, and brings what the window needs of it and what lies over the window.</summary>
 internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope scope, MapEffectiveContext? context, IMapWindowReader reader)
 {
     readonly SortedSet<Need> _pending = new();
     readonly HashSet<MapRecordRef> _scheduled = new();
     readonly SortedSet<(int Depth, MapPatchKey Key)> _heights = new();
     // No list names the ring of a room, so a ring waits for its room.
-    readonly Dictionary<MapRecordRef, List<MapRecordRef>> _waiting = new();
+    readonly Dictionary<MapRecordRef, List<MapRecordRef>> _rings = new();
+    // No list knows a wall by the real place of its lines. So each patch that is read for its own sake has them read too. A patch that was read only for such a line asks for no more, so nothing leads on.
+    readonly Dictionary<MapPatchKey, List<Need>> _standing = new();
+    readonly SortedSet<(int Depth, MapPatchKey Key)> _carriers = new();
+    readonly HashSet<MapPatchKey> _readForCarriers = new();
+    MapRecordShapes? _shapes;
     MapExactRect? _window;
+    MapSurfaceRef? _looked;
     int _footprints;
 
     // Read inside the acquisition, which answers a window that no exact value can hold.
@@ -41,6 +51,8 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
 
     internal void Run()
     {
+        if (!scope.GroundAlone)
+            foreach (MapRecordRef reference in reader.Over()) Over(reference);
         (int Footprints, int Surfaces) bounded = (-1, 0);
         while (true)
         {
@@ -52,24 +64,60 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
                 foreach (MapPatchKey key in bounds) Bound(key);
             }
             else if (_heights.Count != 0) Heights();
+            else if (_carriers.Count != 0) Carriers();
             else return;
         }
+    }
+
+    void Over(MapRecordRef reference)
+    {
+        if (facts.HasRecord(reference) || _scheduled.Contains(reference)) return;
+        if (!facts.HasRead(reference.Anchor)) Bound(reference.Anchor);
+        // The patch of a ring has told whether it lies over the window.
+        if (!facts.HasRecord(reference) && facts.Stored(reference) is not MapPrismDomain) Schedule(reference, 1);
     }
 
     void Bound(MapPatchKey key)
     {
         reader.Read(key, recordAnchor: false);
-        if (facts.OwnedPatch(key) is { } patch && reader.Meets(patch)) Whole(key, 0);
-        else Beside(key, 0);
+        Arrive(key, 0);
+    }
+
+    void Arrive(MapPatchKey key, int depth)
+    {
+        if (facts.OwnedPatch(key) is { } patch && reader.Meets(patch)) Whole(key, depth);
+        else Beside(key, depth);
     }
 
     void Heights()
     {
         var (depth, key) = _heights.Min;
         _heights.Remove((depth, key));
-        if (facts.HasRead(key)) return;
+        if (facts.HasRead(key))
+        {
+            Ask(key, depth);
+            return;
+        }
         reader.Read(key, recordAnchor: false);
         Beside(key, depth);
+    }
+
+    void Carriers()
+    {
+        var (depth, key) = _carriers.Min;
+        _carriers.Remove((depth, key));
+        if (facts.HasRead(key)) return;
+        reader.Read(key, recordAnchor: false);
+        _readForCarriers.Add(key);
+        Arrive(key, depth);
+    }
+
+    /// <summary>A patch that was read only for the line of a wall is now needed for its own sake.</summary>
+    void Ask(MapPatchKey key, int depth)
+    {
+        if (!_readForCarriers.Remove(key) || !facts.IsAside(key)) return;
+        foreach (MapTopologyRecord record in InOrder(facts.OwnedPatch(key)!))
+            if (record is MapWallStrip or MapVerticalLink && !facts.HasRecord(new(record.Id, key))) Follow(new(new(record.Id, key), depth + 1), record);
     }
 
     void Record()
@@ -77,6 +125,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         Need need = _pending.Min;
         _pending.Remove(need);
         MapRecordRef reference = need.Reference;
+        Ask(reference.Anchor, need.Depth);
         if (facts.HasRecord(reference)) return;
         bool fresh = !facts.HasRead(reference.Anchor);
         if (fresh)
@@ -112,32 +161,61 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         }
         if (facts.OwnedPatch(key) is { } patch)
             foreach (MapTopologyRecord record in InOrder(patch)) Give(new(record.Id, key), record, depth);
+        Settle(key);
         // Nothing touches an empty slot, and what touches a patch that is not here is not known.
         if (facts.Status(key) != MapPatchStatus.Present) return;
         foreach (MapRecordRef reference in reader.Incidents(key) ?? []) Schedule(reference, depth + 1);
     }
 
-    /// <summary>A patch that the window does not meet. It gives the rings that touch the window, and the rings of the rooms that the window holds.</summary>
+    /// <summary>A patch that the window does not meet. It gives what lies over the window at its real place, and the rings of the rooms that the window holds.</summary>
     void Beside(MapPatchKey key, int depth)
     {
         if (facts.OwnedPatch(key) is not { } patch) return;
         facts.SetAside(key, true);
-        foreach (MapPrismDomain prism in InOrder(patch).OfType<MapPrismDomain>())
-        {
-            var reference = new MapRecordRef(prism.Id, key);
-            if (MapEffectiveGeometry.Outline(context, prism).ToArray() is { Length: > 0 } ring && Window.Touches(MapEffectiveGeometry.Bounds(ring)))
-                Give(reference, prism, depth);
-            else if (facts.HasRecord(prism.Space)) Schedule(reference, depth + 1);
-            else Wait(prism.Space, reference);
-        }
+        if (scope.GroundAlone) return;
+        foreach (MapTopologyRecord record in InOrder(patch))
+            if (MapRecordShapes.CoversCellsOf(key, record)) continue;
+            else if (LiesOver(record)) Give(new(record.Id, key), record, depth);
+            else Follow(new(new(record.Id, key), depth + 1), record);
+        Settle(key);
     }
 
-    void Wait(MapRecordRef room, MapRecordRef ring)
+    /// <summary>Takes a record of a patch beside the window as soon as it lies over the window, and a ring as soon as the window holds its room.</summary>
+    void Follow(Need need, MapTopologyRecord record)
     {
-        Scene.MapSceneAdmission.Current?.ReserveBytes(96);
-        if (_waiting.TryGetValue(room, out var waiting)) waiting.Add(ring);
-        else _waiting.Add(room, [ring]);
+        if (record is MapPrismDomain { Space: var room })
+        {
+            if (facts.HasRecord(room)) Schedule(need.Reference, need.Depth);
+            else
+            {
+                Scene.MapSceneAdmission.Current?.ReserveBytes(96);
+                if (_rings.TryGetValue(room, out var rings)) rings.Add(need.Reference);
+                else _rings.Add(room, [need.Reference]);
+            }
+        }
+        else if (LiesOver(record)) Schedule(need.Reference, need.Depth);
+        else
+            foreach (MapPatchKey key in Shapes.Elsewhere(record))
+            {
+                if (!_readForCarriers.Contains(need.Reference.Anchor)) _carriers.Add((need.Depth, key));
+                if (!_standing.TryGetValue(key, out var standing)) _standing.Add(key, standing = []);
+                else if (standing[^1].Reference == need.Reference) continue;
+                Scene.MapSceneAdmission.Current?.ReserveBytes(96);
+                standing.Add(need);
+            }
     }
+
+    /// <summary>Asks again for what stands on records of a patch that is here now.</summary>
+    void Settle(MapPatchKey key)
+    {
+        if (_standing.Remove(key, out var standing))
+            foreach (Need need in standing) Follow(need, facts.Stored(need.Reference)!);
+    }
+
+    bool LiesOver(MapTopologyRecord record) => Shapes.LiesOver(record, Window.Touches);
+
+    MapRecordShapes Shapes => _shapes ??= new(id => Look(id).Frame, (kind, id) => context?.Transform(kind, id), facts.Stored, facts.HasRead);
+    MapSurfaceRef Look(string id) => facts.TrySurface(id, out MapSurfaceRef? held) ? held! : _looked?.Id == id ? _looked : _looked = reader.Look(id);
 
     void Give(MapRecordRef reference, MapTopologyRecord record, int depth)
     {
@@ -147,13 +225,14 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         foreach (MapRecordRef named in record is MapSpaceDoc space
             ? new[] { space.Parent, space.AliasOf }.OfType<MapRecordRef>() : MapSurfaceReferences.Records(record))
             Schedule(named, depth + 1);
-        if (((record as MapBoundaryChain)?.SourcePatch ?? (record as MapHorizontalOpening)?.Patch) is { } heights && !facts.HasRead(heights))
+        if (((record as MapBoundaryChain)?.SourcePatch ?? (record as MapHorizontalOpening)?.Patch) is { } heights &&
+            (!facts.HasRead(heights) || _readForCarriers.Contains(heights)))
         {
             Scene.MapSceneAdmission.Current?.ReserveBytes(64);
             _heights.Add((depth, heights));
         }
-        if (_waiting.Remove(reference, out var waiting))
-            foreach (MapRecordRef ring in waiting) Schedule(ring, depth + 1);
+        if (_rings.Remove(reference, out var rings))
+            foreach (MapRecordRef ring in rings) Schedule(ring, depth + 1);
     }
 
     // A scene has read only what its counting records name, so its views give no other record.

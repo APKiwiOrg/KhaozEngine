@@ -139,6 +139,12 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
             return part.Session is IMapPlacedSession placed ? placed.Meets(patch)
                 : MapSurfaceRanges.Meets(part.Scope.WorldRectangle(), _source.EffectiveContext.Surface(patch.Key.SurfaceId).Frame, patch);
         }
+        public IReadOnlyList<MapRecordRef> Over(MapExactRect window)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_unobservable is not null) throw new MapSurfaceCapacityException(_unobservable);
+            return [.. _parts.Where(p => p.Session is IMapPlacedSession).SelectMany(p => ((IMapPlacedSession)p.Session).Over(window).Where(r => p.Ids.Contains(r.Anchor.SurfaceId)))];
+        }
         Part? Owner(string id) => _parts.FirstOrDefault(p => p.Ids.Contains(id));
         public bool TryGetSurface(string id, out MapSurfaceRef? surface)
         {

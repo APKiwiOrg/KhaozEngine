@@ -7,6 +7,7 @@
 #include "scene_foliage_metadata.hpp"
 #include "scene_generation.hpp"
 #include "scene_metadata_bytes.hpp"
+#include "scene_reach.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
 
@@ -121,41 +122,6 @@ void take_held(scene_native_patch& patch, const map_effective_view& view, const 
     patch.held = std::move(ids);
 }
 
-/// A patch that the scene has read for some of its records, and that counts for a window as a whole.
-template <typename Patches>
-std::optional<patch_key_view> reached_patch(const scene_native_ground& ground, const map_lease& lease,
-                                            const Patches& present) {
-    if (ground.windows.empty())
-        return std::nullopt;
-    const fp::FpScope scope;
-    const auto pose = [&](std::string_view kind, std::string_view id) -> std::optional<space_pose> {
-        const auto at = ground.rows->poses.find({kind, id});
-        if (at == ground.rows->poses.end())
-            return std::nullopt;
-        const auto& row = at->second->pose;
-        return space_pose{row.x, row.y, row.z, row.yaw_radians, row.scale};
-    };
-    const auto lies_over = [&](const std::optional<membership_rect>& extent) {
-        return extent &&
-               std::ranges::any_of(ground.windows, [&](const auto& window) { return window.touches(*extent); });
-    };
-    // A ring can reach over ground of the scene where no patch lies.
-    const auto ring_over = [&](const topology_record& record) {
-        return std::holds_alternative<prism_domain>(record.value) &&
-               lies_over(ring_extent(scope, record, pose("Record", record.id)));
-    };
-    for (const auto& [key, patch] : present) {
-        if (!patch.held)
-            continue;
-        const auto& data = patch.payload->data();
-        if (std::ranges::any_of(data.records, ring_over) ||
-            (ground.placed && lies_over(patch_extent(scope, lease.surface(key.surface_id)->ground.frame,
-                                                     pose("Surface", key.surface_id), data))))
-            return key;
-    }
-    return std::nullopt;
-}
-
 } // namespace
 
 scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_key_view> needed,
@@ -177,6 +143,15 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
         std::map<patch_key_view, scene_native_patch, surface_detail::key_less> present;
         std::set<std::string_view, ordinal_less> descriptors;
         scene_native_input result{std::make_shared<const map_lease>(std::move(lease)), {}, {}};
+        std::optional<scene_reach> reach;
+        if (!ground.windows.empty())
+            reach.emplace(
+                ground, *result.lease,
+                [&present](patch_key_view key) -> const surface_patch_view* {
+                    const auto at = present.find(key);
+                    return at == present.end() ? nullptr : &at->second.payload->data();
+                },
+                workspace);
         const auto whole = [&](patch_key_view key) {
             const auto at = present.find(key);
             return at != present.end() && !at->second.held;
@@ -186,10 +161,12 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
             if (!ground.windows.empty() && next != 0 && !whole(keys[next - 1]))
                 return scene_native_failure{scene_native_status::not_representable, {}};
             if (next == keys.size()) {
-                const auto reached = reached_patch(ground, *result.lease, present);
-                if (!reached)
+                const auto reached = std::ranges::find_if(present, [&](const auto& row) {
+                    return reach && row.second.held && reach->counts(row.second.payload->data());
+                });
+                if (reached == present.end())
                     break;
-                keys.push_back(*reached);
+                keys.push_back(reached->first);
             }
             const auto key = keys[next];
             // An earlier window may have read the patch for one record alone.

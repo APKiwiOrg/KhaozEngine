@@ -34,7 +34,6 @@ struct solid_topology_check {
     std::string missing;
     std::vector<record_ref> walls;
     std::vector<ground_cell_faces> ground;
-    std::vector<std::string> format9_undiscovered;
 };
 
 [[nodiscard]] solid_topology_check compare_authored_topology(const scoped_scene& narrow, const scoped_scene& whole,

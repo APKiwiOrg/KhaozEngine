@@ -65,8 +65,8 @@ public sealed class WindowGroundTests
         Assert.All(["hung", "hung-low", "far-wall", "far-stairs", "far-low", "far-high", "far-hole"], id => Assert.DoesNotContain(id, ids));
     }
 
-    /// <summary>The list of a map knows each line, the one of a building the box around a record, which holds more and never less. The format does not say where stairs run that
-    /// name no wall, so on a map nothing lists them between their gates.</summary>
+    /// <summary>A patch that is read tells its walls by the box around their lines, which holds more and never less. The format does not say where stairs run that name no wall. So
+    /// only the list of a building has them between their gates, by the box around all of them.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -74,8 +74,8 @@ public sealed class WindowGroundTests
     {
         MapScopedSurfaces view = Acquire(Leaning(), placed);
         Assert.Equal(MapAcquireStatus.Complete, view.Status);
-        Assert.All(["across", "over-the-corner", "slope", "stairs-along-a-wall", "west-gate", "east-gate"], id => Assert.Contains(id, Ids(view)));
-        Assert.All(["past-the-corner", "stairs-without-a-wall"], id => Assert.Equal(placed, Ids(view).Contains(id)));
+        Assert.All(["across", "over-the-corner", "past-the-corner", "slope", "stairs-along-a-wall", "west-gate", "east-gate"], id => Assert.Contains(id, Ids(view)));
+        Assert.Equal(placed, Ids(view).Contains("stairs-without-a-wall"));
     }
 
     [Theory]

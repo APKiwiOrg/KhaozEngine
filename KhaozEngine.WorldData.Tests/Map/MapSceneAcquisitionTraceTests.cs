@@ -56,6 +56,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
             ("shore", FarRecord.StripOfANearChain), ("yard", FarRecord.ChainOfOtherGround), ("yard", FarRecord.StripOfANearChain),
             ("shore", FarRecord.StripOfTwoWindows), ("shore", FarRecord.WallsOfTwoWindows), ("shore", FarRecord.WallOfTwoPoses), ("shore", FarRecord.RingWithAPose), ("shore", FarRecord.RingOverNoGround),
             ("shore", FarRecord.RingMovedOverNoGround), ("shore", FarRecord.LineBehindARow), ("shore", FarRecord.LineBesideTheWindow),
+            ("shore", FarRecord.WallOfAMovedLine), ("shore", FarRecord.WallBeforeItsMovedLine), ("shore", FarRecord.WallsOfUnreadLines), ("shore", FarRecord.WallBehindHeights), ("shore", FarRecord.SeamAndPortalOnMovedGround),
         })
         {
             var (document, _) = MapScenesFarPatch.Build(map, record);
@@ -113,6 +114,29 @@ public sealed partial class MapSceneAcquisitionTraceTests
         Compare("scene-windows-tower.tsv", trace);
     }
 
+    /// <summary>What stands beyond all floors of a building, stored with its floor and with a patch that no window reads.</summary>
+    [Fact]
+    public void Scene_windows_over_a_porch()
+    {
+        var trace = new StringBuilder();
+        foreach (bool withTheFloor in new[] { false, true })
+            Assert.All(Beside(trace, "yard", MapScenesPorch.Build(unpacked: false, withTheFloor).Document,
+                [.. MapScenesPorch.Places.Select(p => (p.Name + (withTheFloor ? "WithTheFloor" : ""), MapScenesPorch.At(p.X, p.Z))), ("BesideEverything", MapScenesPorch.At(5, 11))], full: true),
+                status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
+        Compare("scene-windows-porch.tsv", trace);
+    }
+
+    /// <summary>A room whose ring is stored in another patch. Each window reads one of the two.</summary>
+    [Fact]
+    public void Scene_windows_over_a_room_without_its_ring()
+    {
+        var trace = new StringBuilder();
+        foreach (var (label, moves) in new[] { ("RingAway", new[] { MapScenesPartedRoom.RingAway }), ("BothAway", [MapScenesPartedRoom.RingAway, MapScenesPartedRoom.RoomUp]) })
+            Assert.All(Beside(trace, "shore", MapSurfaceIncidenceCase.Text(MapScenesPartedRoom.Build(moves).Document),
+                [(label + "OverTheRoom", MapScenesPartedRoom.OverTheRoom), (label + "OverTheRing", MapScenesPartedRoom.OverTheRing)]), status => Assert.Equal(MapSceneStatus.Corrupt, status));
+        Compare("scene-windows-parted.tsv", trace);
+    }
+
     /// <summary>The seats of plants and the window that they belong to each bring ground that the other does not find.</summary>
     [Fact]
     public void Scene_windows_with_seats_elsewhere()
@@ -133,9 +157,11 @@ public sealed partial class MapSceneAcquisitionTraceTests
     static MapSceneStatus Beside(StringBuilder trace, string map, string label, MapDocument document, MapSceneScope scope, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null) =>
         Beside(trace, map, document, [(label, scope)], full, seats).Single();
 
-    static MapSceneStatus[] Beside(StringBuilder trace, string map, MapDocument document, (string Label, MapSceneScope Scope)[] windows, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null)
+    static MapSceneStatus[] Beside(StringBuilder trace, string map, MapDocument document, (string Label, MapSceneScope Scope)[] windows, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null) =>
+        Beside(trace, map, JsonNode.Parse(MapDocumentFile.SaveText(document))!.ToJsonString(), windows, full, seats);
+
+    static MapSceneStatus[] Beside(StringBuilder trace, string map, string json, (string Label, MapSceneScope Scope)[] windows, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null)
     {
-        string json = JsonNode.Parse(MapDocumentFile.SaveText(document))!.ToJsonString();
         using var source = MapDocumentSource.FromDocument(MapDocumentFile.LoadText(json));
         var assets = MapScenesStorage.ReadAssets(Path.Combine(MapScenesStorage.Fixtures, map), source.Manifest);
         return [.. windows.Select((window, i) =>

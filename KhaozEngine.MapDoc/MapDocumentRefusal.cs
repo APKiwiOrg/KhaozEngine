@@ -619,4 +619,7 @@ public enum MapDocumentRefusal
     ToolPublicationDuringMutationUnsupported,
     /// <summary>Refuses staging a native command into anything other than the current callback's detached candidate.</summary>
     ToolMutationCandidateRequired,
+
+    /// <summary>Refuses a patch or a building file that stores a room without its prism, or a prism without its room.</summary>
+    SpacePrismPatchMismatch,
 }

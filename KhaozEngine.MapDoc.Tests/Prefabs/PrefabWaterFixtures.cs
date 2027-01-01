@@ -186,7 +186,6 @@ internal static partial class PrefabFixtures
     internal static readonly (string Fault, string What, MapPatchKey Key, MapPatchStatus Status, string Detail)[] WaterFaults =
     {
         ("local-cover", "a/room", new("a/remote-anchor", 1, 0), MapPatchStatus.Missing, "a/room"),
-        ("prism", "a/room-domain", new("a/floor", 0, 0), MapPatchStatus.Missing, "a/room-domain"),
         ("parent-floor", "patch", new("exterior", 0, 0), MapPatchStatus.Unloaded, "exterior"),
         ("remote-anchor", "a/room", new("a/remote-anchor", 1, 0), MapPatchStatus.Unloaded, "a/remote-anchor")
     };
@@ -208,7 +207,7 @@ internal static partial class PrefabFixtures
         {
             if (fault == "parent-floor" && read.Key.SurfaceId == "exterior" || fault == "remote-anchor" && read.Key.SurfaceId == "a/remote-anchor")
                 return read with { Status = MapPatchStatus.Unloaded, Patch = null, SemanticSha256 = null };
-            string? id = fault switch { "local-cover" => "a/room", "prism" => "a/room-domain", "aperture" => "a/door-bottom", _ => null };
+            string? id = fault switch { "local-cover" => "a/room", "aperture" => "a/door-bottom", _ => null };
             if (id is null || read.Patch is not { } original) return read;
             var patch = original.Clone();
             patch.Records.RemoveAll(r => r.Id == id);

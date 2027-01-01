@@ -3,7 +3,6 @@
 #include "map_window_oracle_raw.hpp"
 
 #include "worlddata/map/paint_clip.hpp"
-#include "worlddata/map/prefab_set.hpp"
 #include "worlddata/map/space_geometry.hpp"
 #include "worlddata/map/surface_scope.hpp"
 #include "worlddata/map/water_polygon.hpp"
@@ -279,38 +278,6 @@ auto in_window_links(window_geometry& window, const map_effective_view& view) {
     return result;
 }
 
-const prefab_instance* prefab_for_record(const map_root& root, std::string_view id) {
-    const auto* prefabs = root.prefabs();
-    if (!prefabs)
-        return nullptr;
-    const auto& instances = prefabs->data().instances;
-    const auto owns = [&](const prefab_instance& instance) {
-        return !instance.removed && !instance.unpacked &&
-               std::ranges::any_of(instance.bindings.entries, [&](const prefab_binding& binding) {
-                   return !binding.removed && binding.child.kind == "Record" && binding.world_id == id;
-               });
-    };
-    const auto at = std::ranges::find_if(instances, owns);
-    return at == instances.end() ? nullptr : &*at;
-}
-
-bool touches_floor(window_geometry& window, const map_effective_view& view, const prefab_instance& owner) {
-    for (const auto& read : view.reads) {
-        const auto* floor = view.surface(read.key.surface_id);
-        if (!floor)
-            continue;
-        const auto role = static_cast<surface_role>(floor->ground.role);
-        if (role != surface_role::support_floor && role != surface_role::ceiling)
-            continue;
-        const auto matches = [&](const prefab_binding& row) {
-            return !row.removed && row.child.kind == "Surface" && row.world_id == floor->ground.id;
-        };
-        if (std::ranges::any_of(owner.bindings.entries, matches) && window.hits_patch(*floor, read.payload->data()))
-            return true;
-    }
-    return false;
-}
-
 bool carrier_geometry_hits(window_geometry& window, const map_effective_view& inventory, record_ref ref) {
     const auto found = inventory.record(ref);
     if (!found.record)
@@ -513,7 +480,6 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
     const authored_topology raw(whole_context, scope.surfaces);
     const auto narrow_view = narrow.surface_view();
     const auto whole_view = whole.surface_view();
-    const auto& root = *whole.generation_owner()->lease().picture().root;
     const auto& inventory = raw.view();
     window_geometry window(scope.surfaces);
     std::ostringstream ground_errors;
@@ -541,26 +507,15 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
         const bool wall = std::holds_alternative<wall_strip>(record.value);
         if (in_narrow && in_whole && (!draws_terrain || !wall))
             continue;
-        const auto* owner = prefab_for_record(root, record.id);
         if (!record_geometry_hits(window, inventory, row, record))
             continue;
         if (in_narrow && in_whole) {
             result.walls.push_back(row.reference);
             continue;
         }
-        const bool porch_kind = std::holds_alternative<wall_strip>(record.value) ||
-                                std::holds_alternative<vertical_link>(record.value) ||
-                                std::holds_alternative<prism_domain>(record.value);
-        if (root.version() == 9 && porch_kind && owner && !touches_floor(window, inventory, *owner) &&
-            !narrow_view.record_witness(record.id) && !whole_view.record_witness(record.id)) {
-            result.format9_undiscovered.push_back(std::string(record.id));
-            continue;
-        }
         result.missing +=
             " missing authored " + std::string(record_type_name(record.value)) + ' ' + std::string(record.id);
-        result.missing += narrow_view.record_witness(record.id)  ? " whole"
-                          : whole_view.record_witness(record.id) ? " narrow"
-                                                                 : " narrow and whole";
+        result.missing += in_narrow ? " whole" : in_whole ? " narrow" : " narrow and whole";
         result.missing += ';';
     }
     return result;

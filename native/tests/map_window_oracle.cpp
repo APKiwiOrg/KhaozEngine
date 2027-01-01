@@ -470,7 +470,6 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     const auto with_cut = [&](comparison answer) {
         answer.cut = cut;
         answer.compared = compared;
-        answer.format9_undiscovered = std::move(authored.format9_undiscovered);
         return answer;
     };
     std::ostringstream missing;

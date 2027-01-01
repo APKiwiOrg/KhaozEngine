@@ -4,6 +4,7 @@
 #include "effective_record_index.hpp"
 #include "refusal_error.hpp"
 #include "scene_acquisition_admission.hpp"
+#include "stored_records.hpp"
 #include "surface_scope.hpp"
 
 #include "common/fp_scope.hpp"
@@ -154,6 +155,14 @@ class effective_session final : public acquisition_source {
         });
     }
 
+    lattice_result<std::span<const surface_incident_record>> over(const membership_rect& window) noexcept override {
+        return guarded_effective<std::span<const surface_incident_record>>([&] {
+            require(budget_->before_metadata(data_->index.size()));
+            incidents_ = data_->index.over(window);
+            return std::span<const surface_incident_record>(incidents_);
+        });
+    }
+
     lattice_result<bool> meets(const surface_patch& patch) noexcept override {
         return guarded_effective<bool>([&] {
             membership_rect window{};
@@ -225,16 +234,12 @@ void validate_input(const effective_source_input& input) {
         reject(refusal(reason::order_invalid).field_path("RecordPoses"));
 }
 
-/// The first record of that name in its patch. None when the patch or the record is not here. Every row has a patch.
-const topology_record* stored_record(std::span<const effective_patch_input> patches, const record_ref& reference) {
+/// None when the patch is not here. Every row has a patch.
+const surface_patch_view* patch_of(std::span<const effective_patch_input> patches, patch_key_view key) {
     const auto before = [](const patch_key_view& a, const patch_key_view& b) { return key_compare(a, b) < 0; };
     const auto key_of = [](const effective_patch_input& input) { return input.patch->data().key; };
-    const auto row = std::ranges::lower_bound(patches, reference.anchor, before, key_of);
-    if (row == patches.end() || key_of(*row) != reference.anchor)
-        return nullptr;
-    const auto& records = row->patch->data().records;
-    const auto found = std::ranges::find(records, reference.id, &topology_record::id);
-    return found == records.end() ? nullptr : &*found;
+    const auto row = std::ranges::lower_bound(patches, key, before, key_of);
+    return row == patches.end() || key_of(*row) != key ? nullptr : &row->patch->data();
 }
 
 } // namespace
@@ -263,8 +268,9 @@ lattice_result<effective_source> effective_source::build(effective_source_input 
                 reject(refusal(reason::reference_missing).surface_id(id).field_path("Surface"));
             return *at->second;
         };
+        stored_records names([&](patch_key_view key) { return patch_of(input.patches, key); });
         const effective_source_geometry::record_lookup stored = [&](const record_ref& reference) {
-            return stored_record(input.patches, reference);
+            return names.find(reference);
         };
         const fp::FpScope scope;
         const effective_source_geometry geometry(scope, lookup, stored, input.record_poses);

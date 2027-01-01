@@ -36,12 +36,8 @@ stair. A posed room ring can also carry one. The opt-in
 `--test-suite=map_window_oracle_map_ring_stair` requires and counts a standalone stair carried
 only by its ring. Its shared omission is tracked in #2605.
 
-For format 9, count a named porch wall, link or ring that is absent from both views when the
-window touches no floor of its building. Use the persisted prefab bindings to identify those
-floors, including custom world IDs. When a building floor touches the window, the record must
-appear in both views. The family sweep requires at least five physical wall comparisons each
+The family sweep requires at least five physical wall comparisons each
 for the far-wall, far-strip and plants families, and at least five link comparisons for portal-link.
-
 
 The normal narrow window uses a 128 page read allowance. A separate window checks its own lower
 limit. Page reads, work, acquisition digests and facts about what was read are outside the

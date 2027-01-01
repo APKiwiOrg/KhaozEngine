@@ -18,15 +18,15 @@ public sealed class MapSpaceCoverageRefusalTests
         var set = MapOccupiedPartitionRefusalTests.Scene(0);
         var patch = set.Patches.Values.Single();
         patch.Records.Add(new MapSpaceDoc("a", MapSpaceKind.Exterior, null, null, [], [], [], []));
-        var room = new MapSpaceDoc("z", MapSpaceKind.Room, null, null, [], [], [], []);
-        patch.Records.Add(room);
+        // No view takes a room without its prism in, so the kind changes afterwards.
+        patch.Records.Add(new MapSpaceDoc("z", MapSpaceKind.Exterior, null, null, [], [], [], []));
         var view = MapScopedSurfaces.CompleteView(set);
+        view.InjectInvalidSpaceKindForTests(new("z", patch.Key), MapSpaceKind.Room);
         view.InjectInvalidSpaceKindForTests(new("a", patch.Key), (MapSpaceKind)255);
 
-        Assert.Equal(new[] { "invalid space kind 'a'", "room requires one prism 'z'" },
+        Assert.Equal(new[] { "invalid space kind 'a'", "room 'z' has no prism in its patch" },
             MapSpaceCoverageValidator.Validate(view));
 
-        Replace(patch, room with { Kind = MapSpaceKind.Exterior });
         view = MapScopedSurfaces.CompleteView(set);
         view.InjectInvalidSpaceKindForTests(new("a", patch.Key), (MapSpaceKind)255);
         Assert.Equal(new[] { "invalid space kind 'a'" },

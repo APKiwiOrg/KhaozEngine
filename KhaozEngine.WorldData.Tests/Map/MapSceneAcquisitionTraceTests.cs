@@ -130,7 +130,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
         var trace = new StringBuilder();
         foreach (bool withTheFloor in new[] { false, true })
             Assert.All(Beside(trace, "yard", MapScenesPorch.Build(unpacked: false, withTheFloor).Document,
-                [.. MapScenesPorch.Places.Select(p => (p.Name + (withTheFloor ? "WithTheFloor" : ""), MapScenesPorch.At(p.X, p.Z))), ("BesideEverything", MapScenesPorch.At(5, 11))], full: true),
+                [.. MapScenesPorch.Places.Select(p => (p.Name + (withTheFloor ? "WithTheFloor" : ""), MapScenesPorch.At(p.X, p.Z))), (nameof(MapScenesPorch.BesideEverything), MapScenesPorch.BesideEverything)], full: true),
                 status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
         Compare("scene-windows-porch.tsv", trace);
     }

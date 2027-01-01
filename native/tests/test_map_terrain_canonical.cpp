@@ -202,7 +202,7 @@ TEST_CASE("a window knows and builds its own walls and none of a patch that it r
     const auto session = accepted(surface_session::open(map->lease(), scope));
     const auto window = accepted(scoped_acquisition::acquire(*session, {scope}));
     REQUIRE(window->view().status == space_acquire_status::complete);
-    CHECK(window->view().record({"wall", {"ground", 0, 0}}).status == surface_patch_status::present);
+    CHECK(window->view().record({"wall", {"ground", 20, 0}}).status == surface_patch_status::present);
     CHECK(window->view().record({"far-wall", {"ground", 20, 0}}).status == surface_patch_status::unloaded);
     const auto faces = accepted(capture_terrain(window->view(), map_terrain_trace::admission()));
     const auto built = [&](std::string_view owner) {

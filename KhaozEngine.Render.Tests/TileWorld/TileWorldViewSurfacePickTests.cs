@@ -103,19 +103,58 @@ public class TileWorldViewSurfacePickTests
     }
 
     [Fact]
-    public void A_hit_on_the_far_edge_of_a_water_rectangle_stays_on_its_last_tile()
+    public void A_water_hit_at_the_far_edge_stays_on_its_last_tile_until_ground_ties_it()
     {
         TileWorldDocument document = TileRenderTestData.RiverWorld();
-        document.SetUnderlay(TileRenderTestData.RiverMaxX + 1, 10, 0, 0);
+        int edge = TileRenderTestData.RiverMaxX + 1;
+        document.SetUnderlay(edge, 10, 0, 0);
         using TileWorldView view = View(document);
+        var origin = new Vector3(edge, 1f, -10.5f);
+        TileHit water = Assert.IsType<TileHit>(view.PickSurface(0, origin, -Vector3.UnitY));
+        Assert.Equal((TileRenderTestData.RiverMaxX, 10), (water.X, water.Z));
+        Assert.Equal(-0.02f, water.Point.Y, 3);
 
-        TileHit hit = Assert.IsType<TileHit>(view.PickSurface(
-            0,
-            new Vector3(TileRenderTestData.RiverMaxX + 1f, 5f, -10.5f),
-            -Vector3.UnitY));
+        document.SetUnderlay(edge, 10, 0, TileRenderTestData.Grass);
+        document.SetCornerHeightCm(edge, 10, 0, -2);
+        document.SetCornerHeightCm(edge + 1, 10, 0, -2);
+        document.SetCornerHeightCm(edge, 11, 0, -2);
+        document.SetCornerHeightCm(edge + 1, 11, 0, -2);
+        TileHit ground = Assert.IsType<TileHit>(TileRaycast.Pick(document, 0, origin, -Vector3.UnitY));
 
-        Assert.Equal((TileRenderTestData.RiverMaxX, 10), (hit.X, hit.Z));
-        Assert.Equal(-0.02f, hit.Point.Y, 3);
+        Assert.Equal(water.Distance, ground.Distance);
+        Assert.Equal(edge, ground.X);
+        Assert.Equal(ground, view.PickSurface(0, origin, -Vector3.UnitY));
+    }
+
+    [Theory]
+    [InlineData(63, 10, 64, 10, 64f, -10.5f)]
+    [InlineData(10, 63, 10, 64, 10.5f, -64f)]
+    public void Tied_water_planes_keep_the_lower_tile_across_a_region_seam(
+        int lowerX, int lowerZ, int higherX, int higherZ, float rayX, float rayZ)
+    {
+        var document = new TileWorldDocument { PlaneCount = 1 };
+        var lower = RegionCoord.Of(lowerX, lowerZ);
+        var higher = RegionCoord.Of(higherX, higherZ);
+        document.GetOrCreateRegion(higher);
+        document.GetOrCreateRegion(lower);
+        document.SetUnderlay(higherX, higherZ, 0, TileRenderTestData.Water);
+        document.SetUnderlay(lowerX, lowerZ, 0, TileRenderTestData.Water);
+
+        using var view = new TileWorldView(new RecordingTileWorldScene(), document, TileRenderTestData.Catalogs,
+            new GreyboxMeshResolver());
+        view.LoadRegion(higher);
+        view.LoadRegion(lower);
+        view.DrawWaterPlanes();
+        document.SetSettings(higherX, higherZ, 0, TileSettings.NoDraw);
+        document.SetSettings(lowerX, lowerZ, 0, TileSettings.NoDraw);
+
+        var origin = new Vector3(rayX, 5f, rayZ);
+        TileHit winner = Assert.IsType<TileHit>(view.PickSurface(0, origin, -Vector3.UnitY));
+        Assert.Equal((lowerX, lowerZ), (winner.X, winner.Z));
+        view.UnloadRegion(lower);
+        TileHit other = Assert.IsType<TileHit>(view.PickSurface(0, origin, -Vector3.UnitY));
+        Assert.Equal((higherX, higherZ), (other.X, other.Z));
+        Assert.Equal(winner.Distance, other.Distance);
     }
 
     [Fact]
@@ -239,6 +278,7 @@ public class TileWorldViewSurfacePickTests
 
         view.UnloadRegion(Origin);
 
+        Assert.Null(view.PickSurface(0, new Vector3(31.5f, 5f, -10.5f), -Vector3.UnitY));
         Assert.Equal(0, view.WaterCacheCount);
     }
 
@@ -400,8 +440,6 @@ public class TileWorldViewSurfacePickTests
             new TileWorldBuildQueueOptions(), new ImmediateDispatcher());
         var origin = new Vector3(far.OriginX + 33.5f, 5f, -(far.OriginZ + 33.5f));
 
-        view.LoadRegion(far, TileRegionResidencyState.Decor);
-
         Assert.NotNull(TileWalkSurfaces.Raycast(document, catalogs, 0, origin, -Vector3.UnitY, 2000f));
         Assert.Null(view.PickSurface(0, origin, -Vector3.UnitY));
 
@@ -410,6 +448,106 @@ public class TileWorldViewSurfacePickTests
         TileHit deck = Assert.IsType<TileHit>(view.PickSurface(0, origin, -Vector3.UnitY));
         Assert.Equal((far.OriginX + 33, far.OriginZ + 33), (deck.X, deck.Z));
         Assert.Equal(0.825f, deck.Point.Y, Tolerance);
+
+        view.LoadRegion(far, TileRegionResidencyState.Decor);
+        Assert.Null(view.PickSurface(0, origin, -Vector3.UnitY));
+        view.LoadRegion(far, TileRegionResidencyState.Gameplay);
+        Assert.Equal(deck, view.PickSurface(0, origin, -Vector3.UnitY));
+    }
+
+    [Fact]
+    public void A_deck_is_pickable_during_ground_upload_and_withdrawn_after_rollback()
+    {
+        var document = new TileWorldDocument { PlaneCount = 1 };
+        document.GetOrCreateRegion(Origin);
+        document.SetUnderlay(21, 21, 0, TileRenderTestData.Grass);
+        document.AddObject("bridge", 20, 20, 0, 0);
+        TileWorldCatalogs catalogs = SurfaceCatalogs();
+        var scene = new RecordingTileWorldScene { ThrowOnMeshLoad = 1 };
+        var origin = new Vector3(21.5f, 5f, -21.5f);
+        TileHit? Pick(TileWorldView from) => from.PickSurface(0, origin, -Vector3.UnitY);
+        TileWorldView? loading = null;
+        var duringBuild = new List<TileHit?>();
+        using var view = new TileWorldView(scene, document, catalogs,
+            new GreyboxMeshResolver(document.TileSize, document.PlaneHeight), new TileWorldViewOptions(),
+            new TileWorldBuildQueueOptions(), new ImmediateDispatcher(), _ => duringBuild.Add(Pick(loading!)));
+        loading = view;
+        Assert.Null(Pick(view));
+        TileHit? duringUpload = null;
+        scene.BeforeMeshLoad = () => duringUpload = Pick(view);
+
+        Assert.Throws<InvalidOperationException>(() => view.LoadRegion(Origin));
+
+        // A pick while the ground is built sees nothing yet and has to leave the upload its own answer.
+        Assert.Contains(null, duringBuild);
+        Assert.Equal(0.825f, Assert.IsType<TileHit>(duringUpload).Point.Y, Tolerance);
+        Assert.Null(Pick(view));
+    }
+
+    [Fact]
+    public void Water_that_a_draw_collected_again_is_picked_as_it_is_drawn()
+    {
+        var document = new TileWorldDocument { PlaneCount = 1 };
+        document.GetOrCreateRegion(Origin);
+        for (int z = 9; z <= 11; z++)
+            for (int x = 9; x <= 11; x++) document.SetUnderlay(x, z, 0, TileRenderTestData.Water);
+        document.SetCornerHeightCm(10, 10, 0, -150);
+        var options = new TileWorldViewOptions();
+        WaterLook? look = options.WaterLook;
+        using var view = new TileWorldView(new RecordingTileWorldScene(), document, TileRenderTestData.Catalogs,
+            new GreyboxMeshResolver(document.TileSize, document.PlaneHeight), options);
+        view.LoadRegion(Origin);
+        var origin = new Vector3(10.1f, 5f, -10.1f);
+        Assert.Equal(-0.02f, Assert.IsType<TileHit>(view.PickSurface(0, origin, -Vector3.UnitY)).Point.Y, 3);
+
+        // The look is the old one again when the next pick comes, and the remesh still waits.
+        document.SetUnderlay(10, 10, 0, 0);
+        view.MarkDirty(Origin, 0);
+        options.WaterLook = null;
+        view.DrawWaterPlanes();
+        options.WaterLook = look;
+        view.DrawWaterPlanes();
+
+        Assert.Null(view.PickSurface(0, origin, -Vector3.UnitY));
+    }
+
+    [Fact]
+    public void A_pick_that_failed_while_collecting_water_is_answered_the_next_time()
+    {
+        TileWorldDocument document = TileRenderTestData.RiverWorld();
+        using TileWorldView view = View(document);
+        var origin = new Vector3(31.5f, 5f, -10.5f);
+        document.SetCornerHeightCm(1, 1, 0, 10);
+        TileNativeWorld.Of(document).FailNextHandoverForTests();
+
+        Assert.Throws<OutOfMemoryException>(() => view.PickSurface(0, origin, -Vector3.UnitY));
+
+        Assert.Equal(-0.02f, Assert.IsType<TileHit>(view.PickSurface(0, origin, -Vector3.UnitY)).Point.Y, 3);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_object_counts_when_its_region_is_loaded_after_the_bounds_were_asked(bool loadedMeanwhile)
+    {
+        var document = new TileWorldDocument { PlaneCount = 1 };
+        document.GetOrCreateRegion(Origin);
+        TileObject wall = document.AddObject("wall", 10, 10, 0, 0);
+        using TileWorldView view = View(document);
+        if (loadedMeanwhile) view.UnloadRegion(Origin);
+        var hits = new List<TileObjectHit>();
+
+        int count = view.PickObjects(0, new Vector3(10.5f, 5f, -10.5f), -Vector3.UnitY, 10f,
+            (TileObjectArchetype _, out Vector3 min, out Vector3 max) =>
+            {
+                (min, max) = (new Vector3(-0.5f, 0f, -0.5f), new Vector3(0.5f, 1f, 0.5f));
+                if (loadedMeanwhile) view.LoadRegion(Origin);
+                else view.UnloadRegion(Origin);
+                return true;
+            }, hits);
+
+        Assert.Equal(loadedMeanwhile ? 1 : 0, count);
+        Assert.Equal(loadedMeanwhile ? [wall.Id] : [], hits.ConvertAll(hit => hit.ObjectId));
     }
 
     sealed class HlodPickResolver : ITileMeshResolver, ITileLodMeshResolver

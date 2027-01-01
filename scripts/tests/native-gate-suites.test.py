@@ -57,8 +57,9 @@ class Suites(GateCase):
         run = self.fixture.gate(*HERE, *without("native-tests"))
         self.assertLessEqual(NATIVE_TESTS, run.states("passed"), run.output)
         calls = self.fixture.called("ctest")
-        self.assertCountEqual([[word for word in call if word in ("-L", "-LE", "-R", "-E")] for call in calls],
-                              [["-L"], ["-LE", "-R"], ["-LE", "-E"]])
+        # Both parts without a driver run the two cases that every roster asks for.
+        self.assertEqual({name: run.steps[name]["data"]["tests"] for name in NATIVE_TESTS},
+                         {"native tests": 3, "native tests of worlddata": 3, "native tests on Vulkan": 1})
         self.assertEqual({call[call.index("-j") + 1] for call in calls}, {"4"})
         self.assertEqual(len({call[call.index("--test-dir") + 1] for call in calls}), 3, "CTest writes where it starts")
 

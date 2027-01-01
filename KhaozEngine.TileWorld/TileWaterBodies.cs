@@ -41,8 +41,9 @@ public static class TileWaterBodies
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(catalogs);
-        return TileGroundTriangles.IsDrawable(document, worldX, worldZ, plane)
-            && catalogs.Material(document.GetUnderlay(worldX, worldZ, plane))?.Kind == GroundMaterialKind.Water;
+        document.RequirePlane(plane);
+        using var hold = TileNativeWorld.Of(document).HoldCurrent(catalogs);
+        return TileNativeWater.IsWater(hold, new(worldX, worldZ, plane));
     }
 
     /// <summary>Every water body one region-plane holds, in a deterministic order: bodies in discovery order from the
@@ -58,44 +59,8 @@ public static class TileWaterBodies
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(catalogs);
         document.RequirePlane(plane);
-        // Public region coordinates can wrap when converted to tile origins.
-        if (document.RegionAt(region.OriginX, region.OriginZ)?.Plane(plane) is not { Underlay: { } underlay } rows)
-            return Array.Empty<TileWaterBody>();
-        if (WaterMask(catalogs, underlay, rows.Settings) is not { } mask)
-            return Array.Empty<TileWaterBody>();
-
-        var bodies = new List<TileWaterBody>();
-        foreach (IReadOnlyList<TileRect> body in Components(mask))
-        {
-            float surfaceY = RimHeight(document, region, plane, body) - SurfaceDropMetres;
-            var rects = new TileRect[body.Count];
-            for (int i = 0; i < rects.Length; i++)
-            {
-                TileRect local = body[i];
-                rects[i] = new TileRect(local.X + region.OriginX, local.Z + region.OriginZ, local.Width, local.Height);
-            }
-            bodies.Add(new TileWaterBody(rects, surfaceY));
-        }
-        return bodies;
-    }
-
-    static bool[,]? WaterMask(TileWorldCatalogs catalogs, TileLayer<ushort> underlay, TileLayer<byte>? settings)
-    {
-        const int size = TileRegion.Size;
-        using var materials = underlay.Read();
-        using var flags = settings is not null ? settings.Read() : default;
-        var mask = new bool[size, size];
-        bool any = false;
-        for (int z = 0; z < size; z++)
-            for (int x = 0; x < size; x++)
-            {
-                int index = TilePlaneData.Index(x, z);
-                ushort id = materials.Values[index];
-                if (id == 0 || (!flags.Values.IsEmpty && (flags.Values[index] & (byte)TileSettings.NoDraw) != 0))
-                    continue;
-                if (catalogs.Material(id)?.Kind == GroundMaterialKind.Water) any = mask[x, z] = true;
-            }
-        return any ? mask : null;
+        using var hold = TileNativeWorld.Of(document).HoldCurrent(catalogs);
+        return TileNativeWater.Collect(hold, region, plane);
     }
 
     /// <summary>The 4-connected components of a mask, each already cut into disjoint rectangles by
@@ -106,40 +71,7 @@ public static class TileWaterBodies
     public static IReadOnlyList<IReadOnlyList<TileRect>> Components(bool[,] mask)
     {
         ArgumentNullException.ThrowIfNull(mask);
-        int w = mask.GetLength(0), h = mask.GetLength(1);
-        var seen = new bool[w, h];
-        // One scratch mask reused by every component, wiped through the component's own cells afterwards, so a
-        // region full of small ponds does not allocate a full-size mask each.
-        var scratch = new bool[w, h];
-        var cells = new List<(int X, int Z)>();
-        var frontier = new Stack<(int X, int Z)>();
-        var result = new List<IReadOnlyList<TileRect>>();
-
-        for (int z = 0; z < h; z++)
-            for (int x = 0; x < w; x++)
-            {
-                if (!mask[x, z] || seen[x, z]) continue;
-
-                cells.Clear();
-                frontier.Clear();
-                seen[x, z] = true;
-                frontier.Push((x, z));
-                while (frontier.Count > 0)
-                {
-                    (int cx, int cz) = frontier.Pop();
-                    cells.Add((cx, cz));
-                    scratch[cx, cz] = true;
-                    Visit(mask, seen, frontier, cx - 1, cz, w, h);
-                    Visit(mask, seen, frontier, cx + 1, cz, w, h);
-                    Visit(mask, seen, frontier, cx, cz - 1, w, h);
-                    Visit(mask, seen, frontier, cx, cz + 1, w, h);
-                }
-
-                result.Add(Rectangles(scratch));
-                foreach ((int cx, int cz) in cells) scratch[cx, cz] = false;
-            }
-
-        return result;
+        return TileNativeWater.Components(mask);
     }
 
     /// <summary>Cuts a mask into disjoint rectangles by the greedy row-run merge: each row's maximal runs of set
@@ -154,74 +86,6 @@ public static class TileWaterBodies
     public static IReadOnlyList<TileRect> Rectangles(bool[,] mask)
     {
         ArgumentNullException.ThrowIfNull(mask);
-        int w = mask.GetLength(0), h = mask.GetLength(1);
-        var rects = new List<TileRect>();
-        // Rectangles whose top edge is the row just below the one being scanned, so they are the only ones a run
-        // in this row can extend. Swapped rather than rebuilt, so the scan allocates nothing per row.
-        var open = new List<int>();
-        var next = new List<int>();
-
-        for (int z = 0; z < h; z++)
-        {
-            next.Clear();
-            int x = 0;
-            while (x < w)
-            {
-                if (!mask[x, z]) { x++; continue; }
-                int start = x;
-                while (x < w && mask[x, z]) x++;
-                int width = x - start;
-
-                int match = -1;
-                for (int i = 0; i < open.Count; i++)
-                {
-                    TileRect candidate = rects[open[i]];
-                    if (candidate.X == start && candidate.Width == width) { match = i; break; }
-                }
-
-                if (match >= 0)
-                {
-                    int index = open[match];
-                    rects[index] = rects[index] with { Height = rects[index].Height + 1 };
-                    open.RemoveAt(match);
-                    next.Add(index);
-                }
-                else
-                {
-                    rects.Add(new TileRect(start, z, width, 1));
-                    next.Add(rects.Count - 1);
-                }
-            }
-            (open, next) = (next, open);
-        }
-
-        return rects;
-    }
-
-    // The highest corner the body touches, in metres, read over each region-local rect's corners with the far edges
-    // included, so a piece clipped at a region border reads the shared border corners. One height for the whole
-    // body, so a river that descends is authored as separate bodies with a weir between them rather than as one
-    // sloped surface.
-    static float RimHeight(TileWorldDocument document, RegionCoord region, int plane, IReadOnlyList<TileRect> body)
-    {
-        int rim = int.MinValue;
-        Span<short> heights = stackalloc short[TileRegion.Size + 1];
-        foreach (TileRect local in body)
-        {
-            Span<short> row = heights[..(local.Width + 1)];
-            for (int z = local.Z; z <= local.Z1; z++)
-            {
-                TileWorldRowReader.ReadCornerRow(document, region.OriginX + local.X, region.OriginZ + z, plane, row);
-                foreach (short height in row) rim = Math.Max(rim, height);
-            }
-        }
-        return rim * 0.01f;
-    }
-
-    static void Visit(bool[,] mask, bool[,] seen, Stack<(int X, int Z)> frontier, int x, int z, int w, int h)
-    {
-        if (x < 0 || x >= w || z < 0 || z >= h || !mask[x, z] || seen[x, z]) return;
-        seen[x, z] = true;
-        frontier.Push((x, z));
+        return TileNativeWater.Rectangles(mask);
     }
 }

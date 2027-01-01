@@ -754,6 +754,62 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, []), suite)
 
+    def test_prebuilt_managed_projects_require_results_from_vstest(self):
+        driver = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        run = driver["run_managed_tests"]
+
+        def vstest(command, **kwargs):
+            self.assertEqual(command[:2], ["dotnet", "vstest"])
+            self.assertIn(f"/TestCaseFilter:{driver['NATIVE_FILTER']}", command)
+            self.assertEqual(kwargs["env"]["KE_NATIVE_TESTS"], "1")
+            output = Path(next(arg.partition(":")[2] for arg in command if arg.startswith("/ResultsDirectory:")))
+            output.mkdir(parents=True)
+            ET.ElementTree(results("managed", cases)).write(output / "native.trx")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "Quick.Tests.csproj"
+            project.write_text("<Project/>")
+            assembly = root / "bin/Release/net10.0/Quick.Tests.dll"
+            assembly.parent.mkdir(parents=True)
+            assembly.touch()
+            with patch.dict(run.__globals__, {"ROOT": root}), \
+                    patch("subprocess.run", side_effect=vstest), \
+                    patch.dict(run.__globals__, {"current_library_digest": lambda *_: "digest",
+                                                "stage_test_output": lambda *args, **kwargs: None}):
+                # Keep the real required-results checker while the test host returns a fixture TRX.
+                with patch("runpy.run_path", return_value=REQUIRED_TEST_GATE):
+                    cases = ["A native case"]
+                    run([project.name], root, prebuilt_domains="physics")
+                    cases = []
+                    with self.assertRaises(ValueError) as stopped:
+                        run([project.name], root, prebuilt_domains="physics")
+                    print(f"Empty prebuilt project: {stopped.exception}", flush=True)
+
+    def test_prebuilt_managed_projects_refuse_other_library_bytes(self):
+        from managed_test_output import check_library_copies
+        from native_stage import LIBRARIES, sha256
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            name = LIBRARIES["osx-arm64"]
+            flat = output / name
+            runtime = output / "runtimes/osx-arm64/native" / name
+            runtime.parent.mkdir(parents=True)
+            flat.write_bytes(b"current Mac library")
+            runtime.write_bytes(flat.read_bytes())
+            digest = sha256(flat)
+            check_library_copies(output, digest)
+            for fault in (None, b"stale Mac library", b"\x7fELF Linux library"):
+                with self.subTest(fault=fault):
+                    if fault is None:
+                        runtime.unlink()
+                    else:
+                        runtime.write_bytes(fault)
+                    with self.assertRaises(ValueError) as stopped:
+                        check_library_copies(output, digest)
+                    print(f"Library copy fault {fault!r}: {stopped.exception}", flush=True)
+
     def test_registered_managed_project_refuses_skipped_cases(self):
         suite = "managed"
         names = ["passing native case", "second native case"]
@@ -1629,12 +1685,14 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                         self.assertEqual([adapter] if windows else [], log.getvalue().splitlines()[1:])
 
     @patch("sys.stdout", new_callable=StringIO)
-    def test_physics_job_requires_the_tile_projection_behind_other_passing_cases(self, _output):
+    def test_physics_job_requires_its_named_cases_behind_other_passing_cases(self, _output):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
         suites = runner["REQUIRED_SUITES"]
         project = "KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj"
         suite = "managed-tileworld-physics"
-        case = "KhaozEngine.Tests.TileWorld.Physics.TileAuthoredProjectionTests.AuthoredRowsMatchPinnedPosesAndShapes"
+        prefix = "KhaozEngine.Tests.TileWorld.Physics."
+        cases = [prefix + "TileAuthoredProjectionTests.AuthoredRowsMatchPinnedPosesAndShapes",
+                 prefix + "WaterKernelFloatingPointTests.ConfiguredHostedArchitecturesHaveANativeControlToken"]
         registered = runner["managed_projects"](SCRIPTS.parents[1], "physics")
         self.assertEqual(registered.count(project), 1)
         self.assertEqual(suites[project], suite)
@@ -1650,7 +1708,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             def run(projects):
                 runner["run_managed_tests"](projects, Path(temp), job="physics")
 
-            report = results("managed", [case, "unrelated passing case"])
+            report = results("managed", [*cases, "unrelated passing case"])
             run(registered)
             for projects in ([], others, [*registered, project]):
                 with self.subTest(projects=projects), self.assertRaises(ValueError):
@@ -1661,10 +1719,32 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                     if mapped:
                         suites[project] = mapped
                     run(registered)
-            for report in (results("managed", ["unrelated passing case"]),
-                           results("managed", [case, "unrelated passing case"], skipped=case)):
-                with self.subTest(report=ET.tostring(report)), self.assertRaises(ValueError):
-                    run(registered)
+            for case in cases:
+                left = [name for name in cases if name != case]
+                for report in (results("managed", [*left, "unrelated passing case"]),
+                               results("managed", [*cases, "unrelated passing case"], skipped=case)):
+                    with self.subTest(report=ET.tostring(report)), self.assertRaises(ValueError):
+                        run(registered)
+
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_the_jolt_project_requires_the_staging_canary(self, _output):
+        runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        project = "KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj"
+        self.assertIn(project, runner["managed_projects"](SCRIPTS.parents[1], "build"))
+        canary = "KhaozEngine.Tests.Physics.Jolt.RigidMotionTuningTests.InitialVelocitySurvivesTheFirstStepWithoutForces"
+        for names, passes in (([canary, "unrelated passing case"], True), (["unrelated passing case"], False)):
+            def write_report(args, **kwargs):
+                directory = Path(args[args.index("--results-directory") + 1])
+                directory.mkdir()
+                ET.ElementTree(results("managed", names)).write(directory / "native.trx")
+
+            with self.subTest(passes=passes), tempfile.TemporaryDirectory() as temp, \
+                    patch("subprocess.run", side_effect=write_report):
+                if passes:
+                    runner["run_managed_tests"]([project], Path(temp))
+                else:
+                    with self.assertRaises(ValueError):
+                        runner["run_managed_tests"]([project], Path(temp))
 
     def test_every_registered_managed_project_runs_in_one_product_job(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
@@ -1976,17 +2056,18 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                                      env=env, capture_output=True, text=True)
                 self.assertEqual(status, run.returncode, run.stderr)
 
-    def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):
+    def test_metal_renderer_programs_run_in_the_managed_mac_job_on_native_runs(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         build = self.workflow_job(workflow, "native-build-linux-x64")
-        metal = self.workflow_job(workflow, "native-gpu-osx-arm64")
+        # The managed jobs of all platforms share these steps, and the first of them holds the text.
+        metal = self.workflow_job(workflow, "native-managed-linux-x64")
         check = "--suite managed-gpu-render-programs"
         self.assertNotIn(check, build)
         self.assertIn(check, metal)
         step = metal.split("- name: 'Test: native Metal renderer programs'", 1)[1].split("\n      - ", 1)[0]
-        self.assertIn("if: needs.scope.outputs.native == 'true'", step)
+        self.assertIn("if: runner.os == 'macOS' && env.METAL_PACKET == 'true' && needs.scope.outputs.native == 'true'", step)
         self.assertIn(check, step)
-        self.assertIn("khaoz-native-stage-osx-arm64", metal)
+        self.assertIn("steps: *native_managed_steps", self.workflow_job(workflow, "native-managed-osx-arm64"))
         self.assertIn("KE_METAL_TEST_PROVIDER: candidate", metal)
 
 

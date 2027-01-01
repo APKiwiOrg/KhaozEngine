@@ -75,7 +75,10 @@ class dense_world {
         std::string all("[");
         for (std::size_t n = 0; n < floors; ++n)
             all.append(n == 0 ? "" : ",").append(changed(row, {value_of(row, "id"), floor_id(n)}));
-        return indented_form(changed(line, {old, all.append("]")}));
+        // The plants of the public map grow on one of its own floors.
+        const auto planted = "\"surfaceId\":" + floor_id(0);
+        return indented_form(
+            changed_everywhere(changed(line, {old, all.append("]")}), {R"("surfaceId":"ledge")", planted}));
     }
 
     /// What stands behind the key in the row of a level floor with so many metres on each side.

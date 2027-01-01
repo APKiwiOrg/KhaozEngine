@@ -65,6 +65,7 @@ internal static class TileNativeRefusal
             if (sourceName is not null && status == (int)KHAOZ_ERROR_OUT_OF_MEMORY)
                 throw new OutOfMemoryException($"{sourceName}: native tile file operation ran out of memory.");
             if (fileOperation) throw new TileNativeOperationException(status, value);
+            if (status == (int)KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
             throw new InvalidOperationException($"Native tiles operation returned {(khaoz_status_code)status}.");
         }
         if (value.present == 0) return;
@@ -126,12 +127,13 @@ internal static class TileNativeRefusal
         }
         if (value.family != (byte)KHAOZ_TILES_FAMILY_WORLD || !Enum.IsDefined((TileWorldRefusal)value.reason))
             throw new InvalidOperationException("Native tiles returned an unknown world refusal reason.");
-        bool counts = (TileWorldRefusal)value.reason == TileWorldRefusal.RegionPlaneCountMismatch;
-        // A version refuses with details for the plane counts only, a file with many more.
-        if (!fileOperation && counts != (detail is not null))
+        var worldReason = (TileWorldRefusal)value.reason;
+        bool counts = worldReason == TileWorldRefusal.RegionPlaneCountMismatch;
+        bool collider = worldReason == TileWorldRefusal.ColliderCollisionHeightMissing;
+        if (!fileOperation && (counts || collider) != (detail is not null))
             throw new InvalidOperationException("Native tiles returned an unsupported world refusal detail.");
         var worldFields = detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty;
-        var diagnostic = (TileWorldRefusal)value.reason switch
+        var diagnostic = worldReason switch
         {
             TileWorldRefusal.ManifestJsonMalformed when diagnosticCapture is not null => DiagnoseManifest(diagnosticCapture),
             TileWorldRefusal.PrefabJsonMalformed or TileWorldRefusal.CatalogJsonMalformed when diagnosticPath is not null =>
@@ -146,6 +148,8 @@ internal static class TileNativeRefusal
         var refusal = worldFields.World(value, sourceName, diagnostic, diagnosticPath);
         if (counts && (refusal.ActualPlaneCount is null || refusal.ExpectedPlaneCount is null))
             throw new InvalidOperationException("Native tiles returned a plane count refusal without its counts.");
+        if (collider && (refusal.CollisionKind is null || refusal.ObjectId is null || refusal.Tile is null))
+            throw new InvalidOperationException("Native tiles returned a collision height refusal without its owner.");
         throw refusal;
     }
 

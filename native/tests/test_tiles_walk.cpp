@@ -4,6 +4,7 @@
 #include "fp_test_environment.hpp"
 #include "khaoz/khaoz_tiles.h"
 #include "tiles_format_replay.hpp"
+#include "tiles_held_view.hpp"
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
@@ -171,11 +172,49 @@ TEST_SUITE("tiles_walk") {
                           ray_from({129.5F, 5.0F, -0.5F}, down)});
     }
 
+    TEST_CASE("WalkRayKeepsTheDeckInANegativeRegion") {
+        test::product_document document;
+        const auto world =
+            document.publish(catalog_world({level({-1, -1}, 100, {stored_object("deck", {-54, -54, 0})})},
+                                           {walkable("deck", {1, 1}, slots{deck(0.5F)})}));
+        const auto request = ray_from({-53.5F, 5.0F, 53.5F}, down);
+        khaoz_tiles_ray_hit hit{};
+        khaoz_tiles_product_outcome outcome{};
+        khaoz_tiles_refusal refusal{};
+        REQUIRE(khaoz_tiles_raycast_walk_surface(world.lease.token, &world.context, &request, &hit, &outcome,
+                                                 &refusal) == KHAOZ_OK);
+        constexpr khaoz_tiles_ray_hit expected{{-54, -54, 0}, {-53.5F, 1.5F, 53.5F}, 3.5F, 1, {}};
+        CHECK(test::same_bytes(hit, expected));
+        CHECK((all_zero(outcome) && all_zero(refusal)));
+    }
+
     TEST_CASE("WalkExportsLeaveSharedStorageAloneAndClearTheRest") {
         test::product_document document;
         const auto world = document.publish_drafted(export_world());
         test::query::check_storage(khaoz_tiles_sample_walk_surface, world, height_at(10.5F, -10.5F), deck_height);
         test::query::check_storage(khaoz_tiles_raycast_walk_surface, world, ray_from({10.5F, 5.0F, -10.5F}, down),
                                    deck_hit);
+    }
+
+    TEST_CASE("ABodyNeedsACatalogOnlyForWalkSurfaces") {
+        test::product_document document;
+        const auto world = document.publish_drafted(export_world());
+        auto without_catalog = world.context;
+        without_catalog.expected_binding = 0;
+        const auto full = test::hold(world, world.context), bare = test::hold(world, without_catalog);
+        float height = 0.0F;
+        khaoz_tiles_product_outcome outcome{};
+        const auto ask = [&](const void* view, std::uint8_t with_walk) {
+            test::dirty(height, outcome);
+            const auto status = khaoz_tiles_query_body_height(view, 0, {10.5F, -10.5F}, with_walk, &height, &outcome);
+            CHECK(all_zero(outcome));
+            return status;
+        };
+        CHECK(ask(full.get(), 1) == KHAOZ_OK);
+        CHECK(height == 1.5F);
+        CHECK(ask(bare.get(), 0) == KHAOZ_OK);
+        CHECK(height == 1.0F);
+        CHECK(ask(bare.get(), 1) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(height == 0.0F);
     }
 }

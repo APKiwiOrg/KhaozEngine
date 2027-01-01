@@ -95,11 +95,28 @@ for event in pull_request merge_group; do
   check "a dispatch can plan exactly the jobs of $event" "$(plan_for $event '')" "$(plan_for workflow_dispatch $event)"
 done
 check "a dispatch plans its own jobs by default" "$(plan_for workflow_dispatch '')" "$(plan_for workflow_dispatch workflow_dispatch)"
-for choice in BAKE=true RENDERER=both RENDER_FILTER=FullyQualifiedName~X VULKAN_IMPLEMENTATION=both METAL_IMPLEMENTATION=control; do
+for choice in BAKE=true RENDERER=both RENDER_FILTER=FullyQualifiedName~X VULKAN_IMPLEMENTATION=both METAL_IMPLEMENTATION=control SHARD=rest; do
   check "a pull request plan refuses $choice" refused "$(plan_for workflow_dispatch pull_request $choice)"
 done
 check "a dispatch cannot plan the schedule" refused "$(plan_for workflow_dispatch schedule)"
 check "a push cannot plan another trigger" refused "$(plan_for push pull_request)"
+
+echo "expand: one shard of a dispatch"
+one_shard() { # event, shard. Echoes the jobs and what the run says about whole legs, or refused
+  printf '%s' "$LEGS" | EVENT=$1 SHARD=$2 python3 "$PLAN" expand 2>/dev/null > "$OUTFILE" || { echo refused; return; }
+  python3 - "$OUTFILE" <<'PY'
+import json, sys
+lines = dict(line.split("=", 1) for line in open(sys.argv[1]).read().splitlines())
+print(*sorted(f'{row["leg"]}/{row["shard"]}' for row in json.loads(lines["matrix"])["include"]),
+      lines["sharded"], lines["native-sharded"], lines["sync"])
+PY
+}
+check "a dispatch runs one shard of each leg and answers for none" \
+  "managed-vulkan-native/rest metal-native/rest vulkan-native/rest windows-vulkan-native/rest [] [] []" "$(one_shard workflow_dispatch rest)"
+check "a dispatch refuses a shard that no leg has" refused "$(one_shard workflow_dispatch render-99)"
+for event in schedule push pull_request merge_group; do
+  check "$event cannot choose a shard" refused "$(one_shard $event rest)"
+done
 
 echo "expand: the stock provider and the Windows legs"
 runner_legs=$(printf '%s' "$LEGS" | sed 's/"os":"macos-26"/"os":"macos-26","runner":"macos-26","rid":"osx-arm64"/;s/"os":"windows-latest"/"os":"windows-latest","rid":"win-x64"/g;s/"os":"ubuntu-latest"/"os":"ubuntu-latest","rid":"linux-x64"/g')
@@ -396,20 +413,67 @@ for backend in metal-native metal-landing vulkan-native windows-vulkan-native ma
   check "$backend reports 25 methods, none unassigned or doubled" 1 \
     "$(grep -c '^25 Render.Tests methods listed, 0 unassigned, 0 assigned twice$' "$OUTFILE")"
 done
+
+partition_fault() {
+  _rc=0
+  python3 - "$PLAN" "$TMPROOT/list.txt" "$1" > "$OUTFILE" 2>&1 <<'PY' || _rc=$?
+import importlib.util, sys
+
+spec = importlib.util.spec_from_file_location("plan", sys.argv[1])
+plan = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(plan)
+backend = plan.METAL_LANDING
+partition_terms = plan.partition_terms
+phase_method = plan.PHASE + "The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Native"
+new_class = "KhaozEngine.Tests.Render2D.SpriteBatchTests."
+
+if sys.argv[3] == "overlap":
+    # Give two slices the same rule, then drop its earlier-slice exclusion from the second filter.
+    plan.RENDER_SLICES[backend] = [
+        ("projects-1", [("=", phase_method)]), ("render-1", [("=", phase_method)]), ("render-2", []),
+    ]
+
+def faulty_terms(slices, index):
+    terms = partition_terms(slices, index)
+    if sys.argv[3] == "overlap" and index == 1:
+        terms.remove("FullyQualifiedName!=" + phase_method)
+    if sys.argv[3] == "gap" and index == len(slices) - 1:
+        terms.append("FullyQualifiedName!~" + new_class)
+    return terms
+
+plan.partition_terms = faulty_terms
+plan.cmd_check_render([backend, sys.argv[2]])
+PY
+  echo "$_rc"
+}
+
+check "a rule that admits the same method in two slices fails coverage" 1 "$(partition_fault overlap)"
+check "only the duplicated method is counted twice" 1 \
+  "$(grep -c '^25 Render.Tests methods listed, 0 unassigned, 1 assigned twice$' "$OUTFILE")"
+check "a new class excluded by the catch-all fails coverage" 1 "$(partition_fault gap)"
+check "only the new class is unassigned" 1 \
+  "$(grep -c '^25 Render.Tests methods listed, 1 unassigned, 0 assigned twice$' "$OUTFILE")"
+
 run check-render vulkan-native "$TMPROOT/list.txt" > /dev/null
-check "vulkan render-1 holds both Quality orthographic sweeps alone" 1 "$(grep -c '^vulkan-native render-1: 2 listed test methods$' "$OUTFILE")"
+check "vulkan render-1 holds the Quality and Performance/Ultra orthographic sweeps with the phase lines" 1 \
+  "$(grep -c '^vulkan-native render-1: 5 listed test methods$' "$OUTFILE")"
 check "vulkan render-5 holds Native, long hold and perspective follow" 1 "$(grep -c '^vulkan-native render-5: 3 listed test methods$' "$OUTFILE")"
-check "vulkan render-6 holds the phase lines and atmosphere" 1 "$(grep -c '^vulkan-native render-6: 2 listed test methods$' "$OUTFILE")"
+check "vulkan render-6 holds the atmosphere fixture" 1 "$(grep -c '^vulkan-native render-6: 1 listed test methods$' "$OUTFILE")"
 check "vulkan render-9 holds cascade and hold cadence" 1 "$(grep -c '^vulkan-native render-9: 2 listed test methods$' "$OUTFILE")"
 check "vulkan render-11 holds the phase stop beside its named classes" 1 "$(grep -c '^vulkan-native render-11: 8 listed test methods$' "$OUTFILE")"
 check "vulkan no longer dedicates render-2 to cascade culling" 0 "$(grep -c '^vulkan-native render-2:' "$OUTFILE")"
 check "vulkan render-12 takes the unnamed classes" 1 "$(grep -c '^vulkan-native render-12: 2 listed test methods$' "$OUTFILE")"
+run check-render windows-vulkan-native "$TMPROOT/list.txt" > /dev/null
+check "Windows render-1 groups the Quality sweeps, follow camera and ghosting fixtures" 1 \
+  "$(grep -c '^windows-vulkan-native render-1: 4 listed test methods$' "$OUTFILE")"
+check "Windows render-4 groups the Native/Quality perspective sweep and reset fixture" 1 \
+  "$(grep -c '^windows-vulkan-native render-4: 2 listed test methods$' "$OUTFILE")"
 run check-render metal-native "$TMPROOT/list.txt" > /dev/null
 check "metal projects-1 holds two phase sweeps" 1 "$(grep -c '^metal-native projects-1: 2 listed test methods$' "$OUTFILE")"
-check "metal render-1 holds three phase sweeps and the follow classes" 1 "$(grep -c '^metal-native render-1: 14 listed test methods$' "$OUTFILE")"
-check "metal render-2 holds the other phase sweeps" 1 "$(grep -c '^metal-native render-2: 9 listed test methods$' "$OUTFILE")"
+check "metal render-1 holds the remaining phase sweeps and the follow classes" 1 "$(grep -c '^metal-native render-1: 17 listed test methods$' "$OUTFILE")"
+check "metal render-2 retains the unnamed fixture classes" 1 "$(grep -c '^metal-native render-2: 6 listed test methods$' "$OUTFILE")"
 run check-render metal-landing "$TMPROOT/list.txt" > /dev/null
-check "the parts of a landing share the ten phase sweeps" 4 "$(grep -c -E '^metal-landing (projects-1: 7|render-1: 5|render-2: 13) listed|^25 Render' "$OUTFILE")"
+check "the landing fixtures distribute across the three parts" 3 "$(grep -c -E '^metal-landing (projects-1: 7|render-1: 10|render-2: 8) listed' "$OUTFILE")"
 run check-render vulkan-headless-windows "$TMPROOT/list.txt" > /dev/null
 check "the headless Windows plan gives each detail of a long sweep its own slice" 2 \
   "$(grep -c -E '^vulkan-headless-windows render-(1|2): 1 listed test methods$' "$OUTFILE")"
@@ -417,8 +481,21 @@ check "an empty listing is refused" 1 "$(run check-render metal-native /dev/null
 check "an unknown backend is refused" 1 "$(run filter opengl render-1)"
 check "the removed Vulkan cascade slice is refused" 1 "$(run filter vulkan-native render-2)"
 check "an unknown slice is refused" 1 "$(run filter metal-native render-3)"
-check "the last slice negates every earlier rule" 0 "$(run filter metal-native render-2)"
-check "the last slice filter" "FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_perspective_follow_holds_its_bounds_from_every_start_phase_at_Native_and_Quality&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Native&FullyQualifiedName!~$G.TemporalMotion&FullyQualifiedName!~$G.TemporalMoving&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_fine_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_display_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_fine_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_display_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_follow_stop_holds_its_bounds_from_every_start_phase&FullyQualifiedName!~$G.TemporalFollowCameraGpuTests.&FullyQualifiedName!~$G.TemporalFollowLinesGpuTests.&FullyQualifiedName!~$G.TemporalFollowStopGpuTests.&FullyQualifiedName!~$G.TemporalLongHoldFollowGpuTests.&FullyQualifiedName!~$G.TemporalC&FullyQualifiedName!~$G.TemporalD&FullyQualifiedName!~$G.TemporalE&FullyQualifiedName!~$G.TemporalG&FullyQualifiedName!~$G.TemporalM&FullyQualifiedName!~$G.TemporalP&FullyQualifiedName!~$G.TemporalR&FullyQualifiedName!~$G.TemporalS&FullyQualifiedName!~$G.TemporalV&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeResourceUploadGpuTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapReadinessTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapGoldenGpuTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapSnapshotGpuTests.&FullyQualifiedName!=KhaozEngine.Tests.MapDoc.NativeMapAllocationTests.WarmGpuQueueUpdateDraw_AllocateZero&FullyQualifiedName!=$G.CoverageRecessionCostGpuTests.Real_body_size_carry_and_scene_overhead_for_1_and_32_actors" "$(cat "$OUTFILE")"
+_rc=0
+python3 - "$PLAN" > "$OUTFILE" 2>&1 <<'PY' || _rc=$?
+import runpy, sys
+
+plan = runpy.run_path(sys.argv[1])
+for backend in plan["RENDER_SLICES"]:
+    slices = plan["render_slices"](backend)
+    last, rules = slices[-1]
+    assert not rules, (backend, last)
+    expected = [f"FullyQualifiedName!{op}{name}" for _, rules in slices[:-1] for op, name in rules]
+    expected.append("FullyQualifiedName!=" + plan["COVERAGE_COST_METHOD"])
+    actual = plan["slice_filter"](backend, last)
+    assert sorted(actual.split("&")) == sorted(expected), (backend, last, actual)
+PY
+check "every catch-all negates each earlier rule and the excluded cost method" 0 "$_rc"
 
 echo "coverage: actual native correctness methods occur once per backend, cost remains explicit"
 _rc=0

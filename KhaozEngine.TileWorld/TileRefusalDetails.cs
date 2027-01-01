@@ -378,6 +378,8 @@ internal sealed class TileRefusalDetails
                 $"planeCount {Int(KHAOZ_TILES_FIELD_PLANE_COUNT)} must be at least 1.",
             TileWorldRefusal.ManifestTileSizeInvalid =>
                 $"tileSize {Float(KHAOZ_TILES_FIELD_TILE_SIZE)} must be positive.",
+            TileWorldRefusal.ColliderCollisionHeightMissing =>
+                $"placed archetype {Preview(Text(KHAOZ_TILES_FIELD_ARCHETYPE_ID))} has no collision height.",
             TileWorldRefusal.WorldFileLimitExceeded =>
                 $"{Preview(field)} {Long(KHAOZ_TILES_FIELD_ACTUAL)} exceeds the limit of {Long(KHAOZ_TILES_FIELD_LIMIT)}.",
             TileWorldRefusal.WorldFilePathUnsafe when field == "contentRoot" =>

@@ -32,13 +32,18 @@ class resident_order {
 
     [[nodiscard]] region_coord at(std::size_t index) const noexcept { return sequence_.row_at_rank(index).coord; }
 
+    [[nodiscard]] std::optional<block_key> position_of(region_coord coord) const noexcept {
+        const auto* found = places_.find(tile_key(region_kind, coord));
+        return found ? std::optional(found->place) : std::nullopt;
+    }
+
     void append(region_coord coord, uint64_t generation, uint32_t rank) {
         const auto key = tile_key(region_kind, coord);
         if (places_.find(key))
             throw std::logic_error("A region already holds a place in the resident order");
         constexpr uint32_t sign = uint32_t{1} << 31u;
-        const block_key place{0, 0, std::bit_cast<int32_t>(static_cast<uint32_t>(generation >> 32u) ^ sign),
-                              std::bit_cast<int32_t>(static_cast<uint32_t>(generation) ^ sign), rank};
+        const block_key place{0, 0, static_cast<int32_t>(static_cast<uint32_t>(generation >> 32u) ^ sign),
+                              static_cast<int32_t>(static_cast<uint32_t>(generation) ^ sign), rank};
         sequence_.set({place, coord});
         places_.set({key, place});
     }
@@ -118,6 +123,7 @@ class resident_order_view {
     }
     [[nodiscard]] bool empty() const noexcept { return size() == 0; }
     [[nodiscard]] std::size_t size() const noexcept { return ordered_ ? ordered_->size() : flat_.size(); }
+    [[nodiscard]] const resident_order* indexed() const noexcept { return ordered_; }
     operator std::span<const region_coord>() const { return ordered_ ? ordered_->contiguous() : flat_; }
 
   private:

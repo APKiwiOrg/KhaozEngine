@@ -118,8 +118,8 @@ public sealed class TileClearanceBridgeTests
         Assert.Equal(After, Exposed(nested));
         TileWorldIssue[] returned = [.. first];
 
-        // The shipping check places its objects after the last call, so there the same edit moves the dot.
-        Assert.Equal([Overlap("near", 8, 3, 0.5f)], Exposed(other.CheckLive(Unsteady(other, [], () => { }))));
+        Assert.Equal(Before, Exposed(other.CheckLive(Unsteady(other, [], () => { }))));
+        Assert.Equal(After, Exposed(other.CheckLive(Steady())));
 
         var second = world.Check(Steady());
         Assert.Equal(After, Exposed(second));

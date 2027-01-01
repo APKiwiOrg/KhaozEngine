@@ -156,6 +156,7 @@ worlddata.TilesLattice
 worlddata.TilesLowest
 worlddata.TilesBoxes
 worlddata.TilesPhysicsRows
+worlddata.TilesColliders
 worlddata.TilesCells
 worlddata.TilesMesh
 worlddata.TilesGroundChannels
@@ -167,6 +168,7 @@ worlddata.TilesCoverChannel
 worlddata.TilesInteriors
 worlddata.TilesDrawn
 worlddata.TilesGroundRay
+worlddata.TilesPick
 worlddata.TilesMap
 worlddata.TilesMapAbi
 worlddata.TilesLiveMap
@@ -177,10 +179,12 @@ worlddata.TilesRebake
 worlddata.TilesPath
 worlddata.TilesPathWire
 worlddata.TilesPlacement
+worlddata.TilesWholeNumber
 worlddata.TilesWalkRows
 worlddata.TilesWalk
 worlddata.TilesWaterMask
 worlddata.TilesWater
+worlddata.TilesMapSurface
 worlddata.TilesGeometry
 worlddata.TilesSolid
 worlddata.TilesProbe
@@ -279,5 +283,7 @@ worlddata.MapFolderDamage
 worlddata.MapFolderSquares
 worlddata.MapFolderWriting
 worlddata.MapFolderPages
+worlddata.MapFolderBorder
 worlddata.MapFolderDense
+worlddata.MapFolderNames
 worlddata.MapFolderMemory

@@ -1,0 +1,205 @@
+using System;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_tiles_corner_mode;
+
+namespace KhaozEngine.TileWorld;
+
+internal static unsafe class TileLiveHeightQueries
+{
+    internal static short CornerHeightCm(TileWorldDocument document, int x, int z, int plane)
+    {
+        var view = TileNativeWorld.Of(document).AcquireQueries();
+        try { return CornerHeightCm(view, x, z, plane); }
+        finally { view.Return(); }
+    }
+
+    internal static short CornerHeightCm(TileQueryView view, int x, int z, int plane)
+    {
+        var tile = new khaoz_tiles_tile_coord { x = x, z = z, plane = plane };
+        khaoz_tiles_product_outcome outcome;
+        short height;
+        int status = khaoz_tiles_query_corner_cm(view.Pointer, tile, &height, &outcome);
+        GC.KeepAlive(view);
+        Check(status, in outcome);
+        return height;
+    }
+
+    internal static float HeightAt(TileWorldDocument document, float worldX, float worldZ, int plane)
+    {
+        var view = TileNativeWorld.Of(document).AcquireQueries();
+        try { return HeightAt(view, worldX, worldZ, plane); }
+        finally { view.Return(); }
+    }
+
+    internal static float HeightAt(TileQueryView view, float worldX, float worldZ, int plane)
+    {
+        var point = new khaoz_tiles_height_point { world_x = worldX, world_z = worldZ };
+        khaoz_tiles_product_outcome outcome;
+        float height;
+        int status = khaoz_tiles_query_lattice_height(view.Pointer, plane, point, &height, &outcome);
+        Check(status, in outcome);
+        return height;
+    }
+
+    internal static khaoz_tiles_corner_result Corner(TileWorldDocument document, int x, int z, int plane, bool strict)
+    {
+        var view = TileNativeWorld.Of(document).AcquireQueries();
+        try
+        {
+            var tile = new khaoz_tiles_tile_coord { x = x, z = z, plane = plane };
+            khaoz_tiles_product_outcome outcome;
+            khaoz_tiles_corner_result result;
+            var mode = strict ? KHAOZ_TILES_CORNER_STRICT : KHAOZ_TILES_CORNER_LEGACY;
+            int status = khaoz_tiles_query_corner(view.Pointer, tile, (byte)mode, &result, &outcome);
+            Check(status, in outcome);
+            return result;
+        }
+        finally { view.Return(); }
+    }
+
+    internal static bool StrictCorner(TileWorldDocument document, int x, int z, int plane,
+        Span<RegionCoord> inspectedRegions, out int inspectedCount, out TileCornerHeightRead value, out RegionCoord missing)
+    {
+        var result = Corner(document, x, z, plane, strict: true);
+        inspectedCount = result.inspected_count;
+        for (int i = 0; i < inspectedCount; i++)
+            inspectedRegions[i] = new RegionCoord(result.inspected[i].rx, result.inspected[i].rz);
+        var sample = result.strict;
+        bool available = result.availability == (byte)khaoz_tiles_corner_availability.KHAOZ_TILES_CORNER_AVAILABLE;
+        value = available
+            ? new(sample.height_metres, new RegionCoord(sample.owner.rx, sample.owner.rz), sample.source_plane)
+            : default;
+        missing = available ? RegionCoord.Of(x, z) : new RegionCoord(result.blocking_owner.rx, result.blocking_owner.rz);
+        return available;
+    }
+
+    internal static khaoz_tiles_height_result SampleWalk(TileQueryView view,
+        float worldX, float worldZ, int plane)
+    {
+        var point = new khaoz_tiles_height_point { world_x = worldX, world_z = worldZ };
+        khaoz_tiles_product_outcome outcome;
+        khaoz_tiles_height_result height;
+        int status = khaoz_tiles_query_walk_height(view.Pointer, plane, point, &height, &outcome);
+        Check(status, in outcome);
+        return height;
+    }
+
+    internal static float GroundForBody(TileWorldDocument document, TileWorldCatalogs? catalogs,
+        float worldX, float worldZ, int plane)
+    {
+        var view = TileNativeWorld.Of(document).AcquireQueries(catalogs);
+        try
+        {
+            var point = new khaoz_tiles_height_point { world_x = worldX, world_z = worldZ };
+            khaoz_tiles_product_outcome outcome;
+            float height;
+            int status = khaoz_tiles_query_body_height(view.Pointer, plane, point,
+                catalogs is null ? (byte)0 : (byte)1, &height, &outcome);
+            Check(status, in outcome);
+            return height;
+        }
+        finally { view.Return(); }
+    }
+
+    internal static void ReadCorners(TileWorldDocument document, TileRect rectangle, int plane, Span<short> heights)
+    {
+        var view = TileNativeWorld.Of(document).AcquireQueries();
+        try { ReadCorners(view, rectangle, plane, heights); }
+        finally { view.Return(); }
+    }
+
+    internal static void ReadCorners(TileQueryView view, TileRect rectangle, int plane, Span<short> heights)
+    {
+        var rect = new khaoz_tiles_tile_rect
+        {
+            x = rectangle.X, z = rectangle.Z, width = rectangle.Width, height = rectangle.Height,
+        };
+        khaoz_tiles_product_outcome outcome;
+        int status;
+        fixed (short* destination = heights)
+            status = khaoz_tiles_query_corners(view.Pointer, plane, &rect, destination,
+                (uint)heights.Length, &outcome);
+        GC.KeepAlive(view);
+        Check(status, in outcome);
+    }
+
+    internal static short LowestCorner(TileWorldDocument document, khaoz_tiles_corner_range range, out long cornersRead)
+    {
+        var view = TileNativeWorld.Of(document).AcquireQueries();
+        try
+        {
+            range.byte_size = (uint)sizeof(khaoz_tiles_corner_range);
+            range.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+            khaoz_tiles_product_outcome outcome;
+            short height;
+            long read;
+            int status = khaoz_tiles_query_lowest_corner(view.Pointer, &range, &height, &read, &outcome);
+            Check(status, in outcome);
+            cornersRead = read;
+            return height;
+        }
+        finally { view.Return(); }
+    }
+
+    internal static bool PlaceBox(TileWorldDocument document, khaoz_tiles_corner_range loaded,
+        khaoz_tiles_box_request request, out TilePlacedCollisionBox placed)
+    {
+        var view = TileNativeWorld.Of(document).AcquireQueries();
+        try
+        {
+            request.byte_size = (uint)sizeof(khaoz_tiles_box_request);
+            request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+            loaded.byte_size = (uint)sizeof(khaoz_tiles_corner_range);
+            loaded.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+            khaoz_tiles_product_outcome outcome;
+            khaoz_tiles_placed_box result;
+            int status = khaoz_tiles_query_supplied_box(view.Pointer, &request, &loaded, &result, &outcome);
+            Check(status, in outcome);
+            placed = result.found == 0 ? default : new TilePlacedCollisionBox(
+                new Vector3(result.centre.x, result.centre.y, result.centre.z),
+                new Vector3(result.half_extents.x, result.half_extents.y, result.half_extents.z),
+                result.bottom, result.top,
+                new Quaternion(result.orientation[0], result.orientation[1], result.orientation[2], result.orientation[3]),
+                result.yaw_degrees);
+            return result.found != 0;
+        }
+        finally { view.Return(); }
+    }
+
+    internal static TileHit? GroundRay(TileWorldDocument document, int plane, Vector3 origin,
+        Vector3 direction, float limit)
+    {
+        var view = TileNativeWorld.Of(document).AcquireQueries();
+        try
+        {
+            var question = RayRequest(plane, origin, direction, limit);
+            khaoz_tiles_product_outcome outcome;
+            khaoz_tiles_ray_hit hit;
+            int status = khaoz_tiles_query_ground_ray(view.Pointer, &question, &hit, &outcome);
+            Check(status, in outcome);
+            return hit.found == 0 ? null : Hit(hit);
+        }
+        finally { view.Return(); }
+    }
+
+    internal static khaoz_tiles_ray_request RayRequest(int plane, Vector3 origin, Vector3 direction, float limit) =>
+        new()
+        {
+            byte_size = (uint)sizeof(khaoz_tiles_ray_request), abi_version = KHAOZ_NATIVE_ABI_VERSION,
+            plane = plane, max_metres = limit,
+            origin = new() { x = origin.X, y = origin.Y, z = origin.Z },
+            direction = new() { x = direction.X, y = direction.Y, z = direction.Z },
+        };
+
+    internal static TileHit Hit(khaoz_tiles_ray_hit hit) => new(hit.tile.x, hit.tile.z, hit.tile.plane,
+        new Vector3(hit.point.x, hit.point.y, hit.point.z), hit.distance_metres);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void Check(int status, in khaoz_tiles_product_outcome outcome)
+    {
+        if (status != 0 || outcome.kind != 0) TileProductOutcome.ThrowIfFailed(status, outcome, default);
+    }
+}

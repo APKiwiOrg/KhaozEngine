@@ -60,14 +60,18 @@ bool has_tile(float position) noexcept { return position >= -0x1p31F && position
 
 height_result sample_ground(const fp::FpScope& scope, const version& snapshot, height_request request,
                             product_outcome& outcome) {
-    const auto view = product_view_of(snapshot, product_need::world);
+    return drawn_height(scope, product_view_of(snapshot, product_need::world), request, outcome);
+}
+
+height_result drawn_height(const fp::FpScope& scope, const product_view& view, height_request request,
+                           product_outcome& outcome) {
     const float tile_x = world_to_tile_x(scope, request.world_x, view.geometry.tile_size);
     const float tile_z = world_to_tile_z(scope, request.world_z, view.geometry.tile_size);
     product_outcome missed;
     if (!check_plane(view, request.plane, missed) || !has_tile(tile_x) || !has_tile(tile_z))
         return {};
 
-    const tile_coord tile{truncate_i32(std::floor(tile_x)), truncate_i32(std::floor(tile_z)), request.plane};
+    const tile_coord tile{floor_i32(tile_x), floor_i32(tile_z), request.plane};
     const plan_point point{tile_x - static_cast<float>(tile.x), tile_z - static_cast<float>(tile.z)};
     std::array<ground_triangle, 4> triangles{};
     const auto cell =

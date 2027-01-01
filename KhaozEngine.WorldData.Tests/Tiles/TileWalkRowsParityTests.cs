@@ -134,24 +134,6 @@ public sealed unsafe class TileWalkRowsParityTests
             Refused<TileAdmissionException>(bare, read => Walk(read, null, null, default, 0, out _)).Reason);
     }
 
-    [Theory]
-    [InlineData(1f, float.NaN, 30f, 2)]
-    [InlineData(1f, 4f, -4f, 6)]
-    [InlineData(1f, -4f, 0f, 6)]
-    [InlineData(1f, 0f, float.PositiveInfinity, 4096)]
-    [InlineData(1f, 0f, 4093f, 4095)]
-    [InlineData(1f, 0f, 4094.5f, 4096)]
-    [InlineData(0.1f, 0f, 0.3f, 6)]
-    [InlineData(0f, 0f, 0f, 4096)]
-    [InlineData(-1f, 0f, 4f, -2)]
-    [InlineData(-1e-30f, 0f, 4f, int.MinValue)]
-    public void LiveReachHasTheLimitsOfTheNativeTest(float tileSize, float minX, float maxX, int reach)
-    {
-        var catalogs = Load(['p']);
-        catalogs.Archetypes["p"].WalkSurfaces = [new() { MinX = minX, MaxX = maxX, MinZ = 0f, MaxZ = 0f }];
-        Assert.Equal(reach, TileWalkSurfaces.ReachTiles(catalogs, tileSize));
-    }
-
     internal static TileRowFrame Replay(TileCommand command)
     {
         Assert.Equal(WalkRowsOracle.ReadOperation, command.Word(0));
@@ -159,12 +141,19 @@ public sealed unsafe class TileWalkRowsParityTests
         var scenes = WalkRowsOracle.Scenes(command, ref queries);
         var catalogs = new TileWorldCatalogs();
         var reaches = new Dictionary<ulong, int>();
-        return TileWorldReplay.Run(command, scenes, (document, scene) => catalogs = Apply(document, scene, catalogs), Answer, () => catalogs);
+        int reach = 0;
+        return TileWorldReplay.Run(command, scenes, Show, Answer, () => catalogs);
 
-        // The reach has no C export, so a held read repeats what the live catalog gave when it was published.
+        void Show(TileWorldDocument document, WalkRowsOracle.Scene scene)
+        {
+            catalogs = Apply(document, scene, catalogs);
+            reach = WalkRowsOracle.ReachTiles(scene);
+        }
+
+        // The reach has no C export, so this side repeats the frozen rule and only the kernel is compared with it.
         List<TileRow[]> Answer(in TileVersionHold read, TileWorldDocument? live)
         {
-            if (live is not null) reaches.Add(read.Version.Generation, TileWalkSurfaces.ReachTiles(catalogs, live.TileSize));
+            if (live is not null) reaches.Add(read.Version.Generation, reach);
             var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
@@ -250,8 +239,7 @@ public sealed unsafe class TileWalkRowsParityTests
     internal static List<Row> LiveRows(TileWorldDocument live, TileWorldCatalogs catalogs, RegionCoord key, int plane)
     {
         var rows = new List<Row>();
-        if ((uint)plane >= (uint)live.PlaneCount || TileWalkSurfaces.ReachTiles(catalogs, live.TileSize) < 0 ||
-            live.GetRegion(key) is not { } region) return rows;
+        if ((uint)plane >= (uint)live.PlaneCount || live.GetRegion(key) is not { } region) return rows;
         for (int slot = 0; slot < region.Objects.Count; slot++)
         {
             var placed = region.Objects[slot];
@@ -272,7 +260,9 @@ public sealed unsafe class TileWalkRowsParityTests
                     if (minX <= maxX && minZ <= maxZ)
                     {
                         var anchor = TileObjectPlacement.AnchorPosition(live, archetype, placed);
-                        TileObjectPlacement.PlanarBasis(archetype, placed.Rotation, out row.cos_yaw, out row.sin_yaw);
+                        float yaw = TileObjectPlacement.YawRadians(archetype, placed.Rotation);
+                        TilePlacementParityTests.ReferencePlanarBasis(archetype, placed.Rotation,
+                            yaw, out row.cos_yaw, out row.sin_yaw);
                         (row.mesh_min_x, row.mesh_max_x, row.mesh_min_z, row.mesh_max_z) = (minX, maxX, minZ, maxZ);
                         row.anchor_local_x = ((long)placed.X - key.OriginX + sizeX / 2f) * live.TileSize;
                         row.anchor_local_z = -((long)placed.Z - key.OriginZ + sizeZ / 2f) * live.TileSize;

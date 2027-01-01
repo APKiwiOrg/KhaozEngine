@@ -16,7 +16,8 @@ namespace KhaozEngine.Tests.TileWorld.Physics;
 public sealed class WaterKernelFloatingPointTests
 {
     // The changed-control tests run in KhaozEngine.TileWorld.Physics.FloatingPoint.Tests.
-    [Fact]
+    // macOS reads the controls from its own library and layout, and only the native physics job runs there.
+    [Fact, Trait("Category", "NativePhysics")]
     public void ConfiguredHostedArchitecturesHaveANativeControlToken()
     {
         if ((OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) &&

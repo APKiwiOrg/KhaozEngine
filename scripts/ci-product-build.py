@@ -19,6 +19,8 @@ OVERLAYS = {
     'sql-server': ('server',),
     'water-kernel': ('tile-world-physics', 'tile-world-physics-floating-point'),
 }
+# Their results rest on floating point, so a pull request also runs them on a second processor architecture.
+ARM64_SEGMENTS = ('map-doc-physics', 'movement', 'tile-world-physics', 'world-data')
 PHYSICS_ADAPTER = 'KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj'
 PHYSICS_CANARY = 'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj'
 SHADER_BUILD = 'tools/KhaozEngine.ShaderBuild/KhaozEngine.ShaderBuild.csproj'
@@ -337,8 +339,8 @@ def plan(args, repository):
     physics_rids = []
     if uses_physics(graph, set(tests) | {root for name in overlays for root in manifest[name]['roots']}):
         physics_rids.append('linux-x64')
-    if 'water-kernel' in overlays:
-        physics_rids.append('osx-arm64')
+    arm64_tests = sorted({root for name in ARM64_SEGMENTS for root in manifest[name]['roots']}.intersection(tests))
+    arm64 = bool(arm64_tests) or 'water-kernel' in overlays
     candidate, = manifest['compile-vulkan-candidate-tests']['roots']
     render_roots = set(manifest['render']['roots'])
     native_selected = bool((native_projects - render_roots).intersection(build) or candidate in build)
@@ -366,16 +368,21 @@ def plan(args, repository):
             raise ValueError(f'Expected one of {len(parts)} test parts, got part {index} of {total}')
         tests = build = outputs = sorted(parts[index - 1])
         physics_rids = ['linux-x64'] if uses_physics(graph, tests) else []
+        arm64_tests, arm64 = [], False
     build_paths = [ROOT / root for root in build]
     world_data_tests = [project.relative_to(ROOT).as_posix() for project in test_projects(build_paths)]
     needs_linux_stage = world_data_tests or test_projects(build_paths, render=True)
-    native_test_rids = sorted(set(physics_rids) | ({'linux-x64'} if needs_linux_stage else set()))
+    native_test_rids = sorted(set(physics_rids) | ({'linux-x64'} if needs_linux_stage else set())
+                              | ({'linux-arm64'} if arm64 else set()))
     if args.solutions:
         args.solutions.mkdir(parents=True, exist_ok=True)
         write_solution(args.solutions / 'product.slnx', build)
         write_solution(args.solutions / 'tests.slnx', tests)
         write_solution(args.solutions / 'output.slnx', outputs)
-        write_solution(args.solutions / 'water.slnx', [*manifest['water-kernel']['roots'], PHYSICS_CANARY])
+        water = [*manifest['water-kernel']['roots'], PHYSICS_CANARY]
+        write_solution(args.solutions / 'water.slnx', water)
+        write_solution(args.solutions / 'arm64-build.slnx', {*water, *arm64_tests})
+        write_solution(args.solutions / 'arm64-tests.slnx', arm64_tests)
         selected_windows = set(windows_roots)
         if windows_part := getattr(args, 'windows_test_part', None):
             index, total = windows_part
@@ -401,6 +408,7 @@ def plan(args, repository):
             pr_full_skips = route_planner['full_non_test_skips'](args.scope_event)
     return {'build_roots': build, 'test_roots': tests, 'test_parts': part_numbers(parts),
             'windows_test_parts': part_numbers(windows_parts), 'windows_test_roots': windows_roots,
+            'arm64_test_roots': arm64_tests,
             'windows_test_part_roots': [sorted(part) for part in windows_parts],
             'windows_stage': windows_stage, 'windows_world_data': windows_world_data,
             'test_part_roots': [sorted(part) for part in parts], 'output_roots': outputs,

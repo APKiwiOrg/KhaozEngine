@@ -151,8 +151,11 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
         CAPTURE(fields[1]);
         CAPTURE(fields[2]);
         CAPTURE(fields[3]);
-        const auto source =
-            map_placement_trace::open_window(fields[0], fields[1] == "border", map_placement_trace::sliced(fields[1]));
+        const auto slice = map_placement_trace::sliced(fields[1]);
+        auto source = map_placement_trace::open_window(fields[0], fields[1] == "border", slice);
+        const std::array rooms{fields[1]};
+        if (!slice && fields[1] != "border" && fields[1] != "full")
+            source.scope.surfaces.space_ids = rooms;
         int reads = 0;
         source.document->observe_file({&reads, [](void* count) { ++*static_cast<int*>(count); }});
         const map_placement_trace::window_choice choice(fields);
@@ -236,5 +239,5 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
     }
     CHECK(overlapping_windows > 1);
     CHECK(shared_roof_cells == 3);
-    CHECK(count == 103);
+    CHECK(count == 107);
 }

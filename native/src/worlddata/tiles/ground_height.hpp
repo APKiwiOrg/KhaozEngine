@@ -9,4 +9,7 @@ namespace khaoz::worlddata::tiles {
 [[nodiscard]] height_result sample_ground(const fp::FpScope& scope, const version& snapshot, height_request request,
                                           product_outcome& outcome);
 
+[[nodiscard]] height_result drawn_height(const fp::FpScope& scope, const product_view& view, height_request request,
+                                         product_outcome& outcome);
+
 } // namespace khaoz::worlddata::tiles

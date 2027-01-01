@@ -41,56 +41,24 @@ report per shard and fails the backend when a shard is missing, a shard's suite 
 assembly ran on two shards or twice on one, Render.Tests ran outside its slices, or a test project of the
 plan ran nowhere. `check-mac-tests.py` refuses shipped macOS code that no test of a landing covers.
 
-THE BALANCE comes from the per-test durations in the TRX files of dispatch runs 39039926687 and
-39072468288, with the Windows project split also reading assembly durations from 39074411898.
-A job's runner factor is the geometric mean of its repeated methods' duration ratios to their
-across-run geometric means. Divide durations by that factor, then take each method's geometric mean over
-the runs. Hosted speed varies uniformly across a job, so balancing raw times would move work toward the
-last run's fast hosts. Those measurement runs spent about 4 minutes per job on setup and the original
-full-solution build.
-The shapes differ by backend:
-  * vulkan-native runs serialised, so a slice costs the sum of its tests, about 123.7 minutes for
-    Render.Tests. TemporalFollowPhaseGpuTests' orthographic Native and Quality
-    sweep took 12.5 minutes in 39039926687, so Native and Quality now run separately. Their initial estimates
-    use the 8 Native and 36 Quality rendered phases, whose individual walks cost about the same. Twelve
-    slices replaced nine to leave room for hosted speed variation, at 10.2 to 10.5 normalized minutes each.
-    The cascade-cull method is now bounded, so its dedicated render-2 slice is removed and it joins
-    the S-prefix slice. The remaining eleven slice names stay unchanged. The non-Render assemblies
-    totalled 15.25 and 14.99 minutes and the rest jobs reached 20m03s and 20m00s. Its three named projects move 8.55 and 8.03 minutes to projects-1,
-    leaving 6.70 and 6.96 on rest plus its once-per-leg steps. The default history mode's rows (#1840) took
-    render-12 to 52 and render-6 to 48 test-minutes in run 46163068231, so the moving shade classes, the Native
-    orthographic sweep and perspective follow move to render-5, the fully lit visibility class to render-8,
-    follow stop to render-9 and the phase stop sweep to render-11. By that run's durations every slice then sums
-    25 to 31 minutes, the longest being the unchanged render-1, render-3, render-4 and render-7.
-  * metal-native runs on a real (paravirtual) GPU at about a third of the cost. Its runner has 3 cores, so
-    xUnit runs three classes at once, starting each as a worker frees in its collection order, and runs every
-    class in a named collection (each disables parallelization) one at a time after them. A solution runs three
-    test hosts at once in the order of their paths, and they share the cores. The basis is the merge groups
-    52645638432, 52654213453 and 52672753526. A replay of these rules in the measured class order gives the suite
-    time of each of their twelve jobs within 0.1 minutes. Render.Tests sums 98 to 108 minutes, about 29 of them the
-    serial chain of TemporalFollowPhaseGpuTests, which is split 7, 11.5 and 11 minutes over projects-1, render-1
-    and render-2. Game.Tests stays on rest, where the other hosts use the cores its own long chain leaves idle.
-    A job adds 1.4 to 5.7 minutes of setup and build, and render-2 another 2.5 for the window contracts. With
-    2.2 minutes assumed for the larger build of projects-1, the longest job of the three landings is estimated at
-    25, 25 and 29 minutes at the median over random class orders and at 27, 25 and 31 at the 90th percentile.
-  * metal-landing uses the same replay on seven merge groups with two different splits, 52645638432, 52654213453,
-    52672753526, 52709983437, 52752826603, 52763819474 and 52795305417, which is what tells a slow machine from a
-    slow slice. The replay met the suite time of their 17 render jobs with a median error of 7 percent and at most 23.
-    The slices take 738, 975 and 804 seconds at the median landing. projects-1 adds about 100 seconds of ordinary
-    tests and a larger build, render-2 the window contracts of about 155 seconds. With 90 seconds of setup the longest
-    job of the seven is estimated at 17 to 20 minutes with the shared build and at 20 to 23 when the Mac compiles.
-  * windows-vulkan-native runs serialised without validation. The table balances runs 52850180287 and 52869640134,
-    716 and 741 minutes for Render.Tests, by replaying each test on it. The longest slice takes 94 and 100 minutes
-    there. The four longest methods are TemporalFollowPhaseGpuTests sweeps of 38 to 64 minutes in the slower run.
-    Hosted runners differ, the same slice took 101 minutes in one run and 136 in the other. The non-Render projects
-    take about an hour and stay on rest.
-  * managed-vulkan-native runs the same tests the same way as vulkan-native and uses that table. The times
-    above were measured while the managed 3D renderer was the default, so they are its own.
-  * vulkan-headless-windows runs both providers of a shard one after the other under strict validation. Its table
-    uses the times of runs 51286986030, 50893124345, 50680516594 and 51495694469, each divided by the speed of its
-    host as above, which lay between 0.62 and 1.52. Render.Tests takes about 1690 minutes for both providers. The
-    three longest sweeps have one method per history detail, so the longest method takes 120 minutes and a slice
-    128 to 133. With the Linux table the longest slice took 206.
+THE BALANCE uses per-test TRX durations and the setup, build and test steps of the hosted jobs.
+  * metal-landing uses landing 52964054231 and, with its follow-phase and follow-camera timings put in,
+    landings 52645638432, 52654213453, 52672753526, 52709983437, 52752826603, 52763819474 and 52795305417.
+    Replay three parallel classes, then the serial collections. Include the larger project job and the
+    window contracts on render-2.
+  * metal-native uses the same replay with the full-suite costs from nightly 52890002687 and
+    landings 52752826603, 52763819474 and 52795305417. MapEditor runs alone before the other
+    projects. Rest can set the full-suite time.
+  * vulkan-native and managed-vulkan-native share a table. Run 52967605093 provides the serial
+    Render.Tests timings on lavapipe. The render slices replay at 13 to 15 job minutes and
+    the unchanged rest job took about 23 minutes.
+  * windows-vulkan-native runs serially without validation. Replay the Render.Tests timings of
+    runs 52850180287 and 52869640134 with the faster follow timings from 52963765386, then replay
+    that run directly. All of them ran with the driver's optimiser. Without it the render slices
+    took 22 to 37 job minutes in run 53012279606 and rest 48.
+  * vulkan-headless-windows runs both providers of a shard one after the other under strict
+    validation. Runs 51286986030, 50893124345, 50680516594 and 51495694469 were normalized by
+    each host's speed. Their longest method took 120 minutes, and a slice took 128 to 133.
 Every run uploads each shard's TRX files as `shard-trx-<backend>-<shard>`, which carry the per-test durations
 to re-balance from. Re-balance by moving rules between slices. Coverage cannot drift whatever the rules say.
 """
@@ -158,8 +126,8 @@ HEADLESS_WINDOWS = "vulkan-headless-windows"
 # Not a leg of the matrix either. A merge group plans the Metal leg with it, every other run with the leg's own tables.
 METAL_LANDING = "metal-landing"
 
-# The native renderer suite on Vulkan is too long for one Windows job, so both systems run it in these parts, an
-# ordered first-match partition like the render slices. The names are the ones the local lane scripts use.
+# The native renderer suite on Vulkan takes over two hours in one Windows job, so both systems run it in these parts,
+# an ordered first-match partition like the render slices. The names are the ones the local lane scripts use.
 NATIVE_RENDERER_PARTS = [
     ("vulkan-1", gpu("NativeRendererSkinTests", "NativeRendererSkinMotionTests", "NativeRendererDissolve", "NativeRendererWave5")),
     ("vulkan-2", gpu("NativeRendererSkinned", "NativeSkinned", "NativeRendererSettings", "NativeRendererCombinedScene",
@@ -177,47 +145,61 @@ NATIVE_RENDERER_PARTS = [
 # Both tables are keyed by leg, because the Vulkan legs share a backend and need different plans.
 RENDER_SLICES = {
     "metal-native": [
-        ("projects-1", [("=", PERSPECTIVE_NQ), ("=", ORTHO_N)] + gpu("TemporalMotion", "TemporalMoving")),
-        ("render-1", [*ORTHO_Q, *PERSPECTIVE_PU, ("=", STOP)]
-         + gpu("TemporalFollowCameraGpuTests.", "TemporalFollowLinesGpuTests.", "TemporalFollowStopGpuTests.",
+        ("projects-1", [("=", PERSPECTIVE_NQ), ("=", ORTHO_N)]
+         + gpu("TemporalMotion", "TemporalMoving", "TemporalNarrowCrossingGpuTests.",
+               "TemporalFastEdgeGpuTests.", "TemporalAcceptanceRigGpuTests.", "TemporalLitVisibilityGpuTests.")),
+        ("render-1", gpu("TemporalFollowPhaseGpuTests.", "TemporalFollowCameraGpuTests.",
+               "TemporalFollowLinesGpuTests.", "TemporalFollowStopGpuTests.",
                "TemporalLongHoldFollowGpuTests.", "TemporalC", "TemporalD", "TemporalE", "TemporalG", "TemporalM",
-               "TemporalP", "TemporalR", "TemporalS", "TemporalV")
+               "TemporalP", "TemporalR", "TemporalS", "TemporalV", "TemporalTextureLightGpuTests.",
+               "MetalShaderGpuTests.", "VulkanShaderBindingTableTests.")
          + NATIVE_RESOURCE_UPLOAD),
         ("render-2", []),
     ],
     METAL_LANDING: [
         ("projects-1", [ORTHO_Q_DISPLAY, ("=", LINES), ("=", STOP), ("=", ORTHO_N)]
-         + gpu("TemporalFollowCameraGpuTests.", "TemporalG", "TemporalR", "TemporalS", "TemporalV")),
-        ("render-1", [ORTHO_Q_FINE, ORTHO_PU_FINE, PERSPECTIVE_PU_FINE, ("=", PERSPECTIVE_NQ)]
-         + gpu("TemporalFollowStopGpuTests.", "TemporalC", "TemporalDetail", "TemporalL", "TemporalMo", "TemporalP")),
+         + gpu("TemporalFollowCameraGpuTests.", "TemporalG", "TemporalR", "TemporalS", "TemporalV",
+               "TemporalFastEdgeGpuTests.", "TemporalDaylightShadowGpuTests.", "MetalShaderGpuTests.")),
+        ("render-1", gpu("TemporalFollowPhaseGpuTests.", "TemporalFollowStopGpuTests.", "TemporalC",
+               "TemporalDetail", "TemporalL", "TemporalMo", "TemporalP", "TemporalDiagonalDetailGpuTests.",
+               "TemporalEntryIdentityGpuTests.", "TemporalFollowLinesGpuTests.", "TemporalNarrowCrossingGpuTests.",
+               "TemporalTextureLightGpuTests.", "TemporalAcceptanceRigGpuTests.", "VulkanShaderBindingTableTests.",
+               "Shadow", "Water", "Foliage")),
         ("render-2", []),
     ],
     "vulkan-native": [
-        ("render-1", ORTHO_Q + gpu("I")),
-        ("render-3", PERSPECTIVE_PU + gpu("B")),
-        ("render-4", ORTHO_PU + gpu("G", "D")),
-        ("render-5", [("=", ORTHO_N)] + gpu("TemporalLongHoldFollowGpuTests.", "R", "TemporalC", "C",
-                                            "TemporalMovingShade", "TemporalPerspectiveFollowGpuTests.")),
-        ("render-6", [("=", LINES)] + gpu("A", "TemporalM")),
-        ("render-7", [("=", PERSPECTIVE_NQ)] + gpu("TemporalFastEdge", "TemporalFollowedHistory", "P",
-                                                   "TemporalE", "TemporalU")),
-        ("render-8", gpu("TemporalS", "TemporalR", "M", "TemporalH", "TemporalVisibilityFullyLitGpuTests.")),
-        ("render-9", gpu("TemporalFollowStopGpuTests.", "S", "Tab", "Target", "Telegraph", "Terrain", "Text",
-                         "Tile", "Tool", "H", "L", "N")),
-        ("render-10", gpu("TemporalFollowCameraGpuTests.", "TemporalP", "O", "W", "V")),
-        ("render-11", [("=", STOP)] + gpu("TemporalG", "TemporalFollowLinesGpuTests.", "F", "TemporalN", "TemporalO")
+        ("render-1", ORTHO_Q + ORTHO_PU + [("=", LINES)] + gpu("I", "TemporalC", "TemporalDetailExactCostGpuTests.")),
+        ("render-3", gpu("B", "TemporalMovingShade")),
+        ("render-4", gpu("G", "D", "TemporalS")),
+        ("render-5", [("=", ORTHO_N)] + gpu("TemporalLongHoldFollowGpuTests.", "R", "C",
+                                            "TemporalPerspectiveFollowGpuTests.")),
+        ("render-6", gpu("A", "TemporalM", "TemporalDetailTransportGpuTests.")),
+        ("render-7", [("=", PERSPECTIVE_NQ), *PERSPECTIVE_PU]
+         + gpu("TemporalFastEdge", "TemporalFollowedHistory", "P", "TemporalE", "TemporalU", "Tile",
+               "TemporalDetailStoreGpuTests.", "TemporalVisibilityResolveAbGpuTests.")),
+        ("render-8", gpu("TemporalR", "M", "TemporalH", "TemporalVisibilityFullyLitGpuTests.")),
+        ("render-9", gpu("TemporalFollowStopGpuTests.", "S", "Tab", "Telegraph", "Terrain", "Text", "Tool", "H", "L", "N")),
+        ("render-10", gpu("TemporalFollowCameraGpuTests.", "TemporalP", "O", "W", "V",
+                          "TemporalLitVisibilityGpuTests.", "TemporalDaylightShadowGpuTests.")),
+        ("render-11", [("=", STOP)] + gpu("TemporalG", "TemporalFollowLinesGpuTests.", "F", "TemporalN", "TemporalO", "Target")
          + NATIVE_RESOURCE_UPLOAD),
         ("render-12", []),
     ],
     "windows-vulkan-native": [
-        ("render-1", ORTHO_Q + gpu("TemporalFollowCameraGpuTests.")),
-        ("render-2", [PERSPECTIVE_PU_FINE] + gpu("TemporalD")),
-        ("render-3", ORTHO_PU + gpu("A", "B", "G", "I", "TemporalPerspectiveFollowGpuTests.")),
-        ("render-4", [("=", PERSPECTIVE_NQ)]),
-        ("render-5", [("=", LINES), ("=", STOP)] + gpu("TemporalFollowStopGpuTests.")),
-        ("render-6", [PERSPECTIVE_PU_DISPLAY, ("=", ORTHO_N)] + gpu("D", "TemporalMovingShade")),
-        ("render-7", gpu("S", "TemporalC", "TemporalE", "TemporalF", "TemporalG", "TemporalN", "TemporalR")),
-        ("render-8", gpu("TemporalA", "TemporalM", "TemporalS", "TemporalV", "W")),
+        ("render-1", ORTHO_Q
+         + gpu("TemporalFollowCameraGpuTests.", "TemporalFollowStopGpuTests.", "TemporalG")),
+        ("render-2", [PERSPECTIVE_PU_FINE]
+         + gpu("TemporalD", "TemporalPassingBoxGpuTests.", "RendererInitializationGpuTests.",
+               "TargetOutlinePerspectiveGoldenTests.")),
+        ("render-3", ORTHO_PU + gpu("A", "B", "G", "I", "TemporalPerspectiveFollowGpuTests.",
+                                   "TemporalLitVisibilityGpuTests.")),
+        ("render-4", [("=", PERSPECTIVE_NQ)] + gpu("TemporalR", "TemporalV")),
+        ("render-5", [("=", LINES), ("=", STOP)]),
+        ("render-6", [PERSPECTIVE_PU_DISPLAY, ("=", ORTHO_N)]
+         + gpu("D", "TemporalMovingShade", "TemporalM", "TargetOutlineGoldenTests.")),
+        ("render-7", gpu("S", "TemporalC", "TemporalF", "TemporalN")),
+        ("render-8", gpu("TemporalA", "TemporalE", "TemporalS", "W", "FoliageCutPixelIdentityGpuTests.",
+                         "TemporalTextureLightGpuTests.")),
         ("render-9", []),
     ],
     # Both providers of a shard run here one after the other under strict validation.
@@ -535,7 +517,7 @@ def planned_event():
     if event != "workflow_dispatch" or plan_for not in ("pull_request", "merge_group"):
         fail(f"a {event} run cannot plan the jobs of {plan_for}")
     defaults = {"BAKE": "false", "RENDERER": "ordinary", "RENDER_FILTER": "", "VULKAN_IMPLEMENTATION": "stock",
-                "METAL_IMPLEMENTATION": "stock"}
+                "METAL_IMPLEMENTATION": "stock", "SHARD": ""}
     changed = [name for name, value in defaults.items() if os.environ.get(name, value) != value]
     if changed:
         fail(f"the jobs of {plan_for} have no {', '.join(changed)}")
@@ -562,6 +544,9 @@ def cmd_expand(_args):
     if bake and renderer != "ordinary":
         fail("A golden bake takes the ordinary suite alone")
     render_filter = os.environ.get("RENDER_FILTER", "")
+    only = os.environ.get("SHARD", "")
+    if only and event != "workflow_dispatch":
+        fail(f"a {event} run cannot choose one shard")
     selection = implementation("VULKAN_IMPLEMENTATION", event)
     metal_selection = implementation("METAL_IMPLEMENTATION", event)
     # The goldens are the references of the provider a game gets.
@@ -639,6 +624,13 @@ def cmd_expand(_args):
     entries.extend(native_renderers)
     if not entries:
         fail(f"no selected leg runs on {'a golden bake' if bake else event}")
+    if only:
+        entries = [entry for entry in entries if entry["shard"] == only]
+        if not entries:
+            fail(f"no selected leg has a shard {only}")
+        rids = [rid for rid in rids if any(entry.get("rid") == rid for entry in entries)]
+        # Nothing may answer for a whole leg that ran in part.
+        summaries, native_sharded, sync = [], [], []
     systems = set()
     for entry in entries:
         entry["osPrimary"] = "1" if entry["primary"] and entry["os"] not in systems else ""

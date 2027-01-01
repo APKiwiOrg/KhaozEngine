@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <iterator>
@@ -119,7 +118,7 @@ struct decimal {
             if (subtract)
                 offset = 0U - offset;
         }
-        exponent = std::bit_cast<std::int32_t>(offset + static_cast<std::uint32_t>(point - first - 1));
+        exponent = static_cast<std::int32_t>(offset + static_cast<std::uint32_t>(point - first - 1));
     }
 
     [[nodiscard]] int compare(int limit_exponent, text significant) const {

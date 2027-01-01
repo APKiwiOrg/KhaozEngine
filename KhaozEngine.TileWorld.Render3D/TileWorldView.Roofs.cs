@@ -40,6 +40,38 @@ public sealed partial class TileWorldView
         return RoofRule.IsHidden(footprint, plane);
     }
 
+    // Where the first interior over the cap was filled. The observer can move on before the warning goes out.
+    TileCoord? _interiorTruncatedAt;
+
+    /// <summary>The roof rule of this moment. A warning about the interior waits for the next frame, so this runs no function of the game.</summary>
+    internal TileRoofVisibilityRule ReadRoofRule()
+    {
+        FillInterior();
+        return RoofRule;
+    }
+
+    void EnsureInterior()
+    {
+        FillInterior();
+        if (_interiorTruncationLogged || _interiorTruncatedAt is not { } at) return;
+        // Once per view: the observer standing in an over-flagged interior would otherwise log every frame they
+        // walk through it. Developer diagnostics, never shown to a player, so it is deliberately not localized.
+        _interiorTruncationLogged = true;
+        _options.Log?.Invoke($"tile world: the interior around tile ({at.X}, {at.Z}) on plane " +
+                             $"{at.Plane} is larger than {MaxInteriorTiles} tiles, so the roofs past that " +
+                             "stay visible. Check the Indoors flags there.");
+    }
+
+    // Refills the observer's interior when a move or an edit left it stale. Lazy rather than eager so a game
+    // that sets Observer every frame pays one flood fill per tile it actually walks onto.
+    void FillInterior()
+    {
+        if (!_interiorStale) return;
+        _interiorStale = false;
+        _interior.Rebuild(_doc, _observer, ObserverIndoors);
+        if (_interior.Truncated) _interiorTruncatedAt ??= _observer;
+    }
+
     // Queues one region-plane's roofs: the visible ones through the ordinary prop path, the hidden ones as
     // shadow-only casters at the same focus and the same draw radius, so a roof outside the radius is queued in
     // neither. Returns the visible count and adds the shadow-only count to the frame's running total, because

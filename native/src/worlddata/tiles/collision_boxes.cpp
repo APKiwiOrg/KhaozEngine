@@ -52,13 +52,6 @@ quat multiply(const quat& left, const quat& right) noexcept {
             right.w * left.w - right.x * left.x - right.y * left.y - right.z * left.z};
 }
 
-/// Vector3.Transform, which turns the point as a quaternion with a W of 1.
-vec3 rotate(const vec3& point, const quat& turn) noexcept {
-    const auto turned =
-        multiply(turn, multiply({point.x, point.y, point.z, 1.0F}, {-turn.x, -turn.y, -turn.z, turn.w}));
-    return {turned.x, turned.y, turned.z};
-}
-
 void list_placed_boxes(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
                        row_tally<sourced_box> boxes, product_outcome& outcome) {
     const auto view = product_view_of(snapshot, product_need::catalog);
@@ -80,10 +73,17 @@ void list_placed_boxes(const fp::FpScope& scope, const version& snapshot, region
 
 } // namespace
 
+/// Vector3.Transform, which turns the point as a quaternion with a W of 1.
+vec3 rotate_collider_point(const vec3& point, const quat& turn) noexcept {
+    const auto turned =
+        multiply(turn, multiply({point.x, point.y, point.z, 1.0F}, {-turn.x, -turn.y, -turn.z, turn.w}));
+    return {turned.x, turned.y, turned.z};
+}
+
 double midpoint(const fp::FpScope&, float low, float high) noexcept { return (double{low} + double{high}) * 0.5; }
 double half_length(const fp::FpScope&, float low, float high) noexcept { return (double{high} - double{low}) * 0.5; }
 
-/// TileColliderBounds.HoldsBox. The declared bounds widen by one float, so a corner at the largest one becomes
+/// Whether physics can hold the box. The declared bounds widen by one float, so a corner at the largest one becomes
 /// infinite. An orientation of NaN fails at every corner.
 bool holds(const fp::FpScope&, const placed_box& box) noexcept {
     const auto positive = [](float length) { return length > 0.0F && std::isfinite(length); };
@@ -95,7 +95,7 @@ bool holds(const fp::FpScope&, const placed_box& box) noexcept {
     for (const float x : {-half.x, half.x})
         for (const float y : {-half.y, half.y})
             for (const float z : {-half.z, half.z}) {
-                const auto corner = rotate({x, y, z}, box.orientation);
+                const auto corner = rotate_collider_point({x, y, z}, box.orientation);
                 if (!representable(corner.x + box.centre.x) || !representable(corner.y + box.centre.y) ||
                     !representable(corner.z + box.centre.z))
                     return false;

@@ -9,7 +9,9 @@
 #include "normal_form.hpp"
 #include "refusal_error.hpp"
 #include "root_surfaces.hpp"
+#include "surface_ranges.hpp"
 #include "surface_scope.hpp"
+#include "window_expansion.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -146,6 +148,9 @@ class session_questions final : public acquisition_source {
     incidents(patch_key_view key) noexcept override {
         return session_.incidents(key);
     }
+    lattice_result<bool> meets(const surface_patch& patch) noexcept override {
+        return native_patch_meets(session_, patch);
+    }
     const acquisition_reservations& reserved() const noexcept override { return session_.reserved(); }
     std::int32_t pages_read() const noexcept override { return session_.pages_read(); }
     bool vouches_for_patch_digests() const noexcept override { return true; }
@@ -211,6 +216,30 @@ lattice_result<std::optional<effective_surface>> native_acquisition_surface(surf
     }
 }
 
+lattice_result<bool> native_patch_meets(surface_session& session, const surface_patch& patch) noexcept {
+    try {
+        const auto id = patch.data().key.surface_id;
+        auto found = session.surface(id);
+        if (auto* error = std::get_if<refusal>(&found))
+            return std::move(*error);
+        const auto* surface = std::get<const map_surface*>(found);
+        if (!surface)
+            return refusal(reason::reference_missing).surface_id(id).field_path("Surface");
+        membership_rect window{};
+        surface_slot_rect near{}, own{};
+        require(scope_rectangle(session.scope(), window));
+        require(window_cells(window, surface->ground.frame, near));
+        require(patch_cells(patch.data(), own));
+        return own.overlaps(near);
+    } catch (refusal_error& error) {
+        return std::move(error.detail);
+    } catch (const not_exact& error) {
+        return error.status;
+    } catch (...) {
+        return refusal(reason::out_of_memory);
+    }
+}
+
 namespace {
 
 class native_window final : public acquisition_window {
@@ -219,17 +248,6 @@ class native_window final : public acquisition_window {
                                        const acquisition_keys& reserved,
                                        const bound_surface_lookup& surface) const override {
         return collect_native_bound_slots(scope, facts, reserved, surface);
-    }
-};
-
-struct record_need {
-    std::int64_t depth;
-    record_ref reference;
-};
-
-struct need_order {
-    bool operator()(const record_need& a, const record_need& b) const noexcept {
-        return a.depth != b.depth ? a.depth < b.depth : compare_record_ref(a.reference, b.reference) < 0;
     }
 };
 
@@ -287,7 +305,7 @@ std::uint64_t scoped_acquisition::excluded_bytes() const noexcept {
     return bytes + (data.facts ? data.facts->excluded_bytes() : 0);
 }
 
-class acquisition_run {
+class acquisition_run final : private window_reader {
   public:
     acquisition_run(scoped_acquisition& result, acquisition_source& source,
                     scene_acquisition_admission::workspace* workspace)
@@ -300,19 +318,18 @@ class acquisition_run {
 
   private:
     void discover();
-    void expand(patch_key_view key, std::int64_t depth);
-    void expand_records();
-    void admit(record_ref reference, std::int64_t depth);
-    void read(patch_key_view key, bool record_anchor);
+    void read(patch_key_view key, bool record_anchor) override;
+    std::span<const surface_incident_record> incidents(patch_key_view key) override;
+    bool meets(const surface_patch& patch) override { return answer_of(source_.meets(patch)); }
+    std::vector<patch_key_view> bounds() override;
+    void check_depth(std::int64_t depth) override { check_count(depth, limits_.record_depth, "MaxRecordDepth"); }
     void reconcile(std::optional<patch_key_view> added = {});
-    void reserve(std::uint64_t bytes) {
+    void reserve(std::uint64_t bytes) override {
         if (workspace_)
             workspace_->reserve(bytes);
     }
     void capture_read(patch_answer row, bool vouches);
-    const effective_surface& surface(std::string_view id);
-    void geometry(const record_payload& payload);
-    void references(const record_payload& payload, std::int64_t depth);
+    const effective_surface& surface(std::string_view id) override;
 
     scoped_acquisition& result_;
     acquisition_source& source_;
@@ -321,8 +338,7 @@ class acquisition_run {
     const space_query_limits& limits_;
     scene_acquisition_admission::workspace* workspace_;
     acquisition_keys reserved_;
-    std::set<record_need, need_order> pending_;
-    std::set<record_ref, acquisition_record_order> scheduled_;
+    const acquisition_window* window_ = nullptr;
 };
 
 void acquisition_run::run(const acquisition_request& request, const acquisition_window& window) {
@@ -335,19 +351,13 @@ void acquisition_run::run(const acquisition_request& request, const acquisition_
     if (auto error = validate_surface_digest(root_))
         reject(*error);
     window.validate_identity({snapshot, root_});
+    window_ = &window;
     try {
         discover();
-        expand_records();
-        try {
-            const auto bounds = window.bounds(view.scope, *facts_, reserved_,
-                                              [&](auto id) -> const effective_surface& { return surface(id); });
-            for (const auto key : bounds)
-                read(key, false);
-        } catch (refusal_error& error) {
-            if (error.detail.reason == reason::work_capacity_exceeded)
-                stop_at_capacity(std::move(error.detail));
-            throw;
-        }
+        window_expansion expansion(*facts_, view.scope, window, *this);
+        for (const auto key : reserved_)
+            expansion.found(key);
+        expansion.run();
         view.status = facts_->complete() ? space_acquire_status::complete : space_acquire_status::incomplete;
         facts_->publish(view, window);
         result_.data_->facts = std::move(facts_);
@@ -471,68 +481,25 @@ void acquisition_run::discover() {
             false);
     }
     reconcile();
-    for (const auto key : reserved_)
-        expand(key, 0);
 }
 
-void acquisition_run::expand_records() {
-    while (!pending_.empty()) {
-        const auto need = *pending_.begin();
-        pending_.erase(pending_.begin());
-        const auto reference = need.reference;
-        if (facts_->has_record(reference))
-            continue;
-        if (!facts_->read_at(reference.anchor)) {
-            check_count(need.depth, limits_.record_depth, "MaxRecordDepth");
-            read(reference.anchor, true);
-            expand(reference.anchor, need.depth);
-        }
-        if (!facts_->has_record(reference)) {
-            const auto* read = facts_->read_at(reference.anchor);
-            auto status = read ? read->status : surface_patch_status::unloaded;
-            if (status == surface_patch_status::present || status == surface_patch_status::known_empty)
-                status = surface_patch_status::missing;
-            facts_->unavailable(reference.id, reference.anchor, status);
-        }
+std::vector<patch_key_view> acquisition_run::bounds() {
+    try {
+        return window_->bounds(result_.view_.scope, *facts_, reserved_,
+                               [&](auto id) -> const effective_surface& { return surface(id); });
+    } catch (refusal_error& error) {
+        if (error.detail.reason == reason::work_capacity_exceeded)
+            stop_at_capacity(std::move(error.detail));
+        throw;
     }
 }
 
-void acquisition_run::expand(patch_key_view key, std::int64_t depth) {
-    const auto* read = facts_->read_at(key);
-    if (!read)
-        return;
-    if (read->patch) {
-        std::vector<const topology_record*> records;
-        records.reserve(read->patch->data().records.size());
-        for (const auto& record : read->patch->data().records)
-            records.push_back(&record);
-        std::ranges::sort(records, ordinal_less{}, &topology_record::id);
-        for (const auto* record : records) {
-            geometry(record->value);
-            references(record->value, depth + 1);
-        }
-    }
-    if (read->status != surface_patch_status::present && read->status != surface_patch_status::known_empty)
-        return;
-    if (const auto records = answer_of(source_.incidents(key))) {
-        for (const auto& record : *records)
-            admit({record.id, record.anchor.view()}, depth + 1);
-    } else {
+std::span<const surface_incident_record> acquisition_run::incidents(patch_key_view key) {
+    const auto records = answer_of(source_.incidents(key));
+    if (!records)
         facts_->unavailable("patch", key, surface_patch_status::unloaded);
-    }
     reconcile();
-}
-
-void acquisition_run::admit(record_ref reference, std::int64_t depth) {
-    if (blank(reference.id))
-        reject(refusal(reason::schema_value_required).record_id(reference.id).patch(reference.anchor).field_path("Id"));
-    validate_key(reference.anchor);
-    if (!scheduled_.contains(reference)) {
-        reserve(96);
-        const auto owned = facts_->reference(reference);
-        scheduled_.insert(owned);
-        pending_.insert({depth, owned});
-    }
+    return records.value_or(std::span<const surface_incident_record>{});
 }
 
 void acquisition_run::read(patch_key_view key, bool record_anchor) {
@@ -611,73 +578,6 @@ const effective_surface& acquisition_run::surface(std::string_view id) {
         next = *owned->paint_target;
     }
     return *facts_->surface(id);
-}
-
-void acquisition_run::geometry(const record_payload& payload) {
-    std::visit(
-        [&]<typename T>(const T& record) {
-            if constexpr (std::is_same_v<T, boundary_chain>) {
-                if (record.source_patch)
-                    surface(record.source_patch->surface_id);
-                for (const auto& vertex : record.vertices)
-                    surface(vertex.vertex.surface_id);
-            } else if constexpr (std::is_same_v<T, surface_seam>) {
-                surface(record.first.patch.surface_id);
-                surface(record.second.patch.surface_id);
-                surface(record.first.from.surface_id);
-                surface(record.first.to.surface_id);
-                surface(record.second.from.surface_id);
-                surface(record.second.to.surface_id);
-                for (const auto& pair : record.pairs) {
-                    surface(pair.first.surface_id);
-                    surface(pair.second.surface_id);
-                }
-            } else if constexpr (std::is_same_v<T, cave_portal>) {
-                for (const auto& vertex : record.interval)
-                    surface(vertex.surface_id);
-            } else if constexpr (std::is_same_v<T, horizontal_opening>) {
-                surface(record.patch.surface_id);
-            } else if constexpr (std::is_same_v<T, space_footprint>) {
-                surface(record.lattice.surface_id);
-            }
-        },
-        payload);
-}
-
-void acquisition_run::references(const record_payload& payload, std::int64_t depth) {
-    const auto optional = [&](const std::optional<record_ref>& ref) {
-        if (ref)
-            admit(*ref, depth);
-    };
-    std::visit(
-        [&]<typename T>(const T& record) {
-            if constexpr (std::is_same_v<T, wall_strip>) {
-                admit(record.lower_chain, depth);
-                admit(record.upper_chain, depth);
-            } else if constexpr (std::is_same_v<T, cave_portal>) {
-                admit(record.from_space, depth);
-                admit(record.to_space, depth);
-                admit(record.band_bottom, depth);
-                optional(record.band_top);
-            } else if constexpr (std::is_same_v<T, vertical_link>) {
-                admit(record.upper_space, depth);
-                admit(record.lower_space, depth);
-                for (const auto list : {record.openings, record.portals, record.geometry_owners})
-                    for (const auto ref : list)
-                        admit(ref, depth);
-            } else if constexpr (std::is_same_v<T, space_record>) {
-                optional(record.parent);
-                optional(record.alias_of);
-            } else if constexpr (std::is_same_v<T, prism_domain>) {
-                admit(record.space, depth);
-                admit(record.parent, depth);
-            } else if constexpr (std::is_same_v<T, space_footprint>) {
-                admit(record.space, depth);
-                optional(record.lower.opening);
-                optional(record.upper.opening);
-            }
-        },
-        payload);
 }
 
 std::shared_ptr<const surface_patch> scoped_acquisition::patch_owner(patch_key_view key) const noexcept {

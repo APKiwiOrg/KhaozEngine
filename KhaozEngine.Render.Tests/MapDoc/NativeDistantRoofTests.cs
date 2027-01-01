@@ -24,6 +24,7 @@ public sealed class NativeDistantRoofTests
     [InlineData("roof-lost")]
     [InlineData("roof-across")]
     [InlineData("roof-thrice")]
+    [InlineData("roof-linked")]
     public void RoofNamedFromOutside_IsPreparedOnceAndFollowsTheRoofMode(string map)
     {
         string root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map");
@@ -36,6 +37,7 @@ public sealed class NativeDistantRoofTests
         using var assets = MapRenderAssets.Borrow(closure, closure.Assets.Select(a =>
             new MapRenderAsset(a.Id, [new MapRenderLod(0, a.MeshResourceId, [new GltfMeshPart(mesh, default)])], a)));
         float x = (float)scene.Transforms["Placement:door"].X;
+        Assert.DoesNotContain("Placement:leaf", scene.Transforms.Keys);
 
         foreach (float merged in new[] { 0f, 30f })
         {

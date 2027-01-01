@@ -142,7 +142,7 @@ class scene_capture {
         }
         if (auto error = registry->finish())
             reject(*error);
-        owners.add_globals();
+        owners.add_globals(output_.native_.records);
         if (watched)
             require_scene_foliage(root_, output_.assets().graph());
         foliage.publish_rows();

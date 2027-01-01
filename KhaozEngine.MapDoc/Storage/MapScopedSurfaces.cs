@@ -129,7 +129,7 @@ public sealed class MapScopedSurfaces
                     SurfaceId = entry.Key.SurfaceId,
                 };
             string digest = MapSurfaceSemantics.PatchDigest(entry.Value);
-            facts.AddRead(new(entry.Key, MapPatchStatus.Present, entry.Value, digest, null, 0), digest: digest);
+            facts.AddRead(new(entry.Key, MapPatchStatus.Present, entry.Value, digest, null, 0), digest: digest, holdsRecords: true);
         }
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(128L + 256L * facts.Reads.Count()));
         MapSurfaceScope scope = ResidentScope(facts);
@@ -163,7 +163,7 @@ public sealed class MapScopedSurfaces
         foreach (var entry in context.Surfaces.Patches)
         {
             string digest = context.PatchDigests.Of(entry.Value);
-            facts.AddRead(new(entry.Key, MapPatchStatus.Present, entry.Value, digest, null, 0), digest: digest);
+            facts.AddRead(new(entry.Key, MapPatchStatus.Present, entry.Value, digest, null, 0), digest: digest, holdsRecords: true);
         }
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(128L + 256L * context.Surfaces.Patches.Count));
         var localScope = ResidentScope(facts);
@@ -229,13 +229,17 @@ public sealed class MapScopedSurfaces
         borrow ? _facts.TryRecord(r, out record, out status) : _facts.CopyRecord(r, out record, out status);
     internal MapTopologyRecord? BorrowRecordById(string id) => _facts.RecordById(id);
     public IEnumerable<MapTopologyRecord> RecordsIn(MapPatchKey key) => _facts.CopyRecords(key);
+    /// <summary>The records of a read patch that the window holds, without a copy.</summary>
+    internal IEnumerable<MapTopologyRecord> BorrowRecordsIn(MapPatchKey key) => _facts.HeldRecords(key);
+    /// <summary>True for a patch that the window lies over. Any other patch gives heights and paint to its neighbours and is not drawn.</summary>
+    internal bool Meets(MapPatchKey key) => _facts.HasRead(key) && !_facts.IsAside(key);
     /// <summary>True when the acquisition recorded a read of <paramref name="key"/>, whatever its status.</summary>
     internal bool HasRead(MapPatchKey key) => _facts.HasRead(key);
     /// <summary>True when no patch at <paramref name="key"/> meets the window: the complete acquisition of a role without a
     /// limit of height or space never read it.</summary>
     internal bool HasNoPatchInWindow(MapPatchKey key, MapSurfaceRole role) =>
         Status == MapAcquireStatus.Complete && Scope.MinY is null && Scope.MaxY is null && Scope.SpaceIds is null &&
-        Scope.Roles.Contains(role) && !HasRead(key);
+        Scope.Roles.Contains(role) && Scope.DiscoverySurfaces?.Contains(key.SurfaceId) != false && !HasRead(key);
     internal bool TryAcquiredPatch(MapPatchKey key, out MapSurfacePatch? patch, out MapPatchStatus status)
     {
         patch = _facts.OwnedPatch(key);

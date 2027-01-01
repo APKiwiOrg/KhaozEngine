@@ -3,8 +3,11 @@ using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Physics;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Primitives;
 using KhaozEngine.Tests.MapDoc.Scene;
+using KhaozEngine.Tests.MapDoc.Storage;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc.Physics;
@@ -32,6 +35,17 @@ public class MapTerrainPhysicsTests
             Assert.Equal(8, terrain.Chunks.SelectMany(chunk => chunk.TriangleRoles).Count(role => role == MapFaceRole.Wall));
         }
         Assert.Equal(1, MapBoundarySurface.ThreadPatchWalks - before);
+    }
+
+    /// <summary>One wall takes its upper heights from a ceiling beside the window. Another stands in a patch read for one record, and the window does not hold its chains.</summary>
+    [Fact]
+    public void AWindow_GivesItsOwnWallsAndNoGroundBesideIt()
+    {
+        var view = MapScopedSurfaces.Acquire(MapDocumentSurfaceSource.Capture(WindowGroundFixtures.Document()), ScopeFixtures.Around(WorldFrame.Origin, 1, 0.5f, 0.25f), []);
+        using var terrain = MapTerrainPhysics.Compile(view, new());
+        string[] mine = [MapTerrainPhysics.PatchChunkPrefix(WindowGroundFixtures.Near), MapTerrainPhysics.StripChunkPrefix("wall")];
+        Assert.All(mine, prefix => Assert.Contains(terrain.Chunks, chunk => chunk.ChunkId.StartsWith(prefix, StringComparison.Ordinal)));
+        Assert.All(terrain.Chunks, chunk => Assert.Contains(mine, prefix => chunk.ChunkId.StartsWith(prefix, StringComparison.Ordinal)));
     }
 
     [Fact]

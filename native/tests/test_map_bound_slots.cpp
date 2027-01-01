@@ -40,6 +40,7 @@ class full_footprints {
                     {},
                     {}},
                    true);
+        facts.give_all(lattice);
     }
 
     acquisition_facts facts;

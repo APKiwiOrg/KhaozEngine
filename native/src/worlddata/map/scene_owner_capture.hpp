@@ -14,7 +14,7 @@ class scene_owner_capture {
                         std::string_view digest, scene_box world, scene_owners& output, scene_scan& scan,
                         scene_foliage_capture& foliage, const scene_observer& observer);
     void add_placement(prefab_placement value, map_tile_coord storage);
-    void add_globals();
+    void add_globals(const scene_owners::record_places& records);
     [[nodiscard]] effective_transform native_pose(scene_dependency_key name) const noexcept;
 
   private:

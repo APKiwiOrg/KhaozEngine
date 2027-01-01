@@ -952,9 +952,13 @@ class link_reader::work {
         return area;
     }
     void add_lights(const scene_owners& contents) {
-        for (const auto& [id, row] : lights_)
-            if (const auto light = contents.rows.find({"Light", id}); light != contents.rows.end())
-                result_->boxes.push_back({row, light->second.bounds});
+        for (const auto& [id, row] : lights_) {
+            const auto light = contents.rows.find({"Light", id});
+            if (light == contents.rows.end())
+                continue;
+            if (const auto& area = light->second.bounds; area)
+                result_->boxes.push_back({row, *area});
+        }
     }
     void add_areas() {
         for (auto& [thing, shape] : shapes_)

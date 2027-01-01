@@ -24,7 +24,8 @@ struct scene_key_less {
 struct scene_resource {
     scene_dependency_key key;
     map_tile_coord storage;
-    scene_box bounds;
+    /// Empty for a group that a window finds only through its links and rooms.
+    std::optional<scene_box> bounds;
     std::string digest;
     std::vector<scene_dependency_key> dependencies;
     std::optional<std::string_view> owner;
@@ -63,14 +64,16 @@ class scene_owners {
     using owner_map = std::map<std::string, scene_owner, ordinal_less>;
     using row_map = std::map<scene_dependency_key, scene_resource, scene_key_less>;
     using pose_map = std::map<scene_dependency_key, effective_transform, scene_key_less>;
+    /// The patch of each record on the map's own surfaces.
+    using record_places = std::map<std::string_view, patch_key_view, ordinal_less>;
 
     [[nodiscard]] std::string_view text(std::string_view value);
     [[nodiscard]] scene_dependency_key key(scene_dependency_key value);
     [[nodiscard]] std::pair<std::string_view, scene_owner&> start(scene_dependency_key name, map_tile_coord storage);
     void add_native(scene_dependency_key key, map_tile_coord storage, scene_box bounds, std::string_view digest);
-    void add_owned(scene_owner& owner, std::string_view id, scene_dependency_key key, scene_box bounds,
+    void add_owned(scene_owner& owner, std::string_view id, scene_dependency_key key, std::optional<scene_box> bounds,
                    std::span<const scene_dependency_key> dependencies, std::string digest);
-    void complete_edges(const scene_observer& observer);
+    void complete_edges(const record_places& records, const scene_observer& observer);
 
     owner_map owners;
     row_map rows;

@@ -147,6 +147,7 @@ class composed_session final : public acquisition_source {
     lattice_result<std::optional<effective_surface>> surface(std::string_view id) noexcept override;
     lattice_result<std::optional<std::span<const surface_incident_record>>>
     incidents(patch_key_view key) noexcept override;
+    lattice_result<bool> meets(const surface_patch& patch) noexcept override;
 
   private:
     void reserve(patch_key_view key);
@@ -261,6 +262,12 @@ composed_session::incidents(patch_key_view key) noexcept {
     if (generated_)
         return generated_->incidents(key);
     return std::optional<std::span<const surface_incident_record>>{};
+}
+
+lattice_result<bool> composed_session::meets(const surface_patch& patch) noexcept {
+    if (const auto at = data_->owners.find(patch.data().key.surface_id); at != data_->owners.end())
+        return native_patch_meets(*native_[at->second.group], patch);
+    return generated_ ? generated_->meets(patch) : false;
 }
 
 } // namespace

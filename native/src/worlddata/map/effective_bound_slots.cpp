@@ -120,7 +120,8 @@ std::vector<patch_key_view> collect_effective_bound_slots(const space_scope& sco
     for (const auto& [key, read] : facts.acquired_reads())
         if (read.patch)
             for (const auto& record : read.patch->data().records)
-                if (const auto* footprint = std::get_if<space_footprint>(&record.value))
+                if (const auto* footprint = std::get_if<space_footprint>(&record.value);
+                    footprint && facts.has_record({record.id, key}))
                     slots.footprint(*footprint);
     slots.floors();
     return slots.take();

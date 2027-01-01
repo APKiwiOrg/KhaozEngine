@@ -246,7 +246,7 @@ void report_family(map_kind family, const compared_content& counts, bool require
         declare({kind::links, kind::triangles});
         break;
     case map_kind::plants:
-        declare({kind::plants});
+        declare({kind::plants, kind::walls, kind::triangles});
         break;
     case map_kind::water:
         declare({kind::water_bodies});
@@ -271,6 +271,15 @@ void report_family(map_kind family, const compared_content& counts, bool require
     }
     MESSAGE(message.str());
     report_compared(name, counts);
+    if (require_present) {
+        constexpr std::size_t wall_probes = 5;
+        if (family == map_kind::far_wall || family == map_kind::far_strip || family == map_kind::plants)
+            CHECK_MESSAGE(counts[kind::walls] >= wall_probes,
+                          (std::string(name) + " needs a wall comparison at each physical crossing"));
+        if (family == map_kind::portal_link)
+            CHECK_MESSAGE(counts[kind::links] >= wall_probes,
+                          (std::string(name) + " needs link comparisons at the portal and opening"));
+    }
 }
 
 } // namespace map_window_oracle

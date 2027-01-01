@@ -757,8 +757,9 @@ The tooling call builds its own library on a miss.
 
 When both suites have ended, `Strict header` checks the precompiled headers of the development build
 (see [Strict header check](../native/README.md#strict-header-check)). It comes last, because the suites guard main and it
-does not. It has 20 minutes at most, and a slow machine needed 13. The issue of a red run names each function and source
-that it found.
+does not. The issue of a red run names each function and source that it found. It has 20 minutes at most. The same 356
+sources took 632 seconds on one hosted Mac and 792 on another. When a normal run passes 16 minutes, split the sources into
+two jobs and leave the limit as it is.
 
 ### Nightly Windows run
 

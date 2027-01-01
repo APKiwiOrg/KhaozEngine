@@ -34,7 +34,6 @@ internal sealed class AllocationRegion : IDisposable
                 $"{description}: allocation measurement must run in a collection defined with " +
                 "DisableParallelization = true, in an assembly that imports test-shared/AllocationMeasurement.props. " +
                 "The no-GC budget is process-wide, so a concurrent test invalidates the window.");
-        NativeImports.Link();
         lock (StartGate)
         {
             // A failed nested runtime start can discard the outer region's bookkeeping.
@@ -42,6 +41,7 @@ internal sealed class AllocationRegion : IDisposable
                 throw new AllocationMeasurementException(AllocationMeasurementRefusal.RegionAlreadyActive, description,
                     $"{description}: allocation measurement could not start because another no-GC region is active.")
                 { Budget = totalSize };
+            NativeImports.Link();
             bool started;
             try { started = GC.TryStartNoGCRegion(totalSize, disallowFullBlockingGC: false); }
             catch (InvalidOperationException error)

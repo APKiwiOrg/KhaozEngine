@@ -378,18 +378,24 @@ TEST_CASE("each member of a row in a reach page counts, and each row once") {
     }
 }
 
-TEST_CASE("a record without one of its rows behind a border is refused") {
+TEST_CASE("a record or a floor of a square without one of its rows is refused") {
     const auto map = map_in(yard());
     const auto models = models_of("yard");
     folder_budget budget;
     const auto files = written(*map, models, budget);
-    std::size_t taken = 0;
+    std::size_t taken = 0, floors = 0, own = 0;
     for (std::size_t at = 0; at < files.size(); ++at) {
         if (files[at].name.kind != folder_kind::reach)
             continue;
         for (const auto line : split(files[at].text, '\n')) {
-            if (!line.starts_with(R"(["in",)") || canonical_items(line)[3] != R"("record")")
+            if (!line.starts_with(R"(["in",)"))
                 continue;
+            const auto cells = canonical_items(line);
+            const bool floor = cells[3] == R"("patch")" && cells[4] != R"("exterior")";
+            if (!floor && cells[3] != R"("record")")
+                continue;
+            floors += floor ? 1 : 0;
+            own += cells[1] == cells[6] && cells[2] == cells[7] ? 1 : 0;
             CAPTURE(line);
             ++taken;
             auto fewer = files;
@@ -400,15 +406,56 @@ TEST_CASE("a record without one of its rows behind a border is refused") {
             const auto answer = check_folder_links(*map, fewer, models, budget);
             const auto* failure = std::get_if<check_failure>(&answer);
             REQUIRE(failure != nullptr);
-            const auto cells = canonical_items(line);
             const auto gap = failure->gap.value_or(link_gap{});
             CHECK(failure->kind.view() == "box");
-            CHECK(failure->name.view() == "record " + canonical_decoded(cells[4]));
+            auto name = "record " + canonical_decoded(cells[4]);
+            if (floor) {
+                const auto slot = canonical_items(cells[5]);
+                name = "patch " + canonical_decoded(slot[0]) + "/" + std::string(canonical_inside(slot[1])) + "/" +
+                       std::string(canonical_inside(slot[2]));
+            }
+            CHECK(failure->name.view() == name);
             CHECK(gap.fault == row_fault::missing);
             CHECK(gap.square == square_place{number(cells[1]), number(cells[2])});
         }
     }
-    CHECK(taken == 5);
+    CHECK(taken == 5 + floors);
+    CHECK(floors == 16);
+    CHECK(own == 5);
+}
+
+TEST_CASE("a row of a turned floor without its mark is refused, and so is a mark on another floor") {
+    const auto map = map_in(yard());
+    const auto models = models_of("yard");
+    folder_budget budget;
+    const auto files = written(*map, models, budget);
+    const folder_file name{folder_kind::reach, {0, 0}};
+    const auto page = std::ranges::find(files, name, &written_file::name);
+    REQUIRE(page != files.end());
+    struct marked_row {
+        std::string_view row;
+        std::string_view floor;
+    };
+    for (const auto& [row, floor] : {marked_row{R"(["in",0,0,"patch","b/ceiling",)", "patch b/ceiling/0/0"},
+                                     marked_row{R"(["in",0,0,"patch","ledge",)", "patch ledge/-1/0"}}) {
+        CAPTURE(floor);
+        const auto from = page->text.find(row);
+        REQUIRE(from != std::string::npos);
+        const auto line = page->text.substr(from, page->text.find('\n', from) - from);
+        constexpr std::string_view mark = R"(,"turned"])";
+        const auto other = line.ends_with(mark) ? line.substr(0, line.size() - mark.size()) + "]"
+                                                : line.substr(0, line.size() - 1) + std::string(mark);
+        auto wrong = files;
+        auto& text = wrong[static_cast<std::size_t>(page - files.begin())].text;
+        text = changed(page->text, {line, other});
+        auto& start = wrong.back().text;
+        start = changed(start, {reference(page->text), reference(text)});
+        const auto answer = check_folder_links(*map, wrong, models, budget);
+        const auto* failure = std::get_if<check_failure>(&answer);
+        REQUIRE(failure != nullptr);
+        CHECK(failure->name.view() == floor);
+        CHECK(failure->gap.value_or(link_gap{}).fault == row_fault::spare);
+    }
 }
 
 TEST_CASE("the floors of a plant layer and the room of a storey count behind a border") {
@@ -659,7 +706,7 @@ TEST_CASE("a page that does not lead to a name, or a name that is new, makes the
               "placement b/roof",
               {},
               [](linked_map& map) {
-                  for (auto& [row, area, borders] : map.links().boxes)
+                  for (auto& [row, area, borders, turned] : map.links().boxes)
                       if (row == link_name{placement, "b/roof"})
                           std::get<scene_box>(area).max_x += 0.01;
               },

@@ -57,11 +57,12 @@ class reach_finder {
         std::string_view id;
         std::string_view anchor = "null";
         bool patch = false;
+        bool turned = false;
     };
 
     template <typename Digest> void add(const named_row& row, const reach_area& area, const Digest& digest) {
         const auto home = square_->place;
-        if (!area.leaves(home))
+        if (!area.leaves(home) && !row.turned)
             return;
         const auto squares = area.squares();
         // Room for the row and for the older half of the list while it grows.
@@ -74,10 +75,11 @@ class reach_finder {
         entry.anchor = row.anchor;
         entry.kind = row.kind;
         entry.patch = row.patch;
+        entry.turned = row.turned;
         entry.digest = digest_bytes<short_digest>(digest());
         for (auto z = area.first.z; z <= area.last.z; ++z)
             for (auto x = area.first.x; x <= area.last.x; ++x)
-                if (entry.square = {x, z}; entry.square != home)
+                if (entry.square = {x, z}; entry.square != home || row.turned)
                     found_.rows.push_back(entry);
     }
 
@@ -176,11 +178,17 @@ class reach_finder {
                                                            .append(",")
                                                            .append(key.at("slotZ"))
                                                            .append("]"));
-        const auto points =
-            points_of(patch, sources_.frame(patch.key.surface_id), sources_.pose("Surface", patch.key.surface_id));
+        const auto& frame = sources_.frame(patch.key.surface_id);
+        const auto pose = sources_.pose("Surface", patch.key.surface_id);
         const auto count = found_.rows.size();
-        add({thing_kind::surface, key.at("surfaceId"), anchor, true}, area_of(std::span(&points, 1)),
-            [&] { return digests_->patch(row); });
+        const auto digest = [&] { return digests_->patch(row); };
+        if (const auto floor = key.at("surfaceId"); pieces_.settings.surface_digest(floor) != nullptr) {
+            const auto points = points_of(patch, frame, pose);
+            add({thing_kind::surface, floor, anchor, true}, area_of(std::span(&points, 1)), digest);
+        } else {
+            add({thing_kind::surface, floor, anchor, true, is_turned(pose)}, search_area(scope_, patch, frame, pose),
+                digest);
+        }
         const auto records = canonical_items(text.at("records"));
         for (std::size_t record = 0; record < records.size(); ++record)
             add_record(anchor, patch.records[record], records[record]);

@@ -202,7 +202,8 @@ enum class row_fault : std::uint8_t {
     lost_thing,
     new_thing,
     missing,
-    /// Nothing in the map asks for the row, or it leads to another square or patch than the thing has.
+    /// Nothing in the map asks for the row, or it leads to another square or patch than the thing has, or it has the
+    /// mark of a turned floor in the wrong place.
     spare,
     /// The right row with another box than the format text gives the thing, by whole centimetres.
     other_box

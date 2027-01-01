@@ -180,6 +180,8 @@ std::map<std::string, short_digest, std::less<>> pages::incoming(place square) c
     std::map<std::string, short_digest, std::less<>> result;
     if (const auto* page = reach(square))
         for (const auto& row : page->things_of(square)) {
+            if (row.owner == square)
+                continue;
             const auto kind = row.patch ? "patch" : thing_kind_names[static_cast<std::size_t>(row.kind)];
             std::string key = std::string(kind) + ":" + canonical_decoded(row.id);
             if (row.patch)

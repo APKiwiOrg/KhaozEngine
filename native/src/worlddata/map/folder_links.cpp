@@ -2,6 +2,7 @@
 
 #include "answer_errors.hpp"
 #include "building_intent.hpp"
+#include "composed_source.hpp"
 #include "effective_roofs.hpp"
 #include "folder_link_texts.hpp"
 #include "foliage.hpp"
@@ -290,6 +291,10 @@ class link_reader::work {
         const auto& generation = *std::get<std::shared_ptr<const scene_generation>>(captured);
         const budget_room room(budget_, real_bytes * static_cast<std::uint64_t>(generation.work().retained_bytes));
         add_lights(generation.contents());
+        // A floor without a square of its own is a row of the map, without a transform and without a room.
+        for (const auto& row : root_.surfaces())
+            if (row.id && !row.indoor_span && !poses_.contains(link_name{check_kind::surface, *row.id}))
+                in_settings_.insert(name({check_kind::surface, *row.id}));
         add_areas();
         add_plants(generation.foliage_metadata());
         return std::move(result_);
@@ -986,6 +991,10 @@ class link_reader::work {
             for (const auto& named : shape.linked)
                 if (const auto* found = shape_of(named); found != nullptr && !found->prism)
                     add_all(area, *found);
+            if (thing.kind == check_kind::patch && !in_settings_.contains(shape.parts.front().floor)) {
+                add_searched(shape, *area.wide);
+                continue;
+            }
             const bool alone = thing == shape.row;
             const bool borders = alone && thing.kind == check_kind::record && !shape.prism;
             if (alone && !area.moved && area.exact)
@@ -993,6 +1002,26 @@ class link_reader::work {
             else if (area.wide)
                 result_->boxes.push_back({shape.row, *area.wide, borders});
         }
+    }
+
+    /// The box of a patch of a floor in a square, as far around it as a search finds it.
+    void add_searched(const shape& patch, const scene_box& box) {
+        const auto& [frame, pose] = floors_.find(patch.parts.front().floor)->second;
+        const auto size = [](const lattice_unit& unit) {
+            return static_cast<double>(unit.numerator) / static_cast<double>(unit.denominator);
+        };
+        double farthest = 0;
+        for (const auto& corner : patch.points)
+            farthest =
+                std::max({farthest, std::abs(static_cast<double>(corner.x)), std::abs(static_cast<double>(corner.z))});
+        const fp::FpScope scope;
+        const auto reach =
+            search_reach(scope, {size(frame.cell_unit_metres), pose ? pose->scale : 1, pose ? farthest : 0});
+        constexpr auto infinity = std::numeric_limits<double>::infinity();
+        const scene_box wide{
+            std::nextafter(box.min_x - reach, -infinity), box.min_y, std::nextafter(box.min_z - reach, -infinity),
+            std::nextafter(box.max_x + reach, infinity),  box.max_y, std::nextafter(box.max_z + reach, infinity)};
+        result_->boxes.push_back({patch.row, wide, true, pose && pose->yaw_radians != 0});
     }
 
     void add_plants(const scene_foliage_metadata& metadata) {
@@ -1007,10 +1036,6 @@ class link_reader::work {
         const auto* plants = root_.foliage();
         if (plants == nullptr)
             return;
-        // A floor without a square of its own is a row of the map, without a transform and without a room.
-        for (const auto& row : root_.surfaces())
-            if (row.id && !row.indoor_span && !poses_.contains(link_name{check_kind::surface, *row.id}))
-                in_settings_.insert(name({check_kind::surface, *row.id}));
         add(0, metadata.placement_bounds());
         const fp::FpScope scope;
         std::int32_t number = 0;

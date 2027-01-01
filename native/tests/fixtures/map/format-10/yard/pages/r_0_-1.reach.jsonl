@@ -1,5 +1,11 @@
 {"formatVersion":10,"map":"yard","page":"reach","x":0,"z":-1}
+["in",0,-1,"patch","b/ceiling",["b/ceiling","0","0"],0,-1,590,-1394,2133,148,"247fb769154ab3a13804e81922452ce1","turned"]
+["in",0,-1,"patch","b/paint",["b/paint","0","0"],0,-1,677,-1084,1909,148,"b3ba25d8e8c41ada2b510a1bd78a411d","turned"]
+["in",0,-1,"patch","bath/pool-ceiling",["bath/pool-ceiling","0","0"],0,-1,-49,-2781,1046,-1686,"8c82c94f53b00a226c5a42b639f38b18","turned"]
+["in",0,-1,"patch","bath/pool-floor",["bath/pool-floor","0","0"],0,-1,-49,-2781,1046,-1686,"f9a89be502bce146a18d815511ffdd40","turned"]
 ["in",0,-1,"patch","exterior",["exterior","0","0"],0,-4,0,-3200,4000,0,"3b90c8c57161ed3fd4652a6cdf315f16"]
-["in",0,-1,"patch","ledge",["ledge","0","0"],-1,-1,0,-400,400,0,"bb9c09fb393aa8814927b41d077de621"]
+["in",0,-1,"patch","ledge",["ledge","-1","0"],-1,-1,-801,-801,401,401,"fe793d45322506c95662cf5c7c09e9d5"]
+["in",0,-1,"patch","ledge",["ledge","0","0"],-1,-1,-401,-801,801,401,"bb9c09fb393aa8814927b41d077de621"]
+["in",0,-1,"patch","prefab/b/Surface/deck%2Fdeck-support%2Ffloor",["prefab/b/Surface/deck%2Fdeck-support%2Ffloor","0","0"],0,-1,590,-1394,2133,148,"7c05e873e75d4f34253dcee215c79181","turned"]
 ["in",0,-1,"record","exterior-domain",["exterior","0","0"],0,-4,0,-3200,4000,0,"6b93128e3528b970aaa220fab72773c2"]
 {"end":true}

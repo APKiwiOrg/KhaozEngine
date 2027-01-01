@@ -1,6 +1,7 @@
 #include "folder_areas.hpp"
 
 #include "answer_errors.hpp"
+#include "composed_source.hpp"
 #include "exact_value.hpp"
 #include "ground_lattice.hpp"
 #include "int128.hpp"
@@ -270,6 +271,34 @@ reach_area with_borders(reach_area area) noexcept {
     area.first = {x.first, z.first};
     area.last = {x.last, z.last};
     return area;
+}
+
+reach_area search_area(const fp::FpScope& scope, const surface_patch_view& patch, const lattice_frame& frame,
+                       const std::optional<effective_transform>& pose) {
+    const auto corners = points_of(patch, frame, pose);
+    exact_value cell;
+    require(exact_value::make(frame.cell_unit_metres.numerator, frame.cell_unit_metres.denominator, cell));
+    searched_floor floor{cell.to_double(scope), 1, 0};
+    if (pose) {
+        // The rounding depends on the numbers beside this patch, so a patch that comes far away changes no other row.
+        const auto &first = corners.points.front(), &last = corners.points.back();
+        floor.scale = pose->scale;
+        floor.farthest_cell = farthest_cell({first.x, first.z, last.x, last.z});
+    }
+    const auto reach = search_reach(scope, floor);
+    constexpr auto infinity = std::numeric_limits<double>::infinity();
+    auto box = widened_box(corners);
+    box.min_x = std::nextafter(box.min_x - reach, -infinity);
+    box.min_z = std::nextafter(box.min_z - reach, -infinity);
+    box.max_x = std::nextafter(box.max_x + reach, infinity);
+    box.max_z = std::nextafter(box.max_z + reach, infinity);
+    return with_borders(widened_area(box));
+}
+
+bool is_turned(const std::optional<effective_transform>& pose) noexcept { return pose && pose->yaw_radians != 0; }
+
+double turned_reach(const scene_box& window) noexcept {
+    return std::max(window.max_x - window.min_x, window.max_z - window.min_z) / 2;
 }
 
 } // namespace khaoz::worlddata::map

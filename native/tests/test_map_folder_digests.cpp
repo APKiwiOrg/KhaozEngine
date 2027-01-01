@@ -372,7 +372,9 @@ std::string check_region(const khaoz::fp::FpScope& scope, map_files& files, cons
             CAPTURE(line);
             const auto kind = std::string(canonical_inside(row.kind));
             CHECK(things.digest(scope, kind, kind == "patch" ? row.anchor : row.id) == canonical_inside(row.digest));
-            reaching[{number(cells[1]), number(cells[2])}].push_back(row);
+            // A turned floor has a row in its own square too, and its ground has it in a digest already.
+            if (const place at{number(cells[1]), number(cells[2])}; at != owner)
+                reaching[at].push_back(row);
         }
 
     std::deque<std::string> digests;

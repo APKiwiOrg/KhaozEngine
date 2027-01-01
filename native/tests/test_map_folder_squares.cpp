@@ -135,6 +135,11 @@ TEST_CASE("a window reads what reaches into it and where its names stand") {
 
     // Names that the squares of the owners use are read too.
     const map_copy copy("yard");
+    // Without the floor that a search finds from there, nothing leads to the square in the north west.
+    const auto page = copy.read("pages/r_0_0.reach.jsonl");
+    const auto first = page.find(R"(["in",0,0,"patch","ledge")"), behind = page.find(R"(["in",0,0,"patch","prefab)");
+    REQUIRE(first < behind);
+    copy.save("pages/r_0_0.reach.jsonl", page.substr(0, first) + page.substr(behind));
     loaded_map before(copy.place());
     CHECK_FALSE(before->load(square_window{{0, 0}, {0, 0}}).has_value());
     CHECK(before.read() == std::vector<place>{{0, -4}, {0, -1}, {0, 0}});

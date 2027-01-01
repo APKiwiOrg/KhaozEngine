@@ -41,6 +41,8 @@ internal static class MapSurfaceSaveGuard
             if (surface.IndoorSpan is { } span && span.ParentSpace != original?.IndoorSpan?.ParentSpace)
                 ParentSpace(set, index, surface.Id, span);
         }
+        var reverseTargets = new Dictionary<string, MapSurfaceRef>(StringComparer.Ordinal);
+        foreach (MapSurfaceRef surface in reverseSurfaces) reverseTargets.TryAdd(surface.Id, surface);
         var changed = new SortedSet<MapPatchKey>(index.Baselines.Keys.Where(k => !set.Patches.ContainsKey(k)));
         foreach (var pair in set.Patches)
         {
@@ -72,7 +74,9 @@ internal static class MapSurfaceSaveGuard
             MapExactRect world = MapSurfaceRanges.World(MapSurfaceRanges.Rectangle(extent), owner.Frame);
             foreach (MapSurfaceRef surface in reverseSurfaces)
             {
-                MapSlotRect slots = MapSurfaceRanges.Slots(MapSurfaceRanges.Cells(world, surface.Frame));
+                var cells = MapPaintSearch.TargetId(surface) is { } targetId && reverseTargets.TryGetValue(targetId, out var target)
+                    ? MapPaintSearch.Cells(world, surface, target) : MapSurfaceRanges.Cells(world, surface.Frame);
+                MapSlotRect slots = MapSurfaceRanges.Slots(cells);
                 foreach (MapDirectoryPageRef dir in index.Covering(surface.Id, slots))
                 {
                     if (index.DirectoryCacheStatus(dir) != MapPatchStatus.Present ||

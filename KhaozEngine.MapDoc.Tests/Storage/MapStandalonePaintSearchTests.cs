@@ -53,6 +53,34 @@ public sealed class MapStandalonePaintSearchTests
             Assert.DoesNotContain(result.Patches, patch => patch.Key.SurfaceId == id);
     }
 
+    [Fact]
+    public void ATileWindow_LoadsTheFinePainterNeededAtItsEdge()
+    {
+        var document = MapDocumentFile.Load(Path.Combine(Fixtures, "fine-paint-fade.json"));
+        var ground = document.Surfaces.Patches[new("ground", 1, 0)].Clone();
+        ground.CellMinX = 48;
+        var paint = document.Surfaces.Patches[new("painter", 0, 0)].Clone();
+        paint.Key = new("painter", 2, 0);
+        paint.CellMinX = 2;
+        document.Surfaces.Patches.Clear();
+        document.Surfaces.Patches.Add(ground.Key, ground);
+        document.Surfaces.Patches.Add(paint.Key, paint);
+        document.Surfaces.Refs.RemoveAll(surface => surface.Id == "coarse-painter");
+        document.NativeResourceTransforms = [];
+
+        string directory = SurfaceStorageFixtures.SaveToTemp(document);
+        try
+        {
+            var loaded = MapDocumentFile.LoadTiled(directory, new MapTileRect(new(0, -1), new(0, -1)));
+            var result = MapDocumentSurfaceSource.Capture(loaded).FindPatches(new MapSurfaceScope(
+                WorldFrame.Origin, new(15.75f, -0.75f), new(16, -0.25f), null, null,
+                [MapSurfaceRole.SupportFloor, MapSurfaceRole.PaintOverride], null, new(MaxPageReads: 128)));
+            Assert.Equal(MapFindStatus.Complete, result.Status);
+            Assert.Contains(result.Patches, patch => patch.Key == paint.Key);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
     static IMapSurfaceSource Source(MapDocument document)
     {
         var transforms = (document.NativeResourceTransforms ?? []).ToDictionary(

@@ -13,11 +13,11 @@ struct searched_floor {
     double scale;
     double farthest_cell;
 };
-/// How far beside a window the search can find a patch of one floor, in metres of the world. On a floor with a pose
-/// half of the longer side of the window comes on top, because the search takes the box of the turned window.
 [[nodiscard]] exact_status local_search_rectangle(const membership_rect& world, space_pose pose,
                                                   const std::optional<space_pose>& from,
                                                   membership_rect& local) noexcept;
+/// How far beside a window the search can find a patch of one floor, in metres of the world. On a floor with a pose
+/// half of the longer side of the window comes on top, because the search takes the box of the turned window.
 [[nodiscard]] double search_reach(const fp::FpScope& scope, const searched_floor& floor) noexcept;
 /// The largest cell number of a patch.
 [[nodiscard]] double farthest_cell(const surface_slot_rect& cells) noexcept;

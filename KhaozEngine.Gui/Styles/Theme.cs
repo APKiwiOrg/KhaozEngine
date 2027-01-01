@@ -58,14 +58,15 @@ internal sealed class Theme
     /// <summary>The row of a text style, or of the longest known part of its name.</summary>
     internal int TextRow(string name, out bool known) => Row(_textRows, name, out known);
 
-    internal string RibbonText(string style, string suffix, string fallback)
+    internal string? FindPart(string style, string suffix, bool text = false)
     {
+        var rows = text ? _textRows : _styleRows;
         while (true)
         {
             string name = string.Concat(style, suffix);
-            if (_textRows.ContainsKey(name)) return name;
+            if (rows.ContainsKey(name)) return name;
             int dot = style.LastIndexOf('.');
-            if (dot < 0) return fallback;
+            if (dot < 0) return null;
             style = style[..dot];
         }
     }

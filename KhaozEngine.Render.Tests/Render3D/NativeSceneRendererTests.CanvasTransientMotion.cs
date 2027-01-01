@@ -48,6 +48,94 @@ public sealed partial class NativeSceneRendererTests
     public void VulkanCanvasMotionSettingsKeepControlTransitions() =>
         CanvasMotionSettingsKeepControlTransitions(new CppVulkanProvider().CreateHeadless().Device);
 
+    [MetalCandidateFact]
+    public void MetalCanvasRibbonsUseAuthoredCrestsAndText() =>
+        CanvasRibbonsUseAuthoredCrestsAndText(new CppMetalProvider().CreateHeadless().Device);
+
+    [NativeFact]
+    public void VulkanCanvasRibbonsUseAuthoredCrestsAndText() =>
+        CanvasRibbonsUseAuthoredCrestsAndText(new CppVulkanProvider().CreateHeadless().Device);
+
+    [MetalCandidateFact]
+    public void MetalCanvasToastIconsShareTheWrapLayout() =>
+        CanvasToastIconsShareTheWrapLayout(new CppMetalProvider().CreateHeadless().Device);
+
+    [NativeFact]
+    public void VulkanCanvasToastIconsShareTheWrapLayout() =>
+        CanvasToastIconsShareTheWrapLayout(new CppVulkanProvider().CreateHeadless().Device);
+
+    private static void CanvasRibbonsUseAuthoredCrestsAndText(IGpuDevice device)
+    {
+        using var owned = device;
+        using var surface = new CanvasBatchSurface(device, 236, 90);
+        using var folder = new ThemeCanvasFolder();
+        File.WriteAllBytes(folder.File("font.ttf"), KhaozEngine.Render2D.DefaultFont.Bytes);
+        File.WriteAllText(folder.File("theme.json"), """
+            {"format":1,"fonts":{"plain":{"file":"font.ttf"}},
+              "texts":{"text":{"font":"plain","size":16,"line":1,"color":"#ffffff"},
+                       "ribbon.title":{"size":24},"ribbon.text":{"size":24},
+                       "ribbon.alert.title":{"size":32},"ribbon.alert.text":{"size":32}},
+              "styles":{"box":{"rest":{"fill":"#000000"}},
+                        "ribbon":{"gap":8,"pad":0},
+                        "ribbon.crest":{"pad":8,"rest":{"fill":"#008000"}},
+                        "ribbon.alert.crest":{"pad":8,"rest":{"fill":"#400000"}}}}
+            """);
+        using var theme = WindowTheme.Attach(surface.Batch, folder.Library, "neutral");
+        var ribbon = new Ribbon { Bounds = new(8, 10, 220, 68) };
+        ribbon.Show(LocalizedText.Raw("Title"), LocalizedText.Raw("Body"), surface.White, "ribbon.alert.extra");
+        ribbon.Show(LocalizedText.Raw("Parent"), LocalizedText.Raw("Foot"), surface.White, "ribbon.other");
+        ribbon.Update(.3f);
+        void Draw()
+        {
+            ribbon.Draw(surface.Batch, surface.White, theme.Font("text"));
+            var rows = surface.Batch.OpenCanvas(out _)!;
+            string value = ribbon.Count == 2 ? "Title" : "Parent";
+            string detail = ribbon.Count == 2 ? "Body" : "Foot";
+            float em = ribbon.Count == 2 ? 32 : 24;
+            Assert.Equal(em, RecordedTextSize(rows, value));
+            Assert.Equal(em + 2, RecordedText(rows, detail).Top - RecordedText(rows, value).Top);
+        }
+        AssertCanvasRgb(surface, RenderMotionFrame(surface, theme, 0, Draw), 11, 13, 64, 0, 0);
+        ribbon.Update(4.4f);
+        byte[] inherited = RenderMotionFrame(surface, theme, 1, Draw);
+        AssertCanvasRgb(surface, inherited, 11, 13, 0, 128, 0);
+        AssertCanvasRgb(surface, inherited, 25, 25, 255, 255, 255);
+    }
+
+    private static void CanvasToastIconsShareTheWrapLayout(IGpuDevice device)
+    {
+        using var owned = device;
+        using var surface = new CanvasBatchSurface(device, 220, 140);
+        using var folder = new ThemeCanvasFolder();
+        folder.Write("""
+            "icons":{"font":"plain","names":{"mark":"0057"}},
+            "styles":{"box":{"rest":{"fill":"#000000"}},
+                      "toast":{"pad":4,"gap":6,"ink":"#00ff00"}}
+            """);
+        using var theme = WindowTheme.Attach(surface.Batch, folder.Library, "neutral");
+        theme.BeginFrame(surface.Width, surface.Height, 0);
+        var font = theme.Font("text");
+        var text = LocalizedText.Raw("Wide words");
+        float width = MathF.Ceiling(font.Measure(text.Resolve()).X) + 9;
+        var stack = new ToastStack();
+        var view = new ToastView(stack, font, new ToastTheme { Width = width, MinHeight = 1, Corner = OverlayCorner.TopLeft })
+            { Bounds = new(0, 0, 220, 140) };
+        void Draw() => view.Draw(surface.Batch, surface.White, font);
+
+        stack.ShowSticky(text, key: "sample");
+        byte[] plain = RenderMotionFrame(surface, theme, 0, Draw);
+        Rect bounds = view.GetToastBounds(0);
+        stack.ShowSticky(text, key: "sample", icon: "missing");
+        Assert.Equal(plain, RenderMotionFrame(surface, theme, 0, Draw));
+        Assert.Equal(bounds, view.GetToastBounds(0));
+
+        stack.Show(text, key: "sample", icon: "mark");
+        byte[] known = RenderMotionFrame(surface, theme, 0, Draw);
+        Rect wrapped = view.GetToastBounds(0);
+        Assert.True(wrapped.Height > bounds.Height);
+        AssertOverlayColor(surface, known, "Icon in the notice ink", new(wrapped.X, wrapped.Y, 21, 21), new Color(0, 1, 0));
+    }
+
     private static void CanvasPreservesKeyedNoticeEntrance(IGpuDevice device)
     {
         using var owned = device;

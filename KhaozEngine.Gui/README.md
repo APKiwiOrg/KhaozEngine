@@ -1508,6 +1508,11 @@ Themed ribbon text looks for `<style>.title` and `<style>.text`, then tries the 
 Themed item badges give up edge and badge padding before scaling five-digit counts down to 13 units.
 `TextInput` and `TextArea` use the optional `field.hint` ink for placeholders. An explicit placeholder color takes precedence.
 
+Named ribbon text sits in a vertically centered two-line block with a two-unit gap. A picture uses the nearest
+`<style>.crest` box and its margins when the theme supplies one. The crest and text move together.
+`ToastStack.Show` and `ShowSticky` accept an optional icon name. Themed notices reserve room for a
+known icon in the first line and wrap their text beside it. Unthemed notices omit the icon.
+
 A ribbon queues localized messages. Only `Update(realDt)` advances its timing. Pass picture bounds to place artwork independently
 of the box inset. Use `ThemeDraw.Label` to draw a caption with the box style's text and ink in the chosen state.
 

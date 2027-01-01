@@ -19,6 +19,9 @@ public sealed class Toast
     /// <summary>The message text, resolved through the localization catalog when drawn.</summary>
     public LocalizedText Message { get; init; }
 
+    /// <summary>The optional themed icon name.</summary>
+    public string? Icon { get; init; }
+
     /// <summary>The visual/semantic category.</summary>
     public ToastKind Kind { get; init; }
 

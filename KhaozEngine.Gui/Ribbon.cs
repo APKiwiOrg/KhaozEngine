@@ -16,8 +16,8 @@ public sealed class Ribbon
     private readonly Queue<Entry> _queue = new();
     private float _elapsed;
     private WindowTheme? _theme;
-    private WidgetPart _box, _title, _text;
-    private (Theme Theme, string Style, string Title, string Text) _inkStyles;
+    private WidgetPart _box, _title, _text, _crest;
+    private (Theme Theme, string Style, string Title, string Text, string? Crest) _styles;
 
     /// <summary>The caller's ribbon bounds.</summary>
     public Rect Bounds { get; set; }
@@ -68,18 +68,24 @@ public sealed class Ribbon
                 float opacity = steps.Enabled ? 1 : LegacyOpacity;
                 var box = paint.Begin(Bounds, entry.Style, StyleState.Rest, ref _box, opacity: opacity, padX: 8, padY: 6);
                 var theme = paint.HostTheme.Assets.Styles.Theme;
-                if (_inkStyles.Theme != theme || _inkStyles.Style != entry.Style)
-                    _inkStyles = (theme, entry.Style, theme.RibbonText(entry.Style, ".title", "text.heading"),
-                        theme.RibbonText(entry.Style, ".text", "text"));
-                var (_, _, titleStyle, textStyle) = _inkStyles;
+                if (_styles.Theme != theme || _styles.Style != entry.Style)
+                    _styles = (theme, entry.Style, theme.FindPart(entry.Style, ".title", text: true) ?? "text.heading",
+                        theme.FindPart(entry.Style, ".text", text: true) ?? "text", theme.FindPart(entry.Style, ".crest"));
+                var (_, _, titleStyle, textStyle, crestStyle) = _styles;
                 string titleValue = entry.Title.Resolve(), textValue = entry.Text.Resolve();
                 var (picture, title, text) = Layout(box.Content, entry.Picture, paint.Gap(entry.Style));
-                if (entry.Picture is { } image) paint.ContentPicture(box, picture, image, new(0, 0, 1, 1), Color.White);
+                if (entry.Picture is { } image)
+                {
+                    var crest = crestStyle is null ? box : paint.Begin(picture, crestStyle, StyleState.Rest, ref _crest, opacity: opacity);
+                    paint.ContentPicture(crest, crestStyle is null ? picture : crest.Content, image, new(0, 0, 1, 1), Color.White);
+                    if (crestStyle is not null) paint.End(crest);
+                }
                 if (titleStyle != "text.heading" || textStyle != "text")
                 {
                     float first = paint.TextSize(titleStyle, titleValue).Y, second = paint.TextSize(textStyle, textValue).Y;
-                    title = title with { Y = title.Y + (box.Content.Height - first - second) / 2, Height = first };
-                    text = text with { Y = title.Bottom, Height = second };
+                    float gap = first > 0 && second > 0 ? 2 * paint.VerticalUnit : 0;
+                    title = title with { Y = title.Y + (box.Content.Height - first - second - gap) / 2, Height = first };
+                    text = text with { Y = title.Bottom + gap, Height = second };
                 }
                 paint.Label(box, title, titleStyle, titleValue, ref _title, ThemeTextAnchor.Left);
                 paint.Label(box, text, textStyle, textValue, ref _text, ThemeTextAnchor.Left);

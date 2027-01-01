@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+using KhaozEngine.Gui.Styles;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.App;
@@ -40,6 +42,19 @@ namespace KhaozEngine.Tests.Gui
             p.Update(Frame(at, false)); field.Update(p, InputState.Empty, 0f);
             p.Update(Frame(at, true)); field.Update(p, InputState.Empty, 0f);
             p.Update(Frame(at, false)); field.Update(p, InputState.Empty, 0f);
+        }
+
+        [Fact]
+        public void Named_hint_ink_keeps_its_alpha_and_a_missing_name_leaves_the_field_default()
+        {
+            using var fixture = new ThemeFixture();
+            fixture.WriteTheme(JsonNode.Parse("""
+                {"format":1,"extends":"plain","styles":{"field.hint":{"ink":"#ff000099"}}}
+                """)!);
+            var authored = new ThemeStyles(fixture.Read(), notices: null);
+            var plain = new ThemeStyles(new ThemeLibrary(), ThemeLibrary.Plain);
+            Assert.Equal(new Vector4(1, 0, 0, .6f), authored.HintInk(StyleState.Rest));
+            Assert.Null(plain.HintInk(StyleState.Rest));
         }
 
         [Fact]

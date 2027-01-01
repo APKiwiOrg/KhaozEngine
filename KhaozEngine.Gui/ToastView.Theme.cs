@@ -46,12 +46,17 @@ public sealed partial class ToastView
         Vector4 pad = new(Theme.PaddingX, Theme.PaddingY, Theme.PaddingX, Theme.PaddingY);
         if (metrics.HasPad && Theme.PaddingX == 8) { pad.X = metrics.Pad.X; pad.Z = metrics.Pad.Z; }
         if (metrics.HasPad && Theme.PaddingY == 6) { pad.Y = metrics.Pad.Y; pad.W = metrics.Pad.W; }
+        var font = WidgetPaint.PartFont(Measurer as SpriteFont, _themeBatch, style)!;
+        var face = font.CanvasSource!.Get();
+        var theme = WidgetPaint.FindTheme(Measurer as SpriteFont, _themeBatch)!;
+        float icon = toast.Icon is { } name && theme.Assets.Styles.Theme.Letter(name) != Styles.Theme.NoLetter
+            ? face.Format.Size / face.PixelsPerUnit : 0;
         return new(
             Theme.Width == 200 ? MathF.Max(Theme.Width, metrics.Minimum.X) : Theme.Width,
             Theme.MinHeight == 36 ? MathF.Max(metrics.Minimum.Y, 1) : Theme.MinHeight,
             pad,
             Theme.Gap == 4 && metrics.Gap > 0 ? metrics.Gap : Theme.Gap,
-            WidgetPaint.PartFont(Measurer as SpriteFont, _themeBatch, style)!);
+            font, icon, icon > 0 ? metrics.Gap : 0);
     }
 
     private void DrawThemed(WidgetPaint paint)
@@ -101,8 +106,14 @@ public sealed partial class ToastView
             ToastLayout layout = Layout(toast);
             var box = paint.Begin(bounds, ToastStyle(toast.Kind), WidgetPaint.State(hovered: hovered), ref part.Body);
             string text = toast.Message.Resolve();
-            Rect content = new(bounds.X + layout.Pad.X, bounds.Y + layout.Pad.Y, layout.TextWidth,
-                Math.Max(0, bounds.Height - layout.Vertical));
+            Rect content = new(bounds.X + layout.Pad.X + layout.IconWidth, bounds.Y + layout.Pad.Y,
+                layout.TextWidth, Math.Max(0, bounds.Height - layout.Vertical));
+            if (layout.IconSize > 0)
+            {
+                float block = MeasureToastText(toast, layout);
+                paint.Icon(box, toast.Icon!, new(content.X - layout.IconWidth,
+                    content.Y + (content.Height - block) / 2, layout.IconSize, layout.Font.LineHeight));
+            }
             paint.Label(box with { Content = content }, text, ref part.Body, ThemeTextAnchor.Left, wrap: true);
             if (!toast.IsSticky)
             {
@@ -118,9 +129,11 @@ public sealed partial class ToastView
         paint.EndMotion(layered);
     }
 
-    private readonly record struct ToastLayout(float Width, float Minimum, Vector4 Pad, float Gap, ITextMeasurer Font)
+    private readonly record struct ToastLayout(float Width, float Minimum, Vector4 Pad, float Gap, ITextMeasurer Font,
+        float IconSize = 0, float IconGap = 0)
     {
-        internal float TextWidth => Width - Pad.X - Pad.Z;
+        internal float IconWidth => IconSize + IconGap;
+        internal float TextWidth => Width - Pad.X - Pad.Z - IconWidth;
         internal float Vertical => Pad.Y + Pad.W;
     }
 }

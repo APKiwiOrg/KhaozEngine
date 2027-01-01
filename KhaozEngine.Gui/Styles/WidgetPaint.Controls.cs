@@ -85,8 +85,15 @@ internal readonly partial struct WidgetPaint
         float width = MathF.Min(content.Width, desired);
         float x = content.X + (content.Width - width) / 2;
         if (side > 0 && Icon(box, icon!, new(x, content.Y, side, content.Height)))
-            box = box with { Content = new(x + side + gap, content.Y, width - side - gap, content.Height) };
-        endsWithDots |= labelWidth > box.Content.Width;
+        {
+            endsWithDots = !WidgetMetrics.LabelFits(desired, content.Width);
+            box = box with { Content = new(x + side + gap, content.Y,
+                endsWithDots ? width - side - gap : labelWidth, content.Height) };
+        }
+        else if (WidgetMetrics.LabelFits(labelWidth, content.Width))
+            box = box with { Content = content with { Width = MathF.Max(content.Width, labelWidth) } };
+        else
+            endsWithDots = true;
         Label(box, text, ref part, scale: scale, endsWithDots: endsWithDots);
         End(box);
     }

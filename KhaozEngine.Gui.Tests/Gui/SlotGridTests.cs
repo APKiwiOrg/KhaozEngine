@@ -53,6 +53,13 @@ namespace KhaozEngine.Tests.Gui
         }
 
         [Fact]
+        public void Badge_floor_keeps_thirteen_units_and_respects_an_explicit_smaller_scale()
+        {
+            Assert.Equal(13, 15 * SlotGrid.BadgeMinimum(1, 15), precision: 4);
+            Assert.Equal(.6f, SlotGrid.BadgeMinimum(.6f, 15));
+        }
+
+        [Fact]
         public void Rows_is_ceil_count_over_columns()
         {
             Assert.Equal(6, Grid().Rows);

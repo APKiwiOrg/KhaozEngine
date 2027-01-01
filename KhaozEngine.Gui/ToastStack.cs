@@ -38,7 +38,7 @@ public sealed class ToastStack
     /// update (e.g. "reconnecting" then "connected") stays pinned at its original slot. A <c>null</c> key never
     /// replaces anything: unkeyed toasts always coexist and the new one is inserted at the front.
     /// </summary>
-    public Toast Show(LocalizedText message, ToastKind kind = ToastKind.Standard, float? duration = null, string? key = null)
+    public Toast Show(LocalizedText message, ToastKind kind = ToastKind.Standard, float? duration = null, string? key = null, string? icon = null)
     {
         float resolvedDuration = duration ?? DefaultDuration;
         var toast = new Toast
@@ -48,6 +48,7 @@ public sealed class ToastStack
             Duration = resolvedDuration,
             Remaining = resolvedDuration,
             Key = key,
+            Icon = icon,
         };
 
         if (key is not null)
@@ -68,8 +69,8 @@ public sealed class ToastStack
     }
 
     /// <summary>Convenience for <see cref="Show"/> with a sticky (non-expiring) duration. See <see cref="Toast.IsSticky"/>.</summary>
-    public Toast ShowSticky(LocalizedText message, ToastKind kind = ToastKind.Standard, string? key = null) =>
-        Show(message, kind, 0f, key);
+    public Toast ShowSticky(LocalizedText message, ToastKind kind = ToastKind.Standard, string? key = null, string? icon = null) =>
+        Show(message, kind, 0f, key, icon);
 
     /// <summary>Remove this exact toast instance. Returns <c>false</c> if it is not currently active.</summary>
     public bool Dismiss(Toast toast) => _active.Remove(toast);

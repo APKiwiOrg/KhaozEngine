@@ -27,6 +27,8 @@ internal readonly record struct WidgetMetrics(Vector4 Pad, Vector2 Minimum, floa
             look.Min * units, look.Gap * units.X, look.HasPad);
     }
 
+    internal static bool LabelFits(float desired, float available) => desired - available <= 1f / 64;
+
     internal static Rect FitSides(Rect outer, Rect content, float desired, float minimum)
     {
         float extra = System.MathF.Max(0, desired - content.Width);

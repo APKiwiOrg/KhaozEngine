@@ -996,9 +996,10 @@ proof alone. Every accepted Drop retains its proving route. Policy selection rea
 
 An analytic face contributes a strip when its authored XZ triangle and the column overlap by at most that
 face's recorded drift on a column axis or an authored edge normal. The comparison uses exact projections
-against the fixed column. A strip cannot veto a candidate direction. If the represented steep seeds form
-separate chains, the certificate rebuilds its topology using faces that extend beyond their drift in at least
-one touched column. The source and landing must still take part in that topology. The represented column
+against the fixed column. A strip cannot veto a direction during the candidate scan. The steep-band lookup
+still treats the source column as ambiguous when its body-radius neighbourhood reaches two steep components.
+If the represented steep seeds form separate chains, the certificate rebuilds its topology using faces that
+extend beyond their drift in at least one touched column. The source and landing must still take part in that topology. The represented column
 rows and every face on the way remain available for coverage, live comparison and path world records.
 
 Format 4 stores the ordered candidate list as canonical unsigned LEB128 counts and ZigZag LEB128 deltas of flattened
@@ -1022,8 +1023,9 @@ include the added owners, key sources and authored points under the same sorted 
 requires every authored vertex to be a single-precision triple within the stored drift of its represented vertex,
 bounds references by the represented reference budget below, and rejects unused table rows and unconsumed bytes
 as before. The workload digest also binds the flag, so a versioned block cannot be read as the unversioned
-layout. A flagged file with another encoding version loads as `UnsupportedFormat`. Encoding 6 uses the same
-layout as encoding 5 and requires a rebake of drifted files so they use the current terrain descent verdicts.
+layout. An engine identity mismatch returns `EngineChanged` before reading the evidence. With the same engine
+identity, a flagged file with encoding 5 returns `UnsupportedFormat`. Encoding 6 preserves that layout and
+requires a rebake of drifted files so they use the current terrain descent verdicts.
 Previously cut navigation squares use their own format and can still be read. Recut those squares from the
 new bake to use its recovered links. Enabled profiles require legal Stair/Drop shapes and positive non-aquatic
 OrdinaryContact Drop permission. Loading uses stored candidates and verdicts.

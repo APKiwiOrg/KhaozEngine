@@ -3,10 +3,13 @@
 #include "map_window_oracle_observations.hpp"
 #include "map_window_oracle_paint.hpp"
 #include "map_window_oracle_plants.hpp"
+#include "map_window_oracle_raw.hpp"
 #include "map_window_oracle_records.hpp"
 #include "map_window_oracle_seats.hpp"
 #include "map_window_oracle_water.hpp"
 
+#include "worlddata/map/refusal_error.hpp"
+#include "worlddata/map/terrain_boundary.hpp"
 #include "worlddata/map/terrain_canonical.hpp"
 
 #include "common/fp_scope.hpp"
@@ -18,6 +21,8 @@
 #include <bit>
 #include <cstdint>
 #include <iomanip>
+#include <map>
+#include <memory_resource>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -171,6 +176,87 @@ std::optional<std::string> first_difference(std::string_view kind, const Rows& n
 terrain_canonical_result terrain(const scoped_scene& scene) {
     const scene_acquisition_admission admission(scene.limits());
     return capture_terrain(scene.surface_view(), admission);
+}
+
+using wall_faces_result = std::variant<std::pmr::vector<terrain_canonical_face>, refusal>;
+
+wall_faces_result authored_wall_faces(const scoped_scene& whole, std::span<const record_ref> walls) {
+    auto& memory = *std::pmr::new_delete_resource();
+    std::pmr::vector<terrain_canonical_face> result(&memory);
+    if (walls.empty())
+        return result;
+    const auto context = whole.product().context().source();
+    const authored_topology raw(context, whole.surface_view().scope);
+    const auto& view = raw.view();
+    const khaoz::fp::FpScope fp;
+    const scene_acquisition_admission admission(whole_limits());
+    auto work = admission.begin();
+    const auto chain = [&](record_ref ref) {
+        const auto row = view.record(ref);
+        return row.record ? std::get_if<boundary_chain>(&row.record->value) : nullptr;
+    };
+    terrain_wall_sources sources(work, memory, walls.size());
+    for (const auto& ref : walls) {
+        const auto row = view.record(ref);
+        const auto& strip = std::get<wall_strip>(row.record->value);
+        sources.add(chain(strip.lower_chain));
+        sources.add(chain(strip.upper_chain));
+    }
+    try {
+        sources.index();
+        for (const auto& ref : walls) {
+            const auto row = view.record(ref);
+            const auto& strip = std::get<wall_strip>(row.record->value);
+            const auto* lower = chain(strip.lower_chain);
+            const auto* upper = chain(strip.upper_chain);
+            if (!lower || !upper)
+                return refusal(refusal_reason::reference_missing).record_id(ref.id);
+            auto scratch = work.subscope();
+            capture_terrain_wall(fp, view, ref.id, strip, *lower, *upper, sources, scratch, result, memory);
+        }
+    } catch (const refusal_error& error) {
+        return error.detail;
+    }
+    return result;
+}
+
+std::optional<std::string> missing_wall_face(std::span<const terrain_canonical_face> expected,
+                                             const terrain_canonical& scene) {
+    for (const auto& row : expected) {
+        const auto at = std::ranges::lower_bound(scene.rows, row.key, {}, [](const auto* face) { return face->key; });
+        if (at == scene.rows.end() || (*at)->key != row.key || !same_face(&row, *at)) {
+            std::ostringstream detail;
+            detail << "authored wall face ";
+            add_face(detail, &row);
+            return detail.str();
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> missing_ground_faces(std::span<const ground_cell_faces> expected,
+                                                const terrain_canonical& scene) {
+    using cell_key = std::pair<patch_key_view, std::int32_t>;
+    const auto before = [](const cell_key& left, const cell_key& right) {
+        const auto patch_order = key_compare(left.first, right.first);
+        return patch_order == 0 ? left.second < right.second : patch_order < 0;
+    };
+    std::map<cell_key, std::int64_t, decltype(before)> counts(before);
+    for (const auto* face : scene.rows)
+        if (face->key.patch)
+            ++counts[{*face->key.patch, face->key.primitive}];
+    for (const auto& cell : expected) {
+        const auto at = counts.find({cell.patch, cell.cell});
+        const auto actual = at == counts.end() ? 0 : at->second;
+        if (actual != cell.faces) {
+            std::ostringstream detail;
+            detail << "authored ground ";
+            add_patch(detail, cell.patch);
+            detail << " cell=" << cell.cell << " faces=" << actual << '/' << cell.faces;
+            return detail.str();
+        }
+    }
+    return std::nullopt;
 }
 
 bool intersects_window(const space_patch_read& patch, const effective_surface& floor, const scene_scope& scope) {
@@ -424,6 +510,21 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         }
         const auto& narrow_faces = std::get<terrain_canonical>(narrow_terrain);
         const auto& whole_faces = std::get<terrain_canonical>(whole_terrain);
+        if (const auto missing_face = missing_ground_faces(authored.ground, narrow_faces))
+            return with_cut({outcome::difference, describe(window) + " narrow " + *missing_face});
+        if (const auto missing_face = missing_ground_faces(authored.ground, whole_faces))
+            return with_cut({outcome::difference, describe(window) + " whole " + *missing_face});
+
+        const auto raw_walls = authored_wall_faces(*expected.scene, authored.walls);
+        if (const auto* failure = std::get_if<refusal>(&raw_walls))
+            return with_cut({outcome::difference, describe(window) + " authored wall refused reason=" +
+                                                      std::to_string(static_cast<unsigned>(failure->reason))});
+        const auto& faces = std::get<std::pmr::vector<terrain_canonical_face>>(raw_walls);
+        if (const auto missing_face = missing_wall_face(faces, narrow_faces))
+            return with_cut({outcome::difference, describe(window) + " narrow lacks " + *missing_face});
+        if (const auto missing_face = missing_wall_face(faces, whole_faces))
+            return with_cut({outcome::difference, describe(window) + " whole lacks " + *missing_face});
+
         const auto footprint = window_with_rim(whole_view_snapshot);
         const auto displayed_narrow = visible_faces(narrow_faces, narrow_view, footprint);
         const auto displayed_whole = visible_faces(whole_faces, whole_view_snapshot, footprint, outside);
@@ -435,7 +536,7 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
             return with_cut({outcome::difference, describe(window) + ' ' + *link});
         narrow_hidden_walls = off_window_walls(narrow_faces, displayed_narrow);
         whole_hidden_walls = off_window_walls(whole_faces, displayed_whole);
-        if (auto paint_delta = compare_paint(*actual.scene, *expected.scene, footprint, outside, cut)) {
+        if (auto paint_delta = compare_paint(*actual.scene, *expected.scene, footprint, outside, cut, faces)) {
             paint_delta->description = describe(window) + ' ' + paint_delta->description;
             if (paint_delta->result != outcome::paint_outside)
                 return with_cut(std::move(*paint_delta));

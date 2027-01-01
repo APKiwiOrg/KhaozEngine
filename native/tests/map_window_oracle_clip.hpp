@@ -25,6 +25,7 @@ struct terrain_cut_area {
     std::size_t triangles{};
     bool expects_triangles{};
     std::size_t soft_patches{};
+    std::optional<std::string> coverage_problem{};
 };
 
 [[nodiscard]] terrain_cut_area measure_terrain_cut(rendered_window answer,

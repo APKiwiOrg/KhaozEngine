@@ -232,10 +232,23 @@ bool matches_without_outside_paint(const scoped_scene& whole, const painted_rows
     return prepared && !mesh_difference(narrow, window_rows(prepared->model, window, outside));
 }
 
+std::optional<std::string> missing_rendered_wall(const terrain_window_mesh& mesh,
+                                                 std::span<const terrain_canonical_face> walls) {
+    for (const auto& wall : walls) {
+        if (terrain_base_material(wall.paint) == 0)
+            continue;
+        if (std::ranges::find(mesh.mesh.triangles, wall.key, &terrain_triangle_row::face) == mesh.mesh.triangles.end())
+            return "wall " + std::string(wall.key.owner) + " face " + std::to_string(wall.key.primitive) +
+                   " is absent from the drawn mesh";
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped_scene& whole, const scene_box& window,
-                                        std::span<const patch_key_view> outside, terrain_cut_count& cut) {
+                                        std::span<const patch_key_view> outside, terrain_cut_count& cut,
+                                        std::span<const terrain_canonical_face> walls) {
     const auto expected = mesh(whole, whole.product().paint_regions());
     const auto actual = mesh(narrow, narrow.product().paint_regions());
     if (const auto* error = std::get_if<refusal>(&expected)) {
@@ -257,6 +270,11 @@ std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped
     }
     const auto& narrow_mesh = std::get<prepared_mesh>(actual);
     const auto& whole_mesh = std::get<prepared_mesh>(expected);
+    if (const auto missing = missing_rendered_wall(narrow_mesh.model, walls))
+        return comparison{outcome::difference, "narrow " + *missing};
+    if (const auto missing = missing_rendered_wall(whole_mesh.model, walls))
+        return comparison{outcome::difference, "whole " + *missing};
+
     const auto scope = narrow.surface_view().scope;
     const auto narrow_cut = measure_terrain_cut({narrow_mesh.input, narrow_mesh.model}, scope);
     const auto whole_cut = measure_terrain_cut({whole_mesh.input, whole_mesh.model}, scope);
@@ -271,6 +289,10 @@ std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped
              << " material-hidden narrow=" << narrow_cut.material_hidden << " whole=" << whole_cut.material_hidden;
         return comparison{outcome::difference, text.str()};
     }
+    if (narrow_cut.coverage_problem)
+        return comparison{outcome::difference, "narrow " + *narrow_cut.coverage_problem};
+    if (whole_cut.coverage_problem)
+        return comparison{outcome::difference, "whole " + *whole_cut.coverage_problem};
     const auto given = window_rows(narrow_mesh.model, window, {});
     const auto wanted = window_rows(whole_mesh.model, window, outside);
     const auto first = mesh_difference(given, wanted);

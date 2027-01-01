@@ -29,8 +29,16 @@ struct paired_link_views {
 [[nodiscard]] std::optional<std::string> compare_visible_links(const paired_link_views& views, const space_scope& scope,
                                                                compared_content& compared);
 
+struct ground_cell_faces {
+    patch_key_view patch;
+    std::int32_t cell;
+    std::int64_t faces;
+};
+
 struct solid_topology_check {
     std::string missing;
+    std::vector<record_ref> walls;
+    std::vector<ground_cell_faces> ground;
     std::vector<std::string> format9_undiscovered;
 };
 

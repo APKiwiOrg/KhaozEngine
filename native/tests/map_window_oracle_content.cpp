@@ -35,9 +35,8 @@ class window_geometry {
   public:
     explicit window_geometry(const space_scope& scope)
         : storage_(*std::pmr::new_delete_resource()), math_(*std::pmr::new_delete_resource()) {
-        membership_rect rectangle{};
-        ready_ = scope_rectangle(scope, rectangle) == exact_status::ok;
-        box_ = {wide(rectangle.minimum), wide(rectangle.maximum)};
+        ready_ = scope_rectangle(scope, rectangle_) == exact_status::ok;
+        box_ = {wide(rectangle_.minimum), wide(rectangle_.maximum)};
     }
 
     bool hits(std::span<const exact_xz> polygon) {
@@ -75,9 +74,10 @@ class window_geometry {
         return hits_cells(view, footprint.lattice, footprint.slot_cells);
     }
 
-    bool meets_ground(const effective_surface& floor, const surface_patch_view& patch) {
+    std::vector<std::int32_t> ground_cells(const effective_surface& floor, const surface_patch_view& patch) {
+        std::vector<std::int32_t> result;
         if (!hits_patch(floor, patch))
-            return false;
+            return result;
         const auto width = static_cast<std::size_t>(patch.rectangle.width);
         for (std::size_t at = 0; at < patch.cells.size(); ++at) {
             if ((patch.presence[at / 64] & (std::uint64_t{1} << (at % 64))) == 0 ||
@@ -88,9 +88,9 @@ class window_geometry {
             const auto slot = z * static_cast<std::int32_t>(slot_cells_per_side) + x;
             const auto cell = authored_cell(fp_, floor, patch.key, slot);
             if (const auto* points = std::get_if<cell_polygon>(&cell); points && hits_area(*points))
-                return true;
+                result.push_back(slot);
         }
-        return false;
+        return result;
     }
 
     bool hits_chain(const map_effective_view& view, record_ref ref) { return hits_polyline(chain_points(view, ref)); }
@@ -159,6 +159,12 @@ class window_geometry {
     bool hits_area(std::span<const exact_xz> polygon) {
         if (!ready_)
             return false;
+        const auto bounds = polygon_extent(polygon);
+        if (rectangle_.minimum.x >= bounds.maximum.x || bounds.minimum.x >= rectangle_.maximum.x ||
+            rectangle_.minimum.z >= bounds.maximum.z || bounds.minimum.z >= rectangle_.maximum.z)
+            return false;
+        if (rectangle_.covers(bounds))
+            return true;
         std::vector<wide_xz> points;
         points.reserve(polygon.size());
         for (const auto point : polygon)
@@ -243,6 +249,7 @@ class window_geometry {
     water_exact_storage storage_;
     paint::arithmetic math_;
     water_geometry::bounds box_;
+    membership_rect rectangle_{};
     bool ready_ = false;
 };
 
@@ -360,7 +367,8 @@ bool holds_ground(const map_effective_view& view, patch_key_view key) {
 }
 
 void require_authored_ground(std::ostringstream& errors, window_geometry& window, const authored_topology& raw,
-                             const map_effective_view& narrow, const map_effective_view& whole) {
+                             const map_effective_view& narrow, const map_effective_view& whole,
+                             std::vector<ground_cell_faces>& required) {
     const auto& inventory = raw.view();
     for (const auto& row : inventory.reads) {
         const auto* floor = inventory.surface(row.key.surface_id);
@@ -370,15 +378,29 @@ void require_authored_ground(std::ostringstream& errors, window_geometry& window
         if (role == surface_role::paint_override ||
             std::ranges::find(inventory.scope.roles, role) == inventory.scope.roles.end())
             continue;
+        const auto patch = row.payload->data();
+        const auto cells = window.ground_cells(*floor, patch);
+        if (cells.empty())
+            continue;
         const auto in_narrow = holds_ground(narrow, row.key);
         const auto in_whole = holds_ground(whole, row.key);
-        if ((in_narrow && in_whole) || !window.meets_ground(*floor, row.payload->data()))
+        if (!in_narrow || !in_whole) {
+            errors << " missing authored ground " << row.key.surface_id << '/' << row.key.slot_x << '/'
+                   << row.key.slot_z
+                   << (in_narrow  ? " whole"
+                       : in_whole ? " narrow"
+                                  : " narrow and whole")
+                   << ';';
             continue;
-        errors << " missing authored ground " << row.key.surface_id << '/' << row.key.slot_x << '/' << row.key.slot_z
-               << (in_narrow  ? " whole"
-                   : in_whole ? " narrow"
-                              : " narrow and whole")
-               << ';';
+        }
+        for (const auto cell : cells) {
+            const auto count = count_acquired_cell_faces(floor->ground, patch, cell);
+            if (const auto* faces = std::get_if<std::int64_t>(&count))
+                required.push_back({row.key, cell, *faces});
+            else
+                errors << " authored ground cell counts refused for " << row.key.surface_id << '/' << row.key.slot_x
+                       << '/' << row.key.slot_z << " cell=" << cell << ';';
+        }
     }
 }
 
@@ -445,7 +467,7 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
     window_geometry window(scope.surfaces);
     std::ostringstream ground_errors;
     if (walls && !scope.surfaces.min_y && !scope.surfaces.max_y && !scope.surfaces.space_ids)
-        require_authored_ground(ground_errors, window, raw, narrow_view, whole_view);
+        require_authored_ground(ground_errors, window, raw, narrow_view, whole_view, result.ground);
     result.missing = ground_errors.str();
     for (const auto& row : inventory.records) {
         const auto found = inventory.record(row.reference);
@@ -457,11 +479,18 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
               std::holds_alternative<space_footprint>(record.value)) &&
              !rooms))
             continue;
-        if (narrow_view.record_witness(record.id) && whole_view.record_witness(record.id))
+        const bool in_narrow = narrow_view.record_witness(record.id) != nullptr;
+        const bool in_whole = whole_view.record_witness(record.id) != nullptr;
+        const bool wall = std::holds_alternative<wall_strip>(record.value);
+        if (in_narrow && in_whole && !wall)
             continue;
         const auto* owner = prefab_for_record(root, record.id);
         if (!record_geometry_hits(window, inventory, row, record, owner != nullptr))
             continue;
+        if (in_narrow && in_whole) {
+            result.walls.push_back(row.reference);
+            continue;
+        }
         const bool porch_kind = std::holds_alternative<wall_strip>(record.value) ||
                                 std::holds_alternative<vertical_link>(record.value) ||
                                 std::holds_alternative<prism_domain>(record.value);

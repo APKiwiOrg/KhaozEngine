@@ -7,9 +7,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iomanip>
+#include <limits>
 #include <map>
 #include <memory_resource>
 #include <set>
@@ -162,6 +164,59 @@ std::optional<std::string> area_difference(const clipped_surface& narrow, const 
     return std::nullopt;
 }
 
+double local_rounding(const khaoz::fp::FpScope& fp, paint::arithmetic& math, const terrain_canonical_face& face) {
+    float maximum = 0;
+    for (const auto& point : face.triangle) {
+        const auto x = math.subtract(wide_rational::from(point.x), wide_rational::from(face.anchor.x));
+        const auto z = math.subtract(wide_rational::from(point.z), wide_rational::from(face.anchor.z));
+        maximum = std::max(maximum, static_cast<float>(std::abs(x.to_double(fp))));
+        maximum = std::max(maximum, static_cast<float>(std::abs(z.to_double(fp))));
+    }
+    return (std::nextafter(maximum, std::numeric_limits<float>::infinity()) - maximum) * .5;
+}
+
+double rounded_area_bound(const khaoz::fp::FpScope& fp, paint::arithmetic& math, const terrain_canonical_face& face,
+                          std::span<const exact_point> polygon) {
+    double perimeter = 0;
+    for (std::size_t i = 0; i < polygon.size(); ++i) {
+        const auto& a = polygon[i];
+        const auto& b = polygon[(i + 1) % polygon.size()];
+        const auto dx = math.subtract(wide_rational::from(a.x), wide_rational::from(b.x));
+        const auto dz = math.subtract(wide_rational::from(a.z), wide_rational::from(b.z));
+        perimeter += std::abs(dx.to_double(fp)) + std::abs(dz.to_double(fp));
+    }
+    const auto step = local_rounding(fp, math, face);
+    // Each rounded boundary lies in the strip swept by its endpoint half-steps.
+    return 2 * step * (perimeter + 2 * step * static_cast<double>(polygon.size()));
+}
+
+struct face_coverage {
+    wide_rational expected;
+    wide_rational drawn;
+    double rounding{};
+};
+
+std::optional<std::string> missing_drawn_area(const khaoz::fp::FpScope& fp, water_exact_storage& storage,
+                                              paint::arithmetic& math,
+                                              const std::map<terrain_face_key, face_coverage>& faces) {
+    for (const auto& [key, area] : faces) {
+        auto uncovered = math.subtract(area.expected, area.drawn);
+        if (uncovered.sign() <= 0)
+            continue;
+        if (math.compare(uncovered, storage.from_double(area.rounding)) <= 0)
+            continue;
+        std::ostringstream detail;
+        detail << std::setprecision(17) << "drawable floor coverage differs for " << key.owner << " cell "
+               << key.primitive << " face=" << static_cast<unsigned>(key.parent) << '/' << key.child
+               << " expected=" << area.expected.to_double(fp) << " drawn=" << area.drawn.to_double(fp)
+               << " rounding=" << area.rounding;
+        if (key.patch)
+            detail << " patch=" << key.patch->slot_x << '/' << key.patch->slot_z;
+        return detail.str();
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 terrain_cut_area measure_terrain_cut(rendered_window answer, const space_scope& window) {
@@ -177,6 +232,8 @@ terrain_cut_area measure_terrain_cut(rendered_window answer, const space_scope& 
     const auto required_box = exact_square(storage, requested);
     wide_rational visible;
     wide_rational hidden;
+    const khaoz::fp::FpScope fp;
+    std::map<terrain_face_key, face_coverage> faces;
     for (const auto& row : answer.input.coverage) {
         const auto* face = answer.input.canonical.rows[row.canonical];
         if (!face->key.patch || face->role == terrain_face_role::wall)
@@ -188,9 +245,16 @@ terrain_cut_area measure_terrain_cut(rendered_window answer, const space_scope& 
         polygon.reserve(row.partition.polygon.size());
         for (const auto& vertex : row.partition.polygon)
             polygon.push_back({wide_rational::from(vertex.x), wide_rational::from(vertex.z)});
-        const auto paint = row.partition.material;
-        auto& expected = paint.underlay != 0 || (paint.overlay_covers && paint.overlay != 0) ? visible : hidden;
-        expected = math.add(expected, area_in(polygon, required_box));
+        const auto area = area_in(polygon, required_box);
+        if (terrain_base_material(row.partition.material) != 0) {
+            visible = math.add(visible, area);
+            if (area.sign() > 0) {
+                auto& face_area = faces[face->key];
+                face_area.expected = math.add(face_area.expected, area);
+                face_area.rounding += rounded_area_bound(fp, math, *face, row.partition.polygon);
+            }
+        } else
+            hidden = math.add(hidden, area);
     }
     const auto drawn_box = exact_square(storage, requested);
     wide_rational drawn;
@@ -214,10 +278,19 @@ terrain_cut_area measure_terrain_cut(rendered_window answer, const space_scope& 
                 soft_patches.insert(*patch);
         }
         drawn = math.add(drawn, area);
+        if (face.source) {
+            const auto at = faces.find(face.source->key);
+            if (at != faces.end())
+                at->second.drawn = math.add(at->second.drawn, area);
+        }
     }
-    const khaoz::fp::FpScope fp;
-    return {visible.to_double(fp), hidden.to_double(fp), drawn.to_double(fp), triangles,
-            visible.sign() > 0,    soft_patches.size()};
+    return {visible.to_double(fp),
+            hidden.to_double(fp),
+            drawn.to_double(fp),
+            triangles,
+            visible.sign() > 0,
+            soft_patches.size(),
+            missing_drawn_area(fp, storage, math, faces)};
 }
 
 bool has_ground_area(const terrain_window_input& input, patch_key_view patch) {

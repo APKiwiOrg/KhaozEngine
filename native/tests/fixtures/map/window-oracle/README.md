@@ -47,7 +47,7 @@ answer comparison.
 | Answer | Presence check independent of the last search |
 |---|---|
 | Rooms | A raw ring or footprint cell touching the window requires its record. Named room and parent records follow from closure. |
-| Walls | Raw posed chain coordinates require the strip by name. |
+| Walls | Raw posed chain coordinates require the strip by name. Independently compiled wall faces must be in the canonical and drawn results. |
 | Links and openings | Raw openings, portal intervals and geometry owners locate links. An opening also gets a raw check without a link. |
 | Seats | The full layout supplies the authored support binding and placed position. The support selector queries a raw view before comparing the two scoped answers. |
 | Lights | The whole product resolves all authored lights before its surface query. Compare the lights at their posed positions. |
@@ -56,7 +56,7 @@ answer comparison.
 | Roofs | The whole intent supplies the IDs of roofs whose placements are visible. Require those IDs in both evaluated answers. |
 | Water | A body absent from either answer is checked against water geometry compiled from the raw view. A wet region in the window requires its body ID. |
 | Plants | The whole generator receives the complete authored floor, terrain and room view directly at each chunk's support scope. Compare emitted instances, including chunks the narrow plan omitted. |
-| Drawn ground | Require raw present ground patches with positive area in the terrain window. The material partitions then independently say where the mesh has to draw. |
+| Drawn ground | Raw present cells with positive area require their patch and canonical faces. The mesh must cover the drawable material area of each of those faces. |
 
 A suspected rim-only patch must be absent from the narrow view or held there only as a dependency.
 The bounds of the whole patch must also be outside the exact physical window. Ignore the patch's
@@ -72,7 +72,8 @@ the ground partitions that carry a drawable material. A cut with no triangles fa
 drawable partition covers part of the window. For a terrain window without a height or room filter,
 the raw inventory also requires any patch with a present ground cell of positive area inside the
 window to be held as ground in both views. Partitions with neither a base material nor a
-covering overlay account for material-hidden ground. The suites report cut checks and nonempty cuts.
+covering overlay account for material-hidden ground. The suites report cut checks and nonempty cuts. A partial cut also fails when a drawable face loses
+area beyond the rounding bound from its local vertex coordinates.
 
 The full family sweep and strict mixed sweep require a positive count of matched rooms, walls,
 links, plants, seats, lights, water bodies and drawn triangles. These counts come from actual

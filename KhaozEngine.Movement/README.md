@@ -509,10 +509,9 @@ route's own map. Compare it with other waypoints of that route and do not index 
 #### A profile over loaded blocks
 
 Inside the engine a `GroundNavigation` can also stand on a [path world](../native/README.md#path-worlds), whose blocks
-a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet. A profile
-with `AllowTerrainDescents` refuses it with `NotSupportedException` and keeps its whole map, because the blocks do not
-hold what a body compares with the shapes of a slope. While every block that a mover asks about is loaded,
-`MoveToRange` and `GroundPursuit` walk as on the whole map, bit for bit, with two exceptions. A sliced plan can be
+a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet, and any profile
+can stand on one. While every block that a mover asks about is loaded, `MoveToRange` and `GroundPursuit` walk as on the
+whole map, bit for bit, with two exceptions. A sliced plan can be
 ready on another call, because its work units differ. And where a deck lies so near above the floor that nothing
 beside the middle of a column tells the level, a mover with `CarryThroughStraightRuns` steps onto each middle, and a
 pursuit lets `AllowsSegment` decide. Under a deck 0.42 m over the floor the walks of a 0.4 m body took at most a tenth

@@ -47,7 +47,7 @@ constexpr std::array floors_alone{surface_role::support_floor};
 
 /// Runs the windows of a file whose maps stand in front of them, each with the seats of its S row, the roles of its R
 /// row and the page reads of its P row.
-void compare_stored_scenes(const char* file, std::size_t count) {
+void compare_stored_scenes(const char* file, std::size_t count, std::string_view storage = {}) {
     std::unique_ptr<open_map> map;
     std::shared_ptr<const scene_generation> generation;
     std::vector<space_scope> seats;
@@ -78,6 +78,8 @@ void compare_stored_scenes(const char* file, std::size_t count) {
             continue;
         }
         const auto row = columns<51>(line, '\t');
+        if (!storage.empty() && row[1] != storage)
+            continue;
         CAPTURE(row[1]);
         CAPTURE(row[2]);
         window_scope scope(row);
@@ -167,6 +169,10 @@ void check_view_beyond(const scoped_scene& scene, const scene_scope& scope, patc
 }
 
 } // namespace
+
+TEST_CASE("village windows reproduce managed scenes" * doctest::test_suite("map_scene_acquisition_seeds")) {
+    compare_stored_scenes("fixtures/map/scene-windows-village.tsv", 65, "village");
+}
 
 TEST_CASE("a far patch that is read for one record refuses no scene" *
           doctest::test_suite("map_scene_acquisition_seeds")) {

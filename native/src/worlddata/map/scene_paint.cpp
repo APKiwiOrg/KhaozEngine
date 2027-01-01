@@ -140,6 +140,8 @@ scene_paint_input find_scene_paint(const std::shared_ptr<const scene_generation>
                                                  [](const scene_native_patch& row) { return row.payload->data().key; });
         if ((at != native.patches.end() && at->payload->data().key == key) || requested.contains(key))
             return;
+        if (shared)
+            shared->before_resource("Patch", scene_patch_id(key));
         if (workspace)
             workspace->reserve(256);
         requested.emplace(key, paint_patch{paint, target, payload});
@@ -188,8 +190,6 @@ scene_paint_input find_scene_paint(const std::shared_ptr<const scene_generation>
     for (const auto& [key, row] : requested) {
         admission.before_paint_target(row.target.id);
         describe(row.paint);
-        if (shared)
-            shared->before_resource("Patch", scene_patch_id(key));
         if (row.payload) {
             output.patches.push_back({{}, {source, row.payload}, {}});
             continue;

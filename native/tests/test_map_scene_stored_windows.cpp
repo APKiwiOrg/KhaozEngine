@@ -3,7 +3,10 @@
 #include "map_scene_window_trace.hpp"
 #include "map_session_folder.hpp"
 #include "worlddata/map/effective_acquire.hpp"
+#include "worlddata/map/membership_coordinates.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_paint.hpp"
+#include "worlddata/map/scene_surface_admission.hpp"
 #include "worlddata/map/terrain_window.hpp"
 
 #include <doctest/doctest.h>
@@ -350,4 +353,40 @@ TEST_CASE("translated turned and fine paint keep the material in the mesh of the
             return triangle.underlay == 3 && triangle.overlay == 0;
         }));
     }
+}
+
+TEST_CASE("a supplemental painter admits its patch before its paint target" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    const auto file = map_prefab_inventory_trace::file("fixtures/map/paint-search/fine-paint-fade.json");
+    const auto map = map_trace::opened(open_map::from_memory(file));
+    const auto source = capture(*map, "river");
+    const auto scene = acquire_scene(*map, source, paint_scope({-2, -3}, {18, 2})).scene;
+    REQUIRE(scene);
+    const auto patches = scene->patches();
+    const auto ground = std::ranges::find_if(
+        patches, [](const auto& row) { return row.patch->data().key == patch_key_view{"ground", 0, 0}; });
+    REQUIRE(ground != patches.end());
+    scene_native_input native;
+    native.patches.push_back({{}, {scene, ground->patch}, {}});
+    const auto window = paint_scope({.75F, -.75F}, {1, -.25F});
+    membership_rect rectangle{};
+    REQUIRE(scope_rectangle(window.surfaces, rectangle) == exact_status::ok);
+    scene_demand_result demand;
+    demand.windows.push_back(rectangle);
+    scene_acquisition_limits limits;
+    limits.demand.selected_resources = 0;
+    limits.paint_targets = 0;
+    scene_acquisition_admission shared(limits);
+    std::int32_t scopes = 0;
+    scene_surface_admission admission(scopes, limits.patch_scopes, limits.paint_targets, &shared);
+    std::optional<refusal> failure;
+    try {
+        static_cast<void>(find_scene_paint(source, demand, window, native, admission, nullptr));
+    } catch (const refusal_error& error) {
+        failure = error.detail;
+    }
+    const auto& detail = map_prefab_inventory_trace::filled(failure);
+    CHECK(detail.budget().view() == "MaxSelectedResources");
+    CHECK(detail.actual_count() == 1);
+    CHECK(detail.limit() == 0);
 }

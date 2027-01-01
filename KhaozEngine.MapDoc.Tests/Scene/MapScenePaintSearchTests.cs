@@ -1,8 +1,10 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Storage;
@@ -79,6 +81,27 @@ public sealed class MapScenePaintSearchTests
         fixture.Document.Surfaces.Patches.Clear();
         var window = Open(fixture.Document, fixture.Assets, 0, -2, 1.2f, -.5f);
         Assert.Empty(window.Surfaces.Patches);
+    }
+
+    [Fact]
+    public void PaintPatchAdmission_PrecedesItsTargetAllowance()
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "paint-search");
+        var document = MapDocumentFile.Load(Path.Combine(root, "fine-paint-fade.json"));
+        using var stored = MapDocumentSource.FromDocument(document);
+        var captured = MapSceneSource.Capture(stored, MapAssetClosure.Load([], new MapDirectoryAssetSource(root)));
+        var source = Assert.IsType<MapSceneSource>(captured.Source);
+        var scope = new MapSurfaceScope(WorldFrame.Origin, new(.75f, -.75f), new(1, -.25f), null, null,
+            Enum.GetValues<MapSurfaceRole>(), null, new(MaxPageReads: 128));
+        var windows = new MapSceneWindows(source.Data, placed: false);
+        windows.Open(scope);
+        var input = MapEffectiveResolutionInput.FromDocument(document) with { Surfaces = new() };
+        var ground = document.Surfaces.Patches[new("ground", 0, 0)];
+        input.Surfaces.Patches.Add(ground.Key, ground);
+        var admission = new MapSceneAdmission(new(MaxSelectedResources: 0), foliageLimits: new MapFoliageContextLimits(MaxPaintTargets: 0));
+        var refusal = Assert.Throws<MapSceneCapacityException>(() => source.Data.Paint.Bring(source.Data, input, windows, scope,
+            new HashSet<string>(), new HashSet<string> { "ground" }, admission));
+        Assert.Equal(new MapSceneCapacity("MaxSelectedResources", 1, 0), refusal.Capacity);
     }
 
     static MapScopedScene Open(MapDocument document, MapAssetClosure assets, float minX, float minZ, float maxX, float maxZ)

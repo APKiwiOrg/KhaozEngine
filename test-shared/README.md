@@ -30,6 +30,10 @@ calls, so the next cast or call on any thread allocates its table again. The lar
 98,352 bytes. `AllocationRegion.Start` waits for the finalizers and refills both tables before it reads
 the counters, so a window does not pay for the unload. A table that grows inside a window is still
 charged to it. That takes many distinct casts or calls, and the warmed overload avoids it.
+Before the first region of a process, `NativeImports` links every function of the native library. Each time the runtime
+links one, it hands the library name to our import resolver as a new string of 48 bytes. It links a function at the first
+call, and once more when it replaces the caller by code that goes through a stub, which can fall into any frame of a
+steady workload. After a prelink neither costs anything.
 A lost region invalidates the measurement and reports process allocation, thread allocation,
 allocation by other threads, the test messages reported during the window, collection counts and the
 runtime reason. Isolation, start and invalid-window refusals throw `AllocationMeasurementException`, which remains an
@@ -42,9 +46,8 @@ opened. All window fields are absent for an isolation refusal.
 A row that measures whole frames splits each one with `FrameStepReadout` and puts its text in the failure
 message. The assertion stays on the sum of the window. The text names the bytes of each step, the first
 frame that allocated and how many methods the runtime compiled during it. A count of zero does not rule
-out a late native binding or replaced code. A first native call from an already compiled method can bind
-while compiling nothing, and tiered compilation replaces code on a background thread, which only the
-process-wide count includes. That count takes in unrelated work too, so only its zero says anything.
+out replaced code. Tiered compilation replaces code on a background thread, which only the process-wide
+count includes. That count takes in unrelated work too, so only its zero says anything.
 
 | Reason | Refused condition |
 |---|---|

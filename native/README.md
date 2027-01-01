@@ -3325,11 +3325,12 @@ The caller packs the file.
 
 **Digest of a block.** It covers the columns, where the bodies stand and rest, and the notes, steps and links
 that lead into another square. A block without anything has a zero digest, whether its square exists or not. The
-relied blocks are those around the square and every one on the way of a link that leaves it, because the
-refusals of a step or a link are read from the columns beside it. Around a drop they reach twice the body's radius, also
-where it stays in the square, because the bake proves its whole way over that width. They are in no digest, so a change
-does not run on through the world. The reader works out both, the digests and which blocks the list has to name. Whether a
-rank in another square is there, and whether a relied digest still holds, only the other file can tell.
+relied blocks are those around the square and every one on the way of a link that leaves it, because the refusals of a
+step or a link are read from the columns beside it. Around a drop they reach twice the radius of the body that takes
+it, also where it stays in the square, because the bake proves its whole way over that width. They are in no digest,
+so a change does not run on through the world. The reader works out both, the digests and which blocks the list has to
+name. Whether a rank in another square is there, and whether a relied digest still holds, only the other file can
+tell.
 
 **Windows and the edge.** A footprint may not pass the edge of the path world, and the stored refusals say so. The
 edge is a bound of its own, because the last column can be cut. A window ends where the bake cannot look further, so

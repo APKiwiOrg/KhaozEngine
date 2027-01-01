@@ -152,18 +152,24 @@ TEST_SUITE("nav_pieces") {
         level_map map(400, 130);
         map.radius = 0.75;
         map.fill(0, 0.0F);
-        // Six columns before the next row of blocks.
-        for (const int z : {57, 58})
+        // The next row of blocks begins at 64.
+        for (const int z : {57, 58, 59})
             map.at({0, 250, z}) = 9.0F;
-        const auto relies = [&](int z) {
+        const held_map wide(map);
+        const auto relies = [&](double radius, int z) {
             auto other = map;
+            other.radius = radius;
             other.link(KHAOZ_NAV_LINK_DROP, {0, 250, z}, {0, 330, z});
             const held_map held(other);
-            const auto facts = held.whole.cut().square({0, 0}, 7);
+            const nav_test::whole_map both{{held.whole.bodies[0], wide.whole.bodies[0]}, {}, {}, {}, {}};
+            const auto facts = both.cut().square({0, 0}, 7);
             return std::ranges::find(facts.relied, block_place{5, 1}, &nav::relied_block::place) != facts.relied.end();
         };
-        CHECK(relies(58));
-        CHECK_FALSE(relies(57));
+        CHECK(relies(0.75, 58));
+        CHECK_FALSE(relies(0.75, 57));
+        // A narrow body takes only the margin of a stand from the wide one beside it, which is five columns.
+        CHECK(relies(0.2, 59));
+        CHECK_FALSE(relies(0.2, 58));
     }
 
     TEST_CASE("a swimming body keeps its own columns beside the ground that a walking one reads") {

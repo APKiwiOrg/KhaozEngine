@@ -440,7 +440,7 @@ square_facts map_cut::square(direction place, uint32_t rules) const {
     }
     for (const auto at : relied_places(facts, *reach))
         facts.relied.push_back({at, {}});
-    check_held(facts, reach->stand);
+    check_held(facts, *reach);
     for (auto& relied : facts.relied)
         relied.digest = block_digest(block(relied.place, false), relied.place);
     return facts;

@@ -50,25 +50,29 @@ class box_marks {
     std::vector<int32_t> sums_ = std::vector<int32_t>((side + 1) * (side + 1));
 };
 
+/// The bake proves the way of a drop over twice the radius of the body that takes it.
+double fall_reach(const body_identity& body, float cell_size) noexcept {
+    return std::ceil(2.0 * body.numbers.radius / cell_size);
+}
+
 } // namespace
 
-std::optional<body_reach> footprint_reach(std::span<const body_identity> bodies, float cell_size) noexcept {
-    body_reach farthest{};
+std::optional<int> footprint_reach(std::span<const body_identity> bodies, float cell_size) noexcept {
+    int farthest = 0;
     for (const auto& body : bodies) {
-        const double stand = std::ceil(body.numbers.radius / cell_size) + 2.0;
-        const double fall = std::max(stand, std::ceil(2.0 * body.numbers.radius / cell_size));
-        if (!(stand >= 0.0 && fall <= farthest_landing))
+        const double reach = std::ceil(body.numbers.radius / cell_size) + 2.0;
+        if (!(reach >= 0.0 && std::max(reach, fall_reach(body, cell_size)) <= farthest_landing))
             return std::nullopt;
-        farthest = {std::max(farthest.stand, static_cast<int>(stand)), std::max(farthest.fall, static_cast<int>(fall))};
+        farthest = std::max(farthest, static_cast<int>(reach));
     }
     return farthest;
 }
 
-std::vector<block_place> relied_places(const square_facts& facts, body_reach reach) {
+std::vector<block_place> relied_places(const square_facts& facts, int reach) {
     constexpr int last = square_side - 1;
     const auto inside = [](int column) { return column >= 0 && column <= last; };
     box_marks marks;
-    marks.add({-reach.stand, last + reach.stand, -reach.stand, last + reach.stand});
+    marks.add({-reach, last + reach, -reach, last + reach});
     for (std::size_t i = 0; i < facts.blocks.size(); ++i) {
         const auto& block = facts.blocks[i];
         const int first_x = static_cast<int>(i % square_side_blocks) * block_side;
@@ -76,6 +80,8 @@ std::vector<block_place> relied_places(const square_facts& facts, body_reach rea
         for (std::size_t body = 0; body < block.bodies.size(); ++body) {
             if (block.bodies[body].links.empty())
                 continue;
+            const int beside_drop =
+                std::max(reach, static_cast<int>(fall_reach(facts.bodies[body], facts.frame.cell_size)));
             for_links(block.columns(body), block.bodies[body], [&](const stand_at& from, const link_facts& link) {
                 const int x = first_x + from.x;
                 const int z = first_z + from.z;
@@ -84,7 +90,7 @@ std::vector<block_place> relied_places(const square_facts& facts, body_reach rea
                 const bool falls = link.kind == KHAOZ_NAV_LINK_DROP;
                 if (!falls && inside(to_x) && inside(to_z))
                     return;
-                const int beside = falls ? reach.fall : reach.stand;
+                const int beside = falls ? beside_drop : reach;
                 marks.add({std::min(x, to_x) - beside, std::max(x, to_x) + beside, std::min(z, to_z) - beside,
                            std::max(z, to_z) + beside});
             });

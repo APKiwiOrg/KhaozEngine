@@ -88,7 +88,7 @@ std::shared_ptr<const path_world> path_world::create(world_identity identity, st
     grid.box_yaw_cosine = 1.0;
     world->extent_ = {edge.min_x, edge.min_z, edge.max_x, edge.max_z, cell_size};
     world->first_ = {x.first, z.first};
-    world->rim_reach_ = 1 + footprint_reach(identity.bodies, cell_size).value_or(body_reach{}).stand / block_side;
+    world->rim_reach_ = 1 + footprint_reach(identity.bodies, cell_size).value_or(0) / block_side;
     world->identity_ = std::make_shared<const world_identity>(std::move(identity));
     world->index_blocks();
     return world;

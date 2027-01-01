@@ -564,8 +564,8 @@ From about half the body's height on it can stop on a waypoint until they come n
 - A drop down a slope goes the same way. The [record](../native/README.md#path-world-pieces) of it in the file of its
   source has the faces under its way. The mover reads it once, when it stands before the drop, in one step with a look
   at its route, and keeps its own copy until it has landed or plans anew. From then on it compares the live shapes with
-  that copy. When the shapes changed and the map did not hear of it, the mover says `Blocked`, as on a whole map, even
-  where every column stayed as it was.
+  that copy. When the shapes changed and the map did not hear of it, the mover says `Blocked` with
+  `ContactDropRuntimeRefusal.ShapesChanged`, as on a whole map, even where every column stayed as it was.
 - `AllowsSegment` answers false where a block is missing. `FindStands` lists the places on the loaded blocks and
   answers `Partial` when the square reaches a missing one, or when the map changed while it read the blocks one by one.
 
@@ -1057,6 +1057,8 @@ The terrain follower returns a zero-input `Dropping` command for terminal Hold a
 next supplied body authenticates that command. A later Walk cannot replace the Hold before submission.
 A missing retained dependency returns `Blocked` with `RangeSteering.DropRefusal` set to
 `ContactDropRuntimeRefusal.DependencyMissing`, ending that attempt without sharp fallback or a host exception.
+`ContactDropRuntimeRefusal.ShapesChanged` beside `Blocked` means that the live shapes are not the ones that the map was
+baked from. Bake the map again with the engine that runs it.
 
 In format 3, disabled profiles encode those four appended values as 0, 1, 1 and false. Enabled profiles
 retain their actual flight inputs. The 13 added identity bytes per profile change neither the layer layout

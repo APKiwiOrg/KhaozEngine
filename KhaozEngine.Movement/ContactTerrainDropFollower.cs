@@ -66,16 +66,16 @@ internal sealed class ContactTerrainDropFollower(GroundNavigation navigation, Na
             if (pieces is not null && !pieces.TakeHold()) return Hold(RangeMoveStatus.WaitingForPath);
             var basis = new ContactDropPredictionBasis();
             var preview = pieces is null
-                ? ContactTerrainDropPreview.Prove(navigation, traversal, body, tuning, run, dt, context, basis, input)
+                ? ContactTerrainDropPreview.Prove(navigation, traversal, body, tuning, run, dt, context, basis, input, out var refusal)
                 : ContactTerrainDropPreview.Prove(Recorded(pieces, tuning),
                     ContactDropControl.PreviewSteps(pieces.Slices.Seconds, pieces.Slices.Count, dt), navigation, traversal,
-                    body, tuning, run, dt, context, basis, input);
-            if (preview != RangeMoveStatus.Dropping) return Hold(preview);
+                    body, tuning, run, dt, context, basis, input, out refusal);
+            if (preview != RangeMoveStatus.Dropping) return Refused(preview, refusal);
             ContactTerrainDropCertificate? certificate = _recorded;
             if (pieces is null && !navigation.Terrain!.TryGet(traversal.Link, out certificate)) return Hold(RangeMoveStatus.Blocked);
             _attempt = new(certificate!, context.NavigationFrame, tuning, navigation.MaxDropMetres);
             if (!_attempt.Predict(body, Vector2.Zero, run, dt, tuning, context, basis, input,
-                    initial: true, hold: true, out var held)) return Hold(Status(held, RangeMoveStatus.Blocked));
+                    initial: true, hold: true, out var held)) return Refused(Status(held, RangeMoveStatus.Blocked), _attempt.Policy.Refusal);
             _execution = new(basis, run, dt, context.NavigationFrame);
         }
         if (body.Swimming) return Hold(RangeMoveStatus.Suspended);
@@ -89,7 +89,8 @@ internal sealed class ContactTerrainDropFollower(GroundNavigation navigation, Na
                 initial: false, hold, out var next))
         {
             replan = _attempt.Policy.Refusal == ContactTerrainDropRefusal.UnexpectedSupport && body.Grounded && !body.Swimming;
-            return Hold(replan ? RangeMoveStatus.Following : Status(next, RangeMoveStatus.Blocked));
+            return replan ? Hold(RangeMoveStatus.Following)
+                : Refused(Status(next, RangeMoveStatus.Blocked), _attempt.Policy.Refusal);
         }
         if (!_execution!.SameEnvironment(stepBasis))
         {
@@ -110,6 +111,13 @@ internal sealed class ContactTerrainDropFollower(GroundNavigation navigation, Na
 
     ContactTerrainDropCertificate Recorded(NavWorldDrop drop, in MoveTuning tuning) =>
         _recorded ??= new(new(drop.Descent!, traversal, tuning, navigation.Areas), tuning, navigation.MaxDropMetres);
+
+    RangeSteering Refused(RangeMoveStatus status, ContactTerrainDropRefusal refusal)
+    {
+        if (status == RangeMoveStatus.Blocked && refusal == ContactTerrainDropRefusal.Representation)
+            Refusal = ContactDropRuntimeRefusal.ShapesChanged;
+        return Hold(status) with { DropRefusal = Refusal };
+    }
 
     RangeSteering Blocked() => new(Vector2.Zero, RangeMoveStatus.Blocked) { DropRefusal = Refusal };
     static RangeSteering Hold(RangeMoveStatus status) => new(Vector2.Zero, status);

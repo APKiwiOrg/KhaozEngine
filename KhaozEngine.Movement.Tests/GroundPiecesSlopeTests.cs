@@ -183,11 +183,10 @@ public sealed class GroundPiecesSlopeTests
         for (int z = 0; z < was.Height; z++)
             for (int x = 0; x < was.Width; x++) Assert.Equal(was.SurfaceHeightAt(x, z), now.SurfaceHeightAt(x, z));
 
-        PiecesWalk walk = scene.Walk(scene.Pieces.Navigation, context: edited.Context);
-
-        Assert.Equal(RangeMoveStatus.Blocked, scene.Walk(scene.Whole, context: edited.Context).Tick().Status);
-        Assert.Equal(RangeMoveStatus.Blocked, walk.Tick().Status);
-        Assert.Equal(Above, walk.Feet);
+        PiecesWalk walk = scene.Walk(scene.Whole, context: edited.Context);
+        Refuses(walk);
+        walk = scene.Walk(scene.Pieces.Navigation, context: edited.Context);
+        Refuses(walk);
         scene.Pieces.Unload(scene.Source, scene.Landing);
         Assert.Equal(0UL, scene.Pieces.OldBlocks.drops);
 
@@ -195,6 +194,18 @@ public sealed class GroundPiecesSlopeTests
         scene.Pieces.LoadAll();
         walk = scene.Walk(scene.Pieces.Navigation, context: edited.Context);
         Assert.Equal(RangeMoveStatus.InRange, walk.Go(240)[^1].Status);
+
+        void Refuses(PiecesWalk walk)
+        {
+            for (int tick = 0; tick < 2; tick++)
+            {
+                RangeSteering refused = walk.Mover.Tick(walk.Body, Tuning, walk.Target, 0.01f, false, PiecesWalk.Dt,
+                    edited.Context);
+                Assert.Equal((RangeMoveStatus.Blocked, ContactDropRuntimeRefusal.ShapesChanged),
+                    (refused.Status, refused.DropRefusal));
+            }
+            Assert.Equal(Above, walk.Feet);
+        }
     }
 
     private static (ContactTerrainDropCertificate Baked, ContactTerrainDropCertificate Read) Certificates(PiecesSlope scene)

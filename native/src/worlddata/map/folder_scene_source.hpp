@@ -3,6 +3,7 @@
 #include "folder_answers.hpp"
 #include "folder_density.hpp"
 #include "folder_ground.hpp"
+#include "folder_plants.hpp"
 #include "folder_read_files.hpp"
 #include "scene_source.hpp"
 
@@ -22,7 +23,8 @@ using folder_scene_result = std::variant<std::shared_ptr<const folder_scene_sour
 class folder_scene_source final : public scene_source {
   public:
     explicit folder_scene_source(std::shared_ptr<folder_scene_loads> loads)
-        : loads_(std::move(loads)), ground_(std::make_shared<const folder_ground>(loads_)), density_(*loads_) {}
+        : loads_(std::move(loads)), ground_(std::make_shared<const folder_ground>(loads_)), density_(*loads_),
+          plants_(*loads_) {}
 
     /// Reads the start page and the settings. The limit is for everything that the window reads of the folder.
     [[nodiscard]] static folder_scene_result
@@ -57,7 +59,7 @@ class folder_scene_source final : public scene_source {
                                                              std::uint64_t& visits) const override;
     [[nodiscard]] std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const override;
     [[nodiscard]] const scene_roofs& map_roofs() const override;
-    [[nodiscard]] const scene_foliage_metadata& foliage_metadata() const override;
+    [[nodiscard]] const scene_plants& foliage_metadata() const override { return plants_; }
     [[nodiscard]] std::optional<scene_chunk> chunk(std::string_view id) const override;
     [[nodiscard]] const foliage::density_source* foliage_source() const noexcept override {
         return root()->foliage() != nullptr ? &density_ : nullptr;
@@ -79,6 +81,7 @@ class folder_scene_source final : public scene_source {
     std::shared_ptr<folder_scene_loads> loads_;
     std::shared_ptr<const stored_ground> ground_;
     folder_density density_;
+    folder_plants plants_;
 };
 
 } // namespace khaoz::worlddata::map

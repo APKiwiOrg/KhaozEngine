@@ -36,8 +36,12 @@ class folder_plant_chunks {
     folder_plant_chunks& operator=(const folder_plant_chunks&) = delete;
     ~folder_plant_chunks() { budget_.release(charged_); }
 
+    /// What a layer takes with its lists.
+    [[nodiscard]] static std::uint64_t bytes_of(const foliage::layer& layer) noexcept;
     /// A layer of the map with its number. Null when the map has none of this name.
     [[nodiscard]] const foliage::layer* layer(std::string_view id) const noexcept;
+    /// The place of a layer in map.json. Nothing for a number that no layer has.
+    [[nodiscard]] std::optional<std::size_t> place_of(std::int64_t number) const noexcept;
     /// Null when no plant grows there.
     [[nodiscard]] row_answer<const folder_chunk*> chunk(std::string_view layer, foliage::coord key);
     /// The chunk with the name that a scene gives it, which is layer/x/z.

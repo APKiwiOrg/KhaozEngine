@@ -87,6 +87,9 @@ struct square_ground {
     std::uint64_t bytes = 0;
 };
 
+/// The transform that a floor or a record of this square has, or null.
+[[nodiscard]] const standalone_transform* transform_in(const square_ground& ground, scene_dependency_key key) noexcept;
+
 /// The answers of a map folder to the questions of a scene about the ground of the map, out of the squares that are
 /// loaded. It loads nothing.
 class folder_scene_rows {

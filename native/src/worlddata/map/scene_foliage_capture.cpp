@@ -134,12 +134,21 @@ void require_scene_foliage(const map_root& root, const asset_graph& assets) {
     }
 }
 
+foliage_rule_index::foliage_rule_index(const foliage::block& block) {
+    for (std::size_t index = 0; index < block.layers.size(); ++index)
+        for (const auto& rule : block.layers[index].rules)
+            rows_[rule.asset_id][rule.placement_tag.value_or("")][index].push_back(&rule);
+}
+
 scene_foliage_capture::scene_foliage_capture(const foliage::block* block, const asset_graph& assets,
                                              scene_owners& output, scene_scan& scan, scene_foliage_metadata& metadata,
-                                             std::uint64_t rule_limit)
-    : block_(block), assets_(assets), output_(output), scan_(scan), metadata_(metadata), rule_limit_(rule_limit) {
+                                             std::uint64_t rule_limit, const foliage_rule_index* rules)
+    : block_(block), assets_(assets), output_(output), scan_(scan), metadata_(metadata), rules_(rules),
+      rule_limit_(rule_limit) {
     if (!block_)
         return;
+    if (!rules_)
+        rules_ = &own_rules_.emplace(*block_);
     layer_bounds_.resize(block_->layers.size());
     for (std::size_t index = 0; index < block_->layers.size(); ++index) {
         const auto& layer = block_->layers[index];
@@ -149,19 +158,15 @@ scene_foliage_capture::scene_foliage_capture(const foliage::block* block, const 
                 owner.dependencies.push_back(
                     {binding.kind == foliage::support_kind::surface ? "Surface" : "Record", binding.id});
         };
-        for (const auto& rule : layer.rules)
-            clearance_[rule.asset_id][rule.placement_tag.value_or("")][index].push_back(&rule);
         for (const auto& row : layer.owners) {
-            const scene_dependency_key owner{foliage::child_names[static_cast<std::size_t>(row.owner.kind)],
-                                             row.owner.id};
+            const auto owner = foliage_owner_key(row.owner);
             auto& target = supports[owner];
             target.has_seat = true;
             append(target, row.support);
             exceptional_.insert(owner);
         }
         for (const auto& mask : layer.masks) {
-            const scene_dependency_key owner{foliage::child_names[static_cast<std::size_t>(mask.owner.kind)],
-                                             mask.owner.id};
+            const auto owner = foliage_owner_key(mask.owner);
             masks_[owner][index].push_back(&mask);
             append(supports[owner], mask.support);
         }
@@ -174,25 +179,9 @@ void scene_foliage_capture::add_floor(std::string_view id, std::uint8_t role, la
         return;
     require(scan_.retain(256U + 2U * utf16_length(id)));
     const fp::FpScope scope;
-    const resource_pose world(pose);
-    const auto corner = [&](std::int64_t x, std::int64_t z) {
-        exact_xz local{};
-        require(frame_world(frame, {x, z, 1}, local));
-        const auto point = scene_value(world.point(scope, {local.x, {}, local.z}));
-        return exact_xz{point.x, point.z};
-    };
-    const auto first = corner(cells.min_x, cells.min_z);
-    membership_rect bounds{first, first};
-    for (const auto point :
-         {corner(cells.min_x, cells.max_z), corner(cells.max_x, cells.min_z), corner(cells.max_x, cells.max_z)}) {
-        bounds.minimum.x = std::min(bounds.minimum.x, point.x);
-        bounds.minimum.z = std::min(bounds.minimum.z, point.z);
-        bounds.maximum.x = std::max(bounds.maximum.x, point.x);
-        bounds.maximum.z = std::max(bounds.maximum.z, point.z);
-    }
     const auto kept = output_.text(id);
     metadata_.floors_.push_back({kept, frame});
-    floor_bounds_.push_back(foliage_envelope(scope, bounds));
+    floor_bounds_.push_back(foliage_floor_box(scope, frame, cells, pose));
     metadata_.poses_.try_emplace(kept, pose);
 }
 
@@ -206,7 +195,7 @@ void scene_foliage_capture::exceptional(scene_dependency_key owner, const effect
 
 void scene_foliage_capture::add_owner(const fp::FpScope& scope, scene_dependency_key owner,
                                       const prefab_placement* placed, const effective_transform& pose) {
-    layer_rows<foliage::rule> matched_rules;
+    foliage_rule_index::layer_rules matched_rules;
     const auto add = [](std::optional<foliage_bounds>& current, foliage_bounds next) {
         current = current ? current->united(next) : next;
     };
@@ -216,7 +205,7 @@ void scene_foliage_capture::add_owner(const fp::FpScope& scope, scene_dependency
         return foliage_proxy(scope, pose, rectangle, door);
     };
     if (placed && placed->asset_id)
-        visit_foliage_rules(clearance_, *placed->asset_id, placed->tags, [&](const auto& matched) {
+        visit_foliage_rules(rules_->by_model(), *placed->asset_id, placed->tags, [&](const auto& matched) {
             for (const auto& [layer, rows] : matched) {
                 if (rows.size() > rule_limit_ - rule_checks_)
                     reject(refusal(reason::work_capacity_exceeded)

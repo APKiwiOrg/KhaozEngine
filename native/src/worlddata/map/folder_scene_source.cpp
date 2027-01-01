@@ -136,8 +136,6 @@ const scene_roofs& folder_scene_source::map_roofs() const {
     return *loads_->settled([&](folder_scene_rows&) { return loads_->owners().roofs(); });
 }
 
-const scene_foliage_metadata& folder_scene_source::foliage_metadata() const { not_in_this_step("FoliageMetadata"); }
-
 std::optional<scene_chunk> folder_scene_source::chunk(std::string_view id) const {
     const auto* found = loads_->settled([&](folder_scene_rows&) { return loads_->chunks().named(id); });
     return found != nullptr ? std::optional(scene_chunk{found->layer, found->chunk.key}) : std::nullopt;

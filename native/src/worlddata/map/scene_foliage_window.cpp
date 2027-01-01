@@ -58,6 +58,7 @@ class window_planner {
             return;
         ++epoch_;
         binding_added_ = false;
+        const auto first_chunk = output_.chunks.size();
         const auto& assets = output_.generation->assets().graph();
         const auto radius = scene_value(scene_foliage_radius(layer, assets));
         const plant_chunk_axis x_axis(layer, plant_axis::x), z_axis(layer, plant_axis::z);
@@ -77,6 +78,23 @@ class window_planner {
                 break;
             z = z_axis.owner(z_axis.edge(static_cast<std::int64_t>(z) + 1));
         }
+        if (!queries_ready_)
+            return;
+        const auto* described = output_.generation->foliage_metadata().described(layer, queries());
+        for (auto at = first_chunk; at < output_.chunks.size(); ++at)
+            output_.chunks[at].layer = described;
+    }
+
+    [[nodiscard]] foliage_owner_queries queries() {
+        const auto step = [](void* state, std::size_t steps) {
+            auto& planner = *static_cast<window_planner*>(state);
+            const auto maximum = static_cast<std::uint64_t>(planner.owner_limit_);
+            if (steps > maximum - planner.output_.owner_candidates)
+                capacity("MaxFoliageOwnerWork", {maximum + 1, planner.owner_limit_});
+            planner.output_.owner_candidates += steps;
+        };
+        return {.placements = {placement_epochs_, epoch_, this, step},
+                .layer_owners = {owner_epochs_, epoch_, this, step}};
     }
 
     void chunk(const foliage::layer& layer, foliage::coord key) {
@@ -105,16 +123,8 @@ class window_planner {
         const auto world = foliage_envelope(scope_, read);
         reads_ = reads_ ? reads_->united(world) : world;
         prepare_queries(metadata);
-        const auto step = [](void* state, std::size_t steps) {
-            auto& planner = *static_cast<window_planner*>(state);
-            const auto maximum = static_cast<std::uint64_t>(planner.owner_limit_);
-            if (steps > maximum - planner.output_.owner_candidates)
-                capacity("MaxFoliageOwnerWork", {maximum + 1, planner.owner_limit_});
-            planner.output_.owner_candidates += steps;
-        };
-        const foliage_owner_queries queries{.placements = {placement_epochs_, epoch_, this, step},
-                                            .layer_owners = {owner_epochs_, epoch_, this, step}};
-        const auto candidates = metadata.owners_for(scope_, layer, read, &queries);
+        const auto work = queries();
+        const auto candidates = metadata.owners_for(scope_, layer, read, &work);
         output_.owner_key_visits += candidates.size();
         for (const auto owner : candidates) {
             add_owner(owner);
@@ -130,7 +140,7 @@ class window_planner {
         }
     }
 
-    void prepare_queries(const scene_foliage_metadata& metadata) {
+    void prepare_queries(const scene_plants& metadata) {
         if (queries_ready_)
             return;
         const auto placements = metadata.placement_rows();

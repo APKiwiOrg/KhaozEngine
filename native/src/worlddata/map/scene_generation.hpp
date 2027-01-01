@@ -1,6 +1,7 @@
 #pragma once
 
 #include "leased_ground.hpp"
+#include "scene_foliage_metadata.hpp"
 #include "scene_metadata.hpp"
 #include "scene_observer.hpp"
 #include "scene_source.hpp"

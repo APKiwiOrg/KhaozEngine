@@ -7742,9 +7742,9 @@ The digests copy the exact bytes of the rows and never write a value again. A pl
 format and gets `kemap/foliage-batch/3`.
 
 A window asks a `scene_source`, and its readers do not know the format. `scene_generation` answers for format 9 and
-`folder_scene_source` for a map folder. **So far a folder answers about everything but plants:** a question about them is
-refused with the operation `FolderScene`, never answered as if nothing was there. No product uses a folder yet, and
-`compare_manifest` does not look whether a save ran.
+`folder_scene_source` for a map folder. **Two questions are still refused in a folder,** with the operation `FolderScene`
+and never answered as if nothing was there: the pose of something that is neither a floor nor a record, and all patches
+of a floor of `map.json`. No product uses a folder yet, and `compare_manifest` does not look whether a save ran.
 
 `folder_scene_rows` never loads. What nobody has read is the answer `not_loaded`, with the squares, reach pages or names
 that are missing. `folder_scene_loads::settled` loads them and asks again, so a reader sees only complete answers. The
@@ -7769,6 +7769,17 @@ The density of the plants stands in one file for each layer and region, and a fi
 in it. A chunk belongs to the region of its first corner, so a window asks the region beside it too when a plant from
 there can reach in. `foliage::density_source` is the interface for both formats. A layer of a folder also has its number
 from `map.json`, which decides how a batch is named.
+
+`scene_plants` is the interface for what keeps plants away: the floors on which a chunk can grow, the owners of masks and
+rules around it, and the ground that such an owner needs for its seat. Each square of a folder has a
+`scene_foliage_metadata` of its own, made by the capture of format 9, and the `plant` rows of the reach pages lead to the
+squares from which something reaches in. A layer of format 9 always has all its masks. A folder knows only those of the
+squares that it has read, so a plan asks at its end for the layer as its own queries have met it, and the answer does not
+depend on what was read before. A mask of a floor of `map.json` stands in the square that it covers, and each counts
+alone, so a far mask of the same floor brings nothing.
+
+The kernel counts the samples of a raster from 0. A folder with a layer whose `firstX` or `firstZ` is not 0 opens, and a
+window of it is refused with `raster_start`, because its plants would stand in the wrong place.
 
 What touches the patches under a window is looked up for all of them at once. A window that asks for rooms does that
 before it chooses its patches, because the record of one patch can put another one into a room. A patch beside the window is read for one

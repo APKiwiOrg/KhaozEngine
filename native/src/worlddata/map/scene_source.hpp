@@ -1,7 +1,7 @@
 #pragma once
 
-#include "scene_foliage_metadata.hpp"
 #include "scene_owners.hpp"
+#include "scene_plants.hpp"
 #include "scene_spatial_index.hpp"
 #include "stored_ground.hpp"
 #include "verified_assets.hpp"
@@ -93,7 +93,8 @@ class scene_source {
     [[nodiscard]] virtual std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const = 0;
     [[nodiscard]] virtual const scene_roofs& map_roofs() const = 0;
 
-    [[nodiscard]] virtual const scene_foliage_metadata& foliage_metadata() const = 0;
+    /// What plants make room for.
+    [[nodiscard]] virtual const scene_plants& foliage_metadata() const = 0;
     [[nodiscard]] virtual std::optional<scene_chunk> chunk(std::string_view id) const = 0;
     /// The density of the plants, or null for a map without plants.
     [[nodiscard]] virtual const foliage::density_source* foliage_source() const noexcept = 0;

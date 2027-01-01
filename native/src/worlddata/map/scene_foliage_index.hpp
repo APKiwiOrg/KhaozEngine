@@ -35,7 +35,8 @@ struct foliage_hits {
 };
 
 struct foliage_query_progress {
-    std::span<std::uint32_t> emitted;
+    /// One mark for each row that a query can give.
+    std::vector<std::uint32_t>& emitted;
     std::uint32_t epoch;
     void* state;
     void (*visit)(void*, std::size_t);

@@ -95,7 +95,7 @@ class scene_foliage_acquisition {
         const auto& source = *result_.generation->foliage_source();
         if (requests) {
             for (const auto request : *requests) {
-                const auto* layer = source.find_layer(request.layer_id);
+                const auto* layer = request.layer != nullptr ? request.layer : source.find_layer(request.layer_id);
                 if (!layer)
                     throw scene_refused{scene_status::missing,
                                         refusal(reason::reference_missing).layer_id(request.layer_id)};

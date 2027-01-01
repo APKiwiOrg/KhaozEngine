@@ -235,8 +235,11 @@ row_form::row_form(const canonical_object& settings) {
         constexpr std::array<std::string_view, 4> removed{"number", "firstX", "firstZ", "ownerSupports"};
         for (const auto row : canonical_items(set.at("layers"), count)) {
             const canonical_object layer(row);
-            layers_.push_back({canonical_int64(layer.at("number")).value_or(0), open_object(row, removed),
-                               layer.find("ownerSupports").value_or("[]")});
+            auto text = open_object(row, removed);
+            constexpr std::string_view rules = R"("clearanceRules":)";
+            const auto at = text.find(rules) + rules.size();
+            layers_.push_back({canonical_int64(layer.at("number")).value_or(0), std::move(text), at,
+                               layer.at("clearanceRules").size(), layer.find("ownerSupports").value_or("[]")});
         }
     }
 }
@@ -247,6 +250,19 @@ std::uint64_t row_form::retained_bytes() const noexcept {
     for (const auto& layer : layers_)
         bytes += layer.text.capacity() + 1;
     return bytes;
+}
+
+row_form::envelope row_form::around_plants(thing_list list, const layer_text& layer, bool with_rules) const {
+    const bool mask = list == thing_list::plant_mask;
+    const std::string_view text = layer.text;
+    return {std::string(foliage_)
+                .append(R"(,"layers":[)")
+                .append(text.substr(0, layer.rules))
+                .append(with_rules ? text.substr(layer.rules, layer.rules_size) : "[]")
+                .append(text.substr(layer.rules + layer.rules_size))
+                .append(R"(,"exceptionMasks":[)")
+                .append(mask ? "" : R"(],"ownerSupports":[)"),
+            std::string(mask ? R"(],"ownerSupports":[)" : "") + R"(],"chunks":[]}]})"};
 }
 
 row_form::envelope row_form::envelope_of(thing_list list, std::string_view first) const {
@@ -280,12 +296,7 @@ row_form::envelope row_form::envelope_of(thing_list list, std::string_view first
     case thing_list::plant_owner:
     case thing_list::plant_mask: {
         const auto layer = std::ranges::find(layers_, layer_of(first), &layer_text::number);
-        if (layer == layers_.end())
-            return {};
-        const bool mask = list == thing_list::plant_mask;
-        return {foliage_ + R"(,"layers":[)" + layer->text + R"(,"exceptionMasks":[)" +
-                    (mask ? "" : R"(],"ownerSupports":[)"),
-                std::string(mask ? R"(],"ownerSupports":[)" : "") + R"(],"chunks":[]}]})"};
+        return layer != layers_.end() ? around_plants(list, *layer, true) : envelope{};
     }
     default:
         return {};
@@ -322,6 +333,39 @@ std::string row_form::block_text(thing_list list, std::span<const std::string_vi
 
 std::unique_ptr<const root_block> row_form::read(thing_list list, std::span<const std::string_view> rows) const {
     return read_block(reader_of(list), block_text(list, rows));
+}
+
+std::vector<row_form::plant_rows> row_form::read_plants(thing_list list, std::span<const std::string_view> rows) const {
+    std::vector<plant_rows> read;
+    // The rows stand by layer.
+    for (std::size_t first = 0; first < rows.size();) {
+        const auto number = layer_of(rows[first]);
+        const auto layer = std::ranges::find(layers_, number, &layer_text::number);
+        if (layer == layers_.end())
+            reject(refusal(refusal_reason::reference_missing).operation("FoliageLayer"));
+        const auto around = around_plants(list, *layer, false);
+        auto text = around.before;
+        auto end = first;
+        for (; end < rows.size() && layer_of(rows[end]) == number; ++end)
+            text.append(end == first ? "" : ",").append(without_first(rows[end], "layer"));
+        read.push_back({layer->number, read_block(reader_of(list), text.append(around.after))});
+        first = end;
+    }
+    return read;
+}
+
+std::uint64_t row_form::plant_bytes(std::span<const std::string_view> rows) const {
+    std::uint64_t text = 0;
+    std::optional<std::int64_t> last;
+    for (const auto row : rows) {
+        text += row.size() + 1;
+        if (const auto number = layer_of(row); number != last) {
+            last = number;
+            const auto layer = std::ranges::find(layers_, number, &layer_text::number);
+            text += foliage_.size() + 64 + (layer != layers_.end() ? layer->text.size() - layer->rules_size : 0);
+        }
+    }
+    return typed_bytes(text);
 }
 
 bool row_form::same(thing_list list, std::span<const std::string_view> rows, folder_budget& budget) const {

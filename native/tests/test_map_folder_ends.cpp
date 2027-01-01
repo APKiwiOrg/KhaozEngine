@@ -1,9 +1,11 @@
+#include "map_overgrown_yard.hpp"
 #include "map_window_comparison.hpp"
 
 #include "worlddata/map/folder_refusal.hpp"
 #include "worlddata/map/folder_scene_loads.hpp"
 #include "worlddata/map/placement_cell_scene.hpp"
 #include "worlddata/map/refusal_error.hpp"
+#include "worlddata/map/scene_foliage_window.hpp"
 
 #include <doctest/doctest.h>
 
@@ -48,9 +50,13 @@ enum class question : std::uint8_t {
     chunk,
     layer,
     density_named,
-    density_read
+    density_read,
+    plant_floors,
+    plant_owners,
+    plant_seat,
+    plant_rules
 };
-constexpr std::size_t question_kinds = 16;
+constexpr std::size_t question_kinds = 20;
 constexpr std::string_view lost_file = "pieces/s_7_7.things.jsonl";
 
 /// The two ends of a source that a question does not see coming: a damaged file and no memory.
@@ -84,12 +90,56 @@ class watched_density final : public foliage::density_source {
     std::function<void(question)> ask_;
 };
 
+/// What plants make room for in another source, with a word before each question.
+class watched_plants final : public scene_plants {
+  public:
+    watched_plants(const scene_plants& inner, std::function<void(question)> ask)
+        : inner_(inner), ask_(std::move(ask)) {}
+
+    [[nodiscard]] foliage_floor_window floors_for(const khaoz::fp::FpScope& scope, const foliage::layer& layer,
+                                                  foliage::coord chunk) const override {
+        ask_(question::plant_floors);
+        return inner_.floors_for(scope, layer, chunk);
+    }
+    [[nodiscard]] std::vector<scene_dependency_key> owners_for(const khaoz::fp::FpScope& scope,
+                                                               const foliage::layer& layer, membership_rect rectangle,
+                                                               const foliage_owner_queries* queries) const override {
+        ask_(question::plant_owners);
+        return inner_.owners_for(scope, layer, rectangle, queries);
+    }
+    [[nodiscard]] std::optional<space_scope> seat_for(const khaoz::fp::FpScope& scope, const foliage::layer& layer,
+                                                      scene_dependency_key owner,
+                                                      space_query_limits limits) const override {
+        ask_(question::plant_seat);
+        return inner_.seat_for(scope, layer, owner, limits);
+    }
+    [[nodiscard]] const foliage::layer* described(const foliage::layer& layer,
+                                                  const foliage_owner_queries& queries) const override {
+        ask_(question::plant_rules);
+        return inner_.described(layer, queries);
+    }
+    [[nodiscard]] std::size_t placement_rows() const noexcept override { return inner_.placement_rows(); }
+    [[nodiscard]] std::size_t max_layer_owner_rows() const noexcept override { return inner_.max_layer_owner_rows(); }
+    [[nodiscard]] std::optional<std::size_t> mask_candidates(std::string_view layer,
+                                                             foliage_bounds rectangle) const override {
+        return inner_.mask_candidates(layer, rectangle);
+    }
+    [[nodiscard]] std::optional<std::size_t> placement_candidates(foliage_bounds rectangle) const override {
+        return inner_.placement_candidates(rectangle);
+    }
+
+  private:
+    const scene_plants& inner_;
+    std::function<void(question)> ask_;
+};
+
 /// Format 9 as a source that comes to its end when somebody asks one of these questions for the nth time.
 class scene_that_ends final : public scene_on_ground {
   public:
     scene_that_ends(const both_formats& map, scene_refused reason)
         : scene_on_ground(map.nine, map.nine->ground()), reason_(std::move(reason)),
-          density_(map.nine->foliage_source(), [this](question kind) { ask(kind); }) {}
+          density_(map.nine->foliage_source(), [this](question kind) { ask(kind); }),
+          plants_(map.nine->foliage_metadata(), [this](question kind) { ask(kind); }) {}
 
     void end_at(question kind, std::size_t nth) const {
         asked_ = {};
@@ -157,6 +207,7 @@ class scene_that_ends final : public scene_on_ground {
     const foliage::density_source* foliage_source() const noexcept override {
         return density_.is_there() ? &density_ : nullptr;
     }
+    const scene_plants& foliage_metadata() const override { return plants_; }
 
   private:
     void ask(question kind) const {
@@ -170,6 +221,7 @@ class scene_that_ends final : public scene_on_ground {
 
     scene_refused reason_;
     watched_density density_;
+    watched_plants plants_;
     mutable std::array<std::size_t, question_kinds> asked_{};
     mutable std::optional<scene_refused> end_;
     mutable question kind_ = question::row;
@@ -248,6 +300,29 @@ TEST_CASE("every question of a scene can end its window with the reason of the s
             const auto cell = [&] { return acquire_placement_cell(*map.map, *window.scene, key).acquired; };
             CHECK(end_everywhere(*scene, cell, check) > 0);
         }
+    }
+}
+
+TEST_CASE("every question about plants can end their plan with the reason of the source") {
+    const map_trace::scratch_folder place;
+    const both_formats map(overgrown_yard(), place.path, models_of("yard"));
+    const auto scope = scope_of({-8, -8, 48, 48}, scene_channels::all);
+    for (const auto& reason : {lost(), starved()}) {
+        CAPTURE(static_cast<int>(reason.status));
+        const auto scene = std::make_shared<const scene_that_ends>(map, reason);
+        const auto kinds = end_everywhere(
+            *scene, [&] { return plan_scene_foliage(*map.map, scene, scope); },
+            [&](const scene_foliage_window_result& answer) {
+                const auto* failed = std::get_if<scene_foliage_window_failure>(&answer);
+                REQUIRE(failed != nullptr);
+                CHECK(static_cast<int>(failed->status) == static_cast<int>(reason.status));
+                REQUIRE(failed->detail);
+                CHECK(whole_text(filled(failed->detail)) == whole_text(filled(reason.detail)));
+            });
+        CHECK(kinds >= 4);
+        for (const auto kind :
+             {question::plant_floors, question::plant_owners, question::plant_seat, question::plant_rules})
+            CHECK(scene->asked(kind) > 0);
     }
 }
 

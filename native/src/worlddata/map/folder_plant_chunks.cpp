@@ -16,14 +16,6 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-/// The most that the lists of a layer take.
-std::uint64_t list_bytes_of(const foliage::layer& layer) noexcept {
-    return layer.models.size() * sizeof(foliage::model) + (layer.allowed_materials.size() * sizeof(std::uint16_t)) +
-           layer.materials.size() * sizeof(foliage::material) +
-           layer.ordinals.size() * sizeof(foliage::compatibility_ordinal) + layer.rules.size() * sizeof(foliage::rule) +
-           layer.owners.size() * sizeof(foliage::owner_support);
-}
-
 std::string chunk_id(std::string_view layer, foliage::coord key) {
     return std::string(layer).append("/").append(std::to_string(key.x)).append("/").append(std::to_string(key.z));
 }
@@ -31,6 +23,13 @@ std::string chunk_id(std::string_view layer, foliage::coord key) {
 constexpr auto by_place = [](const plant_row& row) { return std::pair(row.z, row.x); };
 
 } // namespace
+
+std::uint64_t folder_plant_chunks::bytes_of(const foliage::layer& layer) noexcept {
+    return sizeof(foliage::layer) + layer.models.size() * sizeof(foliage::model) +
+           layer.allowed_materials.size() * sizeof(std::uint16_t) + layer.materials.size() * sizeof(foliage::material) +
+           layer.ordinals.size() * sizeof(foliage::compatibility_ordinal) + layer.rules.size() * sizeof(foliage::rule) +
+           layer.masks.size() * sizeof(foliage::mask) + layer.owners.size() * sizeof(foliage::owner_support);
+}
 
 folder_plant_chunks::folder_plant_chunks(const map_folder& map, const map_root& root, const asset_graph& assets,
                                          folder_reading& reading, folder_budget& budget)
@@ -41,7 +40,7 @@ folder_plant_chunks::folder_plant_chunks(const map_folder& map, const map_root& 
     const auto& settings = map.settings().layers();
     std::uint64_t bytes = foliage->layers.size() * sizeof(known_layer);
     for (const auto& layer : foliage->layers)
-        bytes += list_bytes_of(layer);
+        bytes += bytes_of(layer);
     budget_scope kept(budget_);
     if (!budget_.charge(bytes))
         throw budget_exceeded{};
@@ -71,6 +70,11 @@ folder_plant_chunks::known_layer* folder_plant_chunks::known(std::string_view id
 const foliage::layer* folder_plant_chunks::layer(std::string_view id) const noexcept {
     const auto at = std::ranges::find(layers_, id, [](const known_layer& layer) { return layer.raster.id; });
     return at != layers_.end() ? &at->raster : nullptr;
+}
+
+std::optional<std::size_t> folder_plant_chunks::place_of(std::int64_t number) const noexcept {
+    const auto at = std::ranges::find(layers_, number, [](const known_layer& layer) { return layer.raster.number; });
+    return at != layers_.end() ? std::optional(static_cast<std::size_t>(at - layers_.begin())) : std::nullopt;
 }
 
 double folder_plant_chunks::reach_of(known_layer& layer) const {

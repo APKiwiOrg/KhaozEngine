@@ -39,6 +39,14 @@ class row_form {
     /// no block of their own. The caller has charged typed_bytes.
     [[nodiscard]] std::unique_ptr<const root_block> read(thing_list list, std::span<const std::string_view> rows) const;
     [[nodiscard]] static surface_patch read_patch(std::string_view row);
+    /// Rows of plants that are checked already, for each layer that they name. The layers come without their rules.
+    struct plant_rows {
+        std::int64_t layer;
+        std::unique_ptr<const root_block> block;
+    };
+    [[nodiscard]] std::vector<plant_rows> read_plants(thing_list list, std::span<const std::string_view> rows) const;
+    /// What these rows take in the types of format 9.
+    [[nodiscard]] std::uint64_t plant_bytes(std::span<const std::string_view> rows) const;
 
     [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
 
@@ -46,6 +54,9 @@ class row_form {
     struct layer_text {
         std::int64_t number;
         std::string text;
+        /// Where the list of its rules stands in the text.
+        std::size_t rules;
+        std::size_t rules_size;
         std::string_view owner_supports;
     };
     /// What stands around the rows of one list in the block of format 9 that holds them.
@@ -55,6 +66,7 @@ class row_form {
     };
 
     [[nodiscard]] envelope envelope_of(thing_list list, std::string_view first) const;
+    [[nodiscard]] envelope around_plants(thing_list list, const layer_text& layer, bool with_rules) const;
     /// What building the text of a block takes.
     [[nodiscard]] std::uint64_t block_room(thing_list list, std::span<const std::string_view> rows) const;
     /// The text of the block, or nothing when the map has no version for it.

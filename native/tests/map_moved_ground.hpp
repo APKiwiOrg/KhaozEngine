@@ -273,7 +273,7 @@ class scene_on_ground : public scene_source {
         return scene_->roofs_of(key);
     }
     const scene_roofs& map_roofs() const override { return scene_->map_roofs(); }
-    const scene_foliage_metadata& foliage_metadata() const override { return scene_->foliage_metadata(); }
+    const scene_plants& foliage_metadata() const override { return scene_->foliage_metadata(); }
     std::optional<scene_chunk> chunk(std::string_view id) const override { return scene_->chunk(id); }
     const foliage::density_source* foliage_source() const noexcept override { return scene_->foliage_source(); }
 

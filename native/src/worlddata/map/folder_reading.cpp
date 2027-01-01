@@ -101,6 +101,12 @@ std::span<const back_entry> folder_reading::backs_of(square_place square) {
     return region != nullptr && region->reach ? region->reach->backs_of(square) : std::span<const back_entry>();
 }
 
+std::span<const plant_entry> folder_reading::plants_of(square_place square) {
+    note(square, square_part::reach);
+    const auto* region = squares_.region(region_of(square));
+    return region != nullptr && region->reach ? region->reach->plants_of(square) : std::span<const plant_entry>();
+}
+
 std::span<const reach_entry> folder_reading::reaching(square_place square) {
     note(square, square_part::reach);
     const auto* region = squares_.region(region_of(square));

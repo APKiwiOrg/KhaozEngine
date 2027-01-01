@@ -116,6 +116,8 @@ const folder_patch* find_in(const square_ground& ground, patch_key_view key) noe
     return at != ground.patches.end() && (*at)->key() == key ? at->get() : nullptr;
 }
 
+} // namespace
+
 const standalone_transform* transform_in(const square_ground& ground, scene_dependency_key key) noexcept {
     const auto* block = dynamic_cast<const resource_transforms_block*>(ground.transforms.get());
     if (block == nullptr)
@@ -125,8 +127,6 @@ const standalone_transform* transform_in(const square_ground& ground, scene_depe
             return &row;
     return nullptr;
 }
-
-} // namespace
 
 bool touches(const scene_box& left, const scene_box& right) noexcept {
     return left.min_x <= right.max_x && left.max_x >= right.min_x && left.min_z <= right.max_z &&

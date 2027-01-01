@@ -146,7 +146,7 @@ TEST_CASE("a foliage window counts overlapping owner rows and visits each key on
     bounds.fill({0, 0, 8, 8});
     scene_foliage_index index;
     index.build(bounds);
-    std::array<std::uint32_t, owner_count> emitted{};
+    std::vector<std::uint32_t> emitted(owner_count);
     std::size_t candidates = 0;
     const foliage_query_progress progress{
         emitted, 1, &candidates, [](void* state, std::size_t steps) { *static_cast<std::size_t*>(state) += steps; }};

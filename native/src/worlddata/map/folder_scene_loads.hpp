@@ -1,6 +1,6 @@
 #pragma once
 
-#include "folder_plant_chunks.hpp"
+#include "folder_plant_rows.hpp"
 #include "folder_read_files.hpp"
 #include "folder_scene_owners.hpp"
 #include "refusal_error.hpp"
@@ -61,6 +61,7 @@ class folder_scene_loads {
     [[nodiscard]] folder_scene_rows& rows() noexcept { return rows_; }
     [[nodiscard]] folder_scene_owners& owners() noexcept { return owners_; }
     [[nodiscard]] folder_plant_chunks& chunks() noexcept { return chunks_; }
+    [[nodiscard]] folder_plant_rows& plants() noexcept { return plants_; }
     [[nodiscard]] const folder_reading& reading() const noexcept { return reading_; }
     /// The files out of which everything here comes.
     [[nodiscard]] read_files files() const { return files_of(map_, squares_, rows_.names()); }
@@ -112,8 +113,9 @@ class folder_scene_loads {
     folder_squares squares_;
     folder_reading reading_;
     folder_scene_rows rows_;
-    folder_scene_owners owners_;
     folder_plant_chunks chunks_;
+    folder_scene_owners owners_;
+    folder_plant_rows plants_;
     folder_load_counts counts_;
     std::optional<scene_refused> end_;
     bool ended_ = false;

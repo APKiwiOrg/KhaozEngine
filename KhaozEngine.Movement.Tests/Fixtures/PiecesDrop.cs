@@ -4,7 +4,9 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Navigation;
+using KhaozEngine.Physics;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
@@ -84,6 +86,25 @@ internal sealed class PiecesDrop : IDisposable
             MathF.Cos(Tuning.MaxSlopeRadians));
         return slopes;
     }
+
+    /// <summary>Records for every way down of <see cref="WithSlopes"/>, over ground that no shape of the scene has.</summary>
+    internal GroundNativeDescents MadeUpSlopes()
+    {
+        var records = new GroundNativeDescents(drifted: false);
+        foreach (NavLink link in Whole.Graph.Links.Where(link => link.Kind == NavLinkKind.Drop))
+            records.Add(link, new(Math.Min(link.FromX, link.ToX), Math.Max(link.FromX, link.ToX),
+                    Math.Min(link.FromZ, link.ToZ), Math.Max(link.FromZ, link.ToZ)), (_, _) => true,
+                [Ground(0, Above.Y, Upper), Ground(1, 2f, khaoz_nav_face_set.KHAOZ_NAV_FACE_STEEP), Ground(2, Below.Y, Lower)]);
+        return records;
+
+        static (DescentFace, khaoz_nav_face_set) Ground(int part, float height, khaoz_nav_face_set sets)
+            => (new(new("made-up", 7, part), new("world", "made-up"), analytic: true, PhysicsEvidenceKind.Triangle,
+                [new(part, height, -1), new(part, height, 1), new(part + 1, height, 0)], Pose.Identity, 0f, 0f),
+                sets | khaoz_nav_face_set.KHAOZ_NAV_FACE_ON_WAY);
+    }
+
+    private const khaoz_nav_face_set Upper = khaoz_nav_face_set.KHAOZ_NAV_FACE_UPPER | khaoz_nav_face_set.KHAOZ_NAV_FACE_SOURCE;
+    private const khaoz_nav_face_set Lower = khaoz_nav_face_set.KHAOZ_NAV_FACE_LANDING | khaoz_nav_face_set.KHAOZ_NAV_FACE_TARGET;
 
     internal static ReachTarget Floor => ReachTarget.Point(new(1.25f, Tuning.CapsuleHalfHeight, 0f));
 

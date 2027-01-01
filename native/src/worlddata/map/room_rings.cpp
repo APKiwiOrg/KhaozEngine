@@ -70,7 +70,11 @@ std::optional<refusal> parted_room_ring(std::span<const prefab_child> children) 
             if (ring_of(record) || needs_ring(record))
                 rows.push_back({value->anchor, &record, &child});
         }
-    std::ranges::stable_sort(rows, [](const row& a, const row& b) { return key_compare(a.anchor, b.anchor) < 0; });
+    // A stable sort hides a failed allocation on Linux, so the place among the children decides within a patch.
+    std::ranges::sort(rows, [](const row& a, const row& b) {
+        const auto order = key_compare(a.anchor, b.anchor);
+        return order == 0 ? a.child < b.child : order < 0;
+    });
     std::vector<const topology_record*> chosen;
     for (std::size_t first = 0, last = 0; first < rows.size(); first = last) {
         chosen.clear();

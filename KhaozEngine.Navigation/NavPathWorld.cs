@@ -87,6 +87,9 @@ internal sealed class NavPathWorld : IDisposable
     /// <summary>Counts the changes, so a question asks again after one and an answer is known to belong to one map.</summary>
     internal NavMapRevision Revision { get; } = new();
 
+    /// <summary>Where movers did not get past a waypoint.</summary>
+    internal NavStuckWaypoints Stuck { get; } = new();
+
     /// <summary>The searches that whole questions take turns with.</summary>
     internal ConcurrentBag<NavNativeSearch> Searches { get; } = [];
 

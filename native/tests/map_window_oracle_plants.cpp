@@ -160,7 +160,7 @@ std::optional<comparison> compare_chunk(const scene_foliage_kernel& narrow, cons
             where << " whole-reason=" << static_cast<unsigned>(*expected.refusal);
         const bool valid =
             (expected.status == plant_status::ambiguous || expected.status == plant_status::capacity_exceeded ||
-             expected.status == plant_status::not_representable) &&
+             expected.status == plant_status::not_representable || expected.status == plant_status::unavailable) &&
             (!expected.refusal || valid_window_refusal(*expected.refusal));
         const bool matching = valid && actual.status == expected.status && actual.refusal == expected.refusal;
         const auto state = matching                                                    ? outcome::whole_refusal
@@ -278,15 +278,20 @@ std::optional<comparison> compare_plants(const open_map& map, const std::shared_
         return refused(*failure, "plant inputs");
     const auto& kernel_source = *std::get<kernel>(built);
     bool origin_plant = false;
+    std::optional<comparison> refusal;
     for (const auto& chunk : plan.chunks) {
         if (off_raster(*wide, chunk))
             continue;
-        if (auto delta = compare_chunk(kernel_source, authored, chunk, window, origin_plant, compared))
-            return delta;
+        if (auto delta = compare_chunk(kernel_source, authored, chunk, window, origin_plant, compared)) {
+            if (delta->result != outcome::whole_refusal)
+                return delta;
+            if (!refusal)
+                refusal = std::move(delta);
+        }
     }
     if (window.needs_plant_at_origin)
         REQUIRE_MESSAGE(origin_plant, "The whole map must place a plant inside the control mask's square metre");
-    return std::nullopt;
+    return refusal;
 }
 
 } // namespace map_window_oracle

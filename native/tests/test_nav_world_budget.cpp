@@ -18,11 +18,6 @@ namespace {
 
 namespace nav = nav_test::nav;
 
-uint64_t bytes_of(const nav::block_source& source) {
-    return sizeof(source) + source.relied.capacity() * sizeof(nav::relied_block) +
-           source.bodies.capacity() * sizeof(nav::body_identity);
-}
-
 /// A flat world in one list, its store and what a tick holds of it.
 struct held_world {
     loaded_world loaded;
@@ -56,7 +51,7 @@ struct held_world {
     /// What one old block costs together with its file.
     [[nodiscard]] uint64_t bytes(int32_t block) const {
         const auto& facts = *loaded.pieces.blocks.at({block, 0});
-        return facts.storage_bytes() + bytes_of(facts.source());
+        return facts.storage_bytes() + facts.source().storage_bytes();
     }
 };
 
@@ -77,7 +72,7 @@ nav::old_block_counts walk(std::span<const std::shared_ptr<const nav::world_hold
                 return;
             total.bytes += facts->storage_bytes();
             if (sources.insert(&facts->source()).second)
-                total.bytes += bytes_of(facts->source());
+                total.bytes += facts->source().storage_bytes();
         };
         if (held->list())
             for (const auto& row : held->list()->blocks())

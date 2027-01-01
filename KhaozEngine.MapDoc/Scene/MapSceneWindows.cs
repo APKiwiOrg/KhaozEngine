@@ -14,6 +14,8 @@ internal sealed class MapSceneWindows(MapSceneData data, bool placed)
 {
     readonly List<MapExactRect> _windows = [];
 
+    internal IReadOnlyList<MapExactRect> Places => _windows;
+
     /// <summary>True when the first window holds all of <paramref name="window"/>, which then finds nothing more.</summary>
     internal bool InMain(MapSurfaceScope window) => _windows[0].Contains(window.WorldRectangle());
 
@@ -56,9 +58,9 @@ internal sealed class MapSceneWindows(MapSceneData data, bool placed)
     /// <summary>The records at their real place. One can lie over a window where no patch does, and the index of the map knows its place without the pose of its floor.</summary>
     internal MapRecordShapes Shapes(MapSurfaceSet read) => new(Frame, Kernel, new MapStoredRecords(read).Find, read.Patches.ContainsKey);
 
-    MapLatticeFrame Frame(string id) => data.NativeRefs.TryGetValue(id, out MapSurfaceRef? surface) ? surface.Frame
+    internal MapLatticeFrame Frame(string id) => data.NativeRefs.TryGetValue(id, out MapSurfaceRef? surface) ? surface.Frame
         : throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, "required surface is undeclared: " + id) { SurfaceId = id, FieldPath = "Surface" };
     internal bool Touch(MapExactRect ground) => _windows.Exists(window => window.Touches(ground));
     MapEffectiveTransform? Pose(MapPrefabChildKind kind, string id) => data.NativePoseByKey.GetValueOrDefault((kind, id))?.Transform;
-    MapResourceTransform? Kernel(MapPrefabChildKind kind, string id) => Pose(kind, id) is { } pose ? new(pose) : null;
+    internal MapResourceTransform? Kernel(MapPrefabChildKind kind, string id) => Pose(kind, id) is { } pose ? new(pose) : null;
 }

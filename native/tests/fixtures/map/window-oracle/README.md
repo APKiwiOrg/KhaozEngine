@@ -38,8 +38,8 @@ only by its ring. Its shared omission is tracked in #2605.
 
 The three opt-in format 9 windows require `far-wall` or `wall-2-0` in both answers when
 the window reads no patch of the strip (#2585). Format 10 stores the wall's real position and
-includes it in these windows.
-The third fixture, `seed-unread-moved-wall.json`, has a wall over no ground.
+includes it in the first two windows. The third fixture, `seed-unread-moved-wall.json`, has
+a wall over no ground that format 10 still misses.
 
 From the CTest build directory, run the C++ cases with
 `./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_unread_walls`.
@@ -53,7 +53,7 @@ slot crosses the window while its ground sits beside it, and whose wall or stair
 from another moved floor. The stair and wall cases at that boundary also run in the directed suite.
 The crossed-floor sweep and mixes containing it can count one #2585 wall omission in a window
 when both answers lack that wall, the narrow view never read its storage patch, no record
-in a read patch names that floor, and no ground of any floor touches the wall's real box.
+in a read patch names that floor, and no floor or ceiling cell touches the wall's real box.
 The other answer checks still apply to that window.
 
 Run a crossed-floor-only range with `KE_MAP_WINDOW_ORACLE_KIND=crossed-floors` and
@@ -61,6 +61,11 @@ Run a crossed-floor-only range with `KE_MAP_WINDOW_ORACLE_KIND=crossed-floors` a
 that family. `KE_MAP_WINDOW_ORACLE_MIN_COMPARED_WINDOWS` sets a floor on successful comparisons.
 Each family reports matching refusals by reason and their share of the windows. Matching
 missing or corrupt answers fail the comparison.
+Plants that are `Unavailable` in both answers count as such a matching refusal, and the other chunks of
+the window are still compared.
+A limit that only the narrow window meets is counted and listed when a side of the window is longer than 200 m.
+Up to 200 m in both directions it fails the comparison.
+Both sweeps end with one line for each group of findings, with its windows, its seeds and whether it is accepted.
 When matching terrain or mesh refusals leave both acquired views intact, the sweep
 continues comparing the other requested answers and marks that window as partly compared.
 Roof presence is required for placement requests. For a seat bound to a named floor,

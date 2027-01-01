@@ -13,6 +13,10 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/block_digest.cpp
     nav/block_reads.cpp
     nav/column_interest.cpp
+    nav/descent_check.cpp
+    nav/descent_cut.cpp
+    nav/descent_file.cpp
+    nav/descent_record.cpp
     nav/drop_read.cpp
     nav/endpoint_snap.cpp
     nav/exclusions.cpp
@@ -691,6 +695,7 @@ endif()
 if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
         "${PROJECT_SOURCE_DIR}/tests/test_nav_answers_diagnostic.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_descents.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_map.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_corpus.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_grids.cpp"
@@ -724,6 +729,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/nav_answer_judge.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_corpus_reader.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_piece_judge.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/nav_slope_records.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_world_calls.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_world_judge.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
@@ -959,6 +965,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 12 --test-suite=map_pages)
+    khaoz_add_doctest(worlddata.NavDescents 11 --test-suite=nav_descents)
     khaoz_add_doctest(worlddata.NavMap 2 --test-suite=nav_map)
     khaoz_add_doctest(worlddata.NavCorpus 1 --test-suite=nav_corpus)
     khaoz_add_doctest(worlddata.NavGrids 23 --test-suite=nav_grids)
@@ -1424,6 +1431,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_search_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_answer_judge.cpp" "${PROJECT_SOURCE_DIR}/tests/nav_piece_judge.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/nav_slope_records.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_world_judge.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_flights.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer_abi.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_rows_block.cpp" "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp"
@@ -1541,9 +1549,10 @@ add_subdirectory(math)
 
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp map/scene_native.cpp
-    map/window_expansion.cpp map/room_rings.cpp map/scene_reach.cpp map/stored_records.cpp)
+    map/window_expansion.cpp map/room_rings.cpp map/scene_reach.cpp map/scene_slots.cpp
+    map/stored_records.cpp)
 set_property(SOURCE map/scoped_acquisition.cpp map/scene_native.cpp map/window_expansion.cpp map/scene_reach.cpp
-    APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    map/scene_slots.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapAcquisition 2 --test-suite=map_acquisition)
     khaoz_add_doctest(worlddata.MapAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
@@ -1562,7 +1571,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_native.cpp")
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_native_memory.cpp")
     khaoz_add_doctest(worlddata.MapSceneNative 2 --test-suite=map_scene_native)
-    khaoz_add_doctest(worlddata.MapSceneNativeAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSceneNativeAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_native_allocations)
     set_tests_properties(worlddata.MapSceneNative worlddata.MapSceneNativeAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -2010,6 +2019,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_clip.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_content.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_crossed_floors.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_findings.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_fixture.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_footprints.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_maps.cpp"
@@ -2026,7 +2036,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_moved_paint.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_presence.cpp")
-    khaoz_add_doctest(worlddata.MapWindowOracle 16 TARGET khaoz_native_map_seed_tests --test-suite=map_window_oracle)
+    khaoz_add_doctest(worlddata.MapWindowOracle 18 TARGET khaoz_native_map_seed_tests --test-suite=map_window_oracle)
     khaoz_add_doctest(worlddata.MapWindowOracleSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_seeds)
     khaoz_add_doctest(worlddata.MapWindowOracleSeamStair 1 TARGET khaoz_native_map_seed_tests
@@ -2123,7 +2133,7 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/${asset}" COPYONLY)
     endforeach()
     khaoz_add_doctest(worlddata.MapSceneAcquisition 10 --test-suite=map_scene_acquisition)
-    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 12 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 13 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_acquisition_seeds)
     khaoz_add_doctest(worlddata.MapSceneSharedByteCeilings 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_shared_byte_ceilings)
@@ -2144,7 +2154,8 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(worlddata.MapSceneAcquisition worlddata.MapSceneAcquisitionSeeds
         worlddata.MapSceneAcquisitionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture border cave far-record ledge parted porch river rooms rows seats shore stacked tower yard damage foliage limits)
+    foreach(fixture border cave far-record ledge parted porch river rooms rows seats slots shore stacked tower
+        yard damage foliage limits)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-windows-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-windows-${fixture}.tsv" COPYONLY)
     endforeach()

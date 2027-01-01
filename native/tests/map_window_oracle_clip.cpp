@@ -38,11 +38,13 @@ struct world_vertex {
     double y;
     double z;
     float blend;
+    float3 local;
 };
 
 struct drawn_face {
     material_face material;
     const terrain_canonical_face* source;
+    submission_anchor anchor;
     std::array<world_vertex, 3> vertices;
 };
 
@@ -83,12 +85,13 @@ auto scene_faces(const rendered_window& answer, const square& box) {
                                                          [](const auto* row) { return row->key; });
             const auto* canonical =
                 source == answer.input.canonical.rows.end() || (*source)->key != triangle.face ? nullptr : *source;
-            drawn_face face{{part.sheet, triangle.underlay, triangle.overlay}, canonical, {}};
+            drawn_face face{{part.sheet, triangle.underlay, triangle.overlay}, canonical, part.anchor, {}};
             for (std::size_t corner = 0; corner < face.vertices.size(); ++corner) {
                 const auto& vertex = scene.mesh.vertices[part.vertex_first + scene.mesh.indices[3 * row + corner]];
                 face.vertices[corner] = {static_cast<double>(part.anchor.x) + vertex.position.x,
                                          static_cast<double>(part.anchor.y) + vertex.position.y,
-                                         static_cast<double>(part.anchor.z) + vertex.position.z, vertex.blend};
+                                         static_cast<double>(part.anchor.z) + vertex.position.z, vertex.blend,
+                                         vertex.position};
             }
             if (overlaps(face.vertices, box))
                 result.push_back(face);
@@ -286,8 +289,10 @@ terrain_cut_area measure_terrain_cut(rendered_window answer, const space_scope& 
     for (const auto& face : scene_faces(answer, requested)) {
         std::array<wide_xz, 3> polygon;
         for (std::size_t corner = 0; corner < polygon.size(); ++corner) {
-            const auto& vertex = face.vertices[corner];
-            polygon[corner] = {storage.from_double(vertex.x), storage.from_double(vertex.z)};
+            // Their sum in a double rounds more than the mesh does on a very fine floor.
+            const auto& local = face.vertices[corner].local;
+            polygon[corner] = {math.add(wide_rational::from(face.anchor.x), storage.from_double(local.x)),
+                               math.add(wide_rational::from(face.anchor.z), storage.from_double(local.z))};
         }
         const auto area = area_in(polygon, drawn_box);
         triangles += area.sign() > 0;

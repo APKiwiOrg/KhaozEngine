@@ -31,6 +31,7 @@ public sealed partial class GroundNavigation
         _footprint = source._footprint?.ExcludingAreas(excludedAreas);
         ExcludedAreas = source.ExcludedAreas | excludedAreas;
         Aquatic = source.Aquatic;
+        Areas = source.Areas;
         MaxDropMetres = source.MaxDropMetres;
         AllowTerrainDescents = source.AllowTerrainDescents;
         Identity = source.Identity;

@@ -44,6 +44,14 @@ double squared(khaoz_nav_vector a, khaoz_nav_vector b) noexcept {
     return dx * dx + dz * dz;
 }
 
+/// Whether a step ends at most this far beside the straight line from its start to a place.
+bool keeps_to_line(khaoz_nav_segment step, khaoz_nav_vector place, double most) noexcept {
+    const auto [from, to] = step;
+    const double aside = (static_cast<double>(place.x) - from.x) * (static_cast<double>(to.z) - from.z) -
+                         (static_cast<double>(place.z) - from.z) * (static_cast<double>(to.x) - from.x);
+    return aside * aside <= most * most * squared(from, place);
+}
+
 } // namespace
 
 template <class Ground>
@@ -350,7 +358,7 @@ template <class Ground> bool steps_back(const Ground& ground, khaoz_nav_segment 
     if (!place)
         return false;
     const auto middle = ground.feet(*place);
-    if (!(squared(to, middle) <= squared(from, middle)))
+    if (!(squared(to, middle) <= squared(from, middle)) || !keeps_to_line(step, middle, ground.body().radius / 4.0))
         return false;
     footprint_request<typename Ground::column_source> sweep(ground.columns(), {from, from}, ground.areas(),
                                                             footprint_rule::near_edge);
@@ -360,7 +368,14 @@ template <class Ground> bool steps_back(const Ground& ground, khaoz_nav_segment 
     run_all(sweep, ground);
     if (ground.waits() || !sweep.accepted())
         return false;
-    return admits(ground, to) || (!ground.waits() && way_back(ground, to) == place);
+    endpoint_request standing(ground, to);
+    run_all(standing, ground);
+    if (!standing.result())
+        return !ground.waits() && way_back(ground, to) == place;
+    // A body can also stand on another level there, or where no way leads on to the place.
+    segment_request walk(ground, {to, middle}, true);
+    run_all(walk, ground);
+    return standing.result() == place || walk.accepted();
 }
 
 template class way_back_request<map_ground>;

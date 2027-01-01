@@ -266,8 +266,8 @@ typedef struct khaoz_nav_segment {
 enum khaoz_nav_segment_rule {
     KHAOZ_NAV_SEGMENT_FOOTPRINT = 0, /* the columns alone, a point when both ends are equal */
     KHAOZ_NAV_SEGMENT_WALK = 1,      /* the columns and each crossed step */
-    KHAOZ_NAV_SEGMENT_BACK = 2       /* a step of a body whose start is BACK: no farther from its stand, and from its */
-    /* end the body still goes back there or may stand. Never from where it may stand */
+    KHAOZ_NAV_SEGMENT_BACK = 2       /* a step of a body whose start is BACK: no farther from its stand, close to the */
+    /* line there, and from its end the body still goes back there or can walk there. Never from where it may stand */
 };
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_check_segments(khaoz_worldstore_token view, uint32_t rule,
                                                            const khaoz_nav_segment* segments, uint32_t count,

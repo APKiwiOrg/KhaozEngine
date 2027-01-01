@@ -1347,7 +1347,9 @@ anew on the first step that is refused.
   column shows, such as a wall thinner than a column. No way leads through that cell. A thin wall right beside the edge
   can leave no such cell. The live shapes then stop the body. The mover keeps `Following` there as at any other
   obstacle, and `RouteApproachOptions.Stall` ends it with `Blocked`.
-- No step ends farther from the stand than it began. A missing block on the way is waited for like any other.
+- No step ends farther from the stand than it began, and none more than a quarter of the radius beside the straight line
+  there. One that ends where the body may stand counts only when it can walk on from there to the stand, so none leads
+  to a floor below. A missing block on the way is waited for like any other.
 - Without such a stand the answer stays `Unreachable`, as on a ledge that is narrower than the body. It also stays when
   no route leads from the stand to the goal. The body then keeps its place.
 - A start that is refused for another reason, close to a wall or in a narrow gap, stays refused. Only within one column

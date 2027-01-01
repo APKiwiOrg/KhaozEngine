@@ -230,6 +230,27 @@ TEST_SUITE("nav_way_back") {
         CHECK_FALSE(world.allows(back_rule, feet, world.at(1.55F, 0.84F)));
     }
 
+    TEST_CASE("a step that the bake does not know ends the way, though the columns show none of it") {
+        // The way to the nearest stand leads over a hidden cell, and the one to the next stand leads past it.
+        for (const bool parted : {false, true}) {
+            level_map map(14, 9, 3);
+            for (int z = 0; z < map.height; ++z)
+                for (int x = 0; x < map.width; ++x)
+                    if (z < 3)
+                        map.closed[{x, z}] = {{5.0F, std::numeric_limits<float>::infinity(), 0}};
+                    else if (x < 6)
+                        map.at({0, x, z}) = 0.0F;
+                    else
+                        map.at({parted && x >= 9 ? std::size_t{2} : std::size_t{1}, x, z}) = ledge_height;
+            auto bake = baked(map);
+            nav_test::hide(bake, 7, 4);
+            const edge_world world(bake);
+            const auto found = world.place(world.at(1.69F, 0.85F));
+            CAPTURE(parted);
+            CHECK(found == (parted ? std::nullopt : std::optional(node{1, 9, 4})));
+        }
+    }
+
     TEST_CASE("a footprint that is asked about one way after another answers as a new one") {
         const nav_test::held_map held(baked(ledge_where([](int x, int z) { return x >= 6 && (z < 4 || x != 9); })));
         const nav_test::nav::map_columns columns(*held.whole.bodies[0]->owner);
@@ -294,6 +315,9 @@ TEST_SUITE("nav_way_back") {
         CHECK(kerb.ask(kerb.at(1.51F, 1.11F, 0.45F)).verdict == yes);
         CHECK(kerb.place(kerb.at(1.4F, 1.11F, 0.45F)) == node{1, 6, 4});
         come_back(kerb, kerb.at(1.4F, 1.11F, 0.45F));
+        // The ground below is a stand too, and no way leads from there to the one on the kerb.
+        CHECK(kerb.ask(kerb.at(1.42F, 1.11F, 0.0F)).verdict == yes);
+        CHECK_FALSE(kerb.allows(back_rule, kerb.at(1.4F, 1.11F, 0.45F), kerb.at(1.42F, 1.11F, 0.0F)));
 
         // Two steps up from the ledge nobody goes back.
         auto raised = straight_ledge();
@@ -317,6 +341,12 @@ TEST_SUITE("nav_way_back") {
         CHECK_FALSE(allows(1.45F, 1.115F));
         CHECK_FALSE(allows(1.46F, 1.255F));
         CHECK_FALSE(allows(2.375F, 1.125F));
+        // At most a quarter of the radius beside the line, whether the end is a stand or not.
+        for (const float x : {1.5F, 1.8F}) {
+            CHECK(allows(x, 1.17F));
+            CHECK_FALSE(allows(x, 1.18F));
+        }
+        CHECK_FALSE(world.allows(back_rule, world.at(1.41F, 1.005F), world.at(1.4F, 1.12F)));
         CHECK_FALSE(world.allows(back_rule, world.at(1.75F, 1.125F), world.at(1.65F, 1.125F)));
         CHECK_FALSE(world.allows(back_rule, world.at(1.75F, 1.125F), world.at(1.8F, 1.125F)));
         CHECK_FALSE(world.allows(back_rule, world.at(0.5F, 1.125F, 0.0F), world.at(0.55F, 1.125F, 0.0F)));

@@ -3304,8 +3304,8 @@ costs nothing more.
   [KhaozEngine.Movement](../KhaozEngine.Movement/README.md#back-from-an-edge) says what counts as a hole and as a way.
 - The stands are tried in the order of their distance, then by Z and X. So a block is only waited for when a stand in it
   could be the nearest one.
-- A step may end anywhere that is no farther from the stand, as long as the stand is still the answer from there or the
-  body may stand there. It need not stay on the straight line.
+- A step ends no farther from the stand and at most a quarter of the radius beside the straight line there. From its end
+  the stand has to be the answer still, or an ordinary walk away where the body may stand. So none leads to another level.
 
 ### Squares and blocks of a path map
 

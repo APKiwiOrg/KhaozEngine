@@ -7,6 +7,8 @@ import re
 import subprocess
 import sys
 
+from lint_header import header_arguments
+
 CONFIGURATION = Path(__file__).resolve().parents[1] / ".clang-tidy"
 # clang-tidy still calls this switch experimental, and without it leaves our own rules out in silence.
 OWN_RULES = "--experimental-custom-checks"
@@ -49,7 +51,8 @@ def report(output):
 
 
 def main():
-    command = [os.environ.get("CLANG_TIDY", "clang-tidy"), OWN_RULES, "-quiet", f"--config-file={CONFIGURATION}", *sys.argv[1:]]
+    tidy = os.environ.get("CLANG_TIDY", "clang-tidy")
+    command = [tidy, OWN_RULES, "-quiet", f"--config-file={CONFIGURATION}", *header_arguments(sys.argv[1:], tidy), *sys.argv[1:]]
     result = subprocess.run(command, stdout=subprocess.PIPE)
     found = report(result.stdout)
     return result.returncode or int(found > 0)

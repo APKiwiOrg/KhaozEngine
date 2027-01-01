@@ -152,6 +152,13 @@ CLANG_TIDY=/opt/homebrew/opt/llvm/bin/clang-tidy \
 calls experimental. Without the switch they are left out in silence. `test_tidy_rules.py` goes red when a new version no
 longer knows the switch or a rule.
 
+With this database [`lint_header.py`](scripts/lint_header.py) gives each source a precompiled header of the standard
+library, when at least eight sources parse it with the same options. The `clang` beside clang-tidy makes it once, and it
+stays in the `lint` folder, about 20 MB for each set of options. One source then reads about 130 headers and not 930.
+The findings are the same. `test_lint_header.py` compares them on planted faults. A missing include stays hidden here,
+as in the build itself. Without a `clang` there, as with the Python package of clang-tidy, the lint parses each header.
+`Test: native-tidy` of Product CI reads the database of its own build folder and never gets a header.
+
 `custom-size-into-fewer-bits` finds a `size_t` that goes into fewer bits without a cast. MSVC refuses it (C4267), also
 for a constant such as the size of a `std::array`, where `-Wshorten-64-to-32` keeps silent. Write the cast. Where a size
 can really be too large, check it first.

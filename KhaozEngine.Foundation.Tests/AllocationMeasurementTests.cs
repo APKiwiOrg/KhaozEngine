@@ -4,7 +4,6 @@ using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime;
 using System.Runtime.CompilerServices;
-using System.Threading;
 using Xunit;
 using Xunit.Sdk;
 
@@ -108,14 +107,31 @@ public sealed class AllocationMeasurementTests
     }
 
     [Fact]
-    public void ACollectionBetweenTheStartAndTheWindowDoesNotEndTheMeasurement()
+    public void ACollectionBeforeTheWindowOpensTheRegionAgain()
     {
-        CollectOnceARegionIsOpen.Ran = false;
-        LeaveAFinalizerThatCollects();
-        GC.Collect();
+        int openings = 0;
+        using var region = AllocationRegion.Start("early collection", opened: () => { if (++openings == 1) GC.Collect(); });
+        region.Dispose();
+        Assert.Equal(2, openings);
+    }
 
-        Assert.Equal(0, AllocationMeasurement.Measure("window after a late collection", static () => { }));
-        Assert.True(CollectOnceARegionIsOpen.Ran);
+    [Fact]
+    public void ARegionThatNeverLastsUntilTheWindowIsRefused()
+    {
+        var refusal = Assert.Throws<AllocationMeasurementException>(() => AllocationRegion.Start("lost openings", opened: GC.Collect));
+        Assert.Equal(AllocationMeasurementRefusal.RegionEnded, refusal.Reason);
+        Assert.Equal("lost openings", refusal.Description);
+        Assert.Null(refusal.ProcessBytes);
+        Assert.NotEqual(GCLatencyMode.NoGCRegion, GCSettings.LatencyMode);
+    }
+
+    [Fact]
+    public void ACollectionAfterTheWindowDoesNotInvalidateIt()
+    {
+        using var region = AllocationRegion.Start("late collection");
+        region.Closing = GC.Collect;
+        region.Dispose();
+        Assert.NotEqual(GCLatencyMode.NoGCRegion, GCSettings.LatencyMode);
     }
 
     [Fact]
@@ -152,21 +168,6 @@ public sealed class AllocationMeasurementTests
     {
         internal override string Name<T>() => "derived";
     }
-
-    sealed class CollectOnceARegionIsOpen
-    {
-        internal static volatile bool Ran;
-
-        ~CollectOnceARegionIsOpen()
-        {
-            if (!SpinWait.SpinUntil(static () => GCSettings.LatencyMode == GCLatencyMode.NoGCRegion, TimeSpan.FromSeconds(10))) return;
-            GC.Collect();
-            Ran = true;
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    static void LeaveAFinalizerThatCollects() => _ = new CollectOnceARegionIsOpen();
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void UnloadACollectibleType()

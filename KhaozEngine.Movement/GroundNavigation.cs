@@ -46,6 +46,7 @@ public sealed partial class GroundNavigation
         _swim = new SwimFractions(tuning.SwimEnterDepthFraction, tuning.SwimExitDepthFraction,
             tuning.SwimSurfaceSubmersionFraction);
         Aquatic = aquatic;
+        Areas = areas;
         MaxDropMetres = maxDropMetres == 0 ? 0 : maxDropMetres;
         AllowTerrainDescents = allowTerrainDescents;
         Identity = new(new NavBakeProfile("", tuning, areas)
@@ -85,6 +86,9 @@ public sealed partial class GroundNavigation
     internal NavTraversalGraph Graph => _graph ?? throw NoWholeMap();
 
     internal double StepHeight => _tuning.Step;
+
+    /// <summary>The areas that the profile needs and refuses, without what a view excludes.</summary>
+    internal NavAreaFilter Areas { get; }
 
     internal NavProfileIdentity Identity { get; }
 

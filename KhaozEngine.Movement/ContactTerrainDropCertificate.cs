@@ -14,8 +14,9 @@ internal sealed class ContactTerrainDropCertificate
 {
     readonly PhysicsNavDescentEvidence _evidence;
     readonly Dictionary<MovementSurfaceFeatureKey, int> _keys = [];
+    readonly Dictionary<(long Address, int Part, MovementSupportKey Owner), int>? _recorded;
     readonly HashSet<int> _way, _upper, _steep, _landing, _sourceCell, _targetCell;
-    readonly ContactTerrainBandIndex _fringe;
+    readonly ContactTerrainBandIndex? _fringe;
     readonly NavLink _link;
     internal ContactTerrainRepresentation Representation { get; }
     /// <summary>The columns around both ends and twice the radius.</summary>
@@ -31,7 +32,7 @@ internal sealed class ContactTerrainDropCertificate
         _evidence = source._evidence; _keys = source._keys; _way = source._way; _upper = source._upper;
         _steep = new(source._steep); _landing = source._landing;
         _sourceCell = source._sourceCell; _targetCell = source._targetCell; _fringe = source._fringe;
-        _link = source._link; Representation = source.Representation;
+        _recorded = source._recorded; _link = source._link; Representation = source.Representation;
         Ground = source.Ground; Corridor = source.Corridor; From = source.From; To = source.To; Way = source.Way;
     }
     internal ContactTerrainDropCertificate WithoutSteepForTests(MovementSurfaceFeatureKey key)
@@ -56,6 +57,25 @@ internal sealed class ContactTerrainDropCertificate
         foreach (int face in faces) _keys.Add(evidence.Face(face).Key, face);
         Way = ProjectedRange(evidence, tuning, from, to);
         Representation = new(evidence, faces, Way);
+    }
+
+    /// <summary>A certificate from the record of a path world, whose faces know nothing of their source.</summary>
+    internal ContactTerrainDropCertificate(ContactTerrainDropRecord record, MoveTuning tuning, float allowance)
+    {
+        _evidence = record.Evidence; Ground = record; _link = record.Link; From = record.From; To = record.To;
+        Way = record.Way;
+        _recorded = [];
+        _upper = record.With(khaoz_nav_face_set.KHAOZ_NAV_FACE_UPPER);
+        _steep = record.With(khaoz_nav_face_set.KHAOZ_NAV_FACE_STEEP);
+        _landing = record.With(khaoz_nav_face_set.KHAOZ_NAV_FACE_LANDING);
+        _sourceCell = record.With(khaoz_nav_face_set.KHAOZ_NAV_FACE_SOURCE);
+        _targetCell = record.With(khaoz_nav_face_set.KHAOZ_NAV_FACE_TARGET);
+        Corridor = new(tuning, From, To, allowance);
+        _way = record.With(khaoz_nav_face_set.KHAOZ_NAV_FACE_ON_WAY);
+        foreach (int face in _way)
+            if (_evidence.Face(face) is { Analytic: true } ground)
+                _recorded.Add((ground.Key.Address, ground.Key.Part, ground.CanonicalOwner), face);
+        Representation = new(_evidence, _way, Way);
     }
 
     internal static bool HasSteep(PhysicsNavDescentEvidence evidence, MoveTuning tuning, Vector3 from, Vector3 to, float? slopeCos = null) =>
@@ -94,7 +114,7 @@ internal sealed class ContactTerrainDropCertificate
     {
         index = -1;
         if (support.Feature is not { } feature || !feature.IsValid || !support.Binding.IsValid ||
-            support.Binding.Owner.WorldId != feature.Owner.WorldId || !_keys.TryGetValue(feature.Key, out index)) return false;
+            support.Binding.Owner.WorldId != feature.Owner.WorldId || !TryName(feature, out index)) return false;
         var face = _evidence.Face(index);
         if (!face.Analytic || face.CanonicalOwner != feature.Owner || face.Points.Length != 3) return false;
         // Drifted points are packed copies, so live authored vertices meet the retained authored triangle.
@@ -106,6 +126,11 @@ internal sealed class ContactTerrainDropCertificate
             return false;
         }
     }
+
+    // The source of a face ends in a digest over the ground of a whole world, which a record cannot know.
+    bool TryName(in MovementSurfaceFeature feature, out int index) => _recorded is null
+        ? _keys.TryGetValue(feature.Key, out index)
+        : _recorded.TryGetValue((feature.Key.Address, feature.Key.Part, feature.Owner), out index);
 
     /// <summary>Every face that the live shapes have to show again, and what it is to this drop.</summary>
     internal IEnumerable<(DescentFace Face, khaoz_nav_face_set Sets)> FaceSets()
@@ -143,7 +168,7 @@ internal sealed class ContactTerrainDropCertificate
         int distance = Math.Max(Math.Abs(x), Math.Abs(z)), dx = Math.Sign(x), dz = Math.Sign(z);
         if (distance == 0 || x != dx * distance || z != dz * distance) return false;
         int direction = Enumerable.Range(0, 8).Single(i => NavTraversalLayer.NeighborX(i) == dx && NavTraversalLayer.NeighborZ(i) == dz);
-        if (distance > _fringe.Reach(_link.FromX, _link.FromZ, direction)) return false;
+        if (distance > _fringe!.Reach(_link.FromX, _link.FromZ, direction)) return false;
         for (int d = 1; d <= distance; d++)
             for (int layer = 0; layer < space.Layers.Count; layer++)
             {

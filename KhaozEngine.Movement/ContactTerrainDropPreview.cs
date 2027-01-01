@@ -14,9 +14,17 @@ internal static class ContactTerrainDropPreview
         if (navigation.AreaExclusionSource is not null &&
             !ContactTerrainAreaExclusions.Allows(navigation, traversal.Link)) return RangeMoveStatus.Blocked;
         if (!navigation.Terrain!.TryGet(traversal.Link, out var certificate)) return RangeMoveStatus.Blocked;
-        int steps = ContactDropControl.PreviewSteps(navigation.Footprint.Options, dt);
+        return Prove(certificate!, ContactDropControl.PreviewSteps(navigation.Footprint.Options, dt), navigation, traversal,
+            body, tuning, run, dt, context, basis, input);
+    }
+
+    /// <summary>The same proof in this many steps, whatever the certificate was made from.</summary>
+    internal static RangeMoveStatus Prove(ContactTerrainDropCertificate certificate, int steps, GroundNavigation navigation,
+        NavDropTraversal traversal, in MoveState body, in MoveTuning tuning, bool run, float dt, GroundMoveContext context,
+        ContactDropPredictionBasis basis, PlayerPathInput? input)
+    {
         if (steps < 3) return RangeMoveStatus.Blocked;
-        var attempt = new ContactTerrainDropAttempt(certificate!, context.NavigationFrame, tuning, navigation.MaxDropMetres);
+        var attempt = new ContactTerrainDropAttempt(certificate, context.NavigationFrame, tuning, navigation.MaxDropMetres);
         if (!attempt.Predict(body, Vector2.Zero, run, dt, tuning, context, basis, input,
                 initial: true, hold: true, out var result)) return Status(result, RangeMoveStatus.Blocked);
         // The Hold authenticates source support. The actual momentum remains the launch state.

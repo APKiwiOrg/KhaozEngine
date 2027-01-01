@@ -7751,12 +7751,16 @@ that are missing. `folder_scene_loads::settled` loads them and asks again, so a 
 squares of a window come in one go with the first question about a box. Every other square comes when somebody asks for
 it, and no ring of squares is read in advance: on three made-up maps every fifth square of such a ring was for nothing.
 Every file goes through that class, and it ends a window in one place: a damaged file is `corrupt`, a save that ran is
-`stale`, too little room is `capacity_exceeded` with `MaxFolderBytes`. After `end_reading` every load is refused.
+`stale`, too little room is `capacity_exceeded` with `MaxFolderBytes`, and no memory is `out_of_memory`. From then on
+every question gets the same end, because something can have been kept in part. After `end_reading` every load is
+refused.
 Every question can be the first one that has to read, also the one for the roofs when the owners are merged. So nothing
 between a question and the end of its window is `noexcept`, and the window ends with the reason of its source.
 
 An empty answer means that the map has nothing there, whatever was read before. A name out of a model stands in no page,
-so `row` and `owner` also look for the object at the front of such a name and read it.
+so `row` and `roofs_of` also look for the object at the front of such a name and read it. The name of an object can have
+slashes, and another object can have a longer part of the name as its own. So the next one is tried until one really
+brings the thing.
 
 A name leads to its square through the `ref` row of a square that has been read, and only without one through the pages
 of the names. A window of format 9 gives every storey of the map, and one of a folder only those that its records name.

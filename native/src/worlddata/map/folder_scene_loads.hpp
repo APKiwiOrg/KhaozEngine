@@ -2,11 +2,14 @@
 
 #include "folder_read_files.hpp"
 #include "folder_scene_owners.hpp"
+#include "refusal_error.hpp"
 #include "scene_capture_checks.hpp"
 
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 
 namespace khaoz::worlddata::map {
@@ -69,14 +72,25 @@ class folder_scene_loads {
     [[nodiscard]] std::string_view world_digest() const noexcept { return world_digest_; }
 
   private:
-    /// Runs work and turns what it throws into the one way in which a window ends.
+    /// Runs work and turns what it throws into the one way in which a window ends. An ended window gives nothing any
+    /// more, because what it was about to keep can be there in part.
     template <typename Work> auto guarded(const Work& work) {
+        if (end_)
+            throw scene_refused(*end_);
         try {
             return work();
         } catch (const folder_refused& failure) {
             throw end_with(window_end(failure.detail));
         } catch (const budget_exceeded&) {
             throw end_with(window_end({folder_fault::over_budget, {folder_kind::world}}));
+        } catch (const refusal_error& failure) {
+            if (failure.detail.reason != refusal_reason::out_of_memory)
+                throw;
+            throw end_with(window_end({folder_fault::out_of_memory, {folder_kind::world}}));
+        } catch (const std::bad_alloc&) {
+            throw end_with(window_end({folder_fault::out_of_memory, {folder_kind::world}}));
+        } catch (const std::length_error&) {
+            throw end_with(window_end({folder_fault::out_of_memory, {folder_kind::world}}));
         }
     }
     [[nodiscard]] static scene_refused window_end(const folder_failure& failure);

@@ -142,28 +142,37 @@ row_answer<std::optional<folder_scene_owners::owned_row>> folder_scene_owners::n
         return *missing;
     const auto& home = std::get<std::optional<square_place>>(named);
     if (!home)
-        return nobody;
+        return named_by_model(key);
     if (reading_.state(*home) == square_state::not_loaded)
         return not_loaded{.squares = {*home}};
     static_cast<void>(at(*home));
     return find(key);
 }
 
-row_answer<std::optional<square_place>> folder_scene_owners::home_of(scene_dependency_key key) const {
-    const auto kind = key.kind == "Prefab" ? thing_kind::instance : kind_of_child(key.kind);
-    auto named = ground_.home_named(kind, key.id);
-    const auto* home = std::get_if<std::optional<square_place>>(&named);
-    if (home == nullptr || home->has_value() ||
-        (kind != thing_kind::surface && kind != thing_kind::record && kind != thing_kind::light))
-        return named;
-    // No row has a name out of a model. It starts with the name of its object, which can have slashes too.
+row_answer<std::optional<folder_scene_owners::owned_row>>
+folder_scene_owners::named_by_model(scene_dependency_key key) {
+    if (key.kind != "Surface" && key.kind != "Record" && key.kind != "Light")
+        return std::optional<owned_row>();
+    // The name starts with the name of the object. That can have slashes too, and another object can have a longer
+    // part of the name as its own.
     for (auto cut = key.id.rfind('/'); cut != std::string_view::npos && cut != 0; cut = key.id.rfind('/', cut - 1)) {
-        auto object = ground_.home_named(thing_kind::placement, key.id.substr(0, cut));
-        const auto* known = std::get_if<std::optional<square_place>>(&object);
-        if (known == nullptr || known->has_value())
-            return object;
+        const auto object = ground_.home_named(thing_kind::placement, key.id.substr(0, cut));
+        if (const auto* missing = std::get_if<not_loaded>(&object))
+            return *missing;
+        const auto& home = std::get<std::optional<square_place>>(object);
+        if (!home)
+            continue;
+        if (reading_.state(*home) == square_state::not_loaded)
+            return not_loaded{.squares = {*home}};
+        static_cast<void>(at(*home));
+        if (const auto row = find(key))
+            return row;
     }
-    return named;
+    return std::optional<owned_row>();
+}
+
+row_answer<std::optional<square_place>> folder_scene_owners::home_of(scene_dependency_key key) const {
+    return ground_.home_named(key.kind == "Prefab" ? thing_kind::instance : kind_of_child(key.kind), key.id);
 }
 
 row_answer<bool> folder_scene_owners::is_global(scene_dependency_key key) {
@@ -180,14 +189,20 @@ row_answer<bool> folder_scene_owners::is_global(scene_dependency_key key) {
     return std::get<const prefab_storey*>(storey) != nullptr;
 }
 
-std::span<const prefab_reference* const> folder_scene_owners::roofs_of(scene_dependency_key key) const {
-    const auto found = find(key);
+row_answer<std::span<const prefab_reference* const>> folder_scene_owners::roofs_of(scene_dependency_key key) {
+    using references = std::span<const prefab_reference* const>;
+    // Ground and plants have no owner, and no building can name them.
+    if (key.kind == "Patch" || key.kind == "Foliage")
+        return references();
+    const auto answer = named(key);
+    if (const auto* missing = std::get_if<not_loaded>(&answer))
+        return *missing;
+    const auto& found = std::get<std::optional<owned_row>>(answer);
     if (!found)
-        return {};
-    const auto& named = found->part->made.roof_annotations;
-    const auto rows = named.find(key);
-    return rows != named.end() ? std::span<const prefab_reference* const>(rows->second)
-                               : std::span<const prefab_reference* const>();
+        return references();
+    const auto& roofs = found->part->made.roof_annotations;
+    const auto rows = roofs.find(key);
+    return rows != roofs.end() ? references(rows->second) : references();
 }
 
 row_answer<const scene_roofs*> folder_scene_owners::roofs() {

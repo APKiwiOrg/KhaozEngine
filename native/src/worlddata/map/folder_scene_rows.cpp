@@ -320,6 +320,8 @@ const square_ground* folder_scene_rows::ground(square_place square) {
     auto added = decoded(*loaded);
     place_patches(*added);
     const auto bytes = added->bytes;
+    // A square that is known has all its floors in their places, so nothing can fail after it is in the list.
+    places_.reserve(added->floors.size());
     const auto* kept =
         grounds_.insert(std::ranges::lower_bound(grounds_, square, before, place_of), std::move(added))->get();
     charged.keep(bytes);

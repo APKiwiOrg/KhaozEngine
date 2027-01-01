@@ -35,7 +35,7 @@ class folder_scene_owners {
     [[nodiscard]] row_answer<std::vector<const scene_resource*>> touching(const scene_box& box, scene_channels channels,
                                                                           scene_row_filter filter);
     [[nodiscard]] row_answer<bool> is_global(scene_dependency_key key);
-    [[nodiscard]] std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const;
+    [[nodiscard]] row_answer<std::span<const prefab_reference* const>> roofs_of(scene_dependency_key key);
     /// Which of the objects that are decoded are roofs, and what their buildings name in vain.
     [[nodiscard]] row_answer<const scene_roofs*> roofs();
 
@@ -52,7 +52,9 @@ class folder_scene_owners {
     [[nodiscard]] std::optional<owned_row> find(scene_dependency_key key) const;
     /// A row that may have no box yet.
     [[nodiscard]] row_answer<std::optional<owned_row>> named(scene_dependency_key key);
-    /// The square in which something of this kind stands that a building, an object or its model brings.
+    /// A row that the model of an object brings. No page has such a name.
+    [[nodiscard]] row_answer<std::optional<owned_row>> named_by_model(scene_dependency_key key);
+    /// The square that the pages name for a thing of this kind.
     [[nodiscard]] row_answer<std::optional<square_place>> home_of(scene_dependency_key key) const;
     /// Where a row stands. Nothing for a thing that only its links or its building bring in.
     [[nodiscard]] place_answer place_of(square_owners& part, scene_resource& row);

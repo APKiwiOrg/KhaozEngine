@@ -1,7 +1,9 @@
 #include "map_window_comparison.hpp"
 
+#include "worlddata/map/folder_refusal.hpp"
 #include "worlddata/map/folder_scene_loads.hpp"
 #include "worlddata/map/placement_cell_scene.hpp"
+#include "worlddata/map/refusal_error.hpp"
 
 #include <doctest/doctest.h>
 
@@ -12,12 +14,15 @@
 #include <filesystem>
 #include <limits>
 #include <memory>
+#include <new>
 #include <optional>
 #include <set>
 #include <span>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -43,10 +48,15 @@ enum class question : std::uint8_t {
 constexpr std::size_t question_kinds = 12;
 constexpr std::string_view lost_file = "pieces/s_7_7.things.jsonl";
 
-/// Format 9 as a source that finds a file damaged when somebody asks one of these questions for the nth time.
+/// The two ends of a source that a question does not see coming: a damaged file and no memory.
+scene_refused lost() { return {scene_status::corrupt, refusal(refusal_reason::storage_read_changed).path(lost_file)}; }
+scene_refused starved() { return {scene_status::out_of_memory, refusal(refusal_reason::out_of_memory)}; }
+
+/// Format 9 as a source that comes to its end when somebody asks one of these questions for the nth time.
 class scene_that_ends final : public scene_on_ground {
   public:
-    explicit scene_that_ends(const both_formats& map) : scene_on_ground(map.nine, map.nine->ground()) {}
+    scene_that_ends(const both_formats& map, scene_refused reason)
+        : scene_on_ground(map.nine, map.nine->ground()), reason_(std::move(reason)) {}
 
     void end_at(question kind, std::size_t nth) const {
         asked_ = {};
@@ -112,12 +122,13 @@ class scene_that_ends final : public scene_on_ground {
     void ask(question kind) const {
         auto& count = asked_.at(static_cast<std::size_t>(kind));
         if (kind == kind_ && count == nth_)
-            end_ = scene_refused{scene_status::corrupt, refusal(refusal_reason::storage_read_changed).path(lost_file)};
+            end_ = reason_;
         ++count;
         if (end_)
             throw scene_refused(*end_);
     }
 
+    scene_refused reason_;
     mutable std::array<std::size_t, question_kinds> asked_{};
     mutable std::optional<scene_refused> end_;
     mutable question kind_ = question::row;
@@ -147,11 +158,26 @@ std::size_t end_everywhere(const scene_that_ends& scene, const Work& work, const
     return static_cast<std::size_t>(std::ranges::count_if(asked, [](std::size_t times) { return times != 0; }));
 }
 
-void check_end(const scene_acquisition_result& answer) {
+void check_lost(const scene_acquisition_result& answer) {
     CHECK_FALSE(answer.scene);
     CHECK(static_cast<int>(answer.status) == static_cast<int>(scoped_scene_status::corrupt));
     REQUIRE(answer.detail);
     CHECK(filled(answer.detail).path().view() == lost_file);
+}
+
+void check_starved(const scene_acquisition_result& answer) {
+    CHECK_FALSE(answer.scene);
+    CHECK(static_cast<int>(answer.status) == static_cast<int>(scoped_scene_status::out_of_memory));
+    REQUIRE(answer.detail);
+    CHECK(static_cast<int>(filled(answer.detail).reason) == static_cast<int>(refusal_reason::out_of_memory));
+}
+
+std::string deck_at(std::string_view id, std::string_view x) {
+    return std::string(R"({"id":")")
+        .append(id)
+        .append(R"(","kind":"deck","x":)")
+        .append(x)
+        .append(R"(,"z":100,"y":0,"yaw":0,"scale":1,"tags":[],"assetId":"deck"})");
 }
 
 } // namespace
@@ -162,20 +188,25 @@ TEST_CASE("every question of a scene can end its window with the reason of the s
     // A call that may not throw would stop the program, so this comes before anything is asked.
     REQUIRE_FALSE(noexcept(merge_scene_owners(std::shared_ptr<const scene_source>(), {})));
     const both_formats map("yard");
-    const auto scene = std::make_shared<const scene_that_ends>(map);
     const auto scope = scope_of({-8, -8, 48, 48}, all_but_plants);
-    const auto kinds = end_everywhere(*scene, [&] { return acquire_scene(*map.map, scene, scope, {}); }, check_end);
-    CHECK(kinds >= 9);
+    struct end_of_source {
+        scene_refused reason;
+        void (*check)(const scene_acquisition_result&);
+    };
+    for (const auto& [reason, check] : {end_of_source{lost(), check_lost}, end_of_source{starved(), check_starved}}) {
+        CAPTURE(static_cast<int>(reason.status));
+        const auto scene = std::make_shared<const scene_that_ends>(map, reason);
+        CHECK(end_everywhere(*scene, [&] { return acquire_scene(*map.map, scene, scope, {}); }, check) >= 9);
 
-    scene->never_end();
-    const auto window = acquire_scene(*map.map, scene, scope, {});
-    REQUIRE(window.scene);
-    for (const int cohort : {0, 1}) {
-        CAPTURE(cohort);
-        const placement_cell_key key{"props", 0, 0, 0, cohort};
-        CHECK(end_everywhere(
-                  *scene, [&] { return acquire_placement_cell(*map.map, *window.scene, key).acquired; }, check_end) >
-              0);
+        scene->never_end();
+        const auto window = acquire_scene(*map.map, scene, scope, {});
+        REQUIRE(window.scene);
+        for (const int cohort : {0, 1}) {
+            CAPTURE(cohort);
+            const placement_cell_key key{"props", 0, 0, 0, cohort};
+            const auto cell = [&] { return acquire_placement_cell(*map.map, *window.scene, key).acquired; };
+            CHECK(end_everywhere(*scene, cell, check) > 0);
+        }
     }
 }
 
@@ -227,7 +258,14 @@ TEST_CASE("the first question to a map folder has the answer of the whole map") 
             text.append(" goes to ").append(edge);
         return text;
     };
+    const auto roofs_of = [](const scene_source& source, scene_dependency_key key) {
+        std::vector<std::string> names;
+        for (const auto* name : source.roofs_of(key))
+            names.push_back(std::string(name->kind).append(" ").append(name->id));
+        return names;
+    };
     std::set<std::string> kinds;
+    std::size_t roofs = 0;
     const auto compare = [&](const both_formats& map) {
         const scene_with_whole_boxes nine(map);
         for (const auto& [key, row] : nine.rows()) {
@@ -239,6 +277,10 @@ TEST_CASE("the first question to a map folder has the answer of the whole map") 
             // No object, building or floor has such a name.
             const auto gone = std::string(key.id) + "/gone";
             CHECK(text_of(map.ten()->row({key.kind, gone})) == "nothing");
+            const auto named = roofs_of(*map.nine, key);
+            roofs += named.size();
+            CHECK(roofs_of(*map.ten(), key) == named);
+            CHECK(roofs_of(*map.ten(), {key.kind, gone}).empty());
         }
         for (const auto& [id, owner] : map.nine->contents().owners) {
             CAPTURE(id);
@@ -251,14 +293,61 @@ TEST_CASE("the first question to a map folder has the answer of the whole map") 
         compare(both_formats(name));
     }
     CHECK(kinds.size() >= 8);
-    // No page has the names of the floor and the light that the model of this object brings.
+    CHECK(roofs > 0);
+    // No page has the names of the floor and the light that the model of this object brings. Two other objects, one far
+    // away and one beside it, have a longer part of these names as their own.
     const auto yard = canonical_line(read_bytes("fixtures/map/maps/yard/whole.json"));
-    const auto text = with_rows(yard, {"placements", R"({"id":"far/deck","kind":"deck","x":100,"z":100,"y":0,"yaw":0,)"
-                                                     R"("scale":1,"tags":[],"assetId":"deck"})"});
+    const auto text =
+        with_rows(yard, {"placements", deck_at("far/deck", "100") + "," + deck_at("far/deck/deck-support", "30") + "," +
+                                           deck_at("far/deck/glow-light", "104")});
     const map_trace::scratch_folder place;
     const both_formats map(text, place.path, models_of("yard"));
     REQUIRE(map.nine->row({"Surface", "far/deck/deck-support/floor"}) != nullptr);
     compare(map);
+}
+
+TEST_CASE("a source of a folder that has come to its end gives nothing any more") {
+    const auto models = models_of("river");
+    struct way_out {
+        void (*leave)();
+        scene_status status;
+    };
+    for (const auto& [leave, status] :
+         {way_out{[] { throw std::bad_alloc(); }, scene_status::out_of_memory},
+          way_out{[] { throw std::length_error("rows"); }, scene_status::out_of_memory},
+          way_out{[] { reject(refusal(refusal_reason::out_of_memory)); }, scene_status::out_of_memory},
+          way_out{[] { throw budget_exceeded{}; }, scene_status::capacity_exceeded},
+          way_out{[] { throw folder_refused({folder_fault::malformed, {folder_kind::world}}); },
+                  scene_status::corrupt}}) {
+        CAPTURE(static_cast<int>(status));
+        folder_scene_loads loads("fixtures/map/format-10/river", models, plenty);
+        const auto one = [](folder_scene_rows&) { return row_answer<int>(1); };
+        CHECK(loads.settled(one) == 1);
+        const auto ends = [&](const auto& question) {
+            try {
+                static_cast<void>(loads.settled(question));
+                return scene_status::ready;
+            } catch (const scene_refused& end) {
+                return end.status;
+            }
+        };
+        const auto first = ends([&, out = leave](folder_scene_rows&) {
+            out();
+            return row_answer<int>(2);
+        });
+        CHECK(static_cast<int>(first) == static_cast<int>(status));
+        CHECK(static_cast<int>(ends(one)) == static_cast<int>(status));
+        REQUIRE(loads.ended() != nullptr);
+        CHECK(static_cast<int>(loads.ended()->status) == static_cast<int>(status));
+    }
+    // What is wrong with one thing of the map is no end. The next question has its answer.
+    folder_scene_loads loads("fixtures/map/format-10/river", models, plenty);
+    CHECK_THROWS_AS(static_cast<void>(loads.settled([](folder_scene_rows&) -> row_answer<int> {
+                        reject(refusal(refusal_reason::reference_missing));
+                    })),
+                    refusal_error);
+    CHECK(loads.ended() == nullptr);
+    CHECK(loads.settled([](folder_scene_rows&) { return row_answer<int>(1); }) == 1);
 }
 
 TEST_CASE("a window without a source is refused and nothing else") {

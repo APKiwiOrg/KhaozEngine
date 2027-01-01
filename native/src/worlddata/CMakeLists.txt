@@ -2171,7 +2171,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderBorder 11 --test-suite=map_folder_border)
     khaoz_add_doctest(worlddata.MapFolderDense 2 --test-suite=map_folder_dense)
     khaoz_add_doctest(worlddata.MapFolderNames 7 --test-suite=map_folder_names)
-    khaoz_add_doctest(worlddata.MapFolderEnds 5 --test-suite=map_folder_ends)
+    khaoz_add_doctest(worlddata.MapFolderEnds 6 --test-suite=map_folder_ends)
     khaoz_add_doctest(worlddata.MapFolderOwners 13 --test-suite=map_folder_owners)
     khaoz_add_doctest(worlddata.MapFolderWindow 25 --test-suite=map_folder_window)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
@@ -2182,7 +2182,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderConvertAllocations 4 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_folder_convert_allocations)
     set_tests_properties(worlddata.MapFolderConvertAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    khaoz_add_doctest(worlddata.MapFolderMemory 21 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapFolderMemory 22 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_folder_memory)
     set_tests_properties(worlddata.MapFolderDigests worlddata.MapFolderRead worlddata.MapFolderDamage
         worlddata.MapFolderSquares worlddata.MapFolderWriting worlddata.MapFolderConvert worlddata.MapFolderPages worlddata.MapFolderBorder worlddata.MapFolderDense worlddata.MapFolderNames worlddata.MapFolderEnds worlddata.MapFolderOwners worlddata.MapFolderWindow worlddata.MapFolderMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

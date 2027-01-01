@@ -124,7 +124,7 @@ std::vector<scene_dependency_key> folder_scene_source::touching(scene_box box, s
 }
 
 std::span<const prefab_reference* const> folder_scene_source::roofs_of(scene_dependency_key key) const {
-    return loads_->owners().roofs_of(key);
+    return loads_->settled([&](folder_scene_rows&) { return loads_->owners().roofs_of(key); });
 }
 
 const scene_roofs& folder_scene_source::map_roofs() const {

@@ -2,6 +2,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_blocks_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/map_window_tokens.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/nav_drop_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_level_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
@@ -12,6 +13,11 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/block_digest.cpp
     nav/block_reads.cpp
     nav/column_interest.cpp
+    nav/descent_check.cpp
+    nav/descent_cut.cpp
+    nav/descent_file.cpp
+    nav/descent_record.cpp
+    nav/drop_read.cpp
     nav/endpoint_snap.cpp
     nav/exclusions.cpp
     nav/footprint.cpp
@@ -462,7 +468,7 @@ else()
     set(worlddata_fp_environment_options -frounding-math)
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
-set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_blocks_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_level_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
+set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_blocks_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_drop_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_level_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_route_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_world_abi.cpp"
     map/asset_graph.cpp map/asset_manifest.cpp map/authored_identity.cpp map/building_intent.cpp map/content_digest.cpp map/exact_affine.cpp
     map/exact_geometry.cpp map/exact_interval.cpp map/exact_value.cpp map/foliage_read.cpp map/generation_identity.cpp map/ground_compile.cpp
@@ -689,6 +695,7 @@ endif()
 if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
         "${PROJECT_SOURCE_DIR}/tests/test_nav_answers_diagnostic.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_descents.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_map.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_corpus.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_grids.cpp"
@@ -707,6 +714,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_budget.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_diagnostic.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_world_drop.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_handles.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_level_blocks.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_level_cases.cpp"
@@ -721,6 +729,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/nav_answer_judge.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_corpus_reader.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_piece_judge.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/nav_slope_records.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_world_calls.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_world_judge.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
@@ -956,10 +965,11 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 12 --test-suite=map_pages)
+    khaoz_add_doctest(worlddata.NavDescents 11 --test-suite=nav_descents)
     khaoz_add_doctest(worlddata.NavMap 2 --test-suite=nav_map)
     khaoz_add_doctest(worlddata.NavCorpus 1 --test-suite=nav_corpus)
     khaoz_add_doctest(worlddata.NavGrids 23 --test-suite=nav_grids)
-    khaoz_add_doctest(worlddata.NavPieces 10 --test-suite=nav_pieces)
+    khaoz_add_doctest(worlddata.NavPieces 11 --test-suite=nav_pieces)
     khaoz_add_doctest(worlddata.NavPiecesCorpus 1 --test-suite=nav_pieces_corpus)
     khaoz_add_doctest(worlddata.NavQueries 12 --test-suite=nav_queries)
     khaoz_add_doctest(worlddata.NavSearch 10 --test-suite=nav_search)
@@ -970,6 +980,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavSquareFile 6 --test-suite=nav_square_file)
     khaoz_add_doctest(worlddata.NavWorld 35 --test-suite=nav_world)
     khaoz_add_doctest(worlddata.NavWorldBudget 5 --test-suite=nav_world_budget)
+    khaoz_add_doctest(worlddata.NavWorldDrop 5 --test-suite=nav_world_drop)
     khaoz_add_doctest(worlddata.NavWorldHandles 17 --test-suite=nav_world_handles)
     khaoz_add_doctest(worlddata.NavWorldUnload 1 --test-suite=nav_world_unload)
     khaoz_add_doctest(worlddata.NavWorldEnd 1 --test-suite=nav_world_end)
@@ -1420,6 +1431,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_search_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_answer_judge.cpp" "${PROJECT_SOURCE_DIR}/tests/nav_piece_judge.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/nav_slope_records.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_world_judge.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_flights.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer_abi.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_rows_block.cpp" "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp"
@@ -2074,6 +2086,8 @@ if(BUILD_TESTING)
         worlddata.MapScenePlantWindowAllocations worlddata.MapScenePlantWindowSeeds worlddata.MapScenePlantWindow
         worlddata.MapPlantChunkSummary worlddata.MapPreparedWindow worlddata.MapPreparedWindowAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    # CTest starts these two first, because otherwise the longest tests run alone at the end.
+    set_tests_properties(worlddata.MapSceneGenerationAllocations worlddata.MapScenePlantWindowAllocations PROPERTIES COST 100)
     foreach(fixture scene-foliage-kernel.tsv scene-plant-chunks.tsv scene-plant-keys.tsv scene-plant-window.tsv
             plant-chunk-summary.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"

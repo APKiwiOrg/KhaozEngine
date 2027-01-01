@@ -74,7 +74,7 @@ def same_spelling(words):
 
 def ninja_program(build):
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
-    return re.search(r"^CMAKE_MAKE_PROGRAM:FILEPATH=(.+)$", cache, re.M)[1]
+    return re.search(r"^CMAKE_MAKE_PROGRAM:\w+=(.+)$", cache, re.M)[1]
 
 
 def ninja_tool(build, name, *args):

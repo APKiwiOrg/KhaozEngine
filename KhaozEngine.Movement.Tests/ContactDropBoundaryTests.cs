@@ -46,8 +46,8 @@ public class ContactDropBoundaryTests
         using var fixture = new ContactDropFixture(boundary: boundary);
         var tuning = ContactDropFixture.Tuning;
         var footprint = new NavAreaFootprint(fixture.Capture.Columns, ContactDropFixture.Options, tuning, default);
-        var corridor = new NavDropFootprint(footprint, tuning, new(-0.25f, 4, 0), new(0.25f, 0, 0), 6);
-        Assert.True(corridor.Certify());
+        var corridor = new NavDropFootprint(tuning, new(-0.25f, 4, 0), new(0.25f, 0, 0), 6);
+        Assert.True(corridor.Certify(footprint));
         boundary.Armed = true;
         var state = new MoveState { Position = new(0, 3.15f, 0), Grounded = false, VerticalVelocity = -10 };
         Assert.True(corridor.Contains(state.Position - Vector3.UnitY * tuning.CapsuleHalfHeight));

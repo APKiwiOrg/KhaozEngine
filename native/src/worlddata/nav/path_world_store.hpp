@@ -5,6 +5,7 @@
 #include <atomic>
 #include <memory_resource>
 #include <mutex>
+#include <optional>
 
 namespace khaoz::worlddata::nav {
 
@@ -118,7 +119,8 @@ class route_hold {
   public:
     explicit route_hold(std::shared_ptr<world_hold> held) : held_(std::move(held)) {}
     [[nodiscard]] bool newest();
-    [[nodiscard]] std::shared_ptr<world_hold> drop(std::span<const block_place> places);
+    /// Nothing when the route has let go. An empty hold when it does not have one of the places.
+    [[nodiscard]] std::optional<std::shared_ptr<world_hold>> drop(std::span<const block_place> places);
 
   private:
     std::mutex mutex_;

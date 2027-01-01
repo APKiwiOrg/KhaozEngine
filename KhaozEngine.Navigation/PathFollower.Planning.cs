@@ -40,6 +40,12 @@ public sealed partial class PathFollower
     /// <summary>Whether the last tick left a waypoint active because nothing under the feet tells the level.</summary>
     internal bool UnsureOfLevel { get; private set; }
 
+    /// <summary>What the map said about the level at the active waypoint, or null when the body is not there.</summary>
+    internal NavRouteAnswer? Level { get; private set; }
+
+    /// <summary>Counts the waypoints that the body passed, over all its routes. A landing passes that of its drop.</summary>
+    internal int WaypointsPassed { get; private set; }
+
     /// <summary>Releases a leased or waiting request and drops any ready result without resetting the route.</summary>
     internal void CancelPlanning()
     {
@@ -105,7 +111,7 @@ public sealed partial class PathFollower
         _requestOrigin = position;
         _requestGoal = region;
         LeaveRoute();
-        _drop = null;
+        EndDrop();
         _freshRegionTerminal = false;
         request.Advance(Quota);
         if (request.Result is not { } path) return false;

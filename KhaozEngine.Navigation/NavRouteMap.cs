@@ -35,6 +35,6 @@ internal abstract class NavRouteMap
     /// <summary>Fills the feet of a body at rest on each waypoint. No when one of them has no height.</summary>
     internal abstract NavRouteAnswer FindRest(NavPath path, Span<Vector3> feet);
 
-    /// <summary>Both ends of the drop to a waypoint, or null on a map whose drops nobody can follow yet.</summary>
-    internal abstract NavDropTraversal? Drop(NavPath path, int index);
+    /// <summary>The drop to a waypoint. No where nobody can follow it, and Unknown while the map cannot say.</summary>
+    internal abstract NavRouteAnswer Drop(NavPath path, int index, out NavRouteDrop drop);
 }

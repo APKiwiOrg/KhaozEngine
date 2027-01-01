@@ -1,76 +1,17 @@
 #include "block_walk.hpp"
+#include "descent_file.hpp"
 #include "height_forecast.hpp"
 #include "piece_refusal.hpp"
+#include "square_bytes.hpp"
 #include "square_file.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <cstring>
 #include <limits>
 
 namespace khaoz::worlddata::nav {
 namespace {
-
-/// Reads one section and never past its end. What a count needs is there before any memory is taken for it.
-class byte_source {
-  public:
-    byte_source(std::span<const std::byte> bytes, piece_position at) noexcept : bytes_(bytes), at_(at) {}
-
-    [[nodiscard]] std::span<const std::byte> take(std::size_t size) {
-        if (size > bytes_.size())
-            refuse(KHAOZ_NAV_PIECE_REASON_LENGTH);
-        const auto taken = bytes_.first(size);
-        bytes_ = bytes_.subspan(size);
-        return taken;
-    }
-    template <class T> [[nodiscard]] T value() {
-        T result;
-        std::memcpy(&result, take(sizeof(T)).data(), sizeof(T));
-        return result;
-    }
-    template <class T> [[nodiscard]] std::vector<T> rows(std::size_t count) {
-        if (count > bytes_.size() / sizeof(T))
-            refuse(KHAOZ_NAV_PIECE_REASON_LENGTH);
-        const auto from = take(count * sizeof(T));
-        std::vector<T> result(count);
-        if (count != 0)
-            std::memcpy(result.data(), from.data(), from.size());
-        return result;
-    }
-    [[nodiscard]] std::vector<uint8_t> bytes(std::size_t count) { return rows<uint8_t>(count); }
-    template <class T> [[nodiscard]] std::vector<T> planes(std::size_t count) {
-        if (count > bytes_.size() / sizeof(T))
-            refuse(KHAOZ_NAV_PIECE_REASON_LENGTH);
-        const auto from = take(count * sizeof(T));
-        std::vector<T> result(count);
-        for (std::size_t i = 0; i < count; ++i) {
-            uint32_t bits = 0;
-            for (std::size_t byte = 0; byte < sizeof(T); ++byte)
-                bits |= std::to_integer<uint32_t>(from[byte * count + i]) << (8 * byte);
-            result[i] = static_cast<T>(bits);
-        }
-        return result;
-    }
-    [[nodiscard]] std::vector<uint8_t> bits(std::size_t count) {
-        const auto from = take((count + 7) / 8);
-        std::vector<uint8_t> result(count);
-        for (std::size_t i = 0; i < count; ++i)
-            result[i] = std::to_integer<uint8_t>(from[i / 8] >> (i % 8) & std::byte{1});
-        if (count % 8 != 0 && std::to_integer<unsigned>(from.back()) >> (count % 8) != 0)
-            refuse(KHAOZ_NAV_PIECE_REASON_ORDER);
-        return result;
-    }
-    void end() const {
-        if (!bytes_.empty())
-            refuse(KHAOZ_NAV_PIECE_REASON_LENGTH);
-    }
-    [[noreturn]] void refuse(uint32_t reason) const { refuse_piece(reason, at_); }
-
-  private:
-    std::span<const std::byte> bytes_;
-    piece_position at_;
-};
 
 piece_position column_at(const square_facts& facts, std::size_t column, piece_position at) noexcept {
     const auto place = facts.place(column / block_columns);
@@ -392,6 +333,18 @@ void read_body(body_sources sources, square_facts& facts, const body_identity& e
     input.end();
 }
 
+void read_drops(byte_source input, square_facts& facts) {
+    khaoz_nav_drop_trial trial{};
+    trial.slice_seconds = input.value<float>();
+    trial.slices = input.value<uint32_t>();
+    trial.live_faces = input.value<uint32_t>();
+    if (!valid_trial(trial))
+        input.refuse(KHAOZ_NAV_PIECE_REASON_VALUE);
+    facts.trials.push_back(trial);
+    read_descents(input, facts);
+    input.end();
+}
+
 square_facts read_head(byte_source& head, std::span<const std::byte> bytes, const square_expected& expected) {
     if (head.value<uint32_t>() != square_magic)
         head.refuse(KHAOZ_NAV_PIECE_REASON_MAGIC);
@@ -455,12 +408,14 @@ square_facts read_square(std::span<const std::byte> bytes, const square_expected
     section(KHAOZ_NAV_PIECE_INPUTS).end();
     read_ground(section(KHAOZ_NAV_PIECE_GROUND), facts, at);
     for (const auto& body : expected.bodies) {
-        section(KHAOZ_NAV_PIECE_DESCENTS).end();
         const auto own = section(KHAOZ_NAV_PIECE_OWN_COLUMNS);
         read_body({section(KHAOZ_NAV_PIECE_BODY), own}, facts, body, at);
+        read_drops(section(KHAOZ_NAV_PIECE_DESCENTS), facts);
         ++at.body;
     }
     settle_square(facts);
+    for (uint32_t body = 0; body < facts.bodies.size(); ++body)
+        check_descents(facts, body, KHAOZ_NAV_PIECE_DESCENTS);
     return facts;
 }
 

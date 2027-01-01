@@ -87,7 +87,8 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 | `linux-x64-asan` | The sanitizer job and the lint jobs |
 
 A precompiled header gives a source file includes that it does not name, so the file builds here and fails in a shipping
-build. The machine code is the same, so a final gate builds with this preset and takes the missing check from
+build. Every calculation is the same (see [Strict header check](#strict-header-check)), so a final gate builds with this
+preset and takes the missing check from
 `Build: native-osx-arm64` of Product CI, which compiles that commit without the headers, in a pull request as its merge
 into main. See [Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only the preset sets
 `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. Shipping, hosted and
@@ -101,13 +102,14 @@ The local working and final gates can [reuse SDL compiler and SDK probe answers]
 between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`. CMake then deletes
 the objects of the top folder as well, so the next build compiles them again.
 
-[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
-more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
-volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build without
-one.
+[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each group of more than seven
+C++ sources that share their compile options in a first-party target. Targets that link the GPU dependencies also get
+Vulkan, volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build
+without one, and so does a C++ source with the property `SKIP_PRECOMPILE_HEADERS`. CMake makes one header for each
+target, so a second group takes the header of a helper target, `<target>_header_1`, which compiles nothing else.
 
-The header is parsed with the options, flags and definitions its users share, and a source with others builds
-without it. Clang marks a function for strict floating point when it parses it. With a header parsed without
+A header is parsed with the options, flags and definitions its users share. Clang marks a function for strict floating
+point when it parses it. With a header parsed without
 `-frounding-math`, `std::isnan` compiles to other instructions in the world data sources and fewer library calls are
 inlined. Contraction options are read at each use, so a source that only adds `-ffp-contract=off` keeps the header.
 [`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) refuses that option on the generated header, so give it
@@ -188,6 +190,34 @@ never runs.
 
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
+
+#### Strict header check
+
+Most sources with `-frounding-math` share a header that is parsed with that option. It saves each of them about half a
+second of processor time. The time that a source waits for its compile fell by between 1 and 11 seconds, measured over 32
+sources on a busy Mac, because it opens far fewer files.
+
+With a header Clang drops the strict mark of some library functions that hold no floating point value, and then optimizes
+them differently, mostly by inlining. So these sources calculate the same as in a shipping build, but their machine code
+is not the same byte for byte. Use `macos-arm64` for a comparison of bytes and for times that stand for the shipped
+library.
+
+[`check-native-strict-header.py`](scripts/check-native-strict-header.py) holds that to such functions. It compiles every
+such source with and without its header and compares what Clang hands to its optimizer. Every function, constant, type
+and attribute has to be the same. Their order counts only among those that name a section or hold a directive of inline
+assembly, because code can read a section by position. Only a function that holds no floating point value may have
+another strict mark. The check takes the sources from the compile commands of the build, so a source that gets the
+option later is compared too, and it lists those that have the option and no header. It runs for every domain in the
+[nightly Mac run](../docs/CROSS-PLATFORM.md#nightly-mac-run). By hand it takes a configured dev build. All sources take
+several minutes there, so name those that you changed:
+
+```sh
+python3 -B scripts/check-native-strict-header.py src/worlddata/map/scene_foliage_capture.cpp
+```
+
+When it names a function and a source, take that source out of the header with
+`set_source_files_properties(<source> PROPERTIES SKIP_PRECOMPILE_HEADERS ON)` in its `CMakeLists.txt`, and never ignore
+the finding, because the local tests could then calculate something other than the library that ships.
 
 ### Deliberate faults
 
@@ -3166,8 +3196,8 @@ Two checks hold that nothing is left out:
 - [`check-checkpoint-reads.py`](scripts/check-checkpoint-reads.py) checks the primary sources from the compile database
   and the headers Ninja records. It requires the dependency from `checkpoint.cpp` to the identity header and refuses
   headers from `/usr/local/include` and generated inputs other than that header and the CMake precompiled-header files
-  for the three targets. Every
-  qualified physics build runs it, as does the native gate.
+  for the three targets, those of a helper target `<target>_header_N` included. Every qualified physics build runs it,
+  as does the native gate.
 - The test program `khaoz_native_physics_allocation` links these objects and no others. A call from them into another
   source of ours does not link. Add the target of that source to the rules, the program and the check.
 
@@ -3309,8 +3339,8 @@ those of the whole path world or of a window of it.
 unit in memory. `khaoz_nav_blocks_facts` reads a block back, and a [path world](#path-worlds) answers questions
 over loaded blocks.
 
-**The version of the file is open.** It stays 1 while the format changes, until the sections for the inputs of
-a bake and for descents are filled. Do not keep files of today.
+**The version of the file is open.** It stays 1 while the format changes, until the section for the inputs of a bake is
+filled. Do not keep files of today.
 
 A block never names a layer, because layer numbers belong to a whole map:
 
@@ -3330,7 +3360,7 @@ A block never names a layer, because layer numbers belong to a whole map:
 | Ground | The captured columns with height, headroom and areas of each surface, and the water |
 | Body | Its numbers and the caller's digest of what shaped it, then where it stands, raw steps, notes, heights at rest, links and refusals |
 | Own columns | Only the columns in which the body does not have the captured ones |
-| Descents | Empty |
+| Descents | How the body tries a drop out before it leaves the edge, in 12 bytes: the seconds of a slice, the most slices, and the most faces that one look at the live shapes takes. Then the record of each drop down a slope, and nothing when the square has none |
 
 The last three repeat for each body. A height is the difference of its bits to a height before it, with the
 sign in the lowest bit, and the four byte positions of a number lie apart, so that Brotli finds what repeats.
@@ -3338,10 +3368,43 @@ The caller packs the file.
 
 **Digest of a block.** It covers the columns, where the bodies stand and rest, and the notes, steps and links
 that lead into another square. A block without anything has a zero digest, whether its square exists or not. The
-relied blocks are those around the square and every one on the way of a link that leaves it, because the
-refusals of a step or a link are read from the columns beside it. They are in no digest, so a change does not
-run on through the world. The reader works out both, the digests and which blocks the list has to name. Whether a
-rank in another square is there, and whether a relied digest still holds, only the other file can tell.
+relied blocks are those around the square and every one on the way of a link that leaves it, because the refusals of a
+step or a link are read from the columns beside it. Around a drop they reach twice the radius of the body that takes
+it, also where it stays in the square, because the bake proves its whole way over that width. They are in no digest,
+so a change does not run on through the world. The reader works out both, the digests and which blocks the list has to
+name. Whether a rank in another square is there, and whether a relied digest still holds, only the other file can
+tell.
+
+**Records of slopes.** A drop over an edge needs its link, the ground and the 12 bytes. A drop down a slope is proven
+over the shapes themselves, so a body compares the live shapes with what the bake saw. `khaoz_nav_square_desc` takes
+the records of each map as `khaoz_nav_descents`, in any order and with a face again for each drop that passes it. The
+file has them once for each block of the source, in the order of the links, so a record needs no name of its own:
+
+- **Names.** The owners of the faces, each as the bytes of two names in UTF-8, and whether the shapes drift, which means that
+  they can hold a corner off its authored place.
+- **Points.** Each corner once. One that floats hold exactly takes 12 bytes, every other one 24.
+- **Faces.** Each face once for each block. Ground comes first and goes by its address and part at its source and by
+  its owner. The name of the source is not in the file, because it ends in a digest over the ground of a whole world.
+  Every other face goes by the number of its solid in the block. With drift a face also says where the shapes hold it,
+  how far that is off, and for ground its three authored corners.
+- **Drops.** The rectangle of columns around both ends and twice the radius, a bit for each of them that says whether a
+  steep face is within the radius, and the faces with one byte each of what they are to this drop: on the way, above,
+  steep, landing, source and target. A face with none of them is the side of a solid that has another side on the way.
+
+The reader refuses a drop down a slope without a record and a record without such a drop as
+`KHAOZ_NAV_PIECE_REASON_DESCENT`. It also refuses a face, point or owner that nothing uses, two faces of one name, a
+set of a drop that is empty or does not fit its others, a rectangle without both ends, and a name that is no UTF-8 or
+holds nothing but what .NET counts as white space, which no owner there can have. Of every solid that a record
+has, a face lies on the way, and of one with flat sides it has all that the block has. Of a mesh of loose triangles it
+has those over its way alone. A block holds at most 4,096
+faces for a body, and a drop 1,024. The writer checks the same and refuses two faces of one name that differ. The
+records are in no digest, because no other square reads them. So an edit of the shapes that leaves every column as it is
+shows in no digest either. Until the file says what a bake read, whoever bakes has to write such a square again.
+
+All lists of a square come from one bake: the ground, the maps, the water and the records. The writer finds a record by
+the two ends of its drop, so it cannot tell one of another bake, just as it cannot tell heights and links of two bakes
+apart. What protects a body is the look at the live shapes. A record that fits them is right wherever it comes from, and
+a shape that no record knows stops a body on its way as it does on a whole map.
 
 **Windows and the edge.** A footprint may not pass the edge of the path world, and the stored refusals say so. The
 edge is a bound of its own, because the last column can be cut. A window ends where the bake cannot look further, so
@@ -3370,8 +3433,8 @@ of each body. A stair leads to a neighbour column, and a hop or drop at most 1,0
 less than its distance, so the search over blocks can keep a price bound of one.
 
 The writer refuses what would pass these limits. It also refuses maps of different frames, a window that is too
-small, an open cell that is not accepted, two stands of one height in a column, and an origin from which a cell
-centre rounds to another place than in the path world.
+small, an open cell that is not accepted, two stands of one height in a column, numbers with which no drop can be tried
+out, and an origin from which a cell centre rounds to another place than in the path world.
 
 Path world creation, writing and reading refuse a body whose height is less than its step, even with headroom
 checks disabled. `KHAOZ_NAV_PIECE_REASON_LOW_BODY` names the body by its zero-based index. The sections are
@@ -3392,7 +3455,8 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_view` | A view of the live world for a body and its excluded areas |
 | `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
 | `khaoz_nav_route_step` | Checks the retained route before each step. A route that changed or that the budget called in releases its blocks |
-| `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
+| `khaoz_nav_world_read_drop` | What a body needs before it drops from one stand of its route to the next: both ends at rest, an edge or a slope, how to try it out, the columns under both feet, and the record of a slope |
+| `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands. Zero when the route has let go |
 | `khaoz_nav_world_check_levels` | Whether each body is on the level of the leg that it follows |
 | `khaoz_nav_world_stands_under` | The stand under each body |
 | `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal, for the default budget when passed zero |

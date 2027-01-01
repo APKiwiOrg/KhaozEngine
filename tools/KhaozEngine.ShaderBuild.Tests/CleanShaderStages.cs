@@ -11,9 +11,8 @@ public sealed class CleanShaderStages : IDisposable
         Path.Combine(Path.GetTempPath(), "khaozengine-clean-shader-stages", Guid.NewGuid().ToString("N"));
     private readonly Lazy<(string Version, ResolvedSlangc Slangc)> _toolchain = new(() =>
     {
-        var pins = SlangcPins.Load(Path.Combine(AppContext.BaseDirectory, "slangc.pins.json"));
-        return (pins.Version, SlangcResolver.ResolveToolchain(pins,
-            Environment.GetEnvironmentVariable(SlangcResolver.OverrideVariable), SlangcResolver.DefaultCacheRoot()));
+        var compiler = PinnedCompiler.Resolve(Environment.GetEnvironmentVariable(SlangcResolver.OverrideVariable));
+        return (SlangcPins.Load(PinnedCompiler.PinsPath).Version, compiler);
     });
     private readonly Lazy<(int Exit, string Error, byte[] Bundle)> _modelOutputs;
 

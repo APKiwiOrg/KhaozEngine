@@ -25,6 +25,7 @@ worlddata.MapRoofAllocations
 worlddata.MapPlantAllocations
 worlddata.MapSpaceAllocations
 worlddata.MapPages
+worlddata.NavDescents
 worlddata.NavMap
 worlddata.NavCorpus
 worlddata.NavGrids
@@ -39,6 +40,7 @@ worlddata.NavSearchCorpus
 worlddata.NavSearchPrices
 worlddata.NavSquareFile
 worlddata.NavWorld
+worlddata.NavWorldDrop
 worlddata.NavWorldHandles
 worlddata.NavWorldLevelFields
 worlddata.NavWorldLevels

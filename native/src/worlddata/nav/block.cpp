@@ -109,6 +109,8 @@ block_body::block_body(const body_facts& facts, const std::shared_ptr<const surf
     if (areas_.count <= 1)
         areas_.labels = std::vector<uint8_t>{};
     spreads_ = spread_rests(*this);
+    if (!facts.descents.ways.empty())
+        descents_ = std::make_unique<const descent_facts>(facts.descents);
 }
 
 void block_body::add_links(const body_facts& facts) {
@@ -222,6 +224,11 @@ bool block_body::refuses_link(const block_link& link, uint32_t areas) const noex
     return false;
 }
 
+const descent_way& block_body::way_of(const block_link& link) const noexcept {
+    const auto before = std::span(links_).first(static_cast<std::size_t>(&link - links_.data()));
+    return descents_->ways[static_cast<std::size_t>(std::ranges::count_if(before, &block_link::descends))];
+}
+
 std::size_t block_body::storage_bytes() const noexcept {
     std::size_t bytes = sizeof(*this) + closed_.storage_bytes() + noted_.storage_bytes() + linked_.storage_bytes() +
                         bytes_of(steps_) + bytes_of(resting_) + bytes_of(spreads_) + bytes_of(notes_) +
@@ -230,6 +237,10 @@ std::size_t block_body::storage_bytes() const noexcept {
                         bytes_of(areas_.landings);
     for (const auto& plane : refusals_)
         bytes += bytes_of(plane.cells) + bytes_of(plane.links) + bytes_of(plane.steps);
+    if (descents_)
+        bytes += sizeof(descent_facts) + bytes_of(descents_->points) + bytes_of(descents_->corners) +
+                 bytes_of(descents_->faces) + bytes_of(descents_->rounds) + bytes_of(descents_->ways) +
+                 bytes_of(descents_->uses) + bytes_of(descents_->fringe);
     return own_ == own_columns::none ? bytes : bytes + columns_->storage_bytes();
 }
 
@@ -249,9 +260,19 @@ std::size_t block::storage_bytes() const noexcept {
     return bytes;
 }
 
+std::size_t block_source::storage_bytes() const noexcept {
+    std::size_t bytes = sizeof(*this) + bytes_of(bodies) + bytes_of(trials) + bytes_of(names) + bytes_of(relied);
+    for (const auto& body : names) {
+        bytes += bytes_of(body.owners);
+        for (const auto& owner : body.owners)
+            bytes += owner.world.capacity() + owner.local.capacity();
+    }
+    return bytes;
+}
+
 std::vector<std::shared_ptr<const block>> make_blocks(const square_facts& facts, uint32_t chosen) {
     const auto source = std::make_shared<const block_source>(
-        block_source{facts.hash, facts.frame, facts.rules, facts.bodies, facts.relied});
+        block_source{facts.hash, facts.frame, facts.rules, facts.bodies, facts.trials, facts.names, facts.relied});
     std::vector<std::shared_ptr<const block>> blocks;
     for (std::size_t i = 0; i < facts.blocks.size(); ++i)
         if ((chosen >> i & 1u) != 0)

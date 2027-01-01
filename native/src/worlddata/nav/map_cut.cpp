@@ -1,6 +1,7 @@
 #include "map_cut.hpp"
 #include "block_digest.hpp"
 #include "block_walk.hpp"
+#include "descent_cut.hpp"
 #include "exclusions.hpp"
 #include "piece_refusal.hpp"
 #include "relied_blocks.hpp"
@@ -424,8 +425,10 @@ square_facts map_cut::square(direction place, uint32_t rules) const {
     facts.frame = {rows.cell_size, rows.min_x - static_cast<float>(first_.x) * rows.cell_size + 0.0F,
                    rows.min_z - static_cast<float>(first_.z) * rows.cell_size + 0.0F, edge_};
     check_frame(place, facts.frame);
-    for (const auto& body : bodies_)
+    for (const auto& body : bodies_) {
         facts.bodies.push_back({body.owner->body, body.source});
+        facts.trials.push_back(body.trial);
+    }
     const auto reach = footprint_reach(facts.bodies, rows.cell_size);
     if (!reach)
         refuse_piece(KHAOZ_NAV_PIECE_REASON_BODY, {map_section});
@@ -441,6 +444,8 @@ square_facts map_cut::square(direction place, uint32_t rules) const {
     check_held(facts, *reach);
     for (auto& relied : facts.relied)
         relied.digest = block_digest(block(relied.place, false), relied.place);
+    for (uint32_t body = 0; body < bodies_.size(); ++body)
+        given_descents(bodies_[body].descents, *bodies_[body].owner, first_).add_to(facts, body);
     return facts;
 }
 

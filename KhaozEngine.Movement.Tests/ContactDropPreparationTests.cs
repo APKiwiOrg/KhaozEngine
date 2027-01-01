@@ -14,7 +14,6 @@ public class ContactDropPreparationTests
     static readonly ReachTarget Below = ReachTarget.Point(new(1.25f, 0.75f, 0));
     static readonly ReachTarget Behind = ReachTarget.Point(new(-1.25f, 4.75f, 0));
 
-    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -53,7 +52,6 @@ public class ContactDropPreparationTests
         }
     }
 
-    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Fact]
     public void RootedRefreshRetainsFreshDropAndNeverRetargetsItsFlight()
     {
@@ -100,7 +98,6 @@ public class ContactDropPreparationTests
         Assert.Fail("The refreshed Drop never completed its real flight to lower support.");
     }
 
-    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

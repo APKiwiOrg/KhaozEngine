@@ -79,6 +79,7 @@ public sealed partial class MoveToRange
         _follower = new PathFollower(planner,
             StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), map);
         if (options.Stall is { } stall) _stallRing = new RangeProgressRing(stall.WindowTicks);
+        if (navigation is { Map.CanWait: true }) _progress = new WaypointProgress();
         _admits = AllowsStep;
     }
 
@@ -143,19 +144,19 @@ public sealed partial class MoveToRange
         if (_stalled) return Hold(RangeMoveStatus.Blocked);
         Vector3 feet = Feet(body, tuning);
         PathFollowOutput route = preparingDrop
-            ? _follower.TickDropPreparation<TPlanning>(feet, goal, tuning.CapsuleRadius)
+            ? PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius)
             : _follower.TickRegion<TPlanning>(feet, goal, tuning.CapsuleRadius, followerDt);
         if (route.State == PathFollowState.Dropping)
         {
             if (_navigation is null || _navigation.MaxDropMetres == 0 || route.DropTraversal is not { } traversal)
                 return Hold(RangeMoveStatus.UnsupportedTransition);
-            if (_drop is null || _drop.Traversal != traversal) _drop = new ContactDropFollower(_navigation, traversal);
+            NavWorldDrop? pieces = _follower.WorldDrop;
+            if (_drop is null || _drop.Traversal != traversal || _drop.Pieces != pieces) _drop = new(_navigation, traversal, pieces);
             if (TickDrop<TPlanning>(body, tuning, run, dt, context, playerInput, out dropping)) return dropping;
             return Counted(body, Hold(RangeMoveStatus.Following));
         }
         if (preparingDrop)
         {
-            _drop = null;
             if (typeof(TPlanning) != typeof(PathFollower.IncrementalPlanning) || !PlanningPending) ClearStall();
             if (within) return Hold(RangeMoveStatus.InRange);
         }
@@ -172,25 +173,28 @@ public sealed partial class MoveToRange
         if (bound == 0f) return Hold(RangeMoveStatus.Following);
         if (_follower.ActivePath?.Status == NavPathStatus.Complete &&
             TryApproach(body, tuning, target, range, run, dt, context, bound, out Vector2 approach))
-            return Counted(body, new RangeSteering(approach, RangeMoveStatus.Following));
+            return Steered<TPlanning>(body, dt, bound, new RangeSteering(approach, RangeMoveStatus.Following));
 
         if (!TryCarry(body, tuning, run, dt, context, route.ActiveWaypoint, bound, out Vector2 command))
         {
             Vector2 offset = route.ActiveWaypoint - new Vector2(body.Position.X, body.Position.Z);
             command = BoundedDirection(offset, bound);
-            if (command == Vector2.Zero) return Counted(body, Hold(RangeMoveStatus.Following));
+            if (command == Vector2.Zero) return Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));
         }
         MoveState predicted = context.Step(body, command, run, dt, tuning);
         if (!AllowsStep(body, predicted, tuning, context))
         {
             if (WaitsForGround(body, predicted, tuning)) return Hold(RangeMoveStatus.WaitingForPath);
-            // The refusal can be the answer of a map that the route was not found on, so the next tick decides.
-            if (_follower.ActivePath is { IsOnTheSameMap: false }) return Hold(RangeMoveStatus.Following);
+            // The refusal can be the answer of a map that the route was not found on, so the next tick decides. Where the
+            // body itself cannot go, no map makes a difference.
+            if (_follower.ActivePath is { IsOnTheSameMap: false } && CanStand(predicted) && CanLand(predicted, tuning, context))
+                return Hold(RangeMoveStatus.Following);
+            RangeSteering refused = Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));
             FallBackToRawRoute<TPlanning>();
-            return Counted(body, Hold(RangeMoveStatus.Following));
+            return refused;
         }
         command = StopAtRange(body, tuning, target, range, run, dt, context, command, predicted, _admits);
-        return Counted(body, new RangeSteering(command, RangeMoveStatus.Following));
+        return Steered<TPlanning>(body, dt, bound, new RangeSteering(command, RangeMoveStatus.Following));
     }
 
     /// <summary>Clears the route, shape snapshot, replan cooldown, stall window and latched block, and cancels a

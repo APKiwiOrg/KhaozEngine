@@ -43,8 +43,6 @@ internal static unsafe class TileLiveSearch
         {
             int status = live.FindPaths(map, new ReadOnlySpan<khaoz_tiles_path_question>(&question, 1),
                 live.Targets.AsSpan(0, count), new Span<khaoz_tiles_path_answer>(&answer, 1), live.Steps, out var needs);
-            // A search with a window rewrites the arrays that an older walk is read from.
-            if (needs.cells != 0) held.Native?.Active = default;
             if (status == (int)KHAOZ_OK) break;
             if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) TileLiveCollisionMap.Check(status);
             if (!live.Grow(needs.cells, needs.goals, needs.steps)) throw new InvalidDataException();

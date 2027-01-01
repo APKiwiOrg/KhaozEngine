@@ -60,15 +60,13 @@ public sealed class TileGroundMesherOptions
 /// per-vertex brightness jitter, and normals read from the global lattice so neighbouring regions agree exactly
 /// at their shared border. The material ids and the jitter are read from the GLOBAL tile grid, so a corner is
 /// the same material at the same weight from every tile and every region that touches it.</summary>
-public static partial class TileGroundMesher
+public static class TileGroundMesher
 {
     // Coarse4 is the coarsest supported ground grid, including its transition fans. Water bounds use this
     // maximum regardless of the resident LOD, so a detail promotion cannot change a water volume's floor.
     internal const int CoarsestCellSize = 4;
 
-    /// <summary>What a material id missing from the catalogs reads as, so a dangling id is visible rather than
-    /// invisible: the colour the headless readers paint it, and the colour a material set fills its reserved
-    /// <see cref="ITileGroundSlotMap.MissingSlot"/> layer with.</summary>
+    /// <summary>The colour of the reserved <see cref="ITileGroundSlotMap.MissingSlot"/> layer, for a material id that no catalog defines.</summary>
     public static readonly Vector4 MissingMaterialColor = new(1f, 0f, 1f, 1f);
 
     /// <summary>The region-local ground mesh of one region-plane or null without a drawable tile, built on the document's thread.</summary>
@@ -124,44 +122,10 @@ public static partial class TileGroundMesher
         return Vector3.Normalize(new Vector3(-hx / span, 1f, hz / span));
     }
 
-    /// <summary>The blended underlay colour at a lattice corner: the average of the jittered material colours of
-    /// the up-to-four visible underlays that share it. Void tiles and underlays hidden by full overlays are
-    /// excluded. All void blends to <see cref="TileColors.Void"/>.
-    /// A <see cref="TileSettings.NoDraw"/> tile draws no ground of its own but DOES contribute its underlay here,
-    /// so the ground colour stays continuous across a hole punched for an object floor.</summary>
-    public static Vector4 CornerColor(
-        TileWorldDocument doc,
-        TileWorldCatalogs catalogs,
-        int worldX,
-        int worldZ,
-        int plane,
-        TileGroundMesherOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(doc);
-        ArgumentNullException.ThrowIfNull(catalogs);
-        ArgumentNullException.ThrowIfNull(options);
-
-        // A NoDraw tile is deliberately still counted, because its neighbours' ground would otherwise step to a
-        // hard edge at the hole rather than blending across it. A drawn full overlay hides its underlay entirely,
-        // so that hidden material must not tint a neighbouring exposed surface.
-        Span<Vector4> sharing = stackalloc Vector4[4];
-        int count = 0;
-        for (int dz = -1; dz <= 0; dz++)
-            for (int dx = -1; dx <= 0; dx++)
-            {
-                int tx = worldX + dx;
-                int tz = worldZ + dz;
-                ushort underlay = VisibleUnderlay(doc, tx, tz, plane);
-                if (underlay == 0) continue;
-                sharing[count++] = MaterialColor(catalogs, underlay) * TileColors.Jitter(tx, tz, plane, options.JitterAmplitude);
-            }
-        return TileColors.Blend(sharing[..count]);
-    }
-
-    /// <summary>The material's colour, or <see cref="MissingMaterialColor"/> when the catalogs do not define it.</summary>
-    internal static Vector4 MaterialColor(TileWorldCatalogs catalogs, ushort id)
-    {
-        GroundMaterial? material = catalogs.Material(id);
-        return material is null ? MissingMaterialColor : TileColors.Parse(material);
-    }
+    /// <summary>The amplitude back, or a throw outside 0 up to but not including 1, so no vertex carries the 0 that renders black.</summary>
+    internal static float CheckedAmplitude(float amplitude, string parameterName) =>
+        amplitude >= 0f && amplitude < 1f
+            ? amplitude
+            : throw new ArgumentOutOfRangeException(
+                parameterName, amplitude, "the jitter amplitude runs from 0 up to but not including 1.");
 }

@@ -937,7 +937,7 @@ return owning results.
 KhaozEngine.TileWorld -> KhaozEngine.Primitives      (the foundation leaf, declared like every sibling package)
 KhaozEngine.TileWorld -> KhaozEngine.Serialization   (Jsonc for the JSONC-tolerant manifest and catalog reads)
 KhaozEngine.TileWorld -> KhaozEngine.Content         (JsonSchemaValidator against the embedded catalog schema)
-KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry, the memory of tile layers, the worldstore and tiles calls of collision, bakes, searches, saves and native versions, internal renderer lease)
+KhaozEngine.TileWorld -> KhaozEngine.Native          (trigonometry, tile layer memory, file I/O, derived world queries and leases)
 KhaozEngine.Foundation -> KhaozEngine.TileWorld      (umbrella ProjectReference, like every other Foundation package)
 ```
 
@@ -965,8 +965,8 @@ KhaozEngine.TileWorld.Render3D -> KhaozEngine.Attachments.Render3D (optional att
 KhaozEngine.Game3D -> KhaozEngine.TileWorld.Render3D             (umbrella ProjectReference, like every other Game3D package)
 ```
 
-All eight are forward edges onto packages that already sit below it, and nothing references back.
-`TileWorldRenderer_ReferencesTheOptionalAttachmentCapability` pins the tile renderer's reference set. The
+The package's direct references are pinned by the
+[attachment architecture test](../KhaozEngine.Tests/ArchitectureTests.AttachmentScenes.cs). The
 `Terrain.Render3D` edge is the one worth naming: the tile world reuses `PropRenderer` for instancing and
 complementary LOD transitions, `PropClusterRenderer` for generation-safe HLOD build, apply, draw and lifetime,
 and the ground-cover renderer rather than growing a second placement path. `Scene3DChunkSink` and TileWorld now
@@ -1051,13 +1051,9 @@ KhaozEngine.TileWorld.Editing -> KhaozEngine.Imaging    (PngReader, full-precisi
 KhaozEngine.Foundation -> KhaozEngine.TileWorld.Editing  (umbrella ProjectReference, like every other Foundation package)
 ```
 
-One forward edge and one umbrella edge, and `TileWorld` does not reference it back. It is GPU-free and
-render-free on purpose: two frontends author a tile world (the `ke-tileedit` MCP tool now, a GUI tile editor
-later), both need the same undo stack, and a command layer living in either one would let the two drift apart
-on what a single edit is. The `MapDoc` side is the counter-example rather than the precedent: its command stack
-sits inside `KhaozEngine.MapEditor`, which carries Gui, Render3D and Terrain.Render3D, so `ke-mapedit` drags a
-renderer in for two verbs. That is why `TileEdit.Tool` references `TileWorld.Editing` where the design
-originally had it referencing a `TileEditor` GUI package.
+`TileWorld.Editing` keeps the command set and undo stack GPU-free so any authoring front end can share the
+same edit rules. `KhaozEngine.TileEdit.Tool` uses it for commands and references `TileWorld.Render3D` for its
+rendering tools.
 
 `KhaozEngine.TileWorld` grants `InternalsVisibleTo` to `KhaozEngine.TileWorld.Editing` (alongside its test
 assembly). It exists for exactly two members, both of which are the undo half of a public operation and neither

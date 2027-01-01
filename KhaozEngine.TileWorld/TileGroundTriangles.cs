@@ -56,35 +56,11 @@ public static class TileGroundTriangles
         int plane,
         out TileGroundCell cell,
         Span<TileLatticeTriangle> triangles)
-        => TryDescribeCore(document, worldX, worldZ, plane, out cell, triangles, includeNoDraw: false);
-
-    /// <summary>The same geometry as <see cref="TryDescribe"/>, including NoDraw tiles with an underlay so an
-    /// editor can inspect authored ground it did not render. Void tiles still return false.</summary>
-    internal static bool TryDescribeIncludingNoDraw(
-        TileWorldDocument document,
-        int worldX,
-        int worldZ,
-        int plane,
-        out TileGroundCell cell,
-        Span<TileLatticeTriangle> triangles)
-        => TryDescribeCore(document, worldX, worldZ, plane, out cell, triangles, includeNoDraw: true);
-
-    static bool TryDescribeCore(
-        TileWorldDocument document,
-        int worldX,
-        int worldZ,
-        int plane,
-        out TileGroundCell cell,
-        Span<TileLatticeTriangle> triangles,
-        bool includeNoDraw)
     {
         ArgumentNullException.ThrowIfNull(document);
         if (triangles.Length < TileTriangulation.MaxTriangles)
             throw new ArgumentException($"Needs room for {TileTriangulation.MaxTriangles} triangles.", nameof(triangles));
-        bool hasGround = includeNoDraw
-            ? document.GetUnderlay(worldX, worldZ, plane) != 0
-            : IsDrawable(document, worldX, worldZ, plane);
-        if (!hasGround)
+        if (!IsDrawable(document, worldX, worldZ, plane))
         {
             cell = default;
             return false;

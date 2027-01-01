@@ -33,6 +33,10 @@
     <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterQueryFixtures.cs" Link="Map/Shared/WaterQueryFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Prefabs/Prefab*Fixtures.cs" Link="Map/Shared/%(Filename)%(Extension)" />
     <Compile Include="../KhaozEngine.TileWorld.Tests/TileWorld/TileRegionFileOracle.cs" Link="Tiles/TileRegionFileOracle.cs" />
+    <Compile Include="../KhaozEngine.TileWorld.Tests/TileWorld/TileFoliageRows.cs" Link="Tiles/TileFoliageRows.cs" />
+    <EmbeddedResource Include="Tiles/Oracle/TileWorldInteriors.cs" LogicalName="TileWorldInteriors.cs" />
+    <EmbeddedResource Include="Tiles/Oracle/TileInteriorRoofSamples.cs" LogicalName="TileInteriorRoofSamples.cs" />
+    <EmbeddedResource Include="Tiles/Oracle/TileInteriorInputs.cs" LogicalName="TileInteriorInputs.cs" />
     <None Update="Goldens/math.trace.sha256" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

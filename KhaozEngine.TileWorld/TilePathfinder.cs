@@ -131,10 +131,6 @@ public static class TilePathfinder
 public sealed class TilePathfinderScratch
 {
     internal readonly TileLivePathScratch Live;
-    internal int[] Dist => Live.Distances;
-    internal byte[] Parent => Live.Parents;
-    /// <summary>Null until <see cref="TilePathAdapter"/> searches here.</summary>
-    internal TilePathWorkspace? Native;
 
     // What a multi-goal search is worth is the TOTAL across a call, so both only ever accumulate.
     internal long CellsExpanded;
@@ -170,12 +166,5 @@ public sealed class TilePathfinderScratch
     {
         CellsExpanded = 0;
         SearchesRun = 0;
-    }
-
-    /// <summary>Makes room for a new window of this many cells, which gives up the walk of an earlier native search.</summary>
-    internal void Reserve(int cells)
-    {
-        Live.Reserve(cells, 0);
-        Native?.Active = default;
     }
 }

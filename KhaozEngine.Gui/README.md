@@ -449,7 +449,8 @@ and Escape clears and closes it. `Update` reserves the full `Bounds` through `Po
 wheel input over the box. Call it before world picking and draw it with the same white texture used by the
 other retained widgets. Sparse history stays at the top of the history viewport by default. Set
 `HistoryAlignment` to `ChatHistoryAlignment.Bottom` when sparse rows should grow upward from the bottom. Full
-and overflowing histories keep the existing layout and scrolling. The composer stays internal. Configure the
+and overflowing histories keep the existing layout and scrolling. With a theme only whole rows are drawn, and at
+the end of an overflowing history the space that is left over lies above the first row, not under the last. The composer stays internal. Configure the
 chatbox through these public `ChatBox` properties:
 
 ```csharp
@@ -793,7 +794,8 @@ chat.Draw(batch, white);
   - `TextInput` - single-line field; tap-to-focus, typed keys edit the text (via `TextEntry`), blinking caret.
     A held key auto-repeats (Backspace deletes / a character keeps typing) at the OS repeat rate. `SetText(value)`
     replaces the buffer programmatically (clamped to `MaxLength`, seen as a change by the next `Update`); `Focus()` /
-    `Unfocus()` drive focus directly. The placeholder is `LocalizedText` via `PlaceholderContent`.
+    `Unfocus()` drive focus directly. The placeholder is `LocalizedText` via `PlaceholderContent`. With a theme, a
+    placeholder that is too long for the field ends with dots.
     A release outside unfocuses after applying that frame's committed text, fallback keys, Backspace and paste.
     A frame's edits go to the field focused when the frame began, so a field a tap focuses edits from the next frame
     and one frame's typing never lands in two fields when focus moves between them.

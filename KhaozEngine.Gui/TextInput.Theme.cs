@@ -30,10 +30,26 @@ public sealed partial class TextInput
         Vector4? normal = WidgetPaint.CallerColor(TextColor, ThemeDefaultTextColor ?? new Vector4(0.90f, 0.90f, 0.94f, 1));
         Vector4? ink = empty ? WidgetPaint.CallerColor(PlaceholderColor, new(0.39f, 0.39f, 0.47f, 1)) : normal;
         if (empty && ink is null) ink = paint.Ink(box) with { W = 0.65f };
-        paint.FieldText(font, box, empty ? PlaceholderContent.Resolve() : Text, PrefixContent.Resolve(),
+        string prefix = PrefixContent.Resolve();
+        string shown = empty ? Hint(font, box.Content.Width / TextScale - font.Measure(prefix).X) : Text;
+        paint.FieldText(font, box, shown, prefix,
             IsFocused, IsFocused && CursorVisible, false, TextScale,
             ref _themeCaret, ref _themeSelection, CaretStyleName ?? "field.caret", "field.selection", ink, normal,
             empty ? "" : Text, WidgetPaint.CallerColor(CursorColor, new(0.70f, 0.78f, 1, 1)));
         paint.End(box);
     }
+
+    private (string Text, string Shown, SpriteFont? Font, int Revision, float Width) _hint;
+
+    private string Hint(SpriteFont font, float width)
+    {
+        string text = PlaceholderContent.Resolve();
+        int revision = WidgetPaint.FontRevision(font);
+        if (_hint.Text != text || !ReferenceEquals(_hint.Font, font) || _hint.Revision != revision || _hint.Width != width)
+            _hint = (text, WithDots(text, font, width), font, revision, width);
+        return _hint.Shown;
+    }
+
+    private static string WithDots(string text, SpriteFont font, float width) =>
+        GuiDraw.TruncateWithEllipsis(text, width, part => font.Measure(part).X);
 }

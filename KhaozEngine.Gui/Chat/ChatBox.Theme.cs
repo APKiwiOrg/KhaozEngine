@@ -134,9 +134,11 @@ public sealed partial class ChatBox
         int count = stride > 0 ? (int)Math.Clamp(MathF.Floor((content.Height + _scroll.ItemSpacing) / stride), 0, _rows.Count) : 0;
         if (count == 0) return;
         int lastStart = _rows.Count - count;
-        int first = _scroll.ScrollOffset >= _scroll.MaxScroll
-            ? lastStart : Math.Min((int)(_scroll.ScrollOffset / stride), lastStart);
-        float top = content.Y + MathF.Max(0, SparseSpace());
+        bool atEnd = _scroll.ScrollOffset >= _scroll.MaxScroll;
+        int first = atEnd ? lastStart : Math.Min((int)(_scroll.ScrollOffset / stride), lastStart);
+        float top = lastStart > 0 && atEnd
+            ? content.Bottom - (count * stride - _scroll.ItemSpacing)
+            : content.Y + MathF.Max(0, SparseSpace());
         for (int i = first; i < first + count; i++)
         {
             CachedRow row = _rows[i];

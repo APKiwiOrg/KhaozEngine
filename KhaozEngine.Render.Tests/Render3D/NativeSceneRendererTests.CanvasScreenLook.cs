@@ -5,6 +5,7 @@ using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gui;
 using KhaozEngine.Gui.Chat;
 using KhaozEngine.Gui.Styles;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D.Internal;
 using KhaozEngine.Tests.Gpu;
@@ -91,12 +92,22 @@ public sealed partial class NativeSceneRendererTests
         var dropdown = new Dropdown([new DropdownOption(Caption("One"), 0)], new(35, 126, 100, 26))
             { RowStyleName = "probe.option" };
         dropdown.Open();
+        var taller = new ChatBox(history, new(165, 180, 185, 93), font) { ShowTimestamps = false, Theme = chat.Theme };
+        var hint = new TextInput(new(220, 12, 90, 30), font) { PlaceholderContent = Caption("A hint that is too long") };
 
         surface.Record(() =>
         {
             var batch = surface.Batch;
             batch.Begin();
             chat.Draw(batch, surface.White);
+            CanvasRows rows = batch.OpenCanvas(out _)!;
+            float space = chat.Composer.Bounds.Y - RecordedText(rows, "Last").Top;
+            taller.Draw(batch, surface.White);
+            hint.Draw(batch, surface.White);
+            Assert.Equal(space, taller.Composer.Bounds.Y - RecordedText(rows, "Last").Top);
+            string shown = RecordedText(rows, "A hint").Text;
+            Assert.EndsWith("...", shown, StringComparison.Ordinal);
+            Assert.InRange(font.Measure(shown).X, 1, hint.Bounds.Width);
             dropdown.DrawOverlay(batch, surface.White, font, new Pointer());
             batch.End();
         });
@@ -120,6 +131,19 @@ public sealed partial class NativeSceneRendererTests
             if (rows.Tables.Units.Slice((int)text.start, (int)text.unit_count).SequenceEqual(value.AsSpan()))
                 return text.style.size;
         return 0;
+    }
+
+    private static (string Text, float Top) RecordedText(CanvasRows rows, string start)
+    {
+        (string, float) found = default;
+        foreach (ref readonly khaoz_canvas_row row in rows.Written)
+        {
+            if (row.kind != (uint)khaoz_canvas_kind.KHAOZ_CANVAS_TEXT) continue;
+            var text = rows.Tables.Texts[(int)row.data - 1];
+            string value = rows.Tables.Units.Slice((int)text.start, (int)text.unit_count).ToString();
+            if (value.StartsWith(start, StringComparison.Ordinal)) found = (value, row.bounds[1]);
+        }
+        return found;
     }
 
     private static void WriteScreenLookTheme(ThemeCanvasFolder folder)

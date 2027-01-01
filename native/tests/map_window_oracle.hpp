@@ -46,6 +46,14 @@ whole_product(const std::shared_ptr<const scene_generation>& source, const space
 
 enum class outcome : std::uint8_t { equal, narrow_limit, difference, rim_only, paint_outside, whole_refusal };
 
+inline constexpr double maximum_position_roundoff = 0.0001;
+inline constexpr double maximum_height_roundoff = 0.001;
+
+struct paint_roundoff {
+    double position{};
+    double height{};
+};
+
 struct outside_paint_pieces {
     std::size_t cut{};
     std::size_t touch{};
@@ -53,6 +61,7 @@ struct outside_paint_pieces {
     std::size_t unpacked{};
     std::size_t separated{};
     std::size_t rounded_plain{};
+    paint_roundoff used{};
 };
 
 struct terrain_cut_count {
@@ -61,6 +70,7 @@ struct terrain_cut_count {
     std::size_t whole_triangles{};
     std::size_t narrow_soft_patches{};
     std::size_t whole_soft_patches{};
+    double area_roundoff{};
 };
 
 enum class compared_kind : std::uint8_t { rooms, walls, links, plants, seats, lights, water_bodies, triangles, count };

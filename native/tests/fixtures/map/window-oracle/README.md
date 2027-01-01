@@ -92,7 +92,14 @@ Compare the visible material areas and every height, blend and normal at the cor
 clipped meshes. A plain floor face that changes tessellation because of removed outside paint
 has a height allowance derived from half a float step at each of its local coordinates and the
 exact floor slope. The corresponding allowances of the two pieces are added. Material-edge
-allowances use the local endpoint half-steps and the length of the edge. Feathered pieces,
+allowances use the local endpoint half-steps and the length of the edge.
+
+Position allowances must stay below 0.1 mm and height allowances below 1 mm, including the
+slope contribution. Mesh vertices store floats relative to each part's submission anchor, as
+set in `terrain_mesh.cpp`. The cut reconstructs world coordinates from the integer anchor and
+local float. Spacing between world-origin floats at 2 km therefore does not set the allowance.
+The mixed suite includes a turned painted building and plants around x = 2048 m. Reports give
+the largest allowed position and height roundoff that was actually needed in each sweep. Feathered pieces,
 unchanged cuts and floor faces unrelated to the removed paint stay exact.
 
 The slanted soft-outline case crosses three patch joins on a diagonal, with an unturned and a
@@ -101,9 +108,9 @@ from multiple patches. The comparison checks the bits of those values.
 
 The test measures the box of the painted thing from its posed parts. An unpacked paint surface
 and the topology records it names or that name it form one thing. Remove only the eligible
-omitted paint from the whole answer and require an exact mesh match. The report keeps counts
-for cut pieces, touching pieces, held pieces with no emitted triangle, unpacked paint, disjoint
-pieces and windows whose plain ground changed tessellation.
+omitted paint from the whole answer and require an exact mesh match. The report counts affected faces that are cut, touching, held with no emitted triangle, or
+disjoint. It reports the number of omitted unpacked paint surfaces and the number of windows
+whose plain ground changed tessellation separately.
 
 Product CI runs `worlddata.MapWindowOracle`, `worlddata.MapWindowOracleSeeds`,
 the mixed sweep and focused plant and paint cases. For a longer run on a

@@ -1,0 +1,170 @@
+{
+  "formatVersion": 9,
+  "id": "window-mix",
+  "displayName": "",
+  "bounds": {
+    "minX": -32,
+    "minZ": -32,
+    "maxX": 1400,
+    "maxZ": 32
+  },
+  "tileSize": 512,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [{"id":"item","kind":"tree","x":511.5,"z":0.5,"yaw":0,"scale":1,"tags":[],"supportBinding":{"kind":"Surface","surfaceId":"seat-perch"},"numericId":"16385","assetId":"item"}],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "prefabs": {
+    "payloadVersion": 1,
+    "expansionVersion": 1,
+    "instances": [
+      {
+        "id": "a",
+        "resourceId": "hut",
+        "resourceSha256": "d02e6fea1e8edd7e1960fbcfa6dc21deef1f28cc3740623488f34ebf09fd9782",
+        "transform": {
+          "position": {
+            "x": 2.25,
+            "y": 9,
+            "z": -2.125
+          },
+          "yawRadians": 0.371,
+          "scale": 1
+        },
+        "bindings": {
+          "entries": [
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "item"
+              },
+              "worldId": "a/item",
+              "numericId": "101",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Surface",
+                "key": "paint"
+              },
+              "worldId": "a/paint",
+              "numericId": null,
+              "removed": false
+            }
+          ]
+        },
+        "overrides": []
+      },
+      {
+        "id": "east",
+        "resourceId": "hut",
+        "resourceSha256": "d02e6fea1e8edd7e1960fbcfa6dc21deef1f28cc3740623488f34ebf09fd9782",
+        "transform": {
+          "position": {
+            "x": 258.375000,
+            "y": 9,
+            "z": -2.125
+          },
+          "yawRadians": 0.371,
+          "scale": 1
+        },
+        "bindings": {
+          "entries": [
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "item"
+              },
+              "worldId": "east/item",
+              "numericId": "201",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Surface",
+                "key": "paint"
+              },
+              "worldId": "east/paint",
+              "numericId": null,
+              "removed": false
+            }
+          ]
+        },
+        "overrides": []
+      }
+    ],
+    "transfers": []
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "ground",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "740d8fb103928c6cbc46748b130dcf066b759c39a0740cc0d368aa79ed7be98a"
+    },
+    {
+      "id": "ledge",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "53a95558c8619742b48de9148f4c74d1aceed03e9cdd6543625ec303bb739e9e"
+    }
+  ,{"id":"seat-perch","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"247b408b4718f3b054503b5eaede1bfa5821933f3e2ef0f47af8deff8d919183"},{"id":"seat-ledge","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"1945857b45895bab97459f4dd195fddd14aacac5260eeac0f0516ef1ac883bce"},{"id":"scaled-floor","frame":{"cellUnitMetres":{"numerator":4,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"102b800f45d480bc210771249ff8d981543a3afbf89b36186f0688ba92ce7efa"},{"id":"scaled-loft","frame":{"cellUnitMetres":{"numerator":1,"denominator":2},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"75dd7875f983305b54fe47e2a4ebec5312608ce45fb9153710c16c2f8c42575c"},{"id":"scaled-far","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"f637a2bf581e272f0c0999df2aa1e35251dd7f606cfe0b7a369aaf66f9644555"},{"id":"portal-link-floor","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"6f087a13c457aeb413cf0b92fd23ed0240e2757251fa854885c03d54149b68b1"},{"id":"portal-link-far","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"c56eeb10f6fd96855c7f5013086a0a015d29da5863bfc7872be3fc5b4e38ed95"},{"id":"portal-link-ledge","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"d70a229caed6c032cd45c4e25578fa3d52ac441a2e17dc5752d25f46c50b48b6"},{"id":"portal-link-upper","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"babe84c18116e0eb6e2913e7a5031025d0cd76500eb477aae29a06cc17dca410"}],
+  "surfacePatches": [{"key":{"surfaceId":"ground","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":8,"depth":8,"heights":"AAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAA","cells":"AwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAA=","presence":"//////////8=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]},{"key":{"surfaceId":"ground","slotX":"2","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":8,"depth":8,"heights":"AAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAA","cells":"AwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAA=","presence":"//////////8=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"chain","id":"middle-chain","kind":0,"sourcePatch":{"surfaceId":"ledge","slotX":"20","slotZ":"0"},"vertices":[{"vertex":{"surfaceId":"ledge","address":{"x":"1280","z":"0","d":1}},"heightUnits":null},{"vertex":{"surfaceId":"ledge","address":{"x":"1282","z":"0","d":1}},"heightUnits":null}]}]},{"key":{"surfaceId":"ground","slotX":"4","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":8,"depth":8,"heights":"AAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAA","cells":"AwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAA=","presence":"//////////8=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]},{"key":{"surfaceId":"ledge","slotX":"20","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":4,"depth":2,"heights":"yAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAA==","presence":"/wAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
+  ,{"key":{"surfaceId":"seat-perch","slotX":"7","slotZ":"0"},"cellMinX":62,"cellMinZ":0,"width":2,"depth":2,"heights":"ZgAAAGYAAABmAAAAZgAAAGYAAABmAAAAZgAAAGYAAABmAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]},{"key":{"surfaceId":"seat-perch","slotX":"8","slotZ":"0"},"cellMinX":2,"cellMinZ":0,"width":2,"depth":2,"heights":"ZgAAAGYAAABmAAAAZgAAAGYAAABmAAAAZgAAAGYAAABmAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"chain","id":"seat-ledge-edge","kind":0,"sourcePatch":{"surfaceId":"seat-ledge","slotX":"33","slotZ":"0"},"vertices":[{"vertex":{"surfaceId":"seat-ledge","address":{"x":"2112","z":"0","d":1}},"heightUnits":null},{"vertex":{"surfaceId":"seat-ledge","address":{"x":"2114","z":"0","d":1}},"heightUnits":null}]}]},{"key":{"surfaceId":"seat-ledge","slotX":"33","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"qQEAAKkBAACpAQAAqQEAAKkBAACpAQAAqQEAAKkBAACpAQAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]},{"key":{"surfaceId":"scaled-floor","slotX":"-1","slotZ":"-1"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-0-0","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"-1","slotZ":"-1"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"0","slotZ":"-1"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-1-0","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"0","slotZ":"-1"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"1","slotZ":"-1"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-2-0","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"1","slotZ":"-1"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"-1"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-3-0","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"-1"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"-1","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-0-1","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"-1","slotZ":"0"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-1-1","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"0","slotZ":"0"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"1","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-2-1","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"1","slotZ":"0"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-3-1","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"0"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"-1","slotZ":"1"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-0-2","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"-1","slotZ":"1"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"0","slotZ":"1"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-1-2","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"0","slotZ":"1"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"1","slotZ":"1"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-2-2","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"1","slotZ":"1"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"1"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-3-2","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"1"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"-1","slotZ":"2"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-0-3","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"-1","slotZ":"2"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"0","slotZ":"2"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-1-3","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"0","slotZ":"2"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"1","slotZ":"2"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-2-3","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"1","slotZ":"2"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"GQAAABkAAAAZAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"scaled-footprint-3-3","space":{"id":"scaled-outdoor","anchor":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"}},"lattice":{"surfaceId":"scaled-floor","slotX":"2","slotZ":"2"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"scaled-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}},{"type":"space","id":"scaled-outdoor","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]}]},{"key":{"surfaceId":"scaled-loft","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"kAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]},{"key":{"surfaceId":"scaled-far","slotX":"120","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"rwAAAK8AAACvAAAArwAAAK8AAACvAAAArwAAAK8AAACvAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]},{"key":{"surfaceId":"portal-link-floor","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"DwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"space","id":"portal-link-alias","kind":1,"parent":null,"aliasOf":{"id":"portal-link-side","anchor":{"surfaceId":"portal-link-floor","slotX":"0","slotZ":"0"}},"domainTags":[],"walls":[],"portals":[],"links":[]},{"type":"footprint","id":"portal-link-footprint","space":{"id":"portal-link-outdoor","anchor":{"surfaceId":"portal-link-far","slotX":"40","slotZ":"0"}},"lattice":{"surfaceId":"portal-link-floor","slotX":"0","slotZ":"0"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"portal-link-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}},{"type":"chain","id":"portal-link-low","kind":0,"sourcePatch":{"surfaceId":"portal-link-ledge","slotX":"40","slotZ":"0"},"vertices":[{"vertex":{"surfaceId":"portal-link-ledge","address":{"x":"2560","z":"0","d":1}},"heightUnits":null},{"vertex":{"surfaceId":"portal-link-ledge","address":{"x":"2562","z":"0","d":1}},"heightUnits":null}]},{"type":"portal","id":"portal-link-portal","fromSpace":{"id":"portal-link-outdoor","anchor":{"surfaceId":"portal-link-far","slotX":"40","slotZ":"0"}},"toSpace":{"id":"portal-link-side","anchor":{"surfaceId":"portal-link-floor","slotX":"0","slotZ":"0"}},"interval":[{"surfaceId":"portal-link-ledge","address":{"x":"2560","z":"0","d":1}},{"surfaceId":"portal-link-ledge","address":{"x":"2562","z":"0","d":1}}],"bandBottom":{"id":"portal-link-low","anchor":{"surfaceId":"portal-link-floor","slotX":"0","slotZ":"0"}},"bandTop":null},{"type":"space","id":"portal-link-side","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[{"record":{"id":"portal-link-portal","anchor":{"surfaceId":"portal-link-floor","slotX":"0","slotZ":"0"}},"side":1}],"links":[]}]},{"key":{"surfaceId":"portal-link-far","slotX":"40","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"MgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"link","id":"portal-link-link","upperSpace":{"id":"portal-link-arrive","anchor":{"surfaceId":"portal-link-upper","slotX":"40","slotZ":"0"}},"lowerSpace":{"id":"portal-link-leave","anchor":{"surfaceId":"portal-link-upper","slotX":"40","slotZ":"0"}},"openings":[{"id":"portal-link-opening","anchor":{"surfaceId":"portal-link-upper","slotX":"40","slotZ":"0"}}],"portals":[{"id":"portal-link-portal","anchor":{"surfaceId":"portal-link-floor","slotX":"0","slotZ":"0"}}],"geometryOwners":[]},{"type":"space","id":"portal-link-outdoor","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[{"record":{"id":"portal-link-portal","anchor":{"surfaceId":"portal-link-floor","slotX":"0","slotZ":"0"}},"side":0}],"links":[]}]},{"key":{"surfaceId":"portal-link-ledge","slotX":"40","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"MgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]},{"key":{"surfaceId":"portal-link-upper","slotX":"40","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"dwEAAHcBAAB3AQAAdwEAAHcBAAB3AQAAdwEAAHcBAAB3AQAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DgAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"space","id":"portal-link-arrive","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[{"id":"portal-link-link","anchor":{"surfaceId":"portal-link-far","slotX":"40","slotZ":"0"}}]},{"type":"space","id":"portal-link-leave","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[{"id":"portal-link-link","anchor":{"surfaceId":"portal-link-far","slotX":"40","slotZ":"0"}}]},{"type":"opening","id":"portal-link-opening","patch":{"surfaceId":"portal-link-upper","slotX":"40","slotZ":"0"},"slotCells":[0]}]}],
+  "playableBounds": {
+    "minX": -32,
+    "minZ": -32,
+    "maxX": 32,
+    "maxZ": 32
+  },
+  "nativeAssets": [{
+      "id": "manifest",
+      "path": "assets/manifest",
+      "sha256": "c03d7c239eb5ac6871afcebe5f24dc61c52e74e2f3379673b43588db3fa6c4d4",
+      "payloadVersion": 1
+    }],
+  "numericIdHighWaterMark": "1048576",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+,"nativeResourceTransforms":[{"kind":"Surface","ownerId":"scaled-floor","transform":{"x":0,"y":0,"z":0,"yawRadians":0,"scale":0.5},"sourceDigest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},{"kind":"Surface","ownerId":"scaled-loft","transform":{"x":0,"y":0,"z":0,"yawRadians":0,"scale":1.5},"sourceDigest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}

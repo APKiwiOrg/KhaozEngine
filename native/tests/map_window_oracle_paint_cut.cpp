@@ -5,6 +5,8 @@
 
 #include "common/fp_scope.hpp"
 
+#include <doctest/doctest.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -43,6 +45,8 @@ struct cut_face {
     float3 normal;
     wide_rational height_limit;
     bool rounding;
+    double cell_metres{};
+    double slope{};
 };
 
 wide_rational absolute(paint::arithmetic& math, const wide_rational& value) {
@@ -57,7 +61,7 @@ double half_step(float value) {
 }
 
 // Each local coordinate is rounded once. The vertical error includes the slope times both horizontal errors.
-wide_rational height_limit(paint::arithmetic& math, const terrain_canonical_face& source, const cut_face& row) {
+wide_rational height_limit(paint::arithmetic& math, const terrain_canonical_face& source, cut_face& row) {
     const auto& triangle = source.triangle;
     const auto delta = [&](auto coordinate, std::size_t point) {
         return math.subtract(wide_rational::from(triangle[point].*coordinate),
@@ -71,6 +75,8 @@ wide_rational height_limit(paint::arithmetic& math, const terrain_canonical_face
         absolute(math, math.divide(math.subtract(math.multiply(dy1, dz2), math.multiply(dy2, dz1)), determinant));
     const auto slope_z =
         absolute(math, math.divide(math.subtract(math.multiply(dx1, dy2), math.multiply(dx2, dy1)), determinant));
+    const khaoz::fp::FpScope fp;
+    row.slope = std::hypot(slope_x.to_double(fp), slope_z.to_double(fp));
     wide_rational largest;
     for (const auto& corner : row.corners) {
         const auto limit = math.add(
@@ -125,8 +131,14 @@ class cut_mesh {
                 cut.rounding = face.overlay == 0 && std::ranges::binary_search(affected, face.face) &&
                                source != model.input.canonical.rows.end() && (*source)->key == face.face &&
                                (*source)->role == terrain_face_role::floor;
-                if (cut.rounding)
+                if (cut.rounding) {
                     cut.height_limit = height_limit(math, **source, cut);
+                    if (const auto* surface = model.input.acquired.surface(cut.key.owner)) {
+                        const auto cell = surface->ground.frame.lattice.cell_unit_metres;
+                        const double scale = surface->pose ? surface->pose->scale : 1.0;
+                        cut.cell_metres = scale * cell.numerator / cell.denominator;
+                    }
+                }
                 faces.push_back(std::move(cut));
             }
         }
@@ -157,8 +169,26 @@ bool same_polygon(paint::arithmetic& math, const cut_face& left, const cut_face&
                               [&](wide_xz a, wide_xz b) { return math.compare(a, b) == 0; });
 }
 
+struct allowance_report {
+    paint_roundoff used;
+    std::optional<std::string> exceeded;
+
+    bool record(double value, double ceiling, double& maximum, std::string_view axis, const cut_face& face) {
+        if (value < ceiling) {
+            maximum = std::max(maximum, value);
+            return true;
+        }
+        std::ostringstream detail;
+        detail << std::setprecision(17) << "paint " << axis << " allowance=" << value << " m exceeds " << ceiling
+               << " m for " << face.key.owner << " cell size=" << face.cell_metres << " m slope=" << face.slope;
+        exceeded = detail.str();
+        return false;
+    }
+};
+
 std::optional<std::string> corner_difference(const cut_face& narrow, const cut_face& whole,
-                                             std::span<const wide_xz> corners, bool rounded, paint::arithmetic& math) {
+                                             std::span<const wide_xz> corners, bool rounded, paint::arithmetic& math,
+                                             allowance_report& allowances) {
     const auto bits = [](float3 normal) {
         return std::array{std::bit_cast<std::uint32_t>(normal.x), std::bit_cast<std::uint32_t>(normal.y),
                           std::bit_cast<std::uint32_t>(normal.z)};
@@ -170,6 +200,12 @@ std::optional<std::string> corner_difference(const cut_face& narrow, const cut_f
         const auto left = at_corner(math, narrow, point);
         const auto right = at_corner(math, whole, point);
         const auto difference = absolute(math, math.subtract(left[0], right[0]));
+        if (rounded && difference.sign() != 0 && math.compare(difference, height) <= 0) {
+            const khaoz::fp::FpScope fp;
+            if (!allowances.record(height.to_double(fp), maximum_height_roundoff, allowances.used.height, "height",
+                                   narrow))
+                return allowances.exceeded;
+        }
         if (math.compare(difference, height) > 0 || math.compare(left[1], right[1]) != 0) {
             const khaoz::fp::FpScope fp;
             std::ostringstream text;
@@ -225,16 +261,16 @@ bool within_edge(paint::arithmetic& math, const edge_limit& edge, std::span<cons
     });
 }
 
-std::optional<wide_rational> strip_allowance(paint::arithmetic& math, const cut_face& a, const cut_face& b,
-                                             std::span<const wide_xz> strip) {
+std::optional<edge_limit> strip_allowance(paint::arithmetic& math, const cut_face& a, const cut_face& b,
+                                          std::span<const wide_xz> strip) {
     if (!a.rounding || !b.rounding || a.key != b.key || same_polygon(math, a, b))
         return std::nullopt;
-    std::optional<wide_rational> result;
+    std::optional<edge_limit> result;
     const auto try_edges = [&](const cut_face& first, const cut_face& second) {
         for (std::size_t i = 0; i < first.corners.size(); ++i) {
             const auto limit = limits_for(math, first, i, second);
-            if (within_edge(math, limit, strip) && (!result || math.compare(limit.area, *result) < 0))
-                result = limit.area;
+            if (within_edge(math, limit, strip) && (!result || math.compare(limit.area, result->area) < 0))
+                result = limit;
         }
     };
     try_edges(a, b);
@@ -242,8 +278,13 @@ std::optional<wide_rational> strip_allowance(paint::arithmetic& math, const cut_
     return result;
 }
 
+double position_allowance(const edge_limit& edge) {
+    const khaoz::fp::FpScope fp;
+    return std::hypot(edge.x.to_double(fp), edge.z.to_double(fp));
+}
+
 bool covers_at_roundoff(const cut_face& source, std::span<const cut_face> other, water_exact_storage& storage,
-                        paint::arithmetic& math) {
+                        paint::arithmetic& math, allowance_report& allowances) {
     std::vector<std::vector<wide_xz>> remaining{{source.polygon.begin(), source.polygon.end()}};
     for (const auto& row : other) {
         if (!same_layer(source, row) || !paint::overlaps(math, source.box, row.box))
@@ -262,19 +303,26 @@ bool covers_at_roundoff(const cut_face& source, std::span<const cut_face> other,
         const auto area = water_geometry::signed_area(storage, strip);
         if (area.sign() <= 0)
             continue;
-        const bool bounded = std::ranges::any_of(other, [&](const auto& row) {
+        std::optional<double> least;
+        for (const auto& row : other) {
             if (!same_layer(source, row))
-                return false;
+                continue;
             const auto limit = strip_allowance(math, source, row, strip);
-            return limit && math.compare(area, *limit) <= 0;
-        });
-        if (!bounded)
+            if (!limit || math.compare(area, limit->area) > 0)
+                continue;
+            const auto position = position_allowance(*limit);
+            if (!least || position < *least)
+                least = position;
+        }
+        if (!least ||
+            !allowances.record(*least, maximum_position_roundoff, allowances.used.position, "position", source))
             return false;
     }
     return true;
 }
 
-bool overlaps_at_roundoff(std::span<const cut_face> faces, water_exact_storage& storage, paint::arithmetic& math) {
+bool overlaps_at_roundoff(std::span<const cut_face> faces, water_exact_storage& storage, paint::arithmetic& math,
+                          allowance_report& allowances) {
     for (std::size_t i = 0; i < faces.size(); ++i)
         for (const auto& other : faces.subspan(i + 1)) {
             const auto& row = faces[i];
@@ -284,10 +332,27 @@ bool overlaps_at_roundoff(std::span<const cut_face> faces, water_exact_storage& 
             if (overlap.empty())
                 continue;
             const auto allowed = strip_allowance(math, row, other, overlap);
-            if (!allowed || math.compare(water_geometry::signed_area(storage, overlap), *allowed) > 0)
+            if (!allowed || math.compare(water_geometry::signed_area(storage, overlap), allowed->area) > 0 ||
+                !allowances.record(position_allowance(*allowed), maximum_position_roundoff, allowances.used.position,
+                                   "position", row))
                 return false;
         }
     return true;
+}
+
+TEST_CASE("plain terrain cannot use a visible rounding allowance" *
+          doctest::test_suite("map_window_oracle_paint_outside")) {
+    cut_face face{};
+    face.key.owner = "plain-floor";
+    face.cell_metres = 524288;
+    face.slope = 2;
+    allowance_report report;
+    CHECK(report.record(maximum_position_roundoff / 2, maximum_position_roundoff, report.used.position, "position",
+                        face));
+    CHECK_FALSE(
+        report.record(maximum_position_roundoff, maximum_position_roundoff, report.used.position, "position", face));
+    CHECK(report.record(maximum_height_roundoff / 2, maximum_height_roundoff, report.used.height, "height", face));
+    CHECK_FALSE(report.record(maximum_height_roundoff, maximum_height_roundoff, report.used.height, "height", face));
 }
 
 } // namespace
@@ -296,6 +361,7 @@ paint_cut_equivalence compare_cut_mesh(rendered_windows answers, const space_sco
                                        std::span<const terrain_face_key> affected) {
     water_exact_storage storage(*std::pmr::new_delete_resource());
     paint::arithmetic math(*std::pmr::new_delete_resource());
+    allowance_report allowances;
     const cut_mesh narrow(answers.narrow, window, affected, storage, math);
     const cut_mesh whole(answers.whole, window, affected, storage, math);
     std::vector<std::uint8_t> used(whole.faces.size());
@@ -311,7 +377,7 @@ paint_cut_equivalence compare_cut_mesh(rendered_windows answers, const space_sco
             residual_narrow.push_back(face);
             continue;
         }
-        if (auto difference = corner_difference(face, *matching, face.polygon, false, math))
+        if (auto difference = corner_difference(face, *matching, face.polygon, false, math, allowances))
             return {std::move(difference)};
         used[static_cast<std::size_t>(matching - whole.faces.begin())] = true;
     }
@@ -327,23 +393,26 @@ paint_cut_equivalence compare_cut_mesh(rendered_windows answers, const space_sco
     if (residual_narrow.empty() && residual_whole.empty())
         return {};
     for (const auto& row : residual_narrow) {
-        if (!covers_at_roundoff(row, residual_whole, storage, math))
-            return {"narrow material extends beyond the calculated terrain cut allowance"};
+        if (!covers_at_roundoff(row, residual_whole, storage, math, allowances))
+            return {
+                allowances.exceeded.value_or("narrow material extends beyond the calculated terrain cut allowance")};
         for (const auto& other : residual_whole) {
             if (!same_layer(row, other) || !paint::overlaps(math, row.box, other.box))
                 continue;
             const auto intersection = water_geometry::clip_to_convex(storage, {row.polygon, other.polygon});
             if (!intersection.empty())
-                if (auto difference = corner_difference(row, other, intersection, true, math))
+                if (auto difference = corner_difference(row, other, intersection, true, math, allowances))
                     return {std::move(difference)};
         }
     }
     for (const auto& row : residual_whole)
-        if (!covers_at_roundoff(row, residual_narrow, storage, math))
-            return {"whole material extends beyond the calculated terrain cut allowance"};
-    if (!overlaps_at_roundoff(residual_narrow, storage, math) || !overlaps_at_roundoff(residual_whole, storage, math))
-        return {"overlapping terrain cut polygons exceed the calculated rounding allowance"};
-    return {std::nullopt, true};
+        if (!covers_at_roundoff(row, residual_narrow, storage, math, allowances))
+            return {allowances.exceeded.value_or("whole material extends beyond the calculated terrain cut allowance")};
+    if (!overlaps_at_roundoff(residual_narrow, storage, math, allowances) ||
+        !overlaps_at_roundoff(residual_whole, storage, math, allowances))
+        return {
+            allowances.exceeded.value_or("overlapping terrain cut polygons exceed the calculated rounding allowance")};
+    return {std::nullopt, true, allowances.used};
 }
 
 } // namespace map_window_oracle

@@ -1,4 +1,5 @@
 #include "map_window_oracle_clip.hpp"
+#include "map_window_oracle.hpp"
 
 #include "worlddata/map/paint_clip.hpp"
 #include "worlddata/map/water_polygon.hpp"
@@ -194,17 +195,37 @@ struct face_coverage {
     wide_rational expected;
     wide_rational drawn;
     double rounding{};
+    double position_roundoff{};
+    const terrain_canonical_face* source{};
 };
 
 std::optional<std::string> missing_drawn_area(const khaoz::fp::FpScope& fp, water_exact_storage& storage,
                                               paint::arithmetic& math,
-                                              const std::map<terrain_face_key, face_coverage>& faces) {
+                                              const std::map<terrain_face_key, face_coverage>& faces,
+                                              const map_effective_view& view, double& used) {
     for (const auto& [key, area] : faces) {
         auto uncovered = math.subtract(area.expected, area.drawn);
         if (uncovered.sign() <= 0)
             continue;
-        if (math.compare(uncovered, storage.from_double(area.rounding)) <= 0)
-            continue;
+        if (math.compare(uncovered, storage.from_double(area.rounding)) <= 0) {
+            if (area.position_roundoff < maximum_position_roundoff) {
+                used = std::max(used, area.position_roundoff);
+                continue;
+            }
+            const auto* floor = view.surface(key.owner);
+            double cell = 0;
+            if (floor) {
+                const auto metre = floor->ground.frame.lattice.cell_unit_metres;
+                cell = (floor->pose ? floor->pose->scale : 1.0) * metre.numerator / metre.denominator;
+            }
+            const auto normal = area.source->normal;
+            const auto slope = std::hypot(normal.x, normal.z) / std::abs(normal.y);
+            std::ostringstream detail;
+            detail << std::setprecision(17) << "ground position allowance=" << area.position_roundoff << " m exceeds "
+                   << maximum_position_roundoff << " m for " << key.owner << " cell size=" << cell
+                   << " m slope=" << slope;
+            return detail.str();
+        }
         std::ostringstream detail;
         detail << std::setprecision(17) << "drawable floor coverage differs for " << key.owner << " cell "
                << key.primitive << " face=" << static_cast<unsigned>(key.parent) << '/' << key.child
@@ -252,6 +273,8 @@ terrain_cut_area measure_terrain_cut(rendered_window answer, const space_scope& 
                 auto& face_area = faces[face->key];
                 face_area.expected = math.add(face_area.expected, area);
                 face_area.rounding += rounded_area_bound(fp, math, *face, row.partition.polygon);
+                face_area.position_roundoff = std::hypot(1.0, 1.0) * local_rounding(fp, math, *face);
+                face_area.source = face;
             }
         } else
             hidden = math.add(hidden, area);
@@ -284,20 +307,17 @@ terrain_cut_area measure_terrain_cut(rendered_window answer, const space_scope& 
                 at->second.drawn = math.add(at->second.drawn, area);
         }
     }
-    return {visible.to_double(fp),
-            hidden.to_double(fp),
-            drawn.to_double(fp),
-            triangles,
-            visible.sign() > 0,
-            soft_patches.size(),
-            missing_drawn_area(fp, storage, math, faces)};
+    double used = 0;
+    auto problem = missing_drawn_area(fp, storage, math, faces, answer.input.acquired, used);
+    return {visible.to_double(fp), hidden.to_double(fp), drawn.to_double(fp), triangles,
+            visible.sign() > 0,    soft_patches.size(),  std::move(problem),  used};
 }
 
-bool has_ground_area(const terrain_window_input& input, patch_key_view patch) {
+bool has_ground_area(const terrain_window_input& input, const terrain_face_key& key) {
     water_exact_storage memory(*std::pmr::new_delete_resource());
     const auto box = exact_square(memory, rectangle(input.acquired.scope));
     for (const auto* face : input.canonical.rows) {
-        if (face->key.patch != patch)
+        if (face->key != key)
             continue;
         std::array<wide_xz, 3> points{};
         for (std::size_t i = 0; i < face->triangle.size(); ++i) {
@@ -310,7 +330,7 @@ bool has_ground_area(const terrain_window_input& input, patch_key_view patch) {
     return false;
 }
 
-bool has_ground_contact(const terrain_window_input& input, patch_key_view patch) {
+bool has_ground_contact(const terrain_window_input& input, const terrain_face_key& key) {
     water_exact_storage storage(*std::pmr::new_delete_resource());
     paint::arithmetic maths(*std::pmr::new_delete_resource());
     const auto box = exact_square(storage, rectangle(input.acquired.scope));
@@ -334,7 +354,7 @@ bool has_ground_contact(const terrain_window_input& input, patch_key_view patch)
         return axis(a.x, b.x, box.minimum.x, box.maximum.x) && axis(a.z, b.z, box.minimum.z, box.maximum.z);
     };
     for (const auto* face : input.canonical.rows) {
-        if (face->key.patch != patch)
+        if (face->key != key)
             continue;
         for (std::size_t at = 0; at < face->triangle.size(); ++at) {
             const auto& a = face->triangle[at];

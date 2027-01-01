@@ -192,25 +192,22 @@ auto affected_faces(std::span<const paint_region_set> paint, std::span<const std
     return result;
 }
 
-outside_paint_pieces affected_pieces(std::span<const paint_region_set> paint, const omitted_paint& omitted,
+outside_paint_pieces affected_pieces(std::span<const terrain_face_key> affected, const omitted_paint& omitted,
                                      const prepared_mesh& narrow, const prepared_mesh& whole) {
-    std::map<patch_key_view, bool, surface_detail::key_less> patches;
-    for (const auto& rows : paint)
-        for (const auto& region : rows.regions)
-            if (std::ranges::binary_search(omitted.ids, region.paint_id)) {
-                const patch_key_view patch{rows.target, region.slot_x, region.slot_z};
-                patches[patch] |= std::ranges::binary_search(omitted.unpacked, region.paint_id);
-            }
     outside_paint_pieces counts;
-    for (const auto& [patch, unpacked] : patches) {
-        counts.unpacked += unpacked;
-        const auto* read = narrow.input.acquired.read(patch);
+    for (const auto id : omitted.ids)
+        counts.unpacked += std::ranges::binary_search(omitted.unpacked, id);
+    for (const auto& key : affected) {
+        if (!key.patch)
+            continue;
+        const auto* read = narrow.input.acquired.read(*key.patch);
         if (read && read->payload && !read->aside &&
-            std::ranges::none_of(narrow.model.parts, [&](const auto& part) { return part.sheet.patch == patch; }))
+            std::ranges::find(narrow.model.mesh.triangles, key, &terrain_triangle_row::face) ==
+                narrow.model.mesh.triangles.end())
             ++counts.held_without_triangles;
-        else if (has_ground_area(whole.input, patch))
+        else if (has_ground_area(whole.input, key))
             ++counts.cut;
-        else if (has_ground_contact(whole.input, patch))
+        else if (has_ground_contact(whole.input, key))
             ++counts.touch;
         else
             ++counts.separated;
@@ -278,7 +275,12 @@ std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped
     const auto scope = narrow.surface_view().scope;
     const auto narrow_cut = measure_terrain_cut({narrow_mesh.input, narrow_mesh.model}, scope);
     const auto whole_cut = measure_terrain_cut({whole_mesh.input, whole_mesh.model}, scope);
-    cut = {true, narrow_cut.triangles, whole_cut.triangles, narrow_cut.soft_patches, whole_cut.soft_patches};
+    cut = {true,
+           narrow_cut.triangles,
+           whole_cut.triangles,
+           narrow_cut.soft_patches,
+           whole_cut.soft_patches,
+           std::max(narrow_cut.used_position_roundoff, whole_cut.used_position_roundoff)};
     const auto missing_draw = [](const terrain_cut_area& area) {
         return area.expects_triangles && area.triangles == 0;
     };
@@ -319,8 +321,9 @@ std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped
     const auto clipped = compare_cut_mesh(rendered, scope, affected);
     if (clipped.difference)
         return comparison{outcome::difference, *clipped.difference + " (" + first->description + ')'};
-    auto counts = affected_pieces(whole.product().paint_regions(), omitted, narrow_mesh, whole_mesh);
+    auto counts = affected_pieces(affected, omitted, narrow_mesh, whole_mesh);
     counts.rounded_plain = clipped.rounded_plain ? 1 : 0;
+    counts.used = clipped.used;
     std::ostringstream detail;
     detail << "paint-outside (" << first->description << ") narrow-placement-ids=";
     for (const auto& placement : narrow.product().seating().placements)
@@ -330,7 +333,8 @@ std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped
         detail << id << ' ';
     detail << " cut=" << counts.cut << " touched=" << counts.touch
            << " held-without-triangles=" << counts.held_without_triangles << " unpacked=" << counts.unpacked
-           << " disjoint=" << counts.separated << " rounded-plain=" << counts.rounded_plain;
+           << " disjoint=" << counts.separated << " rounded-plain=" << counts.rounded_plain
+           << " position-limit=" << counts.used.position << " height-limit=" << counts.used.height;
     return comparison{outcome::paint_outside, detail.str(), counts};
 }
 

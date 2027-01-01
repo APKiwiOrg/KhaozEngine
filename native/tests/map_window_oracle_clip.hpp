@@ -26,16 +26,17 @@ struct terrain_cut_area {
     bool expects_triangles{};
     std::size_t soft_patches{};
     std::optional<std::string> coverage_problem{};
+    double used_position_roundoff{};
 };
 
 [[nodiscard]] terrain_cut_area measure_terrain_cut(rendered_window answer,
                                                    const khaoz::worlddata::map::space_scope& window);
 
 [[nodiscard]] bool has_ground_area(const khaoz::worlddata::map::terrain_window_input& view,
-                                   khaoz::worlddata::map::patch_key_view patch);
+                                   const khaoz::worlddata::map::terrain_face_key& key);
 
 [[nodiscard]] bool has_ground_contact(const khaoz::worlddata::map::terrain_window_input& view,
-                                      khaoz::worlddata::map::patch_key_view patch);
+                                      const khaoz::worlddata::map::terrain_face_key& key);
 
 [[nodiscard]] std::optional<std::string>
 inside_material_area_difference(rendered_windows answers, const khaoz::worlddata::map::space_scope& window);

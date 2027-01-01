@@ -164,6 +164,7 @@ struct sweep_counts {
     compared_content compared;
     std::size_t format9_undiscovered{};
     outside_paint_pieces paint_pieces{};
+    paint_roundoff maximum_roundoff{};
     std::size_t calibration_differences{};
     std::size_t first_difference_map{};
     std::chrono::duration<double> first_difference_time{};
@@ -176,6 +177,9 @@ struct sweep_counts {
 
 void count_window(const comparison& answer, sweep_counts& counts, std::chrono::steady_clock::time_point start) {
     ++counts.windows;
+    counts.maximum_roundoff.position =
+        std::max({counts.maximum_roundoff.position, answer.cut.area_roundoff, answer.paint.used.position});
+    counts.maximum_roundoff.height = std::max(counts.maximum_roundoff.height, answer.paint.used.height);
     counts.format9_undiscovered += answer.format9_undiscovered.size();
     for (const auto& id : answer.format9_undiscovered)
         MESSAGE("format 9 undiscovered " << id);
@@ -452,13 +456,21 @@ TEST_CASE("paint inside the window participates in the comparison" *
 
 TEST_CASE("a difference outside requires a proof that only external building paint was omitted" *
           doctest::test_suite("map_window_oracle_paint_outside")) {
-    const auto map = map_trace::opened(open_map::from_file("fixtures/map/window-oracle/paint-plant-gap.json"));
-    const auto generation = capture_fixture(*map, "paint-gap");
+    const auto map = map_trace::opened(open_map::from_file("fixtures/map/window-oracle/paint-rounded-cut.json"));
+    const auto generation = capture_fixture(*map, "mixed");
     for (const float edge : {.5F, 1.5F}) {
         const auto answer = compare_window(*map, generation,
                                            {"outside-paint", 0, scope_for(-9.5F, -7, edge, 3, scene_channels::terrain)},
                                            {.narrow = narrow_scene, .whole = whole_scene});
-        CHECK_MESSAGE((answer.result == outcome::equal || answer.result == outcome::paint_outside), answer.description);
+        CAPTURE(edge);
+        CHECK_MESSAGE(answer.result == outcome::paint_outside, answer.description);
+        if (edge == 1.5F) {
+            CHECK(answer.paint.cut > 0);
+            CHECK(answer.paint.rounded_plain > 0);
+            CHECK(answer.paint.used.height > 0);
+            MESSAGE("rounded control position limit=" << answer.paint.used.position
+                                                      << " m height limit=" << answer.paint.used.height << " m");
+        }
     }
 }
 
@@ -532,10 +544,13 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
     }
     std::size_t tested = 0;
     compared_content total;
+    paint_roundoff maximum_roundoff;
     for (std::uint32_t i = 0; i < kinds; ++i) {
         const auto& counts = all_counts[i];
         tested += counts.maps;
         add_compared(total, counts.compared);
+        maximum_roundoff.position = std::max(maximum_roundoff.position, counts.maximum_roundoff.position);
+        maximum_roundoff.height = std::max(maximum_roundoff.height, counts.maximum_roundoff.height);
         if (counts.maps != 0 && !export_only())
             report_family(static_cast<map_kind>(i), counts.compared, full_sweep);
         MESSAGE(kind_name(static_cast<map_kind>(i))
@@ -548,6 +563,9 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
                 << counts.paint_pieces.rounded_plain << " known=" << counts.calibration_differences);
         if (counts.format9_undiscovered != 0)
             MESSAGE("format 9 undiscovered topology=" << counts.format9_undiscovered);
+        if (counts.maximum_roundoff.position > 0 || counts.maximum_roundoff.height > 0)
+            MESSAGE("largest used roundoff in metres position=" << counts.maximum_roundoff.position
+                                                                << " height=" << counts.maximum_roundoff.height);
         if (counts.cut_windows != 0)
             MESSAGE("terrain cuts checked=" << counts.cut_windows << " nonempty=" << counts.nonempty_cuts);
         for (const auto& [reason, seen] : counts.whole_problems)
@@ -566,8 +584,32 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
                                                            << counts.first_difference);
     }
     CHECK(tested > 0);
-    if (!export_only())
+    if (!export_only()) {
         report_compared("single-family sweep", total, full_sweep);
+        MESSAGE("largest used roundoff in metres position=" << maximum_roundoff.position
+                                                            << " height=" << maximum_roundoff.height);
+    }
+}
+
+TEST_CASE("a turned building paint and plants agree two kilometres from the origin" *
+          doctest::test_suite("map_window_oracle_mixed")) {
+    const std::filesystem::path file = "fixtures/map/window-oracle/paint-distant-plants.json";
+    const auto document = map_prefab_inventory_trace::file(file);
+    constexpr std::string_view sample = "seed-mix-distant-paint.json";
+    save_sample(sample, document);
+    if (export_only())
+        return;
+    if (map_trace::environment("KE_MAP_WINDOW_ORACLE_REQUIRE_PAIR_COVERAGE") == "1")
+        REQUIRE(accepted_documents().contains(document_digest(document)));
+    const auto map = map_trace::opened(open_map::from_memory(document));
+    const window_case window{sample, 0, scope_for(2046, -7, 2054, 3)};
+    const auto answer = compare_window(*map, capture_fixture(*map, "paint-gap"), window,
+                                       {.narrow = narrow_scene, .whole = whole_scene});
+    report_compared(sample, answer.compared);
+    CHECK_MESSAGE((answer.result == outcome::equal || answer.result == outcome::paint_outside), answer.description);
+    CHECK(answer.compared[compared_kind::plants] > 0);
+    CHECK(answer.cut.narrow_triangles > 0);
+    CHECK(answer.cut.whole_triangles > 0);
 }
 
 TEST_CASE("random combinations exercise the borders of several ingredients in one map" *
@@ -668,6 +710,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     std::string missing_ingredients;
     std::string missing_pairs;
     compared_content total;
+    paint_roundoff maximum_roundoff;
     for (std::size_t left = 0; left < kinds; ++left) {
         const auto a = kind_name(static_cast<map_kind>(left));
         for (std::size_t right = left + 1; right < kinds; ++right) {
@@ -678,6 +721,8 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
         }
         const auto& counts = results[left];
         add_compared(total, counts.compared);
+        maximum_roundoff.position = std::max(maximum_roundoff.position, counts.maximum_roundoff.position);
+        maximum_roundoff.height = std::max(maximum_roundoff.height, counts.maximum_roundoff.height);
         if (counts.maps != 0)
             report_compared(a, counts.compared);
         if (counts.maps == 0)
@@ -691,6 +736,9 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                   << " paint-rounded-plain-windows=" << counts.paint_pieces.rounded_plain);
         if (counts.format9_undiscovered != 0)
             MESSAGE("format 9 undiscovered topology=" << counts.format9_undiscovered);
+        if (counts.maximum_roundoff.position > 0 || counts.maximum_roundoff.height > 0)
+            MESSAGE("largest used roundoff in metres position=" << counts.maximum_roundoff.position
+                                                                << " height=" << counts.maximum_roundoff.height);
         if (counts.cut_windows != 0)
             MESSAGE("terrain cuts checked=" << counts.cut_windows << " nonempty=" << counts.nonempty_cuts);
         for (const auto& [reason, seen] : counts.whole_problems)
@@ -707,6 +755,8 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                                                            << counts.first_difference);
     }
     report_compared("mixed sweep", total, require_coverage);
+    MESSAGE("largest used roundoff in metres position=" << maximum_roundoff.position
+                                                        << " height=" << maximum_roundoff.height);
     MESSAGE("unseen ingredients:" << (missing_ingredients.empty() ? " none" : missing_ingredients));
     MESSAGE("unseen ingredient pairs:" << (missing_pairs.empty() ? " none" : missing_pairs));
     if (require_coverage) {

@@ -2021,13 +2021,13 @@ if(BUILD_TESTING)
         --test-suite=map_window_oracle_painted_plants)
     khaoz_add_doctest(worlddata.MapWindowOraclePaintInside 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_paint_inside)
-    khaoz_add_doctest(worlddata.MapWindowOraclePaintOutside 1 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapWindowOraclePaintOutside 2 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_paint_outside)
     khaoz_add_doctest(worlddata.MapWindowOraclePaintBuilding 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_paint_building)
     khaoz_add_doctest(worlddata.MapWindowOraclePaintEdge 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_paint_edge)
-    khaoz_add_doctest(worlddata.MapWindowOracleMixed 1 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapWindowOracleMixed 2 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_mixed)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/map_window_oracle.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_clip.cpp"
@@ -2042,7 +2042,7 @@ if(BUILD_TESTING)
         worlddata.MapWindowOracleLongStairs worlddata.MapWindowOraclePorches worlddata.MapWindowOracleSoftOutline worlddata.MapWindowOraclePresence
         worlddata.MapWindowOracleFarMask worlddata.MapWindowOraclePaintedPlants worlddata.MapWindowOraclePaintInside
         worlddata.MapWindowOraclePaintOutside worlddata.MapWindowOraclePaintBuilding worlddata.MapWindowOraclePaintEdge PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture fine-ring rim-wall rim-chain rim-chain-turned rim-seat rim-ground paint-gap far-mask paint-plant-gap paint-edge-gap)
+    foreach(fixture fine-ring rim-wall rim-chain rim-chain-turned rim-seat rim-ground paint-gap far-mask paint-plant-gap paint-edge-gap paint-rounded-cut paint-distant-plants)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/${fixture}.json"
                        "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/${fixture}.json" COPYONLY)
     endforeach()

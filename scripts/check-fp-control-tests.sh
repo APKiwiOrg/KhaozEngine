@@ -80,24 +80,25 @@ search() {
   status=0
   LC_ALL=C git -c core.quotePath=false grep --cached --no-recurse-submodules --no-color --no-line-number --no-column \
     "$@" 2> "$TMP/errors" || status=$?
-  if [ "$status" -gt 1 ] || grep -q 'error:' "$TMP/errors"; then cat "$TMP/errors" >&2; fatal 'git could not search the index'; fi
+  errors=$(cat "$TMP/errors") || fatal 'cat failed'
+  case "$errors" in *error:*) status=2 ;; esac
+  if [ "$status" -gt 1 ]; then printf '%s\n' "$errors" >&2; fatal 'git could not search the index'; fi
 }
 # Writes each file of the list $1 to $2 as one line: its path, a tab, a semicolon and its text. Only tr, awk, cut and
 # sort work on bytes, because a declaration can hold a space that only the locale of the caller knows.
 join_() {
   list=$1 joined=$2
   : > "$joined"
-  if [ ! -s "$list" ]; then return 0; fi
   set --
   while IFS= read -r file; do set -- "$@" ":(literal)$file"; done < "$list"
+  if [ $# -eq 0 ]; then return 0; fi
   search -a -z -e '' -- "$@" > "$TMP/lines"
   LC_ALL=C tr '\0\r' '\t ' < "$TMP/lines" > "$TMP/text" || fatal 'tr failed'
-  LC_ALL=C awk '
+  LC_ALL=C awk -v asked=$# '
     { at = index($0, "\t"); path = substr($0, 1, at - 1) }
-    path != last { if (NR > 1) print ""; printf "%s\t;", path; last = path }
+    path != last { if (files++) print ""; printf "%s\t;", path; last = path }
     { printf "%s ", substr($0, at + 1) }
-    END { if (NR) print "" }' "$TMP/text" > "$joined" || fatal 'awk failed'
-  if [ "$(wc -l < "$joined")" -ne "$(wc -l < "$list")" ]; then fatal 'git did not return every file'; fi
+    END { if (files) print ""; exit files != asked }' "$TMP/text" > "$joined" || fatal 'git did not return every file'
 }
 
 # Declarations, matched on each candidate file's text with its lines joined. A setter is a quoted entry or export

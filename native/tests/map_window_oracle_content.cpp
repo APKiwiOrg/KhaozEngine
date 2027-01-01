@@ -51,7 +51,7 @@ class window_geometry {
         for (std::size_t i = 0; i < points.size(); ++i)
             if (segment_hits(points[i], points[(i + 1) % points.size()]))
                 return true;
-        return false;
+        return points.size() >= 3 && water_geometry::ring_contains(points, box_.minimum);
     }
 
     bool hits_line(const map_effective_view& view, std::span<const lattice_vertex> line) {

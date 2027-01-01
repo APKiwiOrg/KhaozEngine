@@ -86,7 +86,8 @@ sweep independently of those declarations.
 
 The solid geometry fixtures pair saved maps with exact windows and expected record IDs in
 `solid/windows.tsv`. They cover translated chains, far and near stair storage, and porch
-windows on each building side. Cases where the strip's patch was never read have a separate
+windows on each building side. Point and short line windows wholly inside a cell or room ring
+exercise closed containment independently of edge crossings. Cases where the strip's patch was never read have a separate
 suite and count.
 
 > A window may lack only the paint of things that lie wholly outside of it, and only on ground that lies outside of it. Everything else has to be equal.

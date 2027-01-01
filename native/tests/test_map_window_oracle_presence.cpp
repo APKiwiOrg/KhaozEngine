@@ -161,3 +161,21 @@ TEST_CASE("a map stair stored away from its room ring is visible inside that rin
     if (!export_only())
         CHECK(answer.compared[compared_kind::links] > 0);
 }
+
+TEST_CASE("points and short lines inside authored cells retain their records" *
+          doctest::test_suite("map_window_oracle_degenerate")) {
+    using endpoints = std::array<float, 4>;
+    constexpr std::array opening{endpoints{.5F, .5F, .5F, .5F}, endpoints{.375F, .5F, .625F, .5F}};
+    constexpr std::array footprint{endpoints{-63.5F, -63.5F, -63.5F, -63.5F},
+                                   endpoints{-63.625F, -63.5F, -63.375F, -63.5F}};
+    const auto check = [&](std::string_view name, const auto& cases, std::string_view document) {
+        for (const auto& box : cases) {
+            const window_case window{name, 0, scope_for(box[0], box[1], box[2], box[3], scene_channels::rooms)};
+            const auto answer = compare_presence(document, window);
+            CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+        }
+    };
+    check("point-in-opening", opening, make_unlinked_opening_map());
+    check("point-in-footprint", footprint, make_map(0).document);
+    check("point-in-ring", opening, make_carried_stair_map(stair_carrier::ring, false));
+}

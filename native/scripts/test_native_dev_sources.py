@@ -60,23 +60,33 @@ inline int width() { return 2; }
 inline int width() { return 1; }
 #endif
 """
-MODULE = """@"table\\01" = internal constant [1 x float] [float 1.000000e+00], align 4
+MODULE = """; ModuleID = 'module.cpp'
+%struct.Row = type { i32, [1 x i32], float }
 
+@"table\\01" = internal constant [1 x float] [float 1.000000e+00], align 4
+@text = private constant [3 x i8] c"#2\\00", align 1
+
+; Function Attrs: mustprogress noinline strictfp
 define i1 @over(float %0) #1 {
   %2 = call float @llvm.experimental.constrained.fmul.f32(float %0, float 2.0, metadata !"round.dynamic") #3
-  %3 = call i1 @llvm.experimental.constrained.fcmps.f32(float %2, float %0, metadata !"oge"), !tbaa !7
+  %3 = call i1 @llvm.experimental.constrained.fcmps.f32(float %2, float %0, metadata !"oge") #3, !tbaa !7
   ret i1 %3
 }
 
 define void @empty(ptr %0) #1 {
-  call void @llvm.lifetime.end.p0(ptr %0)
+  call void @llvm.lifetime.end.p0(ptr %0) #3
+  call void asm "", ""(), !srcloc !8
   ret void
 }
 
-declare float @llvm.experimental.constrained.fmul.f32(float, float, metadata) #2
+declare i32 @sample() #2
 
-attributes #1 = { mustprogress noinline strictfp "frame-pointer"="non-leaf" }
-attributes #2 = { mustprogress noinline "frame-pointer"="non-leaf" }
+attributes #1 = { mustprogress noinline strictfp "use-soft-float"="false" }
+attributes #2 = { mustprogress noinline "use-soft-float"="false" }
+attributes #3 = { strictfp }
+
+!7 = !{!"float", !9}
+!8 = !{i64 7525114}
 """
 IS_NAN = "#include <row_nan.hpp>\nbool {name}_nan(float value) {{ return is_nan(value); }}\n"
 LIST = "#include <row_list.hpp>\n"
@@ -378,21 +388,31 @@ class DevSourceCheck(unittest.TestCase):
                          {key: taken[key] for key in (("large", "unit1.cpp"), ("large", "unit3.cpp"), ("large", "loose1.cpp"),
                                                       ("small", "loose1.cpp"), ("large", "loose2.cpp"))})
 
-    def test_the_strict_check_finds_every_change_but_a_mark_on_a_function_that_calculates_nothing(self):
+    def test_the_strict_check_finds_every_change_but_a_mark_on_what_holds_no_floating_point_value(self):
         strict_header = import_module("check-native-strict-header")
+        empty = MODULE[MODULE.index("define void @empty"):MODULE.index("declare")]
         for change, old, new, named in (
-            ("other numbers", "!7", "!8", []),
-            ("a mark without an operation", "@empty(ptr %0) #1", "@empty(ptr %0) #2", []),
-            ("a mark with an operation", "@over(float %0) #1", "@over(float %0) #2", ["over"]),
+            ("a position in the source", "i64 7525114", "i64 75", []),
+            ("a comment", "; Function Attrs: mustprogress", "; Function Attrs:", []),
+            ("other group numbers", " #2", " #4", []),
+            ("no mark and no value", empty, empty.replace("#1", "#2").replace(" #3", ""), []),
+            ("no mark on a function with a value", "@over(float %0) #1", "@over(float %0) #2", ["over"]),
+            ("no mark on a call with a value", '"round.dynamic") #3', '"round.dynamic")', ["over"]),
             ("a constant", "float 2.0", "float 3.0", ["over"]),
             ("a comparison", "oge", "ogt", ["over"]),
             ("a rounding", "round.dynamic", "round.tonearest", ["over"]),
             ("a table", "[float 1.0", "[float 2.0", ["table\\01"]),
+            ("a text", 'c"#2', 'c"#3', ["text"]),
+            ("a type", "[1 x i32]", "[2 x i32]", ["%struct.Row"]),
+            ("an attribute", "@sample() #2", "@sample() #1", []),
+            ("another attribute", "noinline \"use", "noinline memory(none) \"use", ["sample"]),
+            ("metadata", '!{!"float"', '!{!"int"', ["!7"]),
             ("a function on one side", "@empty", "@other", ["empty", "other"]),
         ):
             with self.subTest(change):
                 self.assertIn(old, MODULE)
-                taken, plain = strict_header.Module(MODULE.replace(old, new)), strict_header.Module(MODULE)
+                kinds = {}
+                taken, plain = (strict_header.parts(text, kinds) for text in (MODULE.replace(old, new), MODULE))
                 self.assertEqual(named, [name for name, _ in strict_header.differences(taken, plain)])
 
     def compare_strict(self):

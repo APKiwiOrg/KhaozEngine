@@ -28,13 +28,14 @@ fp_scope = import_module("check-native-fp-scope")
 NATIVE = dev_sources.NATIVE
 BEFORE_OPTIMIZATION = ("-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes", "-g0", "-o", "-")
 NAME = re.compile(r'@("[^"]+"|[\w.$-]+)(?: = |\()')
-DEFINITION = re.compile(r"^define .*", re.M)
-GROUP = re.compile(r"#\d+")
-# Both compiles write the same text apart from the numbers of attribute groups and metadata.
-NUMBERING = re.compile(r"(?:, )?!\w+ !\d+|!\d+| ?#\d+")
-STRICT_GROUP = re.compile(r"^attributes (#\d+) = \{.*\bstrictfp\b", re.M)
-OPERATION = re.compile(r"  (?:%\S+ = )?(?:fadd|fsub|fmul|fdiv|frem|fneg|fcmp|fptosi|fptoui|sitofp|uitofp|fptrunc|fpext)\b"
-                       r"|@llvm\.[\w.]+\.(?:v\d+)?f(?:16|32|64|80|128)\b[\w.]*\(")
+ATTRIBUTES = re.compile(r"^attributes (#\d+) = \{ (.*) \}\n", re.M)
+# A quoted text can hold what looks like a group of attributes.
+GROUP = re.compile(r'"[^"]*"| ?#\d+')
+# Comments, and the nodes with the position of inline assembly in the source, say nothing about the code.
+COMMENT = re.compile(r"^;.*\n", re.M)
+POSITION = re.compile(r"!srcloc (!\d+)")
+STRICT = " strictfp"
+FLOATING_POINT = re.compile(r"\b(?:half|bfloat|float|double|fp128|x86_fp80)\b")
 
 
 class Unit:
@@ -58,7 +59,7 @@ class Unit:
         result = subprocess.run(command, cwd=self.directory, capture_output=True, text=True)
         if result.returncode != 0:
             raise ValueError(result.stderr)
-        return Module(result.stdout)
+        return result.stdout
 
 
 def strict_units(build):
@@ -68,18 +69,29 @@ def strict_units(build):
             and fp_scope.effective_fp_access(entry, False, [])[0]]
 
 
-class Module:
-    """What the compiler made of a source: every function and global value as text, and which functions are strict."""
+def parts(module, kinds):
+    """Map every function, value, type and other part of a module to its text, with attributes in place of their number."""
+    attributes = {group: text.split() for group, text in ATTRIBUTES.findall(module)}
+    positions = set(POSITION.findall(module))
 
-    def __init__(self, text):
-        strict = set(STRICT_GROUP.findall(text))
-        self.strict = {name_of(line) for line in DEFINITION.findall(text) if not strict.isdisjoint(GROUP.findall(line))}
-        values, *functions = NUMBERING.sub("", f"\n{text}").split("\ndefine ")
-        self.functions = {name_of(function): function[:function.index("\n}")] for function in functions}
-        self.texts = {name_of(line): line for line in values.splitlines() if line.startswith("@")} | self.functions
+    def named(match):
+        if match[0].startswith('"'):
+            return match[0]
+        words = attributes[match[0].strip()]
+        others = " ".join(word for word in words if word != STRICT.strip())
+        return (f" #{kinds.setdefault(others, len(kinds))}" if others else "") + STRICT * (STRICT.strip() in words)
 
-    def operations(self):
-        return sum(len(OPERATION.findall(function)) for function in self.functions.values())
+    rest, *functions = GROUP.sub(named, COMMENT.sub("", ATTRIBUTES.sub("", f"\n{module}"))).split("\ndefine ")
+    found = {}
+    for function in functions:
+        end = function.index("\n}")
+        found[name_of(function)] = function[:end]
+        rest += function[end + 2:]
+    for line in rest.splitlines():
+        name = name_of(line) if line.startswith(("@", "declare ")) else line.partition(" = ")[0]
+        if name not in positions:
+            found[name] = found.get(name, "") + line
+    return found
 
 
 def name_of(text):
@@ -87,12 +99,15 @@ def name_of(text):
 
 
 def differences(taken, plain):
-    """Name what the header changes. A function that calculates nothing may lose its strict mark."""
-    found = {name: "is not the same with the header" for name in taken.texts.keys() | plain.texts.keys()
-             if taken.texts.get(name) != plain.texts.get(name)}
-    found |= {name: "has another strict mark with the header" for name in (taken.strict ^ plain.strict) - found.keys()
-              if OPERATION.search(plain.functions[name])}
-    return sorted(found.items())
+    """Name what differs, functions first. Only a part without a floating point value may have another strict mark."""
+    found = {}
+    for name in taken.keys() | plain.keys():
+        with_header, without = taken.get(name, ""), plain.get(name, "")
+        if with_header.replace(STRICT, "") != without.replace(STRICT, ""):
+            found[name] = "is not the same with the header"
+        elif with_header != without and FLOATING_POINT.search(without):
+            found[name] = "has another strict mark with the header"
+    return sorted(found.items(), key=lambda item: (item[0][:1] in "!%$", item[0]))
 
 
 def run_ninja(build, *targets):
@@ -111,14 +126,15 @@ def readable(name):
 
 
 def compare(unit):
-    """Return how many operations the source has, and a finding for each function that differs."""
+    """Return how many parts of the source have a floating point value, and a finding for each part that differs."""
     try:
-        taken, plain = unit.module(unit.entry), unit.module(unit.plain)
+        modules = unit.module(unit.entry), unit.module(unit.plain)
     except ValueError as error:
         return 0, [{"source": unit.name, "function": "", "problem": "does not compile", "output": str(error)}]
-    differing = differences(taken, plain)
-    return plain.operations(), [{"source": unit.name, "function": readable(name), "problem": problem}
-                                for name, problem in differing]
+    kinds = {}
+    taken, plain = (parts(module, kinds) for module in modules)
+    return (sum(bool(FLOATING_POINT.search(part)) for part in plain.values()),
+            [{"source": unit.name, "function": readable(name), "problem": problem} for name, problem in differences(taken, plain)])
 
 
 def chosen(units, sources):
@@ -155,9 +171,9 @@ def main():
         print(error, file=sys.stderr)
         return 1
 
-    operations, findings = sum(count for count, _ in results), [row for _, rows in results for row in rows]
-    if not operations and not findings:
-        findings.append({"source": units[0].name, "function": "", "problem": "and all others show no floating point operation"})
+    calculating, findings = sum(count for count, _ in results), [row for _, rows in results for row in rows]
+    if not calculating and not findings:
+        findings.append({"source": units[0].name, "function": "", "problem": "and all others show no floating point value"})
     if args.report:
         args.report.write_text(json.dumps(findings, indent=1) + "\n", encoding="utf-8")
     for finding in findings:
@@ -166,7 +182,7 @@ def main():
     for unit in strict:
         if not unit.used_pch:
             print(f"  without one: {unit.name}")
-    print(f"{len(units)} compared, {operations} floating point operations, {len(findings)} findings")
+    print(f"{len(units)} compared, {calculating} functions and constants with floating point, {len(findings)} findings")
     return int(bool(findings))
 
 

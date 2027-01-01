@@ -184,15 +184,15 @@ Most sources with `-frounding-math` share a header that is parsed with that opti
 second of processor time. The time that a source waits for its compile fell by between 1 and 11 seconds, measured over 32
 sources on a busy Mac, because it opens far fewer files.
 
-With a header Clang drops the strict mark of some library functions that hold no floating point operation, and then
+With a header Clang drops the strict mark of some library functions that hold no floating point value, and then
 inlines them differently. So these sources calculate the same as in a shipping build, but their machine code is not the
 same byte for byte. Use `macos-arm64` for a comparison of bytes and for times that stand for the shipped library.
 
 [`check-native-strict-header.py`](scripts/check-native-strict-header.py) proves that only the inlining differs. It
-compiles every such source with and without its header and compares the two before any optimization. Every function and
-every constant has to be the same, and only a function without a floating point operation may have lost its mark. It
-takes the sources from the compile commands of the build, so a source that gets the option later is compared too, and it
-lists those that have the option and no header. It runs in the
+compiles every such source with and without its header and compares what Clang hands to its optimizer, letter by letter.
+Everything has to be the same, types, constants and attributes included. Only a function that holds no floating point
+value may have another strict mark. It takes the sources from the compile commands of the build, so a source that gets
+the option later is compared too, and it lists those that have the option and no header. It runs in the
 [nightly Mac run](../docs/CROSS-PLATFORM.md#nightly-mac-run), for every domain. By hand it takes a configured dev build,
 and the names of sources when not all of them are wanted:
 

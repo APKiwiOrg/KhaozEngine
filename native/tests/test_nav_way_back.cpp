@@ -225,10 +225,10 @@ TEST_SUITE("nav_way_back") {
             CHECK(border.place(border.at(x, 2.0F)) == node{1, 7, 7});
             come_back(border, border.at(x, 2.0F));
         }
-        // Not nearer to the wall than it is now.
+        // Not nearer to the wall than it is now, also where the line to the stand allows it.
         const auto feet = world.at(1.45F, 0.85F);
         CHECK(world.allows(back_rule, feet, world.at(1.5F, 0.86F)));
-        CHECK_FALSE(world.allows(back_rule, feet, world.at(1.55F, 0.84F)));
+        CHECK_FALSE(world.allows(back_rule, feet, world.at(1.47F, 0.845F)));
     }
 
     TEST_CASE("a step that the bake does not know ends the way, though the columns show none of it") {

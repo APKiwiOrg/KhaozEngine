@@ -24,6 +24,7 @@ public sealed partial class MoveToRange
     private void ClearStall()
     {
         _stallRing?.ClearAll();
+        _progress?.Clear();
         _stalled = false;
     }
 }

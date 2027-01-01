@@ -1,0 +1,33 @@
+using System.Numerics;
+using KhaozEngine.Locomotion;
+using KhaozEngine.Navigation;
+
+namespace KhaozEngine.Movement;
+
+public sealed partial class MoveToRange
+{
+    // Null on a whole map, where only the stall window of the caller ends a walk.
+    private readonly WaypointProgress? _progress;
+
+    // Ends a tick in which the body could move. Over a path world nobody stands before a waypoint for ever.
+    private RangeSteering Steered<TPlanning>(in MoveState body, float dt, RangeSteering steering) where TPlanning : struct
+    {
+        steering = Counted(body, steering);
+        if (_progress is null || _stalled) return steering;
+        // A change or a missing block keeps the answer back, and the body waits for it.
+        if (_follower.HeldByAChange || _follower.Level == NavRouteAnswer.Unknown) return steering;
+        if (_follower.ActivePath is not { Stands: { } stands } path) return steering;
+        var at = new Vector2(body.Position.X, body.Position.Z);
+        switch (_progress.Observe(path, stands, _follower.ActiveWaypointIndex, at, _follower.Level, dt))
+        {
+            case WaypointAdvice.PlanAgain:
+                _follower.Reset<TPlanning>();
+                return Hold(RangeMoveStatus.Following);
+            case WaypointAdvice.GiveUp:
+                _stalled = true;
+                return Hold(RangeMoveStatus.Blocked);
+            default:
+                return steering;
+        }
+    }
+}

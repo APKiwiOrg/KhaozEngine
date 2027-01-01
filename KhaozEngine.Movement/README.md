@@ -517,8 +517,8 @@ ready on another call, because its work units differ. And where a deck lies so n
 beside the middle of a column tells the level, a mover with `CarryThroughStraightRuns` steps onto each middle, and a
 pursuit lets `AllowsSegment` decide. Under a deck 0.42 m over the floor the walks of a 0.4 m body took at most a tenth
 longer with feet up to 25 mm off the height at rest and half as long again at 50 mm. Its pursuits came one tick later.
-From about half the body's height on it can stop on a waypoint until they come nearer, and only
-`RouteApproachOptions.Stall` ends that.
+From about half the body's height on the map can deny the level on every waypoint, and the mover gives up there as
+described below.
 
 - `Space` and `WholeSpace` are null, and no copy of the map is kept in C#. `NavWaypoint.Layer` counts the changes of
   level along the route. Callers that already require a whole bake read its graph's space.
@@ -538,6 +538,17 @@ From about half the body's height on it can stop on a waypoint until they come n
   body. Changes to a waiting goal can start a new request after the normal replan cooldown. Ground beside a goal is not
   waited for, only a column whose centre lies in the square of the goal. A mover made to go on without missing blocks
   takes them for closed ground and walks as far as the loaded map allows.
+- A mover that comes no nearer to its waypoint for three seconds drops its route and plans once more from where it
+  stands. When three more seconds pass like that within 2.5 m of the same place, it latches `Blocked` with the ends that
+  `Stall` has, without any option. Any new best distance in the plane starts the time again, however small, and so does
+  another waypoint. A new plan to the same waypoint does not, and neither does a change elsewhere on the map. Time only
+  passes while the body could move, refused steps included. `Suspended`, `WaitingForPath`, a drop, a zero travel bound, a
+  missing block and a change that keeps back the answer about the level cost none. A body that comes out of `Suspended`
+  more than a cell farther away was thrown back, and its best distance starts anew. A stricter `Stall` still ends the
+  walk earlier. On a whole map nothing but `Stall` does.
+- The path world counts the waypoints that movers do not get past, in a shipped build too: where the map did not say yes
+  to the level for 30 ticks while the body came no nearer, and where a mover gave up. Each mover reports a waypoint once,
+  and a later yes takes nothing back. The world keeps the last one with its stand and the last answer.
 - A goal that is a function of the caller is asked again when a block of its square is replaced before the route is
   found, also when the search has not come there yet. An answer that found no way stays, although a block that was
   missing in the square came in the meantime, or one under the start was replaced before the search read it. The mover

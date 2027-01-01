@@ -474,6 +474,7 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(set(), declared - approved)
         canvas = {("NativeSceneRendererTests", method) for method in (
             "MetalCanvasInterleavesSpriteRunsAndLayers",
+            "MetalCanvasKeepsInlineScissorPixels",
             "MetalCanvasOrdersThemedWidgetsWithSpriteRuns",
             "MetalCanvasClipsScrollLightAndLayersWindows",
             "MetalCanvasOverlayWidgetsUseThemeGeometryAndState",

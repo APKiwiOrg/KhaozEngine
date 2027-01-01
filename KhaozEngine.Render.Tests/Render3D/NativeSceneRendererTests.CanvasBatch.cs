@@ -39,6 +39,54 @@ public sealed partial class NativeSceneRendererTests
     public void MetalCanvasMatchesTheTransformedSpritePass() =>
         CanvasMatchesTheTransformedSpritePass(new CppMetalProvider().CreateHeadless().Device);
 
+    [NativeFact]
+    public void VulkanCanvasKeepsInlineScissorPixels() =>
+        CanvasKeepsInlineScissorPixels(new CppVulkanProvider().CreateHeadless().Device);
+
+    [MetalCandidateFact]
+    public void MetalCanvasKeepsInlineScissorPixels() =>
+        CanvasKeepsInlineScissorPixels(new CppMetalProvider().CreateHeadless().Device);
+
+    private static void CanvasKeepsInlineScissorPixels(IGpuDevice device)
+    {
+        using var owned = device;
+        using var surface = new CanvasBatchSurface(device);
+        byte[] separated = Draw(separate: true);
+        Assert.Equal(separated, Draw(separate: false));
+        AssertCanvasRgb(surface, separated, 17, 10, 0, 0, 255);
+        AssertCanvasRgb(surface, separated, 23, 10, 0, 255, 0);
+        AssertCanvasRgb(surface, separated, 32, 10, 255, 0, 0);
+
+        byte[] Draw(bool separate)
+        {
+            SpriteBatch batch = surface.Batch;
+            surface.Record(() =>
+            {
+                batch.Begin();
+                Vector4 full = new(0, 0, surface.Width, surface.Height);
+                batch.OpenCanvas(out _)!.Box(full, new(1, 0, 0, 1));
+                if (separate) batch.Flush();
+                batch.SetScissor(new(4, 4, 24, 20));
+                batch.OpenCanvas(out _)!.Box(full, new(0, 1, 0, 1));
+                if (separate) batch.Flush();
+                batch.SetScissor(new(8, 8, 12, 12));
+                CanvasRows rows = batch.OpenCanvas(out _)!;
+                rows.Box(full, Vector4.One);
+                if (separate) batch.Flush();
+                batch.RestoreScissorDepth(1);
+                if (!separate)
+                    Assert.Contains(rows.Written.ToArray(), row => row.kind == (uint)khaoz_canvas_kind.KHAOZ_CANVAS_CLIP_END);
+                batch.SetScissor(new(8, 8, 12, 12));
+                batch.Draw(surface.White, new Rect(16, 8, 12, 8), new Color(0, 0, 1));
+                batch.RestoreScissorDepth(1);
+                batch.OpenCanvas(out _)!.Box(new(4, 20, 24, 4), new(1, 1, 0, 1));
+                batch.ClearScissor();
+                batch.End();
+            });
+            return surface.Read();
+        }
+    }
+
     private static void CanvasInterleavesSpriteRunsAndLayers(IGpuDevice device)
     {
         using var owned = device;

@@ -72,7 +72,7 @@ namespace KhaozEngine.Render2D
         }
 
         /// <summary>
-        /// Flush pending draws, then clip subsequent draws to <paramref name="rect"/>. When a design viewport is
+        /// Clip subsequent draws to <paramref name="rect"/>. When a design viewport is
         /// active (<see cref="Begin(IDesignViewport, SamplerMode)"/>) <paramref name="rect"/> is in design space and
         /// is mapped through it; otherwise it is in window points. Pair with <see cref="ClearScissor"/>. The
         /// current transform is preserved, so no <see cref="Begin(Camera2D, SamplerMode)"/> is needed around it.
@@ -83,22 +83,22 @@ namespace KhaozEngine.Render2D
         /// </summary>
         public void SetScissor(Rect rect)
         {
-            FlushCore();
             var (fbw, fbh) = FramebufferSize();
             var region = ComputeScissor(rect, _viewport, _vw, _vh, (int)fbw, (int)fbh);
             if (_scissorStack.Count > 0) region = IntersectScissor(_scissorStack[^1], region);
+            if (!_runs.AllItems.IsEmpty || _canvas?.PushScissor(region) != true) FlushCore();
             _scissorStack.Add(region);
             _cl.SetScissorRect(0, region.X, region.Y, region.Width, region.Height);
         }
 
         /// <summary>
-        /// Flush pending (clipped) draws, then undo the innermost <see cref="SetScissor"/>: back to the clip that
+        /// Undo the innermost <see cref="SetScissor"/>: back to the clip that
         /// was active around it, or to the full framebuffer when that was the only one. Unpaired (nothing to pop)
         /// it resets to the full framebuffer, which is what it always did.
         /// </summary>
         public void ClearScissor()
         {
-            FlushCore();
+            if (!_runs.AllItems.IsEmpty || _canvas?.PopScissors(1) != true) FlushCore();
             if (_scissorStack.Count > 0) _scissorStack.RemoveAt(_scissorStack.Count - 1);
             var (fbw, fbh) = FramebufferSize();
             var region = _scissorStack.Count > 0 ? _scissorStack[^1] : (X: 0u, Y: 0u, Width: fbw, Height: fbh);
@@ -108,7 +108,11 @@ namespace KhaozEngine.Render2D
         internal void RestoreScissorDepth(int depth)
         {
             if (_scissorStack.Count <= depth) return;
-            try { FlushCore(); }
+            try
+            {
+                if (!_runs.AllItems.IsEmpty || _canvas?.PopScissors(_scissorStack.Count - depth) != true)
+                    FlushCore();
+            }
             finally
             {
                 _scissorStack.RemoveRange(depth, _scissorStack.Count - depth);

@@ -120,7 +120,9 @@ struct body_identity {
 
 /// Whether a drop can be tried out with these numbers.
 [[nodiscard]] inline bool valid_trial(const khaoz_nav_drop_trial& trial) noexcept {
-    const auto counts = [](uint32_t count) { return count > 0 && count <= uint32_t{std::numeric_limits<int32_t>::max()}; };
+    const auto counts = [](uint32_t count) {
+        return count > 0 && count <= uint32_t{std::numeric_limits<int32_t>::max()};
+    };
     return std::isfinite(trial.slice_seconds) && trial.slice_seconds > 0.0F && counts(trial.slices) &&
            std::isfinite(trial.slice_seconds * static_cast<float>(trial.slices)) && counts(trial.live_faces);
 }

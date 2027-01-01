@@ -319,8 +319,8 @@ typedef struct khaoz_nav_square_desc {
     uint32_t abi_version;
     const khaoz_worldstore_token* maps;
     const khaoz_nav_square_body* bodies; /* one for each map */
-    const khaoz_nav_drop_trial* trials;  /* one for each map. Each number is above zero and at most 2^31 - 1, and all */
-                                         /* slices together take a finite time. Others are refused in MAP as a VALUE */
+    const khaoz_nav_drop_trial* trials;  /* one for each map. Each number is above zero and at most 2^31 - 1, all */
+                                         /* slices together take a finite time. Others are refused in MAP as VALUE */
     khaoz_nav_columns ground;
     const khaoz_nav_water* water;
     uint32_t body_count;
@@ -607,7 +607,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_release(khaoz_worldstore_token
 enum khaoz_nav_drop_kind {
     KHAOZ_NAV_DROP_NONE = 0,
     KHAOZ_NAV_DROP_EDGE = 1,
-    KHAOZ_NAV_DROP_SLOPE = 2 /* over ground that goes on. What its follower compares with the shapes is not in a file */
+    KHAOZ_NAV_DROP_SLOPE = 2 /* over ground that goes on. What its follower compares with the shapes is in no file */
 };
 
 typedef struct khaoz_nav_column_box {
@@ -633,9 +633,9 @@ typedef struct khaoz_nav_drop_rows {
 } khaoz_nav_drop_rows;
 
 /* NO when the view has no drop from one to the other. BLOCK names a block that lacks, and the rest is zero then. */
-/* Both grounds hold the columns within the body's radius and half a cell of its middle. Other columns of the boxes */
-/* are empty. Over the blocks of a current route BLOCK never comes. Without either buffer the call says all but the */
-/* columns. With too little room it does the same and returns KHAOZ_ERROR_INSUFFICIENT_CAPACITY. */
+/* Both grounds hold the columns within the body's radius and half a cell of its middle. Other columns of the */
+/* boxes are empty. Over the blocks of a current route BLOCK never comes. Without either buffer the call says all */
+/* but the columns. With too little room it does the same and returns KHAOZ_ERROR_INSUFFICIENT_CAPACITY. */
 /* It reads the newest list. Before the body leaves, take the hold of the drop while the route is still current. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_read_drop(khaoz_worldstore_token view, khaoz_nav_drop_rows* rows);
 /* Holds one or two blocks of a route separately for the duration of a drop. Zero when the route has let go: plan */

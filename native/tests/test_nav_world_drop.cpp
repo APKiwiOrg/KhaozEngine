@@ -49,8 +49,9 @@ int reach_of(const level_map& map) { return static_cast<int>(map.radius / map.ce
 using block_filter = std::function<bool(nav::block_place)>;
 
 /// Compares the columns with those that the map was made from, where a route holds them.
-void check_columns(const read_drop& read, const level_map& map, std::span<const node> ends, direction first,
-                   const block_filter& there = [](nav::block_place) { return true; }) {
+void check_columns(
+    const read_drop& read, const level_map& map, std::span<const node> ends, direction first,
+    const block_filter& there = [](nav::block_place) { return true; }) {
     const int reach = reach_of(map);
     const std::array boxes{read.rows.from_ground, read.rows.to_ground};
     std::size_t column = 0;
@@ -66,9 +67,9 @@ void check_columns(const read_drop& read, const level_map& map, std::span<const 
         for (int at_z = z - first.z; at_z < z - first.z + height; ++at_z)
             for (int at_x = x - first.x; at_x < x - first.x + width; ++at_x) {
                 const double cell = map.cell;
-                const bool held = nav::touches({feet, feet}, {(at_x - 0.5) * cell, (at_z - 0.5) * cell, 2.0 * cell},
-                                               map.radius) &&
-                                  there(nav::block_of(at_x + first.x, at_z + first.z));
+                const bool held =
+                    nav::touches({feet, feet}, {(at_x - 0.5) * cell, (at_z - 0.5) * cell, 2.0 * cell}, map.radius) &&
+                    there(nav::block_of(at_x + first.x, at_z + first.z));
                 const auto wanted = held ? map.captured(at_x, at_z) : std::vector<khaoz_nav_surface>{};
                 empty += wanted.empty();
                 const auto begin = read.starts.at(column++);
@@ -118,8 +119,7 @@ TEST_SUITE("nav_world_drop") {
             CAPTURE(first.x);
             const nav_test::held_map one(narrow);
             const nav_test::held_map two(wide);
-            const auto pieces =
-                nav_test::cut_and_read({{one.whole.bodies[0], two.whole.bodies[0]}, {}, {}, first, {}});
+            const auto pieces = nav_test::cut_and_read({{one.whole.bodies[0], two.whole.bodies[0]}, {}, {}, first, {}});
             const nav_test::world_token world(pieces);
             for (const uint32_t body : {0U, 1U}) {
                 CAPTURE(body);

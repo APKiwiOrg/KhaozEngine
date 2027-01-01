@@ -199,8 +199,9 @@ damaged_map damage(row document, std::uint64_t seed) {
         replace_plant_link(first(document.get("foliage"), "layers"), choice, missing);
         break;
     }
-    return {document.json(), type.edit, type.kind, missing, type.expected, probe, type.legacy_accepts_dead_name,
-            seed < damage_types.size()};
+    return {
+        document.json(),           type.edit, type.kind, missing, type.expected, probe, type.legacy_accepts_dead_name,
+        seed < damage_types.size()};
 }
 
 } // namespace map_random

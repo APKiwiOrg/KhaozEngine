@@ -1026,9 +1026,9 @@ as before. The workload digest also binds the flag, so a versioned block cannot 
 layout. An engine identity mismatch returns `EngineChanged` before reading the evidence. With the same engine
 identity, a flagged file with encoding 5 returns `UnsupportedFormat`. Encoding 6 preserves that layout and
 requires a rebake of drifted files so they use the current terrain descent verdicts.
-Previously cut navigation squares use their own format and can still be read. Recut those squares from the
-new bake to use its recovered links. Enabled profiles require legal Stair/Drop shapes and positive non-aquatic
-OrdinaryContact Drop permission. Loading uses stored candidates and verdicts.
+Navigation squares that were cut from an older bake use their own format and can still be read, but they lack the
+slopes that come back. Cut them again from the new bake. Enabled profiles require legal Stair/Drop shapes and
+positive non-aquatic OrdinaryContact Drop permission. Loading uses stored candidates and verdicts.
 
 Evidence is pooled across enabled profiles and retains only accepted terrain proofs' reads and certificate inputs,
 including whole queried columns, original raw identities and required complete solid groups. Neither sharp proof

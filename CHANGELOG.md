@@ -728,6 +728,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Reduce CPU cost when certifying triangle water beds while preserving the packed atlas, exact reconstruction
   bound and refusal order.
+- A ground path map keeps a slope that a body may walk down when a narrow strip of a neighbouring tile lies beside it.
+  A strip that is no wider than the recorded drift of its own triangle no longer refuses the slope. A map whose
+  terrain has such drift is stored with evidence encoding 6. A file with encoding 5 is refused and has to be baked
+  again with this engine. Navigation squares that were cut from an older bake can still be read, but they lack some
+  slopes, so cut them again after the new bake. Exact terrain keeps every byte of its bake.
+  [#2606](https://github.com/APKiwiOrg/KhaozEngine/issues/2606)
 - Prepare terrain descent certificates with shared exact fractions and reuse clipped columns and identical steep
   bands across links in one preparation call. Axis-aligned clipping and precomputed face height planes
   reduce the exact arithmetic in each column. Certificates, routes and refusals retain their previous results.

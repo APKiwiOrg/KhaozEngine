@@ -14,4 +14,5 @@ internal static class TerrainEvidenceEncoding
 
 /// <summary>A versioned evidence block this engine does not read.</summary>
 internal sealed class TerrainEvidenceEncodingException(byte encoding)
-    : NotSupportedException($"Terrain evidence encoding {encoding} is not supported. This engine reads encoding {TerrainEvidenceEncoding.Drifted}.");
+    : NotSupportedException($"Terrain evidence encoding {encoding} is not supported. This engine reads encoding {TerrainEvidenceEncoding.Drifted}. " +
+        "Bake the map again with this engine.");

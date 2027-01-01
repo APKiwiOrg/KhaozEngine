@@ -10758,8 +10758,9 @@ an older file. Creature profiles remain disabled unless explicitly granted their
 
 Evidence capture selects KENB format 4. When any captured analytic triangle has audited drift, header flag 1
 selects evidence encoding 6. This keeps installed addresses, audited drift and authored geometry alongside the
-represented evidence. Rebuild drifted bakes from encoding 5 and recut their navigation squares to pick up
-the new links. Exact analytic terrain keeps the original encoding and bytes. See the
+represented evidence. A drifted bake with encoding 5 is refused and has to be baked again. Navigation squares
+cut from it can still be read but lack some slopes, so cut them again from the new bake. Exact analytic
+terrain keeps the original encoding and bytes. See the
 [bake format](../KhaozEngine.Movement/README.md#baked-profile-sets).
 
 Terrain opt-in tries the sharp proof first on every sharp-topology candidate. If it refuses, the candidate can

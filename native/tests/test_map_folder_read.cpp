@@ -322,6 +322,8 @@ TEST_CASE("a name is found whichever of its pages holds it") {
     CHECK(id_buckets_of("/b/leaf", 1024) == std::vector<std::int32_t>{849, 185, 66});
     CHECK(id_buckets_of("a//leaf", 1024) == std::vector<std::int32_t>{618, 438, 274});
     CHECK(id_buckets_of("prefab/tower%2F1/Light/x", 1) == std::vector<std::int32_t>{0});
+    // Two, three and four bytes for one letter.
+    CHECK(id_buckets_of("H\xC3\xBCtte/\xE7\x81\xAF/\xF0\x9F\x8C\xBF", 1024) == std::vector<std::int32_t>{443, 497, 50});
     // Children stand with their building, and everything else by its own name.
     const map_copy copy("yard");
     const auto page = copy.read("pages/ids_0.jsonl");

@@ -7630,6 +7630,9 @@ keys. The length of the list is the number of relocated footprints.
 A caller opens the map in C# first. Its `MapDocumentValidator` refuses maps that the native reader accepts, for example
 one with an indoor floor in a room that nobody has.
 
+Tags of an area, a spawn or a player spawn that are null become an empty list, as C# reads them after a save. An area
+without a name is refused with its place in the list, and an object whose tags are null with its name.
+
 `convert_folder` gives its files only after `check_folder` has compared them with the old map. The check takes nothing
 from the converter but the files. It reads every page and every piece from the start page on, refuses a file that no
 page names, and puts the rows into a map of format 9 again. Then `expand_map_input` resolves the old and the new map as
@@ -7646,9 +7649,10 @@ transform or in an attachment is worked out from the old map: made again when it
 does not.
 
 **No row is compared by its text**, because the text of both maps comes from the same writer, and a value that it loses
-would be gone on both sides. The digest of a patch is made from that text too, so it counts as little. `folder_check_types` compares a row with a typed record member by member. A new member does
-not compile there before it is compared. `folder_check_values` reads settings, areas and floors out of the JSON of both
-maps by the type table. A member that a file leaves out has the value that C# gives it.
+would be gone on both sides. The digest of a patch is made from that text too, so it counts as little.
+`folder_check_types` compares a row with a typed record member by member. A new member does not compile there before it
+is compared. `folder_check_values` reads settings, areas and floors out of the JSON of both maps by the type table. A
+member that a file leaves out has the value that C# gives it.
 
 `converted_folder::checked` counts the facts of each kind that are equal, that differ in an agreed way and that differ.
 Agreed are the digest over the whole map that a floor held in format 9, and the new anchor and digest of a moved
@@ -7658,10 +7662,10 @@ format 9 does not open as a whole is `unreadable_source` with its `refusal_reaso
 The names and boxes of the `reach` pages are compared too, in both directions: a row that is missing and a row that
 nothing in the map asks for are both a difference. Every thing that has a name of its own has to stand in both maps, so
 an empty folder agrees with nothing. `check_report::ways` counts how a reader gets to each name, and its sum is the
-number of names. `link_reader` finds the names with `walk_prefab_child`, the walk that
+number of names that the rows gave. `link_reader` finds the names with `walk_prefab_child`, the walk that
 renames the parts of a building, and not with the code that makes the pages. A scene of format 9 is captured for the
 places, and `scene_observer` sees each thing with the names that the capture follows. The two lists have to hold the
-same names. `known_gaps` says which ones the capture leaves out, each with its reason. An anchor leads to a record only
+same names. Each name that a row gave has to end on one of the ways, else the check fails. `known_gaps` says which ones the capture leaves out, each with its reason. An anchor leads to a record only
 when its floor stands with the record: the record is a row of the map in that very patch, or one building or one model
 brings both. The links that have to lead back are the reverse owner edges of the capture, and the World roofs of a
 building, which only the pages follow back.
@@ -7685,7 +7689,8 @@ C#.
 
 Rows that no walk visits are transfers, attachments, transforms, roofs, storeys, floors and plants. `link_reader` lists
 their names by hand, and `visit_text_names` finds them a second time in the text of the rows by the shape of a member.
-A new member with a name is then a difference, before anybody has told the check about it.
+A new member with a name is then a difference, before anybody has told the check about it. A member with another shape
+is not found that way, so `worlddata.MapFolderLinks` sorts every text member of the type table into names and others.
 
 `check_folder_links` runs this part and the squares alone. A failure of a name or a box has a `link_gap` with the kind
 of the row, both names, both squares and a `row_fault`: a thing that only one of the two maps has, a row that is missing
@@ -7698,9 +7703,11 @@ refused there too. Four kinds of rows may outlive what they name and do nothing 
 of its owner, a retired attachment, a transfer without its building and a roof whose object is gone while something
 keeps its name. They are carried over, and `converted_folder::resting` counts all but the attachments.
 
-A model or the file of a building that is not there is a name without a target too. Format 9 stops at it and at some
-others, and then the names come from the rows of the map alone. A name that the model of an object could bring is
+A model, a material or the file of a building that is not there is a name without a target too, and so is the floor of
+a patch. Format 9 stops at some of them, and then the names come from the rows of the map alone. A name that the model of an object could bring is
 undecided in that case and only counted. `convert_failure::cause` says why format 9 stopped.
+
+Without a set of models nobody can say which of them are missing, so that is `unreadable_source` at `models`.
 
 A caller that measures can ask for `convert_work::write_only`. Its answer has no `checked`, which says that nothing was
 compared. `write_time` and `check_time` give the time of both parts. A refusal names the row in `kind` and `subject`,

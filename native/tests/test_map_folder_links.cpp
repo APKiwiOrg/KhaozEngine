@@ -597,6 +597,27 @@ TEST_CASE("a page that does not lead to a name, or a name that is new, makes the
               row_fault::missing,
               {},
               {}},
+        // One of two equal names leaves every page as it was.
+        wrong{"name",
+              "count",
+              {},
+              [](linked_map& map) {
+                  auto& links = map.links().links;
+                  const auto twice = std::ranges::find_if(links, [](const map_link& link) {
+                      return link.row == link_name{plant_layer, "moss"} && link.target == link_name{surface, "ledge"};
+                  });
+                  if (twice != links.end())
+                      links.erase(twice);
+              }},
+        // Four billion squares, of which the pages have none.
+        wrong{
+            "plantReach",
+            "placement post",
+            {},
+            [](linked_map& map) { map.links().plants.push_back({1, {placement, "post"}, {-1e7, -1e7, 1e7, 1e7}, {}}); },
+            row_fault::missing,
+            {-32768, -32768},
+            {-1, -1}},
         wrong{"region",
               "nothing",
               {},
@@ -678,16 +699,32 @@ TEST_CASE("models and buildings that are not there come with all other names wit
         return R"({"id":")" + std::string(id) + R"(","kind":"item","x":70,"z":-3,"y":0,"yaw":0,"scale":1,"tags":[],)" +
                R"("assetId":")" + std::string(asset) + "\"}";
     };
+    // A removal keeps the change that it takes the place of.
+    const auto kept = [](std::string_view key, const std::string& change) {
+        const auto child = R"("child":{"kind":"Placement","key":")" + std::string(key) + "\"}";
+        return R"({"type":"Remove",)" + child + R"(,"previous":{)" + child + "," + change + "}}";
+    };
+    const auto furniture = [](std::string_view key, std::string_view asset) {
+        const std::string name(key);
+        return R"({"type":"Placement","key":{"kind":"Placement","key":")" + name + R"("},"value":{"id":")" + name +
+               R"(","kind":"item","x":2.5,"z":-2.5,"y":0,"yaw":0,"scale":1,"tags":[],"assetId":")" +
+               std::string(asset) +
+               R"("},"localTransform":{"position":{"x":0,"y":0,"z":0},"yawRadians":0,"scale":1},"references":[]})";
+    };
     struct scenario {
         bool models;
         std::vector<std::string> names;
     };
     // Without its models format 9 stops before it has seen anything, and with them it knows every name.
+    constexpr std::string_view ground = R"({"key":{"surfaceId":"b/ceiling",)";
     for (const auto& row : {
              scenario{true,
-                      {"instance tower: prefab no-tower", "marker lost: record nowhere",
-                       "placement left: asset no-model", "placement right: asset no-other",
-                       "storey low: instance nobody", "storey top: instance no-one"}},
+                      {"instance a: asset no-chair", "instance a: asset no-door", "instance a: asset no-roof",
+                       "instance a: asset no-sofa", "instance tower: prefab no-tower", "marker lost: record nowhere",
+                       "patch no-floor/0/0: surface no-floor", "placement left: asset no-model",
+                       "placement right: asset no-other", "plantLayer moss: asset no-tree",
+                       "plantLayer moss: material no-soil", "storey low: instance nobody",
+                       "storey top: instance no-one"}},
              scenario{false,
                       {"marker lost: record nowhere", "storey low: instance nobody", "storey top: instance no-one"}},
          }) {
@@ -699,6 +736,23 @@ TEST_CASE("models and buildings that are not there come with all other names wit
                              {"placements", object("left", "no-model") + "," + object("right", "no-other")});
             text = changed(std::move(text),
                            {R"("id":"tower","resourceId":"tower")", R"("id":"tower","resourceId":"no-tower")"});
+            constexpr std::string_view removal = R"({"type":"Remove","child":{"kind":"Light","key":"lamp"}})";
+            text =
+                changed(std::move(text),
+                        {removal, std::string(removal) +
+                                      R"(,{"type":"Placement","child":{"kind":"Placement",)"
+                                      R"("key":"item"},"assetId":"no-chair"},)" +
+                                      kept("doorway", R"("type":"Placement","assetId":"no-door")") + "," +
+                                      kept("roof", R"("type":"Replace","value":)" + furniture("roof", "no-roof")) +
+                                      "," + kept("sofa", R"("type":"Add","value":)" + furniture("sofa", "no-sofa"))});
+            text = changed(std::move(text), {R"("clearanceRules":[])",
+                                             R"("clearanceRules":[{"id":"rule","assetId":"no-tree","kind":"Door",)"
+                                             R"("footprint":{"minX":0,"minZ":0,"maxX":1,"maxZ":1}}])"});
+            text = with_rows(std::move(text), {"materials", R"({"id":2,"resourceId":"no-soil","kind":"Ordinary"})"});
+            const auto patch = canonical_items(canonical_object(text).at("surfacePatches")).front();
+            REQUIRE(patch.starts_with(ground));
+            text = with_rows(std::move(text), {"surfacePatches", R"({"key":{"surfaceId":"no-floor",)" +
+                                                                     std::string(patch.substr(ground.size()))});
         }
         folder_budget budget;
         const auto answer = convert_folder(*map_in(text), models_of("yard"), budget);
@@ -715,6 +769,252 @@ TEST_CASE("models and buildings that are not there come with all other names wit
         CHECK(failure->missing->undecided == 0);
         CHECK(budget.used() == 0);
     }
+}
+
+/// Every member that holds a text or a list of texts, with the member that leads to it.
+class text_members {
+  public:
+    /// The members of the type table, which C# writes. It holds the root of a map and the lists without a block.
+    void add_type(std::size_t type, std::string_view holder) {
+        if (!types_.insert(type).second)
+            return;
+        for (const auto& member : members_of(type))
+            add_value(member.value, holder, member.name);
+    }
+    /// The members of a block, which has its own reader, as far as a map holds them.
+    void add_block(const canonical_member& block, std::string_view holder) {
+        const auto [name, value] = block;
+        if (value.starts_with('{')) {
+            const canonical_object object(value);
+            for (const auto& member : object.members())
+                add_block(member, name);
+        } else if (value.starts_with('[')) {
+            for (const auto item : canonical_items(value))
+                add_block({name, item}, holder);
+        } else if (value.starts_with('"') && !number(value)) {
+            add(holder, name);
+        }
+    }
+    [[nodiscard]] const std::set<std::string>& all() const noexcept { return all_; }
+
+  private:
+    void add(std::string_view holder, std::string_view name) {
+        all_.insert(std::string(holder).append(".").append(name));
+    }
+    static bool number(std::string_view quoted) { return canonical_int64(canonical_inside(quoted)).has_value(); }
+    void add_value(std::size_t value, std::string_view holder, std::string_view name) {
+        const auto [form, reference] = value_at(value);
+        switch (form) {
+        case value_form::text:
+        case value_form::patch_key:
+            return add(holder, name);
+        case value_form::optional:
+        case value_form::list:
+            return add_value(reference, holder, name);
+        case value_form::object:
+            return add_type(reference, name);
+        case value_form::feature:
+            for (const auto& choice : engine_features())
+                add_type(choice.type, name);
+            return;
+        case value_form::shape:
+            for (const auto& choice : shape_choices())
+                add_type(choice.type, name);
+            return;
+        default:
+            return;
+        }
+    }
+
+    std::set<std::size_t> types_;
+    std::set<std::string> all_;
+};
+
+TEST_CASE("each text in a map is known to be a name of something else or to be none") {
+    // What a page has to lead to, or a model, a material or the file of a building.
+    const std::set<std::string> names{"anchor.surfaceId",
+                                      "attachments.placementId",
+                                      "bandBottom.id",
+                                      "bandTop.id",
+                                      "bodies.medium",
+                                      "children.worldId",
+                                      "clearanceRules.assetId",
+                                      "compatibilityOrdinals.surfaceId",
+                                      "covers.id",
+                                      "first.surfaceId",
+                                      "from.surfaceId",
+                                      "fromSpace.id",
+                                      "geometryOwners.id",
+                                      "groups.id",
+                                      "instances.resourceId",
+                                      "interval.surfaceId",
+                                      "key.surfaceId",
+                                      "lattice.surfaceId",
+                                      "links.id",
+                                      "lower.surfaceId",
+                                      "lowerChain.id",
+                                      "lowerSpace.id",
+                                      "materials.resourceId",
+                                      "models.assetId",
+                                      "nativeResourceTransforms.ownerId",
+                                      "opening.id",
+                                      "openings.id",
+                                      "overrides.assetId",
+                                      "owner.id",
+                                      "parent.id",
+                                      "parentSpace.anchor",
+                                      "parentSpace.id",
+                                      "patch.surfaceId",
+                                      "placements.assetId",
+                                      "record.id",
+                                      "records.instanceId",
+                                      "records.storeyId",
+                                      "roof.id",
+                                      "roofs.id",
+                                      "rooms.id",
+                                      "second.surfaceId",
+                                      "sourcePatch.surfaceId",
+                                      "space.id",
+                                      "support.surfaceId",
+                                      "supportBinding.spaceId",
+                                      "supportBinding.surfaceId",
+                                      "surfaces.paintTargetSurfaceId",
+                                      "to.surfaceId",
+                                      "toSpace.id",
+                                      "transfers.instanceId",
+                                      "upper.surfaceId",
+                                      "upperChain.id",
+                                      "upperSpace.id",
+                                      "value.assetId",
+                                      "vertex.surfaceId"};
+    // Own names, names of layers inside of the settings, kinds, words for people, digests and packed numbers.
+    const std::set<std::string> others{"attachments.kind",
+                                       "attachments.resourceId",
+                                       "attachments.resourceSha256",
+                                       "binding.worldId",
+                                       "bodies.id",
+                                       "bodies.renderMaterial",
+                                       "child.key",
+                                       "child.kind",
+                                       "children.sourceDigest",
+                                       "chunks.density",
+                                       "clearanceRules.id",
+                                       "clearanceRules.kind",
+                                       "clearanceRules.placementTag",
+                                       "companionLayers.hostKinds",
+                                       "companionLayers.hostLayer",
+                                       "companionLayers.name",
+                                       "entries.worldId",
+                                       "exceptionMasks.id",
+                                       "exceptionMasks.kind",
+                                       "exclusions.layers",
+                                       "exclusions.name",
+                                       "features.name",
+                                       "features.type",
+                                       "frame.datum",
+                                       "frame.rowDirection",
+                                       "groups.kind",
+                                       "groups.scope",
+                                       "indoorSpan.domainTags",
+                                       "indoorSpan.id",
+                                       "instances.id",
+                                       "instances.resourceSha256",
+                                       "key.key",
+                                       "key.kind",
+                                       "kinds.id",
+                                       "layers.id",
+                                       "layers.rowDirection",
+                                       "lights.id",
+                                       "localChild.key",
+                                       "localChild.kind",
+                                       "map.$schema",
+                                       "map.displayName",
+                                       "map.id",
+                                       "markers.heightMode",
+                                       "markers.id",
+                                       "markers.name",
+                                       "markers.role",
+                                       "markers.tags",
+                                       "materials.kind",
+                                       "media.key",
+                                       "media.kind",
+                                       "nativeAssets.id",
+                                       "nativeAssets.path",
+                                       "nativeAssets.sha256",
+                                       "nativeResourceTransforms.kind",
+                                       "nativeResourceTransforms.sourceDigest",
+                                       "overrides.tags",
+                                       "overrides.type",
+                                       "owner.kind",
+                                       "owner.scope",
+                                       "placements.displayName",
+                                       "placements.id",
+                                       "placements.kind",
+                                       "placements.tags",
+                                       "playerSpawns.id",
+                                       "playerSpawns.tags",
+                                       "policy.id",
+                                       "records.id",
+                                       "records.type",
+                                       "regions.name",
+                                       "regions.tags",
+                                       "roof.kind",
+                                       "roof.scope",
+                                       "roofGroups.id",
+                                       "roofLinks.id",
+                                       "roofs.kind",
+                                       "roofs.scope",
+                                       "rooms.kind",
+                                       "rooms.scope",
+                                       "scatterLayers.name",
+                                       "scatterOverrides.layers",
+                                       "scatterOverrides.name",
+                                       "spawns.archetypeId",
+                                       "spawns.id",
+                                       "spawns.tags",
+                                       "storeys.id",
+                                       "storeys.name",
+                                       "support.kind",
+                                       "supportBinding.kind",
+                                       "surfacePatches.cells",
+                                       "surfacePatches.heights",
+                                       "surfacePatches.presence",
+                                       "surfaces.id",
+                                       "surfaces.semanticSha256",
+                                       "value.id",
+                                       "value.kind",
+                                       "value.name",
+                                       "value.role",
+                                       "value.tags",
+                                       "value.type"};
+    text_members found;
+    found.add_type(type_named("MapDocument"), "map");
+    for (const std::string_view name : {"yard", "shore", "rooms", "cave", "river", "stacked"}) {
+        const auto text = canonical_line(read_bytes(std::filesystem::path("fixtures/map/maps") / name / "whole.json"));
+        const canonical_object map(text);
+        for (const std::string_view block :
+             {"prefabs", "buildingIntent", "nativeResourceTransforms", "water", "foliage", "surfacePatches"})
+            if (const auto value = map.find(block))
+                found.add_block({block, *value}, "map");
+    }
+    for (const auto& member : found.all()) {
+        CAPTURE(member);
+        CHECK(names.contains(member) != others.contains(member));
+    }
+    CHECK(names.size() + others.size() == found.all().size());
+}
+
+TEST_CASE("a conversion without a list of models is refused") {
+    folder_budget budget;
+    const auto map = map_in(yard());
+    const auto answer = convert_folder(*map, nullptr, budget);
+    const auto failure =
+        std::holds_alternative<convert_failure>(answer) ? std::get<convert_failure>(answer) : convert_failure{};
+    CHECK(failure.fault == convert_fault::unreadable_source);
+    CHECK(failure.kind.view() == "models");
+    const auto checked = check_folder_links(*map, {}, nullptr, budget);
+    CHECK(std::holds_alternative<check_failure>(checked));
+    CHECK(budget.used() == 0);
 }
 
 TEST_CASE("rows that do nothing are carried over and counted") {

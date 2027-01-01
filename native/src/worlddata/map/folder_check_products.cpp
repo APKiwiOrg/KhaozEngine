@@ -196,7 +196,7 @@ class product_reader {
             return;
         for (const auto& body : water->bodies)
             facts_.add(check_kind::seat, {body.id, "WaterBody"},
-                       fact_values{}.add(body.surface_y).add(body.medium).add(body.render_material));
+                       fact_values{}.add(water_number(body.surface_y)).add(body.medium).add(body.render_material));
         for (const auto& body : water->corners) {
             fact_values values;
             for (const auto& point : body.points)

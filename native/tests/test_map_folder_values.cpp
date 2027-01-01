@@ -62,6 +62,11 @@ std::string text_of(const map_root& root, const khaoz::fp::FpScope& scope) {
     for (const auto& member : members_of(type_named("MapDocument"))) {
         if (member.name == "$schema" || member.name == "surfacePatches")
             continue;
+        // An empty block with the cell size that C# gives is none, and a save leaves it out.
+        if (member.name == "terrainOverrides") {
+            text.append(std::to_string(root.sculpt_cell_size())).append("\n");
+            continue;
+        }
         text.append(member.name).append(":");
         if (const auto* block = root.converter_block(member.name)) {
             text.append(conversion::text_of(scope, [&](form_writer& out) { block->write(out); }));
@@ -198,7 +203,8 @@ TEST_CASE("the check sees a change of a value exactly when format 9 writes the m
     auto source = canonical_line(read_bytes("fixtures/map/maps/yard/whole.json"));
     source =
         with_rows(source, {"regions", R"({"name":"wedge","shape":{"type":"polygon","points":[[0,0],[4,0],[0,4]]}})"});
-    const auto text = changed(source, {R"("role":"PaintOverride")", R"("role":"PaintOverride","paintPriority":3)"});
+    source = changed(source, {R"("role":"PaintOverride")", R"("role":"PaintOverride","paintPriority":3)"});
+    const auto text = changed(source, {"{", R"({"$schema":"x","terrainOverrides":{"cellSize":0.5,"tiles":[]},)"});
     const auto old = read_as_both(text).value_or(map_reading{});
     REQUIRE_FALSE(old.facts.empty());
     const text_places places(text);
@@ -213,6 +219,13 @@ TEST_CASE("the check sees a change of a value exactly when format 9 writes the m
             continue;
         if (place.value)
             value_paths.insert(place.path);
+        if (place.value && (place.old.front() == '-' || (place.old.front() >= '0' && place.old.front() <= '9'))) {
+            const auto zero = read_as_both(places.changed(place, "0")).value_or(map_reading{});
+            const auto below = read_as_both(places.changed(place, "-0.0")).value_or(map_reading{});
+            CAPTURE(place.path);
+            if (!zero.facts.empty() && !below.facts.empty())
+                CHECK((zero.facts != below.facts) == (zero.text != below.text));
+        }
         const auto start = taken.contains(place.path) ? taken[place.path] : 0;
         for (std::size_t n = 0; n < place.other.size(); ++n) {
             const auto next = (start + n) % place.other.size();
@@ -235,17 +248,28 @@ TEST_CASE("the check sees a change of a value exactly when format 9 writes the m
     CHECK(seen > 400);
     std::vector<std::string_view> never;
     std::ranges::set_difference(value_paths, changed_paths, std::back_inserter(never));
-    // Versions, and a size or a kind that needs other members beside it. One digest is compared nowhere, because it
-    // needs all patches of the map.
-    CHECK(never == std::vector<std::string_view>{
-                       "/buildingIntent/markers/supportBinding/kind", "/foliage/layers/materials/kind",
-                       "/foliage/layers/payloadVersion", "/foliage/layers/support/kind", "/foliage/payloadVersion",
-                       "/formatVersion", "/prefabs/instances/overrides/value/key/kind",
-                       "/prefabs/instances/overrides/value/type", "/regions/shape/type",
-                       "/surfacePatches/cornerDependencies/cornerZ", "/surfacePatches/depth",
-                       "/surfacePatches/records/footprint/frame/datum", "/surfacePatches/records/payloadVersion",
-                       "/surfacePatches/records/type", "/surfacePatches/width", "/surfaces/frame/datum",
-                       "/surfaces/semanticSha256", "/water/bodies/domain/frame/datum", "/water/media/kind"});
+    // Versions, a member that no reader uses, and a size or a kind that needs other members beside it. One digest is
+    // compared nowhere, because it needs all patches of the map.
+    CHECK(never == std::vector<std::string_view>{"/$schema",
+                                                 "/buildingIntent/markers/supportBinding/kind",
+                                                 "/foliage/layers/materials/kind",
+                                                 "/foliage/layers/payloadVersion",
+                                                 "/foliage/layers/support/kind",
+                                                 "/foliage/payloadVersion",
+                                                 "/formatVersion",
+                                                 "/prefabs/instances/overrides/value/key/kind",
+                                                 "/prefabs/instances/overrides/value/type",
+                                                 "/regions/shape/type",
+                                                 "/surfacePatches/cornerDependencies/cornerZ",
+                                                 "/surfacePatches/depth",
+                                                 "/surfacePatches/records/footprint/frame/datum",
+                                                 "/surfacePatches/records/payloadVersion",
+                                                 "/surfacePatches/records/type",
+                                                 "/surfacePatches/width",
+                                                 "/surfaces/frame/datum",
+                                                 "/surfaces/semanticSha256",
+                                                 "/water/bodies/domain/frame/datum",
+                                                 "/water/media/kind"});
 }
 
 TEST_SUITE_END();

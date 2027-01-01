@@ -1,11 +1,9 @@
 #include "folder_link_texts.hpp"
 
-#include "building_intent.hpp"
 #include "canonical_text.hpp"
 #include "folder_convert_rows.hpp"
-#include "foliage.hpp"
+#include "folder_row_form.hpp"
 #include "map_root.hpp"
-#include "prefab_set.hpp"
 
 #include <array>
 #include <optional>
@@ -64,11 +62,18 @@ void visit_names(std::string_view text, const target_visitor& visit) {
 
 } // namespace
 
-void visit_text_names(const fp::FpScope& scope, const map_root& root,
+void visit_text_names(const fp::FpScope& scope, const map_root& root, folder_budget& budget,
                       const std::function<void(link_name holder, link_name target)>& visit) {
-    const auto block = [&](const root_block* value) {
-        return value == nullptr ? std::string("{}")
-                                : conversion::text_of(scope, [&](form_writer& out) { value->write(out); });
+    // One text at a time, and only as long as its names are read.
+    const auto with = [&](std::string_view member, const auto& read) {
+        const auto found = root.member(member);
+        if (!found || found->kind() == json_kind::null)
+            return;
+        const budget_room room(budget, row_form::typed_bytes(static_cast<std::size_t>(found->compact_size())));
+        const auto* block = root.converter_block(member);
+        const auto text = block == nullptr ? conversion::typed_member(scope, root, member)
+                                           : conversion::text_of(scope, [&](form_writer& out) { block->write(out); });
+        read(std::string_view(text));
     };
     const auto look = [&](thing_list list, std::string_view row, std::string_view layer = {}) {
         const auto holder = name_of_row(list, canonical_object(row), layer);
@@ -79,29 +84,35 @@ void visit_text_names(const fp::FpScope& scope, const map_root& root,
             if (list != thing_list::attachment || !canonical_object(row).is_true("retired"))
                 look(list, row);
     };
-    const auto prefabs = block(root.prefabs());
-    each(prefabs, "transfers", thing_list::transfer);
-    each(prefabs, "attachments", thing_list::attachment);
-    const auto intent = block(root.building_intent());
-    each(intent, "roofs", thing_list::roof);
-    each(intent, "storeys", thing_list::storey);
-    const auto transforms = root.resource_transforms() ? block(root.resource_transforms()) : std::string("[]");
-    for (const auto row : canonical_items(transforms))
-        look(thing_list::transform, row);
-    const auto floors = conversion::typed_member(scope, root, "surfaces");
-    for (const auto row : canonical_items(floors))
-        look(thing_list::surface, row);
-    const auto foliage = block(root.foliage());
-    for (const auto text : canonical_items(canonical_object(foliage).find("layers").value_or("[]"))) {
-        const canonical_object layer(text);
-        const auto id = canonical_decoded(layer.at("id"));
-        for (const auto& member : layer.members())
-            if (member.name == "exceptionMasks" || member.name == "ownerSupports")
-                for (const auto row : canonical_items(member.value))
-                    look(member.name == "exceptionMasks" ? thing_list::plant_mask : thing_list::plant_owner, row, id);
-            else
-                visit_names(member.value, [&](link_name target) { visit({check_kind::plant_layer, id}, target); });
-    }
+    with("prefabs", [&](std::string_view prefabs) {
+        each(prefabs, "transfers", thing_list::transfer);
+        each(prefabs, "attachments", thing_list::attachment);
+    });
+    with("buildingIntent", [&](std::string_view intent) {
+        each(intent, "roofs", thing_list::roof);
+        each(intent, "storeys", thing_list::storey);
+    });
+    with("nativeResourceTransforms", [&](std::string_view transforms) {
+        for (const auto row : canonical_items(transforms))
+            look(thing_list::transform, row);
+    });
+    with("surfaces", [&](std::string_view floors) {
+        for (const auto row : canonical_items(floors))
+            look(thing_list::surface, row);
+    });
+    with("foliage", [&](std::string_view foliage) {
+        for (const auto text : canonical_items(canonical_object(foliage).find("layers").value_or("[]"))) {
+            const canonical_object layer(text);
+            const auto id = canonical_decoded(layer.at("id"));
+            for (const auto& member : layer.members())
+                if (member.name == "exceptionMasks" || member.name == "ownerSupports")
+                    for (const auto row : canonical_items(member.value))
+                        look(member.name == "exceptionMasks" ? thing_list::plant_mask : thing_list::plant_owner, row,
+                             id);
+                else
+                    visit_names(member.value, [&](link_name target) { visit({check_kind::plant_layer, id}, target); });
+        }
+    });
 }
 
 } // namespace khaoz::worlddata::map

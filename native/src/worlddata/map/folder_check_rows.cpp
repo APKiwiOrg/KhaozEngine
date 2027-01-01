@@ -1,11 +1,11 @@
 #include "folder_check_facts.hpp"
+#include "folder_check_input.hpp"
 #include "folder_check_types.hpp"
 #include "folder_check_values.hpp"
 
 #include "building_intent.hpp"
 #include "canonical_text.hpp"
 #include "effective_attachments.hpp"
-#include "map_expansion_input.hpp"
 #include "map_tile_content.hpp"
 #include "prefab_set.hpp"
 #include "refusal_error.hpp"
@@ -21,10 +21,11 @@ namespace khaoz::worlddata::map::check {
 namespace {
 
 /// The members of a map that are compared as rows, and the one that no reader uses.
-constexpr std::array<std::string_view, 12> own_facts{
-    "$schema",  "placements",     "spawns",         "playerSpawns",
-    "regions",  "prefabs",        "buildingIntent", "nativeResourceTransforms",
-    "surfaces", "surfacePatches", "water",          "foliage"};
+constexpr std::array<std::string_view, 13> own_facts{
+    "$schema",         "placements",     "spawns",         "playerSpawns",
+    "regions",         "prefabs",        "buildingIntent", "nativeResourceTransforms",
+    "surfaces",        "surfacePatches", "water",          "foliage",
+    "terrainOverrides"};
 
 std::string_view digest_text(const digest256& digest) {
     const void* bytes = digest.data();
@@ -33,22 +34,6 @@ std::string_view digest_text(const digest256& digest) {
 
 std::string patch_name(patch_key_view key) {
     return std::to_string(key.slot_x).append(",").append(std::to_string(key.slot_z));
-}
-
-template <typename Visit> void each_patch(const map_expansion_input& input, const Visit& visit) {
-    if (input.patches)
-        for (const auto& row : input.patches->rows)
-            visit(*row.patch);
-    else
-        for (const auto& patch : input.lease.picture().root->patches())
-            visit(patch);
-}
-
-template <typename Visit> void each_tile(const map_expansion_input& input, const Visit& visit) {
-    if (input.whole)
-        visit(*input.whole);
-    for (const auto& tile : input.tiles)
-        visit(tile->lists);
 }
 
 class row_reader {
@@ -220,7 +205,8 @@ class row_reader {
     }
     template <typename Row> static fact_values tile_values(const map_tile_lists& lists, const Row& row) {
         fact_values values;
-        values.add(row.x).add(row.z).add(row.tags.has_value());
+        // Tags that are null are none, as C# reads them after a save.
+        values.add(row.x).add(row.z).add(row.tags ? row.tags->size() : 0);
         if (const auto& tags = row.tags)
             for (const auto tag : *tags)
                 values.add(lists.view(tag));

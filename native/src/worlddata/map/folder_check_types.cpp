@@ -286,7 +286,7 @@ class typed_values {
 
     void put(const water_medium& medium) {
         const auto& [key, wade_speed_scale] = medium;
-        all(key, wade_speed_scale);
+        all(key, water_number(wade_speed_scale));
     }
     void put(const water_rect& rect) {
         const auto& [min_x, min_z, max_x, max_z] = rect;
@@ -298,7 +298,7 @@ class typed_values {
     }
     void put(const water_body& body) {
         const auto& [id, surface_y, medium, material, domain, covers, display_name] = body;
-        all(id, surface_y, medium, material, display_name, domain, covers);
+        all(id, water_number(surface_y), medium, material, display_name, domain, covers);
     }
 
     void put(const foliage::binding& binding) {

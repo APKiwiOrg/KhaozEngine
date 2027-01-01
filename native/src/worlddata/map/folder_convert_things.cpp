@@ -201,13 +201,22 @@ void rows::add_water() {
 
 void rows::add_areas() {
     std::int64_t order = 0;
-    for (const auto row : items(root_member("regions"))) {
+    for (auto row : items(root_member("regions"))) {
         const canonical_object area(row);
-        const auto name = area.at("name");
-        const canonical_object shape(area.at("shape"));
-        const auto kind = shape.at("type");
+        const auto name = area.find("name").value_or(std::string_view());
+        if (name.empty())
+            refuse(convert_fault::unreadable_source, "area", "regions[" + std::to_string(order) + "]");
+        const auto needed = [&](const canonical_object& from, std::string_view member) {
+            if (const auto value = from.find(member))
+                return *value;
+            refuse(convert_fault::unreadable_source, "area", name);
+        };
+        if (!area.find("tags"))
+            row = with_no_tags(row);
+        const canonical_object shape(needed(area, "shape"));
+        const auto kind = needed(shape, "type");
         const auto number = [&](std::string_view member) {
-            return static_cast<double>(single(scope, shape.at(member)));
+            return static_cast<double>(single(scope, needed(shape, member)));
         };
         auto x = std::numeric_limits<double>::infinity(), z = x;
         if (kind == R"("disc")") {
@@ -217,7 +226,7 @@ void rows::add_areas() {
             x = std::min(number("minX"), number("maxX"));
             z = std::min(number("minZ"), number("maxZ"));
         } else {
-            for (const auto vertex : items(shape.at("points"))) {
+            for (const auto vertex : items(needed(shape, "points"))) {
                 std::array<std::string_view, 2> coordinates{};
                 if (canonical_cells(vertex, coordinates) != coordinates.size())
                     refuse(convert_fault::unreadable_source, "area", name);

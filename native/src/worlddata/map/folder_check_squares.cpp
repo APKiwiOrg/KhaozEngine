@@ -1,4 +1,5 @@
 #include "folder_check_facts.hpp"
+#include "folder_check_input.hpp"
 #include "folder_check_links.hpp"
 #include "folder_check_values.hpp"
 #include "folder_convert_rows.hpp"
@@ -78,22 +79,6 @@ class exact_corner {
   private:
     std::optional<exact_xz> corner_;
 };
-
-template <typename Visit> void each_tile(const map_expansion_input& input, const Visit& visit) {
-    if (input.whole)
-        visit(*input.whole);
-    for (const auto& tile : input.tiles)
-        visit(tile->lists);
-}
-
-template <typename Visit> void each_patch(const map_expansion_input& input, const Visit& visit) {
-    if (input.patches)
-        for (const auto& row : input.patches->rows)
-            visit(row.patch->data());
-    else
-        for (const auto& patch : input.lease.picture().root->patches())
-            visit(patch.data());
-}
 
 /// Works out where each row of a map of format 9 stands in format 10, by the table of its text.
 class old_squares {
@@ -256,7 +241,8 @@ class old_squares {
     }
 
     void ground() {
-        each_patch(input_, [&](const surface_patch_view& patch) {
+        each_patch(input_, [&](const surface_patch& whole) {
+            const auto& patch = whole.data();
             const auto [first, added] = first_patches_.try_emplace(patch.key.surface_id, patch.key);
             if (!added && key_compare(patch.key, first->second) < 0)
                 first->second = patch.key;
@@ -274,7 +260,8 @@ class old_squares {
             if (surface.id && settings_floors_.contains(*surface.id))
                 facts_.add(check_kind::square, {*surface.id, name_of(check_kind::surface)},
                            fact_values{}.add("map.json").add(std::exchange(last, *surface.id)));
-        each_patch(input_, [&](const surface_patch_view& patch) {
+        each_patch(input_, [&](const surface_patch& whole) {
+            const auto& patch = whole.data();
             row({patch.key.surface_id, name_of(check_kind::patch), std::to_string(patch.key.slot_x),
                  std::to_string(patch.key.slot_z)},
                 patch_square(patch.key));

@@ -512,6 +512,8 @@ std::optional<check_failure> folder_places::compare_plants(const map_links& link
     std::pmr::vector<cleared> expected(plants_.get_allocator());
     std::optional<check_failure> first;
     auto& count = report.kinds[static_cast<std::size_t>(check_kind::plant_reach)];
+    // More squares than there are rows always leave one without its row, and the rectangle of an owner has no limit.
+    const auto enough = plants_.size() + 1;
     const auto differs = [&](row_fault fault, const cleared& row) {
         ++count.different;
         if (!first)
@@ -530,8 +532,8 @@ std::optional<check_failure> folder_places::compare_plants(const map_links& link
         // Both ends of the rectangle count, as in a widened box.
         const auto& bounds = plants.bounds;
         const auto area = page_area_of(scene_box{bounds.min_x, 0, bounds.min_z, bounds.max_x, 0, bounds.max_z});
-        for (auto z = area.first.z; z <= area.last.z; ++z)
-            for (auto x = area.first.x; x <= area.last.x; ++x)
+        for (auto z = area.first.z; z <= area.last.z && expected.size() < enough; ++z)
+            for (auto x = area.first.x; x <= area.last.x && expected.size() < enough; ++x)
                 if (square_place{x, z} != square)
                     expected.push_back({plants.layer, plants.owner, mask, {x, z}, square, bounds});
     }
@@ -548,7 +550,10 @@ std::optional<check_failure> folder_places::compare_plants(const map_links& link
         if (b == plants_.end() || (a != expected.end() && order(*a, *b))) {
             differs(row_fault::missing, *a++);
         } else if (a == expected.end() || order(*b, *a)) {
-            differs(row_fault::spare, *b++);
+            // Its square may be one that nobody asked for any more.
+            if (expected.size() < enough)
+                differs(row_fault::spare, *b);
+            ++b;
         } else {
             if (same(*a, *b))
                 ++count.equal;
@@ -589,6 +594,15 @@ std::optional<check_failure> folder_places::compare(const map_links& links, chec
                       compare_plants(links, report), compare_models(links, report), compare_entries(report)})
         if (!first)
             first = std::move(next);
+    // Every name that a row gave comes out on one of the ways, and a name that leads nowhere is known as such.
+    auto nowhere = links.resting.transforms_without_owner + links.resting.transfers_without_building +
+                   links.resting.roofs_without_object;
+    for (const auto& kind : links.missing.kinds)
+        nowhere += kind.number;
+    if (!first && (report.ways.sum() != links.taken || report.ways.nowhere != nowhere)) {
+        ++report.names.different;
+        first = check_failure{false, "name", "count", {}, {}, {}, {}, {}, {}, {}};
+    }
     if (first)
         first->report = report;
     return first;

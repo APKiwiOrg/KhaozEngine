@@ -64,6 +64,9 @@ class fact_values {
     std::string bytes_;
 };
 
+/// C# writes 0 for minus zero in the height and in the wade speed of water, and in no other number.
+[[nodiscard]] constexpr float water_number(float value) noexcept { return value == 0.0F ? 0.0F : value; }
+
 struct fact {
     check_kind kind;
     bool approved;

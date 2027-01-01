@@ -43,10 +43,11 @@ std::string light(std::string_view id, std::string_view owner, std::string_view 
            R"(},"colour":{"x":1,"y":1,"z":1},"intensity":1,"radius":4,"castShadows":false})";
 }
 
-std::string water(std::string_view id) {
+std::string water(std::string_view id, std::string_view rings = "") {
     return R"({"id":")" + std::string(id) + R"(","surfaceY":0.5,"medium":"a/water","renderMaterial":"pool-material",)" +
            R"("domain":{"frame":)" + std::string(metre_frame) +
-           R"(,"rects":[{"minX":"5","minZ":"3","maxX":"6","maxZ":"4"}],"rings":[]},"covers":[]})";
+           R"(,"rects":[{"minX":"5","minZ":"3","maxX":"6","maxZ":"4"}],"rings":[)" + std::string(rings) +
+           R"(]},"covers":[]})";
 }
 
 /// Yard with things whose square is easy to get wrong.
@@ -65,7 +66,19 @@ std::string many_homes() {
                     {"lights", light("light-at-border", "null", border_point) + "," +
                                    light("light-of-post", R"({"scope":"World","kind":"Placement","id":"post"})",
                                          R"("x":300,"y":1,"z":300)")});
-    map = with_rows(std::move(map), {"bodies", water("water-at-border") + "," + water("water-far")});
+    constexpr std::string_view west_ring =
+        R"({"vertices":[{"x":"-70","z":"-70","d":1},{"x":"-66","z":"-70","d":1},{"x":"-66","z":"-66","d":1}]})";
+    map = with_rows(std::move(map), {"bodies", water("water-at-border") + "," + water("water-far") + "," +
+                                                   water("water-west", west_ring)});
+    map = with_rows(std::move(map),
+                    {"attachments", R"({"placementId":"post","resourceId":"glow-light","resourceSha256":")" +
+                                        std::string(64, 'b') + R"(","kind":"Light","children":[],"retired":true})"});
+    constexpr std::string_view on_floor = R"({"owner":{"scope":"World","kind":"Surface","id":")";
+    map = changed(std::move(map),
+                  {R"("ownerSupports":[])",
+                   R"("ownerSupports":[)" + std::string(on_floor) +
+                       R"(cave-floor"},"support":{"kind":"Surface","surfaceId":"cave-floor"}},)" +
+                       std::string(on_floor) + R"(exterior"},"support":{"kind":"Surface","surfaceId":"exterior"}}])"});
     map = changed(std::move(map), {R"("wadeSpeedScale":1}])",
                                    R"("wadeSpeedScale":1},{"key":"a/water","kind":"Water","wadeSpeedScale":1}])"});
     map = with_rows(
@@ -98,6 +111,8 @@ std::string many_homes() {
          R"("cornerDependencies":[],"edgeSubdivisions":[],"records":[)"
          R"({"type":"space","id":"loft-room","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],)"
          R"("portals":[],"links":[]},)"
+         R"({"type":"space","id":"loft-alias","kind":1,"parent":null,"aliasOf":{"id":"loft-room",)"
+         R"("anchor":{"surfaceId":"loft","slotX":"0","slotZ":"0"}},"domainTags":[],"walls":[],"portals":[],"links":[]},)"
          R"({"type":"prism","id":"loft-room-domain","payloadVersion":1,"space":{"id":"loft-room",)"
          R"("anchor":{"surfaceId":"loft","slotX":"0","slotZ":"0"}},"parent":)" +
              std::string(outdoors) + R"(,"instanceId":"","storeyId":"bath/lower","footprint":{"frame":)" +
@@ -115,7 +130,7 @@ std::string many_homes() {
     map = with_rows(
         std::move(map),
         {"regions",
-         R"({"name":"polygon","shape":{"type":"polygon","points":[[100,70],[130,100],[70,150]]},"tags":[]},)"
+         R"({"name":"polygon","shape":{"type":"polygon","points":[[100,150],[130,100],[70,70]]},"tags":[]},)"
          R"({"name":"disc","shape":{"type":"disc","centerX":65,"centerZ":65,"radius":4},"tags":[]},)"
          R"({"name":"corners","shape":{"type":"rect","minX":140,"minZ":150,"maxX":70,"maxZ":70},"tags":[]})"});
     // The object that the building left behind now stands in another square than the building.
@@ -141,7 +156,11 @@ std::string with_second_layer(const std::string& map) {
 
 converted_folder converted(std::string_view text) {
     const auto opened = open_map::from_memory(text);
-    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    if (const auto* refused = std::get_if<refusal>(&opened)) {
+        CAPTURE(static_cast<int>(refused->reason));
+        CAPTURE(refused->field_path().view());
+        FAIL("the map does not open");
+    }
     folder_budget budget;
     auto answer = convert_folder(*std::get<std::unique_ptr<open_map>>(opened), models_of("yard"), budget);
     if (const auto* failure = std::get_if<convert_failure>(&answer)) {
@@ -175,7 +194,9 @@ std::map<std::string, square_place> homes_of(const converted_folder& folder) {
                 continue;
             const canonical_object row(text);
             std::string name(list);
-            if (const auto owner = row.find("ownerId"))
+            if (const auto placement = row.find("placementId"))
+                name.append(" ").append(canonical_decoded(*placement));
+            else if (const auto owner = row.find("ownerId"))
                 name.append(" ").append(canonical_inside(row.at("kind"))).append(" ").append(canonical_decoded(*owner));
             else if (const auto id = row.find("id"); id || row.find("name"))
                 name.append(" ").append(canonical_decoded(id ? *id : row.at("name")));
@@ -199,6 +220,8 @@ TEST_CASE("every thing stands in the square of its own place") {
         {"light light-of-post", {-1, -1}},
         {"water water-at-border", {0, -1}},
         {"water water-far", {3, 1}},
+        {"water water-west", {-2, -1}},
+        {"attachment post", {-1, -1}},
         {"surface loft", {2, 1}},
         {"storey of-tower", {0, -1}},
         {"storey village-storey", {0, 0}},
@@ -227,6 +250,37 @@ TEST_CASE("every thing stands in the square of its own place") {
     const auto cells = split(std::string_view(places).substr(row, places.find(']', row) - row), ',');
     REQUIRE(cells.size() == 11);
     CHECK(std::floor(std::stod(std::string(cells[6])) / 64) == std::stod(std::string(cells[9])));
+}
+
+TEST_CASE("a value that a file may hold in two forms gives the files of the one that C# saves") {
+    struct spelling {
+        std::string_view start;
+        std::string_view zero;
+        std::string_view tags;
+    };
+    const auto map = [](const spelling& form) {
+        auto text = canonical_line(read_bytes("fixtures/map/maps/yard/whole.json"));
+        text = changed(std::move(text), {"{", form.start});
+        text = changed(std::move(text), {R"("surfaceY":0.5)", R"("surfaceY":)" + std::string(form.zero)});
+        text = changed(std::move(text), {R"("wadeSpeedScale":1)", R"("wadeSpeedScale":)" + std::string(form.zero)});
+        text = with_rows(std::move(text),
+                         {"spawns", R"({"id":"owl","archetypeId":"owl","x":1,"z":2,"enabled":true,"tags":)" +
+                                        std::string(form.tags) + "}"});
+        text =
+            with_rows(std::move(text), {"playerSpawns", R"({"id":"well","x":1,"z":2,"yaw":0,"enabled":true,"tags":)" +
+                                                            std::string(form.tags) + "}"});
+        return with_rows(std::move(text),
+                         {"regions", R"({"name":"glade","shape":{"type":"disc","centerX":1,"centerZ":1,)"
+                                     R"("radius":1},"tags":)" +
+                                         std::string(form.tags) + "}"});
+    };
+    const auto saved = converted(map({"{", "0", "[]"}));
+    const auto other = converted(map({R"({"terrainOverrides":{"cellSize":0.5,"tiles":[]},)", "-0.0", "null"}));
+    REQUIRE(other.files.size() == saved.files.size());
+    for (std::size_t at = 0; at < saved.files.size(); ++at) {
+        CHECK(other.files[at].name == saved.files[at].name);
+        CHECK(other.files[at].text == saved.files[at].text);
+    }
 }
 
 TEST_CASE("media and the plants of two layers stand in the order of the format") {

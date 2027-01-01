@@ -113,6 +113,9 @@ class rows {
     [[nodiscard]] std::string_view root_member(std::string_view name);
     [[nodiscard]] std::string_view block(std::string_view name, const root_block* value);
     [[nodiscard]] std::string_view omit(std::string_view row, std::span<const std::string_view> names);
+    /// A row whose last member is a list of tags that is not there, with the empty list. C# saves tags that are null
+    /// without the member, and reads an empty list out of that.
+    [[nodiscard]] std::string_view with_no_tags(std::string_view row);
     /// The row with other values for members that it has.
     [[nodiscard]] std::string_view replaced(std::string_view row, std::span<const canonical_member> values);
     [[nodiscard]] std::string_view prefix(std::string_view row, integer_member member);

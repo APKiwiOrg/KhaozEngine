@@ -77,12 +77,13 @@ complete_map_expansion_options without_limits() {
     return options;
 }
 
-/// The most that a whole expansion takes beside the map that it reads.
+/// The most that a whole expansion takes beside the map that it reads. It copies no point of the map itself, and a
+/// point out of a model is paid for with the bytes of its text.
 std::uint64_t expansion_bytes(const prefab_expansion_work& work) noexcept {
     const auto things =
         work.instances + work.children + work.patches + work.records + work.bindings + work.overrides + work.transfers;
     return 3072 * static_cast<std::uint64_t>(things) + 64 * static_cast<std::uint64_t>(work.reference_edges) +
-           16 * static_cast<std::uint64_t>(work.geometry_elements) + 8 * static_cast<std::uint64_t>(work.payload_bytes);
+           4 * static_cast<std::uint64_t>(work.geometry_elements) + 8 * static_cast<std::uint64_t>(work.payload_bytes);
 }
 
 /// The sorted facts that rows give or that the whole map adds up to.

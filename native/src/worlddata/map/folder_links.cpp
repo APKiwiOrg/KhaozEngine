@@ -211,7 +211,7 @@ class link_reader::work {
         if (refused)
             reject(*refused);
         // The names of one record beside each other, and those of the patch itself before them.
-        std::ranges::stable_sort(ground_, std::less<>{}, &ground_row::first);
+        sort_ground();
         auto next = std::span<const ground_row>(ground_);
         const auto take = [&](const topology_record* record) {
             names_.clear();
@@ -221,7 +221,8 @@ class link_reader::work {
         take(nullptr);
         // The patch of an entry in the corners names itself first.
         follow({});
-        add_links(row, row, data.key.surface_id);
+        const bool lies_on_it = floors_.contains(link_name{check_kind::surface, data.key.surface_id});
+        add_links(row, row, lies_on_it ? data.key.surface_id : std::string_view());
         for (const auto& record : data.records) {
             const link_name thing{check_kind::record, text(record.id)};
             result_->homes.emplace(thing, thing);
@@ -260,6 +261,9 @@ class link_reader::work {
                 static_cast<work*>(context)->guarded(&work::add_back, back);
             },
             [](void* context) noexcept { static_cast<work*>(context)->seen_ = true; }};
+        // Without a list of models nobody can tell which of them are missing.
+        if (models == nullptr)
+            reject(refusal(refusal_reason::prefab_state_unreadable).field_path("models"));
         models_ = models.get();
         const auto of_patches = result_->links.size();
         const auto captured = scene_generation::capture(source_, models, limits, observer);
@@ -303,6 +307,11 @@ class link_reader::work {
 
   private:
     using ground_row = std::pair<const topology_record*, found_name>;
+    void sort_ground() {
+        // The library takes a second list of this length for it.
+        const budget_room room(budget_, ground_.size() * sizeof(ground_row));
+        std::ranges::stable_sort(ground_, std::less<>{}, &ground_row::first);
+    }
     struct pair_less {
         bool operator()(const std::pair<link_name, link_name>& a, const std::pair<link_name, link_name>& b) const {
             const auto order = link_order(a.first, b.first);
@@ -483,11 +492,13 @@ class link_reader::work {
                 (!own_floor.empty() && found.target == link_name{check_kind::surface, own_floor}))
                 continue;
             result_->links.push_back({row, holder, name(found.target), {}, false});
+            ++result_->taken;
             anchors_.push_back(found.anchor ? std::optional(key(*found.anchor)) : std::nullopt);
         }
     }
     void add_link(link_name row, link_name target) {
         result_->links.push_back({row, row, name(target), {}, false});
+        ++result_->taken;
         anchors_.emplace_back();
     }
 
@@ -553,6 +564,7 @@ class link_reader::work {
         });
         result_->links.erase(result_->links.begin() + static_cast<std::ptrdiff_t>(of_patches), result_->links.end());
         anchors_.resize(of_patches);
+        result_->taken = of_patches;
     }
     void add_alone(std::string_view kind, std::string_view id, prefab_child_value value) {
         const auto own = has(kind_of(kind), id);
@@ -581,10 +593,33 @@ class link_reader::work {
                     continue;
                 if (models_->find_prefab(instance.resource_id) == nullptr)
                     add_link(own, {check_kind::prefab, instance.resource_id});
+                for (const auto& change : instance.overrides)
+                    if (const auto asset = asset_of(change))
+                        need_model(own, *asset);
                 for (const auto& binding : instance.bindings.entries)
                     if (!binding.removed)
                         result_->homes.emplace(name({kind_of(binding.child.kind), binding.world_id}), own);
             }
+    }
+    /// The model that a change of a building asks for, or the change that a removal keeps, as in format 9.
+    static std::optional<std::string_view> asset_of(const prefab_override& change) {
+        const auto of_child = [](const prefab_child& child) {
+            const auto* object = std::get_if<prefab_placement>(&child.value);
+            return object == nullptr ? std::nullopt : object->asset_id;
+        };
+        const auto* removed = std::get_if<prefab_remove_override>(&change.value);
+        const auto& kept = removed != nullptr && removed->previous != nullptr ? *removed->previous : change;
+        if (const auto* placed = std::get_if<prefab_placement_override>(&kept.value))
+            return placed->asset_id;
+        if (const auto* added = std::get_if<prefab_add_override>(&kept.value))
+            return of_child(*added->value);
+        if (const auto* other = std::get_if<prefab_replace_override>(&kept.value))
+            return of_child(*other->value);
+        return std::nullopt;
+    }
+    void need_model(link_name row, std::string_view asset) {
+        if (!asset.empty() && models_->graph().find_asset(asset) == nullptr)
+            add_link(row, {check_kind::asset, asset});
     }
     /// Whether a model of an object may bring a thing with this name.
     [[nodiscard]] bool may_be_brought(link_name target) const {
@@ -623,11 +658,14 @@ class link_reader::work {
             for (const auto& layer : plants->layers)
                 add_layer(layer);
     }
+    static bool of_files(check_kind kind) noexcept {
+        return kind == check_kind::asset || kind == check_kind::prefab || kind == check_kind::material;
+    }
     /// Compares the names of these rows with those that their text has.
     void compare_texts(std::size_t from) {
         std::pmr::set<std::pair<link_name, link_name>, pair_less> listed(&memory_);
         for (const auto& link : std::span(result_->links).subspan(from))
-            if (link.target.kind != check_kind::asset)
+            if (!of_files(link.target.kind))
                 listed.insert({link.holder, link.target});
         const auto count = listed.size();
         const auto unknown = [&](link_name holder, link_name target, std::string_view where) {
@@ -639,7 +677,7 @@ class link_reader::work {
         };
         std::pmr::set<std::pair<link_name, link_name>, pair_less> found(&memory_);
         const fp::FpScope scope;
-        visit_text_names(scope, root_, [&](link_name holder, link_name target) {
+        visit_text_names(scope, root_, budget_, [&](link_name holder, link_name target) {
             if (holder == target || !found.insert({name(holder), name(target)}).second)
                 return;
             if (listed.erase({holder, target}) == 0)
@@ -717,8 +755,12 @@ class link_reader::work {
         const auto whole = name({check_kind::plant_layer, layer.id});
         support(whole, layer.support);
         for (const auto& model : layer.models)
-            if (models_->graph().find_asset(model.asset_id) == nullptr)
-                add_link(whole, {check_kind::asset, model.asset_id});
+            need_model(whole, model.asset_id);
+        for (const auto& rule : layer.rules)
+            need_model(whole, rule.asset_id);
+        for (const auto& material : layer.materials)
+            if (models_->graph().find_resource(material.resource_id) == nullptr)
+                add_link(whole, {check_kind::material, material.resource_id});
         for (const auto& ordinal : layer.ordinals)
             add_link(whole, {check_kind::surface, ordinal.surface_id});
         for (const auto& mask : layer.masks) {
@@ -774,7 +816,7 @@ class link_reader::work {
                 ++result_->resting.roofs_without_object;
                 continue;
             }
-            const bool of_assets = link.target.kind == check_kind::asset || link.target.kind == check_kind::prefab;
+            const bool of_assets = of_files(link.target.kind);
             // Format 9 builds no scene around a light without its object, even in a building.
             const bool inside = (link.row.kind == check_kind::instance || link.row != link.holder) &&
                                 !(link.holder.kind == check_kind::light && link.target.kind == check_kind::placement) &&
@@ -929,13 +971,17 @@ class link_reader::work {
             for (const auto& [owner, bounds] : owners) {
                 const link_name of{kind_of(owner.kind), owner.id};
                 // Each mask of a floor of the settings stands alone, and the capture has them together.
-                if (of.kind != check_kind::surface || !in_settings(of))
+                if (!in_settings_.contains(of))
                     result_->plants.push_back({layer, name(of), bounds, {}});
             }
         };
         const auto* plants = root_.foliage();
         if (plants == nullptr)
             return;
+        // A floor without a square of its own is a row of the map, without a transform and without a room.
+        for (const auto& row : root_.surfaces())
+            if (row.id && !row.indoor_span && !poses_.contains(link_name{check_kind::surface, *row.id}))
+                in_settings_.insert(name({check_kind::surface, *row.id}));
         add(0, metadata.placement_bounds());
         const fp::FpScope scope;
         std::int32_t number = 0;
@@ -944,7 +990,7 @@ class link_reader::work {
             for (const auto& mask : layer.masks) {
                 const link_name owner{kind_of(foliage::child_names.at(static_cast<std::size_t>(mask.owner.kind))),
                                       mask.owner.id};
-                if (owner.kind != check_kind::surface || !in_settings(owner))
+                if (!in_settings_.contains(owner))
                     continue;
                 const auto door =
                     mask.kind == foliage::clearance_kind::door ? std::optional(layer.door_clearance) : std::nullopt;
@@ -957,15 +1003,6 @@ class link_reader::work {
                                              {square(mask.footprint.min_x), square(mask.footprint.min_z)}}});
             }
         }
-    }
-    /// Whether a floor has no square of its own: it is a row of the map, without a transform and without a room.
-    [[nodiscard]] bool in_settings(link_name floor) const {
-        const auto home = result_->homes.find(floor);
-        const auto floors = root_.surfaces();
-        return home != result_->homes.end() && home->second == floor && !poses_.contains(floor) &&
-               std::ranges::none_of(floors, [&](const root_surface& row) {
-                   return row.id && *row.id == floor.id && row.indoor_span.has_value();
-               });
     }
 
     folder_budget& budget_;
@@ -986,6 +1023,7 @@ class link_reader::work {
     std::pmr::set<link_name, link_name_less> walked_{&memory_};
     std::pmr::set<std::string_view, ordinal_less> texts_{&memory_};
     std::pmr::set<link_name, link_name_less> gone_{&memory_};
+    std::pmr::set<link_name, link_name_less> in_settings_{&memory_};
     std::pmr::map<std::string_view, patch_key_view, ordinal_less> patches_{&memory_};
     std::pmr::map<link_name, effective_transform, link_name_less> poses_{&memory_};
     std::pmr::map<link_name, floor, link_name_less> floors_{&memory_};

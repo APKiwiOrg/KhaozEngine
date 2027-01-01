@@ -554,6 +554,8 @@ convert_answer convert_folder(const open_map& source, const std::shared_ptr<cons
     using clock = std::chrono::steady_clock;
     budget_scope charge_scope(budget);
     try {
+        if (models == nullptr)
+            return failure(convert_fault::unreadable_source, "models", {});
         const auto lease = std::make_shared<const map_lease>(source.lease());
         const auto start = clock::now();
         conversion::conversion_memory link_memory(budget);

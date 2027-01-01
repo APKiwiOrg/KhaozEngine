@@ -211,6 +211,11 @@ std::string_view rows::omit(std::string_view row, std::span<const std::string_vi
     }));
 }
 
+std::string_view rows::with_no_tags(std::string_view row) {
+    const budget_room work(budget, row.size() + 16);
+    return keep(std::string(row.substr(0, row.size() - 1)).append(R"(,"tags":[]})"));
+}
+
 std::string_view rows::replaced(std::string_view row, std::span<const canonical_member> values) {
     std::size_t added = 0;
     for (const auto& value : values)
@@ -277,13 +282,16 @@ void rows::add_squares(std::span<missing_name> names) const {
     std::multimap<link_name, missing_name*, link_name_less> rows_of;
     for (auto& row : names)
         rows_of.emplace(link_name{row.row, row.name}, &row);
+    std::array<bool, check_kind_names.size()> asked{};
+    for (const auto& row : names)
+        asked.at(static_cast<std::size_t>(row.row)) = true;
     const auto stands = [&](check_kind kind, std::string_view name, square_place square) {
         for (auto [row, end] = rows_of.equal_range({kind, name}); row != end; ++row)
             row->second->square = square;
     };
     for (const auto& row : things) {
         const auto kind = kind_of_list(row.list);
-        if (!kind || std::ranges::find(names, *kind, &missing_name::row) == names.end())
+        if (!kind || !asked.at(static_cast<std::size_t>(*kind)))
             continue;
         const bool of_layer = row.list == thing_list::plant_owner || row.list == thing_list::plant_mask;
         const std::string_view layer =
@@ -324,7 +332,13 @@ void rows::route_tiles(const map_tile_lists& lists) {
                 refuse(convert_fault::unreadable_source, kind, {});
             const auto id = lists.view(entity->id).value_or("");
             const auto square = square_at(entity->x, entity->z, kind, id);
-            const auto row = keep(text_of(scope, [&](form_writer& out) { write_map_tile_row(out, lists, *entity); }));
+            auto row = keep(text_of(scope, [&](form_writer& out) { write_map_tile_row(out, lists, *entity); }));
+            if (!entity->tags) {
+                // C# binds no object without tags.
+                if (list == thing_list::placement)
+                    refuse(convert_fault::unreadable_source, kind, id);
+                row = with_no_tags(row);
+            }
             add_home(kind, field(row, "id"), square);
             put(list, row, square);
         }

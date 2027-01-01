@@ -114,6 +114,8 @@ struct map_links {
 
     std::pmr::monotonic_buffer_resource texts;
     std::pmr::vector<map_link> links;
+    /// How many of them the rows gave, counted one by one.
+    std::uint64_t taken = 0;
     /// The links that the owner edges of format 9 go back, and the roofs that a building lists.
     std::pmr::vector<link_back> backs;
     std::pmr::vector<linked_box> boxes;

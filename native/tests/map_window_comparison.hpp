@@ -2,6 +2,7 @@
 
 #include "map_both_formats.hpp"
 #include "map_whole_boxes.hpp"
+#include "map_window_plants.hpp"
 #include "map_window_product.hpp"
 
 #include "worlddata/map/answer_errors.hpp"
@@ -185,7 +186,7 @@ class window_comparison {
         std::ranges::set_symmetric_difference(plain.required, expected.required, std::back_inserter(differing),
                                               scene_key_less{});
         explained_difference found;
-        std::set<std::string_view, ordinal_less> painted, owners;
+        std::set<std::string_view, ordinal_less> owners;
         std::set<scene_dependency_key, scene_key_less> reached;
         std::vector<std::string_view> next;
         for (const auto& [key, cause] : corrected_->changed()) {
@@ -194,12 +195,6 @@ class window_comparison {
                 reached.insert(key);
                 if (const auto& owner = corrected_->row(key)->owner)
                     next.push_back(*owner);
-            } else if (key.kind == "Surface" && cause == box_cause::no_box &&
-                       std::ranges::binary_search(expected.required, key, scene_key_less{})) {
-                // Where nothing has a box, format 9 looks in the whole world for the ground that a floor paints.
-                found.causes.insert(cause);
-                for (const auto target : corrected_->row(key)->dependencies)
-                    painted.insert(target.id);
             }
         }
         while (!next.empty()) {
@@ -233,10 +228,8 @@ class window_comparison {
         };
         for (const auto key : differing) {
             const auto patch = key.kind == "Patch" ? corrected_->patch(key.id) : std::nullopt;
-            const auto only_in_nine = std::ranges::binary_search(plain.required, key, scene_key_less{});
             const auto explained =
-                reached.contains(key) || (patch && ((only_in_nine && painted.contains(patch->key.surface_id)) ||
-                                                    stands_under(corrected_->row(key)) || stores_reached(patch->key)));
+                reached.contains(key) || (patch && (stands_under(corrected_->row(key)) || stores_reached(patch->key)));
             if (!explained)
                 found.unexplained.push_back(key);
         }
@@ -294,9 +287,22 @@ class window_comparison {
         ++counts_.products;
         for (std::size_t kind = 0; kind < wanted.counts.size(); ++kind)
             counts_.held.at(kind) += wanted.counts.at(kind);
+        plants(scope);
     }
 
   private:
+    /// Grows the plants of a window in both formats, with everything that the two take for them.
+    void plants(const scene_scope& scope) {
+        if (map_.nine->root()->foliage() == nullptr)
+            return;
+        const auto nine = plants_of(*map_.map, corrected_, scope), ten = plants_of(scene_manifest{}, map_.ten(), scope);
+        CHECK(difference(nine.plants, ten.plants) == "");
+        CHECK(difference(nine.needs, ten.needs) == "");
+        CHECK(ten.owner_candidates <= nine.owner_candidates);
+        CHECK(ten.clearance_candidates <= nine.clearance_candidates);
+        counts_.held.at(static_cast<std::size_t>(compared::plant)) += nine.grown;
+    }
+
     static std::string refusals_of(const scene_acquisition_result& answer) {
         std::string text;
         for (const auto* error : {&answer.detail, &answer.capacity})

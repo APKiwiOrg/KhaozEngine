@@ -28,11 +28,12 @@ enum class compared : std::uint8_t {
     water,
     triangle,
     point_in_room,
-    chunk
+    chunk,
+    plant
 };
-constexpr std::array<std::string_view, 13> compared_names{"patches",   "rooms",  "rings",           "walls", "links",
-                                                          "storeys",   "seats",  "lights",          "roofs", "water",
-                                                          "triangles", "points", "chunks of plants"};
+constexpr std::array<std::string_view, 14> compared_names{
+    "patches", "rooms", "rings", "walls",     "links",  "storeys",          "seats",
+    "lights",  "roofs", "water", "triangles", "points", "chunks of plants", "plants"};
 using compared_counts = std::array<std::size_t, compared_names.size()>;
 
 /// A refusal with every one of its values.

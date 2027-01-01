@@ -1,6 +1,7 @@
 #pragma once
 
 #include "map_both_formats.hpp"
+#include "map_lone_masks.hpp"
 
 #include "worlddata/map/answer_errors.hpp"
 #include "worlddata/map/filled.hpp"
@@ -34,7 +35,7 @@ enum class box_cause : std::uint8_t { hanging_light, far_points, no_box, lone_gr
 class scene_with_whole_boxes final : public scene_on_ground {
   public:
     explicit scene_with_whole_boxes(const both_formats& map)
-        : scene_on_ground(map.nine, std::make_shared<const corrected_ground>(*map.nine)) {
+        : scene_on_ground(map.nine, std::make_shared<const corrected_ground>(*map.nine)), plants_(map) {
         seen_things seen;
         const scene_observer observer{.context = &seen, .thing = see};
         const auto captured = scene_generation::capture(*map.map, map.assets, {}, observer);
@@ -98,6 +99,8 @@ class scene_with_whole_boxes final : public scene_on_ground {
             }
         return found;
     }
+
+    const scene_plants& foliage_metadata() const override { return plants_; }
 
     [[nodiscard]] const scene_owners::row_map& rows() const noexcept { return rows_; }
     /// The things whose box format 9 has otherwise.
@@ -219,6 +222,7 @@ class scene_with_whole_boxes final : public scene_on_ground {
         });
     }
 
+    plants_with_lone_masks plants_;
     scene_owners::row_map rows_;
     std::map<scene_dependency_key, box_cause, scene_key_less> changed_;
     std::map<std::string, scene_box, std::less<>> boxes_;

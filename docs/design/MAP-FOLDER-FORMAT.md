@@ -471,7 +471,7 @@ The same window of the same map gives the same in both formats, with these excep
 | The number of plant candidates that were checked, equal or lower here | A window meets only the owners whose rectangle reaches it | both, the plants are the same |
 | A floor without a cell has no entry | Format 9 gives it the box of the whole world. Here a window finds a floor by its patches | format 10 |
 | Digests that cover the whole map, and with them the name of a plant batch | Here a digest covers what one square or one chunk can read | format 10 |
-| The seat of a floor of `map.json` in the gap between its masks | Format 9 asks with one rectangle around all masks of an owner, here each mask of such a floor has its own | format 10 |
+| The seat of a floor of `map.json` in the gap between its masks | Format 9 asks with one rectangle around all masks of an owner, here each mask of such a floor has its own, so nobody asks for the floor under a mask that lies elsewhere | format 10 |
 | A room whose ring covers ground above another patch is found there | The ring has an `in` row, and format 9 names no room at a patch | format 10 |
 | A window opens that format 9 refuses because of a limit alone | The limits count what a window takes and not what the map has. What opens in format 9 opens here, and no counted number is higher | format 10 |
 | Records and patches whose floor has another transform than the patch that was asked | Format 9 compares them without their transforms, and here every box stands where the thing is. So format 9 can take a moved floor for one that lies under a window, and then it opens one patch less for the same result | format 10 |

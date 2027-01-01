@@ -603,6 +603,41 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_path(const khaoz_nav_world_que
 /* ones. Plan again before using that route. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_step(khaoz_worldstore_token route, uint8_t* newest);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_release(khaoz_worldstore_token route);
+
+enum khaoz_nav_drop_kind {
+    KHAOZ_NAV_DROP_NONE = 0,
+    KHAOZ_NAV_DROP_EDGE = 1,
+    KHAOZ_NAV_DROP_SLOPE = 2 /* over ground that goes on. What its follower compares with the shapes is not in a file */
+};
+
+typedef struct khaoz_nav_column_box {
+    int32_t x, z; /* its first column of the path world */
+    int32_t width, height;
+} khaoz_nav_column_box;
+
+/* What a body needs before it drops from one stand of its route to the next. */
+typedef struct khaoz_nav_drop_rows {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_nav_stand from, to;
+    uint32_t close_missing; /* 1 for a route that closed missing blocks. They have no ground then */
+    uint32_t start_capacity, surface_capacity;
+    uint32_t* starts;            /* by Z and X, first those of from_ground, then those of to_ground, and the end */
+    khaoz_nav_surface* surfaces; /* what the body's footprint reads there */
+    khaoz_nav_world_verdict verdict;
+    uint32_t kind;
+    khaoz_nav_vector from_feet, to_feet; /* at rest */
+    khaoz_nav_drop_trial trial;
+    khaoz_nav_column_box from_ground, to_ground;
+    uint32_t starts_needed, surfaces_needed;
+} khaoz_nav_drop_rows;
+
+/* NO when the view has no drop from one to the other. BLOCK names a block that lacks, and the rest is zero then. */
+/* Both grounds hold the columns within the body's radius and half a cell of its middle. Other columns of the boxes */
+/* are empty. Over the blocks of a current route BLOCK never comes. Without either buffer the call says all but the */
+/* columns. With too little room it does the same and returns KHAOZ_ERROR_INSUFFICIENT_CAPACITY. */
+/* It reads the newest list. Before the body leaves, take the hold of the drop while the route is still current. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_read_drop(khaoz_worldstore_token view, khaoz_nav_drop_rows* rows);
 /* Holds one or two blocks of a route separately for the duration of a drop. Zero when the route has let go: plan */
 /* again. A place that the route does not hold is KHAOZ_ERROR_INVALID_ARGUMENT. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_drop_hold(khaoz_worldstore_token route, const khaoz_nav_block_place* places,

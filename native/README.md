@@ -3380,6 +3380,7 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_view` | A view of the live world for a body and its excluded areas |
 | `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
 | `khaoz_nav_route_step` | Checks the retained route before each step. A route that changed or that the budget called in releases its blocks |
+| `khaoz_nav_world_read_drop` | What a body needs before it drops from one stand of its route to the next: both ends at rest, an edge or a slope, how to try it out and the columns under both feet |
 | `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands. Zero when the route has let go |
 | `khaoz_nav_world_check_levels` | Whether each body is on the level of the leg that it follows |
 | `khaoz_nav_world_stands_under` | The stand under each body |

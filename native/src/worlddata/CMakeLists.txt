@@ -2,6 +2,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_blocks_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/map_window_tokens.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/nav_drop_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_level_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
@@ -12,6 +13,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/block_digest.cpp
     nav/block_reads.cpp
     nav/column_interest.cpp
+    nav/drop_read.cpp
     nav/endpoint_snap.cpp
     nav/exclusions.cpp
     nav/footprint.cpp
@@ -462,7 +464,7 @@ else()
     set(worlddata_fp_environment_options -frounding-math)
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
-set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_blocks_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_level_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
+set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_blocks_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_drop_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_level_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_route_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_world_abi.cpp"
     map/asset_graph.cpp map/asset_manifest.cpp map/authored_identity.cpp map/building_intent.cpp map/content_digest.cpp map/exact_affine.cpp
     map/exact_geometry.cpp map/exact_interval.cpp map/exact_value.cpp map/foliage_read.cpp map/generation_identity.cpp map/ground_compile.cpp
@@ -707,6 +709,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_budget.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_diagnostic.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_world_drop.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_handles.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_level_blocks.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_level_cases.cpp"
@@ -970,6 +973,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavSquareFile 6 --test-suite=nav_square_file)
     khaoz_add_doctest(worlddata.NavWorld 35 --test-suite=nav_world)
     khaoz_add_doctest(worlddata.NavWorldBudget 5 --test-suite=nav_world_budget)
+    khaoz_add_doctest(worlddata.NavWorldDrop 5 --test-suite=nav_world_drop)
     khaoz_add_doctest(worlddata.NavWorldHandles 17 --test-suite=nav_world_handles)
     khaoz_add_doctest(worlddata.NavWorldUnload 1 --test-suite=nav_world_unload)
     khaoz_add_doctest(worlddata.NavWorldEnd 1 --test-suite=nav_world_end)

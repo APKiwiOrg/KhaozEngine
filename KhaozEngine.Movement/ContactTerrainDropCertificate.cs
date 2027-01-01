@@ -93,21 +93,36 @@ internal sealed class ContactTerrainDropCertificate
             !new ContactTerrainDropCorridor(evidence, ground, tuning, from, to, allowance).Certify(preparation?.Columns)) return null;
         var faces = ProjectedFaces(evidence, tuning, from, to);
         float cos = slopeCos ?? MathF.Cos(tuning.MaxSlopeRadians);
+        var (topology, disconnected) = SelectTopology(evidence, faces, source.Face, target.Face, from, to, cos);
+        if (disconnected && evidence.Drifted)
+        {
+            var interior = ProjectedFaces(evidence, tuning, from, to, excludeStrips: true);
+            (topology, _) = SelectTopology(evidence, interior, source.Face, target.Face, from, to, cos);
+        }
+        if (topology is not { } selected) return null;
+        var certificate = new ContactTerrainDropCertificate(evidence, ground, tuning, space, link, from, to, allowance,
+            faces, selected.Upper, selected.Chain, selected.Landing, source.Face, target.Face, preparation);
+        return certificate.TargetInBand(sources, space, tuning, allowance) ? certificate : null;
+    }
+
+    readonly record struct Topology(HashSet<int> Upper, HashSet<int> Chain, HashSet<int> Landing);
+
+    static (Topology? Topology, bool Disconnected) SelectTopology(PhysicsNavDescentEvidence evidence, HashSet<int> faces,
+        int sourceFace, int targetFace, Vector3 from, Vector3 to, float cos)
+    {
         var walkable = faces.Where(i => evidence.Face(i).Analytic && evidence.Face(i).Normal.Y >= cos).ToHashSet();
-        var upper = Component(evidence, [source.Face], walkable);
-        var landing = Component(evidence, [target.Face], walkable);
-        if (upper.Count == 0 || landing.Count == 0) return null;
+        var upper = Component(evidence, [sourceFace], walkable);
+        var landing = Component(evidence, [targetFace], walkable);
+        if (upper.Count == 0 || landing.Count == 0) return (null, false);
         var steepFaces = faces.Where(i => evidence.Face(i).Analytic && evidence.Face(i).Normal.Y > 0 &&
             evidence.Face(i).Normal.Y < cos && (double)evidence.Face(i).Normal.X * (to.X - (double)from.X) +
                 (double)evidence.Face(i).Normal.Z * (to.Z - (double)from.Z) > 0).ToHashSet();
         var seeds = steepFaces.Where(i => evidence.Joins(i).ToArray().Any(upper.Contains)).ToArray();
-        if (seeds.Length == 0) return null;
+        if (seeds.Length == 0) return (null, false);
         var chain = Component(evidence, [seeds[0]], steepFaces);
-        if (seeds.Any(i => !chain.Contains(i)) ||
-            !chain.Any(i => evidence.Joins(i).ToArray().Any(landing.Contains))) return null;
-        var certificate = new ContactTerrainDropCertificate(evidence, ground, tuning, space, link, from, to, allowance,
-            faces, upper, chain, landing, source.Face, target.Face, preparation);
-        return certificate.TargetInBand(sources, space, tuning, allowance) ? certificate : null;
+        if (seeds.Any(i => !chain.Contains(i))) return (null, true);
+        if (!chain.Any(i => evidence.Joins(i).ToArray().Any(landing.Contains))) return (null, false);
+        return (new(upper, chain, landing), false);
     }
 
     internal bool TryFace(in ContactSupportEvidence support, out int index)
@@ -199,7 +214,8 @@ internal sealed class ContactTerrainDropCertificate
             Cell(Math.Min(from.Z, to.Z) - radius, o.MinZ, evidence.Height), Cell(Math.Max(from.Z, to.Z) + radius, o.MinZ, evidence.Height));
     }
 
-    static HashSet<int> ProjectedFaces(PhysicsNavDescentEvidence evidence, MoveTuning tuning, Vector3 from, Vector3 to)
+    static HashSet<int> ProjectedFaces(PhysicsNavDescentEvidence evidence, MoveTuning tuning, Vector3 from, Vector3 to,
+        bool excludeStrips = false)
     {
         var o = evidence.Options;
         double radius = 2d * tuning.CapsuleRadius;
@@ -207,9 +223,14 @@ internal sealed class ContactTerrainDropCertificate
         var result = new HashSet<int>();
         for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++)
         {
-            if (!NavFootprintGeometry.Touches(from, to, o.MinX + x * (double)o.CellSize,
-                    o.MinZ + z * (double)o.CellSize, o.CellSize, radius)) continue;
-            foreach (var face in evidence.Column(x, z)) result.Add(face.Face);
+            double left = o.MinX + x * (double)o.CellSize, bottom = o.MinZ + z * (double)o.CellSize;
+            if (!NavFootprintGeometry.Touches(from, to, left, bottom, o.CellSize, radius)) continue;
+            foreach (var face in evidence.Column(x, z))
+            {
+                if (excludeStrips && (result.Contains(face.Face) ||
+                    DescentColumnOverlap.IsStrip(evidence.Face(face.Face), left, bottom, o.CellSize))) continue;
+                result.Add(face.Face);
+            }
         }
         return result;
     }

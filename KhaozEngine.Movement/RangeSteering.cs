@@ -11,4 +11,11 @@ public readonly record struct RangeSteering(Vector2 WorldDirection, RangeMoveSta
 }
 
 /// <summary>A runtime Drop refusal that the host can diagnose without parsing messages.</summary>
-public enum ContactDropRuntimeRefusal { None, DependencyMissing }
+public enum ContactDropRuntimeRefusal
+{
+    None,
+    DependencyMissing,
+
+    /// <summary>The live shapes are not the ones that the map was baked from. Bake the map again with this engine.</summary>
+    ShapesChanged,
+}

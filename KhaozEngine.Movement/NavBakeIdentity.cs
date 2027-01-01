@@ -136,7 +136,8 @@ internal static partial class NavBakeIdentity
             return (NavBakeLoadStatus.Corrupt, $"Expected identity {problem}.");
 
         if (!string.Equals(bake.EngineVersion, want.EngineVersion, StringComparison.Ordinal))
-            return (NavBakeLoadStatus.EngineChanged, $"Bake engine {bake.EngineVersion}, expected {want.EngineVersion}.");
+            return (NavBakeLoadStatus.EngineChanged, $"Bake engine {bake.EngineVersion}, expected " +
+                $"{want.EngineVersion}. Bake the map again with this engine.");
         if (storedVersion != expectedVersion && !HasDropIdentity(storedVersion) && !HasDropIdentity(expectedVersion))
             return (NavBakeLoadStatus.ProfilesChanged, $"Bake profile format {storedVersion}, expected {expectedVersion}.");
         for (int i = 0; i < OptionCount; i++)

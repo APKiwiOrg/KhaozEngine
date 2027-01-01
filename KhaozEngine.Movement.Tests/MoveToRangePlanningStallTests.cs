@@ -9,6 +9,9 @@ namespace KhaozEngine.Tests.Movement;
 
 public sealed partial class MoveToRangePlanningTests
 {
+    // The whole window is over before a mover over pieces plans again by itself.
+    const float ShortDt = 0.125f;
+
     [Fact]
     public void PendingTicksNeitherCountNorClear()
     {
@@ -23,7 +26,7 @@ public sealed partial class MoveToRangePlanningTests
         }, Stall);
         MoveState body = At(0.5f);
         for (int call = 1; call <= 10; call++)
-            AssertSteering(new(Vector2.UnitX, RangeMoveStatus.Following), Tick(mover, body, Target(1.5f), context));
+            AssertSteering(new(Vector2.UnitX, RangeMoveStatus.Following), Tick(mover, body, Target(1.5f), context, dt: ShortDt));
 
         Vector3 feet = new(0.5f, 0f, 1.5f);
         var planner = (IIncrementalRegionPathPlanner)navigation.Planner;
@@ -33,7 +36,7 @@ public sealed partial class MoveToRangePlanningTests
         other.Cancel();
 
         for (int call = 0; call < 100 && mover.PlanningPending; call++)
-            Assert.NotEqual(RangeMoveStatus.Blocked, Tick(mover, body, Target(31.5f), context).Status);
+            Assert.NotEqual(RangeMoveStatus.Blocked, Tick(mover, body, Target(31.5f), context, dt: ShortDt).Status);
         AssertRoute(mover, NavPathStatus.Complete,
         [
             1.5f, 2.5f, 3.5f, 4.5f, 5.5f, 6.5f, 7.5f, 8.5f, 9.5f, 10.5f,
@@ -43,7 +46,7 @@ public sealed partial class MoveToRangePlanningTests
         // Adoption counts once. The earlier ten samples and this one leave exactly five before the latch.
         for (int call = 1; call <= 5; call++)
             Assert.Equal(call == 5 ? RangeMoveStatus.Blocked : RangeMoveStatus.Following,
-                Tick(mover, body, Target(31.5f), context).Status);
+                Tick(mover, body, Target(31.5f), context, dt: ShortDt).Status);
     }
 
     [Fact]
@@ -62,9 +65,9 @@ public sealed partial class MoveToRangePlanningTests
             RangeSteering expected = call == 16
                 ? new(Vector2.Zero, RangeMoveStatus.Blocked)
                 : new(Vector2.UnitX, RangeMoveStatus.Following);
-            AssertSteering(expected, Tick(synchronous, body, target, context));
-            AssertSteering(expected, Tick(sliced, body, target, context));
-            float[] route = call < 3 ? [1.5f, 2.5f] : [1.5f, 2.5f, 3.5f, 4.5f];
+            AssertSteering(expected, Tick(synchronous, body, target, context, dt: ShortDt));
+            AssertSteering(expected, Tick(sliced, body, target, context, dt: ShortDt));
+            float[] route = call < 5 ? [1.5f, 2.5f] : [1.5f, 2.5f, 3.5f, 4.5f];
             AssertRoute(synchronous, NavPathStatus.Complete, route);
             AssertRoute(sliced, NavPathStatus.Complete, route);
             Assert.False(sliced.PlanningPending);

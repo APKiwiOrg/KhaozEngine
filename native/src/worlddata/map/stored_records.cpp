@@ -18,7 +18,11 @@ const topology_record* stored_records::find(const record_ref& reference) {
         names.reserve(patch->records.size());
         for (const auto& record : patch->records)
             names.push_back(&record);
-        std::ranges::stable_sort(names, ordinal_less{}, &topology_record::id);
+        // A stable sort hides a failed allocation on Linux, so the place in the patch decides between equal names.
+        std::ranges::sort(names, [](const topology_record* left, const topology_record* right) {
+            const ordinal_less less;
+            return less(left->id, right->id) || (!less(right->id, left->id) && left < right);
+        });
         at = names_.try_emplace(patch->key, std::move(names)).first;
     }
     const auto found = std::ranges::lower_bound(at->second, reference.id, ordinal_less{}, &topology_record::id);

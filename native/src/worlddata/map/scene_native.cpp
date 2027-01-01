@@ -8,6 +8,7 @@
 #include "scene_generation.hpp"
 #include "scene_metadata_bytes.hpp"
 #include "scene_reach.hpp"
+#include "scene_slots.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
 
@@ -152,6 +153,9 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                     return at == present.end() ? nullptr : &at->second.payload->data();
                 },
                 workspace);
+        std::optional<scene_slots> slots;
+        if (reach && (ground.rows->posed_floors || !ground.built.empty()))
+            slots.emplace(ground, *result.lease);
         const auto whole = [&](patch_key_view key) {
             const auto at = present.find(key);
             return at != present.end() && !at->second.held;
@@ -165,11 +169,13 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                 const auto reached = std::ranges::find_if(present, [&](const auto& row) {
                     return reach && row.second.held && reach->counts(row.second.payload->data());
                 });
-                const auto line = reached == present.end() && reach ? reach->next_near() : std::nullopt;
-                if (reached == present.end() && !line)
+                needed_whole = reached != present.end();
+                auto further = needed_whole ? std::optional(reached->first) : reach ? reach->next_near() : std::nullopt;
+                if (!further && slots)
+                    further = slots->next([&](patch_key_view key) { return present.contains(key); });
+                if (!further)
                     break;
-                keys.push_back(line ? *line : reached->first);
-                needed_whole = !line;
+                keys.push_back(*further);
             } else {
                 needed_whole = !ground.windows.empty();
             }
@@ -239,6 +245,8 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                     if (workspace)
                         workspace->reserve(56);
                     result.surfaces.push_back(pinned);
+                    if (slots)
+                        slots->known(pinned->ground.id);
                 }
             }
             for (const auto& read : window.view().reads) {
@@ -263,6 +271,8 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                                                                             std::string(read.digest)})
                                   .first->second;
                 take_held(fresh, window.view(), read, true, workspace);
+                if (slots)
+                    slots->known(fresh.payload->data());
             }
             if (dependencies && payloads)
                 dependencies->remember_query(key, profile, kept, kept->retained_bytes(), *payloads,

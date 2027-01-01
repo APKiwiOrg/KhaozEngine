@@ -112,8 +112,8 @@ class scene_capture {
         auto registry = scene_value(prefab_identity_registry::start(root_));
         scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_,
                                       output_.foliage_);
-        scene_owner_capture owners(picture_.root, output_.assets_, output_.root_digest_, world, output_.contents_,
-                                   scan_, foliage);
+        scene_owner_capture owners(picture_.root, output_.assets_, output_.lease(), output_.root_digest_, world,
+                                   output_.contents_, scan_, foliage);
         capture_native(owners, *registry, world, foliage, metadata.entries());
         std::vector<root_tile> tile_hashes;
         if (resident) {

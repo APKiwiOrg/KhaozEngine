@@ -10,8 +10,8 @@ namespace KhaozEngine.Movement;
 /// Launch preview proves the actual body and controls, never an alternative edge or a predicted arrival.</summary>
 internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTraversal traversal, NavWorldDrop? pieces = null)
 {
-    readonly ContactTerrainDropFollower? _terrain = navigation.Terrain?.Route(traversal.Link) == ContactDropRoute.Terrain
-        ? new(navigation, traversal) : null;
+    readonly ContactTerrainDropFollower? _terrain = LeadsDownASlope(navigation, traversal, pieces)
+        ? new(navigation, traversal, pieces) : null;
     enum Phase { Align, Launch, Falling, Landed }
     Phase _phase;
     NavDropFootprint? _corridor;
@@ -28,14 +28,16 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
     internal RangeSteering Tick(in MoveState body, in MoveTuning tuning, bool run, float dt,
         GroundMoveContext context, PlayerPathInput? playerInput, out bool complete, out bool replan)
     {
-        if (_terrain is not null)
+        if (_terrain is not null && pieces is null)
             return _terrain.Tick(body, tuning, run, dt, context, playerInput, out complete, out replan);
         try
         {
-            RangeSteering steering = Step(body, tuning, run, dt, context, playerInput, out complete, out replan);
-            if (steering.Status == RangeMoveStatus.Blocked && pieces is { IsLost: true })
+            RangeSteering steering = _terrain is null
+                ? Step(body, tuning, run, dt, context, playerInput, out complete, out replan)
+                : _terrain.Tick(body, tuning, run, dt, context, playerInput, out complete, out replan);
+            if (steering.Status is RangeMoveStatus.Blocked or RangeMoveStatus.Dropping && pieces is { IsLost: true })
             {
-                // A dead path world is no obstacle. Planning a route on the ground is what tells the host.
+                // A dead path world is no obstacle, and no way down. Planning a route on the ground is what tells the host.
                 replan = body.Grounded && !body.Swimming;
                 steering = Hold(replan ? RangeMoveStatus.Following : RangeMoveStatus.Suspended);
             }
@@ -44,7 +46,7 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
         finally
         {
             // Without a proof the body stays, and may do so for ever. One on its way needs its landing after an exception too.
-            if (_execution is null) pieces?.LetGo();
+            if (!(_terrain?.IsProved ?? _execution is not null)) pieces?.LetGo();
         }
     }
 
@@ -54,7 +56,7 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
         complete = replan = false;
         Vector3 feet = Feet(body, tuning);
         if (_execution is not null &&
-            (!_execution.Matches(body, run, dt, context.NavigationFrame) || !KeepsItsHold(body))) _interrupted = true;
+            (!_execution.Matches(body, run, dt, context.NavigationFrame) || !KeepsItsHold(pieces, body))) _interrupted = true;
         if (_interrupted)
         {
             replan = body.Grounded && !body.Swimming;
@@ -155,8 +157,11 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
 
     // Another action on the ground ends the hold and can leave the body just as it was. Its run then goes on while the route
     // is current. In the air only the end of the world takes a hold away.
-    bool KeepsItsHold(in MoveState body)
+    internal static bool KeepsItsHold(NavWorldDrop? pieces, in MoveState body)
         => pieces is null || pieces.IsHeld || (body is { Grounded: true, Swimming: false } && pieces.TakeHold());
+
+    static bool LeadsDownASlope(GroundNavigation navigation, NavDropTraversal traversal, NavWorldDrop? pieces)
+        => pieces is null ? navigation.Terrain?.Route(traversal.Link) == ContactDropRoute.Terrain : pieces.Descent is not null;
 
     bool Target(Vector3 feet) => ContactDropPreview.Target(navigation, traversal, pieces, feet);
 

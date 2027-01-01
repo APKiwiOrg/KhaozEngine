@@ -16,6 +16,7 @@
 namespace khaoz::worlddata::map {
 
 class scene_dependency_store;
+struct scene_built_footprint;
 struct scene_native_rows;
 
 struct scene_native_limits {
@@ -35,6 +36,10 @@ struct scene_native_ground {
     bool placed = false;
     /// Holds the poses. Needed with any window.
     const scene_native_rows* rows = nullptr;
+    /// The surfaces that the windows know, also without a patch.
+    std::span<const std::string_view> declared{};
+    /// The footprints of buildings that end at ground of the map.
+    std::span<const scene_built_footprint* const> built{};
 };
 
 enum class scene_native_status : std::uint8_t { incomplete, missing, corrupt, capacity_exceeded, not_representable };

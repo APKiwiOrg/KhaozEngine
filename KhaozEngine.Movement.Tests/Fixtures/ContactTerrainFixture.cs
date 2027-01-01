@@ -12,7 +12,9 @@ internal sealed class ContactTerrainFixture : IDisposable, IMovementAnalyticSupp
     readonly Func<float, float, float> _height;
     readonly Func<float, float, Vector3> _normal;
     readonly Vector3[] _vertices;
-    readonly int[] _indices = [0, 1, 4, 1, 5, 4, 1, 2, 5, 2, 6, 5, 2, 3, 6, 3, 7, 6];
+    readonly int[] _indices;
+    readonly bool _otherDiagonal;
+    readonly float _width;
     internal static MoveTuning Tuning => new(2, 5, 0.75f, MathF.PI / 4, CapsuleRadius: 0.3f,
         StepHeight: 0.4f, WadeMinSpeedScale: 0.6f, SwimSpeed: 3)
     { Controller = MovementControllerKind.Contact, Water = new(WaterTraversalMode.SurfaceSwimmer) };
@@ -25,13 +27,18 @@ internal sealed class ContactTerrainFixture : IDisposable, IMovementAnalyticSupp
     internal Vector3 To => new(1.375f, 0, 0.125f);
 
     internal ContactTerrainFixture(float height, bool terrainEvidence = false, NavAreaClassifier? classify = null,
-        IMovementWaterField? water = null)
+        IMovementWaterField? water = null, Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null,
+        bool otherDiagonal = false, float minX = -1f, float width = 1f)
     {
+        _otherDiagonal = otherDiagonal;
+        _width = width;
+        _indices = otherDiagonal ? [0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6]
+            : [0, 1, 4, 1, 5, 4, 1, 2, 5, 2, 6, 5, 2, 3, 6, 3, 7, 6];
         From = new(-0.375f, height, 0.125f);
-        _height = (x, _) => x <= 0 ? height : x >= 1 ? 0 : height * (1 - x);
-        _normal = (x, _) => x <= 0 || x >= 1 ? Vector3.UnitY : Vector3.Normalize(new(height, 1, 0));
-        _vertices = [new(-8, height, -8), new(0, height, -8), new(1, 0, -8), new(8, 0, -8),
-            new(-8, height, 8), new(0, height, 8), new(1, 0, 8), new(8, 0, 8)];
+        _height = (x, _) => x <= 0 ? height : x >= width ? 0 : height * (1 - x / width);
+        _normal = (x, _) => x <= 0 || x >= width ? Vector3.UnitY : Vector3.Normalize(new(height / width, 1, 0));
+        _vertices = [new(-8, height, -8), new(0, height, -8), new(width, 0, -8), new(8, 0, -8),
+            new(-8, height, 8), new(0, height, 8), new(width, 0, 8), new(8, 0, 8)];
         // Mirror certified tile ground. Capture reads the genuine mesh, while the registered movement selection
         // uses its exact height field and normal, as the installed terrain producer does.
         Scene = new(Tuning, _height, _normal, extent: new(new(-20, -10, -20), new(20, 12, 20), -10, 10), water: water,
@@ -41,9 +48,10 @@ internal sealed class ContactTerrainFixture : IDisposable, IMovementAnalyticSupp
                 builder.Add(handle, 0, 5, new("world", "terrain"), new(-8, 0, -8), new(8, height, 8));
                 builder.Exclude(handle);
                 if (terrainEvidence) builder.WithAnalyticSupport(this);
+                extra?.Invoke(world, builder);
             });
         Context = ContactNavigationFixture.Context(Scene, water);
-        Capture = PhysicsNavBake.Capture(Context, Options with { CaptureTerrainDescentEvidence = terrainEvidence }, classify ?? (_ => 0));
+        Capture = PhysicsNavBake.Capture(Context, Options with { MinX = minX, CaptureTerrainDescentEvidence = terrainEvidence }, classify ?? (_ => 0));
     }
 
     public bool Matches(Func<float, float, float> height, Func<float, float, Vector3>? normal, OrdinaryGroundSpace space)
@@ -51,10 +59,11 @@ internal sealed class ContactTerrainFixture : IDisposable, IMovementAnalyticSupp
 
     public MovementAvailability Describe(Vector2 axis, out MovementSurfaceFeature feature)
     {
-        int band = axis.X <= 0 ? 0 : axis.X >= 1 ? 2 : 1;
-        float left = band == 0 ? -8 : band == 1 ? 0 : 1;
-        float width = band == 0 ? 8 : band == 1 ? 1 : 7;
-        int triangle = band * 2 + ((axis.X - left) / width + (axis.Y + 8) / 16 <= 1 ? 0 : 1);
+        int band = axis.X <= 0 ? 0 : axis.X >= _width ? 2 : 1;
+        float left = band == 0 ? -8 : band == 1 ? 0 : _width;
+        float length = band == 0 ? 8 : band == 1 ? _width : 8 - _width;
+        float along = (axis.X - left) / length, across = (axis.Y + 8) / 16;
+        int triangle = band * 2 + ((_otherDiagonal ? along >= across : along + across <= 1) ? 0 : 1);
         return GetFeature(new("terrain", triangle, 0), out feature);
     }
 

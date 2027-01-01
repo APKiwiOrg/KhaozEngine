@@ -28,9 +28,27 @@ using map_prefab_inventory_trace::columns;
 
 constexpr std::array floors_alone{surface_role::support_floor};
 
+/// The map of an F row, which has the path and the text of each file. A line end and a backslash stand behind a
+/// backslash there.
+std::unique_ptr<open_map> tiled_map(std::string_view line, const map_session::fs::path& folder) {
+    const auto row = map_session::split(line, '\t');
+    map_session::folder_files files;
+    for (std::size_t at = 2; at + 1 < row.size(); at += 2) {
+        std::string text;
+        for (std::size_t next = 0; next < row[at + 1].size(); ++next) {
+            const auto letter = row[at + 1][next];
+            text += letter != '\\' ? letter : row[at + 1][++next] == 'n' ? '\n' : '\\';
+        }
+        files.emplace(row[at], std::move(text));
+    }
+    map_session::restore(folder, std::move(files));
+    return map_trace::opened(open_map::from_folder(map_trace::text_of(folder)));
+}
+
 /// Runs the windows of a file whose maps stand in front of them, each with the seats of its S row, the roles of its R
 /// row and the page reads of its P row.
 void compare_stored_scenes(const char* file, std::size_t count) {
+    std::optional<map_trace::scratch_folder> folder;
     std::unique_ptr<open_map> map;
     std::shared_ptr<const scene_generation> generation;
     std::vector<space_scope> seats;
@@ -58,6 +76,13 @@ void compare_stored_scenes(const char* file, std::size_t count) {
             const auto row = columns<3>(line, '\t');
             map = map_trace::opened(open_map::from_memory(row[2]));
             generation = capture(*map, row[1]);
+            continue;
+        }
+        if (line.starts_with("F\t")) {
+            if (!folder)
+                folder.emplace();
+            map = tiled_map(line, folder->path / std::to_string(cases));
+            generation = capture(*map, columns<3>(line, '\t')[1]);
             continue;
         }
         const auto row = columns<51>(line, '\t');
@@ -159,6 +184,11 @@ TEST_CASE("a far patch that is read for one record refuses no scene" *
 TEST_CASE("a scene that ends beside a patch shows all of it or nothing" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     compare_stored_scenes("fixtures/map/scene-windows-border.tsv", 29);
+}
+
+TEST_CASE("a scene has read what its window asks for by the slots of moved ground" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    compare_stored_scenes("fixtures/map/scene-windows-slots.tsv", 13);
 }
 
 TEST_CASE("a window costs the same however many rooms follow in the row" *

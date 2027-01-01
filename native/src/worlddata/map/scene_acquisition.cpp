@@ -390,9 +390,10 @@ class acquisition {
     scene_native_input acquire_native(const scene_demand_result& demand, bool placed,
                                       scene_acquisition_admission::workspace* workspace) {
         scene_native_work counters;
-        auto native = acquire_scene_native(map_lease::of(generation_->lease_owner()), demand.native_patches,
-                                           {scope_.surfaces.limits, limits_.patch_scopes}, counters, shared_, workspace,
-                                           dependencies_, {demand.windows, placed, &generation_->native()});
+        auto native = acquire_scene_native(
+            map_lease::of(generation_->lease_owner()), demand.native_patches,
+            {scope_.surfaces.limits, limits_.patch_scopes}, counters, shared_, workspace, dependencies_,
+            {demand.windows, placed, &generation_->native(), demand.native_surfaces, demand.footprints});
         result_.work.patch_scopes = counters.patch_scopes;
         result_.work.native_queries = counters.queries_opened;
         if (const auto* error = std::get_if<scene_native_failure>(&native))

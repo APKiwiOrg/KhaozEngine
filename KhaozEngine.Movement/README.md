@@ -1343,6 +1343,8 @@ anew on the first step that is refused.
 - What already blocks a part of the footprint, such as the column of a wall beside the edge, may not come nearer. There
   is no way through a wall, a closed area or a block that is closed for not being loaded, none up more than one step,
   and none over a gap that the footprint does not reach across.
+- A column counts as ground when its middle is, so the real edge can lie up to half a column beyond the last one. The
+  way back therefore begins up to the radius and half a column beyond the ground that the columns show.
 - Where the columns of a cell on the way have room for the body and the bake accepted no stand, something hides that no
   column shows, such as a wall thinner than a column. No way leads through that cell. A thin wall right beside the edge
   can leave no such cell. The live shapes then stop the body. The mover keeps `Following` there as at any other

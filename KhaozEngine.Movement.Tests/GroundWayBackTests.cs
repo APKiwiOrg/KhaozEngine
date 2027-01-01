@@ -57,6 +57,34 @@ public sealed class GroundWayBackTests
         Assert.InRange(held, 150, 401);
     }
 
+    [Theory]
+    [InlineData(0.25f, false)]
+    [InlineData(0.25f, true)]
+    [InlineData(0.5f, false)]
+    [InlineData(0.5f, true)]
+    [InlineData(1f, false)]
+    [InlineData(1f, true)]
+    public void WhereverTheEdgeLiesWithinItsColumnEachBodyComesBack(float cell, bool legacy)
+    {
+        for (int eighths = 0; eighths < 8; eighths++)
+        {
+            using var scene = new EdgeScene(LedgeShape.Straight, legacy, cell: cell, within: eighths / 8f);
+            float aside = cell * 0.3f;
+            Vector3 goal = new(scene.Whole.Footprint.Options.MinX + 1.5f * cell, EdgeScene.Top, cell / 2f);
+            int held = 0;
+            for (int at = -60; at <= 100; at++)
+            {
+                if (scene.Settled(at / 500f, aside) is not { } body) continue;
+                held++;
+                if (scene.Whole.AllowsSegment(scene.Feet(body), scene.Feet(body))) continue;
+                bool onlyBack = at % 20 != 0;
+                List<WalkTick> whole = ComesBack(scene, scene.Whole, body, goal, Stalls, onlyBack);
+                if (at % 10 == 0) PiecesWalk.Same(whole, ComesBack(scene, scene.Pieces.Navigation, body, goal, Stalls, onlyBack));
+            }
+            Assert.InRange(held, 100, 161);
+        }
+    }
+
     // From 0.2 m before the edge to 0.2 m beyond it, and beside that somewhere else on each millimetre.
     private static (float X, float Z) Place(LedgeShape shape, int at)
     {

@@ -9,8 +9,8 @@ namespace KhaozEngine.Tests.Movement.Fixtures;
 /// <summary>What a body can stand near on the ledge of an <see cref="EdgeScene"/>.</summary>
 public enum LedgeShape { Straight, OuterCorner, InnerCorner, BesideAWall, Narrow }
 
-/// <summary>A ledge over a floor with its edge at X zero, baked with columns of a quarter of a metre, and the same bake cut
-/// beside the edge into the blocks of a path world.</summary>
+/// <summary>A ledge over a floor with its edge at X zero, and the same bake cut beside the edge into the blocks of a path
+/// world.</summary>
 internal sealed class EdgeScene : IDisposable
 {
     internal const float Top = 2.5f;
@@ -20,9 +20,15 @@ internal sealed class EdgeScene : IDisposable
 
     private readonly OrdinaryContactScene _scene;
     private readonly PhysicsNavBake _capture;
+    private readonly float _half;
     private PathWorldLoader? _pieces;
 
-    internal EdgeScene(LedgeShape shape, bool legacy = false, bool drops = false)
+    /// <param name="shape">What lies beside the edge.</param>
+    /// <param name="legacy">Whether the legacy controller moves the bodies.</param>
+    /// <param name="drops">Whether the map has ways down.</param>
+    /// <param name="cell">The size of a column.</param>
+    /// <param name="within">How much of a column lies before the edge, from zero to one.</param>
+    internal EdgeScene(LedgeShape shape, bool legacy = false, bool drops = false, float cell = 0.25f, float within = 0f)
     {
         Tuning = legacy
             ? ContactDropFixture.Tuning with { Controller = MovementControllerKind.Legacy, Water = default }
@@ -45,7 +51,9 @@ internal sealed class EdgeScene : IDisposable
                     ContactNavigationFixture.Box(world, builder, "wall", new(-8, 0, Wall), new(8, 6, 8));
             });
         Context = ContactNavigationFixture.Context(_scene);
-        _capture = PhysicsNavBake.Capture(Context, new(-1.5f, -1.5f, 1.5f, 1.5f, 0.25f, 9, 12, Tuning.MaxSlopeRadians,
+        float half = cell * MathF.Max(3f, MathF.Round(1.5f / cell)), x = -half - within * cell;
+        _half = half;
+        _capture = PhysicsNavBake.Capture(Context, new(x, -half, x + 2f * half, half, cell, 9, 12, Tuning.MaxSlopeRadians,
             256, 512), _ => 0);
         Whole = _capture.BuildProfile(Tuning, default, new GroundProfileOptions { MaxDropMetres = drops ? 4 : 0 });
     }
@@ -57,8 +65,7 @@ internal sealed class EdgeScene : IDisposable
     internal GroundNavigation Whole { get; }
 
     /// <summary>The same bake in blocks, with a border between the edge and the first stands on the ledge.</summary>
-    internal PathWorldLoader Pieces => _pieces ??= new PathWorldLoader(Whole, new(64 - 5, 64 - 5,
-        -1.5f - (64 - 5) * 0.25f, -1.5f - (64 - 5) * 0.25f)).LoadAll();
+    internal PathWorldLoader Pieces => _pieces ??= Cut();
 
     internal Vector3 Feet(in MoveState body) => body.Position - Vector3.UnitY * Tuning.CapsuleHalfHeight;
 
@@ -80,6 +87,12 @@ internal sealed class EdgeScene : IDisposable
         PathFollowConfig? follow = null)
         => new(new MoveToRange(map, follow, options ?? RouteApproachOptions.Default), body, Tuning,
             ReachTarget.Point(goal + Vector3.UnitY * Tuning.CapsuleHalfHeight), 0.01f, run: false, Context);
+
+    private PathWorldLoader Cut()
+    {
+        float cell = Whole.Footprint.Options.CellSize, before = (64 - 5) * cell;
+        return new PathWorldLoader(Whole, new(64 - 5, 64 - 5, Whole.Footprint.Options.MinX - before, -_half - before)).LoadAll();
+    }
 
     private static bool Holds((Vector2 Min, Vector2 Max) box, float x, float z)
         => x >= box.Min.X && x < box.Max.X && z >= box.Min.Y && z < box.Max.Y;

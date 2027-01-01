@@ -76,15 +76,16 @@ TEST_SUITE("nav_way_back") {
         for (const auto first : beside_borders) {
             CAPTURE(first.x);
             const edge_world world(baked(straight_ledge()), first);
-            for (int beyond = -255; beyond <= 205; ++beyond) {
+            for (int beyond = -255; beyond <= 330; ++beyond) {
                 CAPTURE(beyond);
                 const float aside = static_cast<float>((beyond + 255) * 37 % 249 + 1) / 1000.0F;
                 const auto feet = world.at(1.5F - static_cast<float>(beyond) / 1000.0F, 1.0F + aside);
                 const auto start = world.ask(feet);
-                if (beyond == 200 || beyond == -250)
+                if (beyond == 325 || beyond == -250)
                     continue;
-                // The first 5 cm behind one radius still lie in a cell whose middle is over the hole.
-                CHECK(start.verdict == (beyond < -250 ? yes : beyond > 200 ? no : back));
+                // The first 5 cm behind one radius still lie in a cell whose middle is over the hole. The real edge can
+                // lie half a column farther out than here.
+                CHECK(start.verdict == (beyond < -250 ? yes : beyond > 325 ? no : back));
                 if (start.verdict == back) {
                     CHECK(start.cell == node{1, 7, 4});
                     if (beyond % 20 == 0)

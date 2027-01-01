@@ -58,6 +58,8 @@ class Tidy(Step):
 
     def perform(self, log):
         gate = self.gate
-        self.call(log, *python(TIDY), "-p", gate.build.folder / "lint", gate.root / self.details["source"],
+        # Nobody else lints what only a Mac compiles, so a final run takes no header that could hide something.
+        header = ["--without-header"] if gate.options.final else []
+        self.call(log, *python(TIDY), *header, "-p", gate.build.folder / "lint", gate.root / self.details["source"],
                   environment={"CLANG_TIDY": gate.tools.clang_tidy()[0]})
         return {}

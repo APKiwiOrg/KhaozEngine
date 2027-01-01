@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run clang-tidy with our configuration and our own rules, and take the same arguments."""
+"""Run clang-tidy with our configuration, our own rules and a local header, and take the same arguments."""
 
 import os
 from pathlib import Path
@@ -12,6 +12,8 @@ from lint_header import header_arguments
 CONFIGURATION = Path(__file__).resolve().parents[1] / ".clang-tidy"
 # clang-tidy still calls this switch experimental, and without it leaves our own rules out in silence.
 OWN_RULES = "--experimental-custom-checks"
+# A final gate lints with this option, because the header also brings names and macros that a source does not include.
+WITHOUT_HEADER = "--without-header"
 # To the rule a constructor is noexcept as well when the compiler found that out for a plain "= default".
 WRITTEN = b"[custom-noexcept-takes-memory]"
 DIAGNOSTIC = re.compile(rb"(?:(?P<file>\S.*?):(?P<line>\d+):(?P<column>\d+): )?(?:error|warning): ")
@@ -52,7 +54,9 @@ def report(output):
 
 def main():
     tidy = os.environ.get("CLANG_TIDY", "clang-tidy")
-    command = [tidy, OWN_RULES, "-quiet", f"--config-file={CONFIGURATION}", *header_arguments(sys.argv[1:], tidy), *sys.argv[1:]]
+    arguments = [word for word in sys.argv[1:] if word != WITHOUT_HEADER]
+    header = [] if WITHOUT_HEADER in sys.argv else header_arguments(arguments, tidy)
+    command = [tidy, OWN_RULES, "-quiet", f"--config-file={CONFIGURATION}", *header, *arguments]
     result = subprocess.run(command, stdout=subprocess.PIPE)
     found = report(result.stdout)
     return result.returncode or int(found > 0)

@@ -10,12 +10,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
+import lint_header
 from lint_header import FEWEST, header_arguments
 from test_tidy_rules import SOURCE
 
 SCRIPTS = Path(__file__).resolve().parent
 TIDY = shutil.which(os.environ.get("CLANG_TIDY", "clang-tidy"))
+# The Python package of clang-tidy that Product CI installs has none.
+CLANG_BESIDE = TIDY and Path(TIDY).resolve().with_name("clang").exists()
 # Each header that this stand-in makes has other contents.
 CLANG = """#!/bin/sh
 while [ "$1" != -o ]; do shift; done
@@ -69,6 +73,15 @@ class LintHeader(unittest.TestCase):
         new = self.header(database, "0.cpp")
         self.assertEqual(([new], False), (list(database.glob("*.pch")), old == new))
 
+    def test_a_header_file_with_another_time_is_parsed_again(self):
+        text = self.folder / "standard.hpp"
+        text.write_text("#include <map>\n", encoding="utf-8")
+        database = self.database({f"{number}.cpp": [] for number in range(FEWEST)})
+        with mock.patch.object(lint_header, "HEADER", text):
+            old = self.header(database, "0.cpp")
+            os.utime(text, (1, 1))
+            self.assertNotEqual(old, self.header(database, "0.cpp"))
+
     def test_a_clang_that_fails_leaves_the_lint_without_a_header_and_says_so(self):
         database = self.database({f"{number}.cpp": [] for number in range(FEWEST)})
         self.write_clang("#!/bin/sh\necho broken >&2\nexit 1\n")
@@ -76,19 +89,28 @@ class LintHeader(unittest.TestCase):
             self.assertIsNone(self.header(database, "0.cpp"))
         self.assertIn("broken", told.getvalue())
 
-    @unittest.skipUnless(TIDY and Path(TIDY).resolve().with_name("clang").exists(), "no clang beside clang-tidy")
-    def test_the_header_changes_no_finding(self):
+    def lint(self, text, *options, folder="lint"):
+        """Lint a source whose options are shared by enough others, in a folder that gets a header or not."""
         sdk = ["-isysroot", subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()] if sys.platform == "darwin" else []
-        (self.folder / "0.cpp").write_text(SOURCE, encoding="utf-8")
-        results = []
-        for folder in ("plain", "lint"):
-            database = self.database({f"{number}.cpp": [*sdk, "-std=c++20"] for number in range(FEWEST)}, folder)
-            result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "tidy-source.py"), "-p", str(database), str(self.folder / "0.cpp")],
-                                    capture_output=True, encoding="utf-8")
-            results.append((result.returncode, result.stdout))
-        self.assertTrue(list((self.folder / "lint").glob("*.pch")))
-        self.assertIn("custom-noexcept-takes-memory", results[0][1])
-        self.assertEqual(*results)
+        (self.folder / "0.cpp").write_text(text, encoding="utf-8")
+        database = self.database({f"{number}.cpp": [*sdk, "-std=c++20"] for number in range(FEWEST)}, folder)
+        result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "tidy-source.py"), *options, "-p", str(database), str(self.folder / "0.cpp")],
+                                capture_output=True, encoding="utf-8")
+        return result.returncode, result.stdout
+
+    @unittest.skipUnless(CLANG_BESIDE, "no clang beside clang-tidy")
+    def test_the_header_changes_no_finding(self):
+        plain = self.lint(SOURCE, folder="plain")
+        self.assertIn("custom-noexcept-takes-memory", plain[1])
+        self.assertEqual(plain, self.lint(SOURCE))
+
+    @unittest.skipUnless(CLANG_BESIDE, "no clang beside clang-tidy")
+    def test_the_header_hides_a_missing_include_and_a_final_gate_lints_without_it(self):
+        missing = "std::map<int, int> rows;\n"
+        self.assertEqual((0, ""), self.lint(missing))
+        code, output = self.lint(missing, "--without-header")
+        self.assertNotEqual(0, code)
+        self.assertIn("clang-diagnostic-error", output)
 
 
 if __name__ == "__main__":

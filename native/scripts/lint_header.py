@@ -28,7 +28,7 @@ def header_arguments(arguments, clang_tidy):
         return []
     entries = {entry["file"]: entry for entry in json.loads((folder / "compile_commands.json").read_text(encoding="utf-8"))}
     entry = entries.get(os.path.abspath(sources[0])) or entries.get(os.path.realpath(sources[0]))
-    if entry is None:
+    if entry is None or "arguments" not in entry:
         return []
     shared = _options(entry)
     if sum(name.endswith(".cpp") and _options(other) == shared for name, other in entries.items()) < FEWEST:
@@ -39,7 +39,7 @@ def header_arguments(arguments, clang_tidy):
 
 def _options(entry):
     """The options of a source that decide how the standard library parses."""
-    words, options = iter(entry.get("arguments", [])[1:]), []
+    words, options = iter(entry.get("arguments", [""])[1:]), []
     for word in words:
         if word in ("-o", "-isystem"):
             next(words)
@@ -50,8 +50,9 @@ def _options(entry):
 
 def _make(folder, options, clang):
     """Return the header for these options and this clang, and make it when it is not there yet."""
-    group, library = _digest(options), []
-    made_from = [HEADER.read_text(encoding="utf-8"), str(clang), _state(clang)]
+    group, library = _digest([str(clang), options]), []
+    # clang refuses a header when one of its files has another time than it had then, even with the same contents.
+    made_from = [str(HEADER), _state(HEADER), _state(clang)]
     if "-isysroot" in options:
         sdk = Path(options[options.index("-isysroot") + 1])
         # clang prefers the C++ library beside it, and clang-tidy reads the one of the SDK.

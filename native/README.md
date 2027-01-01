@@ -8750,7 +8750,9 @@ actual Apple Clang drivers and macOS SDK identity. A cached build verifies that 
 or their Xcode stubs. Mac builds remove `CCC_OVERRIDE_OPTIONS`. The preprocessor wrapper hashes flags and the
 raw bytes of dependency files, including SDK headers. Qualified Mac builds record the toolchain in their
 build receipt. A clean library run builds the Mac without ccache. Apple Clang builds of Jolt
-omit timestamps in its precompiled header, including builds without ccache. The engine's own
+omit timestamps in its precompiled header, including builds without ccache. GCC builds of Jolt use
+`-fno-var-tracking`, because GCC 14.2 can write other variable locations for the same source, which gives an equal
+library another build ID. A debugger shows fewer local variables inside Jolt there. The engine's own
 precompiled headers remain disabled in qualified builds. Before each Mac cache lookup, ccache runs the preprocessor
 for the translation unit, so `Build: native-osx-arm64` still catches missing includes with warm objects.
 A same-repository PR or merge group restores the newest main archive matching the Xcode and SDK digest

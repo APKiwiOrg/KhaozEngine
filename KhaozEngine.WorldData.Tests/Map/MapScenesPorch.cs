@@ -62,7 +62,7 @@ internal static class MapScenesPorch
     static readonly Lazy<MapPrefabInstance> Tower = new(() => MapScenesBuilder.Build("yard").Document.Prefabs!.Instances.Single(i => i.Id == "tower"));
 
     // The rows of a floor run against the z axis of the world.
-    static (float X, float Z) Real(float x, float row)
+    internal static (float X, float Z) Real(float x, float row)
     {
         float z = -row;
         MapTransform pose = Tower.Value.Transform;

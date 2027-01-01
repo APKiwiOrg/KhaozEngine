@@ -69,6 +69,8 @@ class window_expansion {
     void arrive(patch_key_view key, std::int64_t depth);
     /// A patch that was read only for the line of a wall is now needed for its own sake.
     void ask(patch_key_view key, std::int64_t depth);
+    /// True for a patch that the window meets and that its scene did not read whole.
+    [[nodiscard]] bool withheld(patch_key_view key) const;
     /// The only way by which a patch becomes one that the window meets, whoever has asked for it.
     void whole(patch_key_view key, std::int64_t depth);
     void beside(patch_key_view key, std::int64_t depth);

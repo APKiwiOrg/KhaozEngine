@@ -1,5 +1,7 @@
 #include "surface_ranges.hpp"
 
+#include "search_margin.hpp"
+
 #include <algorithm>
 #include <limits>
 
@@ -16,7 +18,7 @@ bool increment(std::int64_t& value) noexcept {
     return true;
 }
 
-// Each edge is divided on its own, in C#'s order, and moved one cell outwards.
+// Each edge is divided on its own, in C#'s order, and moved outwards.
 exact_status outward(exact_value edge, exact_value unit, bool upper, std::int64_t margin, std::int64_t& cell) noexcept {
     exact_value place;
     if (const auto status = edge.divide_by(unit, place); status != exact_status::ok)
@@ -55,7 +57,7 @@ exact_status cells_of(const membership_rect& world, const ground_frame& frame, s
 } // namespace
 
 exact_status window_cells(const membership_rect& world, const ground_frame& frame, surface_slot_rect& cells) noexcept {
-    return cells_of(world, frame, 1, cells);
+    return cells_of(world, frame, search_margin::added_cells, cells);
 }
 
 exact_status window_cells(const membership_rect& world, const ground_frame& frame, std::int64_t margin,

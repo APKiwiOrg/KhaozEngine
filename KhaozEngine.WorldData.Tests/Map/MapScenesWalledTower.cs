@@ -12,12 +12,12 @@ using KhaozEngine.Tests.MapDoc.Prefabs;
 
 namespace KhaozEngine.Tests.WorldData.MapScenes;
 
-/// <summary>The tower of the yard with walls and stairs, turned, scaled and lifted as it stands there. Another floor of it, twenty metres beside it, stores them all,
+/// <summary>The tower of the yard with walls and stairs, turned, scaled and lifted as it stands there. Two other floors of it, twenty and forty metres beside it, store them,
 /// so a window over the tower finds them by their own shape and not with the patch that it lies over. One wall leans, which no compiler takes.</summary>
 internal static class MapScenesWalledTower
 {
-    internal const string Wall = "wall", Borrowed = "wall-on-lines-of-the-map", Slope = "slope", StairsAlongTheWall = "stairs-along-the-wall", StairsWithoutAWall = "stairs-without-a-wall";
-    internal const string Store = "store";
+    internal const string Wall = "wall", Borrowed = "wall-on-lines-of-the-map", Slope = "slope", StairsAlongTheWall = "stairs-along-the-wall", StairsAlongARing = "stairs-along-a-ring", StairsWithoutAWall = "stairs-without-a-wall";
+    internal const string Store = "store", Stairwell = "stairwell";
     /// <summary>A patch of the map that lies beside all windows and stores the lines of the borrowed wall. They run over the yard, through the middle of the tower.</summary>
     static readonly MapPatchKey Cave = new("cave-floor", 0, 0);
 
@@ -67,6 +67,10 @@ internal static class MapScenesWalledTower
             PrefabFixtures.Ref("/value/fromSpace", "room", "floor"), PrefabFixtures.Ref("/value/toSpace", "$parent", "$parent"), PrefabFixtures.Surf("/value/interval/0/surfaceId", "floor"),
             PrefabFixtures.Surf("/value/interval/1/surfaceId", "floor"), PrefabFixtures.Ref("/value/bandBottom", "back-bottom", Store), PrefabFixtures.Ref("/value/bandTop", "back-top", Store));
         yield return Link(StairsAlongTheWall, Here, "geometryOwners", Own(Wall));
+        MapSurfacePatch stairwell = PrefabFixtures.Patch(Stairwell, 1, 1, 0);
+        stairwell.CellMinX = 40;
+        yield return PrefabFixtures.SurfaceChild(Stairwell, MapSurfaceRole.SupportFloor, stairwell);
+        yield return Link(StairsAlongARing, stairwell.Key, "geometryOwners", new MapRecordRef("room-domain", new("floor", 0, 0)));
         yield return Link(StairsWithoutAWall, Here, "portals", Own("back-gate"), new("room-portal", new("floor", 0, 0)));
     }
 

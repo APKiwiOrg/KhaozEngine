@@ -345,6 +345,17 @@ public sealed class ScopedProducerConformanceTests
         }
     }
 
+    /// <summary>The long cell over the window reaches past it, and the floor there is read for its bound alone. What the records of that floor name is nothing to the window.</summary>
+    [Fact]
+    public void Acquire_ABoundBesideTheWindow_BringsNothingThatItsRecordsName()
+    {
+        var source = new R2AcquisitionProbeSource(AcquisitionBoundFixtures.LongCell(), new[] { new MapPatchKey("top", 0, 0) });
+        MapScopedSurfaces view = ScopeFixtures.Acquire(source, ScopeFixtures.Around(WorldFrame.Origin, 121, 0.5f, 0.25f) with { Roles = new[] { MapSurfaceRole.Ceiling } });
+        Assert.Equal(MapAcquireStatus.Complete, view.Status);
+        Assert.Equal(new MapPatchKey[] { new("low", 1, 0), new("low", 2, 0) }, source.Session.ExplicitReads);
+        Assert.Equal(new[] { "hall", "hall-cells" }, view.Witness.Records.Select(r => r.Id).Order());
+    }
+
     /// <summary>The window asks for ceilings alone and gets the floor below it through a footprint. What the records of that floor name comes too, within the limits of the window.</summary>
     [Fact]
     public void Acquire_ABoundUnderTheWindow_BringsWhatItsRecordsName()

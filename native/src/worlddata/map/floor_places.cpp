@@ -14,6 +14,11 @@
 namespace khaoz::worlddata::map {
 namespace {
 
+template <typename T> void make_room(std::vector<T>& list, std::size_t more) {
+    if (list.capacity() - list.size() < more)
+        list.reserve(std::max(list.size() + more, 2 * list.capacity()));
+}
+
 /// Everything by which two floors can stand in different places.
 auto stand_of(const effective_transform& pose) noexcept {
     return std::tuple(pose.x, pose.z, pose.yaw_radians, pose.scale);
@@ -23,9 +28,15 @@ auto stand_of(const effective_transform& pose) noexcept {
 
 floor_places::floor_places(std::vector<moved_floor> moved) : floor_places() {
     std::ranges::sort(moved, ordinal_less{}, &moved_floor::surface);
-    moved_.reserve(moved.size());
+    reserve(moved.size());
     for (const auto& floor : moved)
         add(floor);
+}
+
+void floor_places::reserve(std::size_t more) {
+    make_room(poses_, more);
+    make_room(ordered_, more);
+    make_room(moved_, more);
 }
 
 void floor_places::add(const moved_floor& floor) {
@@ -35,8 +46,9 @@ void floor_places::add(const moved_floor& floor) {
     if (at != ordered_.end() && stand(*at) == stand_of(floor.pose)) {
         place = *at;
     } else {
-        ordered_.insert(at, place);
+        // The lists point into the poses, so the pose comes first.
         poses_.push_back(floor.pose);
+        ordered_.insert(at, place);
     }
     moved_.insert(std::ranges::upper_bound(moved_, floor.surface, ordinal_less{}, &standing_floor::surface),
                   {floor.surface, place});

@@ -15,6 +15,7 @@
 #include "worlddata/map/folder_homes.hpp"
 #include "worlddata/map/folder_page_sources.hpp"
 #include "worlddata/map/folder_refusal.hpp"
+#include "worlddata/map/folder_root.hpp"
 #include "worlddata/map/folder_row_form.hpp"
 #include "worlddata/map/folder_scene_loads.hpp"
 #include "worlddata/map/folder_scene_source.hpp"
@@ -722,35 +723,118 @@ TEST_CASE("the buildings and objects of a window charge what they take") {
 }
 
 TEST_CASE("a window of a map folder reports every failed allocation") {
-    const auto models = models_of("river");
-    constexpr std::array roles{surface_role::support_floor};
-    const scene_scope scope{
-        {{0, 0}, {-8, -8}, {16, 12}, {}, {}, roles, {}, {}}, {-8, -64, -8, 16, 64, 12}, scene_channels::terrain};
-    // Every place counts, and a step that grows keeps the test short.
-    for (std::size_t allowed = 0;; allowed += 1 + allowed / 64) {
-        CAPTURE(allowed);
-        const auto before = counted::live_bytes();
-        bool failed = false;
-        {
-            counted::fail_allocation_after(allowed);
-            auto opened = folder_scene_source::open("fixtures/map/format-10/river", models, 1ULL << 40U);
-            if (const auto* failure = std::get_if<folder_failure>(&opened)) {
-                failed = !counted::allocation_failure_pending();
-                counted::cancel_allocation_failure();
-                REQUIRE(failed);
-                CHECK(failure->fault == folder_fault::out_of_memory);
-            } else {
-                const auto scene = acquire_scene(
-                    scene_manifest{}, std::get<std::shared_ptr<const folder_scene_source>>(opened), scope, {});
-                failed = !counted::allocation_failure_pending();
-                counted::cancel_allocation_failure();
-                CHECK((scene.scene == nullptr) == failed);
-                CHECK((!failed || scene.status == scoped_scene_status::out_of_memory));
+    struct asked_window {
+        std::string_view map;
+        ground_box box;
+        scene_channels channels;
+        /// Every place counts, and a step that grows keeps the test short.
+        std::size_t step;
+    };
+    // The floors of the second window are turned and moved, and stand in a square.
+    for (const auto& [name, box, channels, step] :
+         {asked_window{"river", {-8, -8, 16, 12}, scene_channels::terrain, 64},
+          asked_window{"yard", {0, -32, 48, 0}, static_cast<scene_channels>(47), 12}}) {
+        CAPTURE(name);
+        const auto folder = std::string("fixtures/map/format-10/").append(name);
+        const auto models = models_of(name);
+        const auto scope = scope_of(box, channels);
+        const auto present = [&](const std::shared_ptr<const folder_scene_source>& source) {
+            const auto scene = acquire_scene(scene_manifest{}, source, scope, {});
+            std::vector<std::string> rows{"status " + std::to_string(static_cast<int>(scene.status))};
+            for (const auto& row : scene.witness.present)
+                rows.push_back(row.kind + " " + row.id);
+            return rows;
+        };
+        const auto opened_source = [&] {
+            return std::get<std::shared_ptr<const folder_scene_source>>(
+                folder_scene_source::open(folder, models, 1ULL << 40U));
+        };
+        const auto whole = present(opened_source());
+        REQUIRE(whole.size() > 4);
+        const auto starved = std::to_string(static_cast<int>(scoped_scene_status::out_of_memory));
+        std::size_t ended = 0;
+        for (std::size_t allowed = 0;; allowed += 1 + allowed / step) {
+            CAPTURE(allowed);
+            const auto before = counted::live_bytes();
+            bool failed = false;
+            {
+                counted::fail_allocation_after(allowed);
+                auto opened = folder_scene_source::open(folder, models, 1ULL << 40U);
+                if (const auto* failure = std::get_if<folder_failure>(&opened)) {
+                    failed = !counted::allocation_failure_pending();
+                    counted::cancel_allocation_failure();
+                    REQUIRE(failed);
+                    CHECK(failure->fault == folder_fault::out_of_memory);
+                } else {
+                    const auto source = std::get<std::shared_ptr<const folder_scene_source>>(opened);
+                    const auto scene = acquire_scene(scene_manifest{}, source, scope, {});
+                    failed = !counted::allocation_failure_pending();
+                    counted::cancel_allocation_failure();
+                    CHECK((scene.scene == nullptr) == failed);
+                    CHECK((!failed || scene.status == scoped_scene_status::out_of_memory));
+                    // A source that found no memory never gives a part of the map for the whole of it.
+                    const bool is_over = source->ended() != nullptr;
+                    ended += is_over ? 1 : 0;
+                    const auto again = present(source);
+                    CHECK(again.front() == (is_over ? "status " + starved : whole.front()));
+                    CHECK((is_over || again == whole));
+                }
             }
+            CHECK(counted::live_bytes() == before);
+            if (!failed)
+                break;
         }
-        CHECK(counted::live_bytes() == before);
+        CHECK(ended > 0);
+    }
+}
+
+TEST_CASE("the floors of a square that found no memory still stand where the map has moved them") {
+    folder_budget budget;
+    const auto opened = map_folder::open(yard, budget);
+    REQUIRE(std::holds_alternative<map_folder>(opened));
+    const auto& map = std::get<map_folder>(opened);
+    const auto root = root_of_settings(map.settings(), budget);
+    folder_squares squares(map, budget);
+    constexpr square_place home{0, -1};
+    REQUIRE_FALSE(squares.load(home).has_value());
+    const auto stands = [&](folder_scene_rows& rows) {
+        std::vector<std::array<double, 3>> found;
+        const khaoz::fp::FpScope scope;
+        const auto* ground = rows.ground(home);
+        REQUIRE(ground != nullptr);
+        const auto& places = rows.places();
+        for (const auto& floor : ground->floors) {
+            const auto place = places.of(floor.ground.id);
+            REQUIRE(place < places.count());
+            const auto corner = places.point({}, {place, 0});
+            found.push_back({corner.x.to_double(scope), corner.z.to_double(scope), places.scale(place)});
+        }
+        return found;
+    };
+    folder_reading whole_reading(squares, budget);
+    folder_scene_rows whole_rows(map, *root, whole_reading, budget);
+    const auto whole = stands(whole_rows);
+    REQUIRE(whole.size() == 5);
+    CHECK(whole.front() == std::array<double, 3>{12.25, -3.125, 1.2000000476837158});
+    for (std::size_t allowed = 0;; ++allowed) {
+        CAPTURE(allowed);
+        folder_reading reading(squares, budget);
+        folder_scene_rows rows(map, *root, reading, budget);
+        bool reported = false;
+        counted::fail_allocation_after(allowed);
+        try {
+            static_cast<void>(rows.ground(home));
+        } catch (const std::bad_alloc&) {
+            reported = true;
+        } catch (const refusal_error& failure) {
+            reported = failure.detail.reason == refusal_reason::out_of_memory;
+        }
+        const bool failed = !counted::allocation_failure_pending();
+        counted::cancel_allocation_failure();
+        CHECK(reported == failed);
+        CHECK(stands(rows) == whole);
         if (!failed)
-            return;
+            break;
     }
 }
 

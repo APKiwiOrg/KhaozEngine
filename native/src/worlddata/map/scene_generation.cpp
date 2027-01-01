@@ -15,6 +15,7 @@
 
 #include "common/fp_scope.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <limits>
 
@@ -279,10 +280,9 @@ std::optional<std::span<const prefab_storey>> scene_generation::storeys() const 
 }
 
 const prefab_storey* scene_generation::storey(std::string_view id) const {
-    for (const auto& row : storeys().value_or(std::span<const prefab_storey>()))
-        if (row.id == id)
-            return &row;
-    return nullptr;
+    const auto rows = storeys().value_or(std::span<const prefab_storey>());
+    const auto found = std::ranges::find(rows, id, &prefab_storey::id);
+    return found != rows.end() ? &*found : nullptr;
 }
 
 bool scene_generation::is_global(scene_dependency_key key) const { return contents_.globals.contains(key); }

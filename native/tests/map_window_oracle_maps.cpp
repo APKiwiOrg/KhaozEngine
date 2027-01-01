@@ -8,10 +8,14 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <iomanip>
+#include <limits>
+#include <numbers>
 #include <numeric>
 #include <optional>
 #include <ostream>
@@ -434,6 +438,35 @@ void split_ceiling(map_rows& map, std::uint32_t sample) {
     map.borders.push_back({0, rows == row_direction::negative_z ? -.5F : .5F, 1});
 }
 
+void cancelled(map_rows& map, std::uint32_t sample) {
+    constexpr std::array offsets{27, 28, 29, 30, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17};
+    constexpr std::array scales{0, 1, 2, 3, 4, 5, 6, 7, 8, -1, -2, -3, -4, -5, -6, -7, -8};
+    const auto exponent = offsets[(sample / 2) % offsets.size()];
+    const auto scale_power = scales[(sample / (2 * offsets.size())) % scales.size()];
+    const auto numerator = static_cast<std::int32_t>(std::ldexp(1.0, std::max(0, -scale_power)));
+    const auto denominator = static_cast<std::int32_t>(std::ldexp(1.0, std::max(0, scale_power)));
+    const auto yaw = sample % 2 == 0 ? 0.0 : std::numbers::pi / 4;
+    const auto own_x = static_cast<std::int64_t>(std::ldexp(1.0, exponent));
+    const auto scale = static_cast<double>(denominator) / numerator;
+    const auto slot = own_x / (slot_cells_per_side * numerator) * denominator;
+    const auto origin = static_cast<double>(slot * 64) * numerator / denominator;
+    const auto centimetres = 1 + static_cast<std::int32_t>(sample % 5);
+    floor_rows ground(map, {"cancellation", numerator, denominator, centimetres});
+    const auto rounded = static_cast<float>(origin);
+    const auto adjacent = std::nextafter(rounded, std::numeric_limits<float>::infinity());
+    const double midpoint = (static_cast<double>(adjacent) - rounded) * scale / 2;
+    const auto gap = static_cast<std::int32_t>(std::max(1.0, midpoint));
+    ground.patch({"cancellation", slot + gap / 64, 0}, {}, gap % 64, 0, 4);
+    ground.finish();
+    const auto cosine = std::cos(yaw);
+    const auto sine = std::sin(yaw);
+    surface_pose(map, "cancellation", -origin * scale * cosine, origin * scale * sine, yaw, scale);
+    map.borders.push_back({0, 0, 1});
+    map.borders.push_back({static_cast<float>(midpoint * cosine), static_cast<float>(-midpoint * sine), 1});
+    if (gap != midpoint)
+        map.borders.push_back({static_cast<float>(gap * cosine), static_cast<float>(-gap * sine), 1});
+}
+
 void posed_floor(map_rows& map, map_kind kind, std::uint32_t seed) {
     grid(map, seed % 3);
     const auto pose = [&](std::string_view id, double yaw, double scale) {
@@ -503,6 +536,8 @@ std::string_view kind_name(map_kind kind) noexcept {
         return "buildings";
     case map_kind::split_ceiling:
         return "split-ceiling";
+    case map_kind::cancelled:
+        return "cancelled";
     case map_kind::count:
         break;
     }
@@ -549,6 +584,9 @@ generated_map make_map(std::uint32_t seed) {
         return buildings(seed);
     case map_kind::split_ceiling:
         split_ceiling(map, seed / static_cast<std::uint32_t>(map_kind::count));
+        break;
+    case map_kind::cancelled:
+        cancelled(map, seed / static_cast<std::uint32_t>(map_kind::count));
         break;
     case map_kind::count:
         FAIL("Invalid window map kind");

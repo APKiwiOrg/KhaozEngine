@@ -288,6 +288,22 @@ void probe_windows(std::uint32_t seed, map_kind kind, std::span<const map_border
                                   scene_channels::placements, scene_channels::water,   scene_channels::foliage,
                                   scene_channels::annotations};
     const auto channel = channels[(seed / static_cast<std::uint32_t>(map_kind::count)) % channels.size()];
+    if (kind == map_kind::cancelled) {
+        const auto nearby = [](float edge) {
+            if (edge == 0)
+                return std::array{-.125F, -.0625F, 0.0F, .0625F, .125F};
+            return around(edge, .25F);
+        };
+        for (const auto site : borders) {
+            const auto xs = nearby(site.x);
+            const auto zs = nearby(site.z);
+            for (std::size_t i = 0; i < xs.size(); ++i) {
+                check(scope_for(xs[i] - .25F, site.z - 1, xs[i], site.z + 1, scene_channels::terrain));
+                check(scope_for(site.x - 1, zs[i] - .25F, site.x + 1, zs[i], scene_channels::terrain));
+            }
+        }
+        return;
+    }
     if (kind == map_kind::split_ceiling) {
         for (const auto x : around(0, .25F))
             check(scope_for(x - .75F, border.z - .25F, x - .25F, border.z + .25F, scene_channels::all));

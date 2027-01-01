@@ -75,7 +75,11 @@ KE_MAP_WINDOW_ORACLE_RECEIPT="$KE_MAP_WINDOW_ORACLE_SAVE/accepted.txt" KE_MAP_WI
 
 The default seeded run visits each family once. There are grids, far walls, third-floor chains,
 seats, paint gaps, strips, room rings, filled ground, transformed floors, portal links, plants, water
-two placements of the same building, and a cave with a ceiling across two patches. The grid varies floor widths, cell sizes, channels and the
+two placements of the same building, a cave with a ceiling across two patches, and floors whose
+large local coordinates cancel with their world translation. The cancelled floors cover powers of
+two in local offset and scale, including a 45-degree turn. Their windows probe the local float
+rounding midpoint and the edge of the posed patch. At world zero the probe uses finite fractional
+steps that the lattice can represent. The grid varies floor widths, cell sizes, channels and the
 patch layout. Its chosen patch corner gives five edges in x, z and the corner together, from
 half a cell before to half a cell after the border. The other families move the corresponding
 border or support point and vary the channel. For each family the output gives the number of

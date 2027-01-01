@@ -145,16 +145,33 @@ SDK. `--database-only` skips the parse:
 ```sh
 python3 -B scripts/check-native-dev-sources.py --database-only
 CLANG_TIDY=/opt/homebrew/opt/llvm/bin/clang-tidy \
-  sh scripts/clang-tidy.sh -p out/build/macos-arm64-dev/lint src/gpu/vulkan/device.cpp
+  python3 -B scripts/tidy-source.py -p out/build/macos-arm64-dev/lint src/gpu/vulkan/device.cpp
 ```
 
-`scripts/clang-tidy.sh` starts it with our configuration and with our own rules, which need a switch that clang-tidy
+`scripts/tidy-source.py` starts it with our configuration and with our own rules, which need a switch that clang-tidy
 calls experimental. Without the switch they are left out in silence. `test_tidy_rules.py` goes red when a new version no
 longer knows the switch or a rule.
 
 `custom-size-into-fewer-bits` finds a `size_t` that goes into fewer bits without a cast. MSVC refuses it (C4267), also
 for a constant such as the size of a `std::array`, where `-Wshorten-64-to-32` keeps silent. Write the cast. Where a size
 can really be too large, check it first.
+
+`custom-noexcept-takes-memory` finds a `noexcept` that ends the program on Windows when memory runs out. There an empty
+`std::map`, `std::set`, `std::list` or unordered container takes memory in its constructor and in its move constructor.
+On the Mac and on Linux it does not. So a constructor of a class that holds one is not `noexcept`, and neither is a
+function that makes one or returns one by value without catching the failure. The class can hold it through members of
+our own, a base class, `std::pair` or `std::array`. For a move constructor write `= default` without `noexcept`, then
+each compiler decides. `std::deque` takes memory there only in a debug build.
+
+A move assignment of these containers takes no memory. A `std::optional` that holds one does, because it makes a new
+container when it was empty. The rule finds that in a move constructor and in a move assignment that is
+`noexcept = default`, for an optional that is a member of the class itself.
+
+It stays silent for an assignment, an `emplace` or a `std::swap` in the body of a function, a `catch` handler, a lambda
+capture, a default argument, a lambda in a default argument or in a written type, a destructor without a written
+`noexcept`, a `noexcept` from a macro, a C array, `std::variant`, `std::tuple`, an optional in a member of a member, and
+a container more than four classes deep. It also reports a container in a `requires` expression or a `typeid`, which
+never runs.
 
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
@@ -8793,7 +8810,7 @@ enumerated. Core queries exercise library loading without initializing any domai
 a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
 the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
-includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs `scripts/clang-tidy.sh` in
+includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs `scripts/tidy-source.py` in
 three parts, each on every third source. [`Test: native-sanitized-linux-x64`](#sanitizer-cache) builds the
 same preset with ASan and UBSan and runs CTest.
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header

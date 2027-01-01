@@ -60,8 +60,8 @@ internal static class WindowGroundFixtures
         BuildingIntent = new(1, [], [], [], []) { Storeys = [new(1, "storey", "Storey", null)] },
     };
 
-    /// <summary>The map without one line of a wall, and without a gate and a hole that stairs name. Nobody can save it, but a building can name what is not there.</summary>
-    internal static MapSurfaceSet Torn() => Build([], "across-high", "west-gate", "gate-hole");
+    /// <summary>The map without some of its records, one line of a wall and a gate and a hole that stairs name unless the test says which. Nobody can save it, but a building can name what is not there.</summary>
+    internal static MapSurfaceSet Torn(params string[] without) => Build([], without.Length == 0 ? ["across-high", "west-gate", "gate-hole"] : without);
     /// <summary>The map with one more wall, whose chains lie on both sides of the ground. No compiler of the ground takes it.</summary>
     internal static MapSurfaceSet Leaning() => Build([Line("slope-low", 0, (0, -3), (2, -3)), Line("slope-high", 300, (0, 4), (2, 4)), Strip("slope", "slope-low", "slope-high", Far)]);
     internal static MapSurfaceSet All() => Build([]);

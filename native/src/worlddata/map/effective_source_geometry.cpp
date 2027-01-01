@@ -206,26 +206,12 @@ membership_rect patch_extent(const fp::FpScope& scope, const ground_frame& frame
     return bounds.bounds().value_or(membership_rect{});
 }
 
-bool lacks_a_part(const topology_record& record, const record_places& places) {
-    const bool wall = std::holds_alternative<wall_strip>(record.value);
-    bool lacks = false;
-    visit_carriers(record, [&](const record_ref& reference) {
-        if (lacks || !places.read(reference.anchor))
-            return;
-        const auto* part = places.stored(reference);
-        lacks = !part || (wall && !std::holds_alternative<boundary_chain>(part->value));
-    });
-    return lacks;
-}
-
 std::optional<membership_rect> record_extent(const fp::FpScope& scope, const topology_record& record,
                                              const record_places& places) {
-    if (lacks_a_part(record, places))
-        return std::nullopt;
     if (const auto* wall = std::get_if<wall_strip>(&record.value)) {
         bounds_accumulator bounds;
         for (const auto& line : {wall->lower_chain, wall->upper_chain})
-            if (const auto* chain = places.stored(line))
+            if (const auto* chain = places.stored(line); chain && std::holds_alternative<boundary_chain>(chain->value))
                 bounds.add(record_extent(scope, *chain, places));
         return bounds.bounds();
     }

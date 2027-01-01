@@ -3,6 +3,7 @@
 #include "floor_places.hpp"
 #include "folder_reading.hpp"
 #include "folder_row_form.hpp"
+#include "folder_square_ground.hpp"
 #include "scene_source.hpp"
 
 #include <cstddef>
@@ -43,39 +44,11 @@ template <typename Value> using row_answer = std::variant<Value, not_loaded>;
 
 [[nodiscard]] bool touches(const scene_box& left, const scene_box& right) noexcept;
 
-/// A patch of a square in the types of format 9.
-struct folder_patch {
-    folder_patch(square_place square, surface_patch content, std::string name)
-        : home(square), patch(std::move(content)), id(std::move(name)) {}
-
-    square_place home;
-    surface_patch patch;
-    std::string id;
-    /// The length of its row, which is also that of its file in format 9.
-    std::uint64_t source_bytes = 0;
-    /// The row that a scene has for it, with its digest.
-    scene_resource resource;
-
-    [[nodiscard]] patch_key_view key() const noexcept { return patch.data().key; }
-};
-
 /// The squares of everything that a scene can find in a box. Every question about a box takes them from here.
 [[nodiscard]] square_window squares_touched(const scene_box& box) noexcept;
 /// The squares that a patch covers, from its box and the scale of its floor. A record that touches the patch stands in
 /// one of them or has a row there.
 [[nodiscard]] square_window squares_under(const scene_box& patch, double scale) noexcept;
-
-/// The ground of one square, and the floors and transforms that stand in it.
-struct square_ground {
-    square_place place;
-    std::vector<std::unique_ptr<const root_surface>> floor_rows;
-    std::vector<map_surface> floors;
-    std::unique_ptr<const root_block> transforms;
-    std::unique_ptr<const root_block> storeys;
-    /// In the order of their keys.
-    std::vector<std::unique_ptr<folder_patch>> patches;
-    std::uint64_t bytes = 0;
-};
 
 /// The answers of a map folder to the questions of a scene about the ground of the map, out of the squares that are
 /// loaded. It loads nothing.
@@ -135,9 +108,6 @@ class folder_scene_rows {
 
     [[nodiscard]] const known_name* known(std::string_view name) const noexcept;
     [[nodiscard]] row_answer<const square_ground*> ground_named(thing_kind kind, std::string_view id);
-    /// Charges what it takes, bytes of the answer included.
-    [[nodiscard]] std::unique_ptr<square_ground> decoded(const loaded_square& square);
-    void place_patches(square_ground& ground) const;
     /// Charges the lists of one kind that an answer builds. They die before the next one, so the longest ones count.
     void list_room(std::uint64_t& longest, std::uint64_t bytes);
 

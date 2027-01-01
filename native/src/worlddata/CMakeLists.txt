@@ -2051,7 +2051,7 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
     map/plant_binding_band.cpp map/plant_compact_budget.cpp map/plant_dependencies.cpp
     map/plant_ledger.cpp map/scene_plant_area.cpp map/scene_plant_chunk.cpp map/scene_plant_input.cpp
     map/folder_ground.cpp map/folder_read_files.cpp map/folder_reading.cpp map/folder_root.cpp map/folder_scene_loads.cpp
-    map/folder_scene_owners.cpp map/folder_scene_rows.cpp map/folder_scene_source.cpp
+    map/folder_scene_owners.cpp map/folder_scene_rows.cpp map/folder_scene_source.cpp map/folder_square_ground.cpp
     map/folder_square_capture.cpp
     map/scene_manifest.cpp map/window_inputs.cpp map/window_owner.cpp map/window_plants.cpp map/window_preparation.cpp
     map/plant_chunk_summary.cpp map/plant_row_bounds.cpp

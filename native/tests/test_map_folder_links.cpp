@@ -425,7 +425,7 @@ TEST_CASE("the floors of a plant layer and the room of a storey count behind a b
                      R"(["in",1,-1,"record","b/room-domain",)"},
          }) {
         CAPTURE(far.row);
-        const auto map = map_in(changed(yard(), far.change));
+        const auto map = map_in(with_floor_digests(changed(yard(), far.change)));
         const auto models = models_of("yard");
         folder_budget budget;
         const auto files = written(*map, models, budget);
@@ -507,7 +507,7 @@ std::string far_links() {
 }
 
 TEST_CASE("a link stands beside everything that it names") {
-    const auto map = map_in(far_links());
+    const auto map = map_in(with_floor_digests(far_links()));
     const auto lease = map->lease();
     std::vector<ground_surface> surfaces;
     for (const auto& surface : lease.picture().surfaces)

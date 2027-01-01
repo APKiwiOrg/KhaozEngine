@@ -439,6 +439,7 @@ map_edit world::next_edit() {
         auto& chain = named(floor->get("records"), "village-cave-east-lower");
         for (auto& point : chain.get("vertices").elements())
             point.set("heightUnits", row::integer(-500 + static_cast<int>(random_.below(15))));
+        renew_digest(document_, "cave-floor");
         return describe(edit_kind::move_chain);
     }
     case 7: {

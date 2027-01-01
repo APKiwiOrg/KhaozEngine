@@ -136,8 +136,8 @@ std::string many_homes() {
     // The object that the building left behind now stands in another square than the building.
     map = changed(std::move(map), {R"("id":"b/doorway","kind":"doorway","x":14.486716)",
                                    R"("id":"b/doorway","kind":"doorway","x":100.25)"});
-    return changed(std::move(map), {R"("ownerId":"b/doorway","transform":{"x":14.486716729702172)",
-                                    R"("ownerId":"b/doorway","transform":{"x":100.25)"});
+    return with_floor_digests(changed(std::move(map), {R"("ownerId":"b/doorway","transform":{"x":14.486716729702172)",
+                                                       R"("ownerId":"b/doorway","transform":{"x":100.25)"}));
 }
 
 /// A second layer of plants with one plant in each of two chunks of one region.

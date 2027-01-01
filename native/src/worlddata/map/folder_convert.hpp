@@ -36,7 +36,17 @@ enum class convert_fault : std::uint8_t {
     plant_fanout,
     plant_rule_work,
     /// The finished map does not open as a whole, or it is not the map that went in.
-    self_check
+    self_check,
+    /// A floor states another digest than its patches have, so its rows were changed without a save. A save of C#
+    /// writes the digest anew.
+    changed_floor
+};
+
+struct changed_floor {
+    std::string id;
+    std::string stated;
+    /// The digest of the floor with its patches, empty when none can be made.
+    std::string actual;
 };
 
 struct convert_failure {
@@ -54,6 +64,8 @@ struct convert_failure {
     std::optional<link_gap> gap{};
     /// Every name in the map that nobody has, when one of them is the reason.
     std::shared_ptr<const missing_names> missing{};
+    /// Every floor with another digest than its patches have, also when a missing name is the reason.
+    std::shared_ptr<const std::vector<changed_floor>> floors{};
 
     [[nodiscard]] std::string_view name() const noexcept { return subject.view(); }
 };

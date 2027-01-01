@@ -444,27 +444,36 @@ std::shared_ptr<const missing_names> missing_in(map_links* links, const rows& ga
     return std::make_shared<const missing_names>(std::move(links->missing));
 }
 
-/// Gives every row its square. A map in which rows name nothing is refused with all of them.
+/// Gives every row its square. A map in which rows name nothing or floors were changed is refused with all of them.
 void place_rows(rows& gathered, map_links* links) {
     gathered.know(links);
+    gathered.order_patches();
+    const auto floors = gathered.changed_floors();
     try {
         gathered.route_patches();
         gathered.route_things();
     } catch (conversion::conversion_refused& error) {
         if (error.detail.fault == convert_fault::missing_target) {
             error.detail.missing = missing_in(links, gathered);
+            error.detail.floors = floors;
             if (links != nullptr)
                 error.detail.cause = links->refused;
         }
         throw;
     }
     const auto missing = missing_in(links, gathered);
+    if (!missing && floors) {
+        auto answer = failure(convert_fault::changed_floor, "surface", floors->front().id);
+        answer.floors = floors;
+        throw conversion::conversion_refused(std::move(answer));
+    }
     if (!missing)
         return;
     const auto& first = missing->names.front();
     auto answer = failure(convert_fault::missing_target, name_of(first.row), first.name, first.square);
     answer.target = check_target{name_of(first.target), std::string_view(first.target_name)};
     answer.missing = missing;
+    answer.floors = floors;
     answer.cause = links->refused;
     throw conversion::conversion_refused(std::move(answer));
 }

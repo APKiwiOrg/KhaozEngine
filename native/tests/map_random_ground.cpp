@@ -148,12 +148,12 @@ void refresh_surface(const row& document, row& surface) {
     digest_surface(surface, std::move(digests));
 }
 
-row& outdoor_surface(row& document) {
+row& surface_named(row& document, std::string_view id) {
     auto& surfaces = document.get("surfaces").elements();
     const auto found =
-        std::ranges::find_if(surfaces, [](const auto& surface) { return surface.get("id").text() == outdoor_floor; });
+        std::ranges::find_if(surfaces, [&](const auto& surface) { return surface.get("id").text() == id; });
     if (found == surfaces.end())
-        throw std::logic_error("The yard fixture needs its exterior");
+        throw std::logic_error("The yard fixture needs the floor " + std::string(id));
     return *found;
 }
 
@@ -195,7 +195,7 @@ void cover_exterior(row& document, ground_rectangle bounds) {
 
 void cover_every_square(row& document, ground_rectangle bounds) {
     constexpr int strip = 4;
-    auto& exterior = outdoor_surface(document);
+    auto& exterior = surface_named(document, outdoor_floor);
     auto& patches = document.get("surfacePatches").elements();
     const auto original = std::ranges::find_if(
         patches, [](const auto& value) { return value.get("key").get("surfaceId").text() == outdoor_floor; });
@@ -215,6 +215,8 @@ void cover_every_square(row& document, ground_rectangle bounds) {
     refresh_surface(document, field);
     document.get("surfaces").elements().push_back(std::move(field));
 }
+
+void renew_digest(row& document, std::string_view floor) { refresh_surface(document, surface_named(document, floor)); }
 
 row ground_strip(const row& sample) {
     auto document =
@@ -255,8 +257,6 @@ row& exterior_origin(row& document) {
         throw std::logic_error("The ground edit needs the east exterior patch");
     return *ours;
 }
-
-void refresh_exterior(row& document) { refresh_surface(document, outdoor_surface(document)); }
 
 constexpr int far_slot = 5;
 
@@ -304,7 +304,7 @@ void feather_exterior(row& document) {
         throw std::logic_error("The paint edit needs valid packed cells");
     cells.at(cell + offsetof(surface_cell, flags)) ^= static_cast<std::byte>(cell_feather_overlay);
     ours.set("cells", row::text(encode_base64(cells)));
-    refresh_exterior(document);
+    renew_digest(document, outdoor_floor);
 }
 
 TEST_CASE("feathering one cell changes paint without changing ground or solid" *
@@ -341,7 +341,7 @@ void sculpt_ground(row& document, bool corner) {
     auto& ours = exterior_origin(document);
     const auto typed = row_form::read_patch(ours.json());
     const auto rectangle = typed.data().rectangle;
-    const auto& frame = outdoor_surface(document).get("frame");
+    const auto& frame = surface_named(document, outdoor_floor).get("frame");
     const auto metres = std::stoi(frame.get("cellUnitMetres").get("numerator").json());
     // With a patch for each square this is its last column, where the second floor begins.
     const auto x = std::min((corner ? 64 : 60) / metres, rectangle.min_x + rectangle.width - 1);
@@ -361,7 +361,7 @@ void sculpt_ground(row& document, bool corner) {
     ours.set("heights", row::text(encode_base64(heights)));
     ours.set("cells", row::text(encode_base64(cells)));
 
-    refresh_exterior(document);
+    renew_digest(document, outdoor_floor);
 }
 
 void add_editable_floor(row& document) {

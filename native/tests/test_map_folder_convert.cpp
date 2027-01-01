@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <ostream>
@@ -326,7 +327,7 @@ TEST_CASE("a patchless indoor floor follows its moved parent patch in either sur
     };
     for (const auto& ordering :
          {std::string(parent).append(",").append(child), std::string(child).append(",").append(parent)}) {
-        const auto result = convert(add_rows(source, {"surfaces", ordering}));
+        const auto result = convert(with_floor_digests(add_rows(source, {"surfaces", ordering})));
         if (const auto* failed = std::get_if<convert_failure>(&result)) {
             CAPTURE(static_cast<int>(failed->fault));
             CAPTURE(failed->kind.view());
@@ -342,8 +343,6 @@ TEST_CASE("a patchless indoor floor follows its moved parent patch in either sur
         REQUIRE(found != converted.files.end());
         const square_place expected{1, 0};
         CHECK(found->name.place == expected);
-        // Both floors come without a digest, so nothing about them is only agreed.
-        CHECK(compared(converted).of(check_kind::surface).equal == 2);
     }
 
     const auto corrupt_child = changed(child, {R"("slotX":"0")", R"("slotX":"1")"});
@@ -355,6 +354,47 @@ TEST_CASE("a patchless indoor floor follows its moved parent patch in either sur
     const auto missing = error->target.value_or(check_target{});
     CHECK(missing.kind.view() == "record");
     CHECK(missing.name.view() == "perch-room");
+    // What else would stop the map comes with the first answer.
+    REQUIRE(error->floors != nullptr);
+    CHECK(error->floors->size() == 2);
+}
+
+TEST_CASE("a floor that states another digest than its patches have is refused, in one file and in tiles") {
+    const auto source = std::filesystem::path("fixtures/map/maps/yard");
+    const std::string other(64, '0');
+    std::vector<changed_floor> changes;
+    const auto right = open_map::from_file((source / "whole.json").string());
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(right));
+    const auto lease = std::get<std::unique_ptr<open_map>>(right)->lease();
+    for (const auto& floor : lease.picture().root->surfaces())
+        if (floor.id == "cave-floor" || floor.id == "ledge")
+            changes.push_back({floor.id.value_or(""), other, floor.semantic_sha256.value_or("")});
+    REQUIRE(changes.size() == 2);
+
+    const map_trace::scratch_folder folder;
+    std::filesystem::copy(source, folder.path, std::filesystem::copy_options::recursive);
+    for (const std::string_view name : {"whole.json", "tiled/map.json"}) {
+        auto text = read_bytes(folder.path / name);
+        for (const auto& change : changes)
+            text = changed(std::move(text), {change.actual, other});
+        std::ofstream(folder.path / name, std::ios::binary) << text;
+    }
+    const auto models = models_of("yard");
+    for (const auto& opened : {open_map::from_file((folder.path / "whole.json").string()),
+                               open_map::from_folder((folder.path / "tiled").string())}) {
+        REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+        folder_budget budget;
+        const auto answer = convert_folder(*std::get<std::unique_ptr<open_map>>(opened), models, budget);
+        const auto* refused = std::get_if<convert_failure>(&answer);
+        REQUIRE(refused != nullptr);
+        CHECK(refused->fault == convert_fault::changed_floor);
+        CHECK(refused->kind.view() == "surface");
+        CHECK(refused->name() == changes.front().id);
+        REQUIRE(refused->floors != nullptr);
+        CHECK(std::ranges::equal(*refused->floors, changes, [](const changed_floor& a, const changed_floor& b) {
+            return a.id == b.id && a.stated == b.stated && a.actual == b.actual;
+        }));
+    }
 }
 
 TEST_SUITE_END();

@@ -7745,7 +7745,7 @@ parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes the
 loads their squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files.
 Each expects the fault, the file and the line. `worlddata.MapFolderConvert` converts every public map, compares
 every file byte for byte and checks the digest of each patch untouched by footprint relocation. It also accounts for
-every format 9 document member. `worlddata.MapFolderConvertSeeds` compares all files of 12 seeded
+every format 9 document member, and refuses floors that state another digest than their patches have. `worlddata.MapFolderConvertSeeds` compares all files of 12 seeded
 maps with the independent format writer, including a number above 2^43 on its legacy number page.
 `worlddata.MapFolderConvertPlants` checks settings-surface masks, the authored product grid,
 empty reached regions, and the named plant fan-out refusal.

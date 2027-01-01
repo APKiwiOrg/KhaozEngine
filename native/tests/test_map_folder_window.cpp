@@ -14,6 +14,7 @@
 
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/folder_reading.hpp"
+#include "worlddata/map/folder_refusal.hpp"
 #include "worlddata/map/folder_root.hpp"
 #include "worlddata/map/folder_scene_loads.hpp"
 #include "worlddata/map/folder_scene_rows.hpp"
@@ -1224,6 +1225,16 @@ TEST_CASE("a window of a map folder ends with the file that is damaged, and read
     CHECK(reason_of(damaged.detail).path().view() == ground);
     // Who asks again hears the same, and not that nothing stands there.
     CHECK_THROWS_AS(static_cast<void>(before->patch("floor/0/-1")), scene_refused);
+    // The squares themselves say it too, to everybody who takes this one.
+    folder_budget budget;
+    const auto folder = map_folder::open(copy.place(), budget);
+    REQUIRE(std::holds_alternative<map_folder>(folder));
+    folder_squares squares(std::get<map_folder>(folder), budget);
+    folder_reading reading(squares, budget);
+    CHECK(squares.load(square_place{0, 0}).has_value());
+    for (std::size_t time = 0; time < 2; ++time)
+        CHECK_THROWS_AS(static_cast<void>(reading.take({0, 0}, square_part::ground)), folder_refused);
+    CHECK(reading.read().size() == 1);
 
     // The squares around a window come with its first batch. Nobody asks for one of them in a window without ground, so
     // its damage ends only the window that has a patch there.

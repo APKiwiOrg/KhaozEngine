@@ -237,13 +237,18 @@ public sealed partial class PathFollower
         {
             if (retainCompleteTerminal && _path.Status == NavPathStatus.Complete && _index == waypoints.Count - 1)
                 return true;
-            _index++;
-            WaypointsPassed++;
+            GoOnToNextWaypoint();
         }
 
         return retainCompleteTerminal && _path.Status == NavPathStatus.Complete
             && _index == waypoints.Count && _index > 0
             && waypoints[_index - 1].Kind == NavWaypointKind.Drop;
+    }
+
+    void GoOnToNextWaypoint()
+    {
+        _index++;
+        WaypointsPassed++;
     }
 
     // The level is asked last, because over the blocks of a path world it is a question of its own.

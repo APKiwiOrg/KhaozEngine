@@ -2110,7 +2110,7 @@ set_property(SOURCE map/folder_convert.cpp map/folder_check.cpp map/folder_links
 target_sources(khaoz_native_worlddata_objects PRIVATE map/canonical_text.cpp map/folder_answers.cpp map/folder_areas.cpp map/folder_buildings.cpp map/folder_child_links.cpp map/folder_homes.cpp map/folder_page_set.cpp map/folder_page_sources.cpp map/folder_reach.cpp map/folder_refusal.cpp
     map/folder_digests.cpp map/folder_lines.cpp map/folder_name_pages.cpp map/folder_names.cpp map/folder_pages.cpp map/folder_pieces.cpp map/folder_row_form.cpp map/folder_settings.cpp
     map/folder_shapes.cpp map/folder_source.cpp map/folder_squares.cpp map/folder_writing.cpp map/map_folder.cpp map/model_digests.cpp map/thing_digests.cpp
-    map/folder_library.cpp map/opened_folder.cpp map/shared_pieces.cpp map/square_store.cpp)
+    map/folder_library.cpp map/opened_folder.cpp map/reach_rows.cpp map/shared_pieces.cpp map/square_store.cpp)
 set_property(SOURCE map/folder_lines.cpp map/folder_name_pages.cpp map/folder_row_form.cpp map/folder_settings.cpp map/folder_writing.cpp
         map/folder_page_set.cpp map/folder_pages.cpp map/folder_scene_rows.cpp map/floor_places.cpp map/map_folder.cpp
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
@@ -2138,7 +2138,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_names.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapFolderDigests 9 --test-suite=map_folder_digests)
     khaoz_add_doctest(worlddata.MapFolderRead 12 --test-suite=map_folder_read)
-    khaoz_add_doctest(worlddata.MapFolderLibrary 11 --test-suite=map_folder_library)
+    khaoz_add_doctest(worlddata.MapFolderLibrary 12 --test-suite=map_folder_library)
     khaoz_add_doctest(worlddata.MapFolderDamage 9 --test-suite=map_folder_damage)
     khaoz_add_doctest(worlddata.MapFolderSquares 15 --test-suite=map_folder_squares)
     khaoz_add_doctest(worlddata.MapFolderWriting 4 --test-suite=map_folder_writing)
@@ -2153,7 +2153,11 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderLinks 18 --test-suite=map_folder_links)
     set_tests_properties(worlddata.MapFolderConvertPlants worlddata.MapFolderCheck worlddata.MapFolderConvertScene worlddata.MapFolderLinks PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_sources(khaoz_native_map_seed_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_seeds.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_values.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_values.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_reach_rows_seeds.cpp")
+    khaoz_add_doctest(worlddata.MapReachRowsSeeds 2 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_reach_rows_seeds)
+    set_tests_properties(worlddata.MapReachRowsSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapFolderValueSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_folder_value_seeds)
     set_tests_properties(worlddata.MapFolderValueSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -2170,6 +2174,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_library_memory.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_reach_rows_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_allocations.cpp")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_allocations.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
@@ -2180,7 +2185,9 @@ if(BUILD_TESTING)
         --test-suite=map_folder_memory)
     khaoz_add_doctest(worlddata.MapFolderLibraryMemory 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_folder_library_memory)
-    set_tests_properties(worlddata.MapFolderLibraryMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.MapReachRowsMemory 4 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_reach_rows_memory)
+    set_tests_properties(worlddata.MapFolderLibraryMemory worlddata.MapReachRowsMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     set_tests_properties(worlddata.MapFolderDigests worlddata.MapFolderRead worlddata.MapFolderLibrary worlddata.MapFolderDamage
         worlddata.MapFolderSquares worlddata.MapFolderWriting worlddata.MapFolderConvert worlddata.MapFolderPages worlddata.MapFolderBorder worlddata.MapFolderDense worlddata.MapFolderNames worlddata.MapFolderWindow worlddata.MapFolderMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/unpacked-marker.tsv"

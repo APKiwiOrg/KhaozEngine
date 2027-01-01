@@ -285,6 +285,7 @@ worlddata.MapRoomDoors
 worlddata.TilesTextHash
 worlddata.MapFolderDigests
 worlddata.MapFolderRead
+worlddata.MapFolderLibrary
 worlddata.MapFolderDamage
 worlddata.MapFolderSquares
 worlddata.MapFolderWriting
@@ -303,3 +304,6 @@ worlddata.MapFolderBorder
 worlddata.MapFolderDense
 worlddata.MapFolderNames
 worlddata.MapFolderMemory
+worlddata.MapFolderLibraryMemory
+worlddata.MapReachRowsMemory
+worlddata.MapReachRowsSeeds

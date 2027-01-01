@@ -7579,6 +7579,7 @@ logging to print a specific underlying render stream.
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
 | `folder_library`, `opened_folder` | one folder for all its windows: the newest revision that a window has opened, with what each window needs once |
 | `square_store`, `shared_pieces`, `held_piece` | the pages and pieces that windows share, and what one window holds and pays of them |
+| `retained_reach_rows` | the ordered rows and text that a finished window keeps for the squares it read from a reach page |
 | `folder_convert` | converts an open format 9 map with its checked models into all format 10 files in memory |
 | `folder_links` | every name in a format 9 map with the place of what it means, and what each thing covers |
 | `folder_check`, `folder_check_rows`, `folder_check_squares`, `folder_check_links` | opens finished files as one whole map and compares it with the format 9 map that they come from, value by value, then the square of each row by the table of the format, then the names and boxes with what the pages say |
@@ -7631,6 +7632,10 @@ length and hash and the hash of `map.json`. No window of `folder_scene_loads` us
 - **A neighbour never decides whether a window opens.** Each window charges what it would have charged alone: the most
   that reading the file takes at one moment, and then what stays of it. So two windows over one square count it twice in
   their budgets. `counts()` of the store counts it once.
+- **A reach page is shared while windows read it.** Its hash covers the whole file. `retained_reach_rows::keep` charges and
+  copies the ordered rows and their text for the selected squares while the page is still charged. It then releases
+  the page and its charge. An unread square has no view. A square that was read can have an empty view, including in
+  a region with no reach page. A later window reads the file again if no window still holds the full page.
 - **No lock is held while a file is read.** Two windows that want the same file at the same moment both read it. The
   second one throws its own away and takes the piece of the first, so it is never held twice. `read_twice` counts that.
 - **A window holds one revision.** All hashes come from the pages of its `opened_folder`. At its end it asks
@@ -7647,6 +7652,9 @@ length and hash and the hash of `map.json`. No window of `folder_scene_loads` us
 `worlddata.MapFolderLibrary` stops a save after each of its steps, compares windows alone and beside others over a row
 of limits, and opens windows on several threads. `worlddata.MapFolderLibraryMemory` holds the charges against the real
 memory and lets every allocation fail once.
+`worlddata.MapReachRowsSeeds` compares four kinds of reach rows across the public maps and a generated map with 256
+floors. `worlddata.MapReachRowsMemory` checks the retained allocation and the budget for keeping the whole page and
+the copied rows at the same time.
 
 A row is checked by the readers and writers that format 9 has for its type. It is read and written again, and other bytes
 are `malformed`. So a value that format 9 refuses is refused here too. Rows are read in parts of 64 KiB, and each

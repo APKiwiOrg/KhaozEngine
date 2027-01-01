@@ -199,6 +199,20 @@ struct word {
 
 TEST_SUITE_BEGIN("map_folder_library");
 
+TEST_CASE("opening a folder without models names the missing models") {
+    constexpr std::string_view directory = "fixtures/map/format-10/yard";
+    folder_library library(std::string(directory), {});
+    folder_budget budget;
+    const auto direct = opened_folder::open(directory, {}, budget.left());
+    const auto shared = library.open(budget);
+    for (const auto* failure : {std::get_if<folder_failure>(&direct), std::get_if<folder_failure>(&shared)}) {
+        REQUIRE(failure != nullptr);
+        CHECK(failure->fault == folder_fault::missing_target);
+        CHECK(failure->file == folder_file{folder_kind::models});
+    }
+    CHECK(budget.used() == 0);
+}
+
 TEST_CASE("windows of one folder share every file, and the last one lets it go") {
     for (const auto& name : public_maps()) {
         CAPTURE(name);

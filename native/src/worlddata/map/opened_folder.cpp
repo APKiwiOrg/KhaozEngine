@@ -50,6 +50,8 @@ folder_answer<std::shared_ptr<const opened_folder>> opened_folder::open(std::str
                                                                         std::shared_ptr<const verified_assets> models,
                                                                         std::uint64_t limit) noexcept {
     return folder_guarded({folder_kind::world}, [&]() -> folder_answer<std::shared_ptr<const opened_folder>> {
+        if (!models)
+            return folder_failure{folder_fault::missing_target, {folder_kind::models}};
         folder_budget budget(limit);
         auto source = taken(folder_source::open(directory));
         auto map = taken(map_folder::open(directory, budget));

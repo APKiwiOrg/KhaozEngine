@@ -28,6 +28,14 @@ template <typename Content> class held_piece {
             throw budget_exceeded{};
         kept_ = cost.kept;
     }
+    /// Admits an owned piece before making it and rolls back the charge if making it fails.
+    template <typename Make>
+    [[nodiscard]] static held_piece make_owned(std::uint64_t bytes, folder_budget& budget, const Make& make) {
+        held_piece owned({}, {bytes, bytes}, budget);
+        owned.content_ = make();
+        return owned;
+    }
+
     held_piece(const held_piece&) = delete;
     held_piece& operator=(const held_piece&) = delete;
     held_piece(held_piece&& other) noexcept

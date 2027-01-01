@@ -27,6 +27,17 @@ even when no format 9 window changes. An unchanged authored document
 does not trigger an invalidation check. The final hand edit checks the
 expected result in both formats.
 
+Two more cases edit eight worlds each in the same way:
+
+- `worlddata.MapRandomFarSeeds`: the outdoor room stands in a patch a kilometre
+  away from the ground that names it. Beside it stands a chain on another surface,
+  or a wall whose two chains stand in two other patches.
+- `worlddata.MapRandomFullSeeds`: every square has a patch of ground with cells of
+  1 m, and beside it a strip of a second floor. Each patch has an outline of the
+  outdoor room. A format 9 window on such ground needs more than the 32 page reads
+  of the default, so these windows may make 128
+  ([#2573](https://github.com/APKiwiOrg/KhaozEngine/issues/2573)).
+
 Every regular window has to open, and a refused one fails its seed. The edit
 table identifies the old and new subjects of each operation. A required edit
 must change a window, and each required kind must do so in the part that

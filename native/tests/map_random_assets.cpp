@@ -217,18 +217,19 @@ const prefab_variant* linked_prefabs::for_seed(std::uint64_t seed) const {
     case 2:
         return &strip_;
     case 3:
-        return &overlap_;
+        // This model names the outdoor room in its first place.
+        return has_far_outdoors(seed) ? nullptr : &overlap_;
     default:
         return nullptr;
     }
 }
 
-std::vector<asset_file> renamed_resource_files(std::string_view old_name, std::string_view new_name) {
+std::vector<asset_file> renamed_resource_files(const resource_rename& names) {
     auto manifest = fixture("manifest");
     const auto rename = [&](row& list) {
         for (auto& id : list.elements())
-            if (id.text() == old_name)
-                id = row::text(new_name);
+            if (id.text() == names.from)
+                id = row::text(names.to);
     };
     for (auto& asset : manifest.get("assets").elements()) {
         rename(asset.get("lightResourceIds"));
@@ -236,15 +237,15 @@ std::vector<asset_file> renamed_resource_files(std::string_view old_name, std::s
     }
     for (auto& resource : manifest.get("resources").elements()) {
         auto& pin = resource.get("reference");
-        if (pin.get("id").text() == old_name)
-            pin.set("id", row::text(new_name));
+        if (pin.get("id").text() == names.from)
+            pin.set("id", row::text(names.to));
         rename(resource.get("dependencies"));
     }
     std::vector<asset_file> files;
-    if (old_name == "deck-support") {
+    if (names.from == "deck-support") {
         auto hut = map_prefab_inventory_trace::file("fixtures/map/maps/yard/assets/hut");
         const std::string from = "/deck-support/";
-        const std::string to = "/" + std::string(new_name) + "/";
+        const std::string to = "/" + std::string(names.to) + "/";
         for (std::size_t at = 0; (at = hut.find(from, at)) != std::string::npos; at += to.size())
             hut.replace(at, from.size(), to);
         pin_resource(resource_named(manifest, "hut"), {"hut", "assets/hut", digest(hut)});

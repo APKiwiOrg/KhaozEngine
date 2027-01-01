@@ -36,6 +36,9 @@ using namespace khaoz::worlddata::map;
 constexpr int slot_cells = 64;
 constexpr int cell_metres = 4;
 
+constexpr std::string_view outdoor_floor = "exterior";
+constexpr std::string_view second_floor = "field";
+
 struct patch_extent {
     int slot_x;
     int slot_z;
@@ -43,12 +46,14 @@ struct patch_extent {
     int z;
     int width;
     int depth;
+    std::string_view floor = outdoor_floor;
 };
 
-row patch_key(int x, int z) {
-    auto key = row::read(R"({"surfaceId":"exterior","slotX":"0","slotZ":"0"})");
-    key.set("slotX", row::text(std::to_string(x)));
-    key.set("slotZ", row::text(std::to_string(z)));
+row patch_key(const patch_extent& area) {
+    auto key = row::read(R"({"surfaceId":"","slotX":"0","slotZ":"0"})");
+    key.set("surfaceId", row::text(area.floor));
+    key.set("slotX", row::text(std::to_string(area.slot_x)));
+    key.set("slotZ", row::text(std::to_string(area.slot_z)));
     return key;
 }
 
@@ -56,10 +61,11 @@ row footprint(const patch_extent& area) {
     auto record = row::read(R"({"type":"footprint","id":"exterior-domain","space":{"id":"exterior",
         "anchor":{"surfaceId":"exterior","slotX":"0","slotZ":"0"}},"lattice":{},"slotCells":[],
         "lower":{"kind":0,"surfaceId":"exterior","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}})");
-    if (area.slot_x != 0 || area.slot_z != 0)
-        record.set("id",
-                   row::text("exterior-domain/" + std::to_string(area.slot_x) + "/" + std::to_string(area.slot_z)));
-    record.set("lattice", patch_key(area.slot_x, area.slot_z));
+    if (area.floor != outdoor_floor || area.slot_x != 0 || area.slot_z != 0)
+        record.set("id", row::text(std::string(area.floor) + "-domain/" + std::to_string(area.slot_x) + "/" +
+                                   std::to_string(area.slot_z)));
+    record.set("lattice", patch_key(area));
+    record.get("lower").set("surfaceId", row::text(area.floor));
     auto& cells = record.get("slotCells").elements();
     cells.reserve(static_cast<std::size_t>(area.width) * static_cast<std::size_t>(area.depth));
     for (int z = area.z; z < area.z + area.depth; ++z)
@@ -87,7 +93,7 @@ row patch(const patch_extent& area, const row& outdoors) {
     auto result = row::read(R"({"key":{},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,
                                 "heights":"","cells":"","presence":"","cornerDependencies":[],
                                 "edgeSubdivisions":[],"records":[]})");
-    result.set("key", patch_key(area.slot_x, area.slot_z));
+    result.set("key", patch_key(area));
     result.set("cellMinX", row::integer(area.x));
     result.set("cellMinZ", row::integer(area.z));
     result.set("width", row::integer(area.width));
@@ -102,7 +108,7 @@ row patch(const patch_extent& area, const row& outdoors) {
     result.set("cells", row::text(khaoz::worlddata::encode_base64(cells)));
     result.set("presence", row::text(khaoz::worlddata::encode_base64(presence)));
     auto& records = result.get("records").elements();
-    if (area.slot_x == 0 && area.slot_z == 0)
+    if (area.floor == outdoor_floor && area.slot_x == 0 && area.slot_z == 0)
         records.push_back(outdoors);
     records.push_back(footprint(area));
     return result;
@@ -126,6 +132,29 @@ void digest_surface(row& surface, std::vector<patch_digest> digests) {
         surface.set("semanticSha256", row::text(*digest));
     else
         throw std::logic_error("Could not digest the generated ground surface");
+}
+
+void refresh_surface(const row& document, row& surface) {
+    const auto id = surface.get("id").text();
+    std::vector<patch_digest> digests;
+    for (const auto& patch : document.get("surfacePatches").elements()) {
+        if (patch.get("key").get("surfaceId").text() != id)
+            continue;
+        const auto parsed = row_form::read_patch(patch.json());
+        const auto key = parsed.data().key;
+        digests.push_back(
+            {{id, key.slot_x, key.slot_z}, std::get<khaoz::worlddata::digest256>(surface_patch_digest(parsed))});
+    }
+    digest_surface(surface, std::move(digests));
+}
+
+row& outdoor_surface(row& document) {
+    auto& surfaces = document.get("surfaces").elements();
+    const auto found =
+        std::ranges::find_if(surfaces, [](const auto& surface) { return surface.get("id").text() == outdoor_floor; });
+    if (found == surfaces.end())
+        throw std::logic_error("The yard fixture needs its exterior");
+    return *found;
 }
 
 } // namespace
@@ -162,6 +191,29 @@ void cover_exterior(row& document, ground_rectangle bounds) {
         }
     }
     digest_surface(*exterior, std::move(digests));
+}
+
+void cover_every_square(row& document, ground_rectangle bounds) {
+    constexpr int strip = 4;
+    auto& exterior = outdoor_surface(document);
+    auto& patches = document.get("surfacePatches").elements();
+    const auto original = std::ranges::find_if(
+        patches, [](const auto& value) { return value.get("key").get("surfaceId").text() == outdoor_floor; });
+    if (original == patches.end())
+        throw std::logic_error("The yard fixture needs its exterior");
+    const auto outdoors = original->get("records").elements().front();
+    patches.erase(original);
+    for (int z = -bounds.max_z / slot_cells; z < -bounds.min_z / slot_cells; ++z)
+        for (int x = bounds.min_x / slot_cells; x < bounds.max_x / slot_cells; ++x) {
+            patches.push_back(patch({x, z, 0, 0, slot_cells - strip, slot_cells}, outdoors));
+            patches.push_back(patch({x, z, slot_cells - strip, 0, strip, slot_cells, second_floor}, outdoors));
+        }
+    exterior.get("frame").get("cellUnitMetres").set("numerator", row::integer(1));
+    auto field = exterior;
+    field.set("id", row::text(second_floor));
+    refresh_surface(document, exterior);
+    refresh_surface(document, field);
+    document.get("surfaces").elements().push_back(std::move(field));
 }
 
 row ground_strip(const row& sample) {
@@ -204,23 +256,38 @@ row& exterior_origin(row& document) {
     return *ours;
 }
 
-void refresh_exterior(row& document) {
-    auto& patches = document.get("surfacePatches").elements();
-    std::vector<patch_digest> digests;
-    for (const auto& patch : patches) {
-        if (patch.get("key").get("surfaceId").text() != "exterior")
-            continue;
-        const auto parsed = row_form::read_patch(patch.json());
-        const auto key = parsed.data().key;
-        digests.push_back({{"exterior", key.slot_x, key.slot_z},
-                           std::get<khaoz::worlddata::digest256>(surface_patch_digest(parsed))});
+void refresh_exterior(row& document) { refresh_surface(document, outdoor_surface(document)); }
+
+constexpr int far_slot = 5;
+
+struct edge_name {
+    std::string_view id;
+    std::string_view surface;
+};
+
+/// An edge of a patch in the cave, which takes its heights from that patch.
+row cave_edge(const edge_name& name) {
+    const auto corner = [&](int z) {
+        auto vertex = row::read(R"({"vertex":{"surfaceId":"","address":{"x":"40","z":"","d":1}},"heightUnits":null})");
+        vertex.get("vertex").set("surfaceId", row::text(name.surface));
+        vertex.get("vertex").get("address").set("z", row::text(std::to_string(z)));
+        return vertex;
+    };
+    auto chain = row::read(R"({"type":"chain","id":"","kind":0,"sourcePatch":{"surfaceId":"","slotX":"0","slotZ":"0"},
+                               "vertices":[]})");
+    chain.set("id", row::text(name.id));
+    chain.get("sourcePatch").set("surfaceId", row::text(name.surface));
+    chain.get("vertices").elements() = {corner(20), corner(24)};
+    return chain;
+}
+
+std::vector<row>& records_of(row& document, std::string_view surface) {
+    for (auto& patch : document.get("surfacePatches").elements()) {
+        const auto& key = patch.get("key");
+        if (key.get("surfaceId").text() == surface && key.get("slotX").text() == "0" && key.get("slotZ").text() == "0")
+            return patch.get("records").elements();
     }
-    auto& surfaces = document.get("surfaces").elements();
-    const auto surface =
-        std::ranges::find_if(surfaces, [](const auto& row) { return row.get("id").text() == "exterior"; });
-    if (surface == surfaces.end())
-        throw std::logic_error("The ground edit needs the exterior surface");
-    digest_surface(*surface, std::move(digests));
+    throw std::logic_error("The yard fixture needs the first patch of each surface");
 }
 
 void feather_exterior(row& document) {
@@ -274,8 +341,11 @@ void sculpt_ground(row& document, bool corner) {
     auto& ours = exterior_origin(document);
     const auto typed = row_form::read_patch(ours.json());
     const auto rectangle = typed.data().rectangle;
-    const auto x = corner ? 16 : 15;
-    const auto z = corner ? 0 : 4;
+    const auto& frame = outdoor_surface(document).get("frame");
+    const auto metres = std::stoi(frame.get("cellUnitMetres").get("numerator").json());
+    // With a patch for each square this is its last column, where the second floor begins.
+    const auto x = std::min((corner ? 64 : 60) / metres, rectangle.min_x + rectangle.width - 1);
+    const auto z = corner ? 0 : 16 / metres;
     const auto width = static_cast<std::size_t>(rectangle.width);
     const auto column = static_cast<std::size_t>(x - rectangle.min_x);
     const auto line = static_cast<std::size_t>(z - rectangle.min_z);
@@ -314,6 +384,43 @@ void add_editable_floor(row& document) {
     surfaces.push_back(std::move(floor));
     document.get("surfacePatches").elements().push_back(std::move(piece));
     document.get("nativeResourceTransforms").elements().push_back(std::move(pose));
+}
+
+void part_outdoors(row& document, far_record beside) {
+    auto& near = records_of(document, "exterior");
+    const auto room =
+        std::ranges::find_if(near, [](const row& record) { return record.get("type").text() == "space"; });
+    if (room == near.end())
+        throw std::logic_error("The yard fixture needs its outdoor room");
+    const auto outdoors = std::move(*room);
+    near.erase(room);
+    auto far = patch({far_slot, 0, 0, 0, 2, 2}, outdoors);
+    auto& records = far.get("records").elements();
+    records.insert(records.begin(), outdoors);
+    if (beside == far_record::chain) {
+        records.push_back(cave_edge({"far-edge", "cave-floor"}));
+    } else {
+        near.push_back(cave_edge({"far-wall-lower", "cave-floor"}));
+        records_of(document, "cave-ceiling").push_back(cave_edge({"far-wall-upper", "cave-ceiling"}));
+        records.push_back(row::read(R"({"type":"strip","id":"far-wall",
+            "lowerChain":{"id":"far-wall-lower","anchor":{"surfaceId":"exterior","slotX":"0","slotZ":"0"}},
+            "upperChain":{"id":"far-wall-upper","anchor":{"surfaceId":"cave-ceiling","slotX":"0","slotZ":"0"}},
+            "facing":2,"materialId":1})"));
+    }
+    document.get("surfacePatches").elements().push_back(std::move(far));
+}
+
+void follow_outdoors(row& document) {
+    constexpr std::string_view old_name =
+        R"({"id":"exterior","anchor":{"surfaceId":"exterior","slotX":"0","slotZ":"0"}})";
+    const auto new_name = R"({"id":"exterior","anchor":{"surfaceId":"exterior","slotX":")" + std::to_string(far_slot) +
+                          R"(","slotZ":"0"}})";
+    auto text = document.json();
+    for (auto at = text.find(old_name); at != std::string::npos; at = text.find(old_name, at + new_name.size()))
+        text.replace(at, old_name.size(), new_name);
+    document = row::read(text);
+    for (auto& surface : document.get("surfaces").elements())
+        refresh_surface(document, surface);
 }
 
 } // namespace map_random

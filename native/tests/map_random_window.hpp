@@ -31,7 +31,8 @@ struct window_refusal : std::exception {
 class old_map {
   public:
     explicit old_map(std::string_view document, std::span<const asset_file> files = {},
-                     std::shared_ptr<const khaoz::worlddata::map::verified_assets> models = {});
+                     std::shared_ptr<const khaoz::worlddata::map::verified_assets> models = {},
+                     const khaoz::worlddata::map::space_query_limits& limits = {});
     ~old_map();
 
     [[nodiscard]] std::string window(square place, std::string* ground_chain = nullptr,
@@ -49,6 +50,7 @@ class old_map {
     std::shared_ptr<const khaoz::worlddata::map::verified_assets> models_;
     std::shared_ptr<const khaoz::worlddata::map::scene_generation> generation_;
     std::optional<window_refusal> refusal_;
+    khaoz::worlddata::map::space_query_limits limits_;
 };
 
 } // namespace map_random

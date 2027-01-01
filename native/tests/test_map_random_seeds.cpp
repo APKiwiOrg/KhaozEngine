@@ -46,9 +46,39 @@ namespace {
 
 using namespace khaoz::worlddata::map;
 
-constexpr std::uint64_t first_seed = 0;
 constexpr std::uint64_t seeds_per_shard = 20;
 constexpr std::uint64_t shard_count = 4;
+
+/// The seeds of one part.
+struct seed_part {
+    std::uint64_t first;
+    std::uint64_t step;
+    std::uint64_t count;
+};
+
+/// The last two parts are the maps whose outdoor room stands far away, and the ones with ground in every square.
+constexpr std::array<seed_part, 6> parts{{{0, shard_count, seeds_per_shard},
+                                          {1, shard_count, seeds_per_shard},
+                                          {2, shard_count, seeds_per_shard},
+                                          {3, shard_count, seeds_per_shard},
+                                          {map_random::first_far_seed, 1, 8},
+                                          {map_random::first_full_seed, 1, 8}}};
+constexpr std::uint64_t far_part = 4;
+constexpr std::uint64_t full_part = 5;
+
+/// A window of format 9 over a patch in each square needs more page reads than it may make by default.
+constexpr khaoz::worlddata::map::space_query_limits limits_of(std::uint64_t seed) {
+    khaoz::worlddata::map::space_query_limits limits;
+    if (map_random::has_full_ground(seed))
+        limits.page_reads *= 4;
+    return limits;
+}
+
+constexpr std::uint64_t part_of(std::uint64_t seed) {
+    return map_random::has_full_ground(seed)    ? full_part
+           : map_random::has_far_outdoors(seed) ? far_part
+                                                : seed % shard_count;
+}
 
 struct replay_case {
     std::uint64_t seed;
@@ -430,7 +460,7 @@ void check_damage(const map_random::world& world, std::span<const map_random::as
     const auto damaged = map_random::damage(world.rows(), position.seed);
     position.operation = damaged.edit;
     record_document(destination, position, damaged.document, report);
-    const map_random::old_map old(damaged.document, files);
+    const map_random::old_map old(damaged.document, files, {}, limits_of(position.seed));
     auto old_failure = old.refusal();
     auto places = world.squares();
     if (damaged.probe)
@@ -561,7 +591,7 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
         auto text = map.document();
         record_document(destination, position, text, report);
         try {
-            const map_random::old_map old(text, files, verified);
+            const map_random::old_map old(text, files, verified, limits_of(seed));
             verified = old.models();
             if (const auto& refusal = old.refusal())
                 throw seed_failure{position, format_old_refusal(*refusal)};
@@ -684,15 +714,16 @@ TEST_CASE("a window over a strip of touching ground patches stops at their neigh
 void run_shard(std::uint64_t shard) {
     const auto only = replay();
     if (only)
-        REQUIRE_MESSAGE(only->seed % shard_count == shard, "select the part for the replay seed");
+        REQUIRE_MESSAGE(part_of(only->seed) == shard, "select the part for the replay seed");
     const auto sample = map_random::row::read(map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json"));
     const map_random::linked_prefabs prefabs;
     const auto destination = map_trace::environment("KE_RANDOM_MAP_DUMP");
-    const auto first = only ? only->seed : first_seed + shard;
-    const auto last = only ? first : first + shard_count * (seeds_per_shard - 1);
+    const auto& part = parts.at(shard);
+    const auto first = only ? only->seed : part.first;
+    const auto last = only ? first : first + part.step * (part.count - 1);
     shard_report report;
     const auto start = std::chrono::steady_clock::now();
-    for (auto seed = first; seed <= last; seed += shard_count) {
+    for (auto seed = first; seed <= last; seed += part.step) {
         try {
             run_seed(sample, prefabs, seed, only, destination, report);
         } catch (seed_failure& failure) {
@@ -721,3 +752,5 @@ TEST_CASE("map edits shard 0" * doctest::test_suite("map_random_seeds")) { run_s
 TEST_CASE("map edits shard 1" * doctest::test_suite("map_random_seeds")) { run_shard(1); }
 TEST_CASE("map edits shard 2" * doctest::test_suite("map_random_seeds")) { run_shard(2); }
 TEST_CASE("map edits shard 3" * doctest::test_suite("map_random_seeds")) { run_shard(3); }
+TEST_CASE("map edits far outdoors" * doctest::test_suite("map_random_seeds")) { run_shard(far_part); }
+TEST_CASE("map edits on ground in every square" * doctest::test_suite("map_random_seeds")) { run_shard(full_part); }

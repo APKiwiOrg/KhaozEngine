@@ -23,14 +23,15 @@ namespace {
 
 using namespace khaoz::worlddata::map;
 
-scene_scope window_scope(square place) {
+scene_scope window_scope(square place, const space_query_limits& limits) {
     static constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
     const auto x = static_cast<float>(64 * place.x);
     const auto z = static_cast<float>(64 * place.z);
     constexpr float inset = 1.0F / 4096;
     const auto east = x + 64 - inset;
     const auto south = z + 64 - inset;
-    return {{{}, {x, z}, {east, south}, {}, {}, roles, {}, {}}, {x, -512, z, east, 512, south}, scene_channels::all};
+    return {
+        {{}, {x, z}, {east, south}, {}, {}, roles, {}, limits}, {x, -512, z, east, 512, south}, scene_channels::all};
 }
 
 void write_pose(form_writer& out, const effective_transform& pose) {
@@ -250,8 +251,8 @@ std::shared_ptr<const verified_assets> read_models(const map_root& root, std::sp
 } // namespace
 
 old_map::old_map(std::string_view document, std::span<const asset_file> files,
-                 std::shared_ptr<const verified_assets> models)
-    : models_(std::move(models)) {
+                 std::shared_ptr<const verified_assets> models, const space_query_limits& limits)
+    : models_(std::move(models)), limits_(limits) {
     auto opened = open_map::from_memory(document);
     if (const auto* refused = std::get_if<khaoz::worlddata::map::refusal>(&opened))
         throw window_refusal{"open", 0, *refused, {}};
@@ -270,7 +271,7 @@ old_map::~old_map() = default;
 std::string old_map::window(square place, std::string* ground_chain, std::string* roof_expansion) const {
     if (const auto& saved = refusal_)
         throw window_refusal{saved->stage, saved->status, saved->reason, saved->at, saved->capacity};
-    const auto request = window_scope(place);
+    const auto request = window_scope(place, limits_);
     const auto acquired = acquire_scene(*map_, generation_, request);
     if (!acquired.scene || !acquired.witness.unavailable.empty())
         throw window_refusal{"window", static_cast<std::uint8_t>(acquired.status), acquired.detail, place,

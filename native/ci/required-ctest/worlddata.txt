@@ -74,6 +74,8 @@ worlddata.MapWaterDependencySeeds
 worlddata.MapPayloads
 worlddata.MapRandomContracts
 worlddata.MapRandomExtents
+worlddata.MapRandomFarSeeds
+worlddata.MapRandomFullSeeds
 worlddata.MapRandomPart0Seeds
 worlddata.MapRandomPart1Seeds
 worlddata.MapRandomPart2Seeds

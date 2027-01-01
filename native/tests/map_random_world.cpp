@@ -87,7 +87,10 @@ world::world(const row& sample, std::uint64_t seed, const prefab_variant* models
     bounds.set("maxX", row::integer(extent.max_x));
     bounds.set("maxZ", row::integer(extent.max_z));
     document_.get("playableBounds") = bounds;
-    cover_exterior(document_, extent);
+    if (has_full_ground(seed))
+        cover_every_square(document_, extent);
+    else
+        cover_exterior(document_, extent);
 
     const auto planned = planned_edits(seed_);
     random_edits_ = std::max(std::size_t{4}, edit_count_ - planned);
@@ -125,6 +128,10 @@ world::world(const row& sample, std::uint64_t seed, const prefab_variant* models
         auto& covers = document_.get("water").get("bodies").elements().front().get("covers").elements();
         covers.push_back(row::read(R"({"id":"atrium/room-support/room",
                                        "anchor":{"surfaceId":"exterior","slotX":"0","slotZ":"0"}})"));
+    }
+    if (has_far_outdoors(seed)) {
+        part_outdoors(document_, seed % 2 == 0 ? far_record::chain : far_record::wall);
+        follow_outdoors(document_);
     }
 }
 
@@ -346,6 +353,13 @@ std::string world::permuted_document(std::uint64_t seed) const {
 }
 
 map_edit world::edit() {
+    auto made = next_edit();
+    if (has_far_outdoors(seed_))
+        follow_outdoors(document_);
+    return made;
+}
+
+map_edit world::next_edit() {
     const auto step = edits_applied_++;
     if (step >= random_edits_)
         return planned_edit(document_, seed_, step - random_edits_);

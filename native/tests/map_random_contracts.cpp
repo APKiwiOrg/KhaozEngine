@@ -90,7 +90,7 @@ bool refuses_null_models(std::span<const written_file> files, folder_budget& bud
 }
 
 std::shared_ptr<const verified_assets> renamed_resource(std::string_view resource) {
-    const auto files = renamed_resource_files(resource, std::string(resource) + "-renamed");
+    const auto files = renamed_resource_files({resource, std::string(resource) + "-renamed"});
     const auto& manifest = files.back().text;
     const auto hash = hex_text(khaoz::worlddata::sha256(std::as_bytes(std::span(manifest))));
     const std::array roots{std::optional(asset_reference_input{"manifest", "assets/manifest", hash, 1})};

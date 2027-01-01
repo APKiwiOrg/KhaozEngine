@@ -1135,6 +1135,11 @@ if(BUILD_TESTING)
             --test-suite=map_random_seeds "--test-case=map edits shard ${shard}")
         set_tests_properties(worlddata.MapRandomPart${shard}Seeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     endforeach()
+    khaoz_add_doctest(worlddata.MapRandomFarSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_random_seeds "--test-case=map edits far outdoors")
+    khaoz_add_doctest(worlddata.MapRandomFullSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_random_seeds "--test-case=map edits on ground in every square")
+    set_tests_properties(worlddata.MapRandomFarSeeds worlddata.MapRandomFullSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapRandomContracts 9 TARGET khaoz_native_map_seed_tests --test-suite=map_random_contracts)
     set_tests_properties(worlddata.MapRandomContracts PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapRandomExtents 2 TARGET khaoz_native_map_seed_tests --test-suite=map_random_extents)

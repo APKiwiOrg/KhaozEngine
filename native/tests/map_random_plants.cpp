@@ -22,14 +22,15 @@ namespace map_random {
 namespace {
 using namespace khaoz::worlddata::map;
 
-scene_scope plant_scope(square place) {
+scene_scope plant_scope(square place, const space_query_limits& limits = {}) {
     static constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
     const auto x = static_cast<float>(64 * place.x);
     const auto z = static_cast<float>(64 * place.z);
     constexpr float inset = 1.0F / 4096;
     const auto east = x + 64 - inset;
     const auto south = z + 64 - inset;
-    return {{{}, {x, z}, {east, south}, {}, {}, roles, {}, {}}, {x, -512, z, east, 512, south}, scene_channels::all};
+    return {
+        {{}, {x, z}, {east, south}, {}, {}, roles, {}, limits}, {x, -512, z, east, 512, south}, scene_channels::all};
 }
 
 bool meets(const foliage_bounds& bounds, const scene_box& square) {
@@ -63,7 +64,7 @@ std::string old_map::plant_window(square place) const {
     const auto* foliage_block = generation_->lease().picture().root->foliage();
     if (!foliage_block)
         return {};
-    const auto scope = plant_scope(place);
+    const auto scope = plant_scope(place, limits_);
     const auto result = plan_scene_foliage(*map_, generation_, scope);
     const auto* window = std::get_if<scene_foliage_window>(&result);
     if (!window) {

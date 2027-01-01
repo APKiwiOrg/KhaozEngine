@@ -488,14 +488,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     `khaoz_nav_drop_hold` keeps one or two blocks for a body in the air until `khaoz_nav_drop_release`.
   - `khaoz_nav_world_find_starts`, `khaoz_nav_world_check_segments`, `khaoz_nav_world_list_cells` and
     `khaoz_nav_world_read_columns` name the block that an answer lacks.
-  - `khaoz_nav_world_check_levels` tells whether a body is on the level of the leg that it follows, and
-    `khaoz_nav_world_stands_under` names the stand under it. Only a stand of the level under the feet says yes, by the
-    height at which the body would rest at their very point, so it also holds for a low body between floors close above
-    each other. Where the level has no stand and no other one is near, or the feet could be on the slope of a floor
-    without one, the verdict is the new `KHAOZ_NAV_VERDICT_UNSURE`, and the body goes on towards the waypoint, which
-    always lies on a stand. With `close_missing` a block that is not loaded counts as one without ground.
-  - A route waits for, and holds, the blocks within half a cell more than the body's radius, because the height beside
-    it depends on them.
   - No public managed type uses them yet.
 - Native ABI 68 answers heights, rays and picks about a version of a tile world that the caller holds, from
   `khaoz_tiles_hold_query_view` to `khaoz_tiles_release_query_view`.
@@ -513,6 +505,22 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `khaoz_tiles_read_ground_snapshot` copies the drawn tiles with their triangles, the ground fingerprint and, on
     request, the content identity of the world.
   - Both count first. A call without room gives the counts that are enough and leaves the arrays as they are.
+- Native ABI 70 tells on which level of a ground path world a body is, where floors lie above each other.
+  - `khaoz_nav_world_check_levels` answers for the leg that a body follows, and `khaoz_nav_world_stands_under` names the
+    stand under it. Only a stand of the level under the feet says yes, by the height at which the body would rest at
+    their very point, so it also holds for a low body between floors close above each other.
+  - Where the level has no stand and no other one is near, or the feet could be on the slope of a floor without one, the
+    verdict is the new `KHAOZ_NAV_VERDICT_UNSURE`. The body goes on towards the waypoint, which always lies on a stand.
+  - With `close_missing` a block that is not loaded counts as one without ground.
+  - A route waits for, and holds, the blocks within half a cell more than the body's radius, because the height beside
+    it depends on them.
+  - A search for cells that the caller chose answers `CHANGED` when a block of the goal's square is replaced, also when
+    it has not come there yet.
+  - No public managed type uses them yet.
+- `PathFollower` gives no direction where it gave one that is not a number: when the point that it follows lies exactly
+  above or below the feet, as a waypoint on the next floor or a partial route that ends right below its goal.
+- `GroundPursuitDetail` has two new members at its end, `MapNotLoaded` and `MapChanged`, for maps that are loaded in
+  pieces. No profile that a game can make gives them yet. A `switch` over all members needs them.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -1038,7 +1046,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 69 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 70 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

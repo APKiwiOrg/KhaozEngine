@@ -183,6 +183,8 @@
     "card": { "parent": "odd", "gap": 7, "steps": { "come": 100, "from": [0, -9], "go": 80, "stay": 150, "flare": 120 }, "rest": { "light": "walk" } },
     "card.crest": { "parent": "odd.part" },
     "still": { "parent": "odd" },
+    "odd.calm": { "parent": "odd" },
+    "odd.loud": { "parent": "odd", "text": "text.title" },
     "still.crest": { "parent": "odd.part" },
     "brief": { "parent": "odd", "steps": { "come": 50 } },
     "list": { "parent": "odd", "pad": [4, 6, 2, 3], "gap": 5 },

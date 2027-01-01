@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.App;
@@ -173,9 +174,34 @@ internal static class DetailSharedCases
         s.Note("picture without words", view.GetToastBounds(0));
     }
 
+    private static void Kept(CanvasRecordScene s)
+    {
+        using var catalog = LocalizationContext.Use(new KhaozEngine.Tests.App.DictionaryCatalog().Add("Detail.Kept", "The gate of the old smith opens at nine"));
+        var history = new ChatHistory(4);
+        history.Add(new(new(2001, 1, 15, 9, 0, 0, TimeSpan.Zero), "a", Text("Ann"), LocalizedText.Of(new StringId("Detail.Kept")), "a", ChatEntryKind.Ordinary, false));
+        var box = new ChatBox(history, new(20, 20, 200, 220), s.Font) { ShowTimestamps = false };
+        var ring = new RadialMenu { SafeBounds = new(300, 0, 600, 600) };
+        ring.Open(Text("Forge"), [new(Text("Mend the old gate"), 1), new(Text("Lift"), 2)], new(600, 300), [], Text("How long"));
+        void Draw() { box.Draw(s.Batch, s.White); ring.Draw(s.Batch, s.White, s.Font, null); }
+        foreach (string style in (string[])["odd.calm", "odd.loud", "bare"])
+        {
+            box.StyleName = ring.SegmentStyleName = style;
+            s.At(20, Draw);
+        }
+        s.Resize(1.25f, 40);
+        s.At(40, Draw);
+        s.Resize(1, 60);
+        s.At(60, Draw);
+        CultureInfo before = CultureInfo.CurrentUICulture;
+        using var other = LocalizationContext.Use(new KhaozEngine.Tests.App.DictionaryCatalog().Add("Detail.Kept", "Das Tor geht auf"));
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("de-DE");
+        try { s.At(80, Draw); }
+        finally { CultureInfo.CurrentUICulture = before; }
+    }
+
     internal static IEnumerable<DetailCase> All =>
     [
         new(Family, "rings with a thick border, a thin band and notes of one letter", Rings), new(Family, "rings whose centre is full of words", Crowded), new(Family, "a note that is hidden and a notice without words", Notes), new(Family, "chats that are resized at their last line", Chats), new(Family, "ribbons without steps and with one text of their own", Ribbons),
-        new(Family, "slots whose picture nobody knows", Slots), new(Family, "dialogs with long lines and many buttons", Dialogs), new(Family, "sheets lower than their handle", Sheets),
+        new(Family, "slots whose picture nobody knows", Slots), new(Family, "dialogs with long lines and many buttons", Dialogs), new(Family, "sheets lower than their handle", Sheets), new(Family, "widgets that stay open while their size, style or language changes", Kept),
     ];
 }

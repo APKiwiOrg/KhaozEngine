@@ -10,12 +10,12 @@ public sealed partial class MoveToRange
 {
     // On a straight run, aiming at the run end and at the next waypoint is the same direction, so the body may
     // travel the full bound past cell centres. The follower then consumes the passed collinear waypoints. A corner
-    // is never a pass-through, so it is still landed on exactly.
+    // is never a pass-through, so it is still landed on exactly. So is a waypoint beside which nothing tells the level.
     private bool TryCarry(in MoveState body, in MoveTuning tuning, bool run, float dt, GroundMoveContext context,
         Vector2 waypoint, float bound, out Vector2 command)
     {
         command = Vector2.Zero;
-        if (!_options.CarryThroughStraightRuns) return false;
+        if (!_options.CarryThroughStraightRuns || _follower.UnsureOfLevel) return false;
         NavPath? path = _follower.ActivePath;
         if (path is null) return false;
         var position = new Vector2(body.Position.X, body.Position.Z);

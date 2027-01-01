@@ -33,8 +33,8 @@ public class ContactDropPublicationTests
         var navigation = capture.BuildProfile(tuning, default, new GroundProfileOptions { MaxDropMetres = 6, AllowTerrainDescents = terrain });
         var link = navigation.Graph.Links.First(l => l.Kind == NavLinkKind.Drop && l.FromZ == 3 &&
             (terrain ? navigation.Terrain!.Route(l) == ContactDropRoute.Terrain : true));
-        var from = ContactDropProof.Feet(navigation.Space.Layers[link.FromLayer], link.FromX, link.FromZ);
-        var to = ContactDropProof.Feet(navigation.Space.Layers[link.ToLayer], link.ToX, link.ToZ);
+        var from = ContactDropProof.Feet(navigation.Graph.Space.Layers[link.FromLayer], link.FromX, link.FromZ);
+        var to = ContactDropProof.Feet(navigation.Graph.Space.Layers[link.ToLayer], link.ToX, link.ToZ);
         var basis = heads.State;
         basis.Position = from + Vector3.UnitY * tuning.CapsuleHalfHeight;
         Assert.True(heads.Place(basis));

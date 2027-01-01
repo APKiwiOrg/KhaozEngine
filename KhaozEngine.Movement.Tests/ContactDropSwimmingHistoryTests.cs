@@ -50,7 +50,7 @@ public class ContactDropSwimmingHistoryTests(ITestOutputHelper output)
         Assert.True(landed);
         Assert.True(observed, "The real Contact tick must enter swimming and return to dry supported footing in one result.");
         var nav = fixture.Capture.BuildProfile(tuning, default, new GroundProfileOptions { MaxDropMetres = 6 });
-        Assert.Contains(nav.Space.Links, link => link.Kind == NavLinkKind.Drop);
+        Assert.Contains(nav.Graph.Space.Links, link => link.Kind == NavLinkKind.Drop);
         Assert.DoesNotContain(nav.Graph.Links, link => link.Kind == NavLinkKind.Drop);
     }
 

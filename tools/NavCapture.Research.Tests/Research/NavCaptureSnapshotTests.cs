@@ -102,7 +102,7 @@ public sealed class NavCaptureSnapshotTests
             expected.WriteTo(expectedBytes);
             actual.WriteTo(actualBytes);
             Assert.Equal(expectedBytes.ToArray(), actualBytes.ToArray());
-            Assert.True(actual.GetProfile("fixture").Space.Layers[0].IsPassable(0, 0, 0f));
+            Assert.True(actual.GetProfile("fixture").Graph.Space.Layers[0].IsPassable(0, 0, 0f));
 
             File.AppendAllText(path, "x");
             Assert.Throws<InvalidDataException>(() => NavCaptureSnapshot.Restore(new(world, context, options, classifier), path));

@@ -10,6 +10,7 @@ namespace KhaozEngine.Tests.Movement;
 
 public class ContactDropPlayerInputTests
 {
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Theory]
     [InlineData(0.7f, false, 3f)]
     [InlineData(-1.3f, false, 3f)]

@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.Movement;
 internal static class SegmentAdmissionFixture
 {
     internal static GroundNavigation Flat(int width, int height, float radius,
-        Func<int, int, uint>? areas = null, Func<int, int, int, int, bool>? allowsEdge = null)
+        Func<int, int, uint>? areas = null, Func<int, int, int, int, bool>? allowsEdge = null, float ground = 0f)
     {
         var options = new PhysicsNavBakeOptions(0, 0, width, height, 1, 8, 9, 0.8f, width * height, width * height);
         int count = width * height;
@@ -20,12 +20,12 @@ internal static class SegmentAdmissionFixture
         for (int i = 0; i < count; i++)
         {
             starts[i] = i;
-            surfaces[i] = new(0, float.PositiveInfinity, areas?.Invoke(i % width, i / width) ?? 0u);
+            surfaces[i] = new(ground, float.PositiveInfinity, areas?.Invoke(i % width, i / width) ?? 0u);
         }
         starts[^1] = count;
         var columns = PhysicsNavColumns.Own(options, width, height, starts, surfaces, []);
         var tuning = MoveTuning.Default with { CapsuleRadius = radius };
-        return Build(new NavAreaFootprint(columns, options, tuning, default), tuning, allowsEdge: allowsEdge);
+        return BuildLayers(new NavAreaFootprint(columns, options, tuning, default), tuning, [ground], allowsEdge: allowsEdge);
     }
 
     internal static GroundNavigation Build(NavAreaFootprint footprint, MoveTuning tuning, float upper = float.NaN,

@@ -83,7 +83,8 @@ class world_ground {
     void ask_again() const noexcept { columns_.ask_again(); }
     [[nodiscard]] static constexpr bool one_frame() noexcept { return true; }
 
-    [[nodiscard]] static constexpr bool one_level() noexcept { return false; }
+    /// False while the block of the point is not loaded.
+    [[nodiscard]] bool one_level(khaoz_nav_vector point) const noexcept;
     [[nodiscard]] uint8_t nearest_rank(khaoz_nav_vector point) const noexcept;
     /// A list only takes blocks whose cell centres lie in their own columns, so a start and a goal ask the same.
     [[nodiscard]] std::optional<node> snapped(khaoz_nav_vector point, int32_t rank, bool inside) const noexcept;
@@ -93,6 +94,13 @@ class world_ground {
     [[nodiscard]] goal_box region(int32_t /*sheet*/, khaoz_nav_vector anchor, float extent) const noexcept {
         return world().region(anchor, extent);
     }
+    /// The columns of a box whose centres lie in a square.
+    [[nodiscard]] goal_box inside(goal_box box, khaoz_nav_vector anchor, float extent) const noexcept;
+    [[nodiscard]] bool inside(node column, khaoz_nav_vector anchor, float extent) const noexcept {
+        return in_square(center(column), anchor, extent);
+    }
+    /// A stand that no column has, in the middle of a goal that touches a block which is closed for not being loaded.
+    [[nodiscard]] std::optional<node> closed_goal(const search_goal& goal) const noexcept;
     template <class Visit> void for_open(node column, Visit visit) const {
         const auto stands = static_cast<unsigned>(stand_count(column.x, column.z));
         for (unsigned rank = 0; rank < stands; ++rank)
@@ -112,8 +120,6 @@ class world_ground {
     [[nodiscard]] const world_columns& columns() const noexcept { return columns_; }
     [[nodiscard]] const khaoz_nav_body& body() const noexcept { return columns_.body(); }
     [[nodiscard]] uint32_t areas() const noexcept { return view_.areas; }
-    /// How many stands lie in the column of a point.
-    [[nodiscard]] int32_t level_count(khaoz_nav_vector point) const noexcept;
     [[nodiscard]] level_cell on_level(khaoz_nav_vector point, int32_t rank) const noexcept;
     /// Whether a stand counts, which it does not when the body on it touches a block that is closed for not being
     /// loaded.
@@ -136,8 +142,6 @@ class world_ground {
     [[nodiscard]] bool has(node cell) const noexcept {
         return cell.layer >= 0 && cell.layer < stand_count(cell.x, cell.z);
     }
-    /// The stand beside this one that a step, or else the lowest stair, joins with it in either direction.
-    [[nodiscard]] std::optional<node> joined(node cell, direction step) const noexcept;
     /// The water sampled in a column, or minus infinity.
     [[nodiscard]] float water_height(direction column) const noexcept;
 
@@ -154,7 +158,7 @@ class world_ground {
 
     /// A patch lies in one block. A block that is not loaded is only missed when one of its cells is opened.
     [[nodiscard]] footing footing_at(node cell) const noexcept {
-        const auto* there = world().find(block_of(cell.x, cell.z));
+        const auto* there = columns_.known(block_of(cell.x, cell.z));
         if (!there)
             return {};
         const auto& body = there->bodies[view_.body];
@@ -215,6 +219,7 @@ class world_ground {
     }
 
   private:
+    [[nodiscard]] std::optional<node> closed_point_goal(khaoz_nav_vector point) const noexcept;
     [[nodiscard]] uint8_t loaded_corner(stand_place at, node cell, unsigned exits) const noexcept;
     /// Of some exits, those on which the body and what a diagonal passes stay clear.
     [[nodiscard]] uint8_t supported(node cell, unsigned exits) const noexcept;

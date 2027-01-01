@@ -16,7 +16,7 @@ public class ContactTerrainRuntimeFaultTests
         var nav = ContactTerrainRuntimeTests.Load(scene);
         var path = nav.Planner.FindPath(scene.From, scene.To, nav.AgentRadius, PathQueryBudget.Default);
         Assert.Equal(NavPathStatus.Complete, path.Status);
-        var follower = new PathFollower(nav.Planner, new PathFollowConfig(), nav.Space);
+        var follower = new PathFollower(nav.Planner, new PathFollowConfig(), nav.Graph.Space);
         var route = follower.Tick(scene.From, scene.To, nav.AgentRadius, ContactTerrainScene.Dt);
         Assert.Equal(PathFollowState.Dropping, route.State);
         var traversal = route.DropTraversal!.Value;

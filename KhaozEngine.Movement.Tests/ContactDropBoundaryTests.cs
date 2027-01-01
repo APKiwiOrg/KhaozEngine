@@ -23,7 +23,7 @@ public class ContactDropBoundaryTests
         if (availability == MovementAvailability.Known)
         {
             var nav = fixture.Capture.BuildProfile(ContactDropFixture.Tuning, default, new GroundProfileOptions { MaxDropMetres = 6 });
-            Assert.Contains(nav.Space.Links, link => link.Kind == NavLinkKind.Drop);
+            Assert.Contains(nav.Graph.Space.Links, link => link.Kind == NavLinkKind.Drop);
             Assert.DoesNotContain(nav.Graph.Links, link => link.Kind == NavLinkKind.Drop);
         }
         else

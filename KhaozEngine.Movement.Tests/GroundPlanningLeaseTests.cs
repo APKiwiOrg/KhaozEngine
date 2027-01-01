@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Threading;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
+using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
 using static KhaozEngine.Tests.Movement.SegmentAdmissionFixture;
 
@@ -117,6 +118,7 @@ public sealed class GroundPlanningLeaseTests
         Assert.Equal(new Vector2(7.5f, 0.5f), End(next));
     }
 
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.NativeMap)]
     [Fact]
     public void ASearchThatCannotLetGoOfItsQuestionStillPassesTheSlotOn()
     {

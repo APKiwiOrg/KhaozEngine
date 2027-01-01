@@ -15,7 +15,7 @@ internal sealed class ReferenceGround
     internal ReferenceGround(GroundNavigation navigation)
     {
         _navigation = navigation;
-        _reference = new ReferenceGridPathPlanner(navigation.Space, navigation.Graph, allowsTraversal:
+        _reference = new ReferenceGridPathPlanner(navigation.Graph.Space, navigation.Graph, allowsTraversal:
             navigation.AreaExclusionSource is null ? null : link => ContactTerrainAreaExclusions.Allows(navigation, link));
     }
 
@@ -36,8 +36,8 @@ internal sealed class ReferenceGround
 
     private (int Layer, int X, int Z)? StartCell(Vector3 feet)
     {
-        int layer = _navigation.Space.LayerAt(feet);
-        NavGrid grid = _navigation.Space.Layers[layer];
+        int layer = _navigation.Graph.Space.LayerAt(feet);
+        NavGrid grid = _navigation.Graph.Space.Layers[layer];
         (int x, int z) = grid.CellOf(feet.X, feet.Z);
         if (grid.ClearanceAt(x, z) == 0 || !_navigation.Graph.IsNodePassable(layer, x, z)) return null;
         if (_navigation.AreaExclusionSource is not null &&
@@ -50,9 +50,9 @@ internal sealed class ReferenceGround
         node = default;
         if (!navigation.Footprint.Accepts(feet)) return false;
         double best = double.PositiveInfinity;
-        for (int layer = 0; layer < navigation.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < navigation.Graph.Space.Layers.Count; layer++)
         {
-            NavGrid grid = navigation.Space.Layers[layer];
+            NavGrid grid = navigation.Graph.Space.Layers[layer];
             (int x, int z) = grid.CellOf(feet.X, feet.Z);
             if (grid.RestingHeightAt(x, z) is not float y) continue;
             double distance = Math.Abs((double)feet.Y - y);
@@ -70,7 +70,7 @@ internal sealed class ReferenceGround
             !navigation.Footprint.AcceptsSegment(fromFeet, toFeet)) return false;
         NavTraversalGraph graph = navigation.Graph;
         if (from.Layer != to.Layer) return graph.CanWalk(from.Layer, from.X, from.Z, to.Layer, to.X, to.Z);
-        NavGrid grid = navigation.Space.Layers[from.Layer];
+        NavGrid grid = navigation.Graph.Space.Layers[from.Layer];
         int x = from.X, z = from.Z;
         double dx = (double)toFeet.X - fromFeet.X, dz = (double)toFeet.Z - fromFeet.Z;
         int sx = Math.Sign(dx), sz = Math.Sign(dz);

@@ -56,8 +56,8 @@ public sealed class PenetrationNavigationBaselineTests(ITestOutputHelper output)
 
     private static void AssertAdmissions(GroundNavigation nav)
     {
-        Assert.Equal(3, nav.Space.Layers[0].Width);
-        Assert.Equal(3, nav.Space.Layers[0].Height);
+        Assert.Equal(3, nav.Graph.Space.Layers[0].Width);
+        Assert.Equal(3, nav.Graph.Space.Layers[0].Height);
         Assert.True(nav.Graph.IsNodePassable(0, 1, 1));
         Assert.True(nav.Graph.IsNodePassable(0, 2, 1));
         Assert.True(nav.Graph.CanTraverse(0, 0, 1, 0, 1, 1));

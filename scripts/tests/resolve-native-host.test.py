@@ -289,17 +289,20 @@ class ResolveHostTests(ResolverFixture):
                 self.assertEqual(self.resolve("--allow-reused-objects", **environment), self.part / "lib" / RID)
 
     def test_hosted_release_skips_stages_without_a_fresh_compile(self):
-        for reuse in ({}, {"reused_objects": 3}):
+        carried = {"reused_objects": 0, "taken_over": {"run": 41, "attempt": 1, "commit": self.commit}}
+        for reuse in ({}, {"reused_objects": 3}, carried):
             with self.subTest(reuse=reuse):
                 entries = read_inventory(self.stage)
                 entries[RID].pop("reused_objects", None)
                 entries[RID].update(reuse)
                 write_inventory(self.stage, entries)
                 self.publish()
-                self.resolve(hosted_only=True, code=22, FIXTURE_HOSTED="true")
+                diagnostic = self.resolve(hosted_only=True, code=22, FIXTURE_HOSTED="true")
+                self.assertIn("-f native-library=true", diagnostic)
+                self.resolve_local_pack(code=22)
                 qualification = self.temp / "gpu-qualification.json"
                 suite = ("--single-rid", "--gpu-suite-rid", RID, "--gpu-suite-qualification", str(qualification))
-                self.resolve(*suite, hosted_only=True, code=22, FIXTURE_HOSTED="true")
+                self.resolve(*suite, hosted_only=True, code=0 if "taken_over" in reuse else 22, FIXTURE_HOSTED="true")
                 self.resolve(*suite, "--allow-reused-objects", hosted_only=True, FIXTURE_HOSTED="true")
                 self.assertEqual(json.loads(qualification.read_text())["reused_objects"], reuse.get("reused_objects"))
 

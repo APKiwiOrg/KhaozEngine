@@ -3629,14 +3629,17 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
 | `khaoz_nav_route_step` | Checks the retained route before each step. A route that changed or that the budget called in releases its blocks |
 | `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
+| `khaoz_nav_world_check_levels` | Whether each body is on the level of the leg that it follows |
+| `khaoz_nav_world_stands_under` | The stand under each body |
 | `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal, for the default budget when passed zero |
 | `khaoz_nav_world_budget_drain` | Frees queued storage on the loader, using the default budget when passed zero |
 
-A retained route covers the blocks touched by the body's radius along its walking legs and at airborne endpoints.
-Those are the same blocks that a question asks for before it delivers the route. Ask `khaoz_nav_route_step` before each
-step all the same, also before the first: a change in between can have replaced a block, and one that the budget refused
-can have asked old searches and routes to let go. Then the search answers `CHANGED` and the route zero, although the
-published list is still the same.
+A retained route covers the blocks within the body's radius and half a cell along its walking legs and at airborne
+endpoints. The half cell on each axis is there because the height at which a body rests between the middle of a column
+and its border depends on the next column too. Those are the same blocks that a question asks for before it delivers the
+route, unless it closed missing blocks. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
+a change in between can have replaced a block, and one that the budget refused can have asked old searches and routes to
+let go. Then the search answers `CHANGED` and the route zero, although the published list is still the same.
 
 Each view and hold has its own release call. A view of a path world also works with the start, segment, cell and
 column calls. The ordinary path batch can use it for a one-off question. Use `khaoz_nav_world_path` for a question that
@@ -3651,29 +3654,39 @@ A cross-block link is checked against the landing stand's rank and resting heigh
 
 A cell is a column of the path world with the rank of a stand in it. A step leads to the rank that the note of its
 direction names, and without a note to the same rank. Over the same bake a question gives the raw route of the whole
-map: the same cells, kinds, price bits, status and partial end. Three things can differ:
+map: the same cells, kinds, price bits, status and partial end. These things can differ:
 
 - Of two stands at the same distance from a point the lower one is taken. A whole map takes the layer with the
   smaller number.
 - The area check follows outgoing joins from the start and stops at an unavailable block, a shared label, 32,768
   stands or 64 block and label pairs. It proves that a goal cannot be reached only when walking the area and comparing
   its stands with the goal costs less than searching. Otherwise the search finds out, with the same status.
-- So `certified` and the number of opened cells can differ, and nothing else.
+- So `certified` and the number of opened cells can differ.
+- The work units can differ, and with them the call on which a sliced question is ready. A question looks at each
+  column once and not once for each layer of a map. It pays for the level of a point only where its column has several
+  stands, and it does not compare the area of the start with the goal when both are the same.
 
 A column beyond the edge or in a square that does not exist is empty. A streaming question that needs an unavailable
 block stops before committing that operation and returns its coordinates. Resume supplies the same question, body,
 areas and world. It continues where it stopped on the current list. If a block it read was replaced, removed or made
 unavailable, the result is `CHANGED`. This also applies when resuming a finished answer with a larger waypoint
-buffer. Its next resume starts the same question over.
+buffer. Its next resume starts the same question over. For a goal of chosen cells each loaded block of the goal's
+square counts as read from the start, because the caller read the cells there. After `CHANGED` it has to choose them
+again and ask a new question. A search that answered `CHANGED` holds no block.
 
-A search does not ask for a block that a step only touches. Before a route is delivered, each block that the body
-touches on its legs has to be there, and the question stops at the first one that is not. When it has come, the same
-route is delivered. A list notes for each block in which directions an existing block is missing, so a question asks only
-beside those.
+A search does not ask for a block that a step only touches. Before a route is delivered, each block within the body's
+radius and half a cell of its legs has to be there, and the question stops at the first one that is not. When it has
+come, the same route is delivered. A list notes for each block in which directions an existing block is missing, so a
+question asks only beside those. A goal with an extent needs the columns whose centres lie in its square, and not the
+blocks around them.
 
 The caller can turn on `close_missing` when a block will not come. A closed block has no ground for a stand or for a
 footprint. The question then takes no stand, step, landing or straightened line on which the body touches one, as on a map
 without that ground. A route can keep a column or two away from the border of the loaded blocks, or find no way there.
+It only keeps the footprint clear of a closed block, so beside such a route the level of a body can still answer `BLOCK`.
+If no goal cell is usable, a region draws the search nearer only when a column centre in its square is in a closed
+block. A point draws the search nearer when its own column is closed, or when its column has a stand at that height
+and a closed block is the only obstacle to the body's footprint. The result then ends on the nearest reachable ground.
 Turning it on when resuming starts the question over, because its steps so far did not ask. The answer reports
 when a closed block decided something. If a block beside the route goes before it is delivered, the result is `CHANGED`.
 
@@ -3683,8 +3696,8 @@ Areas that lead into an unavailable block cannot certify that the goal is unreac
 
 The path world forms of the start, segment and rest calls name the unavailable block of each item that needs one.
 The world cell and column calls report the first unavailable block and write no rows for that request.
-Starts, segments, rests, cells and columns take the current list for one call without charging the hold budget. The shared
-map forms keep their existing layout and status values.
+Starts, segments, rests, levels, cells and columns take the current list for one call without charging the hold budget. The
+shared map forms keep their existing layout and status values.
 
 Each server can create a budget and share it across its worlds. Worlds without an explicit budget share the process's
 32 MiB default. An update that would exceed the limit marks the oldest affected searches changed first and then marks
@@ -3728,6 +3741,83 @@ same values, so the height does not jump there. A wall, a drop or the edge of a 
 stairs or steps climb around one corner until they come back over their beginning, one side of it can still differ.
 `khaoz_nav_find_rests` finds the level nearest to a height that the caller gives, and whether the footprint fits there.
 Both tell how deep the water in the column of the point stands over the feet. They allocate nothing.
+
+**The level of a leg.** Ranks of two columns say nothing about each other, so a mover cannot compare the rank of a
+waypoint with the rank under a body: a footbridge has rank 1 and its ramps rank 0. `khaoz_nav_world_check_levels`
+[follows the level](src/worlddata/nav/leg_level.cpp) of the waypoint where the leg ends, by the notes, along the leg to
+its point nearest to the feet and from there to the side to them. When the leg stays on one level, it begins at the
+nearer end. There are three ways to the side, the straight one and one around either corner. One of them that says yes
+is enough, so the answer does not depend on how the map lies.
+
+| In the column of the feet | Answer |
+| --- | --- |
+| The level has a stand, and the feet rest on it: it is the nearest one to them, the lower of two, and the body is not under it | `YES` |
+| The level has a stand, and the feet do not rest on it | `NO` |
+| The level has a stand, and only the unknown slope of another floor leaves it open | `UNSURE` |
+| The level has none, and another stand lies within a step of the feet | `NO`, the body is on another level |
+| The level has none, and no other stand is that near | `UNSURE` |
+| The world has no such column | `UNSURE` |
+
+A wrong yes takes a waypoint on another floor. So only a stand says yes. Without one, beside a wall, over an edge or
+behind a hole, a height alone cannot tell floors close above each other apart, however the level got there. The
+creature goes on towards the waypoint, which always lies on a stand, and asks again. In the middle of that column the
+answer is yes for feet within half the body's height of the height at rest, less half the millimetre below, so a body
+that stops there loses a few ticks. One that cannot stop takes the walk to the next waypoint as the answer, or it
+turns back to this one again and again.
+
+*Heights.* The stands are compared by the height at which the body would rest at the very point of its feet, the one of
+`khaoz_nav_rest_heights`. The height in the middle of a column is not enough: towards a corner a level can rise or fall
+by a step and a half, which is more than the room between two floors of a low body. So a body at its very height at rest
+on the stand of a waypoint is on the level of the leg in the whole column.
+
+*Other floors.* A body is under a level that lies at least its height over the feet. It is on another floor when it fits
+between the level and a captured surface that the feet are nearer to, whether or not anybody may stand there. Any other
+body below a level is on its way up to it. A height is at least twice the radius here, and a step at least a
+millimetre, or a body without one would lose its own level to rounding. Floors just the body's height apart can lie a
+millimetre closer. Two rounded heights stay within that up to 16,384 m above or below zero, so the ground has to lie
+there. Along X and Z the answers are the same 30 km out.
+
+Only the height in the middle of its column is known of a surface. Towards the feet it can rise or fall by a step for
+each cell, and on a slope a capsule rests above the floor straight under it, by up to
+`radius * (sqrt(1 + 2 * (step / cell)^2) - 1)`. Where the feet could be on such a slope the answer is `UNSURE`. Under
+the level a body needs its own height below it, right at the feet too, so the ground under a low floor is no question.
+In the middle of a column only feet about half the body's height off the height at rest, or more, leave anything open,
+so a creature that goes on gets its answer there. Ground nearer above a stand than the body's height is no floor
+either, because a stand has that room free. A stand with steps to all sides rests as its floor slopes, and its height
+at the feet says it. Between the middles of the columns that a step joins the ground counts as even: the bake has no
+hollow or hump between them, and neither does a route.
+
+*Rims.* The column under the middle of the feet decides, as it does for the start of a search and on a whole map. So a
+body that hangs on the rim of a deck, with its middle beyond the edge, is on the level below. It goes on, comes down and
+follows its route. `UNSURE` would hold it there when the waypoint lies right under it.
+
+*Holes.* A level never goes on behind a hole: what stands there may be another deck behind a rail.
+
+*Cost.* The heights at the feet take the neighbour columns, about as much work as all the rest. A block therefore stores
+for each stand [how far its height can be from the middle one](src/worlddata/nav/rest_spread.cpp) within its column, and
+the exact heights are only worked out where that range leaves the answer open. The range comes from the block alone. A
+stand at the border of its block has none, so no neighbour can make it wrong and the order in which blocks come does not
+matter. It takes four bytes for each surface and body, and nothing in a level block.
+
+Ask for a body that something carries, or that has come down in the column where it lands. In the air over a deck the
+answer can be yes. On the way to the first waypoint `from.rank` is `KHAOZ_NAV_NO_RANK`, and a greater one is refused as a
+wrong argument. A leg gets `NO` when the list does not have the stand from which its level is followed: the one at its
+nearer end, or where it ends when the level changes on the way.
+
+The stand under a body has the rank that `khaoz_nav_find_rests` names when both can answer. It reads the column of the
+feet alone, so it also answers where a block that the rest question needs around them is not loaded.
+
+A view answers from the newest list. A route's ranks count in that list as long as `khaoz_nav_route_step` calls the
+route current. `BLOCK` says that no way gave a yes and that one needs a block that exists and is not loaded. Every
+column on the three ways lies within the body's radius of the leg when the feet do, the columns beside the feet lie
+within half a cell more, and a current route holds the blocks of all of these, so such feet never get it. A question
+that closed missing blocks is the exception: its route can pass closer to one. Ask with `close_missing` for the bodies
+on such a route. A missing block then counts as one without any ground, the heights end level towards it as towards a
+wall, and `BLOCK` never comes. A follower that takes a waypoint early stands farther from its next leg for some ticks.
+It can get `BLOCK` or `UNSURE` there, and steers on until it comes closer. During a drop the route may be old. Pass the
+drop then: the blocks that it holds answer, also when the newest list has others in their place, and every other block
+that exists counts as missing. A landing in the last column before a block that the drop does not hold gets `BLOCK`
+between its middle and that border, unless the body closes missing blocks.
 
 **What a list checks.** A file cannot know which stands another square has. So a new list follows each step, note and
 link that leaves one of its blocks, and refuses it with the column where the stand is missing. It looks again only at the
@@ -8809,11 +8899,13 @@ header bytes, including system headers, to the data that [ccache compares](https
 The compiler audits remove only the configured ccache launcher.
 
 The receipt and RID inventory report `reused_objects` from that build's ccache statistics.
+The receipt also reports `cache_misses`, the compiled objects that went into the cache, forced compiles included.
 A build without an object cache reports zero. Unavailable statistics prevent qualification.
 Host tests and GPU test suites can pass `--allow-reused-objects` to accept a stage with reused objects or
 an older stage without a count. GPU qualification records carry the count from the selected stage.
 The local feed, releases, packaged GPU qualification and GPU qualification that requires an exact
-Product CI dispatch require an explicit zero count. Gate 3 also requires zero in its stage records and feed inventory.
+Product CI dispatch require an explicit zero count. The feed, releases and packaged GPU stages also require
+all four RIDs to have been built by the run itself. Gate 3 requires zero in its stage records and feed inventory.
 
 ### Object cache of Product CI
 
@@ -8822,7 +8914,22 @@ or merge group restore the objects that the last build on `main` saved and compi
 The key is `native-objects-v1-<build or worlddata>-<rid>-<hash>-<run id>`, restored by prefix. The hash
 covers the build recipe, the manylinux Dockerfile, its package lists and their install script. A failed
 restore compiles everything without the cache. Every other event compiles everything, and no pull request
-or merge group saves. Windows and macOS have no object cache.
+or merge group saves.
+
+An explicit qualified Mac build can use the recipe ccache with `--objects`. It runs the launcher for
+C, C++, Objective-C and Objective-C++, with direct mode disabled. The compiler check hashes the
+actual Apple Clang drivers and macOS SDK identity. A cached build verifies that CMake selected those drivers
+or their Xcode stubs. Mac builds remove `CCC_OVERRIDE_OPTIONS`. The preprocessor wrapper hashes flags and the
+raw bytes of dependency files, including SDK headers. Qualified Mac builds record the toolchain in their
+build receipt. A clean library run builds the Mac without ccache. Apple Clang builds of Jolt
+omit timestamps in its precompiled header, including builds without ccache. The engine's own
+precompiled headers remain disabled in qualified builds. Before each Mac cache lookup, ccache runs the preprocessor
+for the translation unit, so `Build: native-osx-arm64` still catches missing includes with warm objects.
+A same-repository PR or merge group restores the newest main archive matching the Xcode and SDK digest
+when the Mac verdict permits it. A miss, failed restore or changed archive compiles from nothing. The cache folder
+is the ignored `native/out/mac-native-objects`. When the build produces new cache entries, the job uploads the
+objects used by the build for three days. The summary records size, upload time, reuse, total objects and build time.
+The producing jobs warn and summarize when an upload, promotion or save fails.
 
 A library run is Product CI dispatched with `native-library`. It builds the native library alone: the four
 `Build: native-<rid>` jobs, the world data jobs, `Package: native`, the Linux package smokes, `Test: secrets`
@@ -8851,9 +8958,10 @@ compiled objects are kept, or dispatch a new library run.
 gh workflow run product-ci.yml --ref main -f native-library=true
 ```
 
-Windows and macOS build on a Linux runner in a library run when a stage with zero reused objects exists whose
-source has the same repository tree and native inputs as this commit, whatever its commit and whatever the
-event of its run. The same tree means every source and script is byte for byte the same, and a merge group that
+The command compiles all four platforms from nothing. The separate library run started by a push to `main`
+can take over Windows and macOS stages on a Linux runner when a stage exists whose source has the same
+repository tree and native inputs as this commit. The Windows stage requires zero reused objects. A Mac stage
+keeps its verified count, including a positive one, through `Package: native`. A merge group that
 reused its pull request run leaves no other stage. A stage of another tree is built again, even with the same
 native inputs. `Scope` looks first at the runs of this commit and of its parents. A search that takes over
 six minutes ends with no stage. The build job checks the tree again, names this commit in the
@@ -8866,7 +8974,25 @@ never cancelled, and a newer one replaces a waiting one, since it contains the o
 group of its ref and replaces a waiting run too, so rerun a job when none waits, or dispatch a new library run.
 
 [`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
-GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run.
+GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run with takeover.
+Before dispatch, Ubuntu can promote the Mac object folder from the successful same-repository PR or merge
+group that tested the exact landing tree. It checks the producing job's upload digest and build receipt against
+the qualified stage. A refusal leaves the previous archive available and the dispatch continues. The Mac archive
+key includes the Xcode and SDK digest. The next cache maintenance run keeps the newest generation. Promotion
+takes no Mac runner time.
+At 18:10 UTC the same workflow dispatches a clean run unless the newest finished Mac comparison covers the current
+native tree and is `different`, or `equal` and at most four days old. The artifacts of a landing live seven days, so
+a refresh after four days still finds its partner. An `unreadable` comparison starts a run, and a replaced, carried
+or partnerless run is no finished comparison. The three-hour lead leaves room for builds, comparisons and typical
+queueing before Nightly Mac at 21:10 UTC.
+`Test: native-object-bytes-osx-arm64` compares the shipping object digests with those in the authenticated
+landing build's `shipping-objects.txt`. The linker output and precompiled headers are outside the comparison.
+Another Xcode or SDK is `no-partner`. Mac reuse requires an equal comparison at most seven days old with no
+later red comparison. Both `different` and `unreadable` are red. A red comparison still counts when its run or a
+rerun of it was cancelled, an equal one does not. While a clean run is being rerun its verdict is open, so the
+Mac reuses nothing. Only dispatches titled `Product CI native library clean` can give a Mac verdict.
+Nightly Mac reports the last passing comparison and its age, reuse status and the reason it is off. It also warns
+when the newest native landing has no Mac cache entry.
 
 The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
 such a run. The second job, `Deploy: native object caches`, wakes when Product CI or Shader stage cache completes.
@@ -8874,8 +9000,9 @@ It takes nothing from the run that woke it. It asks GitHub for the finished libr
 artifact `native-library-done-<run>-<attempt>`, with which the job marks each one it is done with. It takes the
 oldest one after the last mark. A rerun counts only while no newer one is done. One job works at a time.
 
-Maintenance keeps the newest archive on `main` for each Linux object job and platform, each shader runner OS
-and architecture, and the sanitizer objects, even when no library is due. An incomplete or failed cache listing
+Maintenance keeps the newest archive on `main` for each Linux object job and platform, the Mac build,
+each shader runner OS and architecture, and the sanitizer objects. It trims even when no library is due.
+An incomplete or failed cache listing
 leaves the archives alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
 difference purge is due. A failed list request leaves the job red. An archive already removed counts as deleted.
 A due library run also supplies its `native-object-compare-<rid>` artifacts as data. When a `status` says
@@ -8889,7 +9016,7 @@ no difference. When GitHub lets the job down it leaves no mark, and the next one
 The repository budgets 8.5 GB for lasting caches and 10 GB during fills. The budget uses the measured Linux
 archives before higher compression, around 2.50 GB for one generation of the four jobs. Sanitizer objects use
 around 0.45 GB for their newest generation, shader stages use 0.12 GB, Windows NuGet uses 1.29 GB and the other
-caches use 0.84 GB. The planned macOS generation has 0.65 GB of room and brings the projected lasting total
+caches use 0.84 GB. One Mac object archive is budgeted at 0.65 GB and brings the projected lasting total
 to 5.86 GB. With one replacement each for the native, sanitizer and shader archives, simultaneous fills
 are projected at 9.58 GB using the measured Linux sizes before level 9 compression. Trimming waits for the
 end of the next Product CI or Shader stage cache run. A second library run can save archives before then
@@ -8900,13 +9027,14 @@ Make room before adding a cache family and check both budgets. Windows caching w
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
-- The newest library run on `main`. A platform reuses only when its byte check there ended in success, or was
+- The newest comparison verdict on `main`. Linux reuses only when its byte check in the latest library run succeeded, or was
   skipped in a run where nothing failed. A red check, a check skipped because a build or a world data job failed,
   and a cancelled run offer no reuse. While a run is being rerun it offers none either, since its verdict is open.
   A run that has not finished its first attempt is passed over, and so is a waiting run that a newer one replaced,
-  which has no job. Without any library run there is no cache, so reuse stays allowed.
+  which has no job. Without any library run there is no Linux cache, so reuse stays allowed. Mac reuse starts
+  once a clean comparison with a partner succeeds and follows the Mac verdict described above.
 - An open issue with the label `native-object-cache-off`, for the platforms its title names, such as `linux-x64`.
-  A title that names none turns off both. Only people with write access can set the label.
+  A title that names none turns off every platform. Only people with write access can set the label.
 - An entry under `native-objects-` on the run's own ref or, for a pull request, on its base branch when that is not
   `main`. A pull request that changes the workflow can save one, and GitHub restores it before one of `main`. Other
   runs cannot read it and go on reusing. The summary names the ref. Reuse returns when the entry is deleted or
@@ -8917,8 +9045,8 @@ its closing. After a real difference, every library run for the same native inpu
 the landing exists, whatever other pull requests build. Reuse then stays off until a later native landing has a
 green comparison. The pull request run of that landing compiled everything, since reuse was off, so it is an
 honest partner. Once the artifact of the landing has expired, after seven days, the wrong library can no longer be
-compared. A library run then takes another run or finds no partner, can end green and allows reuse again. The
-issue still holds reuse off until someone closes it.
+compared. A Linux comparison can then take another run or find no partner and allow Linux reuse again.
+The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until someone closes it.
 
 The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
 record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI

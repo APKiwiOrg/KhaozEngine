@@ -19,7 +19,7 @@ internal static class BakeEquivalence
     public static void AssertEquivalent(GroundNavigation fresh, GroundNavigation loaded, bool ignoreSampleWater = false)
     {
         Assert.Equal(fresh.Aquatic, loaded.Aquatic);
-        AssertSpace(fresh.Space, loaded.Space);
+        AssertSpace(fresh.Graph.Space, loaded.Graph.Space);
         AssertGraph(fresh, loaded);
         AssertColumns(fresh, loaded, ignoreSampleWater);
         AssertBehavior(fresh, loaded);
@@ -57,9 +57,9 @@ internal static class BakeEquivalence
         Bits(fresh.AgentRadius, loaded.AgentRadius, "AgentRadius");
         Bits(fresh.AgentHeight, loaded.AgentHeight, "AgentHeight");
         NavTraversalGraph a = fresh.Graph, b = loaded.Graph;
-        for (int layer = 0; layer < fresh.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < fresh.Graph.Space.Layers.Count; layer++)
         {
-            NavGrid grid = fresh.Space.Layers[layer];
+            NavGrid grid = fresh.Graph.Space.Layers[layer];
             for (int z = 0; z < grid.Height; z++)
                 for (int x = 0; x < grid.Width; x++)
                 {
@@ -107,7 +107,7 @@ internal static class BakeEquivalence
 
     private static void AssertBehavior(GroundNavigation fresh, GroundNavigation loaded)
     {
-        List<Vector3> points = CellCentres(fresh.Space);
+        List<Vector3> points = CellCentres(fresh.Graph.Space);
         long pairs = (long)points.Count * points.Count;
         long stride = Math.Max(1, (pairs + MaxPairs - 1) / MaxPairs);
         for (long pair = 0; pair < pairs; pair += stride)

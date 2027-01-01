@@ -23,19 +23,19 @@ public class ContactTerrainDropProofTests
         var nav = capture.BuildProfile(ContactTerrainScene.Tuning, default);
         var evidence = capture.DescentEvidence!;
         var sources = new ContactTerrainProfileEvidence(evidence, nav);
-        var grid = nav.Space.Layers[0];
+        var grid = nav.Graph.Space.Layers[0];
         var (sx, sz) = grid.CellOf(scene.From.X, scene.From.Z);
         var (tx, tz) = grid.CellOf(scene.To.X, scene.To.Z);
-        int from = Enumerable.Range(0, nav.Space.Layers.Count).Single(i => nav.Graph.Layers[i].IsAccepted(sx, sz));
-        int to = Enumerable.Range(0, nav.Space.Layers.Count).Single(i => nav.Graph.Layers[i].IsAccepted(tx, tz));
+        int from = Enumerable.Range(0, nav.Graph.Space.Layers.Count).Single(i => nav.Graph.Layers[i].IsAccepted(sx, sz));
+        int to = Enumerable.Range(0, nav.Graph.Space.Layers.Count).Single(i => nav.Graph.Layers[i].IsAccepted(tx, tz));
         var link = new NavLink(from, sx, sz, to, tx, tz) { Kind = NavLinkKind.Drop };
         var steps = new List<ContactDropStepObservation>();
         using var hooks = ContactNavigationBuildHooks.Install(new() { DropStep = steps.Add });
         using var binding = scene.Context.CreateNavigationBakeBinding(ContactTerrainScene.Tuning);
         using var proof = new ContactNavigationProof(capture, scene.Context, binding, nav.Footprint, maxDropMetres: 6);
-        Assert.False(proof.TryDrop(nav.Space, link));
+        Assert.False(proof.TryDrop(nav.Graph.Space, link));
         proof.EnableTerrainDescents(evidence, sources);
-        Assert.True(proof.TryDrop(nav.Space, link), proof.TerrainRefusal.ToString());
+        Assert.True(proof.TryDrop(nav.Graph.Space, link), proof.TerrainRefusal.ToString());
         foreach (bool run in new[] { false, true })
         {
             var mode = steps.Where(step => step.Run == run).ToArray();

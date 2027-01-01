@@ -77,7 +77,7 @@ public class GroundPursuitTests(GroundPursuitFixture fixture) : IClassFixture<Gr
         var scene = fixture.Detour;
         var body = fixture.Flat.Body();
         var destination = scene.Body(surface: 0.9f);
-        int layer = scene.Navigation.Space.LayerAt(destination.Position - Vector3.UnitY * Tuning.CapsuleHalfHeight);
+        int layer = scene.Navigation.Graph.Space.LayerAt(destination.Position - Vector3.UnitY * Tuning.CapsuleHalfHeight);
         var path = new NavPath(NavPathStatus.Complete, [new(new(body.Position.X, body.Position.Z), layer)]);
         // A third-party planner claims this vertical edge is Walk. Even then the result cannot be forwarded.
         var pursuit = Fixed(scene, path, (_, _) => true);
@@ -231,13 +231,13 @@ public class GroundPursuitTests(GroundPursuitFixture fixture) : IClassFixture<Gr
         var endpoint = scene.Body(2.25f, 2.75f);
         var nextEndpoint = scene.Body(1.75f, 2.75f, 0.3f);
         Vector3 Feet(MoveState state) => state.Position - Vector3.UnitY * Tuning.CapsuleHalfHeight;
-        NavWaypoint Waypoint(MoveState state) => new(new(state.Position.X, state.Position.Z), scene.Navigation.Space.LayerAt(Feet(state)));
+        NavWaypoint Waypoint(MoveState state) => new(new(state.Position.X, state.Position.Z), scene.Navigation.Graph.Space.LayerAt(Feet(state)));
         var target = ReachTarget.Point(new(2.25f, 2.5f, 2.75f));
         var limits = new GroundPursuitSettings(5, 5, 1);
         bool refreshed = false;
         var planner = new MoveToRangeTests.ScriptPlanner((_, _) => new(NavPathStatus.Complete,
             [Waypoint(refreshed ? nextEndpoint : endpoint)]));
-        var pursuit = new GroundPursuit(planner, scene.Navigation.Space, scene.Navigation.AllowsSegment,
+        var pursuit = new GroundPursuit(planner, scene.Navigation.Graph.Space, scene.Navigation.AllowsSegment,
             new PathFollowConfig { ReplanCooldownSeconds = 10 });
         var ready = pursuit.Admit(body, Tuning, target, limits, scene.Context);
         Assert.Equal(GroundPursuitStatus.Ready, ready.Status);
@@ -346,7 +346,7 @@ public class GroundPursuitTests(GroundPursuitFixture fixture) : IClassFixture<Gr
         for (int tick = 0; tick < 100; tick++)
         {
             Vector3 feet = body.Position - Vector3.UnitY * Tuning.CapsuleHalfHeight;
-            int layer = scene.Navigation.Space.LayerAt(feet);
+            int layer = scene.Navigation.Graph.Space.LayerAt(feet);
             var update = pursuit.Tick(body, Tuning, target, dt, scene.Context);
             if (update.Status == GroundPursuitStatus.Arrived) { arrived = true; break; }
             Assert.Equal(GroundPursuitStatus.Travelling, update.Status);
@@ -433,7 +433,7 @@ public class GroundPursuitTests(GroundPursuitFixture fixture) : IClassFixture<Gr
             : [new(second, 0), new(end, 0)]);
         NavPath planned = freshReplan ? new(NavPathStatus.Complete, [new(new(1.25f, 0.25f), 0)]) : route;
         var planner = new MoveToRangeTests.ScriptPlanner((_, _) => planned);
-        var pursuit = new GroundPursuit(planner, scene.Navigation.Space, Allows,
+        var pursuit = new GroundPursuit(planner, scene.Navigation.Graph.Space, Allows,
             new PathFollowConfig { ReplanCooldownSeconds = 10 });
         var admitted = pursuit.Admit(body, Tuning, freshReplan ? scene.Target(1.25f) : target, Limits, scene.Context);
         Assert.Equal(GroundPursuitStatus.Ready, admitted.Status);
@@ -614,7 +614,7 @@ public class GroundPursuitTests(GroundPursuitFixture fixture) : IClassFixture<Gr
     }
 
     private static GroundPursuit Fixed(PursuitScene scene, NavPath path, Func<Vector3, Vector3, bool>? guard = null)
-        => new(new MoveToRangeTests.ScriptPlanner((_, _) => path), scene.Navigation.Space,
+        => new(new MoveToRangeTests.ScriptPlanner((_, _) => path), scene.Navigation.Graph.Space,
             guard ?? scene.Navigation.AllowsSegment);
 
     private static void AssertCommand(GroundPursuitResult result, bool positive)

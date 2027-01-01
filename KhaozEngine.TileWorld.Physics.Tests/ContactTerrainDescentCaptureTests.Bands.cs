@@ -31,9 +31,9 @@ public partial class ContactTerrainDescentCaptureTests
         var candidates = ContactTerrainDropCandidates.Generate(nav, e, bindings, ContactTerrainScene.Tuning, 6);
         if (!steep) { Assert.Empty(candidates); return; }
         Vector3 from = new(0.625f, height, -8.625f), to = new(6.375f, 0, oblique ? -2.875f : -8.625f);
-        var grid = nav.Space.Layers[0]; var (sx, sz) = grid.CellOf(from.X, from.Z); var (tx, tz) = grid.CellOf(to.X, to.Z);
-        int sl = Enumerable.Range(0, nav.Space.Layers.Count).Single(l => nav.Graph.Layers[l].IsAccepted(sx, sz));
-        int tl = Enumerable.Range(0, nav.Space.Layers.Count).Single(l => nav.Graph.Layers[l].IsAccepted(tx, tz));
+        var grid = nav.Graph.Space.Layers[0]; var (sx, sz) = grid.CellOf(from.X, from.Z); var (tx, tz) = grid.CellOf(to.X, to.Z);
+        int sl = Enumerable.Range(0, nav.Graph.Space.Layers.Count).Single(l => nav.Graph.Layers[l].IsAccepted(sx, sz));
+        int tl = Enumerable.Range(0, nav.Graph.Space.Layers.Count).Single(l => nav.Graph.Layers[l].IsAccepted(tx, tz));
         Assert.Contains(new NavLink(sl, sx, sz, tl, tx, tz) { Kind = NavLinkKind.Drop }, candidates);
         Assert.True(new ContactTerrainDropCorridor(e, nav.Footprint, ContactTerrainScene.Tuning, from, to, 6).Certify());
     }

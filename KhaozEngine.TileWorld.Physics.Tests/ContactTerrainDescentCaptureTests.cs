@@ -23,12 +23,12 @@ public partial class ContactTerrainDescentCaptureTests
         var nav = capture.BuildProfile(ContactTerrainScene.Tuning, default);
         var sources = new ContactTerrainProfileEvidence(evidence, nav);
         Assert.True(sources.Count > 0);
-        Assert.Empty(ContactDropCandidates.Generate(nav.Space.Layers, nav.Graph.Layers, ContactTerrainScene.Tuning, 6));
-        var grid = nav.Space.Layers[0];
+        Assert.Empty(ContactDropCandidates.Generate(nav.Graph.Space.Layers, nav.Graph.Layers, ContactTerrainScene.Tuning, 6));
+        var grid = nav.Graph.Space.Layers[0];
         var (sx, sz) = grid.CellOf(scene.From.X, scene.From.Z);
         var (tx, tz) = grid.CellOf(scene.To.X, scene.To.Z);
-        int from = Enumerable.Range(0, nav.Space.Layers.Count).Single(i => nav.Graph.Layers[i].IsAccepted(sx, sz));
-        int to = Enumerable.Range(0, nav.Space.Layers.Count).Single(i => nav.Graph.Layers[i].IsAccepted(tx, tz));
+        int from = Enumerable.Range(0, nav.Graph.Space.Layers.Count).Single(i => nav.Graph.Layers[i].IsAccepted(sx, sz));
+        int to = Enumerable.Range(0, nav.Graph.Space.Layers.Count).Single(i => nav.Graph.Layers[i].IsAccepted(tx, tz));
         var expected = new NavLink(from, sx, sz, to, tx, tz) { Kind = NavLinkKind.Drop };
         var links = ContactTerrainDropCandidates.Generate(nav, evidence, sources, ContactTerrainScene.Tuning, 6);
         if (permitted)
@@ -37,6 +37,6 @@ public partial class ContactTerrainDescentCaptureTests
             Assert.Equal(expected, Assert.Single(ContactTerrainDropCandidates.Generate(nav, evidence, sources, ContactTerrainScene.Tuning, 6, (from, sx, sz))));
         }
         else Assert.DoesNotContain(expected, links);
-        Assert.Equal(permitted, new ContactTerrainDropCorridor(evidence, nav.Footprint, ContactTerrainScene.Tuning, ContactDropProof.Feet(nav.Space.Layers[from], sx, sz), ContactDropProof.Feet(nav.Space.Layers[to], tx, tz), 6).Certify());
+        Assert.Equal(permitted, new ContactTerrainDropCorridor(evidence, nav.Footprint, ContactTerrainScene.Tuning, ContactDropProof.Feet(nav.Graph.Space.Layers[from], sx, sz), ContactDropProof.Feet(nav.Graph.Space.Layers[to], tx, tz), 6).Certify());
     }
 }

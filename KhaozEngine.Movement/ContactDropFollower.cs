@@ -119,7 +119,7 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
         return new(command, RangeMoveStatus.Dropping);
     }
 
-    bool Target(Vector3 feet) => ContactDropPreview.Target(navigation.Space, traversal, feet);
+    bool Target(Vector3 feet) => ContactDropPreview.Target(navigation.Graph.Space, traversal, feet);
 
     internal static MovementStepResult Predict(in MoveState body, Vector2 input, bool run, float dt,
         in MoveTuning tuning, GroundMoveContext context, NavDropFootprint? corridor = null,

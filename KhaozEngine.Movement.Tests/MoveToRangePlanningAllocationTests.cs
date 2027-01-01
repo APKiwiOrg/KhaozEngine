@@ -50,8 +50,8 @@ public sealed class MoveToRangePlanningAllocationTests(ITestOutputHelper output)
     [Fact]
     public void WrongPlanningSpaceIsRefusedBeforeTheStallBufferIsAllocated()
     {
-        NavSpace space = Flat(3, 1, 0.25f).Space;
-        NavSpace otherSpace = Flat(3, 1, 0.25f).Space;
+        NavSpace space = Flat(3, 1, 0.25f).Graph.Space;
+        NavSpace otherSpace = Flat(3, 1, 0.25f).Graph.Space;
         var planner = new GridPathPlanner(space);
         using var pool = ((IIncrementalRegionPathPlanner)planner).CreateWorkspaces(1, PathQueryBudget.Default);
         var follow = new PathFollowConfig { Planning = new(new(7), pool) };

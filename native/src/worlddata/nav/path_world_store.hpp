@@ -32,6 +32,7 @@ class world_hold {
     [[nodiscard]] std::span<const std::shared_ptr<const block>> blocks() const noexcept { return blocks_; }
     [[nodiscard]] const std::shared_ptr<const path_world_store>& stream() const noexcept { return stream_; }
     [[nodiscard]] hold_kind kind() const noexcept { return kind_; }
+    [[nodiscard]] uint32_t body() const noexcept { return body_; }
 
   private:
     friend class world_budget;

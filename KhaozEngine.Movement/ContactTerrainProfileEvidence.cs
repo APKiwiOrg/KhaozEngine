@@ -18,9 +18,9 @@ internal sealed class ContactTerrainProfileEvidence
     {
         _evidence = evidence;
         _navigation = navigation;
-        for (int layer = 0; layer < navigation.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < navigation.Graph.Space.Layers.Count; layer++)
         {
-            NavGrid grid = navigation.Space.Layers[layer];
+            NavGrid grid = navigation.Graph.Space.Layers[layer];
             for (int z = 0; z < grid.Height; z++)
                 for (int x = 0; x < grid.Width; x++)
                 {

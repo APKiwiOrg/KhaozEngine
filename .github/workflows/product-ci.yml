@@ -1,5 +1,7 @@
 name: Product CI
-run-name: ${{ inputs.native-library && 'Product CI native library' || '' }}
+run-name: >-
+  ${{ inputs.native-library && (inputs.carry-native && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' &&
+      'Product CI native library carry' || 'Product CI native library clean') || '' }}
 
 on:
   push:
@@ -19,6 +21,10 @@ on:
         default: false
       native-library:
         description: Build the native libraries from nothing, fill the object caches and compare with the landing
+        type: boolean
+        default: false
+      carry-native:
+        description: Take over tested stages after a push to main
         type: boolean
         default: false
   workflow_call:
@@ -73,6 +79,7 @@ jobs:
       actions: read
       pull-requests: read
     outputs:
+      carry-native: ${{ inputs.native-library && inputs.carry-native && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' }}
       full: ${{ steps.linux-scope.outputs.full || steps.scope.outputs.full }}
       segments: ${{ steps.linux-scope.outputs.segments || steps.scope.outputs.segments }}
       linux-base: ${{ steps.linux-scope.outputs.base }}
@@ -92,6 +99,7 @@ jobs:
       physics: ${{ steps.plan.outputs.physics }}
       native: ${{ steps.plan.outputs.native }}
       reuse-objects: ${{ steps.objects.outputs.reuse }}
+      mac-reuse: ${{ steps.objects.outputs.mac-reuse }}
       objects-hash: ${{ steps.objects.outputs.hash }}
       takeover-producers: ${{ steps.takeover.outputs.producers }}
       candidate: ${{ steps.plan.outputs.candidate }}
@@ -359,8 +367,8 @@ jobs:
                 'native/scripts/install-linux-build-packages.sh') }}
         run: python3 -B scripts/native-object-cache.py switch >> "$GITHUB_OUTPUT"
       - id: takeover
-        name: Find libraries from nothing to take over
-        if: inputs.native-library && steps.plan.outputs.native == 'true'
+        name: Find tested native stages to take over
+        if: inputs.native-library && inputs.carry-native && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' && steps.plan.outputs.native == 'true'
         # A search that runs out of time reports nothing, and both platforms build as usual.
         timeout-minutes: 6
         continue-on-error: true
@@ -941,6 +949,9 @@ jobs:
       RID: ${{ matrix.rid }}
       DESKTOP_PACKAGES: xvfb xauth weston libwayland-egl1
       KE_SAVE_KILLS: '1'
+      MAC_SEED: >-
+        ${{ github.event_name == 'merge_group' || github.event_name == 'pull_request' &&
+            github.event.pull_request.head.repo.full_name == github.repository }}
     steps: &native_build_steps
       - name: Start fetching desktop test packages
         if: ${{ !matrix.takeover && runner.os == 'Linux' && contains(format(';{0};', env.DOMAINS), ';platform;') }}
@@ -1067,6 +1078,20 @@ jobs:
           read -ra packages <<< "$DESKTOP_PACKAGES"
           bounded_apt install -y "${packages[@]}"
           python3 -B native/scripts/test-platform-linux.py "$BUILD_DIR/khaoz_native_tests"
+      - id: mac-toolchain
+        name: Identify the Mac cache toolchain
+        if: ${{ !matrix.takeover && runner.os == 'macOS' && env.MAC_SEED == 'true' && needs.scope.outputs.mac-reuse == 'true' && !inputs.native-library }}
+        continue-on-error: true
+        run: python3 -B native/scripts/native_macos_toolchain.py >> "$GITHUB_OUTPUT"
+      - id: mac-restore
+        name: Restore the Mac objects for this toolchain
+        if: steps.mac-toolchain.outputs.digest
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/out/mac-native-objects
+          key: native-objects-v1-build-osx-arm64-${{ steps.mac-toolchain.outputs.digest }}-${{ github.run_id }}
+          restore-keys: native-objects-v1-build-osx-arm64-${{ steps.mac-toolchain.outputs.digest }}-
       - name: Build and test macOS
         if: ${{ !matrix.takeover && runner.os == 'macOS' }}
         shell: bash
@@ -1076,9 +1101,23 @@ jobs:
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+          CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
+          MAC_RESTORED: ${{ steps.mac-restore.outcome == 'success' && steps.mac-restore.outputs.cache-matched-key != '' }}
         run: |
+          objects=()
+          if [[ "$MAC_SEED" == true ]]; then
+            marker="$RUNNER_TEMP/mac-build-start"
+            touch "$marker"
+            objects=(--objects "$PWD/native/out/mac-native-objects" --ccache "$CCACHE_EXE")
+            if [[ "$MAC_RESTORED" == true ]] && python3 -B native/scripts/native_object_cache.py native/out/mac-native-objects; then
+              find native/out/mac-native-objects -type f -exec touch -r "$marker" {} +
+            else
+              rm -rf -- native/out/mac-native-objects
+              objects+=(--compile-all)
+            fi
+          fi
           python3 -B native/scripts/build-qualified.py "$RID" "$PRESET" "$BUILD_DIR" --domains="$DOMAINS" \
-            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" ${objects[@]+"${objects[@]}"}
           build="$PWD/$BUILD_DIR"
           python3 -B "$build/source/native/scripts/check-native-fp-scope.py" "$build/compile_commands.json" "--domains=$DOMAINS" --tests
           python3 -B "$build/source/native/scripts/check-native-build-flags.py" "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \
@@ -1099,6 +1138,40 @@ jobs:
             "$NINJA_EXE" -C "$build" -t commands khaoz_native_sdl_dependency_probe | tail -1
           fi
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "${ImageOS:?} ${ImageVersion:?}"
+      - id: mac-seed
+        name: Trim Mac objects to this build
+        if: ${{ !matrix.takeover && runner.os == 'macOS' && env.MAC_SEED == 'true' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          if [[ $(jq -r '.cache_misses' "$BUILD_DIR/qualified-build.json") == 0 ]]; then exit 0; fi
+          python3 -B native/scripts/native_object_cache.py native/out/mac-native-objects "$RUNNER_TEMP/mac-build-start"
+          cp "$BUILD_DIR/qualified-build.json" native/out/mac-native-objects/
+          du -sh native/out/mac-native-objects >> "$GITHUB_STEP_SUMMARY"
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - id: mac-upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.mac-seed.outputs.started
+        continue-on-error: true
+        with:
+          name: native-objects-build-osx-arm64
+          path: native/out/mac-native-objects
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+          overwrite: ${{ github.run_attempt > 1 }}
+      - if: ${{ !cancelled() && (steps.mac-seed.outcome == 'failure' || steps.mac-seed.outputs.started) }}
+        env:
+          STARTED: ${{ steps.mac-seed.outputs.started }}
+          UPLOADED: ${{ steps.mac-upload.outcome }}
+        run: |
+          if [[ "$UPLOADED" == success ]]; then
+            message="Mac object upload took $(( $(date +%s) - STARTED )) seconds."
+          else
+            message='Mac object upload failed.'
+            echo "::warning::$message"
+          fi
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
       - name: Build and test Windows
         if: ${{ !matrix.takeover && runner.os == 'Windows' }}
         uses: ./.github/actions/native-windows-test
@@ -1176,10 +1249,11 @@ jobs:
           path: |
             ${{ env.BUILD_DIR }}/ctest*.xml
             ${{ env.BUILD_DIR }}/shipping-objects.txt
+            ${{ env.BUILD_DIR }}/qualified-build.json
           if-no-files-found: ignore
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
-      - name: Take over the stage of a build from nothing
+      - name: Download the tested native stage
         if: matrix.takeover
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -2532,13 +2606,18 @@ jobs:
         with:
           name: khaoz-native-stage-${{ env.RID }}
           path: ${{ runner.temp }}/native-stage
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.RID == 'osx-arm64'
+        with:
+          name: native-results-osx-arm64
+          path: ${{ runner.temp }}/native-results
       - id: compare
         name: Compare the library from nothing with the one the landing tested
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 -B scripts/native-object-cache.py compare --rid "$RID" --stage "$RUNNER_TEMP/native-stage" \
-            --finding "$RUNNER_TEMP/finding/native-object-compare-$RID.json" >> "$GITHUB_OUTPUT"
+            --results "$RUNNER_TEMP/native-results" --finding "$RUNNER_TEMP/finding/native-object-compare-$RID.json" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -2550,26 +2629,32 @@ jobs:
       - name: Record a byte-equal library
         if: steps.compare.outputs.status == 'equal' && steps.compare.outputs.reused != '0'
         run: echo "The $RID library from nothing equals the one the landing tested."
+      - name: Record no Mac comparison partner
+        if: env.RID == 'osx-arm64' && steps.compare.outputs.status == 'no-partner'
+        run: echo 'The previous Mac comparison still stands.'
+      - name: Record a Mac object difference
+        if: ${{ !cancelled() && env.RID == 'osx-arm64' && steps.compare.outputs.status == 'different' }}
+        run: echo 'The Mac comparison found different object bytes.'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
+        if: env.RID != 'osx-arm64' && github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
         with:
           name: native-objects-build-${{ env.RID }}
           path: ${{ runner.temp }}/native-objects
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
+        if: env.RID != 'osx-arm64' && github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
         with:
           path: ${{ runner.temp }}/native-objects
           key: native-objects-v1-build-${{ env.RID }}-${{ needs.scope.outputs.objects-hash }}-${{ github.run_id }}
       - name: Empty the object folder
-        if: github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
+        if: env.RID != 'osx-arm64' && github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
         run: rm -rf "$RUNNER_TEMP/native-objects"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
+        if: env.RID != 'osx-arm64' && github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
         with:
           name: native-objects-worlddata-${{ env.RID }}
           path: ${{ runner.temp }}/native-objects
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
+        if: env.RID != 'osx-arm64' && github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
         with:
           path: ${{ runner.temp }}/native-objects
           key: native-objects-v1-worlddata-${{ env.RID }}-${{ needs.scope.outputs.objects-hash }}-${{ github.run_id }}
@@ -2589,9 +2674,24 @@ jobs:
       RID: linux-arm64
     steps: *native_object_bytes_steps
 
+  native-object-bytes-osx-arm64:
+    name: 'Test: native-object-bytes-osx-arm64'
+    needs: [scope, native-build-osx-arm64]
+    if: >-
+      !cancelled() && inputs.native-library && needs.scope.outputs.carry-native != 'true' &&
+      needs.native-build-osx-arm64.result == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    env:
+      RID: osx-arm64
+    steps: *native_object_bytes_steps
+
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, windows-test-output, windows-tests, tooling, gpu-test-output, metal-test-output, metal-pr-test-output, native-managed-mac-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64]
+    needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, windows-test-output, windows-tests, tooling, gpu-test-output, metal-test-output, metal-pr-test-output, native-managed-mac-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64, native-object-bytes-osx-arm64]
     if: ${{ always() && !inputs.tooling-only }}
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
@@ -2658,6 +2758,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           REQUIRED: >-
             test-secrets scope native-build-linux-x64 native-build-linux-arm64 native-build-osx-arm64 native-build-win-x64 native-worlddata native-pack native-smoke native-smoke-unsupported native-object-bytes-linux-x64 native-object-bytes-linux-arm64
+            ${{ needs.scope.outputs.carry-native != 'true' && 'native-object-bytes-osx-arm64' || '' }}
         run: echo "jobs=$(jq -r --arg required "$REQUIRED" '($required | split(" ")) as $r | keys - $r | join(" ")' <<< "$NEEDS")" >> "$GITHUB_OUTPUT"
       # Before the finish, which records a full pass for other runs to reuse. A pull request never has the full Metal suite.
       - name: 'Test: every test of the landing runs in a job or is on the list'
@@ -2734,10 +2835,10 @@ jobs:
                 needs.scope.outputs.reuse == 'true' || needs.scope.outputs.pr-gpu != 'true') &&
                 'metal-pr-test-output' || '',
                 contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-full != 'true' &&
-                'native-object-bytes-linux-x64 native-object-bytes-linux-arm64' || '') || '' }}
+                'native-object-bytes-linux-x64 native-object-bytes-linux-arm64 native-object-bytes-osx-arm64' || '') || '' }}
           allow-skipped-always: >-
             ${{ !inputs.native-library && (inputs.linux-only || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-                '["gpu-pr","GPU","gpu-pr-metal","GPU Metal","terrain-pr","Terrain format","terrain-pr-macos","Terrain format macOS","tooling-pr","Tooling validation","tooling-pr-macos","Tooling validation macOS","metal-test-output","Build: Metal landing test output","metal-pr-test-output","Build: Metal test output","base-checks","Test: against the base","native-object-bytes-linux-x64","Test: native-object-bytes-linux-x64","native-object-bytes-linux-arm64","Test: native-object-bytes-linux-arm64"]' ||
+                '["gpu-pr","GPU","gpu-pr-metal","GPU Metal","terrain-pr","Terrain format","terrain-pr-macos","Terrain format macOS","tooling-pr","Tooling validation","tooling-pr-macos","Tooling validation macOS","metal-test-output","Build: Metal landing test output","metal-pr-test-output","Build: Metal test output","base-checks","Test: against the base","native-object-bytes-linux-x64","Test: native-object-bytes-linux-x64","native-object-bytes-linux-arm64","Test: native-object-bytes-linux-arm64","native-object-bytes-osx-arm64","Test: native-object-bytes-osx-arm64"]' ||
                 needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
           full: >-
             ${{ (inputs.linux-only || inputs.native-library || needs.scope.outputs.reuse == 'true' || needs.scope.outputs.group-reuse == 'true') && 'false' ||

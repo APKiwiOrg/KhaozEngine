@@ -97,11 +97,12 @@ public sealed class GroundPiecesDropTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AGoalThatMovesBeforeTheBodyIsInTheAirIsAnsweredAsOnTheWholeMap(bool toTheLedge)
+    public void AGoalThatMovesOnTheWayIsAnsweredAsOnTheWholeMap(bool toTheLedge)
     {
         using var scene = new PiecesDrop(cut: 3);
-        int leaves = IntoTheAir(scene.Walk(scene.Whole));
-        for (int at = 1; at <= leaves; at++)
+        PiecesWalk undisturbed = scene.Walk(scene.Whole);
+        int lands = IntoTheAir(undisturbed) + ToTheGround(undisturbed).Count;
+        for (int at = 1; at <= lands + 1; at++)
         {
             PiecesWalk.Same(Moved(scene.Whole), Moved(scene.Pieces.Navigation));
 
@@ -185,7 +186,7 @@ public sealed class GroundPiecesDropTests
 
     [Theory]
     [InlineData("reset")]
-    [InlineData("another goal")]
+    [InlineData("another range")]
     [InlineData("water")]
     public void WhatTakesTheLandingAwayEndsTheHoldInTheAir(string end)
     {
@@ -200,8 +201,8 @@ public sealed class GroundPiecesDropTests
             case "reset":
                 walk.Mover.Reset();
                 break;
-            case "another goal":
-                walk.Mover.Tick(walk.Body, Tuning, Ledge, 0.5f, false, PiecesWalk.Dt, scene.Context);
+            case "another range":
+                walk.Mover.Tick(walk.Body, Tuning, Floor, 0.5f, false, PiecesWalk.Dt, scene.Context);
                 break;
             case "water":
                 walk.Mover.Tick(walk.Body with { Swimming = true }, Tuning, Floor, 0.01f, false, PiecesWalk.Dt,
@@ -407,6 +408,17 @@ public sealed class GroundPiecesDropTests
         walk.Body = walk.Body with { SpeedScale = 1f };
         Assert.Equal(RangeMoveStatus.InRange, walk.Go(240)[^1].Status);
         Assert.Equal(0f, walk.Feet.Y, 3);
+    }
+
+    [Fact]
+    public void ADropThatTheMapCannotTellNowIsNoObstacle()
+    {
+        using var scene = new PiecesDrop(cut: 3);
+        GroundNavigation map = scene.Pieces.Navigation;
+        var mover = new MoveToRange(new UnsettledDrops(map.Planner), scene.Whole.Graph.Space, map.AllowsSegment, null, Stalls);
+        var walk = new PiecesWalk(mover, Standing(Above), Tuning, Floor, 0.01f, run: false, scene.Context);
+
+        Assert.All(walk.Go(12), tick => Assert.Equal(RangeMoveStatus.WaitingForPath, tick.Status));
     }
 
     [Theory]

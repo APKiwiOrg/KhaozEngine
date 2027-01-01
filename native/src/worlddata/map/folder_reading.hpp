@@ -4,6 +4,8 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace khaoz::worlddata::map {
@@ -31,6 +33,9 @@ class square_parts {
   private:
     std::uint16_t bits_ = 0;
 };
+
+/// The exact bytes that a page has for a name.
+[[nodiscard]] std::string page_text(std::string_view name);
 
 struct square_read {
     square_place place;
@@ -70,6 +75,12 @@ class folder_reading {
     /// The square to which a row of any square leads for a name that it uses, when this window has read such a row. The
     /// name is the exact bytes of the page.
     [[nodiscard]] std::optional<square_place> led_to(thing_kind kind, std::string_view id) const noexcept;
+    /// The row that a building or an object of another square has in any square that this window has read. All its rows
+    /// have the same box.
+    [[nodiscard]] const reach_entry* reaching_from(square_place owner, thing_kind kind,
+                                                   std::string_view id) const noexcept;
+    /// Who leads back to the things of a square. Nothing when no page says anything about it.
+    [[nodiscard]] std::span<const back_entry> backs_of(square_place square);
     /// The page of a region, which says which squares there are. Nothing before it has been read.
     [[nodiscard]] const loaded_region* region(square_place region) const noexcept { return squares_.region(region); }
 

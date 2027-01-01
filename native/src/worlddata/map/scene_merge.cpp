@@ -27,6 +27,7 @@ struct scene_selection_rows {
     std::vector<prefab_marker> markers;
     std::vector<water_medium> water_media;
     std::vector<water_body> water_bodies;
+    std::vector<prefab_storey> storeys;
 };
 
 template <typename Row> void append(std::vector<Row>& out, const std::optional<std::span<const Row>>& rows) {
@@ -43,6 +44,7 @@ scene_merge_result merge(std::shared_ptr<const scene_source> source, std::span<c
     std::set<scene_dependency_key, scene_key_less> poses;
     std::set<std::string_view, ordinal_less> medium_keys;
     std::set<std::string_view, ordinal_less> selected(owner_ids.begin(), owner_ids.end());
+    std::set<std::string_view, ordinal_less> storeys;
     const water_body* first_water = nullptr;
     for (const auto id : selected) {
         const auto* found = generation.owner(id);
@@ -61,6 +63,7 @@ scene_merge_result merge(std::shared_ptr<const scene_source> source, std::span<c
         append(owned->lights, input.lights);
         append(owned->markers, input.markers);
         append(owned->water_bodies, input.water_bodies);
+        storeys.insert(owner.storeys.begin(), owner.storeys.end());
         for (const auto& pose : effective_rows_or_empty(input.transforms))
             if (poses.insert({pose.kind, pose.owner_id}).second)
                 owned->transforms.push_back(pose);
@@ -83,7 +86,11 @@ scene_merge_result merge(std::shared_ptr<const scene_source> source, std::span<c
         for (const auto* roof : selected_roofs)
             owned->roofs.push_back(*roof);
     }
-    input.storeys = generation.storeys().value_or(std::span<const prefab_storey>());
+    // A building can have the storey itself.
+    for (const auto id : storeys)
+        if (const auto* storey = resources.contains({"Storey", id}) ? nullptr : generation.storey(id))
+            owned->storeys.push_back(*storey);
+    input.storeys = generation.storeys().value_or(owned->storeys);
     input.placements = owned->placements;
     input.instances.emplace(std::span<const prefab_instance* const>(owned->instances));
     input.attachments = owned->attachments;

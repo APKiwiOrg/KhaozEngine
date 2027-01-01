@@ -1,4 +1,5 @@
 #include "failing_allocations.hpp"
+#include "map_both_formats.hpp"
 #include "map_dense_world.hpp"
 #include "map_folder_border.hpp"
 #include "map_folder_copy.hpp"
@@ -42,6 +43,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -533,6 +535,88 @@ TEST_CASE("the tables that say what touches a patch charge what they take") {
     const auto* full = std::get_if<refusal>(&answer.value);
     REQUIRE(full != nullptr);
     CHECK(full->budget().view() == "MaxFolderBytes");
+}
+
+TEST_CASE("the buildings and objects of a window charge what they take") {
+    const map_trace::scratch_folder made;
+    const dense_world world(made.path, {2, 2, 600});
+    const auto many = made.path.u8string();
+    struct window {
+        std::string folder;
+        scene_box box;
+    };
+    const scene_row_filter all{nullptr, [](const void*, const scene_resource&) noexcept { return true; }};
+    constexpr auto channels = static_cast<scene_channels>(47);
+    const auto models = models_of("yard");
+    // Many objects whose model brings a floor, and markers, in a square without a building, whose charge is large. One
+    // such object stands nearly alone in another square.
+    const auto yard_map = canonical_line(read_bytes("fixtures/map/maps/yard/whole.json"));
+    std::string decks, markers;
+    for (int n = 1000; n < 1150; ++n) {
+        const auto id = std::to_string(n);
+        decks.append(n == 1000 ? "" : ",").append(R"({"id":"deck-)").append(id).append(R"(","kind":"deck","x":)");
+        decks.append(std::to_string(n == 1000 ? -30 : -5 - n % 50)).append(n == 1000 ? R"(,"z":-30)" : R"(,"z":50)");
+        decks.append(R"(,"y":9,"yaw":0,"scale":1,"tags":[],)");
+        decks.append(R"("assetId":"deck"})");
+        markers.append(n == 1000 ? "" : ",").append(R"({"payloadVersion":1,"id":"marker-)").append(id);
+        markers.append(R"(","name":"Marker )")
+            .append(id)
+            .append(R"(","position":{"x":)")
+            .append(std::to_string(-5 - n % 50));
+        markers.append(R"(,"y":1,"z":40},"yawRadians":0,"role":"entrance","enabled":true,"tags":[]})");
+    }
+    const map_trace::scratch_folder crowded;
+    const auto crowd = both_formats::converted(
+        with_rows(with_rows(yard_map, {"placements", decks}), {"markers", markers}), crowded.path, models);
+    for (const auto& asked :
+         {window{"fixtures/map/format-10/yard", {-64, -64, -64, 64, 64, 64}},
+          window{{many.begin(), many.end()}, {1, -64, 1, 127, 64, 127}}, window{crowd, {-64, -64, -64, 64, 64, 64}}}) {
+        CAPTURE(asked.folder);
+        const auto before = counted::live_bytes();
+        std::uint64_t most = 0, owners = 0, uncharged = 0;
+        const auto ask = [&](folder_scene_loads& loads) {
+            loads.prepare_once(asked.box);
+            const auto rows =
+                loads.settled([&](folder_scene_rows&) { return loads.owners().touching(asked.box, channels, all); });
+            REQUIRE_FALSE(rows.empty());
+            std::set<std::string_view> names;
+            for (const auto* row : rows)
+                names.insert(*row->owner);
+            for (const auto name : names)
+                CHECK(loads.settled([&](folder_scene_rows&) { return loads.owners().owner(name); }) != nullptr);
+            CHECK(loads.settled([&](folder_scene_rows&) { return loads.owners().roofs(); }) != nullptr);
+        };
+        {
+            folder_scene_loads loads(asked.folder, models, 1ULL << 40U);
+            loads.prepare_once(asked.box);
+            static_cast<void>(loads.settled(
+                [&](folder_scene_rows& rows) { return rows.touching(asked.box, scene_channels::terrain); }));
+            // The ground is charged by now, so nothing else pays for the owners.
+            const charge_watch watch(loads.budget());
+            ask(loads);
+            owners = loads.budget().used();
+            uncharged = watch.uncharged();
+            CHECK(uncharged <= small_change);
+        }
+        CHECK(counted::live_bytes() == before);
+        {
+            folder_scene_loads loads(asked.folder, models, 1ULL << 40U);
+            ask(loads);
+            most = loads.budget().peak();
+        }
+        for (const std::uint64_t less : {std::uint64_t{0}, std::uint64_t{1}}) {
+            std::optional<scene_status> refused;
+            try {
+                folder_scene_loads loads(asked.folder, models, most - less);
+                ask(loads);
+            } catch (const scene_refused& ended) {
+                refused = ended.status;
+            }
+            CHECK(refused == (less == 0 ? std::nullopt : std::optional(scene_status::capacity_exceeded)));
+        }
+        CHECK(counted::live_bytes() == before);
+        MESSAGE("uncharged at most " << uncharged << " bytes beside " << owners);
+    }
 }
 
 TEST_CASE("a window of a map folder reports every failed allocation") {

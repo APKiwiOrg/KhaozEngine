@@ -54,7 +54,7 @@ class folder_scene_source final : public scene_source {
                                                              scene_row_filter filter, std::size_t maximum,
                                                              std::uint64_t& visits) const override;
     [[nodiscard]] std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const override;
-    [[nodiscard]] const scene_roofs& map_roofs() const override { return no_roofs_; }
+    [[nodiscard]] const scene_roofs& map_roofs() const override;
     [[nodiscard]] const scene_foliage_metadata& foliage_metadata() const override;
     [[nodiscard]] std::optional<scene_chunk> chunk(std::string_view id) const override;
     [[nodiscard]] const foliage::foliage_pack_source* foliage_source() const noexcept override { return nullptr; }
@@ -71,8 +71,6 @@ class folder_scene_source final : public scene_source {
   private:
     std::shared_ptr<folder_scene_loads> loads_;
     std::shared_ptr<const stored_ground> ground_;
-    /// Nobody asks it in this step, because no object can come in.
-    scene_roofs no_roofs_;
 };
 
 } // namespace khaoz::worlddata::map

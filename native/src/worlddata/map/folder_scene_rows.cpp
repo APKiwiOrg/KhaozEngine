@@ -12,7 +12,6 @@
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
 
-#include "../json/js_escape.hpp"
 #include "../tiles/byte_codec.hpp"
 
 #include "common/fp_scope.hpp"
@@ -36,9 +35,35 @@ template <typename Value> row_answer<Value> settled(Value value, not_loaded miss
     return value;
 }
 
-bool touches(const scene_box& left, const scene_box& right) noexcept {
-    return left.min_x <= right.max_x && left.max_x >= right.min_x && left.min_z <= right.max_z &&
-           left.max_z >= right.min_z;
+/// Whether the box of a row, in whole centimetres, touches a box. A scene widens the box of a thing by one step and one
+/// rounding, which a row of something that nothing has moved does not.
+bool reaches(const std::array<std::int64_t, 4>& row, const scene_box& box) noexcept {
+    constexpr double margin = 2.0 / pose_quantum;
+    const auto metres = [](std::int64_t value) { return static_cast<double>(value) / 100; };
+    const auto& [min_x, min_z, max_x, max_z] = row;
+    return metres(min_x) - margin <= box.max_x && metres(min_z) - margin <= box.max_z &&
+           metres(max_x) + margin >= box.min_x && metres(max_z) + margin >= box.min_z;
+}
+
+/// Whether a thing of this kind can bring anything that one of these channels shows. An object and a building can bring
+/// floors, lights and walls too. A record of the map is found with the patch that it touches.
+bool shown(const reach_entry& thing, scene_channels channels) {
+    const auto any_of = [&](auto... of) {
+        return ((static_cast<unsigned>(channels) & static_cast<unsigned>(of)) | ...) != 0;
+    };
+    if (thing.patch)
+        return any_of(scene_channels::terrain, scene_channels::rooms);
+    switch (thing.kind) {
+    case thing_kind::instance:
+    case thing_kind::placement:
+        return true;
+    case thing_kind::light:
+        return any_of(scene_channels::annotations);
+    case thing_kind::water:
+        return any_of(scene_channels::water);
+    default:
+        return false;
+    }
 }
 
 /// Visits each record that the shape of another one is made of.
@@ -83,6 +108,11 @@ const standalone_transform* transform_in(const square_ground& ground, scene_depe
 
 } // namespace
 
+bool touches(const scene_box& left, const scene_box& right) noexcept {
+    return left.min_x <= right.max_x && left.max_x >= right.min_x && left.min_z <= right.max_z &&
+           left.max_z >= right.min_z;
+}
+
 void not_loaded::add(const not_loaded& other) {
     squares.insert(squares.end(), other.squares.begin(), other.squares.end());
     reach.insert(reach.end(), other.reach.begin(), other.reach.end());
@@ -115,9 +145,9 @@ void not_in_this_step(std::string_view question) {
     reject(refusal(reason::prefab_state_unreadable).operation("FolderScene").field_path(question));
 }
 
-folder_scene_rows::folder_scene_rows(const map_folder& map, const map_root& root, const verified_assets& assets,
-                                     folder_reading& reading, folder_budget& budget)
-    : map_(map), assets_(assets), reading_(reading), budget_(budget), form_(map.settings().members()) {
+folder_scene_rows::folder_scene_rows(const map_folder& map, const map_root& root, folder_reading& reading,
+                                     folder_budget& budget)
+    : map_(map), reading_(reading), budget_(budget), form_(map.settings().members()) {
     budget_scope charged(budget_);
     const auto bytes = root.surfaces().size() * sizeof(map_surface);
     if (!budget_.charge(bytes))
@@ -144,18 +174,30 @@ const folder_scene_rows::known_name* folder_scene_rows::known(std::string_view n
     return at != names_.end() && at->name == name ? &*at : nullptr;
 }
 
+row_answer<std::optional<square_place>> folder_scene_rows::home_named(thing_kind kind, std::string_view id) const {
+    if (const auto home = reading_.led_to(kind, page_text(id)))
+        return home;
+    const auto* name = known(id);
+    if (name == nullptr)
+        return not_loaded{.names = {std::string(id)}};
+    for (const auto& one : name->homes)
+        if (!one.kept && one.kind == kind)
+            return std::optional(one.square);
+    return std::optional<square_place>();
+}
+
+bool folder_scene_rows::is_kept(thing_kind kind, std::string_view id) const noexcept {
+    const auto* name = known(id);
+    return name != nullptr &&
+           std::ranges::any_of(name->homes, [&](const name_home& one) { return one.kind == kind; }) &&
+           std::ranges::none_of(name->homes, [&](const name_home& one) { return one.kind == kind && !one.kept; });
+}
+
 row_answer<const square_ground*> folder_scene_rows::ground_named(thing_kind kind, std::string_view id) {
-    std::string quoted("\"");
-    json::append_escaped(quoted, id);
-    auto home = reading_.led_to(kind, quoted.append("\""));
-    if (!home) {
-        const auto* name = known(id);
-        if (name == nullptr)
-            return not_loaded{.names = {std::string(id)}};
-        for (const auto& one : name->homes)
-            if (!one.kept && one.kind == kind)
-                home = one.square;
-    }
+    const auto named = home_named(kind, id);
+    if (const auto* missing = std::get_if<not_loaded>(&named))
+        return *missing;
+    const auto& home = std::get<std::optional<square_place>>(named);
     if (home && reading_.state(*home) == square_state::not_loaded)
         return not_loaded{.squares = {*home}};
     return home ? ground(*home) : nullptr;
@@ -471,22 +513,6 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::patches_of(std::
     return found;
 }
 
-void folder_scene_rows::require_bare(const loaded_square& square) const {
-    if (!square.things)
-        return;
-    const auto standing_building = [](std::string_view row) { return !canonical_object(row).is_true("removed"); };
-    if (std::ranges::any_of(square.things->of(thing_list::instance), standing_building))
-        not_in_this_step("Building");
-    for (const auto row : square.things->of(thing_list::placement)) {
-        const auto asset_id = canonical_object(row).find("assetId");
-        if (!asset_id || *asset_id == "null")
-            continue;
-        const auto* asset = assets_.graph().find_asset(canonical_decoded(*asset_id));
-        if (asset == nullptr || !asset->support_resource_ids.empty())
-            not_in_this_step("Placement");
-    }
-}
-
 row_answer<std::vector<square_place>> folder_scene_rows::present(const square_window& window, square_parts parts) {
     reading_.look(window, parts);
     const auto inside = [&](square_place square) {
@@ -519,12 +545,8 @@ row_answer<std::vector<square_place>> folder_scene_rows::present(const square_wi
     return settled(std::move(found), std::move(missing));
 }
 
-row_answer<std::vector<const folder_patch*>> folder_scene_rows::touching(scene_box box, scene_channels channels) {
-    constexpr auto known_channels =
-        static_cast<unsigned>(scene_channels::terrain) | static_cast<unsigned>(scene_channels::rooms);
-    if ((static_cast<unsigned>(channels) & ~known_channels) != 0)
-        not_in_this_step("Touching");
-    const auto here = present(squares_touched(box), patch_parts | square_part::reach);
+row_answer<std::vector<square_place>> folder_scene_rows::reached(const scene_box& box, scene_channels channels) {
+    const auto here = present(squares_touched(box), patch_parts | thing_parts | square_part::reach);
     if (const auto* unread = std::get_if<not_loaded>(&here))
         return *unread;
     not_loaded missing;
@@ -532,8 +554,6 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::touching(scene_b
     std::vector<square_place> wanted;
     std::size_t rows = 2 * inside.size();
     for (const auto square : inside) {
-        if (const auto* loaded = reading_.take(square, patch_parts))
-            require_bare(*loaded);
         const auto things = reading_.reaching(square);
         rows += things.size();
         list_room(list_bytes<square_place>(rows));
@@ -542,31 +562,33 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::touching(scene_b
             missing.reach.push_back(square);
             continue;
         }
-        for (const auto& thing : things) {
-            if (thing.kind == thing_kind::instance)
-                not_in_this_step("Building");
-            if (!thing.patch && thing.kind != thing_kind::placement)
-                continue;
-            if (reading_.state(thing.owner) == square_state::not_loaded) {
-                missing.squares.push_back(thing.owner);
-                continue;
-            }
-            if (const auto* owner = reading_.take(thing.owner, patch_parts); owner && !thing.patch)
-                require_bare(*owner);
-            wanted.push_back(thing.owner);
-        }
+        for (const auto& thing : things)
+            if (shown(thing, channels) && reaches(thing.box, box))
+                (reading_.state(thing.owner) == square_state::not_loaded ? missing.squares : wanted)
+                    .push_back(thing.owner);
     }
-    if (missing.any())
-        return missing;
     each_once(wanted);
+    return settled(std::move(wanted), std::move(missing));
+}
+
+row_answer<std::vector<const folder_patch*>> folder_scene_rows::touching(const scene_box& box,
+                                                                         scene_channels channels) {
     std::vector<const folder_patch*> found;
+    const auto grounds = static_cast<unsigned>(scene_channels::terrain) | static_cast<unsigned>(scene_channels::rooms);
+    if ((static_cast<unsigned>(channels) & grounds) == 0)
+        return found;
+    const auto reached_squares = reached(box, channels);
+    if (const auto* unread = std::get_if<not_loaded>(&reached_squares))
+        return *unread;
+    const auto& wanted = std::get<std::vector<square_place>>(reached_squares);
+    const auto lists = lists_;
     std::size_t patches = 0;
     for (const auto square : wanted) {
         const auto* ground_here = ground(square);
         if (ground_here == nullptr)
             continue;
         patches += ground_here->patches.size();
-        list_room(list_bytes<square_place>(rows) + list_bytes<const folder_patch*>(patches));
+        list_room(lists + list_bytes<const folder_patch*>(patches));
         for (const auto& patch : ground_here->patches)
             if (touches(box, filled(patch->resource.bounds)))
                 found.push_back(patch.get());

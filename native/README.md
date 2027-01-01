@@ -7590,6 +7590,7 @@ logging to print a specific underlying render stream.
 | `folder_digests`, `thing_digests`, `model_digests` | every digest of the format, from rows that are already checked |
 | `folder_scene_source`, `folder_scene_loads` | a map folder as the source of one window, and the one place that reads for it |
 | `folder_scene_rows`, `folder_ground` | the answers out of the squares that are loaded, and the ground of a window |
+| `folder_scene_owners` | the answers about objects, buildings, lights, markers, water and roofs, one captured part for each square |
 | `folder_reading` | the only way of a window to a square, with the list of all that it has read |
 
 `map_folder::open` reads `world.jsonl` and `map.json` and nothing else. Every call takes a `folder_budget`. It is charged
@@ -7741,10 +7742,9 @@ The digests copy the exact bytes of the rows and never write a value again. A pl
 format and gets `kemap/foliage-batch/3`.
 
 A window asks a `scene_source`, and its readers do not know the format. `scene_generation` answers for format 9 and
-`folder_scene_source` for a map folder. **So far a folder answers only about ground:** floors, patches, records, their
-poses, the storeys that they name and which patches touch a box. A building, an object whose model brings floors,
-plants, water and everything else is refused with the operation `FolderScene`, never answered as if nothing was there.
-No product uses a folder yet, and `compare_manifest` does not look whether a save ran.
+`folder_scene_source` for a map folder. **So far a folder answers about everything but plants:** a question about them is
+refused with the operation `FolderScene`, never answered as if nothing was there. No product uses a folder yet, and
+`compare_manifest` does not look whether a save ran.
 
 `folder_scene_rows` never loads. What nobody has read is the answer `not_loaded`, with the squares, reach pages or names
 that are missing. `folder_scene_loads::settled` loads them and asks again, so a reader sees only complete answers. The
@@ -7761,6 +7761,15 @@ before it chooses its patches, because the record of one patch can put another o
 record, and what touches it is looked up only when somebody asks. `folder_scene_rows::around` takes the squares that
 the patch covers and the squares whose records have a row there. That finds every wall at the border, because the row of
 a record reaches a centimetre over it. Only a floor with a scale above 600 needs a wider box.
+
+`folder_scene_owners` gives each square to the code that captures a whole map, `scene_owner_capture`, as a part of one.
+What a part leaves open is answered when somebody asks: an edge into another square through the `ref` and `back` rows, a
+light that hangs on an object outside, and the box of a thing without one of its own. A wall, a room, a storey or a floor
+without cells has the box of its whole building or object, with every point and every light where it really stands. In
+the squares around the building that is the box of its `in` row. In the home square no row has it, so `whole_box` makes
+it, which also makes the rows. Format 9 leaves far points and lights outside out of that box. Nothing of a building
+without any point is found by a place, only by a name. A roof link stands at its roof, and a roof group comes with its
+link or with a room of a building.
 
 `read_squares` lists each square that a window took something from, with the parts in the order of the digests, and
 `searched` the rectangles in which it looked. A square that is not there is in no list of squares but in such a

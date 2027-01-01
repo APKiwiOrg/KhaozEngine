@@ -1,3 +1,4 @@
+#include "map_both_formats.hpp"
 #include "map_folder_checks.hpp"
 #include "map_loose_pieces.hpp"
 #include "map_moved_ground.hpp"
@@ -6,6 +7,7 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_read_squares.hpp"
 #include "map_terrain_mesh_trace.hpp"
+#include "map_whole_boxes.hpp"
 #include "map_wide_ground.hpp"
 
 #include "worlddata/map/filled.hpp"
@@ -43,105 +45,6 @@ namespace {
 
 using namespace khaoz::worlddata::map;
 using namespace khaoz::worlddata::map::test_folder;
-
-constexpr std::array all_roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
-constexpr std::uint64_t enough = std::uint64_t{1} << 30U;
-
-/// A map of format 9 with each outline of a room in the patch of its cells. The converter moves one that stands in
-/// another patch, and that is the only change that it makes.
-std::string with_outlines_at_home(const std::string& whole) {
-    const auto patches = canonical_items(value_of(whole, "surfacePatches"));
-    std::map<std::string_view, std::vector<std::string_view>> records;
-    bool any = false;
-    for (const auto patch : patches)
-        for (const auto record : canonical_items(value_of(patch, "records"))) {
-            const auto key = value_of(patch, "key");
-            const auto home = value_of(record, "type") == R"("footprint")" ? value_of(record, "lattice") : key;
-            any = any || home != key;
-            records[home].push_back(record);
-        }
-    if (!any)
-        return whole;
-    std::string text;
-    for (const auto patch : patches) {
-        auto& rows = records[value_of(patch, "key")];
-        std::ranges::sort(
-            rows, [](auto a, auto b) { return canonical_order(a, b) < 0; },
-            [](std::string_view row) { return value_of(row, "id"); });
-        const auto old = value_of(patch, "records");
-        text.append(text.empty() ? "" : ",").append(patch.substr(0, patch.size() - old.size() - 1)).append("[");
-        for (const auto row : rows)
-            text.append(row == rows.front() ? "" : ",").append(row);
-        text.append("]}");
-        REQUIRE(patch.ends_with(std::string(old).append("}")));
-    }
-    return changed(whole, {value_of(whole, "surfacePatches"), "[" + text + "]"});
-}
-
-/// One public map in both formats.
-class both_formats {
-  public:
-    explicit both_formats(std::string_view name)
-        : both_formats(opened_at_home(name), path("fixtures/map/format-10/", name, ""), name) {}
-    explicit both_formats(const wide_ground& made)
-        : both_formats(open_map::from_file(made.nine()), made.ten(), "river") {}
-    explicit both_formats(const moved_ground& made)
-        : both_formats(open_map::from_file(made.nine()), made.ten(), "river") {}
-    both_formats(open_map_result opened, std::string place, std::string_view models)
-        : map(map_trace::opened(std::move(opened))), folder(std::move(place)) {
-        const auto lease = map->lease();
-        auto graph = verify_assets(map_prefab_inventory_trace::source(*lease.picture().root, models));
-        REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(graph));
-        assets = std::get<std::shared_ptr<const verified_assets>>(std::move(graph));
-        auto captured = scene_generation::capture(*map, assets);
-        if (const auto* failure = std::get_if<scene_capture_failure>(&captured); failure && failure->detail)
-            FAIL("reason " << static_cast<int>(failure->detail->reason));
-        REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
-        nine = std::get<std::shared_ptr<const scene_generation>>(std::move(captured));
-    }
-
-    /// A source of its own, because a window of a folder has one.
-    [[nodiscard]] std::shared_ptr<const folder_scene_source> ten(std::uint64_t limit = enough) const {
-        auto opened = folder_scene_source::open(folder, assets, limit);
-        if (const auto* failure = std::get_if<folder_failure>(&opened))
-            FAIL(describe(*failure));
-        return std::get<std::shared_ptr<const folder_scene_source>>(std::move(opened));
-    }
-
-    std::unique_ptr<open_map> map;
-    std::string folder;
-    std::shared_ptr<const verified_assets> assets;
-    std::shared_ptr<const scene_generation> nine;
-
-  private:
-    static open_map_result opened_at_home(std::string_view name) {
-        const auto whole = canonical_line(read_bytes(path("fixtures/map/maps/", name, "/whole.json")));
-        const auto at_home = with_outlines_at_home(whole);
-        return at_home == whole ? open_map::from_folder(path("fixtures/map/maps/", name, "/tiled"))
-                                : open_map::from_memory(at_home);
-    }
-    static std::string path(std::string_view before, std::string_view name, std::string_view after) {
-        return std::string(before).append(name).append(after);
-    }
-};
-
-struct ground_box {
-    double min_x;
-    double min_z;
-    double max_x;
-    double max_z;
-};
-
-scene_scope scope_of(const ground_box& box, scene_channels channels = scene_channels::terrain) {
-    constexpr double frame = 128;
-    const membership_frame middle{static_cast<std::int16_t>(std::floor((box.min_x + box.max_x) / 2 / frame)),
-                                  static_cast<std::int16_t>(std::floor((box.min_z + box.max_z) / 2 / frame))};
-    const auto x = [&](double metres) { return static_cast<float>(metres - middle.x * frame); };
-    const auto z = [&](double metres) { return static_cast<float>(metres - middle.z * frame); };
-    return {{middle, {x(box.min_x), z(box.min_z)}, {x(box.max_x), z(box.max_z)}, {}, {}, all_roles, {}, {}},
-            {box.min_x, -64, box.min_z, box.max_x, 64, box.max_z},
-            channels};
-}
 
 void write_pose(std::ostream& out, const std::optional<space_pose>& pose) {
     if (pose)
@@ -232,10 +135,6 @@ refusal reason_of(const std::optional<refusal>& detail) {
     return detail.value_or(refusal(refusal_reason::out_of_memory));
 }
 
-bool of_a_later_step(const std::optional<refusal>& detail) {
-    return detail && detail->operation().view() == "FolderScene";
-}
-
 bool same_pose(const effective_transform& first, const effective_transform& second) {
     return first.x == second.x && first.y == second.y && first.z == second.z &&
            first.yaw_radians == second.yaw_radians && first.scale == second.scale;
@@ -267,7 +166,6 @@ std::set<std::string> touching(acquisition_source& session, patch_key_view key) 
 struct compared_windows {
     std::size_t equal = 0;
     std::size_t with_ground = 0;
-    std::size_t later = 0;
     std::size_t meshes = 0;
     /// Why the last window without a mesh has none.
     std::string why;
@@ -281,10 +179,6 @@ void compare_window(const both_formats& map, const ground_box& box, compared_win
     const auto scope = scope_of(box);
     const auto ten = map.ten();
     const auto folder = acquire_scene(scene_manifest{}, ten, scope, {});
-    if (of_a_later_step(folder.detail)) {
-        ++counts.later;
-        return;
-    }
     const auto pinned = acquire_scene(*map.map, nine ? std::move(nine) : map.nine, scope, {});
     CHECK(static_cast<int>(folder.status) == static_cast<int>(pinned.status));
     CHECK((folder.scene != nullptr) == (pinned.scene != nullptr));
@@ -316,6 +210,7 @@ TEST_CASE("a terrain window of a map folder has the ground and the mesh of forma
     for (const auto& name : public_maps()) {
         CAPTURE(name);
         const both_formats map(name);
+        const auto nine = std::make_shared<const scene_with_whole_boxes>(map);
         compared_windows counts;
         // The boxes of the traced windows: one over four squares, a corner and a border of the world, outside of it,
         // and all of it. Then one that is exactly a square, and its borders.
@@ -329,21 +224,19 @@ TEST_CASE("a terrain window of a map folder has the ground and the mesh of forma
                                 {-64, 0, 0, 64},
                                 {0, -64, 64, 0},
                                 {63, 63, 65, 65}})
-            compare_window(map, box, counts);
+            compare_window(map, box, counts, nine);
         for (const auto* row : map.nine->metadata())
             if (const auto& box = row->bounds; box && row->key.kind == "Patch")
-                compare_window(map, {box->min_x, box->min_z, box->max_x, box->max_z}, counts);
+                compare_window(map, {box->min_x, box->min_z, box->max_x, box->max_z}, counts, nine);
         CHECK(counts.equal > 0);
         MESSAGE(name << ": " << counts.equal << " equal, " << counts.with_ground << " with ground, " << counts.meshes
-                     << " with a mesh, " << counts.later << " for a later step, at most " << counts.most.single
-                     << " loads in " << counts.most.rounds << " rounds after the first batch, " << counts.most.names
-                     << " of them names");
+                     << " with a mesh, at most " << counts.most.single << " loads in " << counts.most.rounds
+                     << " rounds after the first batch, " << counts.most.names << " of them names");
         // Every row of a square that has been read leads to what it names.
         CHECK(counts.most.names == 0);
         if (name == "river")
             river = counts;
     }
-    CHECK(river.later == 0);
     // All that a window of this map needs comes in one go.
     CHECK(river.most.rounds == 0);
     CHECK(river.with_ground >= 4);
@@ -390,7 +283,7 @@ TEST_CASE("a small window reads few squares beside its own" * doctest::test_suit
         CAPTURE(most);
         const map_trace::scratch_folder made;
         const wide_ground wide(made.path, {{-6, -6}, {0, 0}}, form);
-        auto opened = folder_scene_source::open(wide.ten(), models_of("river"), enough);
+        auto opened = folder_scene_source::open(wide.ten(), models_of("river"), plenty);
         REQUIRE(std::holds_alternative<std::shared_ptr<const folder_scene_source>>(opened));
         const auto ten = std::get<std::shared_ptr<const folder_scene_source>>(std::move(opened));
         REQUIRE(acquire_scene(scene_manifest{}, ten, scope_of({-230, -230, -220, -220}), {}).scene);
@@ -530,7 +423,7 @@ asked_ground ask_ground(const scene_source& source, const scene_generation& nine
     asked.session = std::get<std::unique_ptr<acquisition_source>>(std::move(opened));
     const auto answer = asked.session->find();
     if (const auto* refused = std::get_if<refusal>(&answer.value)) {
-        asked.told = of_a_later_step(*refused) ? "later" : told(*refused);
+        asked.told = told(*refused);
         return asked;
     }
     const auto& found = std::get<acquisition_discovery>(answer.value).found;
@@ -581,8 +474,6 @@ TEST_CASE("the ground of a map folder is filtered and counted as in format 9" *
             row.set(scope);
             const auto nine = ask_ground(*map.nine, *map.nine, scope);
             const auto ten = ask_ground(*map.ten(), *map.nine, scope);
-            if (ten.told == "later")
-                continue;
             CHECK(ten.told == nine.told);
             if (row.name == "nothing")
                 all = nine.patches;
@@ -681,7 +572,7 @@ TEST_CASE("a window ends in the same way, whether its first batch or its ground 
         for (const auto& box : {ground_box{-100, 20, -90, 30}, ground_box{10, 20, 20, 30}}) {
             CAPTURE(box.min_x);
             const map_copy copy(map.ten());
-            auto opened = folder_scene_source::open(copy.place(), models, enough);
+            auto opened = folder_scene_source::open(copy.place(), models, plenty);
             REQUIRE(std::holds_alternative<std::shared_ptr<const folder_scene_source>>(opened));
             const auto source = std::get<std::shared_ptr<const folder_scene_source>>(std::move(opened));
             row.break_it(copy, ground);
@@ -691,7 +582,7 @@ TEST_CASE("a window ends in the same way, whether its first batch or its ground 
             CHECK(reason_of(answer.detail).path().view() == row.file);
         }
     }
-    const auto nobody = folder_scene_source::open(map.ten(), nullptr, enough);
+    const auto nobody = folder_scene_source::open(map.ten(), nullptr, plenty);
     CHECK(std::holds_alternative<folder_failure>(nobody));
 }
 
@@ -987,7 +878,7 @@ TEST_CASE("an answer does not depend on what was read before" * doctest::test_su
         return ids;
     };
     const auto found_by = [&](bool batch, const scene_box& place) {
-        folder_scene_loads loads(wide.ten(), models, enough);
+        folder_scene_loads loads(wide.ten(), models, plenty);
         if (batch)
             loads.prepare_once(place);
         const auto found = loads.settled([&](auto& rows) { return rows.touching(place, scene_channels::terrain); });
@@ -997,7 +888,7 @@ TEST_CASE("an answer does not depend on what was read before" * doctest::test_su
     const auto slowly = found_by(false, box);
     CHECK(slowly == found_by(true, box));
     // Who has read a square knows the page of its region and not yet what reaches into it.
-    folder_scene_loads loads(wide.ten(), models, enough);
+    folder_scene_loads loads(wide.ten(), models, plenty);
     CHECK(loads.settled([](auto& rows) { return rows.patch({"floor", 2, -3}); }) != nullptr);
     CHECK(names(loads.settled([&](auto& rows) { return rows.touching(box, scene_channels::terrain); })) ==
           slowly.first);
@@ -1082,7 +973,6 @@ TEST_CASE("a window that asks for a room finds a patch that only the record of a
 
 TEST_CASE("a question about ground that nobody has read names what is missing, and never says that nothing is there" *
           doctest::test_suite("map_folder_window")) {
-    const auto models = models_of("river");
     folder_budget budget;
     auto opened = map_folder::open("fixtures/map/format-10/river", budget);
     REQUIRE(std::holds_alternative<map_folder>(opened));
@@ -1090,7 +980,7 @@ TEST_CASE("a question about ground that nobody has read names what is missing, a
     const auto root = root_of_settings(map.settings(), budget);
     folder_squares squares(map, budget);
     folder_reading reading(squares, budget);
-    folder_scene_rows rows(map, *root, *models, reading, budget);
+    folder_scene_rows rows(map, *root, reading, budget);
     const auto missing = [](const auto& answer) {
         const auto* found = std::get_if<not_loaded>(&answer);
         REQUIRE(found != nullptr);
@@ -1136,13 +1026,13 @@ TEST_CASE("a window of a map folder notes every square that it takes something f
           doctest::test_suite("map_folder_window")) {
     const both_formats map("river");
     const auto scope = scope_of({-8, -8, 16, 12});
-    const auto parts = patch_parts | square_part::reach;
+    const auto parts = patch_parts | thing_parts | square_part::reach;
     const auto window = map.ten();
     REQUIRE(acquire_scene(scene_manifest{}, window, scope, {}).scene);
     // The box ends inside of four squares, and river has no other ones.
     const std::vector<square_read> expected{{{-1, -1}, parts}, {{0, -1}, parts}, {{-1, 0}, parts}, {{0, 0}, parts}};
     CHECK((std::vector(window->read_squares().begin(), window->read_squares().end()) == expected));
-    CHECK(names_of(parts) == "ground rooms looks paint reach");
+    CHECK(names_of(patch_parts | square_part::reach) == "ground rooms looks paint reach");
 
     // The search for patches looks at these four and at no others.
     const auto ground = map.ten();
@@ -1167,7 +1057,7 @@ TEST_CASE("a window of a map folder ends with the file that is damaged, and read
     const both_formats map("river");
     const map_copy copy("river");
     const auto opened = [&] {
-        auto source = folder_scene_source::open(copy.place(), map.assets, enough);
+        auto source = folder_scene_source::open(copy.place(), map.assets, plenty);
         REQUIRE(std::holds_alternative<std::shared_ptr<const folder_scene_source>>(source));
         return std::get<std::shared_ptr<const folder_scene_source>>(std::move(source));
     };

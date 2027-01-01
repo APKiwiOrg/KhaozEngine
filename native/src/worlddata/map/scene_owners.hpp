@@ -53,6 +53,8 @@ struct scene_owner {
     std::vector<std::string_view> owner_edges;
     std::vector<std::pair<double, double>> placement_seats;
     std::vector<scene_marker_seat> marker_seats;
+    /// The storeys that its rooms name, when only a part of the map was there.
+    std::vector<std::string_view> storeys;
 
     [[nodiscard]] effective_authored_rows input() const noexcept;
 };

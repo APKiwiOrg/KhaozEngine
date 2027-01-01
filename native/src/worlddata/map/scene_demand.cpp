@@ -1,7 +1,6 @@
 #include "scene_demand.hpp"
 
 #include "answer_errors.hpp"
-#include "filled.hpp"
 #include "membership_coordinates.hpp"
 #include "root_surfaces.hpp"
 #include "scene_capture_checks.hpp"
@@ -326,12 +325,13 @@ class scene_discovery {
             const auto native_surface = [&](scene_dependency_key dependency) {
                 return dependency.kind == "Surface" && capture_.surface(dependency.id) != nullptr;
             };
-            if (!std::ranges::any_of(row.dependencies, native_surface))
+            // Nothing in a building without any point has a box.
+            if (!row.bounds || !std::ranges::any_of(row.dependencies, native_surface))
                 continue;
             std::set<std::string_view, ordinal_less> target_ids;
             for (const auto dependency : row.dependencies)
                 target_ids.insert(dependency.id);
-            discover(filled(row.bounds), scene_channels::terrain, [&](const scene_resource& found) {
+            discover(*row.bounds, scene_channels::terrain, [&](const scene_resource& found) {
                 return found.key.kind == "Patch" && target_ids.contains(capture_.patch(found.key.id)->key.surface_id);
             });
         }

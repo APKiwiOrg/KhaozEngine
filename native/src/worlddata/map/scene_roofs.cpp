@@ -26,11 +26,11 @@ void scene_roof_names::add(std::span<const prefab_reference> names, scene_owners
 }
 
 scene_roofs scene_roof_names::finish(const prefab_set_records* prefabs, const scene_owners& owners) {
-    scene_roofs made;
-    made.roofs_.reserve(names_.size());
+    std::vector<std::string_view> roofs;
+    roofs.reserve(names_.size());
     for (auto name = names_.begin(); name != names_.end();) {
         if (owners.rows.contains({"Placement", *name})) {
-            made.roofs_.push_back(*name);
+            roofs.push_back(*name);
             name = names_.erase(name);
         } else {
             ++name;
@@ -39,8 +39,7 @@ scene_roofs scene_roof_names::finish(const prefab_set_records* prefabs, const sc
     if (prefabs != nullptr && !names_.empty())
         visit_gone_placements(std::span(prefabs->instances), prefabs->transfers,
                               [this](std::string_view name) { names_.erase(name); });
-    made.missing_.assign(names_.begin(), names_.end());
-    return made;
+    return {std::move(roofs), {names_.begin(), names_.end()}};
 }
 
 } // namespace khaoz::worlddata::map

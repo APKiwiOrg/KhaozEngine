@@ -20,16 +20,15 @@ namespace KhaozEngine.Tests.MapDoc;
 /// <summary>Ground that a window reads and does not draw may save work, never change what is drawn.</summary>
 public sealed class NativeMapTerrainNeighbourTests
 {
-    /// <summary>Four patches around one corner with random paint. Cells of an eighth of a metre are smaller than the soft edge,
-    /// which only wide areas of one paint can show.</summary>
+    /// <summary>Four patches around one corner with random paint. Cells of an eighth of a metre are smaller than the soft edge.</summary>
     [Theory]
     [InlineData(1, 1, 1, false)]
     [InlineData(2, 1, 1, false)]
     [InlineData(3, 1, 1, true)]
     [InlineData(4, 8, 1, false)]
     [InlineData(5, 8, 1, true)]
-    [InlineData(6, 1, .125f, true)]
-    public void RimsOfUndrawnPatches_DrawTheSameGroundAsTheirWholes(int seed, int cellsPerMetre, float scale, bool wide)
+    [InlineData(7, 1, .125f, true)]
+    public void PartsOfUndrawnPatches_DrawTheSameGroundAsTheirWholes(int seed, int cellsPerMetre, float scale, bool wide)
     {
         using var fixture = Corner(seed, cellsPerMetre, wide);
         if (scale != 1) fixture.Document.NativeResourceTransforms =
@@ -41,44 +40,54 @@ public sealed class NativeMapTerrainNeighbourTests
             if (scale != 1) { west += 3; east += 3; south -= 5; north -= 5; }
             var scene = Acquire(fixture, west, south, east, north);
             Assert.Equal(4, scene.Surfaces.Patches.Count);
-            var rims = Draw(fixture, scene, whole: false);
+            var parts = Draw(fixture, scene, whole: false);
             var wholes = Draw(fixture, scene, whole: true);
-            Assert.Equal(patches, rims.Patches);
-            AssertSame(wholes, rims);
-            Assert.InRange(rims.PreparedFaces, 1, wholes.PreparedFaces - 1);
+            Assert.Equal(patches, parts.Patches);
+            AssertSame(wholes, parts);
+            Assert.InRange(parts.PreparedFaces, 1, wholes.PreparedFaces - 1);
         }
     }
 
     /// <summary>A seam joins the deck to the floor under it, so paint of a floor patch that is not drawn still acts on the deck.</summary>
-    [Fact]
-    public void UndrawnPatchUnderAJoinedSurface_StillActsOnItsPaint()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UndrawnPatchUnderAJoinedSurface_StillActsOnItsPaint(bool seamInside)
     {
-        using var fixture = DeckOverFloor();
-        var scene = Acquire(fixture, .5f, -.75f, 8, -.25f);
+        using var fixture = DeckOverFloor(seamInside);
+        MapScopedScene Window() => seamInside ? Acquire(fixture, .5f, -1.75f, 8, -1.25f) : Acquire(fixture, .5f, -.75f, 8, -.25f);
+        var scene = Window();
         Assert.False(scene.SurfaceView.Meets(new("floor", 1, 0)));
         var actual = Draw(fixture, scene, whole: false);
         AssertSame(Draw(fixture, scene, whole: true), actual);
         fixture.Document.Surfaces.Patches[new("floor", 1, 0)].Cells.AsSpan().Fill(Bare);
         Refresh(fixture);
-        var without = Draw(fixture, Acquire(fixture, .5f, -.75f, 8, -.25f), whole: false);
+        var without = Draw(fixture, Window(), whole: false);
         Assert.NotEqual(Vertices(without, "deck"), Vertices(actual, "deck"));
     }
 
-    /// <summary>A slanted edge that is cut short changes the last bit of a distance to it, so the cells that can hold one stay.</summary>
+    /// <summary>The distance to an edge changes in its last bit with the length of that edge, so all ground that shows the paint stays.</summary>
     [Fact]
-    public void CellsWithSlantedPaint_StayBesideTheRim()
+    public void CellsThatShowASoftPaintOfTheWindow_StayBesideTheRim()
     {
-        const int cut = 60 * 64 + 3;
-        using var fixture = Corner(1, (x, z) => (x, z) == (67, 60) ? Soft with { Cut = MapOverlayCut.DiagonalHalf, Topology = MapCellTopology.Auto } : Soft);
+        const int soft = 60 * 64 + 2, under = 60 * 64 + 3, other = 60 * 64 + 4;
+        using var fixture = Corner(1, (x, z) => (x, z) switch
+        {
+            (66, 60) => Soft with { Cut = MapOverlayCut.DiagonalHalf, Topology = MapCellTopology.Auto },
+            (67, 60) => Bare with { Underlay = Soft.Overlay },
+            _ => x < 64 ? Soft : Bare,
+        });
         MapSlotCellMask Kept()
         {
             var scene = Acquire(fixture, 57.5f, -61.5f, 61.5f, -57.5f);
             var held = scene.Surfaces;
-            return new MapTerrainNeighbours(scene.SurfaceView, held).Cells(held.Refs.Single(s => s.Id == "ground"), held.Patches[new("ground", 1, 0)]);
+            var drawn = NativeMapTerrain.Capture(scene, new(new())).Where(f => scene.SurfaceView.Meets(f.Face.Key.Patch!.Value));
+            return MapTerrainNeighbours.Of(scene, held, drawn)!.Cells(held.Patches[new("ground", 1, 0)]);
         }
         var kept = Kept();
-        Assert.True(kept.Contains(cut));
-        Assert.False(kept.Contains(cut + 1));
+        Assert.True(kept.Contains(soft));
+        Assert.True(kept.Contains(under));
+        Assert.False(kept.Contains(other));
 
         var surfaces = fixture.Document.Surfaces;
         surfaces.Refs.Add(surfaces.Refs[0] with { Id = "paint", Role = MapSurfaceRole.PaintOverride, PaintTargetSurfaceId = "ground" });
@@ -87,7 +96,22 @@ public sealed class NativeMapTerrainNeighbourTests
         paint.Records.Clear();
         surfaces.Patches.Add(paint.Key, paint);
         Refresh(fixture);
-        Assert.True(Kept().Contains(cut + 1));
+        Assert.True(Kept().Contains(other));
+    }
+
+    /// <summary>The nearest point of the long edge is its far end, and the cell unit has no exact binary value.</summary>
+    [Fact]
+    public void StraightEdge_KeepsItsLength()
+    {
+        using var fixture = Empty(new MapLatticeFrame(new(784759, 2452342), new(1, 100), MapRowDirection.NegativeZ, MapHeightDatum.WorldY0));
+        AddPatch(fixture, 0, 0, 3, 5, (x, z) => z < 2 && x < 1 ? Bare : Soft);
+        AddPatch(fixture, -1, 57, 7, 5, (_, z) => z < 2 ? Bare : Soft);
+        Refresh(fixture);
+        var scene = Acquire(fixture, .5f, -.75f, .75f, -.5f, padding: 2);
+        Assert.Equal(2, scene.Surfaces.Patches.Count);
+        var actual = Draw(fixture, scene, whole: false);
+        Assert.Equal(1, actual.Patches);
+        AssertSame(Draw(fixture, scene, whole: true), actual);
     }
 
     [Fact]
@@ -179,40 +203,46 @@ public sealed class NativeMapTerrainNeighbourTests
     static NativeSceneFixture Pair()
     {
         var fixture = Empty(MapLatticeFrame.ImportedMetreCentimetre);
-        foreach (var (slot, first, width) in new[] { (0, 62, 2), (1, 0, 3) })
-            fixture.Document.Surfaces.Patches.Add(new("ground", slot, 0), new()
-            {
-                Key = new("ground", slot, 0), CellMinX = first, Width = width, Depth = 5,
-                Heights = Enumerable.Repeat(125, (width + 1) * 6).ToArray(),
-                Cells = Enumerable.Range(0, width * 5).Select(i => i / width < 2 ? Bare : Soft).ToArray(),
-                Presence = [(1UL << (width * 5)) - 1],
-            });
+        AddPatch(fixture, 0, 62, 2, 5, (_, z) => z < 2 ? Bare : Soft);
+        AddPatch(fixture, 1, 0, 3, 5, (_, z) => z < 2 ? Bare : Soft);
         Refresh(fixture);
         return fixture;
     }
 
-    static NativeSceneFixture DeckOverFloor()
+    static void AddPatch(NativeSceneFixture fixture, int slot, int first, int width, int depth, Func<int, int, MapSurfaceCell> cell) =>
+        fixture.Document.Surfaces.Patches.Add(new("ground", slot, 0), new()
+        {
+            Key = new("ground", slot, 0), CellMinX = first, Width = width, Depth = depth,
+            Heights = Enumerable.Repeat(125, (width + 1) * (depth + 1)).ToArray(),
+            Cells = Enumerable.Range(0, width * depth).Select(i => cell(slot * 64 + first + i % width, i / width)).ToArray(),
+            Presence = [(1UL << (width * depth)) - 1],
+        });
+
+    /// <summary>The seam lies at the west end of the deck, on the rim of a drawn floor patch. Or it lies at the east end, in the
+    /// middle of the bare ground of a floor patch that is not drawn.</summary>
+    static NativeSceneFixture DeckOverFloor(bool seamInside)
     {
         var fixture = Empty(MapLatticeFrame.ImportedMetreCentimetre, "deck");
         var surfaces = fixture.Document.Surfaces;
         surfaces.Refs.Add(surfaces.Refs[0] with { Id = "floor", Frame = surfaces.Refs[0].Frame with { CellUnitMetres = new(1, 4) } });
-        MapSurfacePatch Patch(string surface, int slot, int width, int depth, Func<int, int> height) => new()
+        MapSurfacePatch Patch(string surface, int slot, int firstRow, int width, int depth, Func<int, int, int> height, Func<int, int, MapSurfaceCell> cell) => new()
         {
-            Key = new(surface, slot, 0), Width = width, Depth = depth,
-            Heights = Enumerable.Range(0, (width + 1) * (depth + 1)).Select(i => height(i % (width + 1))).ToArray(),
-            Cells = Enumerable.Repeat(Soft, width * depth).ToArray(),
+            Key = new(surface, slot, 0), CellMinZ = firstRow, Width = width, Depth = depth,
+            Heights = Enumerable.Range(0, (width + 1) * (depth + 1)).Select(i => height(i % (width + 1), i / (width + 1))).ToArray(),
+            Cells = Enumerable.Range(0, width * depth).Select(i => cell(i % width, i / width)).ToArray(),
             Presence = Enumerable.Range(0, (width * depth + 63) / 64).Select(w => (w + 1) * 64 <= width * depth ? ulong.MaxValue : (1UL << (width * depth % 64)) - 1).ToArray(),
         };
-        var deck = Patch("deck", 0, 17, 1, _ => 125);
-        var near = Patch("floor", 0, 64, 4, x => x == 0 ? 125 : 25);
-        var far = Patch("floor", 1, 4, 4, _ => 25);
-        far.Cells.AsSpan().Fill(Bare);
-        foreach (int cell in new[] { 5, 6, 9, 10 }) far.Cells[cell] = Soft;
-        deck.EdgeSubdivisions.Add(new(0, 0, MapCellEdge.West, 4));
+        int row = seamInside ? 1 : 0, column = seamInside ? 17 : 0, floorColumn = seamInside ? 68 : 0;
+        var deck = Patch("deck", 0, row, 17, 1, (_, _) => 125, (_, _) => Soft);
+        var near = Patch("floor", 0, 0, 64, 4, (x, _) => x == 0 && !seamInside ? 125 : 25, (_, _) => Soft);
+        var far = seamInside ? Patch("floor", 1, 0, 9, 12, (x, z) => x == 4 && z is >= 4 and <= 8 ? 125 : 25, (x, z) => x is 1 or 2 && z is 5 or 6 ? Soft : Bare)
+            : Patch("floor", 1, 0, 4, 4, (_, _) => 25, (x, z) => x is 1 or 2 && z is 1 or 2 ? Soft : Bare);
+        deck.EdgeSubdivisions.Add(new(seamInside ? 16 : 0, 0, seamInside ? MapCellEdge.East : MapCellEdge.West, 4));
         foreach (var patch in new[] { deck, near, far }) Add(fixture, patch);
-        var pairs = Enumerable.Range(0, 5).Select(k => (First: new MapLatticeVertex("deck", k == 2 ? MapLatticeAddress.Create(0, 1, 2) : k % 4 == 0 ? MapLatticeAddress.Corner(0, k / 4) : MapLatticeAddress.Create(0, k, 4)),
-            Second: new MapLatticeVertex("floor", MapLatticeAddress.Corner(0, k)))).ToArray();
-        var seam = new MapSurfaceSeam("stairs", new(deck.Key, pairs[0].First, pairs[^1].First), new(near.Key, pairs[0].Second, pairs[^1].Second), pairs);
+        var floor = seamInside ? far : near;
+        var pairs = Enumerable.Range(0, 5).Select(k => (First: new MapLatticeVertex("deck", MapLatticeAddress.Create(4 * column, 4 * row + k, 4)),
+            Second: new MapLatticeVertex("floor", MapLatticeAddress.Corner(floorColumn, 4 * row + k)))).ToArray();
+        var seam = new MapSurfaceSeam("stairs", new(deck.Key, pairs[0].First, pairs[^1].First), new(floor.Key, pairs[0].Second, pairs[^1].Second), pairs);
         deck.Records.Add(seam);
         Assert.Empty(MapSeamValidator.Validate(seam, MapScopedSurfaces.CompleteView(surfaces)));
         Refresh(fixture);
@@ -260,7 +290,7 @@ public sealed class NativeMapTerrainNeighbourTests
         return Assert.IsType<MapScopedScene>(acquired.Scene);
     }
 
-    sealed record Drawn(IReadOnlyList<MapPreparedResource> Resources, IReadOnlyList<MapFaceKey> Faces, long PreparedFaces)
+    sealed record Drawn(IReadOnlyList<MapPreparedResource> Resources, IReadOnlyList<MapFaceKey> Faces, long PreparedFaces, long PeakBytes)
     {
         internal int Patches => Faces.Select(f => f.Patch).Distinct().Count();
     }
@@ -275,13 +305,16 @@ public sealed class NativeMapTerrainNeighbourTests
         using var batch = NativeMapTerrain.Prepare(scene, input, new Dictionary<ushort, string> { [10] = "mat-0", [11] = "mat-1", [12] = "mat-2" });
         var recorder = new MapDrawRecorder();
         batch.Register(new("closure", "source", "scope", "policy", 7), recorder);
-        return new(recorder.Snapshot().Resources, batch.CanonicalFaces.Select(f => f.Face.Key).ToArray(), admission.PreparedFaces);
+        return new(recorder.Snapshot().Resources, batch.CanonicalFaces.Select(f => f.Face.Key).ToArray(), admission.PreparedFaces, admission.PeakBytes);
     }
 
+    /// <summary>A higher peak would refuse a window that an allowance of bytes admits today.</summary>
     static void AssertSame(Drawn expected, Drawn actual)
     {
+        Assert.InRange(actual.PeakBytes, 1, expected.PeakBytes);
         Assert.Equal(expected.Faces, actual.Faces);
         Assert.Equal(expected.Resources.Select(r => r.Reference), actual.Resources.Select(r => r.Reference));
+        Assert.Equal(expected.Resources.Select(r => r.PayloadDigest), actual.Resources.Select(r => r.PayloadDigest));
         foreach (var (before, after) in expected.Resources.Zip(actual.Resources))
             NativeMapTerrainFeatherIndexTests.AssertMeshBits((MapTerrainResource)before.Payload, (MapTerrainResource)after.Payload);
     }

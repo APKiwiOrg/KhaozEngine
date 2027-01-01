@@ -42,22 +42,15 @@ public static class NativeMapTerrain
         {
             admission.ReserveBytes(512);
             var sources = new MapBoundarySources(scene.SurfaceView);
-            // A scene holds more ground than its window draws. The window that lies over that ground draws it.
-            bool undrawn = false;
-            var canonical = Capture(scene, admission, sources, (_, patch) =>
-            {
-                if (scene.SurfaceView.Meets(patch.Key)) return MapSlotCellMask.All;
-                undrawn = true;
-                return null;
-            });
+            var read = Capture(scene, admission, sources, MapTerrainFeatherIndex.Work.Current?.WholeNeighboursForTests == true);
             var regionLookup = scene.PaintRegions.Values.SelectMany(p => p.Regions).ToLookup(r => r.Face);
             using var partitionScratch = admission.Workspace();
-            MapTerrainPartition[] Paint(IEnumerable<MapTerrainCanonicalFace> faces) =>
-                faces.SelectMany(f => MapTerrainPaint.Partition(f, regionLookup[f.Face.Key], admission, partitionScratch)).ToArray();
-            var partitions = Paint(canonical);
-            // Only the soft paint edge needs the ground beside the drawn one, and only where it can reach.
-            var painted = undrawn && partitions.Any(MapTerrainPaint.NeedsFeather)
-                ? partitions.Concat(Paint(Beside(scene, admission))).OrderBy(p => p.Face).ToArray() : partitions;
+            var painted = read.SelectMany(f => MapTerrainPaint.Partition(f, regionLookup[f.Face.Key], admission, partitionScratch)).ToArray();
+            // A scene holds one more ring of ground for the fade at a common edge. That ground has no faces here.
+            // The window that lies over it draws it, with all its strips and neighbours.
+            bool Drawn(MapFaceKey face) => face.Patch is not { } patch || scene.SurfaceView.Meets(patch);
+            var canonical = read.TrueForAll(f => Drawn(f.Face.Key)) ? read : read.FindAll(f => Drawn(f.Face.Key));
+            var partitions = ReferenceEquals(canonical, read) ? painted : Array.FindAll(painted, p => Drawn(p.Face));
             var palettes = Palettes(canonical, partitions, maxMaterials, admission);
             var required = palettes.Sets.SelectMany(s => s).Distinct().Order().ToArray();
             var layers = new Dictionary<ushort, MapTerrainLayer>();
@@ -106,24 +99,12 @@ public static class NativeMapTerrain
         { throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "Terrain geometry is not exactly representable."); }
     }
 
-    static List<MapTerrainCanonicalFace> Beside(MapScopedScene scene, MapSceneAdmission admission)
-    {
-        var view = scene.SurfaceView;
-        if (MapTerrainFeatherIndex.Work.Current?.WholeNeighboursForTests == true)
-            return Capture(scene, admission).FindAll(f => f.Face.Key.Patch is { } patch && !view.Meets(patch));
-        var held = scene.Surfaces;
-        var neighbours = new MapTerrainNeighbours(view, held);
-        var result = new List<MapTerrainCanonicalFace>();
-        CapturePatches(view, held, admission, result, (surface, patch) => view.Meets(patch.Key) ? null : neighbours.Cells(surface, patch));
-        return result;
-    }
-
     internal static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission) =>
-        Capture(scene, admission, new MapBoundarySources(scene.SurfaceView), static (_, _) => MapSlotCellMask.All);
+        Capture(scene, admission, new MapBoundarySources(scene.SurfaceView), everything: true);
 
     /// <summary>Works out the cells that <paramref name="cellsOf"/> names of each patch. Null leaves the patch out.</summary>
     static void CapturePatches(MapScopedSurfaces view, MapSurfaceSet surfaces, MapSceneAdmission admission,
-        List<MapTerrainCanonicalFace> result, Func<MapSurfaceRef, MapSurfacePatch, MapSlotCellMask?> cellsOf)
+        List<MapTerrainCanonicalFace> result, Func<MapSurfacePatch, MapSlotCellMask?> cellsOf)
     {
         foreach (var surface in surfaces.Refs.Where(s => s.Role != MapSurfaceRole.PaintOverride).OrderBy(s => s.Id, StringComparer.Ordinal))
         {
@@ -131,7 +112,7 @@ public static class NativeMapTerrain
                 view.EffectiveContext?.IsPartialPaint(s) != true).OrderBy(s => s.PaintPriority).ThenByDescending(s => s.Id, StringComparer.Ordinal).ToArray();
             foreach (var patch in surfaces.Patches.Values.Where(p => p.Key.SurfaceId == surface.Id))
             {
-                if (cellsOf(surface, patch) is not { } cells) continue;
+                if (cellsOf(patch) is not { } cells) continue;
                 using var patchPreparation = admission.BeginPreparation();
                 int start = result.Count;
                 var compiled = MapSurfaceCompiler.Compile(surface, patch, cells, MapSurfaceCompiler.MaxFacesPerPatch);
@@ -151,15 +132,16 @@ public static class NativeMapTerrain
         }
     }
 
-    static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission, MapBoundarySources sources,
-        Func<MapSurfaceRef, MapSurfacePatch, MapSlotCellMask?> cellsOf)
+    static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission, MapBoundarySources sources, bool everything)
     {
         using var preparation = admission.BeginPreparation();
         var result = new List<MapTerrainCanonicalFace>();
         if (!scene.Scope.Channels.HasFlag(MapSceneChannels.Terrain)) return result;
         var view = scene.SurfaceView;
         var surfaces = scene.Surfaces;
-        CapturePatches(view, surfaces, admission, result, cellsOf);
+        CapturePatches(view, surfaces, admission, result, patch => everything || view.Meets(patch.Key) ? MapSlotCellMask.All : null);
+        if (!everything && MapTerrainNeighbours.Of(scene, surfaces, result) is { } neighbours)
+            CapturePatches(view, surfaces, admission, result, patch => view.Meets(patch.Key) ? null : neighbours.Cells(patch));
         sources.Plan<MapWallStrip>();
         sources.Plan<MapSurfaceSeam>();
         foreach (var strip in MapSpaceGeometry.Records(view).OfType<MapWallStrip>().OrderBy(s => s.Id, StringComparer.Ordinal))

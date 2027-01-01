@@ -161,6 +161,6 @@ internal static class MapTerrainPaint
         return result;
     }
 
-    internal static bool NeedsFeather(MapTerrainPartition p) => p.Paint.Feather && p.Paint.OverlayCovers &&
+    static bool NeedsFeather(MapTerrainPartition p) => p.Paint.Feather && p.Paint.OverlayCovers &&
         p.Paint.Overlay != 0 && p.Paint.Underlay != 0 && p.Paint.Underlay != p.Paint.Overlay;
 }

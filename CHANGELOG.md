@@ -32,7 +32,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   only decide whether a roof shows. A failure in that step alone no longer keeps such a window from opening, the limits
   for reading it still apply. **Breaking.** `MapRenderPlan.RoofEvaluation` is null for it.
 - A window in the middle of full ground is prepared faster. It no longer compiles the ground that it holds but does not
-  draw when no drawn ground has a soft paint edge. With soft edges it compiles mostly the rims of those patches.
+  draw when no drawn ground has a soft paint edge. With soft edges it compiles the parts of
+  that ground that the edges are made from.
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object is a roof in every window of a map as soon as the map or any standing building names it. Before, a window

@@ -9,7 +9,7 @@ namespace KhaozEngine.MapDoc.Render3D;
 internal sealed class MapTerrainFeatherIndex
 {
     const int SmallOutline = 4;
-    internal const double Reach = .25;
+    const double Reach = .25;
     const int GridLevels = 4;
     const int FinestCellsPerMetre = 1 << (GridLevels - 1);
     const int MaxFineEntriesPerEdge = 32;

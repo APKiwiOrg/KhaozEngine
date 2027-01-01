@@ -437,13 +437,14 @@ TEST_SUITE("nav_square_file") {
             CHECK(refusal.section == KHAOZ_NAV_PIECE_DESCENTS);
             CHECK(refusal.body == 1);
         };
-        for (const float seconds : {0.0F, -0.05F, std::numeric_limits<float>::max(), open, nav_test::gap})
+        for (const float seconds : {0.0F, -0.05F, 0x1p31F, open, nav_test::gap})
             trial(&khaoz_nav_drop_trial::slice_seconds, seconds);
         for (const uint32_t count : {0U, 0x80000000U}) {
             trial(&khaoz_nav_drop_trial::slices, count);
             trial(&khaoz_nav_drop_trial::live_faces, count);
         }
-        CHECK(good.reason_of([](auto& facts) { facts.trials[1] = {1.0F, 0x7fffffffU, 0x7fffffffU}; }) ==
+        // The largest float below 2^31.
+        CHECK(good.reason_of([](auto& facts) { facts.trials[1] = {0x1.fffffep30F, 0x7fffffffU, 0x7fffffffU}; }) ==
               KHAOZ_NAV_PIECE_REASON_NONE);
         refuses(KHAOZ_NAV_PIECE_REASON_LENGTH, "own columns that are named and not there", [&](auto& facts) {
             for (auto& block : facts.blocks)

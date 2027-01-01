@@ -6,11 +6,9 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cmath>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <span>
 #include <vector>
 
@@ -120,11 +118,9 @@ struct body_identity {
 
 /// Whether a drop can be tried out with these numbers.
 [[nodiscard]] inline bool valid_trial(const khaoz_nav_drop_trial& trial) noexcept {
-    const auto counts = [](uint32_t count) {
-        return count > 0 && count <= uint32_t{std::numeric_limits<int32_t>::max()};
-    };
-    return std::isfinite(trial.slice_seconds) && trial.slice_seconds > 0.0F && counts(trial.slices) &&
-           std::isfinite(trial.slice_seconds * static_cast<float>(trial.slices)) && counts(trial.live_faces);
+    const auto counts = [](uint32_t count) { return count > 0 && count < 0x80000000U; };
+    return trial.slice_seconds > 0.0F && trial.slice_seconds < 0x1p31F && counts(trial.slices) &&
+           counts(trial.live_faces);
 }
 
 /// Where a path world ends. No footprint may pass it.

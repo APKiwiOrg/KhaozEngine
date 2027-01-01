@@ -319,8 +319,8 @@ typedef struct khaoz_nav_square_desc {
     uint32_t abi_version;
     const khaoz_worldstore_token* maps;
     const khaoz_nav_square_body* bodies; /* one for each map */
-    const khaoz_nav_drop_trial* trials;  /* one for each map. Each number is above zero and at most 2^31 - 1, all */
-                                         /* slices together take a finite time. Others are refused in MAP as VALUE */
+    const khaoz_nav_drop_trial* trials;  /* one for each map. Each number is above zero and below 2^31, others are */
+                                         /* refused in MAP as VALUE */
     khaoz_nav_columns ground;
     const khaoz_nav_water* water;
     uint32_t body_count;

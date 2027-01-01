@@ -1989,6 +1989,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_maps.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_plants.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint_bounds.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint_cut.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_records.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_water.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_whole.cpp"

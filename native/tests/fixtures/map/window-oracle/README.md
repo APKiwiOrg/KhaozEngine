@@ -39,13 +39,20 @@ the ground partitions that carry a drawable material. A cut with no triangles fa
 drawable partition covers part of the window. Partitions with neither a base material nor a
 covering overlay account for material-hidden ground. The suites report cut checks and nonempty cuts.
 
-A paint-outside result also stays out of the equal count. The exact material areas and sampled
-height and blend must agree inside the rectangle. The omitted paint must belong to a building
-whose posed bounds lie wholly outside it, on ground the narrow window actually draws. The
-remaining mesh, rebuilt from the whole answer with only that paint removed, must match the
-narrow mesh. The report counts affected ground pieces with area inside the exact rectangle
-separately from pieces with zero area inside it. Differences from missing ground, height or
-building output remain failures.
+> A window may lack only the paint of things that lie wholly outside of it, and only on ground that lies outside of it. Everything else has to be equal.
+
+Compare the visible material areas and every height, blend and normal at the corners of the
+clipped meshes. A plain floor face that changes tessellation because of removed outside paint
+has a height allowance derived from half a float step at each of its local coordinates and the
+exact floor slope. The corresponding allowances of the two pieces are added. Material-edge
+allowances use the local endpoint half-steps and the length of the edge. Feathered pieces,
+unchanged cuts and floor faces unrelated to the removed paint stay exact.
+
+The test measures the box of the painted thing from its posed parts. An unpacked paint surface
+and the topology records it names or that name it form one thing. Remove only the eligible
+omitted paint from the whole answer and require an exact mesh match. The report keeps counts
+for cut pieces, touching pieces, held pieces with no emitted triangle, unpacked paint, disjoint
+pieces and windows whose plain ground changed tessellation.
 
 Product CI runs `worlddata.MapWindowOracle`, `worlddata.MapWindowOracleSeeds`,
 the mixed sweep and focused plant and paint cases. For a longer run on a

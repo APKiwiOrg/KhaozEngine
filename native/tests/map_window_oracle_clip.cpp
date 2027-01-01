@@ -134,69 +134,6 @@ class clipped_surface {
     std::map<material_face, wide_rational> areas_;
 };
 
-struct point_value {
-    material_face material;
-    wide_rational height;
-    wide_rational blend;
-};
-
-wide_rational ground_height(const terrain_canonical_face& source, wide_xz location, paint::arithmetic& math) {
-    std::array<wide_xz, 3> vertices{};
-    for (std::size_t i = 0; i < vertices.size(); ++i)
-        vertices[i] = {wide_rational::from(source.triangle[i].x), wide_rational::from(source.triangle[i].z)};
-    const auto total = math.cross(vertices[0], vertices[1], vertices[2]);
-    const std::array weights{math.cross(location, vertices[1], vertices[2]),
-                             math.cross(vertices[0], location, vertices[2]),
-                             math.cross(vertices[0], vertices[1], location)};
-    wide_rational sum{};
-    for (std::size_t i = 0; i < weights.size(); ++i)
-        sum = math.add(sum, math.multiply(weights[i], wide_rational::from(source.triangle[i].y)));
-    return math.divide(sum, total);
-}
-
-std::vector<point_value> samples(const std::vector<drawn_face>& faces, const square& point, paint::arithmetic& math,
-                                 water_exact_storage& storage) {
-    std::vector<point_value> result;
-    const wide_xz location{storage.from_double(point.west), storage.from_double(point.north)};
-    for (const auto& face : faces) {
-        if (!overlaps(face.vertices, point))
-            continue;
-        std::array<wide_xz, 3> vertices{};
-        for (std::size_t i = 0; i < vertices.size(); ++i)
-            vertices[i] = {storage.from_double(face.vertices[i].x), storage.from_double(face.vertices[i].z)};
-        const auto total = math.cross(vertices[0], vertices[1], vertices[2]);
-        if (total.sign() == 0)
-            continue;
-        const std::array weights{math.cross(location, vertices[1], vertices[2]),
-                                 math.cross(vertices[0], location, vertices[2]),
-                                 math.cross(vertices[0], vertices[1], location)};
-        if (std::ranges::any_of(weights, [&](const auto& weight) { return weight.sign() * total.sign() < 0; }))
-            continue;
-        const auto interpolate = [&](auto member) {
-            wide_rational sum{};
-            for (std::size_t i = 0; i < weights.size(); ++i)
-                sum = math.add(sum, math.multiply(weights[i], storage.from_double(face.vertices[i].*member)));
-            return math.divide(sum, total);
-        };
-        const auto height = face.source ? ground_height(*face.source, location, math) : interpolate(&world_vertex::y);
-        result.push_back({face.material, height, interpolate(&world_vertex::blend)});
-    }
-    const auto less = [&](const point_value& a, const point_value& b) {
-        if (a.material != b.material)
-            return a.material < b.material;
-        if (const auto height = math.compare(a.height, b.height); height != 0)
-            return height < 0;
-        return math.compare(a.blend, b.blend) < 0;
-    };
-    const auto equal = [](const point_value& a, const point_value& b) {
-        return a.material == b.material && a.height == b.height && a.blend == b.blend;
-    };
-    std::ranges::sort(result, less);
-    const auto duplicate = std::ranges::unique(result, equal);
-    result.erase(duplicate.begin(), duplicate.end());
-    return result;
-}
-
 std::optional<std::string> area_difference(const clipped_surface& narrow, const clipped_surface& whole) {
     for (const auto& [material, area] : whole.areas()) {
         const auto actual = narrow.areas().find(material);
@@ -288,47 +225,50 @@ bool has_ground_area(const terrain_window_input& input, patch_key_view patch) {
     return false;
 }
 
-std::optional<std::string> inside_paint_difference(rendered_windows answers, const space_scope& window) {
+bool has_ground_contact(const terrain_window_input& input, patch_key_view patch) {
+    water_exact_storage storage(*std::pmr::new_delete_resource());
+    paint::arithmetic maths(*std::pmr::new_delete_resource());
+    const auto box = exact_square(storage, rectangle(input.acquired.scope));
+    const auto hits = [&](wide_xz a, wide_xz b) {
+        wide_rational start;
+        auto finish = storage.from_double(1);
+        const auto axis = [&](wide_rational x, wide_rational y, wide_rational low, wide_rational high) {
+            const auto delta = maths.subtract(y, x);
+            if (delta.sign() == 0)
+                return maths.compare(low, x) <= 0 && maths.compare(x, high) <= 0;
+            auto first = maths.divide(maths.subtract(low, x), delta);
+            auto last = maths.divide(maths.subtract(high, x), delta);
+            if (delta.sign() < 0)
+                std::swap(first, last);
+            if (maths.compare(first, start) > 0)
+                start = first;
+            if (maths.compare(last, finish) < 0)
+                finish = last;
+            return maths.compare(start, finish) <= 0;
+        };
+        return axis(a.x, b.x, box.minimum.x, box.maximum.x) && axis(a.z, b.z, box.minimum.z, box.maximum.z);
+    };
+    for (const auto* face : input.canonical.rows) {
+        if (face->key.patch != patch)
+            continue;
+        for (std::size_t at = 0; at < face->triangle.size(); ++at) {
+            const auto& a = face->triangle[at];
+            const auto& b = face->triangle[(at + 1) % face->triangle.size()];
+            if (hits({wide_rational::from(a.x), wide_rational::from(a.z)},
+                     {wide_rational::from(b.x), wide_rational::from(b.z)}))
+                return true;
+        }
+    }
+    return false;
+}
+
+std::optional<std::string> inside_material_area_difference(rendered_windows answers, const space_scope& window) {
     const auto box = rectangle(window);
-    const auto narrow = scene_faces(answers.narrow, box);
-    const auto whole = scene_faces(answers.whole, box);
     clipped_surface narrow_areas;
     clipped_surface whole_areas;
     narrow_areas.measure(answers.narrow.input, box);
     whole_areas.measure(answers.whole.input, box);
-    if (auto difference = area_difference(narrow_areas, whole_areas))
-        return difference;
-    for (int row = 0; row <= 8; ++row)
-        for (int column = 0; column <= 8; ++column) {
-            const auto sample_x = box.west + (box.east - box.west) * column / 8;
-            const auto sample_z = box.north + (box.south - box.north) * row / 8;
-            const square point{sample_x, sample_x, sample_z, sample_z};
-            paint::arithmetic math(*std::pmr::new_delete_resource());
-            water_exact_storage storage(*std::pmr::new_delete_resource());
-            const auto actual = samples(narrow, point, math, storage);
-            const auto expected = samples(whole, point, math, storage);
-            const auto equal = [](const point_value& a, const point_value& b) {
-                return a.material == b.material && a.height == b.height && a.blend == b.blend;
-            };
-            const auto first = std::ranges::mismatch(actual, expected, equal);
-            if (first.in1 == actual.end() && first.in2 == expected.end())
-                continue;
-            const khaoz::fp::FpScope fp;
-            const auto sample = [&](const auto& at, const auto& end) {
-                if (at == end)
-                    return std::string("<absent>");
-                std::ostringstream text;
-                text << std::setprecision(17) << at->material.sheet.owner << " material=" << at->material.base << '/'
-                     << at->material.overlay << " height=" << at->height.to_double(fp)
-                     << " blend=" << at->blend.to_double(fp);
-                return text.str();
-            };
-            std::ostringstream text;
-            text << std::setprecision(17) << "inside paint at " << sample_x << ',' << sample_z
-                 << " narrow=" << sample(first.in1, actual.end()) << " whole=" << sample(first.in2, expected.end());
-            return text.str();
-        }
-    return std::nullopt;
+    return area_difference(narrow_areas, whole_areas);
 }
 
 } // namespace map_window_oracle

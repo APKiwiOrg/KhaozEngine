@@ -41,8 +41,12 @@ whole_product(const std::shared_ptr<const scene_generation>& source, const space
 enum class outcome : std::uint8_t { equal, narrow_limit, difference, rim_only, paint_outside, whole_refusal };
 
 struct outside_paint_pieces {
-    std::size_t partial{};
-    std::size_t zero{};
+    std::size_t cut{};
+    std::size_t touch{};
+    std::size_t held_without_triangles{};
+    std::size_t unpacked{};
+    std::size_t separated{};
+    std::size_t rounded_plain{};
 };
 
 struct terrain_cut_count {

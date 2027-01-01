@@ -1,6 +1,8 @@
 #include "map_window_oracle_paint.hpp"
 
 #include "map_window_oracle_clip.hpp"
+#include "map_window_oracle_paint_bounds.hpp"
+#include "map_window_oracle_paint_cut.hpp"
 
 #include "worlddata/map/terrain_window.hpp"
 
@@ -11,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <iomanip>
+#include <map>
 #include <span>
 #include <sstream>
 #include <tuple>
@@ -129,77 +132,90 @@ std::optional<comparison> mesh_difference(const painted_rows& given, const paint
                         [](std::ostream& text, std::uint32_t index) { text << index; });
 }
 
-bool outside_building(const scene_generation& generation, std::string_view paint_id, const space_scope& scope) {
-    const auto& contents = generation.contents();
-    const auto surface = contents.rows.find({"Surface", paint_id});
-    if (surface == contents.rows.end() || !surface->second.owner)
-        return false;
-    const auto owner = contents.owners.find(surface->second.owner.value_or(""));
-    if (owner == contents.owners.end() || !owner->second.instance || owner->second.resources.empty())
-        return false;
-    std::optional<scene_box> building;
-    for (const auto key : owner->second.resources) {
-        const auto resource = contents.rows.find(key);
-        if (resource == contents.rows.end() || !resource->second.bounds ||
-            (key.kind != "Placement" && key.kind != "Surface"))
-            return false;
-        const auto bounds = resource->second.bounds.value_or(scene_box{});
-        building = building ? scene_union(*building, bounds) : bounds;
-    }
-    if (!building)
-        return false;
-    const double x = scope.frame.x * 128.0;
-    const double z = scope.frame.z * 128.0;
-    return building->max_x < x + scope.minimum.x || building->min_x > x + scope.maximum.x ||
-           building->max_z < z + scope.minimum.z || building->min_z > z + scope.maximum.z;
-}
+constexpr std::string_view outside_paint_rule = "A window may lack only the paint of things that lie wholly outside of "
+                                                "it, and only on ground that lies outside of it. "
+                                                "Everything else has to be equal.";
 
 struct omitted_paint {
     std::vector<std::string_view> ids;
-    outside_paint_pieces pieces;
+    std::vector<std::string_view> unpacked;
 };
 
-omitted_paint outside_paint_ids(const scoped_scene& narrow, const scoped_scene& whole, const prepared_mesh& given) {
-    std::vector<std::pair<std::string_view, patch_key_view>> eligible;
-    std::vector<std::string_view> ineligible;
-    const auto contains_paint = [&](std::string_view id) {
-        return std::ranges::any_of(narrow.product().paint_regions(), [&](const auto& target) {
-            return std::ranges::any_of(target.regions, [&](const auto& region) { return region.paint_id == id; });
-        });
-    };
+bool outside_region(const paint_region& region, const space_scope& scope) {
+    const khaoz::fp::FpScope fp;
+    const double x = scope.frame.x * 128.0;
+    const double z = scope.frame.z * 128.0;
+    const auto before_x = [&](const exact_point& point) { return point.x.to_double(fp) < x + scope.minimum.x; };
+    const auto after_x = [&](const exact_point& point) { return point.x.to_double(fp) > x + scope.maximum.x; };
+    const auto before_z = [&](const exact_point& point) { return point.z.to_double(fp) < z + scope.minimum.z; };
+    const auto after_z = [&](const exact_point& point) { return point.z.to_double(fp) > z + scope.maximum.z; };
+    return std::ranges::all_of(region.polygon, before_x) || std::ranges::all_of(region.polygon, after_x) ||
+           std::ranges::all_of(region.polygon, before_z) || std::ranges::all_of(region.polygon, after_z);
+}
+
+omitted_paint omitted_paint_ids(const scoped_scene& narrow, const scoped_scene& whole, const space_scope& scope) {
+    std::map<std::string_view, bool> candidates;
     for (const auto& regions : whole.product().paint_regions())
         for (const auto& region : regions.regions) {
-            const patch_key_view key{regions.target, region.slot_x, region.slot_z};
-            const bool drawn = std::ranges::any_of(
-                given.model.parts, [&](const auto& part) { return part.sheet.patch == key && part.face_count != 0; });
-            if (!drawn)
-                continue;
-            if (!contains_paint(region.paint_id) &&
-                outside_building(whole.generation(), region.paint_id, given.input.acquired.scope))
-                eligible.emplace_back(region.paint_id, key);
-            else
-                ineligible.push_back(region.paint_id);
+            auto [entry, added] = candidates.try_emplace(region.paint_id, true);
+            if (entry->second)
+                entry->second = outside_region(region, scope);
         }
-    std::ranges::sort(ineligible);
-    std::erase_if(eligible, [&](const auto& row) { return std::ranges::binary_search(ineligible, row.first); });
+    for (const auto& regions : narrow.product().paint_regions())
+        for (const auto& region : regions.regions)
+            if (auto entry = candidates.find(region.paint_id); entry != candidates.end())
+                entry->second = false;
     omitted_paint result;
-    std::vector<patch_key_view> patches;
-    for (const auto& [id, key] : eligible) {
+    for (const auto& [id, outside] : candidates) {
+        if (!outside)
+            continue;
+        const auto owner = outside_paint_owner(whole, id, scope);
+        if (owner == paint_owner_kind::unknown)
+            continue;
         result.ids.push_back(id);
-        patches.push_back(key);
+        if (owner == paint_owner_kind::unpacked)
+            result.unpacked.push_back(id);
     }
-    std::ranges::sort(result.ids);
-    const auto repeated = std::ranges::unique(result.ids);
-    result.ids.erase(repeated.begin(), repeated.end());
-    std::ranges::sort(patches, surface_detail::key_less{});
-    const auto duplicate = std::ranges::unique(patches);
-    patches.erase(duplicate.begin(), duplicate.end());
-    for (const auto patch : patches)
-        if (has_ground_area(given.input, patch))
-            ++result.pieces.partial;
-        else
-            ++result.pieces.zero;
     return result;
+}
+
+auto affected_faces(std::span<const paint_region_set> paint, std::span<const std::string_view> omitted) {
+    std::vector<terrain_face_key> result;
+    for (const auto& rows : paint)
+        for (const auto& region : rows.regions)
+            if (std::ranges::binary_search(omitted, region.paint_id))
+                result.push_back({rows.target, patch_key_view{rows.target, region.slot_x, region.slot_z},
+                                  region.primitive, region.parent, region.child, boundary_side::front});
+    std::ranges::sort(result);
+    const auto duplicate = std::ranges::unique(result);
+    result.erase(duplicate.begin(), duplicate.end());
+    return result;
+}
+
+outside_paint_pieces affected_pieces(std::span<const paint_region_set> paint, const omitted_paint& omitted,
+                                     const prepared_mesh& narrow, const prepared_mesh& whole) {
+    std::map<patch_key_view, bool, surface_detail::key_less> patches;
+    for (const auto& rows : paint)
+        for (const auto& region : rows.regions)
+            if (std::ranges::binary_search(omitted.ids, region.paint_id)) {
+                const patch_key_view patch{rows.target, region.slot_x, region.slot_z};
+                patches[patch] |= std::ranges::binary_search(omitted.unpacked, region.paint_id);
+            }
+    outside_paint_pieces counts;
+    for (const auto& [patch, unpacked] : patches) {
+        counts.unpacked += unpacked;
+        const auto* read = narrow.input.acquired.read(patch);
+        if (read && read->payload && !read->aside &&
+            std::ranges::none_of(narrow.model.parts, [&](const auto& part) { return part.sheet.patch == patch; }))
+            ++counts.held_without_triangles;
+        else if (has_ground_area(whole.input, patch))
+            ++counts.cut;
+        else if (has_ground_contact(whole.input, patch))
+            ++counts.touch;
+        else
+            ++counts.separated;
+    }
+    return counts;
 }
 
 bool matches_without_outside_paint(const scoped_scene& whole, const painted_rows& narrow, const scene_box& window,
@@ -260,14 +276,29 @@ std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped
     const auto first = mesh_difference(given, wanted);
     if (!first)
         return std::nullopt;
-    const auto inside = inside_paint_difference(
-        {{narrow_mesh.input, narrow_mesh.model}, {whole_mesh.input, whole_mesh.model}}, narrow.surface_view().scope);
-    if (inside)
+    const rendered_windows rendered{{narrow_mesh.input, narrow_mesh.model}, {whole_mesh.input, whole_mesh.model}};
+    if (const auto inside = inside_material_area_difference(rendered, scope))
         return comparison{outcome::difference, *inside + " (" + first->description + ')'};
-    const auto omitted = outside_paint_ids(narrow, whole, narrow_mesh);
+    auto omitted = omitted_paint_ids(narrow, whole, scope);
     if (!matches_without_outside_paint(whole, given, window, omitted.ids, outside))
-        return comparison{outcome::difference, "mesh difference outside is not explained by omitted building paint (" +
-                                                   first->description + ')'};
+        return comparison{outcome::difference, std::string(outside_paint_rule) +
+                                                   " Mesh difference fails the removal control (" + first->description +
+                                                   ')'};
+    std::size_t candidate = 0;
+    while (candidate < omitted.ids.size()) {
+        const auto removed = omitted.ids[candidate];
+        omitted.ids.erase(omitted.ids.begin() + static_cast<std::ptrdiff_t>(candidate));
+        if (matches_without_outside_paint(whole, given, window, omitted.ids, outside))
+            continue;
+        omitted.ids.insert(omitted.ids.begin() + static_cast<std::ptrdiff_t>(candidate), removed);
+        ++candidate;
+    }
+    const auto affected = affected_faces(whole.product().paint_regions(), omitted.ids);
+    const auto clipped = compare_cut_mesh(rendered, scope, affected);
+    if (clipped.difference)
+        return comparison{outcome::difference, *clipped.difference + " (" + first->description + ')'};
+    auto counts = affected_pieces(whole.product().paint_regions(), omitted, narrow_mesh, whole_mesh);
+    counts.rounded_plain = clipped.rounded_plain ? 1 : 0;
     std::ostringstream detail;
     detail << "paint-outside (" << first->description << ") narrow-placement-ids=";
     for (const auto& placement : narrow.product().seating().placements)
@@ -275,8 +306,10 @@ std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped
     detail << " whole-only-paint-ids=";
     for (const auto id : omitted.ids)
         detail << id << ' ';
-    detail << " partial=" << omitted.pieces.partial << " zero-area=" << omitted.pieces.zero;
-    return comparison{outcome::paint_outside, detail.str(), omitted.pieces};
+    detail << " cut=" << counts.cut << " touched=" << counts.touch
+           << " held-without-triangles=" << counts.held_without_triangles << " unpacked=" << counts.unpacked
+           << " disjoint=" << counts.separated << " rounded-plain=" << counts.rounded_plain;
+    return comparison{outcome::paint_outside, detail.str(), counts};
 }
 
 } // namespace map_window_oracle

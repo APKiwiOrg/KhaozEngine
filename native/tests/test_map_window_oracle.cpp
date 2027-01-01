@@ -258,8 +258,12 @@ void count_window(const comparison& answer, sweep_counts& counts, std::chrono::s
             counts.first_rim_only = answer.description;
         break;
     case outcome::paint_outside:
-        counts.paint_pieces.partial += answer.paint.partial;
-        counts.paint_pieces.zero += answer.paint.zero;
+        counts.paint_pieces.cut += answer.paint.cut;
+        counts.paint_pieces.touch += answer.paint.touch;
+        counts.paint_pieces.held_without_triangles += answer.paint.held_without_triangles;
+        counts.paint_pieces.unpacked += answer.paint.unpacked;
+        counts.paint_pieces.separated += answer.paint.separated;
+        counts.paint_pieces.rounded_plain += answer.paint.rounded_plain;
         if (counts.paint_outside++ == 0)
             counts.first_paint_outside = answer.description;
         break;
@@ -477,10 +481,13 @@ TEST_CASE("paint inside the window participates in the comparison" *
 TEST_CASE("a difference outside requires a proof that only external building paint was omitted" *
           doctest::test_suite("map_window_oracle_paint_outside")) {
     const auto map = map_trace::opened(open_map::from_file("fixtures/map/window-oracle/paint-plant-gap.json"));
-    const auto answer = compare_window(*map, capture(*map, "paint-gap"),
-                                       {"outside-paint", 0, scope_for(-9.5F, -7, .5F, 3, scene_channels::terrain)},
-                                       {.narrow = narrow_scene, .whole = whole_scene});
-    CHECK_MESSAGE((answer.result == outcome::equal || answer.result == outcome::paint_outside), answer.description);
+    const auto generation = capture(*map, "paint-gap");
+    for (const float edge : {.5F, 1.5F}) {
+        const auto answer = compare_window(*map, generation,
+                                           {"outside-paint", 0, scope_for(-9.5F, -7, edge, 3, scene_channels::terrain)},
+                                           {.narrow = narrow_scene, .whole = whole_scene});
+        CHECK_MESSAGE((answer.result == outcome::equal || answer.result == outcome::paint_outside), answer.description);
+    }
 }
 
 TEST_CASE("a building inside the draw box is a placement answer even beyond the physical rectangle" *
@@ -557,9 +564,11 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
         MESSAGE(kind_name(static_cast<map_kind>(i))
                 << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
                 << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only
-                << " paint-outside=" << counts.paint_outside << " paint-partial-pieces=" << counts.paint_pieces.partial
-                << " paint-zero-area-pieces=" << counts.paint_pieces.zero
-                << " known=" << counts.calibration_differences);
+                << " paint-outside=" << counts.paint_outside << " paint-cut=" << counts.paint_pieces.cut
+                << " paint-touched=" << counts.paint_pieces.touch << " paint-held-without-triangles="
+                << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
+                << " paint-disjoint=" << counts.paint_pieces.separated << " paint-rounded-plain-windows="
+                << counts.paint_pieces.rounded_plain << " known=" << counts.calibration_differences);
         if (counts.cut_windows != 0)
             MESSAGE("terrain cuts checked=" << counts.cut_windows << " nonempty=" << counts.nonempty_cuts);
         for (const auto& [reason, seen] : counts.whole_problems)
@@ -689,9 +698,12 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
         if (counts.maps == 0)
             missing_ingredients.append(" ").append(a);
         MESSAGE(a << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
-                  << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only << " paint-outside="
-                  << counts.paint_outside << " paint-partial-pieces=" << counts.paint_pieces.partial
-                  << " paint-zero-area-pieces=" << counts.paint_pieces.zero);
+                  << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only
+                  << " paint-outside=" << counts.paint_outside << " paint-cut=" << counts.paint_pieces.cut
+                  << " paint-touched=" << counts.paint_pieces.touch << " paint-held-without-triangles="
+                  << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
+                  << " paint-disjoint=" << counts.paint_pieces.separated
+                  << " paint-rounded-plain-windows=" << counts.paint_pieces.rounded_plain);
         if (counts.cut_windows != 0)
             MESSAGE("terrain cuts checked=" << counts.cut_windows << " nonempty=" << counts.nonempty_cuts);
         for (const auto& [reason, seen] : counts.whole_problems)

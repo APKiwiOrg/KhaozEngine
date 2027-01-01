@@ -32,7 +32,10 @@ struct terrain_cut_area {
 [[nodiscard]] bool has_ground_area(const khaoz::worlddata::map::terrain_window_input& view,
                                    khaoz::worlddata::map::patch_key_view patch);
 
-[[nodiscard]] std::optional<std::string> inside_paint_difference(rendered_windows answers,
-                                                                 const khaoz::worlddata::map::space_scope& window);
+[[nodiscard]] bool has_ground_contact(const khaoz::worlddata::map::terrain_window_input& view,
+                                      khaoz::worlddata::map::patch_key_view patch);
+
+[[nodiscard]] std::optional<std::string>
+inside_material_area_difference(rendered_windows answers, const khaoz::worlddata::map::space_scope& window);
 
 } // namespace map_window_oracle

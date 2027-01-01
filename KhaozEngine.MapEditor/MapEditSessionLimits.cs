@@ -6,10 +6,10 @@ namespace KhaozEngine.MapEditor;
 /// <summary>What the view of one editing session may read and prepare. A game keeps its own limits, these never reach it.</summary>
 public sealed record MapEditSessionLimits
 {
-    // About twice what the window in the middle of full ground needs. The README of this package has the measured needs.
+    // About twice what the dearest measured window needs. The README of this package has the numbers.
 
     /// <summary>The reads of one window.</summary>
-    public MapQueryLimits Query { get; init; } = new(MaxPageReads: 80);
+    public MapQueryLimits Query { get; init; } = new(MaxPageReads: 160);
 
     /// <summary>The budgets of the view. The queue holds two windows, the one in work and the one that replaces it.</summary>
     public MapRenderBudgets Render { get; init; } = new(MaxPlanBytes: 192L << 20, MaxQueuedBytes: 384L << 20, MaxResidentCpuBytes: 512L << 20);

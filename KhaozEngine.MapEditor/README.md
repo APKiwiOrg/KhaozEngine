@@ -1423,14 +1423,14 @@ an author looks at any place of the map, also at one that is not finished yet. T
 a place that opens here can still refuse in the game. The defaults leave about half free on full ground, 64 by 64 cells of
 1 m in every patch. A window needs there:
 
-| Limit | On a corner, 4 patches | In the middle of a patch, 9 patches | Default of the session |
-| --- | --- | --- | --- |
-| `Query.MaxPageReads` | 34 | 36 | 80 |
-| `Render.MaxPlanBytes`, also for `MaxPreparedBytes` | 44 MB | 84 MB | 201 MB |
-| `MaxPreparedFaces` | 65,536 | 147,456 | 320,000 |
-| `Render.MaxResidentCpuBytes` | 106 MB | 231 MB | 537 MB |
+| Limit | On a corner, 4 patches | In the middle of a patch, 9 patches | In the middle, with a second floor in every patch | Default of the session |
+| --- | --- | --- | --- | --- |
+| `Query.MaxPageReads` | 34 | 36 | 78 | 160 |
+| `Render.MaxPlanBytes`, also for `MaxPreparedBytes` | 44 MB | 85 MB | 94 MB | 201 MB |
+| `MaxPreparedFaces` | 65,536 | 147,456 | 153,600 | 320,000 |
+| `Render.MaxResidentCpuBytes` | 130 MB | 232 MB | 242 MB | 537 MB |
 
-Soft paint costs far more, about 0.28 MB for each cell with a soft edge.
+Soft paint costs far more than plain ground, about 0.28 MB for each cell with a soft edge.
 When a limit stops a window, the notice over the status strip names the place, the limit, the need and the allowance
 (`mapeditor.view.refused.limit`).
 

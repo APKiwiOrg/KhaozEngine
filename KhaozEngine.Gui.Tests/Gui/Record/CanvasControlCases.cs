@@ -36,7 +36,7 @@ internal static partial class CanvasWidgetCases
 
     internal static void Panel(CanvasRecordScene s)
     {
-        var panel = new Panel(s.Case.Box) { StyleName = Style };
+        var panel = new Panel(s.Case.Focus ? s.Case.Box with { X = 31.75f } : s.Case.Box) { StyleName = Style };
         s.Draw(() => panel.Draw(s.Batch, s.White), panel.Update);
     }
 

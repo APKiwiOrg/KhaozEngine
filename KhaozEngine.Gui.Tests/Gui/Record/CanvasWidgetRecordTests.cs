@@ -107,11 +107,12 @@ public sealed class CanvasWidgetRecordTests
         var used = Regex.Matches(theme, "\"([^\"]+)\"\\s*:")
             .Select(match => match.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
         HashSet<string> fields = ["format", "extends", "colors", "sizes", "compact", "fonts", "icons", "pictures", "texts", "styles"];
-        var assembly = typeof(CanvasWidgetRecordTests).Assembly;
-        foreach (string resource in assembly.GetManifestResourceNames().Where(name => name.StartsWith("CanvasRecord.Parser.", StringComparison.Ordinal)))
+        var parserFiles = new[] { "StyleReader.cs", "ThemeDocumentReader.cs", "ThemeMotion.cs", "ThemePulse.cs" };
+        foreach (var state in Enum.GetValues<StyleState>()) fields.Add(StyleStates.Name(state));
+        foreach (string file in parserFiles)
         {
-            using var rules = new StreamReader(assembly.GetManifestResourceStream(resource)!);
-            foreach (Match match in Regex.Matches(rules.ReadToEnd(), "case \"([^\"]+)\""))
+            string rules = File.ReadAllText(Path.Combine(CanvasRecordSources.Gui, "Styles", file));
+            foreach (Match match in Regex.Matches(rules, "case \"([^\"]+)\""))
                 fields.Add(match.Groups[1].Value);
         }
         Assert.Empty(fields.Except(used).Order(StringComparer.Ordinal));
@@ -122,19 +123,19 @@ public sealed class CanvasWidgetRecordTests
     {
         var expected = Widgets.Select(widget => widget.Widget).ToHashSet(StringComparer.Ordinal);
         expected.Add(nameof(KhaozEngine.Gui.TabStrip));
-        var assembly = typeof(CanvasWidgetRecordTests).Assembly;
         var actual = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var resource in assembly.GetManifestResourceNames().Where(name => name.StartsWith("CanvasRecord.Widget.", StringComparison.Ordinal)))
+        foreach (string path in Directory.EnumerateFiles(CanvasRecordSources.Gui, "*.cs", SearchOption.AllDirectories))
         {
-            using var input = new StreamReader(assembly.GetManifestResourceStream(resource)!);
-            string source = input.ReadToEnd();
-            if (!resource.EndsWith(".Theme.cs", StringComparison.Ordinal) && !source.Contains("WidgetPaint", StringComparison.Ordinal)) continue;
+            var relative = Path.GetRelativePath(CanvasRecordSources.Gui, path).Split(Path.DirectorySeparatorChar);
+            if (relative.Any(segment => segment is "Styles" or "bin" or "obj")) continue;
+            string source = File.ReadAllText(path);
+            if (!path.EndsWith(".Theme.cs", StringComparison.Ordinal) && !source.Contains("WidgetPaint", StringComparison.Ordinal)) continue;
             var types = Regex.Matches(source, @"\bpublic\s+(?:(?:sealed|static|partial|abstract)\s+)*class\s+(\w+)");
             for (int i = 0; i < types.Count; i++)
             {
                 int start = types[i].Index;
                 int end = i + 1 < types.Count ? types[i + 1].Index : source.Length;
-                if (resource.EndsWith(".Theme.cs", StringComparison.Ordinal) ||
+                if (path.EndsWith(".Theme.cs", StringComparison.Ordinal) ||
                     source.AsSpan(start, end - start).Contains("WidgetPaint", StringComparison.Ordinal))
                     actual.Add(types[i].Groups[1].Value);
             }

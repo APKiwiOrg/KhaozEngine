@@ -62,7 +62,7 @@ internal static partial class CanvasWidgetCases
         s.Draw(() =>
         {
             if (c.Icon)
-                ThemeDraw.Picture(s.Batch, c.Box, Style, c.State, s.White, new(.25f, 0, .5f, 1),
+                ThemeDraw.Picture(s.Batch, c.Box, Style, c.State, s.White, new(.25f, -0f, .5f, 1),
                     new Color(.4f, .65f, .7f, c.Opacity), new Rect(45, 55, 30, 20));
             else
                 ThemeDraw.Picture(s.Batch, c.Box, Style, c.State, s.White, Full, Color.White);

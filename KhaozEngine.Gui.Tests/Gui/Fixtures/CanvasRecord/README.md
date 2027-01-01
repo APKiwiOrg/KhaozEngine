@@ -9,6 +9,9 @@ references use authored names and atlas positions in place of runtime handles.
 Set `KE_UI_RECORD_RENEW` to this directory and run the canvas record tests in
 Release to renew the packed answers. A renewal writes the answers and reports
 a failing test. Rebuild and run without the variable to verify the new files.
+The roster and vocabulary checks read the source checkout. Set
+`KE_UI_RECORD_SOURCE_ROOT` to its path when running from staged test output
+outside the checkout.
 
 The reader record uses `ReaderInputs.json.gz`, a catalogue of files taken
 from the existing reader tests. Each case names its registered folders

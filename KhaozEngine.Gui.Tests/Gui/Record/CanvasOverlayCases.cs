@@ -184,8 +184,15 @@ internal static partial class CanvasWidgetCases
             var scroll = new ScrollablePanel(new(68, 63, 130, 54)) { Theme = s.Theme, ItemHeight = 22, ItemCount = 8 };
             FrameChrome.DrawFrame(batch, s.White, new(55, 53, 211, 106));
             scroll.BeginClip(batch);
+            bool splitChildDraw = c.State == WidgetState.Rest && c.Turn == 0 && c.Content == 0;
+            if (splitChildDraw)
+            {
+                ThemeDraw.Box(batch, new(71, 72, 83, 45), Style, c.State);
+                batch.Draw(s.White, new Rect(80, 82, 8, 8), Color.White);
+            }
             ThemeDraw.Text(batch, new(71, 75, 150, 60), "text", c.Text);
             batch.Draw(s.White, new Rect(73, 94, 14, 14), Color.White);
+            if (splitChildDraw) ThemeDraw.Key(batch, new(78, 97), Text("K"));
             scroll.EndClip(batch);
         }) { IsOpen = !c.Motion };
         stack.Add(back);

@@ -1,5 +1,6 @@
 #include "map_window_oracle.hpp"
 #include "map_window_oracle_content.hpp"
+#include "map_window_oracle_fixture.hpp"
 #include "map_window_oracle_maps.hpp"
 #include "map_window_oracle_mix.hpp"
 #include "map_window_oracle_records.hpp"
@@ -39,57 +40,6 @@ namespace {
 
 using namespace map_window_oracle;
 
-std::string document_digest(std::string_view bytes) {
-    khaoz::worlddata::sha256_stream digest;
-    digest.append(std::as_bytes(std::span(bytes)));
-    return hex_text(digest.digest());
-}
-
-std::string mixed_asset(const asset_reference& reference) {
-    constexpr std::array folders{"fixtures/map/window-oracle", "fixtures/map/maps/shore", "fixtures/map/maps/cave",
-                                 "fixtures/map/maps/ledge",    "fixtures/map/maps/river", "fixtures/map/maps/rooms"};
-    for (const auto* folder : folders) {
-        const auto path = std::filesystem::path(folder) / reference.path;
-        if (!std::filesystem::is_regular_file(path))
-            continue;
-        auto bytes = map_prefab_inventory_trace::file(path);
-        if (document_digest(bytes) == reference.sha256)
-            return bytes;
-    }
-    FAIL("Missing fixture asset " << reference.id);
-    return {};
-}
-
-std::shared_ptr<const scene_generation> capture(const open_map& map, std::string_view assets) {
-    const auto lease = map.lease();
-    const auto& root = *lease.picture().root;
-    const auto graph = assets == "mixed" ? map_prefab_inventory_trace::document_graph(root, mixed_asset)
-                       : assets == "paint-gap"
-                           ? map_prefab_inventory_trace::document_graph(
-                                 root,
-                                 [](const asset_reference& reference) {
-                                     return map_prefab_inventory_trace::file(
-                                         std::filesystem::path("fixtures/map/window-oracle") / reference.path);
-                                 })
-                           : map_prefab_inventory_trace::source(root, assets);
-    const auto assets_result = verify_assets(graph);
-    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(assets_result));
-    const auto captured =
-        scene_generation::capture(map, std::get<std::shared_ptr<const verified_assets>>(assets_result));
-    if (const auto* failure = std::get_if<scene_capture_failure>(&captured)) {
-        std::ostringstream details;
-        details << "Scene capture status=" << static_cast<unsigned>(failure->status);
-        if (failure->detail)
-            details << " reason=" << static_cast<unsigned>(failure->detail->reason)
-                    << " field=" << failure->detail->field_path().view()
-                    << " record=" << failure->detail->record_id().view()
-                    << " owner=" << failure->detail->owner_id().view();
-        FAIL(details.str());
-    }
-    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
-    return std::get<std::shared_ptr<const scene_generation>>(captured);
-}
-
 bool calibrate_base() { return map_trace::environment("KE_MAP_WINDOW_ORACLE_CALIBRATE") == "78025f287b"; }
 
 bool allow_rim_only() {
@@ -124,7 +74,7 @@ bool known_base_difference(std::string_view name, const comparison& answer) {
 
 void check_map(const open_map& map, std::string_view assets, const window_case& window) {
     const auto answer =
-        compare_window(map, capture(map, assets), window, {.narrow = narrow_scene, .whole = whole_scene});
+        compare_window(map, capture_fixture(map, assets), window, {.narrow = narrow_scene, .whole = whole_scene});
     report_compared(window.map, answer.compared);
     for (const auto& id : answer.format9_undiscovered)
         MESSAGE(window.map << " format 9 undiscovered " << id);
@@ -172,18 +122,6 @@ std::uint32_t number_from_environment(const char* name, std::uint32_t fallback) 
     const auto [end, status] = std::from_chars(text->data(), text->data() + text->size(), number);
     REQUIRE_MESSAGE((status == std::errc{} && end == text->data() + text->size()), name);
     return number;
-}
-
-void save_sample(std::string_view name, std::string_view document) {
-    if (const auto folder = map_trace::environment("KE_MAP_WINDOW_ORACLE_SAVE"))
-        map_trace::write_bytes(std::filesystem::path(*folder) / name, document);
-}
-
-bool export_only() {
-    const bool enabled = map_trace::environment("KE_MAP_WINDOW_ORACLE_EXPORT_ONLY") == "1";
-    if (enabled)
-        REQUIRE(map_trace::environment("KE_MAP_WINDOW_ORACLE_SAVE"));
-    return enabled;
 }
 
 auto accepted_documents() {
@@ -302,7 +240,7 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
     if (export_only())
         return;
     const auto map = map_trace::opened(open_map::from_memory(generated.document));
-    const auto generation = capture(*map, generated.assets);
+    const auto generation = capture_fixture(*map, generated.assets);
     const auto check = [&](const scene_scope& scope) {
         const auto answer = compare_window(*map, generation, {kind_name(generated.kind), seed, scope},
                                            {.narrow = narrow_scene, .whole = whole_scene});
@@ -342,7 +280,7 @@ void compare_solid_cases(std::string_view group) {
             expected.emplace_back(part.begin(), part.end());
         const window_case window{.map = fields[1], .seed = 0, .scope = scope, .expected_records = expected};
         CAPTURE(fields[1]);
-        const auto generation = capture(*map, fields[2]);
+        const auto generation = capture_fixture(*map, fields[2]);
         const auto answer = compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});
         report_compared(window.map, answer.compared);
         for (const auto& id : answer.format9_undiscovered)
@@ -373,7 +311,7 @@ TEST_CASE("a slanted soft outline agrees across patch joins" * doctest::test_sui
         if (export_only())
             continue;
         const auto map = map_trace::opened(open_map::from_memory(document));
-        const auto generation = capture(*map, "");
+        const auto generation = capture_fixture(*map, "");
         constexpr std::array windows{std::array{7.5F, 24.5F}, std::array{7.75F, 8.25F}, std::array{15.75F, 16.25F},
                                      std::array{23.75F, 24.25F}};
         for (std::size_t i = 0; i < windows.size(); ++i) {
@@ -432,7 +370,7 @@ TEST_CASE("a window reports its own page limit" * doctest::test_suite("map_windo
     auto scope = scope_for(-.25F, -.25F, 1.25F, 1.25F, scene_channels::terrain);
     constexpr std::int32_t page_limit = 1;
     scope.surfaces.limits.page_reads = page_limit;
-    const auto actual = narrow_scene(*map, capture(*map, sample.assets), scope);
+    const auto actual = narrow_scene(*map, capture_fixture(*map, sample.assets), scope);
     REQUIRE(actual.status == scoped_scene_status::capacity_exceeded);
     if (!actual.capacity) {
         FAIL("Missing page limit detail");
@@ -515,7 +453,7 @@ TEST_CASE("paint inside the window participates in the comparison" *
 TEST_CASE("a difference outside requires a proof that only external building paint was omitted" *
           doctest::test_suite("map_window_oracle_paint_outside")) {
     const auto map = map_trace::opened(open_map::from_file("fixtures/map/window-oracle/paint-plant-gap.json"));
-    const auto generation = capture(*map, "paint-gap");
+    const auto generation = capture_fixture(*map, "paint-gap");
     for (const float edge : {.5F, 1.5F}) {
         const auto answer = compare_window(*map, generation,
                                            {"outside-paint", 0, scope_for(-9.5F, -7, edge, 3, scene_channels::terrain)},
@@ -670,7 +608,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
             continue;
         }
         const auto map = map_trace::opened(open_map::from_memory(generated.document));
-        const auto generation = capture(*map, "mixed");
+        const auto generation = capture_fixture(*map, "mixed");
         const auto compare = [&](map_kind kind, const scene_scope& scope) {
             auto& counts = results[static_cast<std::size_t>(kind)];
             const std::string name = std::string("mix-") + std::string(kind_name(kind));

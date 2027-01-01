@@ -1987,6 +1987,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_mix.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_clip.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_content.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_fixture.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_footprints.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_maps.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_plants.cpp"
@@ -1996,10 +1997,13 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_records.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_water.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_whole.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_presence.cpp")
     khaoz_add_doctest(worlddata.MapWindowOracle 12 TARGET khaoz_native_map_seed_tests --test-suite=map_window_oracle)
     khaoz_add_doctest(worlddata.MapWindowOracleSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_seeds)
+    khaoz_add_doctest(worlddata.MapWindowOraclePresence 3 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_presence)
     khaoz_add_doctest(worlddata.MapWindowOracleSoftOutline 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_soft_outline)
     khaoz_add_doctest(worlddata.MapWindowOracleMovedWalls 2 TARGET khaoz_native_map_seed_tests
@@ -2034,7 +2038,7 @@ if(BUILD_TESTING)
         PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWindowOracle worlddata.MapWindowOracleSeeds worlddata.MapWindowOracleMixed
         worlddata.MapWindowOracleMovedWalls worlddata.MapWindowOracleUnreadWalls
-        worlddata.MapWindowOracleLongStairs worlddata.MapWindowOraclePorches worlddata.MapWindowOracleSoftOutline
+        worlddata.MapWindowOracleLongStairs worlddata.MapWindowOraclePorches worlddata.MapWindowOracleSoftOutline worlddata.MapWindowOraclePresence
         worlddata.MapWindowOracleFarMask worlddata.MapWindowOraclePaintedPlants worlddata.MapWindowOraclePaintInside
         worlddata.MapWindowOraclePaintOutside worlddata.MapWindowOraclePaintBuilding worlddata.MapWindowOraclePaintEdge PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture fine-ring rim-wall rim-chain rim-chain-turned rim-seat rim-ground paint-gap far-mask paint-plant-gap paint-edge-gap)

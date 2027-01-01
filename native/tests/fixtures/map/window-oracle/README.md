@@ -28,8 +28,8 @@ The check also acquires the same window for each surface role alone. The filtere
 appear in the all-role answer with the same anchors, poses, payloads and resolved dependencies.
 These checks run on both acquisition paths before the product comparison.
 
-Before comparing the two final views, check separately whether raw whole-map walls, links and
-room rings cross the physical window. Chains take their points from the referenced floor with
+Before comparing the two final views, check independently which raw wall strips, links, room
+rings, footprint cells and opening cells cross the physical window. Chains take their points from the referenced floor with
 its pose applied. A link's openings, portals or geometry owners give it a position. Two portals
 outside a window give no position between them by themselves.
 
@@ -54,7 +54,9 @@ refusal signatures separately. Other differences still fail the run.
 
 A terrain comparison checks the area that each mesh draws inside the physical window against
 the ground partitions that carry a drawable material. A cut with no triangles fails when a
-drawable partition covers part of the window. Partitions with neither a base material nor a
+drawable partition covers part of the window. For a terrain window without a height or room filter,
+the raw inventory also requires any patch with a present ground cell of positive area inside the
+window to be held as ground in both views. Partitions with neither a base material nor a
 covering overlay account for material-hidden ground. The suites report cut checks and nonempty cuts.
 
 The full family sweep and strict mixed sweep require a positive count of matched rooms, walls,

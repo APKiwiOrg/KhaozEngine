@@ -2,6 +2,7 @@
 
 #include "map_window_oracle.hpp"
 #include "map_window_oracle_maps.hpp"
+#include "map_window_oracle_records.hpp"
 
 #include <algorithm>
 #include <array>

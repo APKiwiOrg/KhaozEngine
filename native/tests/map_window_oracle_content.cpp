@@ -67,12 +67,26 @@ class window_geometry {
     }
 
     bool hits_opening(const map_effective_view& view, const horizontal_opening& opening) {
-        const auto* floor = view.surface(opening.patch.surface_id);
-        if (!floor)
+        return hits_cells(view, opening.patch, opening.slot_cells);
+    }
+
+    bool hits_footprint(const map_effective_view& view, const space_footprint& footprint) {
+        return hits_cells(view, footprint.lattice, footprint.slot_cells);
+    }
+
+    bool meets_ground(const effective_surface& floor, const surface_patch_view& patch) {
+        if (!hits_patch(floor, patch))
             return false;
-        for (const auto cell : opening.slot_cells) {
-            const auto polygon = authored_cell(fp_, *floor, opening.patch, cell);
-            if (const auto* points = std::get_if<cell_polygon>(&polygon); points && hits(*points))
+        const auto width = static_cast<std::size_t>(patch.rectangle.width);
+        for (std::size_t at = 0; at < patch.cells.size(); ++at) {
+            if ((patch.presence[at / 64] & (std::uint64_t{1} << (at % 64))) == 0 ||
+                legacy_ground_fallback(floor.ground, patch.cells[at]))
+                continue;
+            const auto x = patch.rectangle.min_x + static_cast<std::int32_t>(at % width);
+            const auto z = patch.rectangle.min_z + static_cast<std::int32_t>(at / width);
+            const auto slot = z * static_cast<std::int32_t>(slot_cells_per_side) + x;
+            const auto cell = authored_cell(fp_, floor, patch.key, slot);
+            if (const auto* points = std::get_if<cell_polygon>(&cell); points && hits_area(*points))
                 return true;
         }
         return false;
@@ -129,6 +143,29 @@ class window_geometry {
     }
 
   private:
+    bool hits_cells(const map_effective_view& view, patch_key_view key, std::span<const std::int32_t> cells) {
+        const auto* floor = view.surface(key.surface_id);
+        if (!floor)
+            return false;
+        for (const auto cell : cells) {
+            const auto polygon = authored_cell(fp_, *floor, key, cell);
+            if (const auto* points = std::get_if<cell_polygon>(&polygon); points && hits(*points))
+                return true;
+        }
+        return false;
+    }
+
+    bool hits_area(std::span<const exact_xz> polygon) {
+        if (!ready_)
+            return false;
+        std::vector<wide_xz> points;
+        points.reserve(polygon.size());
+        for (const auto point : polygon)
+            points.push_back(wide(point));
+        const auto cut = water_geometry::clip_to_rect(storage_, points, box_);
+        return water_geometry::signed_area(storage_, cut).sign() != 0;
+    }
+
     std::optional<exact_xz> placed_vertex(const map_effective_view& view, const lattice_vertex& vertex) {
         const auto* floor = view.surface(vertex.surface_id);
         if (!floor)
@@ -334,6 +371,10 @@ bool carrier_geometry_hits(window_geometry& window, const map_effective_view& in
 
 bool record_geometry_hits(window_geometry& window, const map_effective_view& inventory, const space_record_read& row,
                           const topology_record& record, bool placed) {
+    if (const auto* footprint = std::get_if<space_footprint>(&record.value))
+        return window.hits_footprint(inventory, *footprint);
+    if (const auto* opening = std::get_if<horizontal_opening>(&record.value))
+        return window.hits_opening(inventory, *opening);
     if (const auto* strip = std::get_if<wall_strip>(&record.value))
         return window.hits_strip(inventory, *strip);
     if (const auto* link = std::get_if<vertical_link>(&record.value))
@@ -344,6 +385,34 @@ bool record_geometry_hits(window_geometry& window, const map_effective_view& inv
     if (const auto* ring = std::get_if<prism_domain>(&record.value))
         return window.hits_prism(*ring, row.pose);
     return false;
+}
+
+bool holds_ground(const map_effective_view& view, patch_key_view key) {
+    const auto* read = view.read(key);
+    return read && !read->aside && read->status == surface_patch_status::present && read->payload;
+}
+
+void require_authored_ground(std::ostringstream& errors, window_geometry& window, const authored_topology& raw,
+                             const map_effective_view& narrow, const map_effective_view& whole) {
+    const auto& inventory = raw.view();
+    for (const auto& row : inventory.reads) {
+        const auto* floor = inventory.surface(row.key.surface_id);
+        if (!floor)
+            continue;
+        const auto role = static_cast<surface_role>(floor->ground.role);
+        if (role == surface_role::paint_override ||
+            std::ranges::find(inventory.scope.roles, role) == inventory.scope.roles.end())
+            continue;
+        const auto in_narrow = holds_ground(narrow, row.key);
+        const auto in_whole = holds_ground(whole, row.key);
+        if ((in_narrow && in_whole) || !window.meets_ground(*floor, row.payload->data()))
+            continue;
+        errors << " missing authored ground " << row.key.surface_id << '/' << row.key.slot_x << '/' << row.key.slot_z
+               << (in_narrow  ? " whole"
+                   : in_whole ? " narrow"
+                              : " narrow and whole")
+               << ';';
+    }
 }
 
 } // namespace
@@ -407,20 +476,29 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
     const auto& root = *whole.generation_owner()->lease().picture().root;
     const auto& inventory = raw.view();
     window_geometry window(scope.surfaces);
+    std::ostringstream ground_errors;
+    if (walls && !scope.surfaces.min_y && !scope.surfaces.max_y && !scope.surfaces.space_ids)
+        require_authored_ground(ground_errors, window, raw, narrow_view, whole_view);
+    result.missing = ground_errors.str();
     for (const auto& row : inventory.records) {
         const auto found = inventory.record(row.reference);
         if (!found.record)
             continue;
         const auto& record = *found.record;
         if ((std::holds_alternative<wall_strip>(record.value) && !walls) ||
-            (std::holds_alternative<prism_domain>(record.value) && !rooms))
+            ((std::holds_alternative<prism_domain>(record.value) ||
+              std::holds_alternative<space_footprint>(record.value)) &&
+             !rooms))
             continue;
         if (narrow_view.record_witness(record.id) && whole_view.record_witness(record.id))
             continue;
         const auto* owner = prefab_for_record(root, record.id);
         if (!record_geometry_hits(window, inventory, row, record, owner != nullptr))
             continue;
-        if (root.version() == 9 && owner && !touches_floor(window, inventory, *owner) &&
+        const bool porch_kind = std::holds_alternative<wall_strip>(record.value) ||
+                                std::holds_alternative<vertical_link>(record.value) ||
+                                std::holds_alternative<prism_domain>(record.value);
+        if (root.version() == 9 && porch_kind && owner && !touches_floor(window, inventory, *owner) &&
             !narrow_view.record_witness(record.id) && !whole_view.record_witness(record.id)) {
             result.format9_undiscovered.push_back(std::string(record.id));
             continue;

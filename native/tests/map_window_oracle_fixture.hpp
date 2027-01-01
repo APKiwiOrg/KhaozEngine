@@ -1,0 +1,13 @@
+#pragma once
+
+#include "map_window_oracle.hpp"
+
+namespace map_window_oracle {
+
+[[nodiscard]] std::string document_digest(std::string_view bytes);
+[[nodiscard]] std::shared_ptr<const scene_generation> capture_fixture(const open_map& map, std::string_view assets);
+
+void save_sample(std::string_view name, std::string_view document);
+[[nodiscard]] bool export_only();
+
+} // namespace map_window_oracle

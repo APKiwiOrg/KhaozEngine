@@ -675,4 +675,15 @@ std::string make_slanted_soft_map(bool turned) {
     return encode_map(map, false);
 }
 
+std::string make_unlinked_opening_map() {
+    map_rows map;
+    floor_rows floor(map, {"perforated-floor", 1, 1, 0});
+    const patch_key_view key{"perforated-floor", 0, 0};
+    const std::array<std::int32_t, 1> opening{0};
+    const std::array records{topology_record{"unlinked-opening", horizontal_opening{key, opening}}};
+    floor.patch(key, records, 0, 0, 2, true);
+    floor.finish();
+    return encode_map(map, false);
+}
+
 } // namespace map_window_oracle

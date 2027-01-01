@@ -7749,7 +7749,8 @@ It also changes the names and boxes of one map and the members of its rows, and 
 squares and its direction. The models of the border map leave a beam on a floor of the map, far away from their object.
 A link whose opening lies two squares beside both of its rooms stands on the page of that square, where format 9 finds it.
 `worlddata.MapFolderConvertScene` captures made-up maps in format 9 and compares every plant rectangle to the last bit,
-for owners of every kind, and every link back between squares, which the link check sees as well.
+for owners of every kind, and every link back between squares, which the link check sees as well. A roof group that only
+format 9 shows is named by no link and has no room of a building, and the new map keeps it.
 `worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes.
 `worlddata.MapFolderForms` checks the form and order of plant and back rows with one damaged row for each rule,
 the optional product grid, and the plant owner bindings stored in settings.

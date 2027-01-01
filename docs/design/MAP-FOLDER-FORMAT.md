@@ -231,6 +231,7 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 - **The floors, rooms and lights that the model of an object brings are targets too,** under `<object>/<resource>/<child>` as in format 9, unless an attachment row took them over. They stand in the square of the object, and `ref` names that square. **They are in no row of `ids`,** because `ids` holds what the files of the map say. A name out of a model would make a page wrong when only the model changes.
 - **A `roof` row may name an object that is gone,** as long as its name is kept. Format 9 leaves it in the list, so it gets no `ref` row and is no error. Every other row needs a target that lives.
 - **Plant chunks are not listed.** A reader widens its window by one chunk and the largest plant. It reads the plant files of the regions that this wider window touches, and the things of all squares that it touches, because a mask that stays inside one square has no row in another one.
+- **A window has a roof link when it has the roof, and a roof group when a link or a building of one of its rooms brings it in, and never otherwise.** A group of other rooms, or without any room, stands in the map and in `ids` like every other one, but in no window. Only a link gives a group a meaning.
 - A placement, light, marker, roof link, roof group or water body standing on its own owns its resource. A standing building owns its effective children in its own square. The children of an attachment are rows of their own, not effective children of its placement. A native surface in `map.json` or `things` has no owner, also when an attachment names it. Its native patches and records have none either.
 - **A `back` row follows a dependency from its target's owner to its source's owner.** Both resources must have owners in different squares. The row stands in the target's square and names the target and source resources, then the source square. A dependency with an anchor can have a `back` row without a `ref` row. The reader checks the allowed source and target kinds and requires the source square to differ from the row's square.
 
@@ -455,6 +456,7 @@ The same window of the same map gives the same in both formats, with these excep
 | A window opens that format 9 refuses because of a limit alone | The limits count what a window takes and not what the map has. What opens in format 9 opens here, and no counted number is higher | format 10 |
 | Records and patches whose floor has another transform than the patch that was asked | Format 9 compares them without their transforms, and here every box stands where the thing is | format 10 |
 | The storeys are those that a loaded record names | Format 9 gives every window all storeys of the map | both, no window reads another one |
+| A roof group that no link names and that has no room of a building is in no window | Format 9 shows it at the patches of its rooms, and without a room in every window. It hides nothing, because only a link uses a group. The map keeps it | format 10 |
 
 ## 9. Saving, merging, growing
 

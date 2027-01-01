@@ -393,4 +393,51 @@ TEST_CASE("links back between squares are those that format 9 follows") {
     }
 }
 
+TEST_CASE("a roof group that only format 9 shows is named by nobody, and the new map keeps it") {
+    const auto text = canonical_line(read_bytes("fixtures/map/scene-roof-groups.json"));
+    const auto opened = open_map::from_memory(text);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    const auto models = models_of("rooms");
+    const auto captured = scene_generation::capture(map, models);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
+    const auto& contents = std::get<std::shared_ptr<const scene_generation>>(captured)->contents();
+    std::set<std::string_view> placed, brought;
+    for (const auto key : contents.encounter) {
+        const auto& row = contents.rows.find(key)->second;
+        const auto is_group = key.kind == "RoofGroup";
+        if (is_group && row.bounds)
+            placed.insert(key.id);
+        for (const auto target : row.dependencies) {
+            const auto found = contents.rows.find(target);
+            if (target.kind == "RoofGroup")
+                brought.insert(target.id);
+            else if (is_group && found != contents.rows.end() && found->second.owner)
+                brought.insert(key.id);
+        }
+    }
+    CHECK(placed == std::set<std::string_view>{"open-halls", "without-rooms"});
+    for (const auto group : placed)
+        CHECK_FALSE(brought.contains(group));
+
+    folder_budget budget;
+    const auto answer = convert_folder(map, models, budget);
+    REQUIRE(std::holds_alternative<converted_folder>(answer));
+    const auto& folder = std::get<converted_folder>(answer);
+    const auto groups = canonical_items(value_of(value_of(text, "buildingIntent"), "roofGroups"));
+    CHECK(groups.size() == 4);
+    CHECK(folder.checked.value_or(check_report{}).of(check_kind::roof_group).equal == groups.size());
+    for (const auto group : groups) {
+        CAPTURE(group);
+        const auto named = "[" + std::string(value_of(group, "id")) + R"(,"roofGroup",)";
+        const auto stands = [&](folder_kind kind, std::string_view row) {
+            return std::ranges::any_of(folder.files, [&](const written_file& file) {
+                return file.name.kind == kind && file.text.find(row) != std::string::npos;
+            });
+        };
+        CHECK(stands(folder_kind::things, group));
+        CHECK(stands(folder_kind::ids, named));
+    }
+}
+
 TEST_SUITE_END();

@@ -89,7 +89,7 @@ public sealed partial class Tooltip
         _motion.Advance(true, theme.Clock, theme.Steps(BodyStyle));
         bool moving = paint.BeginMotion(bounds, _motion);
         try { DrawThemedBody(paint, title, font, bounds, metrics, body); }
-        catch { paint.CancelMotion(); throw; }
+        catch { paint.CancelMotion(moving); throw; }
         paint.EndMotion(moving);
     }
 

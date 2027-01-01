@@ -2233,15 +2233,17 @@ A style can opt into movement with `"steps": { "come": 140, "from": [0, 8], "go"
 Times are in milliseconds and can refer to named sizes. `come`, `go` and `flare` accept 0 to 1,000.
 The ribbon also accepts `stay` from 0 to 60,000 and an optional `flare`. Each `from` coordinate is
 a whole theme unit from -1,024 to 1,024. Theme clock values advance one picture for each moving window,
-notice, ribbon, or card. The entrance offset is rounded to whole pixels and the exit fades in place.
+notice, or card. The entrance offset is rounded to whole pixels and the exit fades in place. Keep calling
+`ToastView.Draw` while the last notice fades.
 
 `WindowTheme.ReduceMotion` uses a 100 ms fade without displacement or flare. `WindowTheme.SteadyGlow`
-holds pulses and animated artwork still while movement continues. A window can set `IStackWindow.StyleName`
+holds pulses and animated artwork still while movement continues. Control colours still follow their own timing.
+A window can set `IStackWindow.StyleName`
 to choose its timing. Set `IStackWindow.DrawsWhileClosing` only when that window can still draw after
 it closes. Its input and occlusion end immediately. A sprite that cannot join the moving canvas layer
 makes the window settle at once.
 
-A ribbon queues localized messages and advances on real time. Pass picture bounds to place artwork independently
+A ribbon queues localized messages. Only `Update(realDt)` advances its timing. Pass picture bounds to place artwork independently
 of the box inset. Use `ThemeDraw.Label` to draw a caption with the box style's text and ink in the chosen state.
 
 ```csharp
@@ -2405,8 +2407,8 @@ window per band. For a single global focus read the last open entry of `Order`.
   `GetDragDelta`) keep answering for the window the press began in for the whole gesture. The press raised
   that window, and a window opened mid-gesture rises only after the release frame's update.
 - **Update.** Each open window updates with every window above it occluded. A window that closes during its
-  own update still occludes for the rest of that frame, so the tap that closed it cannot reach the window
-  behind, and it is not drawn. A window another window closed or removed earlier in the frame is skipped.
+  own update still occludes for the rest of that frame, so the tap that closed it cannot reach the window behind.
+  Closed or removed windows skip input. An opted-in window stays visible for its themed exit.
 - **Capture.** A window reporting `CapturesPointer`, normally while a context menu it owns stands, updates
   first with nothing occluded. Every other window then updates with the whole surface occluded. The top-most
   captor wins.
@@ -2421,7 +2423,8 @@ window per band. For a single global focus read the last open entry of `Order`.
   before `Update` are respected by `Update` but not kept by `Draw`, which clears occlusion before each window.
 - **Escape and hit tests.** `CloseFront()` closes the top-most open window that closes on Escape, searching
   `Topmost`, then `Floating`, then `Docked`, and reports whether it closed one. `Covers(point)` is true over
-  any open window. A closed window stays registered and is skipped by update, draw, `Covers` and `CloseFront`.
+  any open window. A closed window stays registered and is skipped by update, `Covers` and `CloseFront`.
+  `DrawsWhileClosing` allows a previously drawn window to paint until the themed exit ends.
   `IsCapturing` is true when the last `Update` ran in capture mode.
 
 Frame ordering is the part a consumer must get right:

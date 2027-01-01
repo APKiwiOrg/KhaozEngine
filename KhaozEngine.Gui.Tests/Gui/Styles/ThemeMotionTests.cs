@@ -18,6 +18,8 @@ public sealed class ThemeMotionTests
         Assert.Equal((.5f, steps.From / 4), (motion.Share, motion.Offset));
         motion.Advance(true, 1_125, steps);
         Assert.Equal((.25f, steps.From / 4), (motion.Share, motion.Offset));
+        motion.Advance(true, 1_125, steps);
+        Assert.Equal((.25f, steps.From / 4), (motion.Share, motion.Offset));
         motion.Advance(true, 50, steps);
         Assert.Equal((.25f, steps.From / 4), (motion.Share, motion.Offset));
         motion.Advance(true, 1_050, steps);
@@ -25,6 +27,30 @@ public sealed class ThemeMotionTests
         motion.Advance(false, 1_050, steps);
         motion.Advance(false, 1_150, steps);
         Assert.Equal(0, motion.Share);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Disabled_or_zero_duration_steps_do_not_animate(bool enabled)
+    {
+        ThemeMotion motion = default;
+        ThemeSteps steps = enabled ? new(true, 0, new(0, 16), 0, 0, 0) : new(false, 200, new(0, 16), 100, 0, 0);
+        motion.Advance(true, 25, steps);
+        Assert.Equal((1f, Vector2.Zero), (motion.Share, motion.Offset));
+        motion.Advance(false, 25, steps);
+        Assert.Equal((0f, Vector2.Zero), (motion.Share, motion.Offset));
+    }
+
+    [Theory]
+    [InlineData(false, 0f)]
+    [InlineData(true, 1f)]
+    public void Snap_sets_the_visible_endpoint(bool open, float share)
+    {
+        ThemeMotion motion = default;
+        motion.Snap(!open, 0);
+        motion.Snap(open, 10);
+        Assert.Equal((share, Vector2.Zero), (motion.Share, motion.Offset));
     }
 
     [Fact]

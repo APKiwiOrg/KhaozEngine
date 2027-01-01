@@ -56,6 +56,27 @@ public sealed partial class NativeSceneRendererTests
         AssertCanvasRgb(surface, separated, 17, 10, 0, 0, 255);
         AssertCanvasRgb(surface, separated, 23, 10, 0, 255, 0);
         AssertCanvasRgb(surface, separated, 32, 10, 255, 0, 0);
+        surface.Record(() =>
+        {
+            SpriteBatch batch = surface.Batch;
+            batch.Begin();
+            batch.SetScissor(new(1, 1, 40, 20));
+            batch.OpenCanvas(out _)!.Box(new(0, 0, 48, 32), new(1, 0, 0, 1));
+            for (int depth = 1; depth < 40; depth++)
+            {
+                batch.SetScissor(new(8, 8, 20, 12));
+                CanvasRows rows = batch.OpenCanvas(out _)!;
+                rows.BeginTransform(Matrix3x2.CreateTranslation(1, 1));
+                rows.Box(new(0, 0, 40, 22), new(0, 1, 0, 1));
+                rows.EndTransform();
+            }
+            batch.RestoreScissorDepth(0);
+            batch.End();
+        });
+        byte[] nested = surface.Read();
+        AssertCanvasRgb(surface, nested, 2, 2, 255, 0, 0);
+        AssertCanvasRgb(surface, nested, 10, 10, 0, 255, 0);
+        AssertCanvasRgb(surface, nested, 0, 0, 0, 0, 0);
 
         byte[] Draw(bool separate)
         {

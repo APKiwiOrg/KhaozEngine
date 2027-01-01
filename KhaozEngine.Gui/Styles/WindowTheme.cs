@@ -90,7 +90,6 @@ public sealed class WindowTheme : IFrameTheme
     internal float Factor => Assets.DrawingFactor;
     internal double Clock => _clock;
     internal bool Steady => _steady || SteadyGlow;
-    internal bool SnapControls => _steady && !Assets.Styles.Table.HasSteps;
     internal Vector2 MotionOffset(in ThemeMotion motion) => _steady ? Vector2.Zero : motion.Offset * Factor;
     internal ThemeSteps Steps(string style)
     {
@@ -172,7 +171,7 @@ public sealed class WindowTheme : IFrameTheme
         }
 
         FrameNumber++;
-        if (_paint?.Boxes.BeginFrame(Assets, milliseconds, Steady, SnapControls) == true) ReportScope();
+        if (_paint?.Boxes.BeginFrame(Assets, milliseconds, Steady) == true) ReportScope();
     }
 
     private bool ApplyReady()
@@ -206,7 +205,7 @@ public sealed class WindowTheme : IFrameTheme
             if (theme._paint is null)
             {
                 theme._paint = new ThemeFramePaint(rows);
-                theme._paint.Boxes.BeginFrame(theme.Assets, theme.Clock, theme.Steady, theme.SnapControls);
+                theme._paint.Boxes.BeginFrame(theme.Assets, theme.Clock, theme.Steady);
             }
             frame = new(theme.Assets, theme._paint, space);
             return true;

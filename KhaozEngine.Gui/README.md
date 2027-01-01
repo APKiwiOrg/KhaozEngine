@@ -1490,15 +1490,18 @@ A style can opt into movement with `"steps": { "come": 140, "from": [0, 8], "go"
 Times are in milliseconds and can refer to named sizes. `come`, `go` and `flare` accept 0 to 1,000.
 The ribbon also accepts `stay` from 0 to 60,000 and an optional `flare`. Each `from` coordinate is
 a whole theme unit from -1,024 to 1,024. Theme clock values advance one picture for each moving window,
-notice, ribbon, or card. The entrance offset is rounded to whole pixels and the exit fades in place.
+notice, or card. The entrance offset is rounded to whole pixels and the exit fades in place. Keep calling
+`ToastView.Draw` while the last notice fades.
 
 `WindowTheme.ReduceMotion` uses a 100 ms fade without displacement or flare. `WindowTheme.SteadyGlow`
-holds pulses and animated artwork still while movement continues. A window can set `IStackWindow.StyleName`
+holds pulses and animated artwork still while movement continues. Control colours still follow their own timing.
+A window can set `IStackWindow.StyleName`
 to choose its timing. Set `IStackWindow.DrawsWhileClosing` only when that window can still draw after
 it closes. Its input and occlusion end immediately. A sprite that cannot join the moving canvas layer
 makes the window settle at once.
+Under linear sampling, a moving sprite clamps its outermost half texel inside the canvas layer.
 
-A ribbon queues localized messages and advances on real time. Pass picture bounds to place artwork independently
+A ribbon queues localized messages. Only `Update(realDt)` advances its timing. Pass picture bounds to place artwork independently
 of the box inset. Use `ThemeDraw.Label` to draw a caption with the box style's text and ink in the chosen state.
 
 ```csharp
@@ -1661,7 +1664,7 @@ The block of a picture has `name`, `at`, `over`, `move` and `opacity`:
 
 The settings are `radius` and `pad` (one length or four), `gap`, `min` (width and height), `text` (a text style), `ink`,
 `content` (`tint`, `grey`, `bright` and `opacity` of the icon or picture that the widget draws), `move` (whole units),
-`change` (milliseconds into the state) and `pulse`. Without an `ink` anywhere the colour of the text style counts.
+`change` (milliseconds into the state), `pulse` and `steps`. Without an `ink` anywhere the colour of the text style counts.
 
 A `pulse` gives `low`, `high` and `time`. It varies the strength of the outer shadows and lights from high to low and
 back over one period. A period can use a named size, such as `"$warning.period"`. Set `"none"` to clear an inherited pulse.

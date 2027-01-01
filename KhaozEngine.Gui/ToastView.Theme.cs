@@ -27,7 +27,6 @@ public sealed partial class ToastView
         internal ThemeMotion Motion;
         internal Toast Notice = null!;
         internal Rect Bounds;
-        internal ulong Seen;
     }
     private Toast? _hovered;
     private WidgetFrameState _themeUpdate;
@@ -59,6 +58,14 @@ public sealed partial class ToastView
     {
         var active = Stack.Active;
         var theme = paint.HostTheme;
+        for (int i = _notices.Count - 1; i >= 0; i--)
+        {
+            ToastPaint part = _notices[i];
+            if (IsActive(active, part.Notice)) continue;
+            part.Motion.Advance(false, theme.Clock, theme.Steps(ToastStyle(part.Notice.Kind)));
+            if (part.Motion.Share > 0) DrawNotice(paint, part, part.Notice, part.Bounds, moving: true, hovered: false);
+            else _notices.RemoveAt(i);
+        }
         for (int i = 0; i < active.Count; i++)
         {
             Toast toast = active[i];
@@ -71,25 +78,26 @@ public sealed partial class ToastView
             ToastPaint part = retained ?? _parts.GetValue(toast, static _ => new());
             if (steps.Enabled)
             {
-                if (part.Seen == 0) _notices.Add(part);
-                (part.Notice, part.Bounds, part.Seen) = (toast, bounds, theme.FrameNumber);
+                if (!_notices.Contains(part)) _notices.Add(part);
+                (part.Notice, part.Bounds) = (toast, bounds);
                 part.Motion.Advance(true, theme.Clock, steps);
             }
             DrawNotice(paint, part, toast, bounds, steps.Enabled, toast == _hovered && paint.Current(_themeUpdate));
         }
-        for (int i = _notices.Count - 1; i >= 0; i--)
-        {
-            ToastPaint part = _notices[i];
-            if (part.Seen == theme.FrameNumber) continue;
-            part.Motion.Advance(false, theme.Clock, theme.Steps(ToastStyle(part.Notice.Kind)));
-            if (part.Motion.Share > 0) DrawNotice(paint, part, part.Notice, part.Bounds, moving: true, hovered: false);
-            else { part.Seen = 0; _notices.RemoveAt(i); }
-        }
+    }
+
+    private static bool IsActive(IReadOnlyList<Toast> active, Toast notice)
+    {
+        for (int i = 0; i < active.Count; i++)
+            if (active[i] == notice || notice.Key is { } key && active[i].Key == key) return true;
+        return false;
     }
 
     private void DrawNotice(WidgetPaint paint, ToastPaint part, Toast toast, Rect bounds, bool moving, bool hovered)
     {
-            bool layered = moving && paint.BeginMotion(bounds, part.Motion);
+        bool layered = moving && paint.BeginMotion(bounds, part.Motion);
+        try
+        {
             ToastLayout layout = Layout(toast);
             var box = paint.Begin(bounds, ToastStyle(toast.Kind), WidgetPaint.State(hovered: hovered), ref part.Body);
             string text = toast.Message.Resolve();
@@ -105,7 +113,9 @@ public sealed partial class ToastView
                 paint.ClippedFill(track, fill, style, StyleState.Rest, ref part.Timer, 1);
             }
             paint.End(box);
-            paint.EndMotion(layered);
+        }
+        catch { paint.CancelMotion(layered); throw; }
+        paint.EndMotion(layered);
     }
 
     private readonly record struct ToastLayout(float Width, float Minimum, Vector4 Pad, float Gap, ITextMeasurer Font)

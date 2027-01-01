@@ -17,7 +17,10 @@ internal readonly partial struct WidgetPaint
         if (moving) _batch.EndMotion();
     }
 
-    internal void CancelMotion() => _batch.CancelMotion();
+    internal void CancelMotion(bool moving)
+    {
+        if (moving) _batch.CancelMotion();
+    }
 
     internal void Flare(in WidgetBox box, float strength) =>
         _frame.Paint.Boxes.Flare(box.Draw with { Scissor = _batch.CanvasClipBounds }, strength);

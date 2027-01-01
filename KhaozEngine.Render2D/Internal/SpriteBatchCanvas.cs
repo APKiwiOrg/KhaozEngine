@@ -21,8 +21,8 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
 
     internal bool PushScissor((uint X, uint Y, uint Width, uint Height) region)
     {
-        // Keep one of the native canvas's 32 scopes available for the group's outer clip.
-        if (!_open || _transformed || _scissors >= 31) return false;
+        // Native scopes also hold widget clips, layers and transforms.
+        if (!_open || _transformed || _scissors >= 8) return false;
         _rows.BeginClip(new(region.X, region.Y, region.Width, region.Height));
         _scissors++;
         _scissorRows++;

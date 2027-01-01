@@ -63,6 +63,7 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
         var pose = new MapEffectiveTransform(10, 0.5, 20, 0.25, 2);
         var poses = ground.AllRecords().Select(r => MapEffectiveContext.Key(MapPrefabChildKind.Record, r.Id))
             .Append(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "ground")).ToDictionary(key => key, _ => pose, System.StringComparer.Ordinal);
+        scenes.Add("ground-torn", new("cave", scenes["cave"].Document, new MapEffectiveContext(WindowGroundFixtures.Torn(), new Dictionary<string, MapEffectiveTransform>(), new string('d', 64), storeys)));
         scenes.Add("ground-turned", new("cave", scenes["cave"].Document, new MapEffectiveContext(ground, poses, new string('f', 64), storeys)));
     }
 

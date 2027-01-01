@@ -41,6 +41,13 @@ public sealed class MapFarPatchSceneTests
     public void ARingInAFarPatch_IsHeldWhereItLies(FarRecord record, bool tiled, bool held) => Open("shore", record, tiled, scene =>
         Assert.Equal(held, scene.SurfaceView.Witness.Records.Any(r => r.Id == MapScenesFarPatch.Ring)));
 
+    /// <summary>The list of a map compares a wall with the ground before a pose moves any of it. So it names the wall for the ground of each chain, and that one is under the window.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWallBetweenTwoGroundsWithPosesOfTheirOwn_ComesFromAThirdPatch(bool tiled) => Open("shore", FarRecord.WallOfTwoPoses, tiled, scene =>
+        Assert.Contains(MapScenesFarPatch.PosedWall, scene.SurfaceView.Witness.Records.Select(r => r.Id)));
+
     /// <summary>Two floors store the same rings and differ only in the size of their cells.</summary>
     [Theory]
     [InlineData(FineCells.Float)]

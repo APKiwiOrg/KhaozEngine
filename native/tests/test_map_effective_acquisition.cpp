@@ -443,7 +443,7 @@ class search_that_ends_early final : public acquisition_source {
 } // namespace
 
 TEST_CASE("effective and composed windows reproduce managed facts and rooms" * doctest::test_suite("map_effective")) {
-    compare("effective-windows.tsv", 66);
+    compare("effective-windows.tsv", 68);
 }
 
 TEST_CASE("seeded posed windows share allowances and facts" * doctest::test_suite("map_effective_seeds")) {

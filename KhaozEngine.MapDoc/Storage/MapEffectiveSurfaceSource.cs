@@ -45,24 +45,34 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
             foreach (var record in context.RecordsOf(patch))
             {
                 using var recordPreparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
-                Scene.MapSceneAdmission.Current?.ReserveBytes(checked(512L + 192L * MapSurfaceSourcePreparation.Vertices(record)));
-                IEnumerable<MapExactXz> vertices = record switch
-                {
-                    MapPrismDomain prism => MapEffectiveGeometry.Outline(context, prism),
-                    MapSpaceFootprint footprint => footprint.SlotCells.SelectMany(c => MapEffectiveGeometry.CellPolygon(context, footprint.Lattice, c)),
-                    MapHorizontalOpening opening => opening.SlotCells.SelectMany(c => MapEffectiveGeometry.CellPolygon(context, opening.Patch, c)),
-                    MapBoundaryChain chain => chain.Vertices.Select(v => MapEffectiveGeometry.Vertex(context, v.Vertex)),
-                    MapCavePortal portal => portal.Interval.Select(v => MapEffectiveGeometry.Vertex(context, v)),
-                    MapSurfaceSeam seam => new[] { seam.First.From, seam.First.To, seam.Second.From, seam.Second.To }.Select(v => MapEffectiveGeometry.Vertex(context, v)),
-                    _ => Array.Empty<MapExactXz>(),
-                };
-                var points = vertices.ToArray();
+                MapTopologyRecord[] shapes = [.. Shapes(record)];
+                Scene.MapSceneAdmission.Current?.ReserveBytes(checked(512L + 192L * shapes.Sum(MapSurfaceSourcePreparation.Vertices)));
+                var points = shapes.SelectMany(Vertices).ToArray();
                 if (points.Length != 0) records.Add((new(record.Id, patch.Key), MapEffectiveGeometry.Bounds(points)));
             }
         _records = records.AsReadOnly();
         _recordCapacity = records.Capacity;
         PreparationOwnership = preparation?.Complete(IndexBytes);
     }
+    /// <summary>What gives a record its place: the record itself, the chains of a wall, and for a link all that carries it. A wall or a link that lacks one of them
+    /// has no place, and only a window over its own patch says what is missing.</summary>
+    IEnumerable<MapTopologyRecord> Shapes(MapTopologyRecord record)
+    {
+        if (record is not (MapWallStrip or MapVerticalLink)) return [record];
+        MapTopologyRecord?[] carriers = [.. MapSurfaceReferences.Carriers(record).Select(r => EffectiveContext.Surfaces.TryGetRecord(r, out var carrier) ? carrier : null)];
+        if (Array.Exists(carriers, c => c is null || record is MapWallStrip && c is not MapBoundaryChain)) return [];
+        return carriers.Where(c => c is not MapVerticalLink).SelectMany(c => Shapes(c!));
+    }
+    IEnumerable<MapExactXz> Vertices(MapTopologyRecord record) => record switch
+    {
+        MapPrismDomain prism => MapEffectiveGeometry.Outline(EffectiveContext, prism),
+        MapSpaceFootprint footprint => footprint.SlotCells.SelectMany(c => MapEffectiveGeometry.CellPolygon(EffectiveContext, footprint.Lattice, c)),
+        MapHorizontalOpening opening => opening.SlotCells.SelectMany(c => MapEffectiveGeometry.CellPolygon(EffectiveContext, opening.Patch, c)),
+        MapBoundaryChain chain => chain.Vertices.Select(v => MapEffectiveGeometry.Vertex(EffectiveContext, v.Vertex)),
+        MapCavePortal portal => portal.Interval.Select(v => MapEffectiveGeometry.Vertex(EffectiveContext, v)),
+        MapSurfaceSeam seam => new[] { seam.First.From, seam.First.To, seam.Second.From, seam.Second.To }.Select(v => MapEffectiveGeometry.Vertex(EffectiveContext, v)),
+        _ => [],
+    };
     MapExactRect Bounds(MapSurfacePatch patch)
     {
         foreach (int cell in Enumerable.Range(0, patch.Width * patch.Depth))

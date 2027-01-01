@@ -34,6 +34,13 @@ internal static class MapSurfaceReferences
         MapSpaceFootprint footprint => new[] { footprint.Space }.Concat(new[] { footprint.Lower.Opening, footprint.Upper.Opening }.OfType<MapRecordRef>()),
         _ => Array.Empty<MapRecordRef>(),
     };
+    /// <summary>The records that give a wall or a link its place, because neither has one of its own.</summary>
+    internal static IEnumerable<MapRecordRef> Carriers(MapTopologyRecord record) => record switch
+    {
+        MapWallStrip strip => [strip.LowerChain, strip.UpperChain],
+        MapVerticalLink link => link.GeometryOwners.Concat(link.Openings).Concat(link.Portals),
+        _ => [],
+    };
     /// <summary>The surfaces whose lattices hold the shape of a record.</summary>
     internal static IEnumerable<string> Surfaces(MapTopologyRecord record) => record switch
     {

@@ -61,8 +61,8 @@ class window_expansion {
     void beside(patch_key_view key, std::int64_t depth);
     void give(record_ref reference, const topology_record& record, std::int64_t depth);
     void schedule(record_ref reference, std::int64_t depth);
-    void wait_for(record_ref named, record_ref follower);
-    [[nodiscard]] bool room_meets(const topology_record& room) const;
+    void wait_for(record_ref room, record_ref ring);
+    [[nodiscard]] bool ring_meets(const topology_record& ring) const;
 
     acquisition_facts& facts_;
     const acquisition_window& window_;
@@ -72,8 +72,7 @@ class window_expansion {
     std::set<record_need, need_order> pending_;
     std::set<record_ref, acquisition_record_order> scheduled_;
     std::set<height_need, need_order> heights_;
-    // No list names the ring of a room, or the strips and links of a placed building. So a ring waits for its room, a
-    // strip for its chains, and a link for its openings and portals.
+    // No list names the ring of a room, so a ring waits for its room.
     std::map<record_ref, std::vector<record_ref>, acquisition_record_order> waiting_;
     std::size_t footprints_ = 0;
 };

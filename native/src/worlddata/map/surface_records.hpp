@@ -3,6 +3,7 @@
 #include "lattice_address.hpp"
 #include "refusal.hpp"
 
+#include <array>
 #include <optional>
 #include <span>
 #include <variant>
@@ -78,6 +79,11 @@ struct vertical_link {
     std::span<const record_ref> portals;
     std::span<const record_ref> geometry_owners;
 };
+
+/// The records that give a link its place, because it has none of its own.
+[[nodiscard]] inline std::array<std::span<const record_ref>, 3> carriers_of(const vertical_link& link) noexcept {
+    return {link.geometry_owners, link.openings, link.portals};
+}
 
 enum class space_kind : std::uint8_t { cave, exterior, room };
 enum class boundary_side : std::uint8_t { front, back };

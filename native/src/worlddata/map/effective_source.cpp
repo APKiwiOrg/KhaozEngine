@@ -225,6 +225,18 @@ void validate_input(const effective_source_input& input) {
         reject(refusal(reason::order_invalid).field_path("RecordPoses"));
 }
 
+/// The first record of that name in its patch. None when the patch or the record is not here. Every row has a patch.
+const topology_record* stored_record(std::span<const effective_patch_input> patches, const record_ref& reference) {
+    const auto before = [](const patch_key_view& a, const patch_key_view& b) { return key_compare(a, b) < 0; };
+    const auto key_of = [](const effective_patch_input& input) { return input.patch->data().key; };
+    const auto row = std::ranges::lower_bound(patches, reference.anchor, before, key_of);
+    if (row == patches.end() || key_of(*row) != reference.anchor)
+        return nullptr;
+    const auto& records = row->patch->data().records;
+    const auto found = std::ranges::find(records, reference.id, &topology_record::id);
+    return found == records.end() ? nullptr : &*found;
+}
+
 } // namespace
 
 lattice_result<effective_source> effective_source::build(effective_source_input input,
@@ -251,8 +263,11 @@ lattice_result<effective_source> effective_source::build(effective_source_input 
                 reject(refusal(reason::reference_missing).surface_id(id).field_path("Surface"));
             return *at->second;
         };
+        const effective_source_geometry::record_lookup stored = [&](const record_ref& reference) {
+            return stored_record(input.patches, reference);
+        };
         const fp::FpScope scope;
-        const effective_source_geometry geometry(scope, lookup, input.record_poses);
+        const effective_source_geometry geometry(scope, lookup, stored, input.record_poses);
         for (const auto& row : input.patches) {
             if (!row.patch)
                 reject(refusal(reason::schema_value_required).field_path("Patch"));

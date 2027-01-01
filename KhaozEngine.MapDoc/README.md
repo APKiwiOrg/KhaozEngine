@@ -280,10 +280,15 @@ ceiling in a window for support floors alone. The search looks one cell further 
 starts less than a cell beside it counts too, with all its records. On a floor with a pose the search takes the box of
 the turned window and rounds it outward to floats, which matters for a floor with very large numbers of its own. Any
 other patch is read because a record needs it, and gives that record, the records that it names, each room whose ring
-(`MapPrismDomain`) meets the window, the ring of each room that the window holds, because a room without its ring
-refuses every point, and each wall strip and vertical link whose chain, opening or portal the window holds. A chain's
-`SourcePatch` and an opening's `Patch` are read for their heights alone. So a window does not grow along a row of
-connected ground.
+(`MapPrismDomain`) meets the window, and the ring of each room that the window holds, because a room without its ring
+refuses every point. A wall strip or a vertical link that no record names comes when its own shape touches a patch that
+the window lies over: a strip between its chains, a link along its owners, openings and portals. The index of a map and
+the list of a placed building both know that, the building by the box around each record. A strip that lacks a chain has
+no place, and only a window over its own patch says what is missing. The format does not say where stairs run that name
+no owner, so a map does not find such a link between its portals. A chain's `SourcePatch` and an opening's `Patch` are
+read for their heights alone. So a window does not grow along a row of connected ground, or of rooms, walls and stairs
+that follow each other. Only parents lead on, one patch for each level of spaces inside each other, up to
+`MaxRecordDepth`.
 
 The payload of a patch that was read for a record is whole. In a map with buildings or poses all its stored records
 count toward `MaxWindowRecords`, and hand-placed ground counts none. The records that the window does not hold are not

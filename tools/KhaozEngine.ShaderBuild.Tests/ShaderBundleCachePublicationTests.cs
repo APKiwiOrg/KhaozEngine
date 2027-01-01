@@ -27,7 +27,7 @@ public sealed class ShaderBundleCachePublicationTests : ShaderBundleCacheCase
         Assert.NotEmpty(diagnostics.ToString());
 
         var pins = SlangcPins.Load(PinsPath);
-        var compiler = SlangcResolver.ResolveToolchain(pins, slangcOverride: null, SlangcResolver.DefaultCacheRoot());
+        var compiler = PinnedCompiler.Resolve();
         var refusal = Assert.Throws<ShaderBuildException>(() => ShaderBundleBuilder.BuildToFile(manifest, compiler,
             pins.Version, Environment.GetEnvironmentVariable, TextWriter.Null, output, Cache,
             sharedCacheRoot: null, strictDiagnostics: true));
@@ -45,7 +45,7 @@ public sealed class ShaderBundleCachePublicationTests : ShaderBundleCacheCase
         var manifest = ComputeManifest;
         var compiler = Path.Combine(_folder, OperatingSystem.IsWindows() ? "slangc.cmd" : "slangc");
         var pins = SlangcPins.Load(PinsPath);
-        var realCompiler = ResolvePinnedCompiler(pins);
+        var realCompiler = PinnedCompiler.Resolve().Executable;
         ExecutableStub.Write(compiler, OperatingSystem.IsWindows()
             ? $"@\"{realCompiler}\" %*\r\n"
             : $"#!/bin/sh\nexec '{realCompiler.Replace("'", "'\\''", StringComparison.Ordinal)}' \"$@\"\n");

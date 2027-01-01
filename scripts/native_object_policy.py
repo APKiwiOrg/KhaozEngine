@@ -12,6 +12,8 @@ CACHE_JOBS = ("build", "worlddata")
 SANITIZER_CACHE_PREFIX = "native-sanitizer-objects-v1-"
 SHADER_CACHE_PREFIXES = tuple(f"shader-stages-v1-{platform}-"
                               for platform in ("Linux-X64", "Linux-ARM64", "macOS-ARM64", "Windows-X64"))
+# Each change of their inputs stores one more complete copy. No other kind of download is ever trimmed.
+DOWNLOAD_CACHE_PREFIXES = ("nuget-Windows-", *(f"native-build-tool-archives-{rid}-" for rid in (*COMPARED_RIDS, "win-x64")))
 KEPT_CACHE_ENTRIES = 1
 
 SWITCH_LABEL = "native-object-cache-off"

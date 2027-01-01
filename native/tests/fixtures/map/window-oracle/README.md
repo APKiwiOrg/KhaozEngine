@@ -204,6 +204,11 @@ window counts for each whole refusal and the number of mixes whose plant and wat
 separated. Only maps listed in the C# receipt contribute pair coverage. The hosted coverage switch
 makes gaps and rejected maps fail the run.
 
+The ordinary run compares the fixed seeds of `ordinary_mixes`. Together they hold every family, and one of them has a
+window over a placed building and crossed floors. A family that none of them compares makes the run red, so choose the
+seeds again after a new family, which changes what each seed holds. Every mix prints its families, also with
+`KE_MAP_WINDOW_ORACLE_EXPORT_ONLY=1`. `KE_MAP_WINDOW_ORACLE_MIX_SEEDS` takes a row of seeds instead of the list.
+
 Use `KE_MAP_WINDOW_ORACLE_KIND` to run only one family and `KE_MAP_WINDOW_ORACLE_SAVE` with an
 existing output directory to save the generated documents. The managed console command
 `map-window-oracle-validate DIRECTORY` validates and saves the generated samples again.

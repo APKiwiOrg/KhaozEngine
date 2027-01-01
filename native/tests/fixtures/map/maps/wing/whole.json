@@ -1,0 +1,525 @@
+{
+  "formatVersion": 9,
+  "id": "wing",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 192,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "prefabs": {
+    "payloadVersion": 1,
+    "expansionVersion": 1,
+    "instances": [
+      {
+        "id": "wing",
+        "resourceId": "canopy",
+        "resourceSha256": "64981bc4db29d6364aadce85e8c64845b9141dcd210aee706d5bfa86bc671633",
+        "transform": {
+          "position": {
+            "x": 20,
+            "y": 0,
+            "z": -20
+          },
+          "yawRadians": 0.3,
+          "scale": 1.5
+        },
+        "bindings": {
+          "entries": [
+            {
+              "child": {
+                "kind": "Light",
+                "key": "lamp"
+              },
+              "worldId": "prefab/wing/Light/lamp",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Marker",
+                "key": "entry"
+              },
+              "worldId": "prefab/wing/Marker/entry",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "item"
+              },
+              "worldId": "prefab/wing/Placement/item",
+              "numericId": "101",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "roof"
+              },
+              "worldId": "prefab/wing/Placement/roof",
+              "numericId": "102",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Record",
+                "key": "high"
+              },
+              "worldId": "prefab/wing/Record/high",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Record",
+                "key": "low"
+              },
+              "worldId": "prefab/wing/Record/low",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Record",
+                "key": "wall"
+              },
+              "worldId": "prefab/wing/Record/wall",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Surface",
+                "key": "sill"
+              },
+              "worldId": "prefab/wing/Surface/sill",
+              "numericId": null,
+              "removed": false
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "type": "Add",
+            "child": {
+              "kind": "Record",
+              "key": "high"
+            },
+            "value": {
+              "type": "Record",
+              "key": {
+                "kind": "Record",
+                "key": "high"
+              },
+              "value": {
+                "type": "chain",
+                "id": "high",
+                "kind": 1,
+                "sourcePatch": null,
+                "vertices": [
+                  {
+                    "vertex": {
+                      "surfaceId": "sill",
+                      "address": {
+                        "x": "0",
+                        "z": "0",
+                        "d": 1
+                      }
+                    },
+                    "heightUnits": 300
+                  },
+                  {
+                    "vertex": {
+                      "surfaceId": "sill",
+                      "address": {
+                        "x": "1",
+                        "z": "0",
+                        "d": 1
+                      }
+                    },
+                    "heightUnits": 300
+                  },
+                  {
+                    "vertex": {
+                      "surfaceId": "ground",
+                      "address": {
+                        "x": "18",
+                        "z": "2",
+                        "d": 1
+                      }
+                    },
+                    "heightUnits": 300
+                  }
+                ]
+              },
+              "anchor": {
+                "surfaceId": "sill",
+                "slotX": "0",
+                "slotZ": "0"
+              },
+              "localTransform": {
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "yawRadians": 0,
+                "scale": 1
+              },
+              "references": [
+                {
+                  "path": "/anchor/surfaceId",
+                  "target": {
+                    "scope": "Local",
+                    "kind": "Surface",
+                    "id": "sill"
+                  }
+                },
+                {
+                  "path": "/value/vertices/0/vertex/surfaceId",
+                  "target": {
+                    "scope": "Local",
+                    "kind": "Surface",
+                    "id": "sill"
+                  }
+                },
+                {
+                  "path": "/value/vertices/1/vertex/surfaceId",
+                  "target": {
+                    "scope": "Local",
+                    "kind": "Surface",
+                    "id": "sill"
+                  }
+                },
+                {
+                  "path": "/value/vertices/2/vertex/surfaceId",
+                  "target": {
+                    "scope": "World",
+                    "kind": "Surface",
+                    "id": "ground"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "type": "Add",
+            "child": {
+              "kind": "Record",
+              "key": "low"
+            },
+            "value": {
+              "type": "Record",
+              "key": {
+                "kind": "Record",
+                "key": "low"
+              },
+              "value": {
+                "type": "chain",
+                "id": "low",
+                "kind": 1,
+                "sourcePatch": null,
+                "vertices": [
+                  {
+                    "vertex": {
+                      "surfaceId": "sill",
+                      "address": {
+                        "x": "0",
+                        "z": "0",
+                        "d": 1
+                      }
+                    },
+                    "heightUnits": 0
+                  },
+                  {
+                    "vertex": {
+                      "surfaceId": "sill",
+                      "address": {
+                        "x": "1",
+                        "z": "0",
+                        "d": 1
+                      }
+                    },
+                    "heightUnits": 0
+                  },
+                  {
+                    "vertex": {
+                      "surfaceId": "ground",
+                      "address": {
+                        "x": "18",
+                        "z": "2",
+                        "d": 1
+                      }
+                    },
+                    "heightUnits": 0
+                  }
+                ]
+              },
+              "anchor": {
+                "surfaceId": "sill",
+                "slotX": "0",
+                "slotZ": "0"
+              },
+              "localTransform": {
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "yawRadians": 0,
+                "scale": 1
+              },
+              "references": [
+                {
+                  "path": "/anchor/surfaceId",
+                  "target": {
+                    "scope": "Local",
+                    "kind": "Surface",
+                    "id": "sill"
+                  }
+                },
+                {
+                  "path": "/value/vertices/0/vertex/surfaceId",
+                  "target": {
+                    "scope": "Local",
+                    "kind": "Surface",
+                    "id": "sill"
+                  }
+                },
+                {
+                  "path": "/value/vertices/1/vertex/surfaceId",
+                  "target": {
+                    "scope": "Local",
+                    "kind": "Surface",
+                    "id": "sill"
+                  }
+                },
+                {
+                  "path": "/value/vertices/2/vertex/surfaceId",
+                  "target": {
+                    "scope": "World",
+                    "kind": "Surface",
+                    "id": "ground"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "type": "Add",
+            "child": {
+              "kind": "Record",
+              "key": "wall"
+            },
+            "value": {
+              "type": "Record",
+              "key": {
+                "kind": "Record",
+                "key": "wall"
+              },
+              "value": {
+                "type": "strip",
+                "id": "wall",
+                "lowerChain": {
+                  "id": "low",
+                  "anchor": {
+                    "surfaceId": "sill",
+                    "slotX": "0",
+                    "slotZ": "0"
+                  }
+                },
+                "upperChain": {
+                  "id": "high",
+                  "anchor": {
+                    "surfaceId": "sill",
+                    "slotX": "0",
+                    "slotZ": "0"
+                  }
+                },
+                "facing": 2,
+                "materialId": 1
+              },
+              "anchor": {
+                "surfaceId": "sill",
+                "slotX": "0",
+                "slotZ": "0"
+              },
+              "localTransform": {
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "yawRadians": 0,
+                "scale": 1
+              },
+              "references": [
+                {
+                  "path": "/anchor/surfaceId",
+                  "target": {
+                    "scope": "Local",
+                    "kind": "Surface",
+                    "id": "sill"
+                  }
+                },
+                {
+                  "path": "/value/lowerChain/anchor/surfaceId",
+                  "target": {
+                    "scope": "Local",
+                    "kind": "Surface",
+                    "id": "sill"
+                  }
+                },
+                {
+                  "path": "/value/lowerChain/id",
+                  "target": {
+                    "scope": "Local",
+                    "kind": "Record",
+                    "id": "low"
+                  }
+                },
+                {
+                  "path": "/value/upperChain/anchor/surfaceId",
+                  "target": {
+                    "scope": "Local",
+                    "kind": "Surface",
+                    "id": "sill"
+                  }
+                },
+                {
+                  "path": "/value/upperChain/id",
+                  "target": {
+                    "scope": "Local",
+                    "kind": "Record",
+                    "id": "high"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "type": "Add",
+            "child": {
+              "kind": "Surface",
+              "key": "sill"
+            },
+            "value": {
+              "type": "Surface",
+              "key": {
+                "kind": "Surface",
+                "key": "sill"
+              },
+              "surface": {
+                "id": "sill",
+                "frame": {
+                  "cellUnitMetres": {
+                    "numerator": 1,
+                    "denominator": 1
+                  },
+                  "heightUnitMetres": {
+                    "numerator": 1,
+                    "denominator": 100
+                  },
+                  "rowDirection": "NegativeZ",
+                  "datum": "WorldY0"
+                },
+                "role": "SupportFloor",
+                "presencePolicy": "Native",
+                "paintTargetSurfaceId": null,
+                "indoorSpan": null,
+                "semanticSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              },
+              "patches": [{"key":{"surfaceId":"sill","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
+              ],
+              "localTransform": {
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "yawRadians": 0,
+                "scale": 1
+              },
+              "references": [
+                {
+                  "path": "/patches/0/key/surfaceId",
+                  "target": {
+                    "scope": "Local",
+                    "kind": "Surface",
+                    "id": "sill"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "transfers": []
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "ground",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 8,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "44dfdedd0fd91382e0c6484471eb15127ccc877328c933e7544d140a0accb4e7"
+    }
+  ],
+  "surfacePatches": [{"key":{"surfaceId":"ground","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":24,"depth":8,"heights":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","cells":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","presence":"////////////////////////////////","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"space","id":"outside","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]}]}
+  ],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 192,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "manifest",
+      "path": "assets/manifest",
+      "sha256": "6509080d3bb6019b9b2051ad4b1796db95407812790156059d544a542c513445",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "102",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

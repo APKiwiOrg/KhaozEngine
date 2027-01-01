@@ -28,16 +28,21 @@ internal static class MapScenesStorage
         MapDocumentFile.SaveTiled(document, Path.Combine(directory, Tiled));
     }
 
+    internal static void WriteMaps(string directory)
+    {
+        foreach (string name in MapScenesBuilder.Names) Add(name, MapScenesBuilder.Build(name));
+        foreach (string name in MapScenesBuildings.Names) Add(name, MapScenesBuildings.Build(name));
+        MapScenesRefusals.Write(directory);
+
+        void Add(string name, (MapDocument Document, MapAssetClosure Assets, IMapAssetSource Source) map) =>
+            Write(Path.Combine(directory, name), map.Document, map.Assets, map.Source);
+    }
+
     internal static void Renew(string directory)
     {
         if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
             throw new InvalidOperationException("Choose an empty destination for the public map fixtures.");
-        foreach (string name in MapScenesBuilder.Names)
-        {
-            var (document, assets, source) = MapScenesBuilder.Build(name);
-            Write(Path.Combine(directory, name), document, assets, source);
-        }
-        MapScenesRefusals.Write(directory);
+        WriteMaps(directory);
         File.WriteAllText(Path.Combine(directory, Answers),
             "# map\tproduct\tpart\tsha256 or refusal identifiers\n" + string.Join('\n', Parts(directory).Select(row => row.Part.Record(row.Map))) + "\n");
     }

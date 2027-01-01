@@ -1,0 +1,290 @@
+{
+  "formatVersion": 9,
+  "id": "fence",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 192,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "prefabs": {
+    "payloadVersion": 1,
+    "expansionVersion": 1,
+    "instances": [
+      {
+        "id": "fence",
+        "resourceId": "canopy",
+        "resourceSha256": "64981bc4db29d6364aadce85e8c64845b9141dcd210aee706d5bfa86bc671633",
+        "transform": {
+          "position": {
+            "x": 20,
+            "y": 0,
+            "z": -20
+          },
+          "yawRadians": 0,
+          "scale": 1
+        },
+        "bindings": {
+          "entries": [
+            {
+              "child": {
+                "kind": "Light",
+                "key": "lamp"
+              },
+              "worldId": "prefab/fence/Light/lamp",
+              "numericId": null,
+              "removed": true
+            },
+            {
+              "child": {
+                "kind": "Marker",
+                "key": "entry"
+              },
+              "worldId": "prefab/fence/Marker/entry",
+              "numericId": null,
+              "removed": true
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "item"
+              },
+              "worldId": "prefab/fence/Placement/item",
+              "numericId": "101",
+              "removed": true
+            },
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "roof"
+              },
+              "worldId": "prefab/fence/Placement/roof",
+              "numericId": "102",
+              "removed": true
+            },
+            {
+              "child": {
+                "kind": "Storey",
+                "key": "loft"
+              },
+              "worldId": "prefab/fence/Storey/loft",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Surface",
+                "key": "sill"
+              },
+              "worldId": "prefab/fence/Surface/sill",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "WaterMedium",
+                "key": "brine"
+              },
+              "worldId": "prefab/fence/WaterMedium/brine",
+              "numericId": null,
+              "removed": false
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "type": "Remove",
+            "child": {
+              "kind": "Light",
+              "key": "lamp"
+            }
+          },
+          {
+            "type": "Remove",
+            "child": {
+              "kind": "Marker",
+              "key": "entry"
+            }
+          },
+          {
+            "type": "Remove",
+            "child": {
+              "kind": "Placement",
+              "key": "item"
+            }
+          },
+          {
+            "type": "Remove",
+            "child": {
+              "kind": "Placement",
+              "key": "roof"
+            }
+          },
+          {
+            "type": "Add",
+            "child": {
+              "kind": "Storey",
+              "key": "loft"
+            },
+            "value": {
+              "type": "Storey",
+              "key": {
+                "kind": "Storey",
+                "key": "loft"
+              },
+              "name": "Loft",
+              "localTransform": {
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "yawRadians": 0,
+                "scale": 1
+              },
+              "references": []
+            }
+          },
+          {
+            "type": "Add",
+            "child": {
+              "kind": "Surface",
+              "key": "sill"
+            },
+            "value": {
+              "type": "Surface",
+              "key": {
+                "kind": "Surface",
+                "key": "sill"
+              },
+              "surface": {
+                "id": "sill",
+                "frame": {
+                  "cellUnitMetres": {
+                    "numerator": 1,
+                    "denominator": 1
+                  },
+                  "heightUnitMetres": {
+                    "numerator": 1,
+                    "denominator": 100
+                  },
+                  "rowDirection": "NegativeZ",
+                  "datum": "WorldY0"
+                },
+                "role": "SupportFloor",
+                "presencePolicy": "Native",
+                "paintTargetSurfaceId": null,
+                "indoorSpan": null,
+                "semanticSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              },
+              "patches": [],
+              "localTransform": {
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "yawRadians": 0,
+                "scale": 1
+              },
+              "references": []
+            }
+          },
+          {
+            "type": "Add",
+            "child": {
+              "kind": "WaterMedium",
+              "key": "brine"
+            },
+            "value": {
+              "type": "WaterMedium",
+              "key": {
+                "kind": "WaterMedium",
+                "key": "brine"
+              },
+              "value": {
+                "key": "brine",
+                "kind": "Water",
+                "wadeSpeedScale": 1
+              },
+              "localTransform": {
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "yawRadians": 0,
+                "scale": 1
+              },
+              "references": []
+            }
+          }
+        ]
+      }
+    ],
+    "transfers": []
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "ground",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 8,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "44dfdedd0fd91382e0c6484471eb15127ccc877328c933e7544d140a0accb4e7"
+    }
+  ],
+  "surfacePatches": [{"key":{"surfaceId":"ground","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":24,"depth":8,"heights":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","cells":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","presence":"////////////////////////////////","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"space","id":"outside","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]}]}
+  ],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 192,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "manifest",
+      "path": "assets/manifest",
+      "sha256": "6509080d3bb6019b9b2051ad4b1796db95407812790156059d544a542c513445",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "102",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

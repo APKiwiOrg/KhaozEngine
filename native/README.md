@@ -7362,6 +7362,13 @@ logical products from all three forms and checks the answers against `answers.ts
 The tiled read measures the pinned source directly for root, authored content,
 patches and whole identity. The world hash comes from the fully loaded document.
 
+Three more maps stand beside them, each with one building in which something has no box of
+its own and borrows the box of the building (`MapScenesBuildings`). In `lamp` a light of
+the building hangs on an object in another square. In `wing` a wall of a turned and scaled
+building ends on the floor of the map, far beyond everything else in it. In `fence`
+nothing has a box: a floor without ground, a storey and a water medium. They have no rows
+in `answers.tsv`, because only the window of a map folder asks about them.
+
 Complete expansion counts authored and expanded work before checking ownership,
 document completeness and numeric IDs. It resolves one product against the
 retained root, tiles and patch payloads. When the document declares foliage,

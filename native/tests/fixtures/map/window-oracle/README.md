@@ -31,7 +31,10 @@ These checks run on both acquisition paths before the product comparison.
 Before comparing the two final views, check independently which raw wall strips, links, room
 rings, footprint cells and opening cells cross the physical window. Chains take their points from the referenced floor with
 its pose applied. A link's openings, portals or geometry owners give it a position. Two portals
-outside a window give no position between them by themselves.
+outside a window give no position between them by themselves. Both posed edges of a seam can carry a
+stair. A posed room ring can also carry one. The opt-in
+`--test-suite=map_window_oracle_map_ring_stair` requires and counts a standalone stair carried
+only by its ring. Its shared omission is tracked in #2605.
 
 For format 9, count a named porch wall, link or ring that is absent from both views when the
 window touches no floor of its building. Use the persisted prefab bindings to identify those

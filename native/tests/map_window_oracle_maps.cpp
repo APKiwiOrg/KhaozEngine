@@ -695,4 +695,63 @@ std::string make_unlinked_opening_map() {
     return encode_map(map, false);
 }
 
+std::string make_carried_stair_map(stair_carrier choice, bool distant) {
+    const bool ring = choice == stair_carrier::ring;
+    map_rows map;
+    const patch_key_view near{"carrier-floor", ring ? 0 : 1, 0};
+    const patch_key_view other{"carrier-other", 0, 0};
+    const patch_key_view storage{"stair-store", 24, 0};
+    const auto anchor = distant ? storage : near;
+    floor_rows primary(map, {"carrier-floor", 1, 1, 25});
+    floor_rows sibling(map, {"carrier-other", 1, 1, 25});
+    floor_rows store(map, {"stair-store", 1, 1, 25});
+    const auto name = ring ? std::string_view("ring-stair") : std::string_view("seam-stair");
+    const auto carrier = ring ? std::string_view("carrier-ring") : std::string_view("carrier-seam");
+    const record_ref outside{"outside", near};
+    const record_ref landing{"landing", near};
+    const std::array link_id{record_ref{name, anchor}};
+    const std::array carriers{record_ref{carrier, near}};
+    const topology_record stair{name, vertical_link{landing, outside, {}, {}, carriers}};
+    std::vector<topology_record> records{
+        {"outside", space_record{space_kind::exterior, {}, {}, {}, {}, {}, link_id}},
+        {"landing", space_record{space_kind::exterior, {}, {}, {}, {}, {}, link_id}},
+        footprint("carrier-cells", outside, near),
+    };
+    const std::array<water_rect, 1> area{{{0, 0, 2, 2}}};
+    const std::array<vertex_pair, 3> pairs{{
+        {{near.surface_id, {64, 0, 1}}, {other.surface_id, {64, 0, 1}}},
+        {{near.surface_id, {64, 1, 1}}, {other.surface_id, {64, 1, 1}}},
+        {{near.surface_id, {64, 2, 1}}, {other.surface_id, {64, 2, 1}}},
+    }};
+    if (ring) {
+        const record_ref room{"carrier-room", near};
+        records.push_back({"carrier-room", space_record{space_kind::room, outside, {}, {}, {}, {}, {}}});
+        records.push_back(
+            {carrier,
+             prism_domain{
+                 room, outside, "", "storey", {{{1, 1}, {1, 100}, row_direction::positive_z}, area, {}}, 1, 3}});
+    } else {
+        const std::array<lattice_vertex, 2> first{pairs.front().first, pairs.back().first};
+        const std::array<lattice_vertex, 2> second{pairs.front().second, pairs.back().second};
+        records.push_back(
+            {carrier,
+             surface_seam{{near, first.front(), first.back()}, {other, second.front(), second.back()}, pairs}});
+    }
+    if (distant)
+        store.patch(storage, std::span(&stair, 1));
+    else
+        records.push_back(stair);
+    primary.patch(near, records);
+    primary.finish();
+    if (!ring) {
+        sibling.patch(other, {}, 62, 0);
+        sibling.finish();
+        surface_pose(map, near.surface_id, 128, 0, 0, .75);
+        surface_pose(map, other.surface_id, 128, 0, 0, .75);
+    }
+    if (distant)
+        store.finish();
+    return encode_map(map, ring);
+}
+
 } // namespace map_window_oracle

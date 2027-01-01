@@ -70,6 +70,12 @@ class window_geometry {
         return hits_cells(view, opening.patch, opening.slot_cells);
     }
 
+    bool hits_seam(const map_effective_view& view, const surface_seam& seam) {
+        const std::array first{seam.first.from, seam.first.to};
+        const std::array second{seam.second.from, seam.second.to};
+        return hits_line(view, first) || hits_line(view, second);
+    }
+
     bool hits_footprint(const map_effective_view& view, const space_footprint& footprint) {
         return hits_cells(view, footprint.lattice, footprint.slot_cells);
     }
@@ -253,40 +259,21 @@ class window_geometry {
     bool ready_ = false;
 };
 
-bool link_hits(window_geometry& window, const map_effective_view& view, const vertical_link& link,
-               std::span<const terrain_canonical_face* const> faces) {
-    for (const auto& ref : link.openings) {
-        const auto row = view.record(ref);
-        const auto* opening = row.record ? std::get_if<horizontal_opening>(&row.record->value) : nullptr;
-        if (opening && window.hits_opening(view, *opening))
+bool carrier_geometry_hits(window_geometry& window, const map_effective_view& inventory, record_ref ref);
+
+bool link_hits(window_geometry& window, const map_effective_view& view, const vertical_link& link) {
+    for (const auto list : carriers_of(link))
+        if (std::ranges::any_of(list, [&](record_ref ref) { return carrier_geometry_hits(window, view, ref); }))
             return true;
-    }
-    for (const auto& ref : link.portals) {
-        const auto row = view.record(ref);
-        const auto* portal = row.record ? std::get_if<cave_portal>(&row.record->value) : nullptr;
-        if (portal && window.hits_line(view, portal->interval))
-            return true;
-    }
-    for (const auto& ref : link.geometry_owners) {
-        for (const auto* face : faces) {
-            if (face->key.owner != ref.id)
-                continue;
-            const std::array points{horizontal(face->triangle[0]), horizontal(face->triangle[1]),
-                                    horizontal(face->triangle[2])};
-            if (window.hits(points))
-                return true;
-        }
-    }
     return false;
 }
 
-auto in_window_links(window_geometry& window, const map_effective_view& view,
-                     std::span<const terrain_canonical_face* const> faces) {
+auto in_window_links(window_geometry& window, const map_effective_view& view) {
     std::vector<space_indexed_record> result;
     for (const auto& row : view.records) {
         const auto found = view.record(row.reference);
         const auto* link = found.record ? std::get_if<vertical_link>(&found.record->value) : nullptr;
-        if (link && link_hits(window, view, *link, faces))
+        if (link && link_hits(window, view, *link))
             result.push_back({row.reference.anchor, found.record});
     }
     return result;
@@ -324,7 +311,7 @@ bool touches_floor(window_geometry& window, const map_effective_view& view, cons
     return false;
 }
 
-bool carrier_geometry_hits(window_geometry& window, const map_effective_view& inventory, record_ref ref, bool placed) {
+bool carrier_geometry_hits(window_geometry& window, const map_effective_view& inventory, record_ref ref) {
     const auto found = inventory.record(ref);
     if (!found.record)
         return false;
@@ -336,7 +323,9 @@ bool carrier_geometry_hits(window_geometry& window, const map_effective_view& in
         return window.hits_line(inventory, portal->interval);
     if (std::holds_alternative<boundary_chain>(found.record->value))
         return window.hits_chain(inventory, ref);
-    if (const auto* ring = std::get_if<prism_domain>(&found.record->value); ring && placed) {
+    if (const auto* seam = std::get_if<surface_seam>(&found.record->value))
+        return window.hits_seam(inventory, *seam);
+    if (const auto* ring = std::get_if<prism_domain>(&found.record->value)) {
         const auto* row = inventory.record_witness(ref.id);
         return row && window.hits_prism(*ring, row->pose);
     }
@@ -344,7 +333,7 @@ bool carrier_geometry_hits(window_geometry& window, const map_effective_view& in
 }
 
 bool record_geometry_hits(window_geometry& window, const map_effective_view& inventory, const space_record_read& row,
-                          const topology_record& record, bool placed) {
+                          const topology_record& record) {
     if (const auto* footprint = std::get_if<space_footprint>(&record.value))
         return window.hits_footprint(inventory, *footprint);
     if (const auto* opening = std::get_if<horizontal_opening>(&record.value))
@@ -352,10 +341,7 @@ bool record_geometry_hits(window_geometry& window, const map_effective_view& inv
     if (const auto* strip = std::get_if<wall_strip>(&record.value))
         return window.hits_strip(inventory, *strip);
     if (const auto* link = std::get_if<vertical_link>(&record.value))
-        return link_hits(window, inventory, *link, {}) ||
-               std::ranges::any_of(link->geometry_owners, [&](record_ref ref) {
-                   return carrier_geometry_hits(window, inventory, ref, placed);
-               });
+        return link_hits(window, inventory, *link);
     if (const auto* ring = std::get_if<prism_domain>(&record.value))
         return window.hits_prism(*ring, row.pose);
     return false;
@@ -429,8 +415,8 @@ std::size_t compared_walls(std::span<const terrain_canonical_face* const> faces,
 std::optional<std::string> compare_visible_links(const paired_link_views& views, const space_scope& scope,
                                                  compared_content& compared) {
     window_geometry window(scope);
-    const auto actual = in_window_links(window, views.narrow.surfaces, views.narrow.faces);
-    const auto expected = in_window_links(window, views.whole.surfaces, views.whole.faces);
+    const auto actual = in_window_links(window, views.narrow);
+    const auto expected = in_window_links(window, views.whole);
     std::size_t index = 0;
     for (; index < actual.size() && index < expected.size(); ++index) {
         const auto& left = actual[index];
@@ -485,7 +471,7 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
         if (in_narrow && in_whole && !wall)
             continue;
         const auto* owner = prefab_for_record(root, record.id);
-        if (!record_geometry_hits(window, inventory, row, record, owner != nullptr))
+        if (!record_geometry_hits(window, inventory, row, record))
             continue;
         if (in_narrow && in_whole) {
             result.walls.push_back(row.reference);

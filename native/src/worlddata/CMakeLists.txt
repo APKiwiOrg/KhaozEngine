@@ -2004,6 +2004,10 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWindowOracle 12 TARGET khaoz_native_map_seed_tests --test-suite=map_window_oracle)
     khaoz_add_doctest(worlddata.MapWindowOracleSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_seeds)
+    khaoz_add_doctest(worlddata.MapWindowOracleSeamStair 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_seam_stair)
+    khaoz_add_doctest(worlddata.MapWindowOracleCarrierControls 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_carrier_controls)
     khaoz_add_doctest(worlddata.MapWindowOraclePlacedGeometry 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_placed_geometry)
     khaoz_add_doctest(worlddata.MapWindowOraclePresence 7 TARGET khaoz_native_map_seed_tests
@@ -2042,7 +2046,7 @@ if(BUILD_TESTING)
         PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWindowOracle worlddata.MapWindowOracleSeeds worlddata.MapWindowOracleMixed
         worlddata.MapWindowOracleMovedWalls worlddata.MapWindowOracleUnreadWalls
-        worlddata.MapWindowOracleLongStairs worlddata.MapWindowOraclePorches worlddata.MapWindowOracleSoftOutline worlddata.MapWindowOraclePresence worlddata.MapWindowOraclePlacedGeometry
+        worlddata.MapWindowOracleLongStairs worlddata.MapWindowOraclePorches worlddata.MapWindowOracleSoftOutline worlddata.MapWindowOraclePresence worlddata.MapWindowOraclePlacedGeometry worlddata.MapWindowOracleCarrierControls worlddata.MapWindowOracleSeamStair
         worlddata.MapWindowOracleFarMask worlddata.MapWindowOraclePaintedPlants worlddata.MapWindowOraclePaintInside
         worlddata.MapWindowOraclePaintOutside worlddata.MapWindowOraclePaintBuilding worlddata.MapWindowOraclePaintEdge PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture fine-ring rim-wall rim-chain rim-chain-turned rim-seat rim-ground paint-gap far-mask paint-plant-gap paint-edge-gap paint-rounded-cut paint-distant-plants)

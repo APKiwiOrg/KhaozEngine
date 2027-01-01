@@ -46,4 +46,7 @@ struct generated_map {
 [[nodiscard]] std::string make_unlinked_opening_map();
 [[nodiscard]] generated_map make_moved_seat_map();
 
+enum class stair_carrier : std::uint8_t { seam, ring };
+[[nodiscard]] std::string make_carried_stair_map(stair_carrier choice, bool distant);
+
 } // namespace map_window_oracle

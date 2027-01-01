@@ -129,3 +129,35 @@ TEST_CASE("saved model and building geometry stays at its authored world positio
         check(whole_scene(*map, generation, scope));
     }
 }
+
+TEST_CASE("seam and ring carriers give held stairs their position" *
+          doctest::test_suite("map_window_oracle_carrier_controls")) {
+    for (const auto choice : {stair_carrier::seam, stair_carrier::ring}) {
+        const auto seam = choice == stair_carrier::seam;
+        const auto scope = seam ? scope_for(175.75F, .25F, 176.25F, 1.25F) : scope_for(.25F, .25F, .75F, .75F);
+        const window_case window{seam ? "seam-stair-near" : "ring-stair-near", 0, scope};
+        const auto answer = compare_presence(make_carried_stair_map(choice, false), window);
+        CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+        if (!export_only())
+            CHECK(answer.compared[compared_kind::links] > 0);
+    }
+}
+
+TEST_CASE("a stair stored away from its seam still crosses the window" *
+          doctest::test_suite("map_window_oracle_seam_stair")) {
+    const window_case window{"seam-stair-far", 0, scope_for(175.75F, .25F, 176.25F, 1.25F)};
+    const auto answer = compare_presence(make_carried_stair_map(stair_carrier::seam, true), window);
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+    if (!export_only())
+        CHECK(answer.compared[compared_kind::links] > 0);
+}
+
+TEST_CASE("a map stair stored away from its room ring is visible inside that ring" *
+          doctest::test_suite("map_window_oracle_map_ring_stair")) {
+    const window_case window{"ring-stair-far", 0, scope_for(.25F, .25F, .75F, .75F)};
+    const auto answer = compare_presence(make_carried_stair_map(stair_carrier::ring, true), window);
+    MESSAGE("ring carrier windows=1 missing=" << (answer.result == outcome::equal ? 0 : 1));
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+    if (!export_only())
+        CHECK(answer.compared[compared_kind::links] > 0);
+}

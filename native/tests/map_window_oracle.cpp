@@ -531,8 +531,7 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         if (const auto delta = first_difference("terrain face", displayed_narrow, displayed_whole, same_face, add_face))
             return {outcome::difference, describe(window) + ' ' + *delta};
         compared[compared_kind::walls] = compared_walls(displayed_narrow, window.scope.surfaces);
-        if (auto link = compare_visible_links({{narrow_view, displayed_narrow}, {whole_view_snapshot, displayed_whole}},
-                                              window.scope.surfaces, compared))
+        if (auto link = compare_visible_links({narrow_view, whole_view_snapshot}, window.scope.surfaces, compared))
             return with_cut({outcome::difference, describe(window) + ' ' + *link});
         narrow_hidden_walls = off_window_walls(narrow_faces, displayed_narrow);
         whole_hidden_walls = off_window_walls(whole_faces, displayed_whole);
@@ -544,7 +543,7 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         }
         compared[compared_kind::triangles] = cut.narrow_triangles;
     } else if ((static_cast<unsigned>(window.scope.channels) & static_cast<unsigned>(scene_channels::rooms)) != 0) {
-        if (auto link = compare_visible_links({{narrow_view}, {whole_view_snapshot}}, window.scope.surfaces, compared))
+        if (auto link = compare_visible_links({narrow_view, whole_view_snapshot}, window.scope.surfaces, compared))
             return with_cut({outcome::difference, describe(window) + ' ' + *link});
     }
     const auto narrow_records = scene_records(narrow_view, {{}, narrow_hidden_walls, whole_view_snapshot});

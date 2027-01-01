@@ -16,14 +16,9 @@ namespace map_window_oracle {
 [[nodiscard]] bool window_contains(const membership_rect& window, float x, float z);
 [[nodiscard]] std::size_t compared_walls(std::span<const terrain_canonical_face* const> faces,
                                          const space_scope& scope);
-struct link_view {
-    const map_effective_view& surfaces;
-    std::span<const terrain_canonical_face* const> faces{};
-};
-
 struct paired_link_views {
-    link_view narrow;
-    link_view whole;
+    const map_effective_view& narrow;
+    const map_effective_view& whole;
 };
 
 [[nodiscard]] std::optional<std::string> compare_visible_links(const paired_link_views& views, const space_scope& scope,

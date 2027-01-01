@@ -22,6 +22,7 @@ struct window_case {
     bool needs_plant_at_origin{};
     bool report_plant_partitions{};
     std::span<const std::string_view> expected_records{};
+    bool allow_unread_wall{};
 };
 
 using acquisition = scene_acquisition_result (*)(const open_map&, const std::shared_ptr<const scene_generation>&,
@@ -89,6 +90,8 @@ struct comparison {
     std::string whole_problem{};
     terrain_cut_count cut{};
     compared_content compared{};
+    std::string unread_wall{};
+    bool narrow_reference_corrupt{};
 };
 
 struct acquisition_methods {

@@ -23,6 +23,20 @@ comparison compare_presence(std::string_view document, const window_case& window
 
 } // namespace
 
+TEST_CASE("a stair beside a moved floor does not corrupt its window" * doctest::test_suite("map_window_oracle")) {
+    const auto sample = make_crossed_floors(0);
+    const window_case window{"crossed-floor-stair", 16, scope_for(512.25F, -1.75F, 513.75F, -.25F)};
+    const auto answer = compare_presence(sample.document, window, sample.assets);
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+}
+
+TEST_CASE("a wall beside a moved floor does not corrupt its window" * doctest::test_suite("map_window_oracle")) {
+    const auto sample = make_crossed_floors(1);
+    const window_case window{"crossed-floor-wall", 33, scope_for(576.25F, -1.75F, 577.75F, -.25F)};
+    const auto answer = compare_presence(sample.document, window, sample.assets);
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+}
+
 TEST_CASE("an opening in the window is held without a link" * doctest::test_suite("map_window_oracle_presence")) {
     const window_case window{"unlinked-opening", 0, scope_for(.75F, .75F, 1.25F, 1.25F, scene_channels::rooms)};
     const auto answer = compare_presence(make_unlinked_opening_map(), window);

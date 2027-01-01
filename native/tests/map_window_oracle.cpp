@@ -5,6 +5,7 @@
 #include "map_window_oracle_plants.hpp"
 #include "map_window_oracle_raw.hpp"
 #include "map_window_oracle_records.hpp"
+#include "map_window_oracle_refusals.hpp"
 #include "map_window_oracle_seats.hpp"
 #include "map_window_oracle_water.hpp"
 
@@ -446,9 +447,15 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         return {outcome::difference,
                 describe(window) + " narrow=[" + actual_contract + "] whole=[" + expected_contract + ']'};
     if (!expected.scene) {
-        const auto state = actual.status == expected.status             ? outcome::whole_refusal
-                           : actual.status == status::capacity_exceeded ? outcome::narrow_limit
-                                                                        : outcome::difference;
+        const bool valid = valid_window_refusal(expected.status) &&
+                           (!expected.detail || valid_window_refusal(expected.detail->reason));
+        const bool matching = valid && actual.status == expected.status &&
+                              (!actual.detail || valid_window_refusal(actual.detail->reason)) &&
+                              (!actual.detail || !expected.detail || actual.detail->reason == expected.detail->reason);
+        const auto state = matching ? outcome::whole_refusal
+                           : valid && actual.status == status::capacity_exceeded && expected.status != actual.status
+                               ? outcome::narrow_limit
+                               : outcome::difference;
         return {state,
                 describe(window) + " status narrow=" + describe(actual) + " whole=" + describe(expected),
                 {},
@@ -457,12 +464,14 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     if (actual.status == status::capacity_exceeded)
         return {outcome::narrow_limit, describe(window) + ' ' + describe(actual)};
     if (!actual.scene)
-        return {outcome::difference,
-                describe(window) + " status narrow=" + describe(actual) + " whole=" + describe(expected)};
+        return {.result = outcome::difference,
+                .description = describe(window) + " status narrow=" + describe(actual) + " whole=" + describe(expected),
+                .narrow_reference_corrupt = actual.status == status::corrupt && actual.detail &&
+                                            actual.detail->reason == refusal_reason::reference_missing};
     const auto narrow_view = actual.scene->surface_view();
     const auto whole_view_snapshot = expected.scene->surface_view();
     const auto outside = outside_rim_patches({narrow_view, whole_view_snapshot}, window.scope);
-    auto authored = compare_authored_topology(*actual.scene, *expected.scene, window.scope);
+    auto authored = compare_authored_topology(*actual.scene, *expected.scene, window);
     if (!authored.missing.empty())
         return {outcome::difference, describe(window) + authored.missing};
     terrain_cut_count cut;
@@ -470,6 +479,12 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     const auto with_cut = [&](comparison answer) {
         answer.cut = cut;
         answer.compared = compared;
+        if (authored.unread_wall && (answer.result == outcome::equal || answer.result == outcome::paint_outside)) {
+            std::ostringstream text;
+            text << describe(window) << " unread wall " << authored.unread_wall->id << '@';
+            add_patch(text, authored.unread_wall->anchor);
+            answer.unread_wall = text.str();
+        }
         return answer;
     };
     std::ostringstream missing;
@@ -494,7 +509,8 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         const auto* narrow_error = std::get_if<refusal>(&narrow_terrain);
         if (const auto* error = std::get_if<refusal>(&whole_terrain)) {
             const auto reason = std::to_string(static_cast<unsigned>(error->reason));
-            const auto same = narrow_error && narrow_error->reason == error->reason;
+            const auto same =
+                narrow_error && narrow_error->reason == error->reason && valid_window_refusal(error->reason);
             return {same ? outcome::whole_refusal : outcome::difference,
                     describe(window) + " whole terrain refused reason=" + reason,
                     {},

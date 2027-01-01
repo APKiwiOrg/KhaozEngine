@@ -4,6 +4,7 @@
 #include "map_window_oracle_maps.hpp"
 #include "map_window_oracle_mix.hpp"
 #include "map_window_oracle_records.hpp"
+#include "map_window_oracle_sweep.hpp"
 #include "map_window_oracle_windows.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 
@@ -144,91 +145,6 @@ auto all_ingredient_pairs() {
     return result;
 }
 
-struct whole_problem_counts {
-    std::size_t maps{};
-    std::size_t windows{};
-    std::size_t last_map{};
-};
-
-struct sweep_counts {
-    std::size_t maps{};
-    std::size_t windows{};
-    std::size_t equal{};
-    std::size_t limited{};
-    std::size_t rim_only{};
-    std::size_t paint_outside{};
-    std::size_t cut_windows{};
-    std::size_t nonempty_cuts{};
-    compared_content compared;
-    outside_paint_pieces paint_pieces{};
-    paint_roundoff maximum_roundoff{};
-    std::size_t calibration_differences{};
-    std::size_t first_difference_map{};
-    std::chrono::duration<double> first_difference_time{};
-    std::map<std::string, whole_problem_counts> whole_problems;
-    std::string first_limit;
-    std::string first_rim_only;
-    std::string first_paint_outside;
-    std::string first_difference;
-};
-
-void count_window(const comparison& answer, sweep_counts& counts, std::chrono::steady_clock::time_point start) {
-    ++counts.windows;
-    counts.maximum_roundoff.position =
-        std::max({counts.maximum_roundoff.position, answer.cut.area_roundoff, answer.paint.used.position});
-    counts.maximum_roundoff.height = std::max(counts.maximum_roundoff.height, answer.paint.used.height);
-    if ((answer.result == outcome::equal || answer.result == outcome::paint_outside) && answer.whole_problem.empty())
-        add_compared(counts.compared, answer.compared);
-    if (answer.cut.measured) {
-        ++counts.cut_windows;
-        if (answer.cut.narrow_triangles != 0 && answer.cut.whole_triangles != 0)
-            ++counts.nonempty_cuts;
-    }
-    if (!answer.whole_problem.empty()) {
-        auto& problem = counts.whole_problems[answer.whole_problem];
-        ++problem.windows;
-        if (problem.last_map != counts.maps) {
-            problem.last_map = counts.maps;
-            ++problem.maps;
-            MESSAGE("whole answer " << answer.whole_problem << " at map " << counts.maps << ' ' << answer.description);
-        }
-    }
-    switch (answer.result) {
-    case outcome::equal:
-        ++counts.equal;
-        break;
-    case outcome::narrow_limit:
-        if (counts.limited++ == 0)
-            counts.first_limit = answer.description;
-        break;
-    case outcome::rim_only:
-        if (counts.rim_only++ == 0)
-            counts.first_rim_only = answer.description;
-        break;
-    case outcome::paint_outside:
-        counts.paint_pieces.cut += answer.paint.cut;
-        counts.paint_pieces.touch += answer.paint.touch;
-        counts.paint_pieces.held_without_triangles += answer.paint.held_without_triangles;
-        counts.paint_pieces.unpacked += answer.paint.unpacked;
-        counts.paint_pieces.separated += answer.paint.separated;
-        counts.paint_pieces.rounded_plain += answer.paint.rounded_plain;
-        if (counts.paint_outside++ == 0)
-            counts.first_paint_outside = answer.description;
-        break;
-    case outcome::whole_refusal:
-        break;
-    case outcome::difference:
-        if (counts.first_difference.empty()) {
-            counts.first_difference_map = counts.maps;
-            counts.first_difference_time = std::chrono::steady_clock::now() - start;
-            counts.first_difference = answer.description;
-            MESSAGE("first difference at map " << counts.first_difference_map << " seconds="
-                                               << counts.first_difference_time.count() << " " << answer.description);
-        }
-        break;
-    }
-}
-
 void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts& counts,
                 std::chrono::steady_clock::time_point start) {
     ++counts.maps;
@@ -240,8 +156,9 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
     const auto map = map_trace::opened(open_map::from_memory(generated.document));
     const auto generation = capture_fixture(*map, generated.assets);
     const auto check = [&](const scene_scope& scope) {
-        const auto answer = compare_window(*map, generation, {kind_name(generated.kind), seed, scope},
-                                           {.narrow = narrow_scene, .whole = whole_scene});
+        window_case window{kind_name(generated.kind), seed, scope};
+        window.allow_unread_wall = generated.kind == map_kind::crossed_floors;
+        const auto answer = compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});
         if (known_base_difference(kind_name(generated.kind), answer)) {
             ++counts.windows;
             if (counts.calibration_differences++ == 0)
@@ -527,44 +444,61 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
     const auto count =
         number_from_environment("KE_MAP_WINDOW_ORACLE_SEEDS", static_cast<std::uint32_t>(map_kind::count));
     REQUIRE(count > 0);
-    REQUIRE(count - 1 <= std::numeric_limits<std::uint32_t>::max() - first);
     constexpr auto kinds = static_cast<std::uint32_t>(map_kind::count);
     const auto selector = map_trace::environment("KE_MAP_WINDOW_ORACLE_KIND");
+    const bool indexed = map_trace::environment("KE_MAP_WINDOW_ORACLE_FAMILY_INDEXED") == "1";
+    std::uint32_t ordinal = 0;
+    if (indexed) {
+        REQUIRE(selector);
+        while (ordinal < kinds && *selector != kind_name(static_cast<map_kind>(ordinal)))
+            ++ordinal;
+        REQUIRE(ordinal < kinds);
+    }
+    const auto stride = indexed ? kinds : 1;
+    const auto start_seed = static_cast<std::uint64_t>(first) * stride + ordinal;
+    REQUIRE(start_seed + static_cast<std::uint64_t>(count - 1) * stride <= std::numeric_limits<std::uint32_t>::max());
     const bool full_sweep = !selector && first == 0 && count >= kinds;
     std::array<sweep_counts, kinds> all_counts;
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t i = 0; i < count; ++i) {
-        const auto seed = first + i;
-        const auto generated = make_map(seed);
-        if (!selector || *selector == kind_name(generated.kind))
-            check_seed(seed, generated, all_counts[static_cast<std::size_t>(generated.kind)], start);
+        const auto seed = static_cast<std::uint32_t>(start_seed + static_cast<std::uint64_t>(i) * stride);
+        const auto kind = static_cast<map_kind>(seed % kinds);
+        if (!selector || *selector == kind_name(kind))
+            check_seed(seed, make_map(seed), all_counts[static_cast<std::size_t>(kind)], start);
     }
     std::size_t tested = 0;
+    std::size_t compared_windows = 0;
     compared_content total;
     paint_roundoff maximum_roundoff;
     for (std::uint32_t i = 0; i < kinds; ++i) {
         const auto& counts = all_counts[i];
         tested += counts.maps;
+        compared_windows += counts.compared_windows;
         add_compared(total, counts.compared);
         maximum_roundoff.position = std::max(maximum_roundoff.position, counts.maximum_roundoff.position);
         maximum_roundoff.height = std::max(maximum_roundoff.height, counts.maximum_roundoff.height);
+        const auto kind = static_cast<map_kind>(i);
         if (counts.maps != 0 && !export_only())
-            report_family(static_cast<map_kind>(i), counts.compared, full_sweep);
+            report_family(kind, counts.compared, full_sweep || kind == map_kind::crossed_floors);
         MESSAGE(kind_name(static_cast<map_kind>(i))
                 << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
                 << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only
-                << " paint-outside=" << counts.paint_outside << " paint-cut=" << counts.paint_pieces.cut
-                << " paint-touched=" << counts.paint_pieces.touch << " paint-held-without-triangles="
-                << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
-                << " paint-disjoint=" << counts.paint_pieces.separated << " paint-rounded-plain-windows="
-                << counts.paint_pieces.rounded_plain << " known=" << counts.calibration_differences);
+                << " unread-walls=" << counts.unread_walls << " paint-outside=" << counts.paint_outside
+                << " paint-cut=" << counts.paint_pieces.cut << " paint-touched=" << counts.paint_pieces.touch
+                << " paint-held-without-triangles=" << counts.paint_pieces.held_without_triangles << " paint-unpacked="
+                << counts.paint_pieces.unpacked << " paint-disjoint=" << counts.paint_pieces.separated
+                << " paint-rounded-plain-windows=" << counts.paint_pieces.rounded_plain
+                << " known=" << counts.calibration_differences);
+        if (kind == map_kind::crossed_floors)
+            MESSAGE("crossed floor windows compared="
+                    << counts.compared_windows << " with walls or stairs=" << counts.wall_or_stair_windows
+                    << " corrupt references=" << counts.corrupt_references << " unread walls=" << counts.unread_walls);
         if (counts.maximum_roundoff.position > 0 || counts.maximum_roundoff.height > 0)
             MESSAGE("largest used roundoff in metres position=" << counts.maximum_roundoff.position
                                                                 << " height=" << counts.maximum_roundoff.height);
         if (counts.cut_windows != 0)
             MESSAGE("terrain cuts checked=" << counts.cut_windows << " nonempty=" << counts.nonempty_cuts);
-        for (const auto& [reason, seen] : counts.whole_problems)
-            MESSAGE("whole refusal " << reason << " maps=" << seen.maps << " windows=" << seen.windows);
+        report_sweep_refusals(kind_name(static_cast<map_kind>(i)), counts);
         if (counts.limited != 0)
             MESSAGE(counts.first_limit);
         if (!allow_rim_only())
@@ -580,6 +514,8 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
     }
     CHECK(tested > 0);
     if (!export_only()) {
+        if (const auto minimum = number_from_environment("KE_MAP_WINDOW_ORACLE_MIN_COMPARED_WINDOWS", 0); minimum != 0)
+            CHECK(compared_windows >= minimum);
         report_compared("single-family sweep", total, full_sweep);
         MESSAGE("largest used roundoff in metres position=" << maximum_roundoff.position
                                                             << " height=" << maximum_roundoff.height);
@@ -646,11 +582,15 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
         }
         const auto map = map_trace::opened(open_map::from_memory(generated.document));
         const auto generation = capture_fixture(*map, "mixed");
+        const auto crossed = std::ranges::any_of(
+            generated.ingredients, [](const auto& ingredient) { return ingredient.kind == map_kind::crossed_floors; });
         const auto compare = [&](map_kind kind, const scene_scope& scope) {
             auto& counts = results[static_cast<std::size_t>(kind)];
             const std::string name = std::string("mix-") + std::string(kind_name(kind));
+            window_case window{name, seed, scope};
+            window.allow_unread_wall = crossed;
             const auto answer =
-                compare_window(*map, generation, {name, seed, scope}, {.narrow = narrow_scene, .whole = whole_scene});
+                compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});
             count_window(answer, counts, start);
             return answer.result != outcome::narrow_limit && answer.whole_problem.empty();
         };
@@ -718,15 +658,20 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
         add_compared(total, counts.compared);
         maximum_roundoff.position = std::max(maximum_roundoff.position, counts.maximum_roundoff.position);
         maximum_roundoff.height = std::max(maximum_roundoff.height, counts.maximum_roundoff.height);
-        if (counts.maps != 0)
-            report_compared(a, counts.compared);
+        if (counts.maps != 0) {
+            if (static_cast<map_kind>(left) == map_kind::crossed_floors)
+                report_family(map_kind::crossed_floors, counts.compared, true);
+            else
+                report_compared(a, counts.compared);
+        }
         if (counts.maps == 0)
             missing_ingredients.append(" ").append(a);
         MESSAGE(a << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
                   << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only
-                  << " paint-outside=" << counts.paint_outside << " paint-cut=" << counts.paint_pieces.cut
-                  << " paint-touched=" << counts.paint_pieces.touch << " paint-held-without-triangles="
-                  << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
+                  << " unread-walls=" << counts.unread_walls << " paint-outside=" << counts.paint_outside
+                  << " paint-cut=" << counts.paint_pieces.cut << " paint-touched=" << counts.paint_pieces.touch
+                  << " paint-held-without-triangles=" << counts.paint_pieces.held_without_triangles
+                  << " paint-unpacked=" << counts.paint_pieces.unpacked
                   << " paint-disjoint=" << counts.paint_pieces.separated
                   << " paint-rounded-plain-windows=" << counts.paint_pieces.rounded_plain);
         if (counts.maximum_roundoff.position > 0 || counts.maximum_roundoff.height > 0)
@@ -734,8 +679,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                                                                 << " height=" << counts.maximum_roundoff.height);
         if (counts.cut_windows != 0)
             MESSAGE("terrain cuts checked=" << counts.cut_windows << " nonempty=" << counts.nonempty_cuts);
-        for (const auto& [reason, seen] : counts.whole_problems)
-            MESSAGE("whole refusal " << reason << " maps=" << seen.maps << " windows=" << seen.windows);
+        report_sweep_refusals(a, counts);
         if (counts.limited != 0)
             MESSAGE(counts.first_limit);
         if (!allow_rim_only())

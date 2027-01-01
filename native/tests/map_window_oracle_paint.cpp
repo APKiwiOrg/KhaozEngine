@@ -3,6 +3,7 @@
 #include "map_window_oracle_clip.hpp"
 #include "map_window_oracle_paint_bounds.hpp"
 #include "map_window_oracle_paint_cut.hpp"
+#include "map_window_oracle_refusals.hpp"
 
 #include "worlddata/map/terrain_window.hpp"
 
@@ -253,7 +254,7 @@ std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped
     if (const auto* error = std::get_if<refusal>(&expected)) {
         const auto* narrow_error = std::get_if<refusal>(&actual);
         const auto reason = std::to_string(static_cast<unsigned>(error->reason));
-        const auto same = narrow_error && narrow_error->reason == error->reason;
+        const auto same = narrow_error && narrow_error->reason == error->reason && valid_window_refusal(error->reason);
         return comparison{same ? outcome::whole_refusal : outcome::difference,
                           "whole mesh refused reason=" + reason,
                           {},

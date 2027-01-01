@@ -1,6 +1,7 @@
 #include "map_window_oracle_content.hpp"
 #include "map_window_oracle_maps.hpp"
 #include "map_window_oracle_raw.hpp"
+#include "map_window_oracle_unread_wall.hpp"
 
 #include "worlddata/map/paint_clip.hpp"
 #include "worlddata/map/space_geometry.hpp"
@@ -470,7 +471,8 @@ std::optional<std::string> compare_visible_links(const paired_link_views& views,
 }
 
 solid_topology_check compare_authored_topology(const scoped_scene& narrow, const scoped_scene& whole,
-                                               const scene_scope& scope) {
+                                               const window_case& request) {
+    const auto& scope = request.scope;
     const auto asks = [&](scene_channels channel) {
         return (static_cast<unsigned>(scope.channels) & static_cast<unsigned>(channel)) != 0;
     };
@@ -513,6 +515,11 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
             continue;
         if (in_narrow && in_whole) {
             result.walls.push_back(row.reference);
+            continue;
+        }
+        if (request.allow_unread_wall && wall && !in_narrow && !in_whole && !result.unread_wall &&
+            unread_wall_is_unreferenced(narrow_view, row.reference.anchor)) {
+            result.unread_wall = row.reference;
             continue;
         }
         result.missing +=
@@ -568,6 +575,9 @@ void report_family(map_kind family, const compared_content& counts, bool require
         break;
     case map_kind::portal_link:
         declare({kind::links, kind::triangles});
+        break;
+    case map_kind::crossed_floors:
+        declare({kind::walls, kind::links});
         break;
     case map_kind::plants:
         declare({kind::plants, kind::walls, kind::triangles});

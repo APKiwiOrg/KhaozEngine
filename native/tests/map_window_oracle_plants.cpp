@@ -1,5 +1,6 @@
 #include "map_window_oracle_plants.hpp"
 #include "map_window_oracle_raw.hpp"
+#include "map_window_oracle_refusals.hpp"
 
 #include "map_window_oracle_content.hpp"
 
@@ -62,13 +63,13 @@ std::variant<kernel, comparison> whole_kernel(scene_foliage_window& plan,
     auto densities = acquire_scene_foliage(demand, limits, plan.chunks);
     if (densities.status != scene_status::ready) {
         const auto failure = refused({densities.status, densities.detail}, "whole plant densities");
-        return comparison{outcome::whole_refusal, failure.description, {}, failure.description};
+        return comparison{outcome::difference, failure.description, {}, failure.description};
     }
     auto whole = build_scene_foliage_kernel(plan, std::move(product),
                                             std::make_shared<const scene_foliage_result>(std::move(densities)), {});
     if (const auto* denied = std::get_if<scene_foliage_window_failure>(&whole)) {
         const auto failure = refused(*denied, "whole plant inputs");
-        return comparison{outcome::whole_refusal, failure.description, {}, failure.description};
+        return comparison{outcome::difference, failure.description, {}, failure.description};
     }
     return std::get<kernel>(std::move(whole));
 }
@@ -157,10 +158,14 @@ std::optional<comparison> compare_chunk(const scene_foliage_kernel& narrow, cons
         where << " status narrow=" << plant_status_name(actual.status) << " whole=" << name;
         if (expected.refusal)
             where << " whole-reason=" << static_cast<unsigned>(*expected.refusal);
-        const auto state = actual.status == expected.status && actual.refusal == expected.refusal
-                               ? outcome::whole_refusal
-                           : actual.status == plant_status::capacity_exceeded ? outcome::narrow_limit
-                                                                              : outcome::difference;
+        const bool valid =
+            (expected.status == plant_status::ambiguous || expected.status == plant_status::capacity_exceeded ||
+             expected.status == plant_status::not_representable) &&
+            (!expected.refusal || valid_window_refusal(*expected.refusal));
+        const bool matching = valid && actual.status == expected.status && actual.refusal == expected.refusal;
+        const auto state = matching                                                    ? outcome::whole_refusal
+                           : valid && actual.status == plant_status::capacity_exceeded ? outcome::narrow_limit
+                                                                                       : outcome::difference;
         return comparison{state, where.str(), {}, "plants " + std::string(name)};
     }
     if (actual.status == plant_status::capacity_exceeded)

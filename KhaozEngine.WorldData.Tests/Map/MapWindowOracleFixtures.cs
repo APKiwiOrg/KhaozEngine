@@ -39,12 +39,49 @@ internal static class MapWindowOracleFixtures
         string edge = MapDocumentFile.SaveText(PaintAcrossGroundEdge());
         _ = MapDocumentFile.SaveText(MapDocumentFile.LoadText(edge));
         File.WriteAllText(Path.Combine(directory, "paint-edge-gap.json"), edge);
+        WriteUnreadMovedWall(directory);
         foreach (var resource in assets.CapturedResources)
         {
             string asset = Path.Combine(directory, resource.Reference.Path);
             Directory.CreateDirectory(Path.GetDirectoryName(asset)!);
             File.WriteAllBytes(asset, resource.Bytes.Span);
         }
+    }
+
+    static void WriteUnreadMovedWall(string directory)
+    {
+        var surfaces = new MapSurfaceSet();
+        WaterFixtures.Surface(surfaces, "f0", MapSurfaceRole.SupportFloor, WaterFixtures.Frame,
+            1283, 38, 1286, 41, (_, _) => 0);
+        WaterFixtures.Surface(surfaces, "f2", MapSurfaceRole.SupportFloor, WaterFixtures.Frame,
+            1697, 72, 1703, 78, (_, _) => 100);
+        var carrier = new MapPatchKey("f0", 20, 0);
+        var storage = new MapPatchKey("f2", 26, 1);
+        MapChainVertex Vertex(long x, int height) => new(new("f0", MapLatticeAddress.Corner(x, 34)), height);
+        MapBoundaryChain Line(string id, int height) => new(id, MapChainKind.Authored, null,
+            [Vertex(1300, height), Vertex(1302, height)]);
+        surfaces.Patches[carrier].Records.AddRange([Line("low-0-1", 100), Line("high-0-1", 300)]);
+        surfaces.Patches[storage].Records.Add(new MapWallStrip("wall-2-0", new("low-0-1", carrier),
+            new("high-0-1", carrier), MapStripFacing.TwoSided, 1));
+        var map = new MapDocument
+        {
+            Id = "unread-moved-wall",
+            Bounds = new() { MinX = 400, MinZ = -64, MaxX = 615, MaxZ = 96 },
+            Surfaces = surfaces,
+            SupportRecipe = MapSupportRecipe.AuthoredBindingsV2,
+            ResolverIdentity = new(1, 2),
+            NativeResourceTransforms =
+            [
+                new(MapPrefabChildKind.Surface, "f0", new(-130, 0, 19, 0, .5), new string('a', 64)),
+                new(MapPrefabChildKind.Surface, "f2", new(-1225, 0, 110, 0, 1), new string('a', 64)),
+            ],
+        };
+        MapScenesBuilder.Seal(map);
+        string text = MapDocumentFile.SaveText(map);
+        _ = MapDocumentFile.SaveText(MapDocumentFile.LoadText(text));
+        string solid = Path.Combine(directory, "solid");
+        Directory.CreateDirectory(solid);
+        File.WriteAllText(Path.Combine(solid, "seed-unread-moved-wall.json"), text);
     }
 
     internal static void ValidateGenerated(string directory, string? receipt = null)

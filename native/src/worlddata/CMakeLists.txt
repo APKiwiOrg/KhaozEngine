@@ -2009,6 +2009,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_mix.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_clip.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_content.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_crossed_floors.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_fixture.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_footprints.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_maps.cpp"
@@ -2018,12 +2019,14 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint_cut.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_records.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_seats.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_sweep.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_unread_wall.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_water.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_whole.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_moved_paint.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_presence.cpp")
-    khaoz_add_doctest(worlddata.MapWindowOracle 14 TARGET khaoz_native_map_seed_tests --test-suite=map_window_oracle)
+    khaoz_add_doctest(worlddata.MapWindowOracle 16 TARGET khaoz_native_map_seed_tests --test-suite=map_window_oracle)
     khaoz_add_doctest(worlddata.MapWindowOracleSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_seeds)
     khaoz_add_doctest(worlddata.MapWindowOracleSeamStair 1 TARGET khaoz_native_map_seed_tests
@@ -2063,6 +2066,7 @@ if(BUILD_TESTING)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/map_window_oracle.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_clip.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_content.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_crossed_floors.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_footprints.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_maps.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_mix.cpp"
@@ -2103,6 +2107,7 @@ if(BUILD_TESTING)
             seed-stair-straight-near.json
             seed-through-line-ceiling-bound.json
             seed-through-line-wall.json
+            seed-unread-moved-wall.json
             seed-unseen-strip.json
             windows.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/solid/${fixture}"

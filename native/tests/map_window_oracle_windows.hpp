@@ -39,6 +39,15 @@ void wall_crossings(map_border side, scene_channels channels, const auto& check)
 
 template <typename Check>
 void probe_windows(std::uint32_t seed, map_kind kind, std::span<const map_border> borders, Check check) {
+    if (kind == map_kind::crossed_floors) {
+        for (const auto site : borders) {
+            check(scope_for(site.x + .25F * site.cell, site.z - .75F * site.cell, site.x + 1.75F * site.cell,
+                            site.z + .75F * site.cell));
+            check(scope_for(site.x - 5, site.z - 5, site.x + 5, site.z + 5));
+            wall_crossings(site, scene_channels::all, check);
+        }
+        return;
+    }
     const auto border = borders[seed % borders.size()];
     const auto width = std::array{10.0F, border.cell * 64, border.cell * 256}[seed % 3];
     const auto depth = std::array{10.0F, border.cell * 64, border.cell * 192}[seed % 3];

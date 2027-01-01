@@ -79,7 +79,8 @@ struct field_counts {
     std::size_t asked{}, wrong_yes{}, wrong_no{}, wrong_unsure{};
     std::size_t unsure{}; ///< On the level of the leg, and nothing in the column says it.
     std::size_t sloping{},
-        sloping_refused{}; ///< Feet on the slope itself, where a wall keeps the height at rest level.
+        sloping_refused{};                 ///< Feet on the slope itself, where a wall keeps the height at rest level.
+    std::size_t beside{}, beside_unsure{}; ///< On the level of the leg and nearly at the height at rest.
 };
 
 /// Many fields beside each other in one map.
@@ -123,13 +124,15 @@ class field_sheet {
     struct body_height {
         int floor;
         float height;
-        bool rests; ///< It is the height at rest on a stand.
+        bool rests;  ///< It is the height at rest on a stand.
+        bool beside; ///< It lies as far from that as the feet of a walking body do.
     };
     struct expected {
         std::size_t field;
         int leg, floor;
         bool reached; ///< The level of the leg has a stand in the column and in each one before it.
         bool rests;   ///< The feet are at the height at rest of a stand.
+        bool beside;  ///< Or nearly so.
         bool near;    ///< Any stand of the column lies within a step of them.
         bool on_edge; ///< And one of them so nearly a step away that rounding decides.
     };
@@ -199,20 +202,23 @@ class field_sheet {
         const auto& field = fields_[point.field];
         for (const int floor : {0, 1}) {
             const auto& at_rest = point.rests.at(static_cast<std::size_t>(floor));
-            if (at_rest)
-                add(point, {floor, *at_rest, true}, bodies, right);
+            if (at_rest) {
+                add(point, {floor, *at_rest, true, false}, bodies, right);
+                for (const float off : {-0.01F, 0.01F})
+                    add(point, {floor, *at_rest + off, false, true}, bodies, right);
+            }
             const bool room = floor == 1 || field.at(1, point.z) == kept::nothing || field.fits(point.at, cell_, body_);
             if (field.at(floor, point.z) == kept::nothing || !room)
                 continue;
             const auto on_slope =
                 static_cast<float>(field.height(floor, point.at) + field.lift(floor, cell_, body_.radius));
             if (!at_rest || std::abs(on_slope - *at_rest) > 1.0e-4F)
-                add(point, {floor, on_slope, false}, bodies, right);
+                add(point, {floor, on_slope, false, false}, bodies, right);
         }
     }
     void add(const asked_point& point, const body_height& body, std::vector<khaoz_nav_leg_body>& bodies,
              std::vector<expected>& right) const {
-        const auto [floor, height, rests] = body;
+        const auto [floor, height, rests, beside] = body;
         const auto& field = fields_[point.field];
         const auto first = corner(point.field);
         bool near = false, on_edge = false;
@@ -229,21 +235,23 @@ class field_sheet {
             const auto end = [&](int x) { return nav::node{leg, first.x + x, first.z + floor_field::leg_row}; };
             for (const bool back : {false, true}) {
                 bodies.push_back(world_.body({end(back ? 4 : 0), end(back ? 0 : 4)}, feet(point, height)));
-                right.push_back({point.field, leg, floor, reached, rests, near, on_edge});
+                right.push_back({point.field, leg, floor, reached, rests, beside, near, on_edge});
             }
         }
     }
 
     void count(uint8_t said, const expected& at, const khaoz_nav_leg_body& body, field_counts& counts) const {
         const bool own = at.floor == at.leg;
-        counts.sloping += static_cast<std::size_t>(!at.rests);
+        counts.sloping += static_cast<std::size_t>(!at.rests && !at.beside);
+        counts.beside += static_cast<std::size_t>(own && at.reached && at.beside);
         if (said == nav_test::yes) {
             if (!own || !at.reached)
                 report(counts.wrong_yes++, "yes", at, body);
         } else if (at.reached) {
             // On the very slope beside a wall a body is not where it would rest, so its own stand can refuse it.
-            counts.sloping_refused += static_cast<std::size_t>(own && !at.rests);
-            if (at.rests && (own || said != nav_test::no))
+            counts.sloping_refused += static_cast<std::size_t>(own && !at.rests && !at.beside);
+            counts.beside_unsure += static_cast<std::size_t>(own && at.beside && said == nav_test::unsure);
+            if ((at.rests && (own || said != nav_test::no)) || (at.beside && own && said == nav_test::no))
                 report(counts.wrong_no++, "answer beside a stand of the level", at, body);
         } else if (!at.on_edge && said != (at.near ? nav_test::no : nav_test::unsure)) {
             report(counts.wrong_unsure++, "answer without a stand of the level", at, body);
@@ -344,12 +352,17 @@ TEST_SUITE("nav_world_levels") {
                 CHECK(counts.wrong_unsure == 0);
                 CHECK(counts.unsure > 0);
                 CHECK(counts.sloping > 0);
+                CHECK(counts.beside > 0);
+                // A body of common height has no other place so near.
+                CHECK((counts.beside_unsure == 0 || body.room < 36));
                 if (all)
                     std::cout << "FIELDS room " << body.room << " tilted " << tilted << " cell " << cell << " fields "
                               << fields.size() << " asked " << counts.asked << " wrong yes " << counts.wrong_yes
                               << " wrong no " << counts.wrong_no << " wrong unsure " << counts.wrong_unsure
                               << " unsure on the level " << counts.unsure << " on the slope beside a wall "
-                              << counts.sloping << " refused by its own stand " << counts.sloping_refused << '\n';
+                              << counts.sloping << " refused by its own stand " << counts.sloping_refused
+                              << " beside the height at rest " << counts.beside << " unsure " << counts.beside_unsure
+                              << '\n';
             }
         CHECK(swept == (all ? 1 : 2 * sweeps.size()));
     }

@@ -3479,12 +3479,14 @@ is enough, so the answer does not depend on how the map lies.
 
 A wrong yes takes a waypoint on another floor. So only a stand says yes. Without one, beside a wall, over an edge or
 behind a hole, a height alone cannot tell floors close above each other apart, however the level got there. The creature
-goes on towards the waypoint and asks again, which costs some ticks and never more: a waypoint always lies on a stand.
+goes on towards the waypoint, which always lies on a stand, and asks again. In the middle of that column the answer is
+yes for feet within half the body's height of the height at rest, so a body that stops there loses a few ticks. One that
+cannot stop takes the walk to the next waypoint as the answer, or it turns back to this one again and again.
 
 *Heights.* The stands are compared by the height at which the body would rest at the very point of its feet, the one of
 `khaoz_nav_rest_heights`. The height in the middle of a column is not enough: towards a corner a level can rise or fall
-by a step and a half, which is more than the room between two floors of a low body. So a body that rests in the column of
-a waypoint, on its stand, is always on the level of the leg, wherever in the column it is.
+by a step and a half, which is more than the room between two floors of a low body. So a body at its very height at rest
+on the stand of a waypoint is on the level of the leg in the whole column.
 
 *Other floors.* A body is under a level that lies at least its height over the feet. It is on another floor when it fits
 between the level and a captured surface that the feet are nearer to, whether or not anybody may stand there. Any other
@@ -3495,7 +3497,8 @@ there. Along X and Z the answers are the same 30 km out.
 
 Only the height in the middle of its column is known of a surface. Towards the feet it can rise or fall by a step for
 each cell, and on a slope a capsule rests above the floor straight under it, by up to
-`radius * (sqrt(1 + 2 * (step / cell)^2) - 1)`. Where the feet could be on such a slope the answer is `UNSURE`. In the
+`radius * (sqrt(1 + 2 * (step / cell)^2) - 1)`. Where the feet could be on such a slope the answer is `UNSURE`. Under the
+level a body needs its own height below it, right at the feet too, so the ground under a low floor is no question. In the
 middle of a column nothing is open, so a creature that goes on gets its answer there. A stand with steps to all sides
 rests as its floor slopes, and its height at the feet says it. Between the middles of the columns that a step joins the
 ground counts as even: the bake has no hollow or hump between them, and neither does a route.

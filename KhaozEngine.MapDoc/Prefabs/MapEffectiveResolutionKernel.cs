@@ -223,9 +223,9 @@ internal static class MapEffectiveResolutionKernel
         var digestParts = captured.DigestParts;
         observer?.EnterStage("Sorts");
         children.Sort((a, b) => { int kind = a.Key.Kind.CompareTo(b.Key.Kind); return kind != 0 ? kind : StringComparer.Ordinal.Compare(a.Key.Key, b.Key.Key); });
-        var surfaces = MapEffectiveSupport.Install(assets, children, transforms);
+        var surfaces = MapEffectiveSupport.Install(assets, children, transforms, authored.Surfaces.Memory);
         foreach (var surface in nativeSource?.Surfaces ?? authored.Surfaces.Refs) surfaces.Refs.Add(surface);
-        var digests = new MapPatchDigests();
+        var digests = new MapPatchDigests(surfaces.Memory);
         foreach (var patch in authored.Surfaces.Patches)
         {
             MapSurfacePatch copy = patch.Value.Clone();

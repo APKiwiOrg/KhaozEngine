@@ -16,8 +16,8 @@ internal static class MapTerrainEditChanges
     internal static MapTerrainEditResult Describe(MapSurfaceSet before, MapSurfaceSet after, MapNativeInvalidation invalidates,
         bool includeBounds, out (MapTerrainPatchEffects Before, MapTerrainPatchEffects After) geometry)
     {
-        var oldDigests = before.Patches.ToDictionary(p => p.Key, p => MapSurfaceSemantics.PatchDigest(p.Value));
-        var newDigests = after.Patches.ToDictionary(p => p.Key, p => MapSurfaceSemantics.PatchDigest(p.Value));
+        var oldDigests = before.Patches.ToDictionary(p => p.Key, p => before.PatchDigest(p.Value));
+        var newDigests = after.Patches.ToDictionary(p => p.Key, p => after.PatchDigest(p.Value));
         MapPatchKey[] patchWrites = oldDigests.Keys.Union(newDigests.Keys).Order()
             .Where(key => oldDigests.GetValueOrDefault(key) != newDigests.GetValueOrDefault(key)).ToArray();
         var affectedSurfaces = patchWrites.Select(p => p.SurfaceId).ToHashSet(StringComparer.Ordinal);
@@ -44,7 +44,7 @@ internal static class MapTerrainEditChanges
         foreach (string id in surfaces)
             changes.Add(new($"surface/{id}", Digest(before, id, oldDigests), Digest(after, id, newDigests)));
 
-        Dictionary<string, string> oldRecords = Records(before), newRecords = Records(after);
+        Dictionary<string, string> oldRecords = Records(before, patchWrites), newRecords = Records(after, patchWrites);
         string[] records = oldRecords.Keys.Union(newRecords.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal)
             .Where(id => oldRecords.GetValueOrDefault(id) != newRecords.GetValueOrDefault(id)).ToArray();
         foreach (string id in records)
@@ -131,12 +131,12 @@ internal static class MapTerrainEditChanges
         set.Refs.Find(s => s.Id == id) is { } surface
             ? MapSurfaceSemantics.SurfaceDigest(surface, digests.Where(p => p.Key.SurfaceId == id)) : null;
 
-    static Dictionary<string, string> Records(MapSurfaceSet set)
+    static Dictionary<string, string> Records(MapSurfaceSet set, MapPatchKey[] changed)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (MapSurfacePatch patch in set.Patches.Values)
-            foreach (MapTopologyRecord record in patch.Records)
-                result.Add(record.Id, MapSurfaceSemantics.RecordDigest(patch.Key, record));
+        foreach (MapPatchKey key in changed)
+            foreach (MapTopologyRecord record in set.Patches.GetValueOrDefault(key)?.Records ?? [])
+                result.Add(record.Id, MapSurfaceSemantics.RecordDigest(key, record));
         return result;
     }
 }

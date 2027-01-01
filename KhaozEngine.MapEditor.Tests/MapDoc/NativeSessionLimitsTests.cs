@@ -69,20 +69,21 @@ public sealed class NativeSessionLimitsTests
         Assert.Equal(notice, editor.Scene.NoticeLines());
     }
 
-    static void Fill(MapDocument document, int patches)
+    /// <summary>Square ground of square patches, each with so many cells on a side.</summary>
+    internal static void Fill(MapDocument document, int patches, int side = 64)
     {
         document.Bounds = document.PlayableBounds = new() { MinX = -128, MinZ = -128, MaxX = (First + patches + 1) * 64, MaxZ = (patches + 2) * 64 };
         var surface = new MapSurfaceRef("ground", MapLatticeFrame.ImportedMetreCentimetre with { RowDirection = MapRowDirection.PositiveZ }, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, "");
         var home = new MapPatchKey("ground", First, 0);
-        int[] all = Enumerable.Range(0, 4096).ToArray();
+        int[] all = Enumerable.Range(0, side * side).Select(c => c / side * 64 + c % side).ToArray();
         foreach (int i in Enumerable.Range(0, patches * patches))
         {
             var key = new MapPatchKey("ground", First + i % patches, i / patches);
             var patch = new MapSurfacePatch
             {
-                Key = key, Width = 64, Depth = 64, Heights = new int[65 * 65],
-                Cells = Enumerable.Repeat(new MapSurfaceCell(10, 0, MapOverlayCut.Full, 0, MapCellFlags.None, MapCellTopology.ForceSwNe), 4096).ToArray(),
-                Presence = Enumerable.Repeat(ulong.MaxValue, 64).ToArray(),
+                Key = key, Width = side, Depth = side, Heights = new int[(side + 1) * (side + 1)],
+                Cells = Enumerable.Repeat(new MapSurfaceCell(10, 0, MapOverlayCut.Full, 0, MapCellFlags.None, MapCellTopology.ForceSwNe), side * side).ToArray(),
+                Presence = Enumerable.Repeat(ulong.MaxValue, side * side / 64).ToArray(),
             };
             patch.Records.Add(new MapSpaceFootprint($"ground-{i}", new("outdoors", home), key, all, new(MapBoundKind.SupportFloor, "ground", null), new(MapBoundKind.OpenTop, null, null)));
             document.Surfaces.Patches.Add(key, patch);

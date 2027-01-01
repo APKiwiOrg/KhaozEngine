@@ -41,6 +41,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A window in the middle of full ground is prepared faster. It no longer compiles the ground that it holds but does not
   draw when the drawn ground has no soft paint. Otherwise it compiles the parts of that ground that the soft edges are
   made from.
+- An edit in the map editor stops the editor for a shorter time on a map with much ground. It encodes the patches that it
+  changes and no others, and the index of the ground takes cells that lie side by side as one rectangle. Opening,
+  resolving and saving a map use the same index.
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object is a roof in every window of a map as soon as the map or any standing building names it. Before, a window

@@ -1019,6 +1019,11 @@ removed instance inventories and retired transfers without recreating live stand
 Detached publication snapshots clone mutable roots structurally and share immutable payload members.
 They accept complete tiled worlds beyond the monolithic surface embedding envelope.
 
+An edit encodes the patches that it changes and no others. The surface set of an edited document keeps the digests of
+its patches, each with a copy of the content that it was computed from, and every copy of the set shares them. An
+answer is given only after that copy was compared, so a patch that was changed in place or replaced is encoded again.
+A document that is not edited keeps none of this.
+
 `PrefabAssetEditCommand(edit, beforeAssets, afterAssets)` switches an immutable prefab version using
 `MapUpdatePrefabAsset`. Its first preparation receives both captured closures. Accepted undo and redo
 restore their matching roots and closures without looking up ambient files.

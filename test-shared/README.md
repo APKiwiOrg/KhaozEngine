@@ -30,11 +30,13 @@ calls, so the next cast or call on any thread allocates its table again. The lar
 98,352 bytes. `AllocationRegion.Start` waits for the finalizers and refills both tables before it reads
 the counters, so a window does not pay for the unload. A table that grows inside a window is still
 charged to it. That takes many distinct casts or calls, and the warmed overload avoids it.
-Before its first region, each loaded copy of the helpers links the functions of the native library through `NativeImports`,
-as far as the loaded library has them. Each time the runtime links one, it hands the library name to our import resolver
-as a new string of 48 bytes. It links a function at the first call, and once more when it replaces the caller by code that
-goes through a stub, which can fall into any frame of a steady workload. After a prelink neither costs anything. A
-measurement that cannot use a region and calls native code runs `NativeImports.Link` first.
+Before its first region, each loaded copy of the helpers links the functions of the native library and those of the
+floating point scope through `NativeImports`, as far as their libraries are there. Each time the runtime links one, it
+makes the library name as a new string, 48 bytes for `khaoz_native`. It links a function at the first call, and once more
+when it replaces the caller by code that goes through a stub, which can fall into any frame of a steady workload. After a
+prelink neither costs anything. A class with other imports that run inside a measured workload belongs there too. A
+measurement that cannot use a region and calls native code runs `NativeImports.Link` first. The renderer performance
+harness under `tools/` does not, because it measures cold starts.
 A lost region invalidates the measurement and reports process allocation, thread allocation,
 allocation by other threads, the test messages reported during the window, collection counts and the
 runtime reason. Isolation, start and invalid-window refusals throw `AllocationMeasurementException`, which remains an

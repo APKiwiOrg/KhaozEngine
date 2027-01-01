@@ -53,8 +53,12 @@ class Plans(GateCase):
                 self.assertLessEqual({*ON_NATIVE, *MAC_SOURCES, *GPU}, self.plan((path, "\n"))[0])
 
     def test_a_changed_header_is_linted_through_a_source_that_reads_it_and_one_for_a_mac_with_each_set_of_macros(self):
-        readers = lint("src/render/render.cpp", "tests/test_render.cpp")
-        for text, chosen in (("int more = 1;\n", lint("tests/test_render.cpp")), ("#ifdef __APPLE__\nint mac = 1;\n#endif\n", readers)):
+        self.fixture.append("native/tests/fixture.cpp", '#include "../src/render/render.hpp"\n')
+        self.fixture.commit("a reader with the macros of another one")
+        self.build(final=True)
+        readers = lint("src/render/render.cpp", "tests/fixture.cpp", "tests/test_render.cpp")
+        for text, chosen in (("int more = 1;\n", lint("tests/fixture.cpp")),
+                             ("#ifdef __APPLE__\nint mac = 1;\n#endif\n", lint("tests/fixture.cpp", "src/render/render.cpp"))):
             with self.subTest(text):
                 self.assertEqual(self.plan(("native/src/render/render.hpp", text))[0] & readers, chosen)
 

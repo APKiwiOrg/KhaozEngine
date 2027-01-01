@@ -89,29 +89,37 @@ class field_sheet {
     static constexpr int per_row = 18, rows = 14;
     static constexpr std::size_t most = std::size_t{per_row} * rows;
 
-    field_sheet(std::span<const floor_field> fields, const field_body& body, float cell)
-        : fields_(fields), body_(body), cell_(cell), map_(sheet()), world_(map_, {-7, 3}) {}
+    field_sheet(std::span<const floor_field> fields, const field_body& body, float cell, nav::direction first)
+        : fields_(fields), body_(body), cell_(cell), map_(sheet()), world_(map_, first) {}
 
     /// Puts a body on every floor of every column of each field, at its height at rest and on the very slope, and asks
     /// for the legs of both floors, both ways.
-    void ask(field_counts& counts) {
-        std::vector<asked_point> points;
-        for (std::size_t i = 0; i < fields_.size(); ++i)
-            for (int z = 0; z < floor_field::depth; ++z)
-                for (const auto& [off_x, off_z] :
-                     {std::pair{0.0, 0.0}, {0.46, 0.46}, {-0.46, 0.46}, {0.46, -0.46}, {-0.46, -0.46}, {0.0, 0.46}})
-                    points.push_back({i, z, {floor_field::middle + off_x, z + off_z}, {}});
-        rest(points);
+    void ask(field_counts& counts) const {
         std::vector<khaoz_nav_leg_body> bodies;
         std::vector<expected> right;
-        for (const auto& point : points)
+        for (const auto& point : points())
             add(point, bodies, right);
-        std::vector<khaoz_nav_world_verdict> verdicts(bodies.size());
-        REQUIRE(khaoz_nav_world_check_levels(world_.token(), bodies.data(), static_cast<uint32_t>(bodies.size()),
-                                             verdicts.data()) == KHAOZ_OK);
+        const auto verdicts = check(bodies);
         counts.asked += bodies.size();
         for (std::size_t i = 0; i < bodies.size(); ++i)
             count(verdicts[i].verdict, right[i], bodies[i], counts);
+    }
+
+    /// What bodies hear whose feet are far off the height at rest. It may not depend on where the map lies.
+    [[nodiscard]] std::vector<uint8_t> far_from_rest() const {
+        std::vector<khaoz_nav_leg_body> bodies;
+        for (const auto& point : points())
+            for (const auto& at_rest : point.rests) {
+                if (!at_rest)
+                    continue;
+                for (const double off : {-0.5371, -0.4637, -0.1713, 0.3129})
+                    for (const int level : {0, 1})
+                        bodies.push_back(leg_body(point, {level}, *at_rest + static_cast<float>(off * body_.height())));
+            }
+        std::vector<uint8_t> said;
+        for (const auto& verdict : check(bodies))
+            said.push_back(verdict.verdict);
+        return said;
     }
 
   private:
@@ -136,6 +144,34 @@ class field_sheet {
         bool near;    ///< Any stand of the column lies within a step of them.
         bool on_edge; ///< And one of them so nearly a step away that rounding decides.
     };
+
+    [[nodiscard]] std::vector<asked_point> points() const {
+        std::vector<asked_point> points;
+        for (std::size_t i = 0; i < fields_.size(); ++i)
+            for (int z = 0; z < floor_field::depth; ++z)
+                for (const auto& [off_x, off_z] :
+                     {std::pair{0.0, 0.0}, {0.46, 0.46}, {-0.46, 0.46}, {0.46, -0.46}, {-0.46, -0.46}, {0.0, 0.46}})
+                    points.push_back({i, z, {floor_field::middle + off_x, z + off_z}, {}});
+        rest(points);
+        return points;
+    }
+
+    [[nodiscard]] std::vector<khaoz_nav_world_verdict> check(std::span<const khaoz_nav_leg_body> bodies) const {
+        std::vector<khaoz_nav_world_verdict> verdicts(bodies.size());
+        REQUIRE(khaoz_nav_world_check_levels(world_.token(), bodies.data(), static_cast<uint32_t>(bodies.size()),
+                                             verdicts.data()) == KHAOZ_OK);
+        return verdicts;
+    }
+
+    struct field_leg {
+        int level;
+        bool back = false;
+    };
+    [[nodiscard]] khaoz_nav_leg_body leg_body(const asked_point& point, field_leg leg, float height) const {
+        const auto first = corner(point.field);
+        const auto end = [&](int x) { return nav::node{leg.level, first.x + x, first.z + floor_field::leg_row}; };
+        return world_.body({end(leg.back ? 4 : 0), end(leg.back ? 0 : 4)}, feet(point, height));
+    }
 
     [[nodiscard]] static nav::direction corner(std::size_t field) {
         const int i = static_cast<int>(field);
@@ -220,7 +256,6 @@ class field_sheet {
              std::vector<expected>& right) const {
         const auto [floor, height, rests, beside] = body;
         const auto& field = fields_[point.field];
-        const auto first = corner(point.field);
         bool near = false, on_edge = false;
         for (const auto& stand : point.rests)
             if (stand) {
@@ -232,9 +267,8 @@ class field_sheet {
             bool reached = field.at(leg, point.z) == kept::stand;
             for (int before = floor_field::leg_row; before < point.z; ++before)
                 reached &= field.at(leg, before) == kept::stand;
-            const auto end = [&](int x) { return nav::node{leg, first.x + x, first.z + floor_field::leg_row}; };
             for (const bool back : {false, true}) {
-                bodies.push_back(world_.body({end(back ? 4 : 0), end(back ? 0 : 4)}, feet(point, height)));
+                bodies.push_back(leg_body(point, {leg, back}, height));
                 right.push_back({point.field, leg, floor, reached, rests, beside, near, on_edge});
             }
         }
@@ -345,7 +379,11 @@ TEST_SUITE("nav_world_levels") {
                 for (std::size_t first = 0; first < fields.size(); first += field_sheet::most) {
                     const auto some =
                         std::span(fields).subspan(first, std::min(field_sheet::most, fields.size() - first));
-                    field_sheet(some, body, cell).ask(counts);
+                    const field_sheet sheet(some, body, cell, {-7, 3});
+                    sheet.ask(counts);
+                    // Half a block further on, other fields lie at the borders of the blocks.
+                    if (all || body.room < 36)
+                        CHECK(sheet.far_from_rest() == field_sheet(some, body, cell, {25, 35}).far_from_rest());
                 }
                 CHECK(counts.wrong_yes == 0);
                 CHECK(counts.wrong_no == 0);

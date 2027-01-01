@@ -125,16 +125,28 @@ answer compare(const feet_column& at, stand_here stand, body_size body, Heights 
         if (floor == own_floor || std::abs(floor - at.feet()) - body.step - body.lift >= own.most ||
             at.slope_known(floor))
             continue;
+        // A stand has the height of the body free above it, so nobody stands on ground that lies nearer.
+        if (floor > own_floor && floor - own_floor < body.room)
+            continue;
         // Only the height in the middle is known. A body can be anywhere on the slope.
         const float slope = at.slope();
         height_range other{floor - slope, floor + slope + body.lift};
+        bool all_of_it = true;
         // Under the level it needs its own height below it, right at the feet.
-        if (floor < own_floor)
-            other.high =
-                std::min(other.high, (at.slope_known(own_floor) ? own_height.high : own_floor + slope) - body.room);
+        if (floor < own_floor) {
+            const float edge = own_floor + slope;
+            const auto [low, high] = at.slope_known(own_floor) ? own_height : height_range{edge, edge};
+            all_of_it = low == high || low - body.room >= other.high;
+            other.high = std::min(other.high, high - body.room);
+        }
         if (other.high < other.low)
             continue;
         const auto away = distance(other, at.feet());
+        // The exact height of the level can still take a part of the slope away, or all of it.
+        if (!all_of_it) {
+            clear &= away.least >= own.most;
+            continue;
+        }
         if (away.most < own.least)
             return answer::no;
         elsewhere |= away.least < own.least;

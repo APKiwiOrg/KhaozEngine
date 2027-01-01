@@ -277,14 +277,27 @@ level_map low_room(const low_floors& floors) {
     return map;
 }
 
-/// The ground under the floor is captured, and the body does not fit there.
-level_map over_closed_ground(float height) {
+/// The ground under the floor, or right above it, is captured, and the body does not fit there.
+level_map beside_closed_ground(float height) {
     level_map map(24, 9);
     set_body(map, {0.4, 1.0});
     map.fill(0, height);
     for (int x = 0; x < map.width; ++x)
         for (int z = 0; z < map.height; ++z)
-            map.closed[{x, z}] = {{0.0F, height, 0}};
+            map.closed[{x, z}] = {{0.0F, height > 0.0F ? height : 9.0F, 0}};
+    return map;
+}
+
+/// The level falls by a step for each cell, and the ground under it, which leaves no room, falls with it.
+level_map slope_over_closed_ground() {
+    level_map map(24, 9);
+    set_body(map, {0.2, 0.6});
+    for (int x = 0; x < map.width; ++x)
+        for (int z = 0; z < map.height; ++z) {
+            const float floor = 10.0F - 0.4F * static_cast<float>(x - 10);
+            map.at({0, x, z}) = floor;
+            map.closed[{x, z}] = {{floor - 0.4F, 0.4F, 0}};
+        }
     return map;
 }
 
@@ -867,12 +880,24 @@ std::vector<case_field> height_cases() {
              {{node{1, 2, 4}, {1, 10, 4}}, 2.74F, 0.21F, 1.125F, no},
          }},
         {"floor over ground that leaves no room",
-         over_closed_ground(0.65F),
+         beside_closed_ground(0.65F),
          {
              {{node{0, 2, 4}, {0, 18, 4}}, 2.6F, 0.65F, 1.1F, yes},
              {{node{0, 2, 4}, {0, 18, 4}}, 2.6F, 0.651F, 1.1F, yes},
              {{node{0, 2, 4}, {0, 18, 4}}, 2.74F, 0.6F, 1.24F, yes},
              {{node{0, 2, 4}, {0, 18, 4}}, 2.74F, 0.75F, 1.24F, yes},
+         }},
+        {"floor right under captured ground",
+         beside_closed_ground(-0.125F),
+         {
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, -0.124F, 1.125F, yes},
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.74F, -0.115F, 1.24F, yes},
+         }},
+        {"slope over ground that leaves no room",
+         slope_over_closed_ground(),
+         {
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.675F, 9.656F, 1.125F, yes},
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.575F, 9.816F, 1.125F, yes},
          }},
         {"low room, where the ground has a hollow that the bake does not know",
          low_room({0.5F, 0.53F}),
@@ -994,7 +1019,7 @@ TEST_SUITE("nav_world_levels") {
                           ((row.right & unsaid) != 0 ? nav_test::unsure : row.right));
                 }
             }
-            CHECK(asked == 266);
+            CHECK(asked == 270);
             // So many bodies are on their level and walk on towards the waypoint, which lies on a stand.
             CHECK(on_the_level == 38);
         }

@@ -15,7 +15,8 @@ namespace {
 namespace nav = nav_test::nav;
 
 /// Rests a body on every stand of the column in which a leg of a route ends, in its middle and near its corners, and
-/// counts the answers that do not say whether it is the stand of the waypoint.
+/// counts the answers that do not say whether it is the stand of the waypoint. On that one the feet are also a little
+/// off, as those of a walking body are.
 class leg_ends {
   public:
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): A token and a length.
@@ -58,14 +59,19 @@ class leg_ends {
                 return;
             const bool on = rest.height == end.height;
             ++(on ? own : others);
-            body.feet.y = rest.height;
-            khaoz_nav_world_verdict verdict{};
-            REQUIRE(khaoz_nav_world_check_levels(world_, &body, 1, &verdict) == KHAOZ_OK);
-            if (verdict.verdict == (on ? KHAOZ_NAV_VERDICT_YES : KHAOZ_NAV_VERDICT_NO))
-                continue;
-            ++wrong;
-            MESSAGE("rank ", rank, " beside ", body.to.stand.rank, " at ", body.feet.x, ", ", body.feet.y, ", ",
-                    body.feet.z);
+            for (const float off : {0.0F, -0.01F, -0.001F, 0.001F, 0.01F}) {
+                // Another stand is only judged at its very height.
+                if (!on && off != 0.0F)
+                    continue;
+                body.feet.y = rest.height + off;
+                khaoz_nav_world_verdict verdict{};
+                REQUIRE(khaoz_nav_world_check_levels(world_, &body, 1, &verdict) == KHAOZ_OK);
+                if (verdict.verdict == (on ? KHAOZ_NAV_VERDICT_YES : KHAOZ_NAV_VERDICT_NO))
+                    continue;
+                ++wrong;
+                MESSAGE("rank ", rank, " beside ", body.to.stand.rank, " at ", body.feet.x, ", ", body.feet.y, ", ",
+                        body.feet.z);
+            }
         }
     }
 

@@ -1208,7 +1208,7 @@ if(BUILD_TESTING)
             placement-cell-roof-inside.json placement-cell-roof-later.json placement-cell-roof-linked.json placement-cell-roof-lost.json placement-cell-roof-nowhere.json
             placement-cell-roof-removed.json placement-cell-roof-scope.json placement-cell-roof-single.json placement-cell-roof-thrice.json
             placement-cell-chain.json placement-cell-shore-two-layers.json placement-cell-shore-moved-member.json placement-cell-shore-painted.json
-            scene-roof-groups.json plant-scan-cases.tsv plant-scan-groups.tsv
+            scene-roof-groups.json scene-through-line-wall-beside.json plant-scan-cases.tsv plant-scan-groups.tsv
             plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv
             plant-clearance-scopes.tsv plant-clearance-cases.tsv
             plant-clearance-groups.tsv plant-instance-cases.tsv plant-instance-groups.tsv plant-reviewed-cases.tsv
@@ -2157,7 +2157,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderConvertPlants 5 --test-suite=map_folder_convert_plants)
     khaoz_add_doctest(worlddata.MapFolderConvertFiles 4 --test-suite=map_folder_convert_files)
     khaoz_add_doctest(worlddata.MapFolderCheck 7 --test-suite=map_folder_check)
-    khaoz_add_doctest(worlddata.MapFolderConvertScene 7 --test-suite=map_folder_convert_scene)
+    khaoz_add_doctest(worlddata.MapFolderConvertScene 8 --test-suite=map_folder_convert_scene)
     khaoz_add_doctest(worlddata.MapFolderLinks 19 --test-suite=map_folder_links)
     set_tests_properties(worlddata.MapFolderConvertFiles worlddata.MapFolderConvertPlants worlddata.MapFolderCheck worlddata.MapFolderConvertScene worlddata.MapFolderLinks PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_sources(khaoz_native_map_seed_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_seeds.cpp"

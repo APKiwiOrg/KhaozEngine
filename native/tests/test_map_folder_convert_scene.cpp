@@ -587,6 +587,37 @@ TEST_CASE("a roof group that only format 9 shows is named by nobody, and the new
     }
 }
 
+TEST_CASE("a wall whose chains stand over a window reaches it from the square of its moved floor") {
+    const auto text = canonical_line(read_bytes("fixtures/map/scene-through-line-wall-beside.json"));
+    const auto opened = open_map::from_memory(text);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    const auto verified = verify_assets(map_prefab_inventory_trace::source(*map.lease().picture().root, "rooms"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+    const auto& models = std::get<std::shared_ptr<const verified_assets>>(verified);
+    folder_budget budget;
+    const auto answer = convert_folder(map, models, budget);
+    REQUIRE(std::holds_alternative<converted_folder>(answer));
+
+    constexpr square_place window{0, 0};
+    const auto& files = std::get<converted_folder>(answer).files;
+    const auto found = std::ranges::find_if(files, [&](const written_file& file) {
+        return file.name.kind == folder_kind::reach && file.name.place == region_of(window);
+    });
+    REQUIRE(found != files.end());
+    const auto page = read_reach_page(folder_bytes_of(found->text), found->name.place, value_of(text, "id"), budget);
+    const auto wall = std::ranges::find_if(page.things, [&](const reach_entry& row) {
+        return row.square == window && row.kind == thing_kind::record && row.id == R"("wall-two")";
+    });
+    REQUIRE(wall != page.things.end());
+    CHECK(wall->owner == square_place{3, 0});
+    const auto [min_x, min_z, max_x, max_z] = wall->box;
+    CHECK(min_x <= 150);
+    CHECK(min_z <= 150);
+    CHECK(max_x >= 50);
+    CHECK(max_z >= 50);
+}
+
 TEST_CASE("the walls of a building meet the ground of a moved floor at the same distance in both formats") {
     constexpr double step = 1.0 / pose_quantum;
     struct meeting {

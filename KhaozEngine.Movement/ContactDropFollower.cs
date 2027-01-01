@@ -66,7 +66,8 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
             replan = body.Grounded && !body.Swimming;
             return Hold(replan ? RangeMoveStatus.Following : RangeMoveStatus.Suspended);
         }
-        if (_phase == Phase.Align)
+        // A push can move a rooted body away again until its run begins.
+        if (_execution is null)
         {
             if (!body.Grounded || body.Swimming) return Hold(RangeMoveStatus.Suspended);
             if (!GroundTraversalProbe.Near(feet, traversal.StartFeet))

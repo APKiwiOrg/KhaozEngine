@@ -157,6 +157,28 @@ public sealed class GroundWayBackTests
         Assert.InRange(pushed, 8, 59);
     }
 
+    [Theory]
+    [InlineData(-0.3f, false)]
+    [InlineData(0.08f, false)]
+    [InlineData(0.08f, true)]
+    public void ABodyThatIsPushedWhileARootHoldsItBeforeItsRunStillComesDown(float to, bool pieces)
+    {
+        using var scene = new EdgeScene(LedgeShape.Straight, drops: true);
+        MoveState body = Assert.NotNull(scene.Settled(-0.875f, 0.125f));
+        for (int rooted = 1; rooted < 10; rooted++)
+        {
+            PiecesWalk walk = scene.Walk(pieces ? scene.Pieces.Navigation : scene.Whole, body, OnTheFloor, Stalls);
+            walk.Go(rooted);
+            walk.Body = walk.Body with { SpeedScale = 0f };
+            walk.Go(3);
+            walk.Body = Assert.NotNull(scene.Settled(to, walk.Feet.Z)) with { SpeedScale = 0f };
+            walk.Go(3);
+            walk.Body = walk.Body with { SpeedScale = 1f };
+            Assert.Equal(RangeMoveStatus.InRange, walk.Go(240)[^1].Status);
+            Assert.Equal(0f, walk.Feet.Y, 2);
+        }
+    }
+
     [Fact]
     public void ABodyThatIsPushedToAnEdgeWaitsForTheBlockOfItsStand()
     {

@@ -537,6 +537,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `KHAOZ_NAV_VERDICT_BACK` names such a start and `KHAOZ_NAV_SEGMENT_BACK` is the rule for its steps.
 - A body that runs for an edge goes on with its run when its goal moves and the new route leads over the same edge
   first. A goal that moved on every tick called it back from each run, so it never left the ledge.
+- A body that is pushed while a root holds it at the start of a drop goes back there and runs for the edge when the root
+  ends. It stayed `Blocked`.
 - `PathFollower` gives no direction where it gave one that is not a number: when the point that it follows lies exactly
   above or below the feet, as a waypoint on the next floor or a partial route that ends right below its goal.
 - `GroundPursuitDetail` has two new members at its end, `MapNotLoaded` and `MapChanged`, for maps that are loaded in

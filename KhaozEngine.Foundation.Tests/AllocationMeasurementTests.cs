@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Xunit;
 using Xunit.Sdk;
 
@@ -106,6 +108,17 @@ public sealed class AllocationMeasurementTests
     }
 
     [Fact]
+    public void ACollectionBetweenTheStartAndTheWindowDoesNotEndTheMeasurement()
+    {
+        CollectOnceARegionIsOpen.Ran = false;
+        LeaveAFinalizerThatCollects();
+        GC.Collect();
+
+        Assert.Equal(0, AllocationMeasurement.Measure("window after a late collection", static () => { }));
+        Assert.True(CollectOnceARegionIsOpen.Ran);
+    }
+
+    [Fact]
     public void ARegionThatCannotStartDoesNotEndItsOwnersRegion()
     {
         using var owner = AllocationRegion.Start("owner");
@@ -139,6 +152,21 @@ public sealed class AllocationMeasurementTests
     {
         internal override string Name<T>() => "derived";
     }
+
+    sealed class CollectOnceARegionIsOpen
+    {
+        internal static volatile bool Ran;
+
+        ~CollectOnceARegionIsOpen()
+        {
+            if (!SpinWait.SpinUntil(static () => GCSettings.LatencyMode == GCLatencyMode.NoGCRegion, TimeSpan.FromSeconds(10))) return;
+            GC.Collect();
+            Ran = true;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void LeaveAFinalizerThatCollects() => _ = new CollectOnceARegionIsOpen();
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void UnloadACollectibleType()

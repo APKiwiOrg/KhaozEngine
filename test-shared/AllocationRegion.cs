@@ -11,6 +11,7 @@ namespace KhaozEngine.Tests;
 internal sealed class AllocationRegion : IDisposable
 {
     internal const long DefaultBudget = 4 * 1024 * 1024;
+    const int MostOpenings = 4;
 
     static readonly object StartGate = new();
     readonly string description;
@@ -34,6 +35,27 @@ internal sealed class AllocationRegion : IDisposable
                 $"{description}: allocation measurement must run in a collection defined with " +
                 "DisableParallelization = true, in an assembly that imports test-shared/AllocationMeasurement.props. " +
                 "The no-GC budget is process-wide, so a concurrent test invalidates the window.");
+        for (int openings = 1; ; openings++)
+        {
+            Open(description, totalSize);
+            // The collection above can queue pool trimming and finish unloading collectible types.
+            GC.WaitForPendingFinalizers();
+            RefillRuntimeCaches();
+            region.ReadCounters();
+            // Any collection since the opening, such as one by a finalizer, has ended the region before the window.
+            if (GCSettings.LatencyMode == GCLatencyMode.NoGCRegion) break;
+            if (openings == MostOpenings)
+                throw new AllocationMeasurementException(AllocationMeasurementRefusal.RegionEnded, description,
+                    $"{description}: allocation measurement could not start because collections ended its no-GC region " +
+                    $"{openings} times before the window opened.")
+                { Budget = totalSize };
+        }
+        region.active = true;
+        return region;
+    }
+
+    static void Open(string description, long totalSize)
+    {
         lock (StartGate)
         {
             // A failed nested runtime start can discard the outer region's bookkeeping.
@@ -55,17 +77,16 @@ internal sealed class AllocationRegion : IDisposable
                     $"{description}: allocation measurement could not reserve its {totalSize}-byte process-wide no-GC budget.")
                 { Budget = totalSize };
         }
-        region.active = true;
-        // The collection above can queue pool trimming and finish unloading collectible types.
-        GC.WaitForPendingFinalizers();
-        RefillRuntimeCaches();
-        region.gen0 = GC.CollectionCount(0);
-        region.gen1 = GC.CollectionCount(1);
-        region.gen2 = GC.CollectionCount(2);
-        region.reportedBefore = ReportedMessages();
-        region.processBefore = GC.GetTotalAllocatedBytes(precise: true);
-        region.threadBefore = GC.GetAllocatedBytesForCurrentThread();
-        return region;
+    }
+
+    void ReadCounters()
+    {
+        gen0 = GC.CollectionCount(0);
+        gen1 = GC.CollectionCount(1);
+        gen2 = GC.CollectionCount(2);
+        reportedBefore = ReportedMessages();
+        processBefore = GC.GetTotalAllocatedBytes(precise: true);
+        threadBefore = GC.GetAllocatedBytesForCurrentThread();
     }
 
     static long ReportedMessages() => SerializedMessageBus.AssemblyDelivered ?? 0;

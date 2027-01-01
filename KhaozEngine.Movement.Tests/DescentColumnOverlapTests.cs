@@ -20,11 +20,16 @@ public sealed class DescentColumnOverlapTests
         Assert.Equal(strip, DescentColumnOverlap.IsStrip(Triangle(represented, authored, drift), 0, 0, 1));
     }
 
-    [Fact]
-    public void ASlantwiseStripNeedsAnEdgeNormalToExposeItsWidth()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ASlantwiseStripNeedsAnEdgeNormalToExposeItsWidth(int first)
     {
-        const float drift = 1f / 128;
-        PhysicsEvidencePoint[] authored = [new(-1, 0, -1), new(2, 0, 2), new(2, 1, 2 + drift / 2)];
+        const float drift = 8f / 1024;
+        const double diagonal = 10d / 1024;
+        PhysicsEvidencePoint[] corners = [new(diagonal - 1, 0, 1), new(diagonal - 1, 0, -1), new(1, 0, diagonal - 1)];
+        PhysicsEvidencePoint[] authored = [corners[first], corners[(first + 1) % 3], corners[(first + 2) % 3]];
         Assert.True(DescentColumnOverlap.IsStrip(Triangle(authored, authored, drift), 0, 0, 1));
     }
 

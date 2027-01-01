@@ -306,6 +306,25 @@ public sealed class GroundPiecesProgressTests
             => Assert.IsType<NavPath>(mover.ActivePathForTests).Waypoints[mover.ActiveWaypointIndexForTests].Position;
     }
 
+    [Fact]
+    public void AStricterWindowEndsTheWalkAfterTheVerdictIsNoted()
+    {
+        var tight = TightFloor.Of(underDeck: true);
+        using PathWorldLoader pieces = Cut(tight);
+        using GroundMoveContext context = tight.Ground();
+        var mover = new MoveToRange(pieces.Navigation, null, new RouteApproachOptions { Stall = new(29, 0.02f) });
+        mover.Tick(tight.At(TightFloor.Start), tight.Tuning, tight.Target, 0.5f, false, Dt, context);
+        MoveState body = (tight with { FeetAbove = 0.25f }).At(
+            Assert.IsType<NavPath>(mover.ActivePathForTests).Waypoints[mover.ActiveWaypointIndexForTests].Position);
+
+        int ticks = 1;
+        while (ticks < TenSeconds && mover.Tick(body, tight.Tuning, tight.Target, 0.5f, false, Dt, context).Status
+            != RangeMoveStatus.Blocked) ticks++;
+
+        Assert.Equal(30, ticks);
+        Assert.Equal(1, pieces.World.Stuck.Read().Count);
+    }
+
     private static PathWorldLoader Field() => new PathWorldLoader(Whole, InOneSquare).LoadAll();
 
     private static PathWorldLoader Cut(TightFloor tight)

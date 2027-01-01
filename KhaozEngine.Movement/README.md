@@ -553,8 +553,9 @@ described below.
   that the map refuses while it changes, but one that the live ground refuses always does. A stricter `Stall` still ends
   the walk earlier. On a whole map nothing but `Stall` does.
 - The path world counts the waypoints that movers do not get past, in a shipped build too: where the map did not say yes
-  to the level for 30 ticks without a new best distance, and where a mover gave up. Each mover reports a waypoint once,
-  and a later yes takes nothing back. The world keeps the last one with its stand and the last answer.
+  to the level for 30 ticks without a new best distance, and where a mover gave up. A stricter `Stall` that ends the
+  walk on that very tick does not keep it from being counted. Each mover reports a waypoint once, and a later yes takes
+  nothing back. The world keeps the last one with its stand and the last answer.
 - A goal that is a function of the caller is asked again when a block of its square is replaced before the route is
   found, also when the search has not come there yet. An answer that found no way stays, although a block that was
   missing in the square came in the meantime, or one under the start was replaced before the search read it. The mover

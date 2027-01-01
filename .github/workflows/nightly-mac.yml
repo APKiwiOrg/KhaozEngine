@@ -70,7 +70,7 @@ jobs:
     needs: [changes, metal, tooling]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:

@@ -10,6 +10,8 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
+#include <iomanip>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -30,6 +32,7 @@ struct map_rows {
     std::ostringstream surfaces;
     std::ostringstream patches;
     std::ostringstream placements;
+    std::ostringstream poses;
     std::vector<map_border> borders;
     bool first_surface = true;
     bool first_patch = true;
@@ -51,7 +54,7 @@ class floor_rows {
     floor_rows(map_rows& map, floor_spec floor) : map_(map), floor_(floor) {}
 
     void patch(patch_key_view key, std::span<const topology_record> records = {}, std::int32_t x = 0,
-               std::int32_t z = 0, std::int32_t side = 2) {
+               std::int32_t z = 0, std::int32_t side = 2, bool opening_at_start = false) {
         const auto length = static_cast<std::size_t>(side);
         const auto total = length * length;
         const std::vector<std::int32_t> heights((length + 1) * (length + 1), floor_.height);
@@ -59,6 +62,8 @@ class floor_rows {
         std::vector<std::uint64_t> presence((total + 63) / 64, ~std::uint64_t{0});
         if (total % 64 != 0)
             presence.back() = (std::uint64_t{1} << (total % 64)) - 1;
+        if (opening_at_start)
+            presence.front() &= ~std::uint64_t{1};
         const auto payload =
             patch_storage::retain_view({key, {x, z, side, side}, heights, cells, presence, {}, {}, records});
         const auto digest = surface_patch_digest(payload);
@@ -209,7 +214,7 @@ void seat(map_rows& map, std::uint32_t seed) {
     map.numeric_ids = 1;
 }
 
-void far_strip(map_rows& map, std::uint32_t seed) {
+void far_boundaries(map_rows& map, std::uint32_t seed, map_kind kind) {
     const auto slot = 8 + seed % 37;
     const patch_key_view far_key{"far", slot, 0};
     const patch_key_view near_key{"floor", 0, 0};
@@ -221,19 +226,38 @@ void far_strip(map_rows& map, std::uint32_t seed) {
     floor_rows upper(map, {"upper", 1, 1, 375});
     const auto bottom = chain_vertices(low);
     const auto top = chain_vertices(high);
-    const std::array<topology_record, 2> near_records{{
-        footprint("footprint", {"outdoor", far_key}, near_key),
+    const record_ref outdoor{"outdoor", far_key};
+    std::vector<topology_record> near_records{
+        footprint("footprint", outdoor, near_key),
         {"low", boundary_chain{chain_kind::surface_edge, low, bottom}},
-    }};
-    const std::array<topology_record, 2> far_records{{
-        {"outdoor", exterior},
-        {"wall", wall_strip{{"low", near_key}, {"high", high}, strip_facing::two_sided, 1}},
-    }};
-    const std::array<topology_record, 1> high_records{{{"high", boundary_chain{chain_kind::surface_edge, high, top}}}};
+    };
+    std::vector<topology_record> far_records{{"outdoor", exterior}};
+    std::vector<topology_record> high_records;
+    const std::array<lattice_vertex, 2> interval{bottom[0].vertex, bottom[1].vertex};
+    const std::array portal_refs{record_ref{"portal", near_key}};
+    const std::array open_refs{record_ref{"opening", high}};
+    const std::array<std::int32_t, 1> open_cells{0};
+    const std::array link_refs{record_ref{"link", far_key}};
+    const std::array front{boundary_ref{portal_refs.front(), boundary_side::front}};
+    const std::array back{boundary_ref{portal_refs.front(), boundary_side::back}};
+    if (kind == map_kind::portal_link) {
+        const record_ref side{"side", near_key};
+        far_records.front().value = space_record{space_kind::exterior, {}, {}, {}, {}, front, {}};
+        near_records.push_back({"side", space_record{space_kind::exterior, {}, {}, {}, {}, back, {}}});
+        near_records.push_back({"alias", space_record{space_kind::exterior, {}, side, {}, {}, {}, {}}});
+        near_records.push_back({"portal", cave_portal{outdoor, side, interval, {"low", near_key}, {}}});
+        far_records.push_back({"link", vertical_link{{"arrive", high}, {"leave", high}, open_refs, portal_refs, {}}});
+        high_records.push_back({"arrive", space_record{space_kind::exterior, {}, {}, {}, {}, {}, link_refs}});
+        high_records.push_back({"leave", space_record{space_kind::exterior, {}, {}, {}, {}, {}, link_refs}});
+        high_records.push_back({"opening", horizontal_opening{high, open_cells}});
+    } else {
+        far_records.push_back({"wall", wall_strip{{"low", near_key}, {"high", high}, strip_facing::two_sided, 1}});
+        high_records.push_back({"high", boundary_chain{chain_kind::surface_edge, high, top}});
+    }
     floor.patch(near_key, near_records);
     far.patch(far_key, far_records);
     ledge.patch(low);
-    upper.patch(high, high_records);
+    upper.patch(high, high_records, 0, 0, 2, kind == map_kind::portal_link);
     far.border(far_key);
     floor.finish();
     far.finish();
@@ -248,8 +272,10 @@ void far_ring(map_rows& map, std::uint32_t seed) {
     const patch_key_view near_key{"floor", 0, 0};
     floor_rows floor(map, {"floor", 1, 1, 15});
     floor_rows far(map, {"far", 1, cell, 50});
+    floor_rows other(map, {"ring-floor", 1, 1, 100});
+    const patch_key_view other_key{"ring-floor", slot + 1, 0};
     const auto x = static_cast<std::int64_t>(4 + seed % 8);
-    const record_ref parent{"outdoor", far_key};
+    const record_ref parent{"ring-yard", other_key};
     const std::array<water_rect, 1> area{{{x, 0, x + 3, 2}}};
     const std::array<topology_record, 3> far_records{{
         {"outdoor", exterior},
@@ -258,25 +284,28 @@ void far_ring(map_rows& map, std::uint32_t seed) {
          prism_domain{
              {"room", far_key}, parent, "", "storey", {{{1, 1}, {1, 100}, row_direction::positive_z}, area, {}}, 1, 4}},
     }};
-    const std::array near_records{footprint("footprint", parent, near_key)};
+    const std::array near_records{footprint("footprint", {"outdoor", far_key}, near_key)};
+    const std::array<topology_record, 1> other_records{{{"ring-yard", exterior}}};
     floor.patch(near_key, near_records);
     far.patch(far_key, far_records);
+    other.patch(other_key, other_records);
     floor.finish();
     far.finish();
+    other.finish();
     map.borders.push_back({static_cast<float>(x), 0, 1});
 }
 
 void filled(map_rows& map, std::uint32_t seed) {
     const auto first = static_cast<std::int64_t>(seed % 5);
     const patch_key_view anchor{"floor", first, 0};
-    const patch_key_view ledge{"ledge", first + 2, 0};
+    const patch_key_view ledge{"ledge", first + 3, 0};
     std::array<std::int32_t, 4096> slots{};
     std::iota(slots.begin(), slots.end(), 0);
     floor_rows floor(map, {"floor", 1, 1, 100});
     floor_rows shelf(map, {"ledge", 1, 1, 425});
     const auto vertices = chain_vertices(ledge);
     for (std::int64_t z = 0; z < 3; ++z)
-        for (std::int64_t column = 0; column < 3; ++column) {
+        for (std::int64_t column = 0; column < 4; ++column) {
             const patch_key_view key{"floor", first + column, z};
             std::vector<topology_record> records;
             const auto id = "footprint" + std::to_string(column) + '-' + std::to_string(z);
@@ -287,14 +316,14 @@ void filled(map_rows& map, std::uint32_t seed) {
                                                    slots,
                                                    {bound_kind::support_floor, "floor", {}},
                                                    {bound_kind::open_top, {}, {}}}});
-            if (column == 2 && z == 0)
+            if (column == 3 && z == 0)
                 records.push_back({"rim-line", boundary_chain{chain_kind::surface_edge, ledge, vertices}});
             floor.patch(key, records, 0, 0, 64);
         }
     shelf.patch(ledge);
     floor.finish();
     shelf.finish();
-    floor.border({"floor", first + 2, 0});
+    floor.border({"floor", first + 3, 0});
 }
 
 generated_map paint(std::uint32_t seed) {
@@ -306,6 +335,53 @@ generated_map paint(std::uint32_t seed) {
     const auto x = 258.125 + static_cast<double>((seed / static_cast<std::uint32_t>(map_kind::count)) % 5) * .0625;
     document.replace(position, std::string_view("258.25").size(), std::to_string(x));
     return {std::move(document), {{static_cast<float>(x), -2.125F, 1}}, map_kind::paint, "paint-gap"};
+}
+
+generated_map liquid_or_plants(std::uint32_t seed, map_kind kind) {
+    const std::string_view assets = kind == map_kind::plants ? "ledge" : "river";
+    auto document =
+        map_prefab_inventory_trace::file(std::filesystem::path("fixtures/map/maps") / assets / "whole.json");
+    const auto at = document.find(kind == map_kind::plants ? "\"spacing\": 0.5" : "\"surfaceY\": 0");
+    REQUIRE(at != std::string::npos);
+    if (kind == map_kind::plants)
+        document.replace(at, std::string_view("\"spacing\": 0.5").size(),
+                         seed % 2 == 0 ? "\"spacing\": 0.625" : "\"spacing\": 0.375");
+    else
+        document.replace(at, std::string_view("\"surfaceY\": 0").size(),
+                         seed % 2 == 0 ? "\"surfaceY\": 0.25" : "\"surfaceY\": 0.5");
+    return {std::move(document), {{0, 0, 1}}, kind, assets};
+}
+
+generated_map buildings(std::uint32_t seed) {
+    auto document = map_prefab_inventory_trace::file("fixtures/map/maps/rooms/whole.json");
+    const auto east = document.find("\"id\": \"east\"");
+    const auto west = document.find("\"id\": \"west\"");
+    REQUIRE(east != std::string::npos);
+    REQUIRE(west != std::string::npos);
+    const auto move_scale = [&](std::size_t i, std::string_view scale) {
+        const auto field = document.find("\"scale\": 1", i);
+        REQUIRE(field != std::string::npos);
+        document.replace(field, std::string_view("\"scale\": 1").size(), scale);
+    };
+    move_scale(west, "\"scale\": 0.875");
+    move_scale(east, seed % 2 == 0 ? "\"scale\": 1.125" : "\"scale\": 1.25");
+    return {std::move(document), {{-.5F, 0, 1}, {2.5F, 1, 1}}, map_kind::buildings, "rooms"};
+}
+
+void posed_floor(map_rows& map, map_kind kind, std::uint32_t seed) {
+    grid(map, seed % 3);
+    const auto pose = [&](std::string_view id, double yaw, double scale) {
+        map.poses << R"({"kind":"Surface","ownerId":")" << id << R"(","transform":{"x":0,"y":0,"z":0,"yawRadians":)"
+                  << yaw << ",\"scale\":" << scale << R"(},"sourceDigest":")" << std::string(64, 'a') << "\"}";
+    };
+    if (kind == map_kind::turned)
+        pose("floor", 0.7853981633974483, 1);
+    else {
+        pose("floor", 0, .5);
+        map.poses << ',';
+        pose("loft", 0, 1.5);
+    }
+    map.borders.assign(1, {0, 0, 1});
 }
 
 std::string shore_assets() {
@@ -347,6 +423,18 @@ std::string_view kind_name(map_kind kind) noexcept {
         return "far-ring";
     case map_kind::filled:
         return "filled";
+    case map_kind::turned:
+        return "turned";
+    case map_kind::scaled:
+        return "scaled";
+    case map_kind::portal_link:
+        return "portal-link";
+    case map_kind::plants:
+        return "plants";
+    case map_kind::water:
+        return "water";
+    case map_kind::buildings:
+        return "buildings";
     case map_kind::count:
         break;
     }
@@ -355,6 +443,7 @@ std::string_view kind_name(map_kind kind) noexcept {
 
 generated_map make_map(std::uint32_t seed) {
     map_rows map;
+    map.poses << std::setprecision(17);
     const auto kind = static_cast<map_kind>(seed % static_cast<std::uint32_t>(map_kind::count));
     switch (kind) {
     case map_kind::grid:
@@ -372,7 +461,8 @@ generated_map make_map(std::uint32_t seed) {
     case map_kind::paint:
         return paint(seed);
     case map_kind::far_strip:
-        far_strip(map, seed);
+    case map_kind::portal_link:
+        far_boundaries(map, seed, kind);
         break;
     case map_kind::far_ring:
         far_ring(map, seed);
@@ -380,6 +470,15 @@ generated_map make_map(std::uint32_t seed) {
     case map_kind::filled:
         filled(map, seed);
         break;
+    case map_kind::turned:
+    case map_kind::scaled:
+        posed_floor(map, kind, seed);
+        break;
+    case map_kind::plants:
+    case map_kind::water:
+        return liquid_or_plants(seed, kind);
+    case map_kind::buildings:
+        return buildings(seed);
     case map_kind::count:
         FAIL("Invalid window map kind");
     }
@@ -394,6 +493,7 @@ generated_map make_map(std::uint32_t seed) {
         << (kind == map_kind::far_ring
                 ? R"("buildingIntent":{"payloadVersion":1,"roofLinks":[],"roofGroups":[],"lights":[],"markers":[],"storeys":[{"payloadVersion":1,"id":"storey","name":"Storey","instanceId":null}]},)"
                 : "")
+        << (map.poses.str().empty() ? std::string{} : "\"nativeResourceTransforms\":[" + map.poses.str() + "],")
         << "\"surfaces\":[" << map.surfaces.str() << "],\"surfacePatches\":[" << map.patches.str() << "],"
         << "\"nativeAssets\":[" << (map.numeric_ids == 0 ? std::string{} : shore_assets())
         << "],\"numericIdHighWaterMark\":\"" << map.numeric_ids

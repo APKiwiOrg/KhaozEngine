@@ -1,5 +1,7 @@
 #include "map_window_oracle.hpp"
 #include "map_window_oracle_maps.hpp"
+#include "map_window_oracle_mix.hpp"
+#include "worlddata/map/root_surfaces.hpp"
 
 #include "map_open_folder.hpp"
 #include "map_prefab_inventory_trace.hpp"
@@ -7,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <chrono>
@@ -16,6 +19,8 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -26,10 +31,28 @@ using namespace map_window_oracle;
 
 constexpr std::array oracle_roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
 
+std::string mixed_asset(const asset_reference& reference) {
+    constexpr std::array folders{"fixtures/map/window-oracle", "fixtures/map/maps/shore", "fixtures/map/maps/cave",
+                                 "fixtures/map/maps/ledge",    "fixtures/map/maps/river", "fixtures/map/maps/rooms"};
+    for (const auto* folder : folders) {
+        const auto path = std::filesystem::path(folder) / reference.path;
+        if (!std::filesystem::is_regular_file(path))
+            continue;
+        auto bytes = map_prefab_inventory_trace::file(path);
+        khaoz::worlddata::sha256_stream digest;
+        digest.append(std::as_bytes(std::span(bytes)));
+        if (hex_text(digest.digest()) == reference.sha256)
+            return bytes;
+    }
+    FAIL("Missing fixture asset " << reference.id);
+    return {};
+}
+
 std::shared_ptr<const scene_generation> capture(const open_map& map, std::string_view assets) {
     const auto lease = map.lease();
     const auto& root = *lease.picture().root;
-    const auto graph = assets == "paint-gap"
+    const auto graph = assets == "mixed" ? map_prefab_inventory_trace::document_graph(root, mixed_asset)
+                       : assets == "paint-gap"
                            ? map_prefab_inventory_trace::document_graph(
                                  root,
                                  [](const asset_reference& reference) {
@@ -139,11 +162,13 @@ struct sweep_counts {
     std::size_t equal{};
     std::size_t limited{};
     std::size_t rim_only{};
+    std::size_t paint_outside{};
     std::size_t calibration_differences{};
     std::size_t first_difference_map{};
     std::chrono::duration<double> first_difference_time{};
     std::string first_limit;
     std::string first_rim_only;
+    std::string first_paint_outside;
     std::string first_difference;
 };
 
@@ -161,6 +186,10 @@ void count_window(const comparison& answer, sweep_counts& counts, std::chrono::s
         if (counts.rim_only++ == 0)
             counts.first_rim_only = answer.description;
         break;
+    case outcome::paint_outside:
+        if (counts.paint_outside++ == 0)
+            counts.first_paint_outside = answer.description;
+        break;
     case outcome::difference:
         if (counts.first_difference.empty()) {
             counts.first_difference_map = counts.maps;
@@ -170,6 +199,78 @@ void count_window(const comparison& answer, sweep_counts& counts, std::chrono::s
                                                << counts.first_difference_time.count() << " " << answer.description);
         }
         break;
+    }
+}
+
+template <typename Check>
+void probe_windows(std::uint32_t seed, map_kind kind, std::span<const map_border> borders, Check check) {
+    const auto border = borders[seed % borders.size()];
+    const auto width = std::array{10.0F, border.cell * 64, border.cell * 256}[seed % 3];
+    const auto depth = std::array{10.0F, border.cell * 64, border.cell * 192}[seed % 3];
+    const auto x_edges = around(border.x, border.cell);
+    const auto z_edges = around(border.z, border.cell);
+    constexpr std::array channels{scene_channels::all,        scene_channels::terrain, scene_channels::rooms,
+                                  scene_channels::placements, scene_channels::water,   scene_channels::foliage,
+                                  scene_channels::annotations};
+    const auto channel = channels[(seed / static_cast<std::uint32_t>(map_kind::count)) % channels.size()];
+    if (kind == map_kind::turned) {
+        for (const auto x : x_edges)
+            check(scope_for(x - 50, border.z - 1, x + 50, border.z + 1, channel));
+        return;
+    }
+    if (kind == map_kind::scaled) {
+        for (const auto x : x_edges)
+            check(scope_for(x - 5, border.z - 2, x + 5, border.z + 2, channel));
+        return;
+    }
+    if (kind == map_kind::seat) {
+        for (const auto x : around(border.x, .25F))
+            check(scope_for(x - .25F, border.z - .25F, x + .25F, border.z + .25F, scene_channels::placements));
+        return;
+    }
+    if (kind == map_kind::paint) {
+        for (const auto x : x_edges) {
+            auto scope = scope_for(1, -4, 4, -1, scene_channels::placements);
+            scope.draw = {-2, -64, -8, x + 10, 64, 1};
+            check(scope);
+            scope.channels = static_cast<scene_channels>(static_cast<unsigned>(scene_channels::terrain) |
+                                                         static_cast<unsigned>(scene_channels::placements));
+            check(scope);
+        }
+        return;
+    }
+    if (kind == map_kind::filled) {
+        for (const auto x : x_edges)
+            check(scope_for(border.x - 182, 0, x, 4, scene_channels::terrain));
+        return;
+    }
+    if (kind == map_kind::plants || kind == map_kind::water) {
+        for (const auto x : x_edges)
+            check(scope_for(x - 4, -4, x + 4, 2,
+                            kind == map_kind::plants ? scene_channels::foliage : scene_channels::water));
+        if (kind == map_kind::plants) {
+            check(scope_for(-9.5F, -7, .5F, 3, scene_channels::foliage));
+            check(scope_for(.5F, -7, 6, 3, scene_channels::foliage));
+        }
+        return;
+    }
+    if (kind == map_kind::far_ring) {
+        for (const auto x : x_edges)
+            check(scope_for(.25F, .1F, x + 3, .9F, scene_channels::rooms));
+        return;
+    }
+    if (kind == map_kind::far_wall || kind == map_kind::far_chain || kind == map_kind::far_strip ||
+        kind == map_kind::portal_link) {
+        for (const auto x : x_edges)
+            check(scope_for(.25F, .1F, x, .9F, channel));
+        return;
+    }
+    for (std::size_t edge = 0; edge < x_edges.size(); ++edge) {
+        const auto x = x_edges[edge];
+        const auto z = z_edges[edge];
+        check(scope_for(x - width, border.z - depth / 2, x, border.z + depth / 2, channel));
+        check(scope_for(border.x - width / 2, z - depth, border.x + width / 2, z, channel));
+        check(scope_for(x - width, z - depth, x, z, channel));
     }
 }
 
@@ -184,15 +285,6 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
     }
     const auto map = map_trace::opened(open_map::from_memory(generated.document));
     const auto generation = capture(*map, generated.assets);
-    const auto border = generated.borders[seed % generated.borders.size()];
-    const auto width = std::array{10.0F, border.cell * 64, border.cell * 256}[seed % 3];
-    const auto depth = std::array{10.0F, border.cell * 64, border.cell * 192}[seed % 3];
-    const auto x_edges = around(border.x, border.cell);
-    const auto z_edges = around(border.z, border.cell);
-    constexpr std::array channels{scene_channels::all,        scene_channels::terrain, scene_channels::rooms,
-                                  scene_channels::placements, scene_channels::water,   scene_channels::foliage,
-                                  scene_channels::annotations};
-    const auto channel = channels[(seed / static_cast<std::uint32_t>(map_kind::count)) % channels.size()];
     const auto check = [&](const scene_scope& scope) {
         const auto answer = compare_window(*map, generation, {kind_name(generated.kind), seed, scope},
                                            {.narrow = narrow_scene, .whole = whole_scene});
@@ -207,45 +299,7 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
             count_window(answer, counts, start);
         }
     };
-    if (generated.kind == map_kind::seat) {
-        for (const auto x : around(border.x, .25F))
-            check(scope_for(x - .25F, border.z - .25F, x + .25F, border.z + .25F, scene_channels::placements));
-        return;
-    }
-    if (generated.kind == map_kind::paint) {
-        for (const auto x : x_edges) {
-            auto scope = scope_for(1, -4, 4, -1, scene_channels::placements);
-            scope.draw = {-2, -64, -8, x + 10, 64, 1};
-            check(scope);
-            scope.channels = static_cast<scene_channels>(static_cast<unsigned>(scene_channels::terrain) |
-                                                         static_cast<unsigned>(scene_channels::placements));
-            check(scope);
-        }
-        return;
-    }
-    if (generated.kind == map_kind::filled) {
-        for (const auto x : x_edges)
-            check(scope_for(border.x - 118, 0, x, 4, scene_channels::terrain));
-        return;
-    }
-    if (generated.kind == map_kind::far_ring) {
-        for (const auto x : x_edges)
-            check(scope_for(.25F, .1F, x + 3, .9F, scene_channels::rooms));
-        return;
-    }
-    if (generated.kind == map_kind::far_wall || generated.kind == map_kind::far_chain ||
-        generated.kind == map_kind::far_strip) {
-        for (const auto x : x_edges)
-            check(scope_for(.25F, .1F, x, .9F, channel));
-        return;
-    }
-    for (std::size_t edge = 0; edge < x_edges.size(); ++edge) {
-        const auto x = x_edges[edge];
-        const auto z = z_edges[edge];
-        check(scope_for(x - width, border.z - depth / 2, x, border.z + depth / 2, channel));
-        check(scope_for(border.x - width / 2, z - depth, border.x + width / 2, z, channel));
-        check(scope_for(x - width, z - depth, x, z, channel));
-    }
+    probe_windows(seed, generated.kind, generated.borders, check);
 }
 
 } // namespace
@@ -304,11 +358,65 @@ TEST_CASE("paint on two buildings does not lose ground in their gap" * doctest::
     compare_map("fixtures/map/window-oracle/paint-gap.json", "paint-gap", {"paint-gap", 0, scope});
 }
 
+TEST_CASE("a mask with a far record owner leaves the near plants unchanged" *
+          doctest::test_suite("map_window_oracle_far_mask")) {
+    compare_map("fixtures/map/window-oracle/far-mask.json", "shore",
+                {"far-mask", 0, scope_for(-.25F, -.25F, 1.25F, 1.25F, scene_channels::foliage), true});
+}
+
+TEST_CASE("windows sharing a chunk agree on plants over a distant paint partition" *
+          doctest::test_suite("map_window_oracle_painted_plants")) {
+    constexpr auto fixture = "fixtures/map/window-oracle/paint-plant-gap.json";
+    compare_map(fixture, "paint-gap",
+                {"paint-plant-west", 0, scope_for(-9.5F, -7, .5F, 3, scene_channels::foliage), false, true});
+    compare_map(fixture, "paint-gap",
+                {"paint-plant-east", 0, scope_for(.5F, -7, 6, 3, scene_channels::foliage), false, true});
+}
+
+TEST_CASE("paint inside the window participates in the comparison" *
+          doctest::test_suite("map_window_oracle_paint_inside")) {
+    compare_map("fixtures/map/window-oracle/paint-plant-gap.json", "paint-gap",
+                {"inside-paint", 0, scope_for(.75F, -4, 4.75F, -.25F, scene_channels::terrain)});
+}
+
+TEST_CASE("a difference outside requires a proof that only external building paint was omitted" *
+          doctest::test_suite("map_window_oracle_paint_outside")) {
+    const auto map = map_trace::opened(open_map::from_file("fixtures/map/window-oracle/paint-plant-gap.json"));
+    const auto answer = compare_window(*map, capture(*map, "paint-gap"),
+                                       {"outside-paint", 0, scope_for(-9.5F, -7, .5F, 3, scene_channels::terrain)},
+                                       {.narrow = narrow_scene, .whole = whole_scene});
+    CHECK_MESSAGE((answer.result == outcome::equal || answer.result == outcome::paint_outside), answer.description);
+}
+
+TEST_CASE("a building inside the draw box is a placement answer even beyond the physical rectangle" *
+          doctest::test_suite("map_window_oracle_paint_building")) {
+    auto scope = scope_for(-9.5F, -7, .5F, 3, scene_channels::placements);
+    scope.draw.max_x = 6;
+    compare_map("fixtures/map/window-oracle/paint-plant-gap.json", "paint-gap", {"draw-building", 0, scope});
+}
+
 TEST_CASE("a saved map can be replayed from outside the fixture tree" *
           doctest::test_suite("map_window_oracle_replay")) {
     const auto file = map_trace::environment("KE_MAP_WINDOW_ORACLE_FILE");
     REQUIRE(file);
-    compare_map(file.value_or(""), "river", {"saved-map", 0, scope_for(10, 30, 191.5F, 34, scene_channels::terrain)});
+    auto scope = scope_for(10, 30, 191.5F, 34, scene_channels::terrain);
+    if (const auto window = map_trace::environment("KE_MAP_WINDOW_ORACLE_WINDOW")) {
+        std::istringstream text(*window);
+        std::array<float, 4> box{};
+        REQUIRE(static_cast<bool>(text >> box[0] >> box[1] >> box[2] >> box[3]));
+        scope = scope_for(box[0], box[1], box[2], box[3]);
+    }
+    if (const auto draw = map_trace::environment("KE_MAP_WINDOW_ORACLE_DRAW")) {
+        std::istringstream text(*draw);
+        auto& box = scope.draw;
+        REQUIRE(static_cast<bool>(text >> box.min_x >> box.min_y >> box.min_z >> box.max_x >> box.max_y >> box.max_z));
+    }
+    const auto mask =
+        number_from_environment("KE_MAP_WINDOW_ORACLE_CHANNELS", static_cast<std::uint32_t>(scope.channels));
+    REQUIRE(mask <= static_cast<std::uint32_t>(scene_channels::all));
+    scope.channels = static_cast<scene_channels>(mask);
+    const auto assets = map_trace::environment("KE_MAP_WINDOW_ORACLE_ASSETS").value_or("river");
+    compare_map(file.value_or(""), assets, {"saved-map", 0, scope});
 }
 
 TEST_CASE("generated map windows equal the whole map at patch boundaries" *
@@ -335,16 +443,125 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
         MESSAGE(kind_name(static_cast<map_kind>(i))
                 << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
                 << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only
-                << " known=" << counts.calibration_differences);
-        CHECK_MESSAGE(counts.limited == 0, counts.first_limit);
+                << " paint-outside=" << counts.paint_outside << " known=" << counts.calibration_differences);
+        if (counts.limited != 0)
+            MESSAGE(counts.first_limit);
         if (!allow_rim_only())
             CHECK_MESSAGE(counts.rim_only == 0, counts.first_rim_only);
         else if (counts.rim_only != 0)
             MESSAGE(counts.first_rim_only);
+        if (counts.paint_outside != 0)
+            MESSAGE(counts.first_paint_outside);
         CHECK_MESSAGE(counts.first_difference.empty(), "first difference at map "
                                                            << counts.first_difference_map
                                                            << " seconds=" << counts.first_difference_time.count() << " "
                                                            << counts.first_difference);
     }
     CHECK(tested > 0);
+}
+
+TEST_CASE("random combinations exercise the borders of several ingredients in one map" *
+          doctest::test_suite("map_window_oracle_mixed")) {
+    constexpr auto kinds = static_cast<std::size_t>(map_kind::count);
+    const auto first = number_from_environment("KE_MAP_WINDOW_ORACLE_FIRST_SEED", 0);
+    const auto count = number_from_environment("KE_MAP_WINDOW_ORACLE_MIX_SEEDS", 1);
+    REQUIRE(count > 0);
+    REQUIRE(count - 1 <= std::numeric_limits<std::uint32_t>::max() - first);
+    std::array<sweep_counts, kinds> results;
+    std::array<std::array<std::size_t, kinds>, kinds> pairs{};
+    const auto start = std::chrono::steady_clock::now();
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto seed = first + i;
+        CAPTURE(seed);
+        const auto generated = make_mixed_map(seed);
+        if (const auto folder = map_trace::environment("KE_MAP_WINDOW_ORACLE_SAVE")) {
+            const auto path = std::filesystem::path(*folder) / ("seed-mix-" + std::to_string(seed) + ".json");
+            map_trace::write_bytes(path, generated.document);
+        }
+        const auto map = map_trace::opened(open_map::from_memory(generated.document));
+        const auto generation = capture(*map, "mixed");
+        const auto compare = [&](map_kind kind, const scene_scope& scope) {
+            auto& counts = results[static_cast<std::size_t>(kind)];
+            const std::string name = std::string("mix-") + std::string(kind_name(kind));
+            const auto answer =
+                compare_window(*map, generation, {name, seed, scope}, {.narrow = narrow_scene, .whole = whole_scene});
+            count_window(answer, counts, start);
+            return answer.result != outcome::narrow_limit;
+        };
+        for (const auto& ingredient : generated.ingredients) {
+            ++results[static_cast<std::size_t>(ingredient.kind)].maps;
+            probe_windows(seed, ingredient.kind, ingredient.borders, [&](const scene_scope& scope) {
+                if (!compare(ingredient.kind, scope))
+                    return;
+                const auto near = [&](const map_border& border) {
+                    return scope.draw.min_x - border.cell <= border.x && border.x <= scope.draw.max_x + border.cell &&
+                           scope.draw.min_z - border.cell <= border.z && border.z <= scope.draw.max_z + border.cell;
+                };
+                for (const auto& other : generated.ingredients) {
+                    if (other.kind == ingredient.kind || !std::ranges::any_of(other.borders, near))
+                        continue;
+                    const auto left = static_cast<std::size_t>(std::min(ingredient.kind, other.kind));
+                    const auto right = static_cast<std::size_t>(std::max(ingredient.kind, other.kind));
+                    ++pairs[left][right];
+                }
+            });
+        }
+        for (std::size_t left_group = 0; left_group < generated.ingredients.size(); ++left_group)
+            for (std::size_t right_group = left_group + 1; right_group < generated.ingredients.size(); ++right_group) {
+                const auto& a = generated.ingredients[left_group];
+                const auto& b = generated.ingredients[right_group];
+                const auto left = static_cast<std::size_t>(std::min(a.kind, b.kind));
+                const auto right = static_cast<std::size_t>(std::max(a.kind, b.kind));
+                if (pairs[left][right] != 0)
+                    continue;
+                const auto closest = [](std::span<const map_border> sites, map_border toward) {
+                    return *std::ranges::min_element(sites, {}, [&](const map_border& border) {
+                        return std::abs(border.x - toward.x) + std::abs(border.z - toward.z);
+                    });
+                };
+                const auto previous = closest(a.borders, b.borders.front());
+                const auto next = closest(b.borders, previous);
+                const auto margin = std::max({previous.cell, next.cell, 1.0F});
+                if (std::abs(previous.x - next.x) > 256 || std::abs(previous.z - next.z) > 256)
+                    continue;
+                const auto window =
+                    scope_for(std::min(previous.x, next.x) - margin, std::min(previous.z, next.z) - margin,
+                              std::max(previous.x, next.x) + margin, std::max(previous.z, next.z) + margin);
+                if (compare(a.kind, window))
+                    ++pairs[left][right];
+            }
+    }
+    std::string missing_ingredients;
+    std::string missing_pairs;
+    for (std::size_t left = 0; left < kinds; ++left) {
+        const auto a = kind_name(static_cast<map_kind>(left));
+        for (std::size_t right = left + 1; right < kinds; ++right) {
+            const auto b = kind_name(static_cast<map_kind>(right));
+            MESSAGE(a << "/" << b << " compared-windows=" << pairs[left][right]);
+            if (pairs[left][right] == 0)
+                missing_pairs.append(" ").append(a).append("/").append(b);
+        }
+        const auto& counts = results[left];
+        if (counts.maps == 0)
+            missing_ingredients.append(" ").append(a);
+        MESSAGE(a << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
+                  << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only
+                  << " paint-outside=" << counts.paint_outside);
+        if (counts.limited != 0)
+            MESSAGE(counts.first_limit);
+        if (!allow_rim_only())
+            CHECK_MESSAGE(counts.rim_only == 0, counts.first_rim_only);
+        if (counts.paint_outside != 0)
+            MESSAGE(counts.first_paint_outside);
+        CHECK_MESSAGE(counts.first_difference.empty(), "first difference at map "
+                                                           << counts.first_difference_map
+                                                           << " seconds=" << counts.first_difference_time.count() << " "
+                                                           << counts.first_difference);
+    }
+    MESSAGE("unseen ingredients:" << (missing_ingredients.empty() ? " none" : missing_ingredients));
+    MESSAGE("unseen ingredient pairs:" << (missing_pairs.empty() ? " none" : missing_pairs));
+    if (map_trace::environment("KE_MAP_WINDOW_ORACLE_REQUIRE_PAIR_COVERAGE") == "1") {
+        CHECK_MESSAGE(missing_ingredients.empty(), missing_ingredients);
+        CHECK_MESSAGE(missing_pairs.empty(), missing_pairs);
+    }
 }

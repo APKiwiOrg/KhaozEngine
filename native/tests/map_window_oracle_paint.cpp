@@ -1,5 +1,7 @@
 #include "map_window_oracle_paint.hpp"
 
+#include "map_window_oracle_clip.hpp"
+
 #include "worlddata/map/terrain_window.hpp"
 
 #include <doctest/doctest.h>
@@ -12,18 +14,28 @@
 #include <span>
 #include <sstream>
 #include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
 namespace map_window_oracle {
 namespace {
 
-terrain_window_result mesh(const scoped_scene& scene) {
+struct prepared_mesh {
+    terrain_window_input input;
+    terrain_window_mesh model;
+};
+
+std::variant<prepared_mesh, refusal> mesh(const scoped_scene& scene, std::span<const paint_region_set> paint) {
     const auto view = scene.surface_view();
-    auto input = prepare_terrain_window(view, scene.product().paint_regions(), scene.limits());
+    auto input = prepare_terrain_window(view, paint, scene.limits());
     if (const auto* failure = std::get_if<refusal>(&input))
         return *failure;
-    return mesh_terrain_window(std::get<terrain_window_input>(input));
+    auto& prepared = std::get<terrain_window_input>(input);
+    auto result = mesh_terrain_window(prepared);
+    if (const auto* failure = std::get_if<refusal>(&result))
+        return *failure;
+    return prepared_mesh{std::move(prepared), std::get<terrain_window_mesh>(std::move(result))};
 }
 
 auto vertex_bits(const terrain_vertex& row) {
@@ -84,25 +96,7 @@ painted_rows window_rows(const terrain_window_mesh& mesh, const scene_box& windo
     return rows;
 }
 
-} // namespace
-
-std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped_scene& whole, const scene_box& window,
-                                        std::span<const patch_key_view> outside) {
-    const auto expected = mesh(whole);
-    if (const auto* error = std::get_if<refusal>(&expected))
-        FAIL("Whole terrain mesh refused, reason " << static_cast<unsigned>(error->reason)
-                                                   << " budget=" << error->budget().view());
-    const auto actual = mesh(narrow);
-    if (const auto* error = std::get_if<refusal>(&actual)) {
-        std::ostringstream text;
-        text << "terrain mesh refused, reason " << static_cast<unsigned>(error->reason)
-             << " budget=" << error->budget().view();
-        return comparison{error->reason == refusal_reason::work_capacity_exceeded ? outcome::narrow_limit
-                                                                                  : outcome::difference,
-                          text.str()};
-    }
-    const auto given = window_rows(std::get<terrain_window_mesh>(actual), window, {});
-    const auto wanted = window_rows(std::get<terrain_window_mesh>(expected), window, outside);
+std::optional<comparison> mesh_difference(const painted_rows& given, const painted_rows& wanted) {
     if (auto delta = compare_rows(
             "paint part", given.parts, wanted.parts,
             [](const auto& left, const auto& right) {
@@ -133,6 +127,117 @@ std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped
         return delta;
     return compare_rows("paint index", given.indices, wanted.indices, std::equal_to<>{},
                         [](std::ostream& text, std::uint32_t index) { text << index; });
+}
+
+bool outside_building(const scene_generation& generation, std::string_view paint_id, const space_scope& scope) {
+    const auto& contents = generation.contents();
+    const auto surface = contents.rows.find({"Surface", paint_id});
+    if (surface == contents.rows.end() || !surface->second.owner)
+        return false;
+    const auto owner = contents.owners.find(surface->second.owner.value_or(""));
+    if (owner == contents.owners.end() || !owner->second.instance || owner->second.resources.empty())
+        return false;
+    std::optional<scene_box> building;
+    for (const auto key : owner->second.resources) {
+        const auto resource = contents.rows.find(key);
+        if (resource == contents.rows.end() || !resource->second.bounds ||
+            (key.kind != "Placement" && key.kind != "Surface"))
+            return false;
+        const auto bounds = resource->second.bounds.value_or(scene_box{});
+        building = building ? scene_union(*building, bounds) : bounds;
+    }
+    if (!building)
+        return false;
+    const double x = scope.frame.x * 128.0;
+    const double z = scope.frame.z * 128.0;
+    return building->max_x < x + scope.minimum.x || building->min_x > x + scope.maximum.x ||
+           building->max_z < z + scope.minimum.z || building->min_z > z + scope.maximum.z;
+}
+
+std::vector<std::string_view> outside_paint_ids(const scoped_scene& narrow, const scoped_scene& whole,
+                                                const terrain_window_input& given) {
+    std::vector<std::string_view> eligible;
+    std::vector<std::string_view> ineligible;
+    const auto contains_paint = [&](std::string_view id) {
+        return std::ranges::any_of(narrow.product().paint_regions(), [&](const auto& target) {
+            return std::ranges::any_of(target.regions, [&](const auto& region) { return region.paint_id == id; });
+        });
+    };
+    const auto& view = given.acquired;
+    for (const auto& regions : whole.product().paint_regions())
+        for (const auto& region : regions.regions) {
+            const patch_key_view key{regions.target, region.slot_x, region.slot_z};
+            const auto* patch = view.read(key);
+            if (!patch || patch->aside)
+                continue;
+            if (!contains_paint(region.paint_id) && outside_building(whole.generation(), region.paint_id, view.scope) &&
+                cuts_ground(given, key))
+                eligible.push_back(region.paint_id);
+            else
+                ineligible.push_back(region.paint_id);
+        }
+    std::ranges::sort(ineligible);
+    std::erase_if(eligible, [&](std::string_view id) { return std::ranges::binary_search(ineligible, id); });
+    std::ranges::sort(eligible);
+    const auto repeated = std::ranges::unique(eligible);
+    eligible.erase(repeated.begin(), repeated.end());
+    return eligible;
+}
+
+bool matches_without_outside_paint(const scoped_scene& whole, const painted_rows& narrow, const scene_box& window,
+                                   std::span<const std::string_view> omitted, std::span<const patch_key_view> outside) {
+    if (omitted.empty())
+        return false;
+    const auto regions = whole.product().paint_regions();
+    std::vector<paint_region_set> filtered(regions.begin(), regions.end());
+    for (auto& target : filtered)
+        std::erase_if(target.regions,
+                      [&](const auto& row) { return std::ranges::binary_search(omitted, row.paint_id); });
+    const auto control = mesh(whole, filtered);
+    const auto* prepared = std::get_if<prepared_mesh>(&control);
+    return prepared && !mesh_difference(narrow, window_rows(prepared->model, window, outside));
+}
+
+} // namespace
+
+std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped_scene& whole, const scene_box& window,
+                                        std::span<const patch_key_view> outside) {
+    const auto expected = mesh(whole, whole.product().paint_regions());
+    if (const auto* error = std::get_if<refusal>(&expected))
+        FAIL("Whole terrain mesh refused, reason " << static_cast<unsigned>(error->reason)
+                                                   << " budget=" << error->budget().view());
+    const auto actual = mesh(narrow, narrow.product().paint_regions());
+    if (const auto* error = std::get_if<refusal>(&actual)) {
+        std::ostringstream text;
+        text << "terrain mesh refused, reason " << static_cast<unsigned>(error->reason)
+             << " budget=" << error->budget().view();
+        return comparison{error->reason == refusal_reason::work_capacity_exceeded ? outcome::narrow_limit
+                                                                                  : outcome::difference,
+                          text.str()};
+    }
+    const auto& narrow_mesh = std::get<prepared_mesh>(actual);
+    const auto& whole_mesh = std::get<prepared_mesh>(expected);
+    const auto given = window_rows(narrow_mesh.model, window, {});
+    const auto wanted = window_rows(whole_mesh.model, window, outside);
+    const auto first = mesh_difference(given, wanted);
+    if (!first)
+        return std::nullopt;
+    const auto inside = inside_paint_difference(
+        {{narrow_mesh.input, narrow_mesh.model}, {whole_mesh.input, whole_mesh.model}}, narrow.surface_view().scope);
+    if (inside)
+        return comparison{outcome::difference, *inside + " (" + first->description + ')'};
+    const auto omitted = outside_paint_ids(narrow, whole, narrow_mesh.input);
+    if (!matches_without_outside_paint(whole, given, window, omitted, outside))
+        return comparison{outcome::difference, "mesh difference outside is not explained by omitted building paint (" +
+                                                   first->description + ')'};
+    std::ostringstream detail;
+    detail << "paint-outside (" << first->description << ") narrow-placement-ids=";
+    for (const auto& placement : narrow.product().seating().placements)
+        detail << placement.id << ' ';
+    detail << " whole-only-paint-ids=";
+    for (const auto id : omitted)
+        detail << id << ' ';
+    return comparison{outcome::paint_outside, detail.str()};
 }
 
 } // namespace map_window_oracle

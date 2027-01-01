@@ -265,6 +265,12 @@ worlddata.MapScenePlantChunkAllocations
 worlddata.MapSceneAcquisition
 worlddata.MapWindowOracle
 worlddata.MapWindowOracleSeeds
+worlddata.MapWindowOracleMixed
+worlddata.MapWindowOracleFarMask
+worlddata.MapWindowOraclePaintedPlants
+worlddata.MapWindowOraclePaintInside
+worlddata.MapWindowOraclePaintOutside
+worlddata.MapWindowOraclePaintBuilding
 worlddata.MapSceneSharedAdmission
 worlddata.MapSceneSharedByteCeilings
 worlddata.MapSceneAcquisitionSeeds

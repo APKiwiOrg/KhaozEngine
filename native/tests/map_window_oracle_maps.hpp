@@ -13,7 +13,23 @@ struct map_border {
     float cell;
 };
 
-enum class map_kind : std::uint8_t { grid, far_wall, far_chain, seat, paint, far_strip, far_ring, filled, count };
+enum class map_kind : std::uint8_t {
+    grid,
+    far_wall,
+    far_chain,
+    seat,
+    paint,
+    far_strip,
+    far_ring,
+    filled,
+    turned,
+    scaled,
+    portal_link,
+    plants,
+    water,
+    buildings,
+    count
+};
 
 struct generated_map {
     std::string document;

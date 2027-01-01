@@ -164,15 +164,9 @@ std::optional<std::string> first_difference(std::string_view kind, const Rows& n
     return text.str();
 }
 
-terrain_canonical terrain(const scoped_scene& scene) {
+terrain_canonical_result terrain(const scoped_scene& scene) {
     const scene_acquisition_admission admission(scene.limits());
-    auto result = capture_terrain(scene.surface_view(), admission);
-    if (const auto* detail = std::get_if<refusal>(&result)) {
-        CAPTURE(detail->budget().view());
-        CAPTURE(static_cast<unsigned>(detail->reason));
-        FAIL("Terrain preparation refused");
-    }
-    return std::get<terrain_canonical>(std::move(result));
+    return capture_terrain(scene.surface_view(), admission);
 }
 
 bool intersects_window(const space_patch_read& patch, const effective_surface& floor, const scene_scope& scope) {
@@ -342,37 +336,56 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     const auto narrow_view = actual.scene->surface_view();
     const auto whole_view_snapshot = expected.scene->surface_view();
     const auto outside = outside_rim_patches({narrow_view, whole_view_snapshot}, window.scope);
+    std::optional<comparison> outside_paint;
     std::vector<std::string_view> narrow_hidden_walls;
     std::vector<std::string_view> whole_hidden_walls;
     if ((static_cast<unsigned>(window.scope.channels) & static_cast<unsigned>(scene_channels::terrain)) != 0) {
         const auto narrow_terrain = terrain(*actual.scene);
         const auto whole_terrain = terrain(*expected.scene);
+        if (const auto* error = std::get_if<refusal>(&narrow_terrain)) {
+            const auto state =
+                error->reason == refusal_reason::work_capacity_exceeded ? outcome::narrow_limit : outcome::difference;
+            return {state, describe(window) + " narrow terrain refused reason=" +
+                               std::to_string(static_cast<unsigned>(error->reason)) +
+                               " budget=" + std::string(error->budget().view())};
+        }
+        if (const auto* error = std::get_if<refusal>(&whole_terrain))
+            return {outcome::difference, describe(window) + " whole terrain refused reason=" +
+                                             std::to_string(static_cast<unsigned>(error->reason))};
+        const auto& narrow_faces = std::get<terrain_canonical>(narrow_terrain);
+        const auto& whole_faces = std::get<terrain_canonical>(whole_terrain);
         const auto footprint = window_with_rim(whole_view_snapshot);
-        const auto displayed_narrow = visible_faces(narrow_terrain, narrow_view, footprint);
-        const auto displayed_whole = visible_faces(whole_terrain, whole_view_snapshot, footprint, outside);
+        const auto displayed_narrow = visible_faces(narrow_faces, narrow_view, footprint);
+        const auto displayed_whole = visible_faces(whole_faces, whole_view_snapshot, footprint, outside);
         if (const auto delta = first_difference("terrain face", displayed_narrow, displayed_whole, same_face, add_face))
             return {outcome::difference, describe(window) + ' ' + *delta};
-        narrow_hidden_walls = off_window_walls(narrow_terrain, displayed_narrow);
-        whole_hidden_walls = off_window_walls(whole_terrain, displayed_whole);
+        narrow_hidden_walls = off_window_walls(narrow_faces, displayed_narrow);
+        whole_hidden_walls = off_window_walls(whole_faces, displayed_whole);
         if (auto paint_delta = compare_paint(*actual.scene, *expected.scene, footprint, outside)) {
             paint_delta->description = describe(window) + ' ' + paint_delta->description;
-            return *paint_delta;
+            if (paint_delta->result != outcome::paint_outside)
+                return *paint_delta;
+            outside_paint = std::move(paint_delta);
         }
     }
     const auto narrow_records = scene_records(narrow_view, {}, narrow_hidden_walls);
     const auto whole_records = scene_records(whole_view_snapshot, outside, whole_hidden_walls, &narrow_view);
     if (const auto delta = first_difference("held record", narrow_records, whole_records, same_record, add_record))
         return {outcome::difference, describe(window) + ' ' + *delta};
-    if (const auto delta = compare_observations(*actual.scene, *expected.scene, window.scope))
-        return {outcome::difference, describe(window) + ' ' + *delta};
+    if (auto observation = compare_observations(*actual.scene, *expected.scene, window.scope)) {
+        observation->description = describe(window) + ' ' + observation->description;
+        return *observation;
+    }
     if (auto water_delta = compare_water(map, actual, expected, window.scope)) {
         water_delta->description = describe(window) + ' ' + water_delta->description;
         return *water_delta;
     }
-    if (auto plant_delta = compare_plants(map, source, window.scope)) {
+    if (auto plant_delta = compare_plants(map, source, window)) {
         plant_delta->description = describe(window) + ' ' + plant_delta->description;
         return *plant_delta;
     }
+    if (outside_paint)
+        return *outside_paint;
     if (!outside.empty()) {
         std::ostringstream text;
         text << describe(window) << " rim-only";

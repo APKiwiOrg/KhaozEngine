@@ -4,12 +4,14 @@ using System.IO;
 using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Terrain;
 using KhaozEngine.Tests.WorldData.MapScenes;
 using Xunit;
 
@@ -71,6 +73,62 @@ public sealed class MapWindowOracleTests
         {
             ComparePoints(given, full, expected, new HashSet<string>(StringComparer.Ordinal));
         }
+    }
+
+    [Fact]
+    public void AFarMaskKeepsItsPoseWhenAnotherRecordBringsItsPatch()
+    {
+        string fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "window-oracle", "far-mask.json");
+        string text = File.ReadAllText(fixture);
+        Assert.Equal(text, MapDocumentFile.SaveText(MapWindowOracleFixtures.Build("far-mask")));
+        var map = MapDocumentFile.LoadText(text);
+        Assert.Empty(MapDocumentValidator.Validate(map, MapDocRegistry.CreateDefault()));
+        var (_, assets, _) = MapScenesBuilder.Build("shore");
+        using var stored = MapDocumentSource.FromDocument(map);
+        var whole = WholePlants(map, assets, "bank");
+        var window = MapScenesWindow.Create(-.25f, -.25f, 1.25f, 1.25f) with { Channels = MapSceneChannels.Foliage };
+        Assert.Contains(whole, plant => plant.Position.X is >= 0f and <= 1f && plant.Position.Z is >= 0f and <= 1f);
+        Assert.Equal(whole, ScopedPlants(MapScenesWindow.Open(stored, assets), window, "bank"));
+    }
+
+    [Fact]
+    public void TwoWindowsAgreeOnPlantsInAChunkThatCrossesThePaintedBoundary()
+    {
+        string fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "window-oracle", "paint-plant-gap.json");
+        string text = File.ReadAllText(fixture);
+        Assert.Equal(text, MapDocumentFile.SaveText(MapWindowOracleFixtures.Build("paint-plant-gap")));
+        var map = MapDocumentFile.LoadText(text);
+        Assert.Empty(MapDocumentValidator.Validate(map, MapDocRegistry.CreateDefault()));
+        var assets = MapAssetClosure.Load(map.NativeAssets, new MapDirectoryAssetSource(Path.GetDirectoryName(fixture)!));
+        using var stored = MapDocumentSource.FromDocument(map);
+        var source = MapScenesWindow.Open(stored, assets);
+        var left = MapScenesWindow.Create(-9.5f, -7, .5f, 3) with { Channels = MapSceneChannels.Foliage };
+        var right = MapScenesWindow.Create(.5f, -7, 6, 3) with { Channels = MapSceneChannels.Foliage };
+        var whole = WholePlants(map, assets, "paint-bank");
+        Assert.Contains(whole, plant => plant.Position.X <= .5f);
+        Assert.Contains(whole, plant => plant.Position.X > .5f);
+        Assert.Equal(whole, ScopedPlants(source, left, "paint-bank"));
+        Assert.Equal(whole, ScopedPlants(source, right, "paint-bank"));
+    }
+
+    static GroundCoverInstance[] WholePlants(MapDocument map, MapAssetClosure assets, string layer)
+    {
+        var capture = MapFoliageGenerationContext.Capture(map, assets, null, WholeQuery);
+        Assert.Equal(MapFoliageStatus.Complete, capture.Status);
+        return Plants(MapFoliageDistribution.GenerateInstances(capture.Context!, layer, new(0, 0), new()));
+    }
+
+    static GroundCoverInstance[] ScopedPlants(MapSceneSource source, MapSceneScope scope, string layer)
+    {
+        var capture = MapFoliageGenerationContext.CaptureWindow(source, scope);
+        Assert.Equal(MapFoliageStatus.Complete, capture.Status);
+        return Plants(MapFoliageDistribution.GenerateInstances(capture.Context!, layer, new(0, 0), new()));
+    }
+
+    static GroundCoverInstance[] Plants(MapFoliageInstanceBatch batch)
+    {
+        Assert.Equal(MapFoliageStatus.Complete, batch.Status);
+        return Enumerable.Range(0, batch.Count).Select(i => batch.Columns[i]).ToArray();
     }
 
     static (MapFaceKey Key, MapExactTriangle Triangle)[] Terrain(MapScopedSurfaces view)

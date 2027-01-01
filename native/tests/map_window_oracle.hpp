@@ -15,6 +15,8 @@ struct window_case {
     std::string_view map;
     unsigned seed;
     scene_scope scope;
+    bool needs_plant_at_origin{};
+    bool report_plant_partitions{};
 };
 
 using acquisition = scene_acquisition_result (*)(const open_map&, const std::shared_ptr<const scene_generation>&,
@@ -35,7 +37,7 @@ whole_product(const std::shared_ptr<const scene_generation>& source, const space
 
 [[nodiscard]] scene_box window_with_rim(const map_effective_view& view);
 
-enum class outcome : std::uint8_t { equal, narrow_limit, difference, rim_only };
+enum class outcome : std::uint8_t { equal, narrow_limit, difference, rim_only, paint_outside };
 
 struct comparison {
     outcome result;

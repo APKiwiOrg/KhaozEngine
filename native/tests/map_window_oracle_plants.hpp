@@ -7,6 +7,6 @@
 namespace map_window_oracle {
 
 [[nodiscard]] std::optional<comparison>
-compare_plants(const open_map& map, const std::shared_ptr<const scene_generation>& source, const scene_scope& scope);
+compare_plants(const open_map& map, const std::shared_ptr<const scene_generation>& source, const window_case& window);
 
 } // namespace map_window_oracle

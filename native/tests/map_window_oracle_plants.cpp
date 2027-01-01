@@ -15,6 +15,8 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ostream>
+#include <span>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -37,14 +39,22 @@ comparison refused(const scene_foliage_window_failure& failure, std::string_view
             text.str()};
 }
 
-kernel whole_kernel(scene_foliage_window plan) {
+bool same_chunk(const scene_foliage_chunk_request& left, const scene_foliage_chunk_request& right) {
+    return left.layer_id == right.layer_id && left.key.x == right.key.x && left.key.z == right.key.z;
+}
+
+kernel whole_kernel(scene_foliage_window& plan) {
     const auto limits = whole_limits().demand;
     plan.limits = limits;
     plan.dependency_scope.surfaces.limits = whole_query();
     scene_demand_result demand;
     demand.backing = plan.generation;
-    for (const auto& entry : plan.generation->contents().foliage_chunks)
-        demand.foliage_selection.push_back(entry.first);
+    for (const auto& entry : plan.generation->contents().foliage_chunks) {
+        const auto& [layer, position] = entry.second;
+        const scene_foliage_chunk_request chunk{layer->id, position};
+        if (std::ranges::none_of(plan.chunks, [&](const auto& requested) { return same_chunk(chunk, requested); }))
+            plan.chunks.push_back(chunk);
+    }
     auto densities = acquire_scene_foliage(demand, limits, plan.chunks);
     REQUIRE(densities.status == scene_status::ready);
     auto whole =
@@ -93,12 +103,16 @@ bool same_plant(const plant_columns& first, const plant_columns& second, std::si
 }
 
 std::optional<comparison> compare_chunk(const scene_foliage_kernel& narrow, const scene_foliage_kernel& whole,
-                                        const scene_foliage_chunk_request& request) {
+                                        const scene_foliage_chunk_request& request, const window_case& window,
+                                        bool& origin_plant) {
     CAPTURE(request.layer_id);
     CAPTURE(request.key.x);
     CAPTURE(request.key.z);
     const auto expected = generate_scene_plant_chunk(whole, request.layer_id, request.key, whole_plant_limits());
     REQUIRE(expected.status == plant_status::complete);
+    origin_plant |= std::ranges::any_of(expected.columns.positions, [](const auto& point) {
+        return 0 <= point.x && point.x <= 1 && 0 <= point.z && point.z <= 1;
+    });
     const auto actual = generate_scene_plant_chunk(narrow, request.layer_id, request.key);
     std::ostringstream where;
     where << "plants " << request.layer_id << '/' << request.key.x << '/' << request.key.z;
@@ -111,6 +125,19 @@ std::optional<comparison> compare_chunk(const scene_foliage_kernel& narrow, cons
     }
     const auto& first = actual.columns;
     const auto& second = expected.columns;
+    if (window.report_plant_partitions) {
+        const auto& draw = window.scope.draw;
+        const auto inside = [&](const auto& point) {
+            return draw.min_x <= point.x && point.x <= draw.max_x && draw.min_z <= point.z && point.z <= draw.max_z;
+        };
+        const auto narrow_inside = static_cast<std::size_t>(std::ranges::count_if(first.positions, inside));
+        const auto whole_inside = static_cast<std::size_t>(std::ranges::count_if(second.positions, inside));
+        REQUIRE_MESSAGE((whole_inside != 0 && whole_inside < second.positions.size()),
+                        "The control chunk must give plants on both sides of this window");
+        MESSAGE(where.str() << " narrow-inside=" << narrow_inside << " narrow-outside="
+                            << first.positions.size() - narrow_inside << " whole-inside=" << whole_inside
+                            << " whole-outside=" << second.positions.size() - whole_inside);
+    }
     std::size_t row = 0;
     while (row < first.xs.size() && row < second.xs.size() && same_plant(first, second, row))
         ++row;
@@ -125,10 +152,35 @@ std::optional<comparison> compare_chunk(const scene_foliage_kernel& narrow, cons
     return comparison{outcome::difference, where.str()};
 }
 
+std::optional<comparison> missing_plants(const scene_foliage_kernel& source,
+                                         std::span<const scene_foliage_chunk_request> planned, const scene_box& draw,
+                                         std::span<const scene_foliage_chunk_request> whole) {
+    for (const auto& chunk : whole) {
+        if (std::ranges::any_of(planned, [&](const auto& near) { return same_chunk(chunk, near); }) ||
+            off_raster(source, chunk))
+            continue;
+        const auto generated = generate_scene_plant_chunk(source, chunk.layer_id, chunk.key, whole_plant_limits());
+        if (generated.status != plant_status::complete)
+            continue;
+        const auto& points = generated.columns.positions;
+        const auto at = std::ranges::find_if(points, [&](const auto& point) {
+            return draw.min_x <= point.x && point.x <= draw.max_x && draw.min_z <= point.z && point.z <= draw.max_z;
+        });
+        if (at != points.end()) {
+            std::ostringstream text;
+            text << "plants " << chunk.layer_id << '/' << chunk.key.x << '/' << chunk.key.z
+                 << " missing chunk with a plant at " << at->x << ',' << at->y << ',' << at->z;
+            return comparison{outcome::difference, text.str()};
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 std::optional<comparison> compare_plants(const open_map& map, const std::shared_ptr<const scene_generation>& source,
-                                         const scene_scope& scope) {
+                                         const window_case& window) {
+    const auto& scope = window.scope;
     if (!source->foliage_source() ||
         (static_cast<unsigned>(scope.channels) & static_cast<unsigned>(scene_channels::foliage)) == 0)
         return std::nullopt;
@@ -136,9 +188,14 @@ std::optional<comparison> compare_plants(const open_map& map, const std::shared_
     if (const auto* failure = std::get_if<scene_foliage_window_failure>(&planned))
         return refused(*failure, "plant planning");
     auto& plan = std::get<scene_foliage_window>(planned);
-    if (plan.chunks.empty())
+    auto wide_plan = plan;
+    const auto wide = whole_kernel(wide_plan);
+    if (auto missing = missing_plants(*wide, plan.chunks, scope.draw, wide_plan.chunks))
+        return missing;
+    if (plan.chunks.empty()) {
+        REQUIRE_FALSE(window.needs_plant_at_origin);
         return std::nullopt;
-    const auto wide = whole_kernel(plan);
+    }
     const auto narrow =
         acquire_scene(map, source, plan.dependency_scope, {}, scene_acquisition_foliage{plan.demand(), plan.chunks});
     if (!narrow.scene) {
@@ -156,12 +213,15 @@ std::optional<comparison> compare_plants(const open_map& map, const std::shared_
     if (const auto* failure = std::get_if<scene_foliage_window_failure>(&built))
         return refused(*failure, "plant inputs");
     const auto& kernel_source = *std::get<kernel>(built);
+    bool origin_plant = false;
     for (const auto& chunk : plan.chunks) {
         if (off_raster(*wide, chunk))
             continue;
-        if (auto delta = compare_chunk(kernel_source, *wide, chunk))
+        if (auto delta = compare_chunk(kernel_source, *wide, chunk, window, origin_plant))
             return delta;
     }
+    if (window.needs_plant_at_origin)
+        REQUIRE_MESSAGE(origin_plant, "The whole map must place a plant inside the control mask's square metre");
     return std::nullopt;
 }
 

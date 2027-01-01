@@ -2,8 +2,9 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
@@ -18,7 +19,7 @@ internal static class MapWindowOracleFixtures
     internal static void Write(string directory)
     {
         Directory.CreateDirectory(directory);
-        foreach (string name in new[] { "fine-ring", "rim-wall", "rim-chain", "rim-chain-turned", "rim-seat" })
+        foreach (string name in new[] { "fine-ring", "rim-wall", "rim-chain", "rim-chain-turned", "rim-seat", "far-mask" })
         {
             MapDocument map = Build(name);
             string text = MapDocumentFile.SaveText(map);
@@ -29,6 +30,9 @@ internal static class MapWindowOracleFixtures
         string painted = MapDocumentFile.SaveText(paint);
         _ = MapDocumentFile.SaveText(MapDocumentFile.LoadText(painted));
         File.WriteAllText(Path.Combine(directory, "paint-gap.json"), painted);
+        string paintedPlants = MapDocumentFile.SaveText(PaintPlants());
+        _ = MapDocumentFile.SaveText(MapDocumentFile.LoadText(paintedPlants));
+        File.WriteAllText(Path.Combine(directory, "paint-plant-gap.json"), paintedPlants);
         foreach (var resource in assets.CapturedResources)
         {
             string asset = Path.Combine(directory, resource.Reference.Path);
@@ -53,6 +57,7 @@ internal static class MapWindowOracleFixtures
     internal static MapDocument Build(string name)
     {
         if (name == "paint-gap") return PaintGap().Document;
+        if (name == "paint-plant-gap") return PaintPlants();
         var (map, _, _) = MapScenesBuilder.Build("shore");
         map.Id = name;
         switch (name)
@@ -62,6 +67,7 @@ internal static class MapWindowOracleFixtures
             case "rim-chain": AddChain(map, 0); break;
             case "rim-chain-turned": AddChain(map, Math.PI / 4); break;
             case "rim-seat": AddSeat(map); break;
+            case "far-mask": AddFarMask(map); break;
             default: throw new ArgumentOutOfRangeException(nameof(name), name, null);
         }
         MapScenesBuilder.Seal(map);
@@ -127,6 +133,56 @@ internal static class MapWindowOracleFixtures
         map.Foliage = null;
         map.Placements = [new() { Id = "rim-tree", Kind = "tree", AssetId = "tree", NumericId = 1, X = 63.5f, Z = -.5f, Scale = 1,
             SupportBinding = new(MapSupportBindingKind.Surface, "perch", null, null, null, null) }];
+    }
+
+    static void AddFarMask(MapDocument map)
+    {
+        map.Surfaces.Refs.RemoveAll(surface => surface.Id == "upper");
+        foreach (var key in map.Surfaces.Patches.Keys.Where(key => key.SurfaceId == "upper").ToArray())
+            map.Surfaces.Patches.Remove(key);
+        foreach (var patch in map.Surfaces.Patches.Values)
+        {
+            Array.Fill(patch.Heights, 100);
+            patch.Records.RemoveAll(record => record.Id.StartsWith("shore-room", StringComparison.Ordinal));
+        }
+        var far = new MapScenesFarPatch(map);
+        far.Store(FarRecord.ChainOfOtherGround);
+        map.BuildingIntent = null;
+        map.Water = null;
+        map.Placements = [];
+        map.NumericIdHighWaterMark = 0;
+        map.NativeResourceTransforms = [new(MapPrefabChildKind.Record, "far-edge", new(1280, 0, 0, 0, 1), new string('a', 64))];
+        var support = new MapSupportBinding(MapSupportBindingKind.Surface, "floor", null, null, null, null);
+        var mask = new MapFoliageMask("far-mask", new(MapPrefabReferenceScope.World, MapPrefabChildKind.Record, "far-edge"),
+            support, MapFoliageClearanceKind.Solid, new(0, 0, 1, 1));
+        var layer = map.Foliage!.Layers[0];
+        var density = new byte[MapFoliageChunk.ByteLength];
+        for (int z = 0; z < 8; z++)
+            Array.Fill(density, byte.MaxValue, z * MapFoliageChunk.Size, 8);
+        map.Foliage = new(1, [new(1, "bank", support, 0, 0, .125f, 8, 8, MapRowDirection.PositiveZ,
+            17, .25f, .8f, 1.4f, 0, layer.Models, layer.AllowedVisibleMaterials, layer.Materials, layer.Policy,
+            false, true, 0, 0, [new("floor", 0)], [], [mask], [], [new(new(0, 0), density)])]);
+    }
+
+    static MapDocument PaintPlants()
+    {
+        var (map, _) = PaintGap();
+        map.Id = "paint-plant-gap";
+        map.Prefabs = new(1, 1, [map.Prefabs!.Instances.Single(instance => instance.Id == "a")], []);
+        foreach (var key in map.Surfaces.Patches.Keys.Where(key => key != new MapPatchKey("ground", 0, 0)).ToArray())
+            map.Surfaces.Patches.Remove(key);
+        map.Surfaces.Refs.RemoveAll(surface => surface.Id != "ground");
+        MapScenesBuilder.Seal(map);
+        var binding = new MapSupportBinding(MapSupportBindingKind.Surface, "ground", null, null, null, null);
+        var density = new byte[MapFoliageChunk.ByteLength];
+        for (int z = 0; z < 32; z++)
+            Array.Fill(density, byte.MaxValue, z * MapFoliageChunk.Size, 32);
+        map.Foliage = new(1, [new(1, "paint-bank", binding, 0, -8, .25f, 32, 32, MapRowDirection.PositiveZ,
+            17, .5f, .8f, 1.4f, 0, [new("item", 1)], [3],
+            [new(3, "material", MapFoliageMaterialKind.Ordinary), new(7, "pool-material", MapFoliageMaterialKind.Ordinary)],
+            new("legacy-tile", 1, 0), false, false, 0, 0, [new("ground", 0)], [], [],
+            [], [new(new(0, 0), density)])]);
+        return map;
     }
 
     static (MapDocument Document, MapAssetClosure Assets) PaintGap()

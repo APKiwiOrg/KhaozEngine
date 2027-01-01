@@ -7,7 +7,7 @@
 
 namespace map_window_oracle {
 
-[[nodiscard]] std::optional<std::string> compare_observations(const scoped_scene& narrow, const scoped_scene& whole,
-                                                              const scene_scope& scope);
+[[nodiscard]] std::optional<comparison> compare_observations(const scoped_scene& narrow, const scoped_scene& whole,
+                                                             const scene_scope& scope);
 
 } // namespace map_window_oracle

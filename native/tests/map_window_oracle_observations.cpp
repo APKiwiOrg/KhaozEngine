@@ -125,8 +125,8 @@ auto roof_rows(const roof_observation& answer, const std::vector<const effective
     return result;
 }
 
-std::optional<std::string> compare_rooms_and_roofs(const scoped_scene& narrow, const scoped_scene& whole,
-                                                   const scene_scope& scope) {
+std::optional<comparison> compare_rooms_and_roofs(const scoped_scene& narrow, const scoped_scene& whole,
+                                                  const scene_scope& scope) {
     const auto narrow_view = narrow.surface_view();
     const auto whole_view = whole.surface_view();
     const auto actual =
@@ -136,8 +136,12 @@ std::optional<std::string> compare_rooms_and_roofs(const scoped_scene& narrow, c
     const auto expected =
         roof_evaluation_buffer::prepare({whole_view, whole.product().roofs().intent, unlimited, true, false});
     if (!actual.buffer || !expected.buffer) {
-        return "room preparation narrow=" + std::to_string(static_cast<unsigned>(actual.status())) +
-               " whole=" + std::to_string(static_cast<unsigned>(expected.status()));
+        if (actual.status() == expected.status() && actual.status() != roof_prepare_status::capacity_exceeded)
+            return std::nullopt;
+        const auto state =
+            actual.status() == roof_prepare_status::capacity_exceeded ? outcome::narrow_limit : outcome::difference;
+        return comparison{state, "room preparation narrow=" + std::to_string(static_cast<unsigned>(actual.status())) +
+                                     " whole=" + std::to_string(static_cast<unsigned>(expected.status()))};
     }
     roof_evaluation_scratch narrow_scratch(*actual.buffer);
     roof_evaluation_scratch whole_scratch(*expected.buffer);
@@ -151,32 +155,34 @@ std::optional<std::string> compare_rooms_and_roofs(const scoped_scene& narrow, c
                 const auto left = actual.buffer->evaluate(point, roof_mode::automatic, narrow_scratch);
                 const auto right = expected.buffer->evaluate(point, roof_mode::automatic, whole_scratch);
                 const auto point_status_equal = left.status == right.status && left.space == right.space;
+                const auto state =
+                    left.status == membership_status::capacity_exceeded ? outcome::narrow_limit : outcome::difference;
                 const auto roof_rows_equal = roof_rows(left, narrow_placements) == roof_rows(right, whole_placements);
-                if (point_status_equal && roof_rows_equal)
+                if (point_status_equal && roof_rows_equal && state != outcome::narrow_limit)
                     continue;
                 std::ostringstream text;
                 text << (point_status_equal ? "roof" : "room") << " at " << std::hexfloat << x << ',' << y << ',' << z
                      << " narrow=" << static_cast<unsigned>(left.status) << ':' << left.space.value_or("<none>")
                      << " whole=" << static_cast<unsigned>(right.status) << ':' << right.space.value_or("<none>");
-                return text.str();
+                return comparison{state, text.str()};
             }
     return std::nullopt;
 }
 
 } // namespace
 
-std::optional<std::string> compare_observations(const scoped_scene& narrow, const scoped_scene& whole,
-                                                const scene_scope& scope) {
+std::optional<comparison> compare_observations(const scoped_scene& narrow, const scoped_scene& whole,
+                                               const scene_scope& scope) {
     const auto asks = [&](scene_channels channel) {
         return (static_cast<unsigned>(scope.channels) & static_cast<unsigned>(channel)) != 0;
     };
     if (asks(scene_channels::placements)) {
         if (auto difference = compare_placements(narrow, whole, scope.draw))
-            return difference;
+            return comparison{outcome::difference, std::move(*difference)};
     }
     if (asks(scene_channels::annotations)) {
         if (auto difference = compare_annotations(narrow, whole, scope.draw))
-            return difference;
+            return comparison{outcome::difference, std::move(*difference)};
     }
     if (asks(scene_channels::rooms) || asks(scene_channels::water))
         return compare_rooms_and_roofs(narrow, whole, scope);

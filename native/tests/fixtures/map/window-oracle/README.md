@@ -11,7 +11,7 @@ windows and uses complete geometry to prepare the foliage chunks selected for th
 | Scene status | Complete or the reported refusal. Narrow capacity refusals have their own count and appear in diagnostics |
 | Surface records | Final held records and their poses, in search order |
 | Ground and walls | Canonical triangles that the final view exposes. Ground acquired only as a dependency does not draw |
-| Paint | Rendered mesh parts, ordered triangles, indices, and exact float bits of the vertices and blend values |
+| Paint | Rendered mesh parts first. When they differ, clip ground triangles to the exact window. Compare covered area by material and sample both blend and height on a grid |
 | Rooms and roofs | Point queries at the bounds, one float inward, and the midpoint on both axes, at five heights. Roof rows belong to placements in the draw rectangle |
 | Placements, lights and markers | Ordered answers whose resolved positions lie in the draw rectangle |
 | Water | Visible cells, their regions and exact triangles |
@@ -21,25 +21,42 @@ Page reads, work, acquisition digests and facts about what was read are outside 
 A suspected rim-only patch must be absent from the narrow view or held there only as a dependency.
 The bounds of the whole patch must also be outside the exact physical window. Ignore the patch's
 rim-only ground, paint mesh parts and its own footprints when checking the rest of the answer.
-Walls, seating, room, roof, visible paint, water and vegetation differences still fail. A mismatch
+Walls in the exact window or its rim, seating, room, roof, visible paint, water and vegetation differences still fail. A mismatch
 limited to these rim-only patches fails by default. Set `KE_MAP_WINDOW_ORACLE_ALLOW_RIM_ONLY=1` when
 measuring an older implementation and the suite reports these mismatches separately.
 `KE_MAP_WINDOW_ORACLE_CALIBRATE=78025f287b` also reports that head's known directed record and
 refusal signatures separately. Other differences still fail the run.
 
-Product CI runs `worlddata.MapWindowOracle` and `worlddata.MapWindowOracleSeeds`. For a longer
-run on a hosted Linux runner, build `khaoz_native_map_seed_tests` and use its CTest working directory.
+A paint-outside result also stays out of the equal count. The exact material areas and sampled
+height and blend must agree inside the rectangle. The omitted paint must belong to a building
+whose posed bounds lie wholly outside it, and the ground patch must cross the rectangle. The
+remaining mesh, rebuilt from the whole answer with only that paint removed, must match the
+narrow mesh. Differences from missing ground, height or building output remain failures.
+
+Product CI runs `worlddata.MapWindowOracle`, `worlddata.MapWindowOracleSeeds`,
+the mixed sweep and focused plant and paint cases. For a longer run on a
+hosted Linux runner, build `khaoz_native_map_seed_tests` and use its CTest working directory.
 
 ```sh
-KE_MAP_WINDOW_ORACLE_FIRST_SEED=0 KE_MAP_WINDOW_ORACLE_SEEDS=1000 ctest --preset linux-x64 -R '^worlddata.MapWindowOracleSeeds$' --output-on-failure
+KE_MAP_WINDOW_ORACLE_FIRST_SEED=0 KE_MAP_WINDOW_ORACLE_SEEDS=1000 ./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_seeds
 ```
 
-The default seeded run visits the grid, far wall, third-floor chain, seat, paint, far strip, far
-ring and filled-ground families once. The grid varies floor widths, cell sizes, channels and the
+```sh
+KE_MAP_WINDOW_ORACLE_FIRST_SEED=0 KE_MAP_WINDOW_ORACLE_MIX_SEEDS=200 KE_MAP_WINDOW_ORACLE_REQUIRE_PAIR_COVERAGE=1 ./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_mixed
+```
+
+The default seeded run visits each family once. There are grids, far walls, third-floor chains,
+seats, paint gaps, strips, room rings, filled ground, transformed floors, portal links, plants, water
+and two placements of the same building. The grid varies floor widths, cell sizes, channels and the
 patch layout. Its chosen patch corner gives five edges in x, z and the corner together, from
 half a cell before to half a cell after the border. The other families move the corresponding
 border or support point and vary the channel. For each family the output gives the number of
 maps and windows checked, the limits and rim-only cases, and the first differing row.
+
+The mixer selects two to five ingredients for each seed and checks their boundaries in the same
+map. Its table counts windows that reach a pair of ingredients. Narrow limits are listed separately
+and do not add to pair coverage. The run prints each ingredient and pair that received no
+comparison. The hosted coverage switch makes gaps fail the run.
 
 Use `KE_MAP_WINDOW_ORACLE_KIND` to run only one family and `KE_MAP_WINDOW_ORACLE_SAVE` with an
 existing output directory to save the generated documents. The managed console command
@@ -49,3 +66,8 @@ The directed maps are authored by `MapWindowOracleFixtures` in `KhaozEngine.Worl
 Its console command `map-window-oracle-fixtures DIRECTORY` saves and reopens the fixtures. The
 `rim-ground.json` case came from seed 0. The managed tests open and validate these documents with
 the managed validator, then compare its window path to complete expansion at the same window.
+
+The replay case accepts `KE_MAP_WINDOW_ORACLE_FILE`, `KE_MAP_WINDOW_ORACLE_ASSETS`, and, optionally,
+`KE_MAP_WINDOW_ORACLE_WINDOW` as four world coordinates in minimum x, minimum z, maximum x,
+maximum z order. `KE_MAP_WINDOW_ORACLE_DRAW` supplies the draw box as minimum x, y, z followed by
+maximum x, y, z. `KE_MAP_WINDOW_ORACLE_CHANNELS` supplies the channel mask.

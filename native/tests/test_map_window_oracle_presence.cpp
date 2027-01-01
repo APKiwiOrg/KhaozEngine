@@ -62,3 +62,22 @@ TEST_CASE("a visible authored roof is present in both roof answers" *
     const auto answer = compare_presence(generated.document, window, generated.assets);
     CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
 }
+
+TEST_CASE("a body with a visible raw water region is returned" * doctest::test_suite("map_window_oracle_presence")) {
+    const auto generated = make_map(static_cast<std::uint32_t>(map_kind::water));
+    const window_case window{"raw-water", 0, scope_for(-3, -3, 3, 2, scene_channels::water)};
+    const auto answer = compare_presence(generated.document, window, generated.assets);
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+    if (!export_only())
+        CHECK(answer.compared[compared_kind::water_bodies] > 0);
+}
+
+TEST_CASE("raw foliage support generates the plants in the window" *
+          doctest::test_suite("map_window_oracle_presence")) {
+    const auto generated = make_map(static_cast<std::uint32_t>(map_kind::plants));
+    const window_case window{"raw-plants", 0, scope_for(-4.5F, -4, 3.5F, 2, scene_channels::foliage)};
+    const auto answer = compare_presence(generated.document, window, generated.assets);
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+    if (!export_only())
+        CHECK(answer.compared[compared_kind::plants] > 0);
+}

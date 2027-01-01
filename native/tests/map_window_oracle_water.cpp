@@ -1,15 +1,20 @@
 #include "map_window_oracle_water.hpp"
+#include "map_window_oracle_raw.hpp"
 
+#include "worlddata/map/space_geometry.hpp"
+#include "worlddata/map/water_body.hpp"
 #include "worlddata/map/water_scoped.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <memory_resource>
 #include <set>
 #include <sstream>
 #include <tuple>
@@ -50,6 +55,72 @@ bool same_cell(const water_resource_cell& first, const water_resource_cell& seco
     return key(first) == key(second) && std::ranges::equal(first.regions, second.regions, same_region);
 }
 
+std::optional<std::string> compare_authored_water(const scoped_scene& whole, const scene_scope& scope,
+                                                  const water_scoped_result& actual,
+                                                  const water_scoped_result& expected,
+                                                  const water_work_limits& limits) {
+    const auto& product = whole.product();
+    const auto& annotations = product.annotations().water;
+    if (!annotations)
+        return std::nullopt;
+    const authored_topology raw(product.context().source(), scope.surfaces);
+    const auto complete = product.bind_building_intent(raw.view());
+    const khaoz::fp::FpScope fp;
+    const auto rect = scene_discovery_bounds(scope);
+    water_exact_storage storage(*std::pmr::new_delete_resource());
+    const water_geometry::bounds draw{{storage.from_double(rect.min_x), storage.from_double(rect.min_z)},
+                                      {storage.from_double(rect.max_x), storage.from_double(rect.max_z)}};
+    const auto visible = [&](const water_scoped_result& answer, std::string_view id) {
+        return std::ranges::any_of(answer.visible, [&](auto index) { return answer.acquired[index].key.body == id; });
+    };
+    const auto hits = [&](const water_region_geometry& geometry) {
+        for (const auto& region : geometry.regions)
+            for (const auto& triangle : region.triangles) {
+                const auto widen = [](exact_point point) { return wide_point::from(point).xz(); };
+                const std::array polygon{widen(triangle[0]), widen(triangle[1]), widen(triangle[2])};
+                water_exact_storage scratch(*std::pmr::new_delete_resource());
+                const auto clip = water_geometry::clip_to_rect(scratch, polygon, draw);
+                if (water_geometry::signed_area(scratch, clip).sign() != 0)
+                    return true;
+            }
+        return false;
+    };
+
+    for (const auto* body : product.context().water_sources()) {
+        const bool given = visible(actual, body->id);
+        const bool wanted = visible(expected, body->id);
+        if (given && wanted)
+            continue;
+        const auto corners = std::ranges::find(annotations->corners, body->id, &effective_water_corners::id);
+        if (corners != annotations->corners.end() && !corners->points.empty()) {
+            const auto x = std::ranges::minmax(corners->points, {}, &exact_point::x);
+            const auto z = std::ranges::minmax(corners->points, {}, &exact_point::z);
+            if (x.min.x.to_double(fp) > rect.max_x || x.max.x.to_double(fp) < rect.min_x ||
+                z.min.z.to_double(fp) > rect.max_z || z.max.z.to_double(fp) < rect.min_z)
+                continue;
+        }
+        const auto transforms = product.transforms();
+        const auto at = std::ranges::find_if(
+            transforms, [&](const auto& row) { return row.kind == "WaterBody" && row.owner_id == body->id; });
+        const auto pose = at == transforms.end() ? std::nullopt : std::optional(resource_pose(at->pose));
+        const water_body_input input{*body, annotations->media, pose_ptr(pose)};
+        const auto compiled = compile_water_body(fp, complete, input, limits);
+        if (const auto* failure = std::get_if<refusal>(&compiled))
+            return "authored water " + std::string(body->id) +
+                   " refused reason=" + std::to_string(static_cast<unsigned>(failure->reason));
+        const auto& geometry = std::get<water_body_geometry>(compiled);
+        if (geometry.status != water_body_status::complete)
+            return "authored water " + std::string(body->id) + " refused " +
+                   std::string(water_body_status_name(geometry.status));
+        if (hits(geometry.regions))
+            return "missing authored water " + std::string(body->id) +
+                   (given    ? " whole"
+                    : wanted ? " narrow"
+                             : " narrow and whole");
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 std::optional<comparison> compare_water(const open_map& map, const scene_acquisition_result& narrow,
@@ -87,6 +158,8 @@ std::optional<comparison> compare_water(const open_map& map, const scene_acquisi
                                                                                   : outcome::difference,
                           text.str()};
     }
+    if (auto missing = compare_authored_water(*whole.scene, scope, actual, expected, limits))
+        return comparison{outcome::difference, std::move(*missing)};
     std::size_t row = 0;
     std::set<std::string_view> bodies;
     while (row < actual.visible.size() && row < expected.visible.size() &&

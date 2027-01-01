@@ -2003,7 +2003,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWindowOracle 12 TARGET khaoz_native_map_seed_tests --test-suite=map_window_oracle)
     khaoz_add_doctest(worlddata.MapWindowOracleSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_seeds)
-    khaoz_add_doctest(worlddata.MapWindowOraclePresence 5 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapWindowOraclePresence 7 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_presence)
     khaoz_add_doctest(worlddata.MapWindowOracleSoftOutline 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_soft_outline)

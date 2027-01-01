@@ -54,11 +54,16 @@ plant_failure scene_plant_input::prepare(const fp::FpScope& scope, plant_chunk_v
         return plant_status::capacity_exceeded;
     ++work.prepare_scopes;
     try {
-        auto acquired = kernel_.acquire(read);
-        if (const auto* failure = std::get_if<refusal>(&acquired))
-            return scope_failure(*failure);
-        acquired_ = std::get<std::shared_ptr<const scoped_acquisition>>(std::move(acquired));
-        view_ = kernel_.product_->bind_building_intent(acquired_->view());
+        if (source_) {
+            view_ = kernel_.product_->bind_building_intent(*source_);
+            view_.scope = read;
+        } else {
+            auto acquired = kernel_.acquire(read);
+            if (const auto* failure = std::get_if<refusal>(&acquired))
+                return scope_failure(*failure);
+            acquired_ = std::get<std::shared_ptr<const scoped_acquisition>>(std::move(acquired));
+            view_ = kernel_.product_->bind_building_intent(acquired_->view());
+        }
         paint_ = kernel_.paint_for(read);
         for (const auto& target : paint_)
             regions_.insert(regions_.end(), target.regions.begin(), target.regions.end());

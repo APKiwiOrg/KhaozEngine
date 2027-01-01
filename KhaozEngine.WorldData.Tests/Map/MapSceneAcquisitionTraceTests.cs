@@ -113,6 +113,17 @@ public sealed partial class MapSceneAcquisitionTraceTests
         Compare("scene-windows-tower.tsv", trace);
     }
 
+    /// <summary>A room whose ring is stored in another patch. Each window reads one of the two.</summary>
+    [Fact]
+    public void Scene_windows_over_a_room_without_its_ring()
+    {
+        var trace = new StringBuilder();
+        foreach (var (label, moves) in new[] { ("RingAway", new[] { MapScenesPartedRoom.RingAway }), ("BothAway", [MapScenesPartedRoom.RingAway, MapScenesPartedRoom.RoomUp]) })
+            Assert.All(Beside(trace, "shore", MapSurfaceIncidenceCase.Text(MapScenesPartedRoom.Build(moves).Document),
+                [(label + "OverTheRoom", MapScenesPartedRoom.OverTheRoom), (label + "OverTheRing", MapScenesPartedRoom.OverTheRing)]), status => Assert.Equal(MapSceneStatus.Corrupt, status));
+        Compare("scene-windows-parted.tsv", trace);
+    }
+
     /// <summary>The seats of plants and the window that they belong to each bring ground that the other does not find.</summary>
     [Fact]
     public void Scene_windows_with_seats_elsewhere()
@@ -133,9 +144,11 @@ public sealed partial class MapSceneAcquisitionTraceTests
     static MapSceneStatus Beside(StringBuilder trace, string map, string label, MapDocument document, MapSceneScope scope, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null) =>
         Beside(trace, map, document, [(label, scope)], full, seats).Single();
 
-    static MapSceneStatus[] Beside(StringBuilder trace, string map, MapDocument document, (string Label, MapSceneScope Scope)[] windows, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null)
+    static MapSceneStatus[] Beside(StringBuilder trace, string map, MapDocument document, (string Label, MapSceneScope Scope)[] windows, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null) =>
+        Beside(trace, map, JsonNode.Parse(MapDocumentFile.SaveText(document))!.ToJsonString(), windows, full, seats);
+
+    static MapSceneStatus[] Beside(StringBuilder trace, string map, string json, (string Label, MapSceneScope Scope)[] windows, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null)
     {
-        string json = JsonNode.Parse(MapDocumentFile.SaveText(document))!.ToJsonString();
         using var source = MapDocumentSource.FromDocument(MapDocumentFile.LoadText(json));
         var assets = MapScenesStorage.ReadAssets(Path.Combine(MapScenesStorage.Fixtures, map), source.Manifest);
         return [.. windows.Select((window, i) =>

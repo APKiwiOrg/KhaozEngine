@@ -40,11 +40,23 @@ internal static class WindowGroundFixtures
         return set;
     }
 
-    /// <summary>The rows of all cases in one map.</summary>
-    internal static MapDocument Document() => new()
+    internal static readonly MapPatchKey OfRoom = new("ground", 4, 0), OfRing = new("ground", 8, 0);
+
+    /// <summary>A row with a room in one patch and its ring in another one, each far from the other and from the western end.</summary>
+    internal static MapSurfaceSet Parted()
+    {
+        MapSurfaceSet set = Row(12);
+        MapTopologyRecord[] hall = Room("hall", 258);
+        set.Patches[OfRoom].Records.Add(hall[0]);
+        set.Patches[OfRing].Records.Add((MapPrismDomain)hall[1] with { Space = new("hall", OfRoom) });
+        return set;
+    }
+
+    /// <summary>The rows of all cases in one map, or one of the rows alone.</summary>
+    internal static MapDocument Document(MapSurfaceSet? row = null) => new()
     {
         Id = "ground", Bounds = new() { MinX = 0, MinZ = 0, MaxX = 2944, MaxZ = 64 },
-        SupportRecipe = MapSupportRecipe.AuthoredBindingsV2, ResolverIdentity = new(1, 2), Surfaces = All(),
+        SupportRecipe = MapSupportRecipe.AuthoredBindingsV2, ResolverIdentity = new(1, 2), Surfaces = row ?? All(),
         BuildingIntent = new(1, [], [], [], []) { Storeys = [new(1, "storey", "Storey", null)] },
     };
 

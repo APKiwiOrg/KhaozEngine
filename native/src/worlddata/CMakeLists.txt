@@ -1520,7 +1520,7 @@ add_subdirectory(math)
 
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp map/scene_native.cpp
-    map/window_expansion.cpp)
+    map/window_expansion.cpp map/room_rings.cpp)
 set_property(SOURCE map/scoped_acquisition.cpp map/scene_native.cpp map/window_expansion.cpp APPEND PROPERTY
     COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
@@ -1531,7 +1531,7 @@ if(BUILD_TESTING)
         --test-suite=map_acquisition_allocations)
     set_tests_properties(worlddata.MapAcquisition worlddata.MapAcquisitionSeeds worlddata.MapAcquisitionAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture acquisition-directed.tsv acquisition-seeds.tsv window-ground.json)
+    foreach(fixture acquisition-directed.tsv acquisition-seeds.tsv window-ground.json window-parted.json)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
@@ -1982,7 +1982,7 @@ if(BUILD_TESTING)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/map_scene_window_trace.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapSceneAcquisition 10 --test-suite=map_scene_acquisition)
-    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 8 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 9 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_acquisition_seeds)
     khaoz_add_doctest(worlddata.MapSceneSharedByteCeilings 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_shared_byte_ceilings)
@@ -2003,7 +2003,7 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(worlddata.MapSceneAcquisition worlddata.MapSceneAcquisitionSeeds
         worlddata.MapSceneAcquisitionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture border cave far-record ledge river rooms rows seats shore stacked tower yard damage foliage limits)
+    foreach(fixture border cave far-record ledge parted river rooms rows seats shore stacked tower yard damage foliage limits)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-windows-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-windows-${fixture}.tsv" COPYONLY)
     endforeach()

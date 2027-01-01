@@ -123,6 +123,29 @@ TEST_CASE("a wall and stairs come although both of their ends lie outside" *
     compare_stored_scenes("fixtures/map/scene-windows-tower.tsv", 6);
 }
 
+TEST_CASE("a window that reads a room without its ring or the ring alone is refused" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    constexpr auto file = "fixtures/map/scene-windows-parted.tsv";
+    compare_stored_scenes(file, 4);
+    std::string stored;
+    for (const auto& line : map_session::lines_of(file)) {
+        if (line.starts_with("M\t")) {
+            stored = line;
+            continue;
+        }
+        const auto map_row = columns<3>(stored, '\t');
+        const auto row = columns<51>(line, '\t');
+        CAPTURE(row[2]);
+        const auto map = map_trace::opened(open_map::from_memory(map_row[2]));
+        const window_scope scope(row);
+        const auto refused = acquire_scene(*map, capture(*map, map_row[1]), scope.value);
+        const auto detail = refused.detail.value_or(refusal(refusal_reason::schema_malformed));
+        CHECK(detail.reason == refusal_reason::space_prism_patch_mismatch);
+        CHECK(detail.space_id().view() == "shore-room");
+        CHECK(detail.record_id().view() == (row[2].ends_with("OverTheRing") ? "shore-room-domain" : ""));
+    }
+}
+
 TEST_CASE("seats and the window that they belong to hold the ground that each of them alone finds" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     compare_stored_scenes("fixtures/map/scene-windows-seats.tsv", 2);

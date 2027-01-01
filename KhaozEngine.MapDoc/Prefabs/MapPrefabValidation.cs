@@ -288,6 +288,9 @@ public static class MapPrefabValidation
                     throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, $"Prefab {child.Key.Kind} '{child.Key.Key}' names undeclared local {reference.Kind} '{reference.Id}'.")
                     { Child = child.Key, ChildKind = reference.Kind, EntityId = reference.Id, SubjectKind = "local annotation target" };
         }
+        foreach (var patch in asset.Children.OfType<MapPrefabRecordChild>().GroupBy(c => c.Anchor).OrderBy(p => p.Key))
+            if (MapRoomRings.Parted(patch.Key, patch.Select(c => c.Value)).FirstOrDefault() is { } parted)
+                throw MapDocumentRefusalFactory.FromFinding(parted with { Child = new(MapPrefabChildKind.Record, parted.RecordId ?? parted.SpaceId!) }, parted.Message, findings: []);
         Unique(asset.Roofs, r => (r.Scope, r.Kind, r.Id), "roof inventory");
         foreach (MapPrefabReference roof in asset.Roofs)
         {

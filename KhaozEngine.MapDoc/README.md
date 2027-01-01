@@ -101,6 +101,8 @@ agree on its height. Missing halo geometry or disagreeing neighbours refuse the 
 explicit. Upserts retain current shared-corner owners. Removing an owner or anchor requires reassignment
 of its dependants or re-anchoring of its records, respectively. Re-anchoring updates every `MapRecordRef`,
 including surface span metadata, and a Room takes its prism domain along. `MapCompositeEdit` prepares its ordered edits as one candidate.
+A Room and its prism domain are stored in one patch, so that a patch answers alone whether it has both. Any edit whose
+result parts them is refused with `SpacePrismPatchMismatch`. The steps of a composite edit may part them for a while.
 `MapConvertFinePatch` reuses `MapFinePatchConversion`, including its authored-difference policy.
 Preparation validates references, seams and owners and refreshes affected surface semantic digests.
 The effects name patches with changed payloads, patches with changes to their surface frame, role or
@@ -1330,7 +1332,7 @@ Captured attachments become asset-local materialization rows with precise rebase
 and fresh local descriptor pins. Extraction preserves edited support heights and emissions rather than reading their
 original leaf payloads. `MapPrefabAssetEdits.Replace(asset, child, remove)` prepares immutable add, replace and remove
 edits through the same captured-frame reconciliation. Value-only replacements preserve precise frames, and removal
-keeps an empty suppression row. Local history restores the captured asset snapshot and its mapping.
+keeps an empty suppression row. It takes one child, so it adds no Room, which needs its prism in the same asset. Local history restores the captured asset snapshot and its mapping.
 
 `MapInteriorEdits.Prepare` handles standalone prism domains and roof links/groups through the same complete candidate
 gate. Preparation validates authored parents, room coverage and complete effective water containment. Effects name
@@ -2444,6 +2446,7 @@ their joined diagnostic text.
 | `LegacyExteriorOpenTopRequired` | Legacy exterior coverage without an open-top upper bound | `RecordId`, `SpaceId`, `SurfaceId`, `Patch`, `FieldPath` |
 | `SurfaceLegacyRecipeRequired` | Legacy coverage or effective sampling through an incompatible lower surface recipe | `RecordId`, `SpaceId`, `SurfaceId`, `Patch`, `FieldPath` |
 | `SpacePrismParentMismatch` | A prism parent differing from its Room space's parent | `RecordId`, `SpaceId`, `RelatedRecordId`, `FieldPath` |
+| `SpacePrismPatchMismatch` | A patch or a building file that stores a Room without its prism domain, or a prism domain whose Room is stored in another patch | `SpaceId`, `Patch`, `RecordId` and `ExpectedPatch` of a prism without its Room, `Child` in a building file |
 | `SpacePrismParentCycle` | A cycle in point or wide prism parent traversal | `RecordId`, `SpaceId`, `RelatedRecordId` |
 | `SpacePrismParentFootprintMissing` | A prism's required parent without occupied geometry at the query point | `RecordId`, `SpaceId`, `RelatedRecordId` |
 | `SpacePrismSeparationInvalid` | A prism's unordered or collapsed authored or effective vertical extent | `RecordId`, `SpaceId`, `FieldPath`, submitted `MinimumNumber` and `MaximumNumber` when finite |
@@ -2460,7 +2463,7 @@ their joined diagnostic text.
 | `SpacePortalHeightInvalid` | A portal column with a nonpositive clear height | `RecordId`, `Index`, `ActualNumber` |
 | `SpaceChainUnresolved` | An unresolved chain without a specific producer finding | `RecordId`, `Patch` when known |
 | `PhysicsWallChainUnresolved` | An unresolved terrain physics wall chain without a specific producer finding | chain `RecordId` and anchor `Patch` |
-| `SpaceRoomOccupancyInvalid` | A Room with zero or multiple prism domains, an interior add targeting an occupied prism space, or occupancy through a lattice footprint | `SpaceId`, `RecordId`, `DocumentId`, `FieldPath`, `ActualCount`, `ExpectedCount` |
+| `SpaceRoomOccupancyInvalid` | A Room with multiple prism domains, an interior add targeting an occupied prism space, or occupancy through a lattice footprint | `SpaceId`, `RecordId`, `DocumentId`, `FieldPath`, `ActualCount`, `ExpectedCount` |
 | `SpaceParentCycle` | A cycle in space ancestry | `SpaceId` |
 | `SpaceAliasCycle` | A cycle in space alias traversal | `SpaceId` |
 | `GeometryVertexSequenceInvalid` | A portal interval with fewer than two vertices, seam pairs not covering both complete edge vertex sets, or strip vertices without ordered XZ correspondence | `RecordId`, `Index`, `FieldPath`, `SurfaceId`, `ActualCount`, `ExpectedCount`, `MinimumInteger` when known |
@@ -2932,7 +2935,8 @@ non-Room space uses `ReferenceKindMismatch`. A differing parent uses `SpacePrism
 `RelatedRecordId`. Frame wrappers preserve the original scalar reason and identifiers. Space listings
 retain their `SpaceId`, the portal or link `RelatedRecordId`, and the actual portal endpoint `EntityId`
 when resolved. Alias checks identify the first incompatible peer field. Room footprints use
-`SpaceRoomOccupancyInvalid` with their `RecordId`, separately from the Room prism count check.
+`SpaceRoomOccupancyInvalid` with their `RecordId`, separately from the Room prism count check. A Room
+without a prism in its patch uses `SpacePrismPatchMismatch`, and so does a prism without its Room.
 Footprints forward the original legacy-recipe finding with their existing display suffix.
 
 Bound findings identify the first incompatible lower or upper field. A missing surface uses

@@ -10,7 +10,7 @@
     <None Include="../native/tests/fixtures/json/*" Link="Fixtures/json/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/*.tsv" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/session-document.json" Link="Fixtures/map/session-document.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../native/tests/fixtures/map/window-ground.json" Link="Fixtures/map/window-ground.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/window-*.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/water-scoped-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/prefab-inventory-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/prefab-instance-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

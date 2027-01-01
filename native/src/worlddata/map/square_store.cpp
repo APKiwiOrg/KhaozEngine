@@ -28,7 +28,7 @@ folder_answer<held_piece<Content>> square_store::take(const opened_folder& map, 
     auto answer = folder_guarded(name, [&]() -> folder_answer<held_piece<Content>> {
         if (!file)
             return held_piece<Content>{};
-        return pieces_.take<Content>({name, *file, map.map().start().settings.sha256}, budget, read);
+        return pieces_.take<Content>({name, file, map.map().start().settings.sha256}, budget, read);
     });
     // How far the reading came says whether a neighbour was there, so a window without room hears the name alone.
     if (auto* failure = std::get_if<folder_failure>(&answer);
@@ -67,6 +67,26 @@ folder_answer<held_piece<ground_piece>> square_store::ground(const opened_folder
         return read_ground_piece(taken(map.map().read(name, *square.ground, own)), square.place,
                                  map.map().start().map_id, own);
     });
+}
+
+piece_key square_store::ground_key(const map_folder& map, const square_entry& square) noexcept {
+    return {{folder_kind::ground, square.place}, square.ground, map.start().settings.sha256, square.things};
+}
+
+folder_answer<held_piece<square_ground>> square_store::cached_ground(const map_folder& map, const square_entry& square,
+                                                                     folder_budget& budget) const noexcept {
+    const folder_file name{folder_kind::ground, square.place};
+    auto answer = folder_guarded(name, [&]() -> folder_answer<held_piece<square_ground>> {
+        auto decoded = decoded_.find<square_ground>(ground_key(map, square));
+        if (!decoded)
+            return held_piece<square_ground>{};
+        const auto cost = decoded->source_cost;
+        return held_piece<square_ground>(std::move(decoded), cost, budget);
+    });
+    if (auto* failure = std::get_if<folder_failure>(&answer);
+        failure != nullptr && failure->fault == folder_fault::over_budget)
+        failure->expected = square.ground;
+    return answer;
 }
 
 folder_answer<held_piece<plants_piece>> square_store::plants(const opened_folder& map, square_place region,

@@ -108,6 +108,7 @@ class folder_scene_rows {
 
     [[nodiscard]] const known_name* known(std::string_view name) const noexcept;
     [[nodiscard]] row_answer<const square_ground*> ground_named(thing_kind kind, std::string_view id);
+    [[nodiscard]] loaded_folder_piece<square_ground> decode(const loaded_square& square);
     /// Charges the lists of one kind that an answer builds. They die before the next one, so the longest ones count.
     void list_room(std::uint64_t& longest, std::uint64_t bytes);
 
@@ -115,8 +116,9 @@ class folder_scene_rows {
     folder_reading& reading_;
     folder_budget& budget_;
     row_form form_;
+    const square_store* store_;
     std::vector<map_surface> settings_floors_;
-    std::vector<std::unique_ptr<const square_ground>> grounds_;
+    std::vector<loaded_folder_piece<square_ground>> grounds_;
     floor_places places_;
     std::vector<known_name> names_;
     std::uint64_t charged_ = 0;

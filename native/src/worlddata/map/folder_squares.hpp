@@ -16,6 +16,7 @@ namespace khaoz::worlddata::map {
 
 class opened_folder;
 class square_store;
+struct square_ground;
 
 /// What a map knows about a square. Not loaded is an answer of its own, because nobody has looked.
 enum class square_state : std::uint8_t { not_loaded, empty, loaded, damaged };
@@ -27,7 +28,13 @@ struct loaded_square {
     /// Why a damaged square has no content.
     std::optional<folder_failure> damage;
     loaded_folder_piece<things_piece> things;
-    loaded_folder_piece<ground_piece> ground;
+    mutable loaded_folder_piece<ground_piece> ground;
+    mutable held_piece<square_ground> cached_ground;
+
+    void release_ground_source() const noexcept {
+        ground = {};
+        cached_ground = {};
+    }
 };
 
 /// One region whose page has been read. Its reach page and its plants are read only when somebody needs them.
@@ -92,6 +99,7 @@ class folder_squares {
     /// Every region whose page has been read.
     [[nodiscard]] std::span<const std::unique_ptr<loaded_region>> regions() const noexcept { return regions_; }
     [[nodiscard]] std::uint64_t retained_bytes() const noexcept { return retained_; }
+    [[nodiscard]] const square_store* store() const noexcept { return store_; }
 
   private:
     /// Nothing for a region without a page, in which every square is empty.

@@ -26,7 +26,7 @@ template <typename Content> class held_piece {
         const budget_room worst_moment(budget, cost.reading - std::min(cost.reading, cost.kept));
         if (!budget.charge(cost.kept))
             throw budget_exceeded{};
-        kept_ = cost.kept;
+        cost_ = cost;
     }
     /// Admits an owned piece before making it and rolls back the charge if making it fails.
     template <typename Make>
@@ -40,30 +40,31 @@ template <typename Content> class held_piece {
     held_piece& operator=(const held_piece&) = delete;
     held_piece(held_piece&& other) noexcept
         : content_(std::move(other.content_)), budget_(std::exchange(other.budget_, nullptr)),
-          kept_(std::exchange(other.kept_, 0)) {}
+          cost_(std::exchange(other.cost_, {})) {}
     held_piece& operator=(held_piece&& other) noexcept {
         held_piece taken(std::move(other));
         std::swap(content_, taken.content_);
         std::swap(budget_, taken.budget_);
-        std::swap(kept_, taken.kept_);
+        std::swap(cost_, taken.cost_);
         return *this;
     }
     ~held_piece() {
         content_.reset();
         if (budget_ != nullptr)
-            budget_->release(kept_);
+            budget_->release(cost_.kept);
     }
 
     [[nodiscard]] explicit operator bool() const noexcept { return content_ != nullptr; }
     [[nodiscard]] const Content& operator*() const noexcept { return *content_; }
     [[nodiscard]] const Content* operator->() const noexcept { return content_.get(); }
     [[nodiscard]] const Content* get() const noexcept { return content_.get(); }
-    [[nodiscard]] std::uint64_t kept() const noexcept { return kept_; }
+    [[nodiscard]] std::uint64_t kept() const noexcept { return cost_.kept; }
+    [[nodiscard]] share_cost cost() const noexcept { return cost_; }
 
   private:
     std::shared_ptr<const Content> content_;
     folder_budget* budget_ = nullptr;
-    std::uint64_t kept_ = 0;
+    share_cost cost_;
 };
 
 } // namespace khaoz::worlddata::map

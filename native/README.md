@@ -7634,6 +7634,11 @@ can be reused after a save when its name, length, hash and settings hash still m
 - **A neighbour never decides whether a window opens.** Each window charges what it would have charged alone: the most
   that reading the file takes at one moment, and then what stays of it. So two windows over one square count it twice in
   their budgets. `counts()` of the store counts it once.
+- **A decoded ground square is shared.** Its address, things and ground file references, and settings hash identify its
+  authored floors, transforms, storeys and placed patches. The floor addresses stay stable. Each window assigns its own
+  floor numbers in discovery order. Both a cold and warm window pay the peak of holding the raw file and decoding the
+  square together. They then release the raw charge and keep only the decoded charge. The source hashes and lengths stay
+  in the window's file observations.
 - **A reach page is shared while windows read it.** Its hash covers the whole file. `retained_reach_rows::keep` charges and
   copies the ordered rows and their text for the selected squares while the page is still charged. It then releases
   the page and its charge. An unread square has no view. A square that was read can have an empty view, including in

@@ -61,6 +61,8 @@ class folder_reading {
     folder_reading& operator=(const folder_reading&) = delete;
     ~folder_reading() { budget_.release(charged_); }
 
+    [[nodiscard]] const square_store* store() const noexcept { return squares_.store(); }
+    [[nodiscard]] bool finished() const noexcept { return finished_; }
     [[nodiscard]] square_state state(square_place square) const noexcept { return squares_.state(square); }
     /// The square for these parts. Nothing when it is empty, and nothing is noted while nobody has loaded it. Throws
     /// budget_exceeded, and folder_refused for a damaged square.
@@ -100,6 +102,7 @@ class folder_reading {
     std::uint64_t charged_ = 0;
     std::vector<square_read> read_;
     std::vector<asked_squares> asked_;
+    bool finished_ = false;
 };
 
 } // namespace khaoz::worlddata::map

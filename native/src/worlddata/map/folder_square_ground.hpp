@@ -1,6 +1,7 @@
 #pragma once
 
 #include "folder_pieces.hpp"
+#include "held_piece.hpp"
 #include "open_map.hpp"
 #include "resource_transforms.hpp"
 #include "scene_source.hpp"
@@ -37,15 +38,17 @@ struct square_ground {
     std::unique_ptr<const root_block> transforms;
     std::unique_ptr<const root_block> storeys;
     /// In the order of their keys.
-    std::vector<std::unique_ptr<folder_patch>> patches;
+    std::vector<std::unique_ptr<const folder_patch>> patches;
     std::uint64_t bytes = 0;
+    share_cost source_cost;
+
+    [[nodiscard]] std::uint64_t retained_bytes() const noexcept { return bytes; }
 };
 
 [[nodiscard]] const standalone_transform* transform_in(const square_ground& ground, scene_dependency_key key) noexcept;
 
-[[nodiscard]] std::unique_ptr<square_ground> decode_square_ground(square_place place, const things_piece* things,
-                                                                  const ground_piece* source, const row_form& form,
-                                                                  std::span<const map_surface> settings_floors,
-                                                                  folder_budget& budget);
+[[nodiscard]] square_ground decode_square_ground(square_place place, const things_piece* things,
+                                                 const ground_piece* source, const row_form& form,
+                                                 std::span<const map_surface> settings_floors, folder_budget& budget);
 
 } // namespace khaoz::worlddata::map

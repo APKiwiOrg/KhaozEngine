@@ -72,6 +72,14 @@ window_reply read_window(const std::shared_ptr<const folder_library>& library, c
     return reply;
 }
 
+void read_square(folder_scene_loads& window, square_place place) {
+    static_cast<void>(window.settled([&](folder_scene_rows&) -> row_answer<bool> {
+        if (window.reading().state(place) == square_state::not_loaded)
+            return not_loaded{{place}};
+        return true;
+    }));
+}
+
 } // namespace
 
 TEST_SUITE_BEGIN("map_folder_sharing");
@@ -96,7 +104,8 @@ TEST_CASE("shared windows agree with the whole map in sequence and on two thread
     second->end_reading();
     REQUIRE(second->ended() == nullptr);
 
-    const std::array overlap{open_source(library), open_source(library)};
+    const auto parallel_library = std::make_shared<const folder_library>(map.folder, map.assets);
+    const std::array overlap{open_source(parallel_library), open_source(parallel_library)};
     std::barrier ready(2);
     std::array<std::exception_ptr, 2> errors;
     const auto two_at_once = [&](std::size_t at) {
@@ -221,6 +230,96 @@ TEST_CASE("a saved revision takes precedence over a load refusal with or without
             REQUIRE(ending->detail.has_value());
             const auto detail = ending->detail.value_or(refusal(refusal_reason::out_of_memory));
             CHECK(detail.reason == refusal_reason::document_stale_window);
+            CHECK(detail.path().view() == "world.jsonl");
+        }
+    }
+}
+
+TEST_CASE("two windows use one decoded floor and each drops its source charge") {
+    constexpr square_place square{-1, -1};
+    const auto library = std::make_shared<const folder_library>("fixtures/map/format-10/yard", models_of("yard"));
+    {
+        folder_scene_loads first(library, plenty), second(library, plenty);
+        read_square(first, square);
+        const auto sources = first.files().files;
+        const auto raw = library->squares().counts();
+        const auto* decoded = first.rows().ground(square);
+        REQUIRE(decoded != nullptr);
+        REQUIRE_FALSE(decoded->floors.empty());
+        const auto files_left = library->squares().counts();
+        CHECK(files_left.bytes < raw.bytes);
+        CHECK(first.files().files == sources);
+
+        read_square(second, square);
+        CHECK(library->squares().counts() == files_left);
+        const auto* peer = second.rows().ground(square);
+        REQUIRE(peer != nullptr);
+        REQUIRE_FALSE(peer->floors.empty());
+        const auto* floor = &decoded->floors.front();
+        CHECK(floor == &peer->floors.front());
+        CHECK(first.rows().own_square(*floor) == square);
+        CHECK(second.rows().own_square(*floor) == square);
+        CHECK(first.held_bytes() == second.held_bytes());
+        CHECK(first.budget().peak() == second.budget().peak());
+        CHECK(library->squares().decoded_counts().read == 1);
+    }
+    CHECK(library->squares().decoded_counts().pieces == 0);
+    CHECK(library->squares().decoded_counts().bytes == 0);
+}
+
+TEST_CASE("changing a things file replaces the decoded floor even with identical ground bytes") {
+    constexpr square_place square{-1, -1};
+    const map_copy copy("yard");
+    const auto library = std::make_shared<const folder_library>(copy.place(), models_of("yard"));
+    folder_scene_loads first(library, plenty);
+    read_square(first, square);
+    const auto* before = first.rows().ground(square);
+    REQUIRE(before != nullptr);
+    REQUIRE_FALSE(before->floors.empty());
+
+    copy.edit("pieces/s_-1_-1.things.jsonl",
+              {R"("cellUnitMetres":{"numerator":1,)", R"("cellUnitMetres":{"numerator":2,)"});
+    folder_scene_loads second(library, plenty);
+    read_square(second, square);
+    const auto* after = second.rows().ground(square);
+    REQUIRE(after != nullptr);
+    REQUIRE_FALSE(after->floors.empty());
+    CHECK(before->floors.front().ground.frame.lattice.cell_unit_metres.numerator == 1);
+    CHECK(after->floors.front().ground.frame.lattice.cell_unit_metres.numerator == 2);
+    CHECK(library->squares().decoded_counts().pieces == 2);
+}
+
+TEST_CASE("a saved revision takes precedence over a decoded square budget refusal") {
+    constexpr square_place square{-1, -1};
+    for (const bool saved : {false, true}) {
+        CAPTURE(saved);
+        const map_copy copy("yard");
+        const auto models = models_of("yard");
+        const auto shared = std::make_shared<const folder_library>(copy.place(), models);
+        const auto alone = std::make_shared<const folder_library>(copy.place(), models);
+        folder_scene_loads neighbour(shared, plenty), cold(alone, plenty), warm(shared, plenty);
+        read_square(neighbour, square);
+        REQUIRE(neighbour.rows().ground(square) != nullptr);
+        read_square(cold, square);
+        read_square(warm, square);
+        if (saved)
+            copy.edit("pieces/s_0_-1.things.jsonl", {R"("tower")", R"("spire")"});
+
+        for (auto* window : {&cold, &warm}) {
+            auto& budget = window->budget();
+            constexpr std::uint64_t little = 8'192;
+            REQUIRE(budget.left() > little);
+            const budget_room withheld(budget, budget.left() - little);
+            const auto decode = [&] {
+                static_cast<void>(window->settled(
+                    [&](folder_scene_rows& rows) -> row_answer<const square_ground*> { return rows.ground(square); }));
+            };
+            CHECK_THROWS_AS(decode(), scene_refused);
+            const auto* ending = window->ended();
+            REQUIRE(ending != nullptr);
+            CHECK(ending->status == (saved ? scene_status::stale : scene_status::capacity_exceeded));
+            REQUIRE(ending->detail.has_value());
+            const auto detail = ending->detail.value_or(refusal(refusal_reason::out_of_memory));
             CHECK(detail.path().view() == "world.jsonl");
         }
     }

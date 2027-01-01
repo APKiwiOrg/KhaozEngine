@@ -27,6 +27,7 @@ template <typename Content> class loaded_folder_piece {
     }
     [[nodiscard]] std::uint64_t kept() const noexcept { return local_bytes() + shared_.kept(); }
     [[nodiscard]] held_piece<Content>& shared() noexcept { return shared_; }
+    [[nodiscard]] const held_piece<Content>& shared() const noexcept { return shared_; }
 
   private:
     std::unique_ptr<const Content> local_;

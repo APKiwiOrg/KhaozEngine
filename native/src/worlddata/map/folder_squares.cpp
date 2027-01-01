@@ -175,7 +175,9 @@ loaded_region* folder_squares::region_at(square_place region) {
 void folder_squares::read_content(loaded_square& square, const square_entry& entry) {
     if (store_ != nullptr) {
         square.things = loaded_folder_piece<things_piece>(taken(store_->things(*opened_, entry, budget_)));
-        square.ground = loaded_folder_piece<ground_piece>(taken(store_->ground(*opened_, entry, budget_)));
+        square.cached_ground = taken(store_->cached_ground(map_, entry, budget_));
+        if (!square.cached_ground)
+            square.ground = loaded_folder_piece<ground_piece>(taken(store_->ground(*opened_, entry, budget_)));
         return;
     }
     const auto map_id = std::string_view(map_.start().map_id);
@@ -218,14 +220,14 @@ std::optional<folder_failure> folder_squares::add_square(square_place square) {
         throw folder_refused(*damage);
     if (damage) {
         row->things = {};
-        row->ground = {};
+        row->release_ground_source();
         row->damage = damage;
     }
     // A row without a file and without a digest only says that something reaches into the square.
     const bool any = entry->things || entry->ground ||
                      std::ranges::any_of(entry->digests, [](const auto& digest) { return digest.has_value(); });
     row->state = damage ? square_state::damaged : any ? square_state::loaded : square_state::empty;
-    const auto kept = row_bytes<loaded_square> + row->things.kept() + row->ground.kept();
+    const auto kept = row_bytes<loaded_square> + row->things.kept() + row->ground.kept() + row->cached_ground.kept();
     const auto local = row_bytes<loaded_square> + row->things.local_bytes() + row->ground.local_bytes();
     squares_.insert(at_place(squares_, square), std::move(row));
     charged.keep(kept);

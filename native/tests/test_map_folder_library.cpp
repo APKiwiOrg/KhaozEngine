@@ -413,7 +413,7 @@ TEST_CASE("a map that is open is not read again while its start page stands") {
 
 TEST_CASE("of two windows that read one file at once the second takes the piece of the first") {
     const shared_pieces pieces;
-    const piece_key key{{folder_kind::things, {1, 2}}, {{}, 4}, {}};
+    const piece_key key{{folder_kind::things, {1, 2}}, file_ref{{}, 4}, {}};
     folder_budget outer, inner;
     std::optional<held_piece<word>> first;
     const auto made = [](folder_budget& own) {

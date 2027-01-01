@@ -2183,7 +2183,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderEnds 6 --test-suite=map_folder_ends)
     khaoz_add_doctest(worlddata.MapFolderOwners 13 --test-suite=map_folder_owners)
     khaoz_add_doctest(worlddata.MapFolderPlants 1 --test-suite=map_folder_plants)
-    khaoz_add_doctest(worlddata.MapFolderSharing 4 --test-suite=map_folder_sharing)
+    khaoz_add_doctest(worlddata.MapFolderSharing 7 --test-suite=map_folder_sharing)
     khaoz_add_doctest(worlddata.MapFolderWindow 25 --test-suite=map_folder_window)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp"
@@ -2199,7 +2199,7 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapFolderConvertAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapFolderMemory 22 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_folder_memory)
-    khaoz_add_doctest(worlddata.MapFolderLibraryMemory 5 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapFolderLibraryMemory 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_folder_library_memory)
     khaoz_add_doctest(worlddata.MapReachRowsMemory 4 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_reach_rows_memory)

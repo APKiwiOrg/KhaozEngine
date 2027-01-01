@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <typeindex>
 #include <utility>
 
@@ -17,8 +18,9 @@ namespace khaoz::worlddata::map {
 /// a save only the files that it has changed are others.
 struct piece_key {
     folder_file name;
-    file_ref file;
+    std::optional<file_ref> file;
     digest256 settings;
+    std::optional<file_ref> companion{};
 };
 
 struct store_counts {
@@ -51,9 +53,10 @@ class shared_pieces {
             const auto kept = made->content.retained_bytes() + room;
             found = table_->add({std::move(made), {kept, std::max(kept, own.peak())}});
         }
-        auto content = std::static_pointer_cast<const stored<Content>>(std::move(found.piece));
-        const auto* inside = &content->content;
-        return held_piece<Content>({std::move(content), inside}, found.cost, budget);
+        return held_piece<Content>(content_of<Content>(std::move(found.piece)), found.cost, budget);
+    }
+    template <typename Content> [[nodiscard]] std::shared_ptr<const Content> find(const piece_key& key) const {
+        return content_of<Content>(table_->find({key, std::type_index(typeid(Content))}).piece);
     }
     [[nodiscard]] store_counts counts() const noexcept { return table_->counts(); }
 
@@ -86,6 +89,15 @@ class shared_pieces {
             : stored_piece(key, std::move(home)), content(std::move(made)) {}
         const Content content;
     };
+    template <typename Content>
+    static std::shared_ptr<const Content> content_of(std::shared_ptr<const stored_piece> piece) noexcept {
+        if (!piece)
+            return {};
+        auto content = std::static_pointer_cast<const stored<Content>>(std::move(piece));
+        const auto* inside = &content->content;
+        return {std::move(content), inside};
+    }
+
     struct priced_piece {
         std::shared_ptr<const stored_piece> piece;
         share_cost cost;

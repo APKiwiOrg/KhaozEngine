@@ -69,6 +69,10 @@ void folder_reading::keep_reach() {
     const auto before = [](square_place a, square_place b) { return place_order(a, b) < 0; };
     std::ranges::sort(selected, before, region_of);
     squares_.keep_reach(selected);
+    if (squares_.store() != nullptr)
+        for (const auto& square : squares_.all())
+            square->release_ground_source();
+    finished_ = true;
 }
 
 std::string page_text(std::string_view name) {

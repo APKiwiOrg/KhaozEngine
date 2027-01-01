@@ -2,6 +2,7 @@
 
 #include "folder_pages.hpp"
 #include "folder_pieces.hpp"
+#include "folder_square_ground.hpp"
 #include "opened_folder.hpp"
 #include "shared_pieces.hpp"
 
@@ -30,6 +31,15 @@ class square_store {
                                                                  folder_budget& budget) const noexcept;
     [[nodiscard]] folder_answer<std::vector<name_home>> find_name(const opened_folder& map, std::string_view name,
                                                                   folder_budget& budget) const noexcept;
+    /// Holds a previously decoded square against its source-file cost until the window asks for the decode.
+    [[nodiscard]] folder_answer<held_piece<square_ground>>
+    cached_ground(const map_folder& map, const square_entry& square, folder_budget& budget) const noexcept;
+    template <typename Decode>
+    [[nodiscard]] held_piece<square_ground> decoded_ground(const map_folder& map, const square_entry& square,
+                                                           folder_budget& budget, const Decode& decode) const {
+        return decoded_.take<square_ground>(ground_key(map, square), budget, decode);
+    }
+    [[nodiscard]] store_counts decoded_counts() const noexcept { return decoded_.counts(); }
     [[nodiscard]] store_counts counts() const noexcept { return pieces_.counts(); }
 
   private:
@@ -38,7 +48,10 @@ class square_store {
                                                           const std::optional<file_ref>& file, folder_budget& budget,
                                                           const Read& read) const noexcept;
 
+    [[nodiscard]] static piece_key ground_key(const map_folder& map, const square_entry& square) noexcept;
+
     shared_pieces pieces_;
+    shared_pieces decoded_;
 };
 
 } // namespace khaoz::worlddata::map

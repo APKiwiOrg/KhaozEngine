@@ -1,4 +1,5 @@
 #include "counted_allocations.hpp"
+#include "failing_allocations.hpp"
 #include "map_both_formats.hpp"
 #include "map_window_product.hpp"
 
@@ -8,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <barrier>
 #include <cstddef>
 #include <cstdint>
@@ -180,6 +182,99 @@ TEST_CASE("each failed allocation of a second window leaves the first window who
     CHECK(fully_read);
     CHECK(first.source->files().files == files);
     CHECK(product(first, scope) == expected);
+}
+
+TEST_CASE("a failed ground decode leaves no square for the next window") {
+    constexpr square_place square{-1, -1};
+    const auto library = std::make_shared<const folder_library>("fixtures/map/format-10/yard", models_of("yard"));
+    const auto prepare = [&](folder_scene_loads& window) {
+        static_cast<void>(window.settled([&](folder_scene_rows&) -> row_answer<bool> {
+            if (window.reading().state(square) == square_state::not_loaded)
+                return not_loaded{{square}};
+            return true;
+        }));
+    };
+
+    std::unique_ptr<folder_scene_loads> first;
+    counted::fail_each_allocation(
+        [&] {
+            first = std::make_unique<folder_scene_loads>(library, plenty);
+            prepare(*first);
+        },
+        [&] {
+            const square_ground* ground = nullptr;
+            try {
+                ground = first->settled(
+                    [&](folder_scene_rows& rows) -> row_answer<const square_ground*> { return rows.ground(square); });
+            } catch (const scene_refused& failure) {
+                CHECK(failure.status == scene_status::out_of_memory);
+                CHECK(library->squares().decoded_counts().pieces == 0);
+                return true;
+            }
+            REQUIRE(ground != nullptr);
+            REQUIRE_FALSE(ground->floors.empty());
+            return false;
+        });
+    first.reset();
+    CHECK(library->squares().decoded_counts().pieces == 0);
+    folder_scene_loads peer(library, plenty);
+    prepare(peer);
+    const auto* ground = peer.rows().ground(square);
+    REQUIRE(ground != nullptr);
+    REQUIRE_FALSE(ground->floors.empty());
+    CHECK(ground->floors.front().ground.id == "ledge");
+    CHECK(library->squares().decoded_counts().pieces == 1);
+}
+
+TEST_CASE("two windows decoding the same ground at once keep one complete square") {
+    constexpr square_place place{-1, -1};
+    const auto library = std::make_shared<const folder_library>("fixtures/map/format-10/yard", models_of("yard"));
+    const auto& store = library->squares();
+    folder_budget reading;
+    const auto opened = library->open(reading);
+    REQUIRE(std::holds_alternative<held_piece<opened_folder>>(opened));
+    const auto& map = *std::get<held_piece<opened_folder>>(opened);
+    const auto page = store.region(map, region_of(place), reading);
+    REQUIRE(std::holds_alternative<held_piece<region_page>>(page));
+    REQUIRE(std::get<held_piece<region_page>>(page));
+    const auto* entry = std::get<held_piece<region_page>>(page)->square(place);
+    REQUIRE(entry != nullptr);
+
+    const auto files = store.ground(map, *entry, reading);
+    const auto things = store.things(map, *entry, reading);
+    REQUIRE(std::holds_alternative<held_piece<ground_piece>>(files));
+    REQUIRE(std::holds_alternative<held_piece<things_piece>>(things));
+    const auto& raw_ground = std::get<held_piece<ground_piece>>(files);
+    const auto& raw_things = std::get<held_piece<things_piece>>(things);
+    folder_scene_loads first(library, plenty), second(library, plenty);
+    std::array<held_piece<square_ground>, 2> grounds;
+    std::array<std::exception_ptr, 2> errors;
+    std::barrier together(2);
+    const auto decode = [&](folder_scene_loads& window, std::size_t at) {
+        try {
+            grounds[at] = store.decoded_ground(window.map(), *entry, window.budget(), [&](folder_budget& own) {
+                together.arrive_and_wait();
+                auto result = decode_square_ground(place, raw_things.get(), raw_ground.get(), map.form(),
+                                                   window.rows().settings_floors(), own);
+                result.source_cost = raw_ground.cost();
+                return result;
+            });
+        } catch (...) {
+            errors[at] = std::current_exception();
+        }
+    };
+    std::jthread peer([&] { decode(second, 1); });
+    decode(first, 0);
+    peer.join();
+    for (const auto& error : errors)
+        if (error)
+            std::rethrow_exception(error);
+    REQUIRE(grounds.front());
+    CHECK(grounds.front().get() == grounds.back().get());
+    CHECK(store.decoded_counts().read == 2);
+    CHECK(store.decoded_counts().read_twice == 1);
+    CHECK(store.decoded_counts().pieces == 1);
+    CHECK(first.held_bytes() == second.held_bytes());
 }
 
 TEST_SUITE_END();

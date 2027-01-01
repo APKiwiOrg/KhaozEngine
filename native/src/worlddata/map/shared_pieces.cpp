@@ -6,8 +6,13 @@ namespace khaoz::worlddata::map {
 
 bool shared_pieces::key_less::operator()(const typed_key& a, const typed_key& b) const noexcept {
     const auto values = [](const typed_key& key) {
-        const auto& [name, file, settings] = key.piece;
-        return std::tie(file.sha256, file.bytes, name.kind, name.place.z, name.place.x, name.n, settings, key.type);
+        static constexpr file_ref absent{};
+        const auto& [name, file, settings, companion] = key.piece;
+        const auto& first = file ? *file : absent;
+        const auto& second = companion ? *companion : absent;
+        return std::tuple_cat(std::tuple(file.has_value(), companion.has_value()),
+                              std::tie(first.sha256, first.bytes, name.kind, name.place.z, name.place.x, name.n,
+                                       settings, key.type, second.sha256, second.bytes));
     };
     return values(a) < values(b);
 }

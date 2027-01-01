@@ -34,9 +34,11 @@ LEXEME = re.compile(r'"[^"]*"|;.*|!srcloc !\d+|!\d+| ?#\d+')
 MARK = re.compile(r'("[^"]*")| ?\bstrictfp\b')
 # Clang writes this character as an escape, so it can only stand for the strict mark.
 STRICT = "\0"
+ORDER = "the order in named sections"
 FUNCTION_EDGE = re.compile(r"\n(?=define )|(?<=\n\})\n")
-SECTION = re.compile(r'.* (section "[^"]*")')
-FLOATING_POINT = re.compile(r'"[^"]*"|\b(half|bfloat|float|double|fp128|x86_fp80)\b')
+# A section has several spellings, and inline assembly can switch to one without its name.
+PLACED = re.compile(r' section "|-section(?:-name)?"=|(?<!module )\basm (?:\w+ )*"[^"]')
+FLOATING_POINT = re.compile(r'"[^"]*"|(?<![@%.$])\b(half|bfloat|float|double|fp128|x86_fp80)\b')
 
 
 class Unit:
@@ -78,6 +80,7 @@ def parts(module, kinds):
             numbered[match[1] or match[3]] = match[2] or match[4]
         else:
             lines.append(line)
+    placing = {number for number, content in numbered.items() if PLACED.search(content)}
     known = {}
 
     def meaning(match):
@@ -105,8 +108,8 @@ def parts(module, kinds):
                 name = name_of(part)
                 found[name] = found.get(name, "") + text + "\n"
                 # Code can read a section by position, so the order counts there.
-                if section := SECTION.match(part):
-                    found[section[1]] = found.get(section[1], "") + name + "\n"
+                if PLACED.search(part) or not placing.isdisjoint(re.findall(r"#\d+", part)):
+                    found[ORDER] = found.get(ORDER, "") + name + "\n"
     return found
 
 

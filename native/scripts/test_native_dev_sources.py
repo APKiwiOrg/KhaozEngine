@@ -68,7 +68,8 @@ module asm ".long 3"
 
 @"table\\01" = internal constant [1 x float] [float 1.000000e+00], align 4
 @first = constant i32 2, section "__DATA,__weights", align 4
-@second = constant i32 3, section "__DATA,__weights", align 4
+@second = constant i32 3, section "__DATA, __weights", align 4
+@third = constant i32 4, align 4 #4
 @text = private constant [32 x i8] c"#2 !srcloc !9 2 strictfp34; x\\00", align 1
 
 ; Function Attrs: mustprogress noinline strictfp
@@ -85,11 +86,22 @@ define void @empty(ptr %0) #1 {
   ret void
 }
 
+define void @fifth() {
+  call void asm sideeffect ".data\\0A.long 5", ""()
+  ret void
+}
+
+define void @sixth() {
+  call void asm sideeffect ".data\\0A.long 6", ""()
+  ret void
+}
+
 declare i32 @sample() #2
 
 attributes #1 = { mustprogress noinline strictfp "use-soft-float"="false" }
 attributes #2 = { mustprogress noinline "use-soft-float"="false" }
 attributes #3 = { strictfp }
+attributes #4 = { "data-section"="__DATA,__weights" }
 
 !7 = !{!"int", !10}
 !8 = !{i64 7525114}
@@ -398,14 +410,13 @@ class DevSourceCheck(unittest.TestCase):
 
     def test_the_strict_check_finds_every_change_but_a_mark_on_what_holds_no_floating_point_value(self):
         strict_header = import_module("check-native-strict-header")
-        over, empty = re.findall(r"^define .*?^}\n", MODULE, re.S | re.M)
-        table, *placed = re.findall(r'^@(?:"table|first|second).*', MODULE, re.M)
-        placed = "\n".join(placed)
+        over, empty, fifth, sixth = re.findall(r"^define .*?^}\n", MODULE, re.S | re.M)
+        table, first, second, third = re.findall(r'^@(?:"table|first|second|third).*', MODULE, re.M)
         order = 'module asm ".long 2"\nmodule asm ".long 3"'
         for change, old, new, named in (
             ("a position in the source", "i64 7525114", "i64 75", []),
             ("a comment", "; Function Attrs: mustprogress", "; Function Attrs:", []),
-            ("another number of a group", " #2", " #4", []),
+            ("another number of a group", " #2", " #5", []),
             ("another number of a node", "!7", "!12", []),
             ("another order of functions", f"{over}\n{empty}", f"{empty}\n{over}", []),
             ("no mark and no value", empty, empty.replace("#1", "#2").replace(" #3", ""), []),
@@ -425,8 +436,10 @@ class DevSourceCheck(unittest.TestCase):
             ("a range", "i32 0, i32 4", "i32 0, i32 8", ["over"]),
             ("the order of assembly", order, "\n".join(reversed(order.split("\n"))), ["module asm"]),
             ("assembly that is there twice", order, f"{order}\n{order}", ["module asm"]),
-            ("the order in a section", placed, "\n".join(reversed(placed.split("\n"))), ['section "__DATA,__weights"']),
-            ("the order of values", f"{table}\n{placed}", f"{placed}\n{table}", []),
+            ("the order in a section", f"{first}\n{second}", f"{second}\n{first}", [strict_header.ORDER]),
+            ("the order in a section of a pragma", f"{second}\n{third}", f"{third}\n{second}", [strict_header.ORDER]),
+            ("the order of inline assembly", f"{fifth}\n{sixth}", f"{sixth}\n{fifth}", [strict_header.ORDER]),
+            ("the order of values", f"{table}\n{first}", f"{first}\n{table}", []),
             ("a function on one side", "@empty", "@other", ["empty", "other"]),
         ):
             with self.subTest(change):
@@ -467,7 +480,7 @@ class DevSourceCheck(unittest.TestCase):
         self.write({"unit5.cpp": "int unit5() { return row_list{2}.size(); }\n"})
         self.assertEqual((1, {("src/unit5.cpp", "")}, UNITS), self.compare_strict())
         self.restore()
-        self.write(dict.fromkeys(("unit4.cpp", "unit8.cpp"), 'const char* nothing() { return "float"; }\n'))
+        self.write(dict.fromkeys(("unit4.cpp", "unit8.cpp"), 'int half; const char* nothing() { return "float"; }\n'))
         self.assertEqual((1, {("src/unit0.cpp", "")}, UNITS), self.compare_strict())
 
     def test_the_precompiled_header_leaves_the_machine_code_unchanged(self):

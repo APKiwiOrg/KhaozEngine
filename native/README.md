@@ -204,11 +204,12 @@ library.
 
 [`check-native-strict-header.py`](scripts/check-native-strict-header.py) holds that to such functions. It compiles every
 such source with and without its header and compares what Clang hands to its optimizer. Every function, constant, type
-and attribute has to be the same. Their order counts only inside a named section, where code can read by position. Only
-a function that holds no floating point value may have another strict mark. The check takes the sources from the compile
-commands of the build, so a source that gets the option later is compared too, and it lists those that have the option
-and no header. It runs for every domain in the [nightly Mac run](../docs/CROSS-PLATFORM.md#nightly-mac-run). By hand it
-takes a configured dev build. All sources take several minutes there, so name those that you changed:
+and attribute has to be the same. Their order counts only among those that name a section or hold inline assembly,
+because code can read a section by position. Only a function that holds no floating point value may have another strict
+mark. The check takes the sources from the compile commands of the build, so a source that gets the option later is
+compared too, and it lists those that have the option and no header. It runs for every domain in the
+[nightly Mac run](../docs/CROSS-PLATFORM.md#nightly-mac-run). By hand it takes a configured dev build. All sources take
+several minutes there, so name those that you changed:
 
 ```sh
 python3 -B scripts/check-native-strict-header.py src/worlddata/map/scene_foliage_capture.cpp

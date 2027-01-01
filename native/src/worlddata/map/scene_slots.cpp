@@ -91,7 +91,8 @@ void scene_slots::bounds(const fp::FpScope& scope, const scene_built_footprint& 
     std::vector<effective_surface> asked;
     asked.reserve(footprint.bounds.size());
     for (const auto id : footprint.bounds)
-        asked.push_back(scene_surface(*ground_, *lease_, id));
+        if (!id.empty())
+            asked.push_back(scene_surface(*ground_, *lease_, id));
     bounds(scope, lattice, footprint.lattice, footprint.cells, asked);
 }
 

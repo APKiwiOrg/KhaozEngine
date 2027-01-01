@@ -126,25 +126,30 @@ class scene_owner_capture::owner_rows {
 
     void add_frame(std::string_view id, const prefab_frame& frame) {
         const auto rows = frame.row_direction == "NegativeZ" ? row_direction::negative_z : row_direction::positive_z;
-        if (const ground_frame cells{{frame.cell_unit, frame.height_unit, rows}, 0}; !is_imported_frame(cells))
+        if (const ground_frame cells{{frame.cell_unit, frame.height_unit, rows}, 0}; !is_imported_frame(cells)) {
+            constexpr std::uint64_t frame_row = 96;
+            capture_.scan_.count_footprint(frame_row);
             capture_.frames_.try_emplace(id, cells);
+        }
     }
 
     void add_footprint(std::string_view id, const space_footprint& footprint) {
-        std::vector<std::string_view> bounds;
-        for (const auto* bound : {&footprint.lower, &footprint.upper})
-            if (bound->surface_id && capture_.lease_.surface(*bound->surface_id))
-                bounds.push_back(capture_.output_.text(*bound->surface_id));
-        if (bounds.empty())
+        const auto ground = [&](const bound_ref& bound) {
+            return bound.surface_id && capture_.lease_.surface(*bound.surface_id)
+                       ? capture_.output_.text(*bound.surface_id)
+                       : std::string_view{};
+        };
+        const std::array bounds{ground(footprint.lower), ground(footprint.upper)};
+        if (bounds[0].empty() && bounds[1].empty())
             return;
-        if (owner_.footprints.empty())
-            capture_.with_footprints_.push_back(&owner_);
+        // A full list of footprints grows to twice its size.
+        capture_.scan_.count_footprint(2 * sizeof(scene_built_footprint) + footprint.slot_cells.size_bytes());
         auto& added = owner_.footprints.emplace_back();
         added.id = id;
         added.lattice = footprint.lattice;
         added.lattice.surface_id = capture_.output_.text(footprint.lattice.surface_id);
         added.cells.assign(footprint.slot_cells.begin(), footprint.slot_cells.end());
-        added.bounds = std::move(bounds);
+        added.bounds = bounds;
     }
 
     void finish() {
@@ -379,8 +384,8 @@ void scene_owner_capture::add_globals(const scene_owners::record_places& records
 }
 
 void scene_owner_capture::place_footprints() {
-    for (auto* owner : with_footprints_)
-        for (auto& footprint : owner->footprints) {
+    for (auto& [id, owner] : output_.owners)
+        for (auto& footprint : owner.footprints) {
             const auto name = footprint.lattice.surface_id;
             if (const auto cells = frames_.find(name); cells != frames_.end())
                 footprint.frame = cells->second;

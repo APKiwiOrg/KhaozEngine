@@ -1,5 +1,6 @@
 #include "counted_allocations.hpp"
 #include "failing_allocations.hpp"
+#include "map_open_folder.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/asset_manifest.hpp"
 #include "worlddata/map/plant_compact_budget.hpp"
@@ -15,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -81,6 +83,45 @@ TEST_CASE("the index of the roof names keeps each text once and counts it" *
     constexpr std::size_t row = 256;
     CHECK(counted::peak_bytes() - before <=
           static_cast<std::ptrdiff_t>(charged.roof_name_bytes) + static_cast<std::ptrdiff_t>(texts.size() * row));
+}
+
+TEST_CASE("a map counts what it keeps of a room of a building that ends at its ground" *
+          doctest::test_suite("map_scene_generation_allocations")) {
+    std::ifstream file("fixtures/map/scene-windows-slots.tsv");
+    std::string cellar;
+    for (std::string line; cellar.empty() && std::getline(file, line);)
+        if (constexpr std::string_view start = "M\tyard\t";
+            line.starts_with(start) && line.find("cellar-cells") != std::string::npos)
+            cellar = line.substr(start.size());
+    constexpr std::string_view one_cell = "\"slotCells\":[0]";
+    const auto place = cellar.find(one_cell);
+    REQUIRE(place != std::string::npos);
+
+    struct kept {
+        std::int64_t counted;
+        std::int64_t held;
+    };
+    const auto capture = [&](int cells) {
+        std::string list = "\"slotCells\":[0";
+        for (int cell = 1; cell < cells; ++cell)
+            list += "," + std::to_string(cell);
+        auto text = cellar;
+        text.replace(place, one_cell.size(), list + "]");
+        const auto map = map_trace::opened(open_map::from_memory(text));
+        const auto verified = verify_assets(source(*map->lease().picture().root, "yard"));
+        REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+        const auto assets = std::get<std::shared_ptr<const verified_assets>>(verified);
+        const auto before = counted::live_bytes();
+        const auto result = scene_generation::capture(*map, assets);
+        REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(result));
+        const auto held = static_cast<std::int64_t>(counted::live_bytes() - before);
+        return kept{std::get<std::shared_ptr<const scene_generation>>(result)->work().footprint_bytes, held};
+    };
+    static_cast<void>(capture(1));
+    const auto small = capture(1), large = capture(2000);
+    CHECK(small.counted > 0);
+    CHECK(large.held > small.held);
+    CHECK(large.counted - small.counted >= large.held - small.held);
 }
 
 TEST_CASE("a refused capture drops its draft and the same map can be captured again" *

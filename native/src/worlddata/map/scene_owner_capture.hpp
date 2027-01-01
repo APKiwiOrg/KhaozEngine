@@ -47,7 +47,6 @@ class scene_owner_capture {
     std::map<std::string_view, std::vector<const standalone_transform*>, ordinal_less> poses_by_owner_;
     std::map<std::string_view, std::vector<const prefab_attachment_transfer*>, ordinal_less> attachments_;
     std::vector<external_light> lights_;
-    std::vector<scene_owner*> with_footprints_;
     // Floors of buildings whose cells differ from the usual ones.
     std::map<std::string_view, ground_frame, ordinal_less> frames_;
     scene_roof_names roof_names_;

@@ -31,7 +31,7 @@ def header_arguments(arguments, clang_tidy):
     if entry is None or "arguments" not in entry:
         return []
     shared = _options(entry)
-    if sum(name.endswith(".cpp") and _options(other) == shared for name, other in entries.items()) < FEWEST:
+    if sum(name.endswith(".cpp") and "arguments" in other and _options(other) == shared for name, other in entries.items()) < FEWEST:
         return []
     header = _make(folder, shared, clang)
     return [f"--extra-arg={word}" for word in ("-include-pch", header)] if header else []
@@ -39,7 +39,7 @@ def header_arguments(arguments, clang_tidy):
 
 def _options(entry):
     """The options of a source that decide how the standard library parses."""
-    words, options = iter(entry.get("arguments", [""])[1:]), []
+    words, options = iter(entry["arguments"][1:]), []
     for word in words:
         if word in ("-o", "-isystem"):
             next(words)
@@ -52,7 +52,7 @@ def _make(folder, options, clang):
     """Return the header for these options and this clang, and make it when it is not there yet."""
     group, library = _digest([str(clang), options]), []
     # clang refuses a header when one of its files has another time than it had then, even with the same contents.
-    made_from = [str(HEADER), _state(HEADER), _state(clang)]
+    made_from = [str(HEADER), HEADER.read_text(encoding="utf-8"), _state(HEADER), _state(clang)]
     if "-isysroot" in options:
         sdk = Path(options[options.index("-isysroot") + 1])
         # clang prefers the C++ library beside it, and clang-tidy reads the one of the SDK.

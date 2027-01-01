@@ -158,11 +158,12 @@ the C++ library of the SDK, which clang-tidy reads too. It stays in the `lint` f
 options. One source then reads about 90 headers and not 1,000. Without a `clang` there, as with the Python package of
 clang-tidy, the lint parses each header.
 
-The header brings all names and macros of these headers into the source, as in the dev build. So a missing include stays
-hidden, a name of our own can clash with one that the source does not include, and an `#ifdef` on a macro of the library
-can take another branch. `--without-header` leaves it out. A final gate lints that way, because nobody else lints what
-only a Mac compiles, and `Test: native-tidy` of Product CI never gets a header. `test_lint_header.py` compares the
-findings on planted faults, on a Mac alone, since Product CI has no `clang` beside clang-tidy.
+The header brings all names and macros of these headers into the source, as in the dev build. A name of our own can clash
+with one of them, so a lint that finds something runs again without the header, and only that counts. Two things stay
+hidden: a missing include, and what stands in an `#ifdef` branch that a macro of the library turns off. `--without-header`
+leaves the header out. A final gate lints that way, because nobody else lints what only a Mac compiles, and
+`Test: native-tidy` of Product CI never gets a header. `test_lint_header.py` lints with and without one, which Product CI
+skips because it has no `clang` beside clang-tidy.
 
 `custom-size-into-fewer-bits` finds a `size_t` that goes into fewer bits without a cast. MSVC refuses it (C4267), also
 for a constant such as the size of a `std::array`, where `-Wshorten-64-to-32` keeps silent. Write the cast. Where a size

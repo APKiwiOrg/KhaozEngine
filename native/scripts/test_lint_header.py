@@ -73,14 +73,17 @@ class LintHeader(unittest.TestCase):
         new = self.header(database, "0.cpp")
         self.assertEqual(([new], False), (list(database.glob("*.pch")), old == new))
 
-    def test_a_header_file_with_another_time_is_parsed_again(self):
+    def test_a_header_file_with_another_time_or_text_is_parsed_again(self):
         text = self.folder / "standard.hpp"
         text.write_text("#include <map>\n", encoding="utf-8")
         database = self.database({f"{number}.cpp": [] for number in range(FEWEST)})
         with mock.patch.object(lint_header, "HEADER", text):
             old = self.header(database, "0.cpp")
             os.utime(text, (1, 1))
-            self.assertNotEqual(old, self.header(database, "0.cpp"))
+            touched = self.header(database, "0.cpp")
+            text.write_text("#include <set>\n", encoding="utf-8")
+            os.utime(text, (1, 1))
+            self.assertEqual(3, len({old, touched, self.header(database, "0.cpp")}))
 
     def test_a_clang_that_fails_leaves_the_lint_without_a_header_and_says_so(self):
         database = self.database({f"{number}.cpp": [] for number in range(FEWEST)})
@@ -105,8 +108,14 @@ class LintHeader(unittest.TestCase):
         self.assertEqual(plain, self.lint(SOURCE))
 
     @unittest.skipUnless(CLANG_BESIDE, "no clang beside clang-tidy")
+    def test_a_name_that_only_the_header_declares_is_no_finding(self):
+        # The header brings remove() of the C library.
+        self.assertEqual((0, ""), self.lint("namespace\n{\nbool remove = false;\n}\nbool pending() { return remove; }\n"))
+
+    @unittest.skipUnless(CLANG_BESIDE, "no clang beside clang-tidy")
     def test_the_header_hides_a_missing_include_and_a_final_gate_lints_without_it(self):
-        missing = "std::map<int, int> rows;\n"
+        # <deque> differs between the C++ libraries of LLVM and of the SDK, and a clash would bring the plain lint.
+        missing = "#include <deque>\n\nstd::map<int, int> rows;\n"
         self.assertEqual((0, ""), self.lint(missing))
         code, output = self.lint(missing, "--without-header")
         self.assertNotEqual(0, code)

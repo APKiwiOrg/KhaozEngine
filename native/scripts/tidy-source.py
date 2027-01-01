@@ -39,27 +39,38 @@ def says_noexcept(source, line, column):
     return True
 
 
-def report(output):
-    """Print what clang-tidy found, without the functions that are not written noexcept, and count the others of that rule."""
-    shown, found = True, 0
+def findings(output):
+    """Return what clang-tidy found, without the functions that are not written noexcept, and the number of others of that rule."""
+    shown, found, rows = True, 0, []
     for row in output.splitlines(keepends=True):
         if hit := DIAGNOSTIC.match(row):
             written = row.rstrip().endswith(WRITTEN)
             shown = not written or says_noexcept(Path(os.fsdecode(hit["file"])).read_bytes(), int(hit["line"]), int(hit["column"]))
             found += written and shown
         if shown:
-            sys.stdout.buffer.write(row)
-    return found
+            rows.append(row)
+    return b"".join(rows), found
+
+
+def lint(command):
+    """Run clang-tidy, and return its exit code, what it found and what it said about the run."""
+    result = subprocess.run(command, capture_output=True)
+    text, found = findings(result.stdout)
+    return result.returncode or int(found > 0), text, result.stderr
 
 
 def main():
     tidy = os.environ.get("CLANG_TIDY", "clang-tidy")
     arguments = [word for word in sys.argv[1:] if word != WITHOUT_HEADER]
     header = [] if WITHOUT_HEADER in sys.argv else header_arguments(arguments, tidy)
-    command = [tidy, OWN_RULES, "-quiet", f"--config-file={CONFIGURATION}", *header, *arguments]
-    result = subprocess.run(command, stdout=subprocess.PIPE)
-    found = report(result.stdout)
-    return result.returncode or int(found > 0)
+    command = [tidy, OWN_RULES, "-quiet", f"--config-file={CONFIGURATION}"]
+    code, text, told = lint([*command, *header, *arguments])
+    if code and header:
+        # A name or macro that only the header brings can be at fault, so a finding counts without it alone.
+        code, text, told = lint([*command, *arguments])
+    sys.stdout.buffer.write(text)
+    sys.stderr.buffer.write(told)
+    return code
 
 
 if __name__ == "__main__":

@@ -146,7 +146,7 @@ TEST_CASE("renaming a model support changes its solid digest" * doctest::test_su
     CHECK(before.asset_solid("deck") != after.asset_solid("deck"));
 }
 
-TEST_CASE("a window reads a roof group from its rooms without an owner" * doctest::test_suite("map_random_contracts")) {
+TEST_CASE("a window has no roof group that nobody names" * doctest::test_suite("map_random_contracts")) {
     const auto sample = row::read(map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json"));
     auto document = world(sample, 79).rows();
     const old_map before(document.json());
@@ -154,7 +154,9 @@ TEST_CASE("a window reads a roof group from its rooms without an owner" * doctes
     REQUIRE(std::erase_if(groups, [](const row& group) { return group.get("id").text() == "ground-rooms"; }) == 1);
     const old_map after(document.json(), {}, before.models());
     std::string expanded_before, expanded_after;
-    CHECK(before.window({0, -1}, nullptr, &expanded_before) != after.window({0, -1}, nullptr, &expanded_after));
+    CHECK(before.window({0, -1}, nullptr, &expanded_before) == after.window({0, -1}, nullptr, &expanded_after));
+    // Format 9 shows the group at the patch of its room.
+    CHECK(expanded_before != expanded_after);
 }
 
 } // namespace

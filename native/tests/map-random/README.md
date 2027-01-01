@@ -27,7 +27,7 @@ even when a format 9 window refuses. An unchanged authored document
 does not trigger an invalidation check. The final hand edit checks the
 expected result in both formats.
 
-Parts 0 to 2 require complete regular windows. Part 3 expects 42
+Parts 0 to 2 require complete regular windows. Part 3 expects 28
 `AcquisitionIncomplete` refusals with a typed `MaxPageReads` limit. The edit
 table identifies the old and new subjects of each operation. A required edit
 must change a complete window. Six edits in seed 47 carry exact allowances
@@ -53,18 +53,17 @@ Each part checks the SHA-256 of its generated documents in seed and edit
 order, including the deliberate final states, with a newline after each
 document.
 
-The directed ground strip covers [#2570](https://github.com/APKiwiOrg/KhaozEngine/issues/2570).
-Twelve touching footprints in separate patches currently refuse at
-`MaxRecordDepth`. The edit witness counts native patches brought in solely by
-adjacency under `groundChain`. It compares the patches intersecting the
-window or needed by an explicit name or seat.
-Format 9 searches native ground one cell beyond the window, so removing the
-adjacency filter must preserve digests from the neighbouring squares that this
-search reaches.
+The directed ground strip has twelve touching footprints in separate patches.
+A window stops at the neighbours of the patches that it meets, as
+[#2570](https://github.com/APKiwiOrg/KhaozEngine/issues/2570) asks for. The edit
+witness counts native patches brought in solely by adjacency under
+`groundChain`. It compares the patches intersecting the window or needed by an
+explicit name or seat. Format 9 searches native ground one cell beyond the
+window, so these patches are not part of what a window has to answer for.
 
-The witness keeps roof groups of native rooms in the windows their patches
-reach. Groups with owner edges enter through their named owners. A directed
-case removes an ownerless group and checks the room's window.
+The witness of a window has a roof group only when a link or a building of one
+of its rooms brings it in, as in a folder map. A directed case removes a group
+that nobody names: the witness stays, and the window of format 9 changes.
 
 The scheduled edits move and lift an authored floor, reshape ground beside
 a square edge and corner, and move, raise and reshape water. They also move

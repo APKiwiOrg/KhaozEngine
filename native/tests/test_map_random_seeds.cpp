@@ -754,22 +754,16 @@ void print_report(const shard_report& report, std::uint64_t first, std::uint64_t
     std::cout << '\n';
 }
 
-TEST_CASE("a strip of touching ground patches reaches the record depth limit" *
+TEST_CASE("a window over a strip of touching ground patches stops at their neighbours" *
           doctest::test_suite("map_random_contracts")) {
     const auto sample = map_random::row::read(map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json"));
     const map_random::old_map strip(map_random::ground_strip(sample).json());
-    try {
-        static_cast<void>(strip.window({0, -1}));
-    } catch (const map_random::window_refusal& failure) {
-        if (const auto& reason = failure.reason) {
-            CHECK(reason->reason == refusal_reason::work_capacity_exceeded);
-            CHECK(reason->budget().view() == "MaxRecordDepth");
-            CHECK(reason->actual_count() == 9);
-            CHECK(reason->limit() == 8);
-            return;
-        }
-    }
-    FAIL("The ground strip did not give a typed refusal");
+    std::string beside;
+    static_cast<void>(strip.window({0, -1}, &beside));
+    CAPTURE(beside);
+    // The window looks one cell beyond its edge, so it meets the second patch, which touches the third one.
+    CHECK(beside.find("exterior/2/0:") != std::string::npos);
+    CHECK(beside.find("exterior/3/0:") == std::string::npos);
 }
 
 void run_shard(std::uint64_t shard) {
@@ -796,7 +790,7 @@ void run_shard(std::uint64_t shard) {
                  std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start));
     CHECK((report.checked_windows > 0 || (only && !report.damaged.empty())));
     if (!only) {
-        CHECK_MESSAGE(report.refused_windows == (shard == 3 ? 42 : 0),
+        CHECK_MESSAGE(report.refused_windows == (shard == 3 ? 28 : 0),
                       report.refused_windows << " of " << report.checked_windows << " regular windows refused");
         CHECK(report.excused_edits == (shard == 3 ? map_random::accepted_edit_refusals.size() : 0));
         CHECK(hex_text(report.documents.digest()) == map_random::document_hashes.at(shard));

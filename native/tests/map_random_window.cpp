@@ -85,29 +85,6 @@ struct record_requests {
 
 using patch_names = std::set<std::string, ordinal_less>;
 
-bool ownerless_group_meets(const scene_generation& generation, const scene_resource& group, scene_box window) {
-    if (group.key.kind != "RoofGroup" || !group.owner)
-        return false;
-    const auto owner = generation.contents().owners.find(*group.owner);
-    if (owner == generation.contents().owners.end() || !owner->second.owner_edges.empty())
-        return false;
-    std::optional<scene_box> bounds;
-    for (const auto room : group.dependencies) {
-        if (room.kind != "Record")
-            continue;
-        const auto native = generation.native().records.find(room.id);
-        if (native == generation.native().records.end())
-            continue;
-        const auto patch = generation.contents().rows.find({"Patch", scene_patch_id(native->second)});
-        if (patch == generation.contents().rows.end())
-            continue;
-        if (const auto& area = patch->second.bounds; area)
-            bounds = bounds ? scene_union(*bounds, *area) : *area;
-    }
-    return bounds && bounds->min_x <= window.max_x && bounds->max_x >= window.min_x && bounds->min_z <= window.max_z &&
-           bounds->max_z >= window.min_z;
-}
-
 patch_names needed_patches(const scene_generation& generation, const scene_demand_result& demand) {
     patch_names selected;
     std::vector<patch_key_view> pending;
@@ -157,11 +134,8 @@ scene_demand_result demand_for(const open_map& map, const std::shared_ptr<const 
                                                   row.key.kind == "Storey";
                                        }};
     std::uint64_t visited = 0;
-    auto explicit_roots =
+    const auto explicit_roots =
         generation->spatial().query(scene_discovery_bounds(scope), annotations, generation->metadata().size(), visited);
-    for (const auto* row : generation->metadata())
-        if (ownerless_group_meets(*generation, *row, scene_discovery_bounds(scope)))
-            explicit_roots.push_back(row->key);
     auto filtered = scope;
     const auto channels =
         static_cast<unsigned>(filtered.channels) & ~static_cast<unsigned>(scene_channels::annotations);
@@ -311,7 +285,7 @@ std::string old_map::window(square place, std::string* ground_chain, std::string
     if (!roof_expansion)
         return ordinary;
 
-    // Roof links and groups enter through named owners, without seeding discovery from a fallback box.
+    // A window of a folder map has a roof link or a group only through a thing that names it.
     *roof_expansion = std::move(ordinary);
     const auto filtered = demand_for(*map_, generation_, request, true);
     if (filtered.status != scene_status::ready)

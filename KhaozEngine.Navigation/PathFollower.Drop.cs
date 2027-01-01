@@ -55,8 +55,6 @@ public sealed partial class PathFollower
         if (_drop is null) throw new InvalidOperationException("No active Drop to complete.");
         _index++;
         EndDrop();
-        // A goal that moved during the run was asked for from there.
-        CancelPlanning();
     }
 
     bool HasPendingDrop()

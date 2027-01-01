@@ -143,7 +143,7 @@ public sealed partial class MoveToRange
         if (_stalled) return Hold(RangeMoveStatus.Blocked);
         Vector3 feet = Feet(body, tuning);
         PathFollowOutput route = preparingDrop
-            ? PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius)
+            ? PrepareDrop<TPlanning>(body, tuning, run, dt, context, playerInput, feet, goal)
             : _follower.TickRegion<TPlanning>(feet, goal, tuning.CapsuleRadius, followerDt);
         if (route.State == PathFollowState.Dropping)
         {

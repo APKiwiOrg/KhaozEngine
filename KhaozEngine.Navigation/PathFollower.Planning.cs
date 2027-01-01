@@ -136,17 +136,7 @@ public sealed partial class PathFollower
             // Even its final slice holds. The next owner call decides whether to adopt.
             if (_config.Planning is not null || request.Result is null) return false;
         }
-        // The body of a run has left the start of its question, which a route over the same edge does not need.
-        if (_runs && request.Result is { IsCurrent: true } next)
-        {
-            if (StaysOnDrop(next, out _, out _))
-            {
-                Adopt(next);
-                return true;
-            }
-            _runs = false;
-        }
-        if (!_runs && request.Result is { } path)
+        if (request.Result is { } path)
         {
             NavRouteAnswer serves = Serves(request, path, position);
             if (serves == NavRouteAnswer.Yes)

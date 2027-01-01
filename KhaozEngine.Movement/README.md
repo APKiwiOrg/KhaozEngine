@@ -563,7 +563,7 @@ From about half the body's height on it can stop on a waypoint until they come n
   a new hold and goes on while the route is still current. Otherwise it is given up, and the mover plans from where the
   body stands, near the edge with the way [back from it](#back-from-an-edge) first. A goal that moves during the run
   brings a new route. When that one leads over the same edge first, the run goes on with a hold on the blocks of the
-  new route. The loader waits for what falling bodies
+  new route. Until the answer is there the body stands and holds nothing. The loader waits for what falling bodies
   hold once their old blocks fill the budget. So a host that stops ticking a mover on its way down calls `Reset` or lets
   go of the mover.
 - A route down a slope, which the blocks can hold all the same, is refused with `UnsupportedTransition`.
@@ -626,8 +626,11 @@ A target that moves past retarget tolerance refreshes at the Drop source and thr
 rooted holds and the supported launch prefix, even inside the cooldown. Current range membership cancels preparation
 without acknowledging an untraversed Drop. Refresh uses the follower's single query site and retains the fresh
 result's ordinary cooldown. A replacement without that Drop releases its preparation. A body that already runs for an
-edge goes on with its run when the same Drop comes first on the new route, and while a fixed-quota question about the
-new goal is pending. Otherwise a goal that moves all the time would call it back from every run. The first command that
+edge goes on with its run when the same Drop comes first on the new route. Otherwise a goal that moves all the time would
+call it back from every run. While the question about the new goal is open the body stands still, and when the answer
+leads over the same edge the run is proved anew from where it stands. With fixed-quota planning that question comes
+before the step that leaves the ground, because the body can go back from every earlier one. So a goal that moves all the
+time costs a run one question, and nobody leaves the ground for a goal that is no longer its own. The first command that
 enters certified descent commits the transition, including steep sliding. Its source and landing remain fixed
 through the supported lower fringe until terminal Hold. Refresh still requires ordinary raw admission at the
 actual supported pose or a way [back from an edge](#back-from-an-edge). A prefix with neither can return Unreachable and

@@ -160,8 +160,9 @@ the follower's single query site, even inside cooldown. Membership or a replacem
 untraversed preparation without calling `CompleteDrop()`. An unchanged Drop retains its prepared state and preview.
 A refreshed Drop keeps the ordinary cooldown and locks normally. A body in the run of a sharp Drop keeps its preview
 and goes on when the same Drop comes first on the refreshed route, because a goal that moves all the time would
-otherwise call it back from every run. A refresh from a place near the edge that no stand admits begins with the
-[way back from the edge](../../KhaozEngine.Movement/README.md#back-from-an-edge). Without one it returns Unreachable and
+otherwise call it back from every run. It stands still while that question is open, and its run is then proved anew from
+where it stands. A question in slices comes before the step that leaves the ground. A refresh from a place near the
+edge that no stand admits begins with the [way back from the edge](../../KhaozEngine.Movement/README.md#back-from-an-edge). Without one it returns Unreachable and
 cancels preparation. It never borrows the old source node as a substitute query origin. Each tick queries at most once. The first command
 whose proved step enters certified descent, including steep sliding or a same-tick fall and landing, commits the
 transition through the supported lower fringe until terminal Hold. Unsupported

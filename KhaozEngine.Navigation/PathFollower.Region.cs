@@ -102,7 +102,7 @@ public sealed partial class PathFollower
         bool replanned;
         if (typeof(TPlanning) == typeof(IncrementalPlanning) && region is not null && _request is not null)
         {
-            if (!ContinuePlanning(position, region, agentRadius)) return GoOnWhilePlanning();
+            if (!ContinuePlanning(position, region, agentRadius)) return HoldForPlanning();
             pointIntentMatches = replanned = true;
             goto FollowRoute;
         }
@@ -119,8 +119,7 @@ public sealed partial class PathFollower
 
         bool needsPlan = _path is null
             || _index >= _path.Waypoints.Count
-            || Vector2.Distance(goalXz, _plannedGoalXz) > _config.GoalRetargetTolerance
-            || MathF.Abs(goal.Y - _plannedGoalY) > _config.GoalRetargetVerticalTolerance
+            || HasMoved(goal)
             || completeAtTerminal
             || DistanceToActiveCorridor(posXz) > _config.CorridorTolerance;
 
@@ -134,7 +133,7 @@ public sealed partial class PathFollower
         {
             if (typeof(TPlanning) == typeof(IncrementalPlanning) && region is not null)
             {
-                if (!BeginPlanning(position, region, agentRadius)) return GoOnWhilePlanning();
+                if (!BeginPlanning(position, region, agentRadius)) return HoldForPlanning();
                 pointIntentMatches = true;
                 goto FollowRoute;
             }

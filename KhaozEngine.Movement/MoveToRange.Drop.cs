@@ -7,11 +7,19 @@ namespace KhaozEngine.Movement;
 public sealed partial class MoveToRange
 {
     // The route can turn out to have no drop any more, and the question can throw after the follower gave its drop up.
-    PathFollowOutput PrepareDrop<TPlanning>(Vector3 feet, NavGoalRegion goal, float radius) where TPlanning : struct
+    PathFollowOutput PrepareDrop<TPlanning>(in MoveState body, in MoveTuning tuning, bool run, float dt,
+        GroundMoveContext context, PlayerPathInput? playerInput, Vector3 feet, NavGoalRegion goal) where TPlanning : struct
     {
+        // A question in slices stops the body. On the ground each step of a run can still be taken back, so the question
+        // about a goal that moved comes before the one that cannot.
+        if (_follower.AsksInSlices && _drop!.Runs && !PlanningPending && !goal.Contains(feet) &&
+            _follower.HasMoved(goal.Anchor) && !_drop.Leaves(body, tuning, run, dt, context, playerInput))
+            return _follower.GoOnWithDrop();
         try
         {
-            return _follower.TickDropPreparation<TPlanning>(feet, goal, radius, _drop!.Runs);
+            PathFollowOutput route = _follower.TickDropPreparation<TPlanning>(feet, goal, tuning.CapsuleRadius, _drop!.Runs);
+            if (route.State == PathFollowState.WaitingForPath) _drop.Pause();
+            return route;
         }
         finally
         {

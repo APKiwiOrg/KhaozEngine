@@ -87,29 +87,77 @@ public sealed class ContactDropMovingGoalTests
     }
 
     [Theory]
-    [InlineData(20)]
-    [InlineData(200)]
-    public void ARunGoesOnWhileTheQuestionAboutItsGoalTakesSeveralTicks(int quota)
+    [InlineData(20, false, false)]
+    [InlineData(20, true, false)]
+    [InlineData(200, false, false)]
+    [InlineData(200, false, true)]
+    [InlineData(200, true, true)]
+    public void NobodyLeavesTheGroundWhileTheQuestionAboutANewGoalIsOpen(int quota, bool overPieces, bool sharesItsPool)
     {
         using var scene = new PiecesDrop(cut: 3);
-        using var pool = scene.Whole.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
+        GroundNavigation map = overPieces ? scene.Pieces.Navigation : scene.Whole;
+        using var pool = map.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
         var follow = new PathFollowConfig { GoalRetargetTolerance = 0.1f, Planning = new(new(quota), pool) };
-        PiecesWalk walk = scene.Walk(scene.Whole, Stalls, follow);
-        float farthest = walk.Feet.X;
-        bool ran = false;
-        int down = 0;
-        List<WalkTick> ticks = walk.Go(600, tick =>
+        ReachTarget besideIt = ReachTarget.Point(new(1.25f, Tuning.CapsuleHalfHeight, 0.5f));
+        int steps = 0;
+        for (bool inTheAir = false; !inTheAir; steps++)
+            foreach (bool back in new[] { true, false })
+            {
+                PiecesWalk walk = scene.From(Above, map, Stalls, follow), other = scene.Walk(map, Stalls, follow);
+                while (walk.Tick().Status != RangeMoveStatus.Dropping) Share();
+                for (int step = 0; step < steps; step++) walk.Tick();
+                if (inTheAir = !walk.Body.Grounded) break;
+                walk.Target = back ? Ledge : besideIt;
+                bool asked = false;
+                var ticks = new List<WalkTick>();
+                while (ticks.Count < 600 && (ticks.Count == 0 || ticks[^1].Status != RangeMoveStatus.InRange))
+                {
+                    Vector3 before = walk.Feet;
+                    ticks.Add(walk.Tick());
+                    Share();
+                    if (walk.Mover.PlanningPending)
+                    {
+                        asked = true;
+                        Assert.Equal(before, walk.Feet);
+                    }
+                    Assert.True(asked || walk.Body.Grounded, $"Left without an answer after {steps} steps.");
+                    Assert.True(walk.Feet.Y > 3.5f || !back, $"Fell after {steps} steps.");
+                    Assert.True(walk.Feet.X >= before.X - 0.001f || back, $"Turned round after {steps} steps.");
+                }
+                Assert.Equal(RangeMoveStatus.InRange, ticks[^1].Status);
+                walk.Mover.Reset();
+                other.Mover.Reset();
+
+                void Share()
+                {
+                    if (sharesItsPool) other.Tick();
+                }
+            }
+        Assert.InRange(steps, 4, 20);
+    }
+
+    [Theory]
+    [InlineData(20, false)]
+    [InlineData(200, false)]
+    [InlineData(200, true)]
+    public void AGoalThatMovesAllTheTimeCostsARunOneQuestion(int quota, bool overPieces)
+    {
+        using var scene = new PiecesDrop(cut: 3);
+        GroundNavigation map = overPieces ? scene.Pieces.Navigation : scene.Whole;
+        using var pool = map.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
+        PiecesWalk walk = scene.From(Above, map, Stalls,
+            new() { GoalRetargetTolerance = 0.1f, Planning = new(new(quota), pool) });
+        while (walk.Tick().Status != RangeMoveStatus.Dropping) { }
+        int questions = 0;
+        bool pending = false;
+        for (int tick = 0; walk.Body.Grounded; tick++)
         {
-            ran |= tick > 0 && walk.Mover.ActivePathForTests is not null && walk.Feet.X > -0.2f;
-            if (ran && walk.Body.Grounded && walk.Feet.Y > 1f)
-                walk.Target = ReachTarget.Point(new(1.25f, Tuning.CapsuleHalfHeight, tick % 2 == 0 ? 0.5f : 0f));
-            else if (walk.Feet.Y < 1f) walk.Target = Floor;
-            if (down == 0 && walk.Body.Grounded && walk.Feet.Y < 1f) down = tick;
-            Assert.True(walk.Feet.X >= farthest - 0.001f, $"Turned round at {walk.Feet} on tick {tick}.");
-            farthest = walk.Feet.X;
-        });
-        Assert.True(ran);
-        Assert.Equal(RangeMoveStatus.InRange, ticks[^1].Status);
-        Assert.Equal(RangeMoveStatus.Following, ticks[down].Status);
+            walk.Target = ReachTarget.Point(new(1.25f, Tuning.CapsuleHalfHeight, tick % 2 == 0 ? 0.5f : 0f));
+            walk.Tick();
+            if (walk.Mover.PlanningPending && !pending) questions++;
+            pending = walk.Mover.PlanningPending;
+            Assert.InRange(tick, 0, 200);
+        }
+        Assert.Equal(1, questions);
     }
 }

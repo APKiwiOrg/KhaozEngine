@@ -1,5 +1,6 @@
 #pragma once
 
+#include "folder_read_files.hpp"
 #include "folder_scene_owners.hpp"
 #include "scene_capture_checks.hpp"
 
@@ -54,6 +55,8 @@ class folder_scene_loads {
     [[nodiscard]] folder_scene_rows& rows() noexcept { return rows_; }
     [[nodiscard]] folder_scene_owners& owners() noexcept { return owners_; }
     [[nodiscard]] const folder_reading& reading() const noexcept { return reading_; }
+    /// The files out of which everything here comes.
+    [[nodiscard]] read_files files() const { return files_of(map_, squares_, rows_.names()); }
     [[nodiscard]] const folder_load_counts& counts() const noexcept { return counts_; }
     [[nodiscard]] std::uint64_t held_bytes() const noexcept { return budget_.used(); }
     /// For what a reader of this window builds beside it. It lives shorter than this.

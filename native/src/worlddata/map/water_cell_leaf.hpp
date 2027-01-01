@@ -34,7 +34,7 @@ struct water_cell_leaf {
     std::optional<water_body_result> compiled;
 };
 
-[[nodiscard]] water_cell_leaf prepare_water_cell(const fp::FpScope& fp, const open_map& map, const scoped_scene& scene,
+[[nodiscard]] water_cell_leaf prepare_water_cell(const fp::FpScope& fp, scene_manifest manifest, const scoped_scene& scene,
                                                  const water_cell_source& source, water_cell_grid grid,
                                                  water_cell_address address, const water_work_limits& limits,
                                                  scene_acquisition_admission& admission,

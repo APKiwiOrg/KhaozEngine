@@ -13,7 +13,9 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -187,14 +189,76 @@ TEST_CASE("a window gives the same, whatever its source has read before") {
             const auto scope = scope_of(box, all_but_plants);
             const auto given = [&](const std::shared_ptr<const folder_scene_source>& source) {
                 const auto answer = acquire_scene(scene_manifest{}, source, scope, {});
-                return answer.scene ? product_of(scene_manifest{}, source, scope, *answer.scene)
-                                    : "status " + std::to_string(static_cast<int>(answer.status));
+                return answer.scene
+                           ? product_of(scene_manifest{}, source, scope, answer).lines
+                           : std::vector<std::string>{"status " + std::to_string(static_cast<int>(answer.status))};
             };
             const auto warm = map.ten();
             static_cast<void>(discover_scene(scene_manifest{}, warm, scope_of({-200, -200, 200, 200}, all_but_plants)));
             CHECK(difference(given(map.ten()), given(warm)) == "");
         }
     }
+}
+
+TEST_CASE("the first question to a map folder has the answer of the whole map") {
+    const auto text_of = [](const scene_resource* row) {
+        std::ostringstream text;
+        if (row == nullptr)
+            return std::string("nothing");
+        text << std::hexfloat << name_of(row->key) << " of " << row->owner.value_or("nobody") << " in " << row->storage.x
+             << ' ' << row->storage.z;
+        if (const auto& box = row->bounds)
+            text << " at " << box->min_x << ' ' << box->min_y << ' ' << box->min_z << ' ' << box->max_x << ' '
+                 << box->max_y << ' ' << box->max_z;
+        for (const auto named : row->dependencies)
+            text << " needs " << name_of(named);
+        return text.str();
+    };
+    const auto names_of_owner = [](const scene_owner* owner) {
+        std::string text(owner != nullptr ? "an owner" : "nothing");
+        if (owner == nullptr)
+            return text;
+        for (const auto key : owner->resources)
+            text.append(" has ").append(name_of(key));
+        // Format 9 has the edges in the order in which it met the whole map, and nobody asks for that.
+        auto edges = owner->owner_edges;
+        std::ranges::sort(edges);
+        for (const auto edge : edges)
+            text.append(" goes to ").append(edge);
+        return text;
+    };
+    std::set<std::string> kinds;
+    const auto compare = [&](const both_formats& map) {
+        const scene_with_whole_boxes nine(map);
+        for (const auto& [key, row] : nine.rows()) {
+            if (key.kind == "Foliage")
+                continue;
+            CAPTURE(name_of(key));
+            kinds.emplace(key.kind);
+            CHECK(text_of(map.ten()->row(key)) == text_of(&row));
+            // No object, building or floor has such a name.
+            const auto gone = std::string(key.id) + "/gone";
+            CHECK(text_of(map.ten()->row({key.kind, gone})) == "nothing");
+        }
+        for (const auto& [id, owner] : map.nine->contents().owners) {
+            CAPTURE(id);
+            CHECK(names_of_owner(map.ten()->owner(id)) == names_of_owner(&owner));
+            CHECK(names_of_owner(map.ten()->owner(id + "/gone")) == "nothing");
+        }
+    };
+    for (const std::string_view name : {"yard", "wing", "lamp"}) {
+        CAPTURE(name);
+        compare(both_formats(name));
+    }
+    CHECK(kinds.size() >= 8);
+    // No page has the names of the floor and the light that the model of this object brings.
+    const auto yard = canonical_line(read_bytes("fixtures/map/maps/yard/whole.json"));
+    const auto text = with_rows(yard, {"placements", R"({"id":"far/deck","kind":"deck","x":100,"z":100,"y":0,"yaw":0,)"
+                                                     R"("scale":1,"tags":[],"assetId":"deck"})"});
+    const map_trace::scratch_folder place;
+    const both_formats map(text, place.path, models_of("yard"));
+    REQUIRE(map.nine->row({"Surface", "far/deck/deck-support/floor"}) != nullptr);
+    compare(map);
 }
 
 TEST_CASE("a window without a source is refused and nothing else") {

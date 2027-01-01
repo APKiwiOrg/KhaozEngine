@@ -2,6 +2,7 @@
 
 #include "folder_answers.hpp"
 #include "folder_ground.hpp"
+#include "folder_read_files.hpp"
 #include "scene_source.hpp"
 
 #include <cstdint>
@@ -65,6 +66,9 @@ class folder_scene_source final : public scene_source {
     [[nodiscard]] std::span<const square_read> read_squares() const noexcept { return loads_->reading().read(); }
     /// Every rectangle in which the window has looked for squares, those without anything included.
     [[nodiscard]] std::span<const asked_squares> searched() const noexcept { return loads_->reading().searched(); }
+    /// Every file out of which the window was made. Another opening of the map gives the same window when it names the
+    /// same content for each of them and has nothing new where the window has searched.
+    [[nodiscard]] read_files files() const { return loads_->files(); }
     [[nodiscard]] const folder_load_counts& loads() const noexcept { return loads_->counts(); }
     [[nodiscard]] std::uint64_t held_bytes() const noexcept { return loads_->held_bytes(); }
 

@@ -185,7 +185,6 @@ std::unique_ptr<square_owners> folder_square_capture::capture(const loaded_squar
     scene_foliage_capture plants(nullptr, assets_->graph(), part->made, scan, no_plants);
     scene_owner_capture capture(root_, lists, assets_, digest_, std::nullopt, part->made, scan, plants, nobody,
                                 layouts_);
-    growing_room building(budget_);
     const auto& things = filled(square.things);
     std::size_t owners = 0;
     for (const auto list : owned_lists)
@@ -193,11 +192,14 @@ std::unique_ptr<square_owners> folder_square_capture::capture(const loaded_squar
     try {
         payer.pay_owners(owners);
         add_objects(square, capture);
+        // One building is made after the other, and a change can bring in a larger model than the layout knows.
+        std::uint64_t largest = 0;
         for (const auto& instance : lists.instances)
             if (!instance.removed) {
                 know_layout(instance, *part);
-                building.charge(buildings().building_room(instance));
+                largest = std::max(largest, buildings().building_room(instance));
             }
+        const budget_room building(budget_, largest);
         part->loose = capture.add_part();
     } catch (...) {
         // The capture has its own word for a limit, and this one is that of the window.

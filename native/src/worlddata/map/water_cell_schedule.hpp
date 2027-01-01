@@ -31,7 +31,7 @@ void select_water_cell_schedule(water_cell_schedule& schedule, const scene_scope
                                 scene_acquisition_admission::workspace* scene = nullptr);
 
 template <typename Visit>
-bool run_water_cell_leaves(const fp::FpScope& fp, const open_map& map, const scoped_scene& scene,
+bool run_water_cell_leaves(const fp::FpScope& fp, scene_manifest manifest, const scoped_scene& scene,
                            const water_cell_schedule& schedule, water_cell_grid grid,
                            std::span<const water_cell_address> addresses, const water_work_limits& limits,
                            water_pair_budget& pairs, scene_acquisition_admission& admission, Visit visit,
@@ -41,7 +41,7 @@ bool run_water_cell_leaves(const fp::FpScope& fp, const open_map& map, const sco
         water_exact_storage extent(memory);
         const auto overlap = schedule.overlapping(water_cell_extent(extent, grid, address), pairs);
         pairs.charge(overlap.size());
-        auto leaf = prepare_water_cell(fp, map, scene, schedule.source(overlap), grid, address, limits, admission,
+        auto leaf = prepare_water_cell(fp, manifest, scene, schedule.source(overlap), grid, address, limits, admission,
                                        dependencies);
         if (leaf.selected && !visit(address, std::move(leaf)))
             return false;

@@ -223,6 +223,14 @@ row_answer<const square_ground*> folder_scene_rows::ground_named(thing_kind kind
     return home ? ground(*home) : nullptr;
 }
 
+std::vector<std::string_view> folder_scene_rows::names() const {
+    std::vector<std::string_view> all;
+    all.reserve(names_.size());
+    for (const auto& known : names_)
+        all.push_back(known.name);
+    return all;
+}
+
 void folder_scene_rows::add_name(std::string name, std::vector<name_home> homes) {
     const auto at = std::ranges::lower_bound(names_, name, std::ranges::less{}, &known_name::name);
     if (at != names_.end() && at->name == name)

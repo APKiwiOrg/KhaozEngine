@@ -122,6 +122,8 @@ class folder_scene_rows {
     [[nodiscard]] row_answer<std::optional<square_place>> home_named(thing_kind kind, std::string_view id) const;
     /// Whether nothing living has a name, and the map keeps it for something that is gone. Somebody has looked it up.
     [[nodiscard]] bool is_kept(thing_kind kind, std::string_view id) const noexcept;
+    /// Every name that was looked up, those that nobody has included.
+    [[nodiscard]] std::vector<std::string_view> names() const;
     /// Remembers where a name stands.
     void add_name(std::string name, std::vector<name_home> homes);
 

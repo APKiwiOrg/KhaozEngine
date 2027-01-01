@@ -82,10 +82,12 @@ class both_formats {
         : both_formats(open_map::from_file(made.nine()), made.ten(), "river") {}
     explicit both_formats(const moved_ground& made)
         : both_formats(open_map::from_file(made.nine()), made.ten(), "river") {}
-    /// A made-up map of format 9 in one file, and the folder that the converter makes of it in an empty place.
+    /// A made-up map of format 9 in one file with its outlines at home, and the folder that the converter makes of the
+    /// map as it was in an empty place.
     both_formats(const std::string& whole, const std::filesystem::path& place,
                  const std::shared_ptr<const verified_assets>& models)
-        : both_formats(open_map::from_memory(whole), converted(whole, place, models), models) {}
+        : both_formats(open_map::from_memory(with_outlines_at_home(canonical_line(whole))),
+                       converted(whole, place, models), models) {}
     both_formats(open_map_result opened, std::string place, std::string_view models)
         : both_formats(std::move(opened), std::move(place), models_of(models)) {}
     both_formats(open_map_result opened, std::string place, std::shared_ptr<const verified_assets> models)

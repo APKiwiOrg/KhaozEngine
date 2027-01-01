@@ -92,7 +92,7 @@ void water_leaf_memory::do_deallocate(void* address, std::size_t bytes, std::siz
     live_ -= bytes;
 }
 
-water_cell_leaf prepare_water_cell(const fp::FpScope& fp, const open_map& map, const scoped_scene& scene,
+water_cell_leaf prepare_water_cell(const fp::FpScope& fp, scene_manifest manifest, const scoped_scene& scene,
                                    const water_cell_source& source, water_cell_grid grid, water_cell_address address,
                                    const water_work_limits& limits, scene_acquisition_admission& admission,
                                    scene_dependency_store* dependencies) {
@@ -113,8 +113,8 @@ water_cell_leaf prepare_water_cell(const fp::FpScope& fp, const open_map& map, c
     const auto request = dependency_scope(scene.acquisition().view().scope.limits, box);
     water_cell_leaf result;
     result.selected = true;
-    result.dependency = dependencies ? acquire_scene_dependencies(map, scene, request, *dependencies)
-                                     : acquire_scene_dependencies(map, scene, request, &active);
+    result.dependency = dependencies ? acquire_scene_dependencies(manifest, scene, request, *dependencies)
+                                     : acquire_scene_dependencies(manifest, scene, request, &active);
     if (result.dependency.scene) {
         result.workspace.emplace(std::move(workspace));
         result.limbs = std::make_unique<water_leaf_memory>();

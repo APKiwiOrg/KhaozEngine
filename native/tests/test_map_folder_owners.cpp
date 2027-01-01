@@ -171,25 +171,51 @@ ground_box far_end(const window_comparison& windows) {
 TEST_SUITE_BEGIN("map_folder_owners");
 
 TEST_CASE("a window of a map folder takes the same buildings and objects as one of format 9") {
-    std::map<box_cause, std::size_t> otherwise;
+    tally all;
     for (const auto& name : public_maps()) {
         CAPTURE(name);
         const both_formats map(name);
         tally counts;
         compare_map(map, counts);
-        for (const auto& [cause, windows] : counts.otherwise)
-            otherwise[cause] += windows;
+        all.add(counts);
         MESSAGE(name << ": " << counts.windows << " windows, " << counts.with_buildings << " with a building, "
                      << counts.products << " products, format 9 otherwise in "
                      << counts.otherwise[box_cause::hanging_light] << " by a light, "
                      << counts.otherwise[box_cause::far_points] << " by far points, "
                      << counts.otherwise[box_cause::no_box] << " without any box, "
                      << counts.otherwise[box_cause::lone_group] << " by a lone group, "
-                     << counts.otherwise[box_cause::floor_without_cells] << " by a floor without cells");
+                     << counts.otherwise[box_cause::floor_without_cells] << " by a floor without cells, and "
+                     << counts.held_text());
     }
-    CHECK(otherwise[box_cause::hanging_light] > 0);
-    CHECK(otherwise[box_cause::far_points] > 0);
-    CHECK(otherwise[box_cause::no_box] > 0);
+    all.require_every_kind();
+    CHECK(all.otherwise[box_cause::hanging_light] > 0);
+    CHECK(all.otherwise[box_cause::far_points] > 0);
+    CHECK(all.otherwise[box_cause::no_box] > 0);
+}
+
+TEST_CASE("a map folder ends each thing where format 9 ends it") {
+    for (const auto& name : public_maps()) {
+        CAPTURE(name);
+        const both_formats map(name);
+        tally counts;
+        window_comparison windows(map, counts);
+        compare_ends(map, windows);
+    }
+}
+
+TEST_CASE("a window of a map folder never says that it holds the whole world") {
+    // The map has no plants, so a window can ask for everything.
+    const both_formats map("wing");
+    tally counts;
+    window_comparison windows(map, counts);
+    const ground_box everything{-500, -500, 500, 500};
+    const auto scope = scope_of(everything, scene_channels::all);
+    REQUIRE(static_cast<int>(acquire_scene(*map.map, map.nine, scope, {}).status) ==
+            static_cast<int>(scoped_scene_status::whole_world_complete));
+    CHECK(static_cast<int>(acquire_scene(scene_manifest{}, map.ten(), scope, {}).status) ==
+          static_cast<int>(scoped_scene_status::complete_for_scope));
+    windows.product(everything, scene_channels::all);
+    CHECK(counts.products == 1);
 }
 
 TEST_CASE("a building and an object that end on a border are found behind it") {

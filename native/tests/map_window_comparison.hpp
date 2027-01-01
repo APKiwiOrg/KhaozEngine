@@ -2,14 +2,9 @@
 
 #include "map_both_formats.hpp"
 #include "map_whole_boxes.hpp"
+#include "map_window_product.hpp"
 
-#include "worlddata/map/effective_children.hpp"
-#include "worlddata/map/folder_check_facts.hpp"
-#include "worlddata/map/map_expansion.hpp"
-#include "worlddata/map/scene_effective_input.hpp"
-#include "worlddata/map/scene_merge.hpp"
-
-#include "common/fp_scope.hpp"
+#include "worlddata/map/answer_errors.hpp"
 
 #include <doctest/doctest.h>
 
@@ -18,12 +13,15 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace khaoz::worlddata::map::test_folder {
@@ -38,7 +36,7 @@ inline std::string choice_of(const scene_demand_result& demand) {
     std::ostringstream out;
     out << "status " << static_cast<int>(demand.status);
     if (const auto& detail = demand.detail)
-        out << " reason " << static_cast<int>(detail->reason) << ' ' << detail->entity_id().view();
+        out << ' ' << whole_text(*detail);
     out << '\n';
     for (const auto owner : demand.owners)
         out << "owner " << owner << '\n';
@@ -46,68 +44,21 @@ inline std::string choice_of(const scene_demand_result& demand) {
         out << "needs " << name_of(key) << '\n';
     for (const auto key : demand.native_patches)
         out << "patch " << key.surface_id << ' ' << key.slot_x << ' ' << key.slot_z << '\n';
-    std::set<std::string_view> floors(demand.native_surfaces.begin(), demand.native_surfaces.end());
-    for (const auto floor : floors)
+    for (const auto floor : demand.native_surfaces)
         out << "floor " << floor << '\n';
     out << demand.memberships << " edges, " << demand.metadata_rows << " rows, " << demand.payload_reads << " reads\n";
     return out.str();
 }
 
-/// The first lines that only one of two texts has.
 inline std::string difference(const std::string& left, const std::string& right) {
     const auto lines = [](const std::string& text) {
-        std::set<std::string> all;
+        std::vector<std::string> all;
         std::istringstream in(text);
         for (std::string line; std::getline(in, line);)
-            all.insert(line);
+            all.push_back(line);
         return all;
     };
-    const auto a = lines(left), b = lines(right);
-    std::string out;
-    for (const bool of_left : {true, false})
-        for (const auto& line : of_left ? a : b)
-            if (!(of_left ? b : a).contains(line) && out.size() < 1200)
-                out.append(of_left ? "- " : "+ ").append(line).append("\n");
-    return out;
-}
-
-/// Every effective object of a window, where it stands, on what and under which roof. Without storeys, because a window
-/// of a folder has only those that its rooms name.
-inline std::string product_of(scene_manifest manifest, const std::shared_ptr<const scene_source>& source,
-                              const scene_scope& scope, const scoped_scene& scene) {
-    const auto demand = discover_scene(manifest, source, scope);
-    REQUIRE(demand.status == scene_status::ready);
-    auto merged = merge_scene_owners(source, demand.owners);
-    REQUIRE(std::holds_alternative<scene_merge_result>(merged));
-    scene_native_work work;
-    auto native = acquire_scene_native(source->ground(), *source->root(), demand.native_patches,
-                                       {scope.surfaces.limits, 1000}, work);
-    REQUIRE(std::holds_alternative<scene_native_input>(native));
-    const auto input =
-        make_scene_effective_input(source, std::get<scene_merge_result>(std::move(merged)),
-                                   std::get<scene_native_input>(std::move(native)), demand.native_surfaces, true);
-    const auto children = enumerate_effective_children(source->root(), source->assets_owner(), input.enumeration);
-    REQUIRE(std::holds_alternative<std::shared_ptr<const effective_enumeration>>(children));
-    const std::shared_ptr<const effective_product> product(std::shared_ptr<const void>(), &scene.product());
-    folder_budget budget;
-    conversion::conversion_memory memory(budget);
-    check::fact_list facts(memory);
-    const check::outline_moves no_moves;
-    const khaoz::fp::FpScope fp;
-    check::add_products(facts, {product, {}, {}, std::get<std::shared_ptr<const effective_enumeration>>(children)},
-                        {no_moves, false}, fp);
-    std::set<std::string> lines;
-    for (const auto& fact : facts.rows()) {
-        std::string line(fact.name);
-        std::ranges::replace(line, '\n', ' ');
-        if (fact.name.find("\nStorey") == std::string_view::npos)
-            lines.insert(line.append(" ").append(hex_text(fact.digest)));
-    }
-    std::string text("roofs, lights and markers ");
-    text.append(scene.product().annotation_digest()).append("\n");
-    for (const auto& line : lines)
-        text.append(line).append("\n");
-    return text;
+    return difference(lines(left), lines(right));
 }
 
 /// The whole box and small windows at each side and each corner, just inside, just outside and exactly on it.
@@ -150,8 +101,39 @@ struct tally {
     std::size_t windows = 0;
     std::size_t with_buildings = 0;
     std::size_t products = 0;
+    /// What the products held in format 9, and so what was really compared.
+    compared_counts held{};
     /// The windows that format 9 fills otherwise, by the reason.
     std::map<box_cause, std::size_t> otherwise;
+    /// The windows for which format 9 opens fewer patches, because it takes a moved floor for one that lies under them.
+    std::size_t by_place = 0;
+
+    void add(const tally& other) {
+        windows += other.windows;
+        with_buildings += other.with_buildings;
+        products += other.products;
+        for (std::size_t kind = 0; kind < held.size(); ++kind)
+            held.at(kind) += other.held.at(kind);
+        by_place += other.by_place;
+        for (const auto& [cause, many] : other.otherwise)
+            otherwise[cause] += many;
+    }
+    [[nodiscard]] std::string held_text() const {
+        std::string text;
+        for (std::size_t kind = 0; kind < held.size(); ++kind)
+            text.append(text.empty() ? "" : ", ")
+                .append(std::to_string(held.at(kind)))
+                .append(" ")
+                .append(compared_names.at(kind));
+        return text;
+    }
+    /// A run that met nothing of a kind has compared nothing of it.
+    void require_every_kind() const {
+        for (std::size_t kind = 0; kind < held.size(); ++kind) {
+            CAPTURE(compared_names.at(kind));
+            CHECK(held.at(kind) > 0);
+        }
+    }
 };
 
 /// Compares windows of one map folder with format 9, which has the boxes of a folder here.
@@ -175,18 +157,12 @@ class window_comparison {
         const auto given = discover_scene(scene_manifest{}, folder ? std::move(folder) : map_.ten(), scope);
         auto taken = choice_of(expected);
         REQUIRE(difference(taken, choice_of(given)) == "");
+        CHECK(given.prepared_bytes <= expected.prepared_bytes);
         ++counts_.windows;
         counts_.with_buildings += taken.find("owner Prefab:") != std::string::npos ? 1 : 0;
         // Format 9 as it is may differ only by a thing whose box stands elsewhere there.
         if (const auto plain = discover_scene(*map_.map, map_.nine, scope); choice_of(plain) != taken) {
-            std::set<box_cause> causes;
-            for (const auto& [key, cause] : corrected_->changed()) {
-                const bool before = std::ranges::binary_search(plain.required, key, scene_key_less{});
-                const bool after = std::ranges::binary_search(expected.required, key, scene_key_less{});
-                // Where nothing has a box, format 9 looks in the whole world for the ground that a floor paints.
-                if (before != after || (before && key.kind == "Surface" && cause == box_cause::no_box))
-                    causes.insert(cause);
-            }
+            const auto causes = causes_of(plain, expected);
             CHECK_FALSE(causes.empty());
             for (const auto cause : causes)
                 ++counts_.otherwise[cause];
@@ -194,32 +170,190 @@ class window_comparison {
         return taken;
     }
 
-    /// Works out the whole window in both formats. A folder gets a source of its own, as every window has one.
-    void product(const ground_box& box, scene_channels channels = all_but_plants) {
+    /// What lies at a box, in its order, and how both refuse one thing less than that.
+    void hits(const scene_box& box, const scene_source& folder) {
         CAPTURE(box.min_x);
         CAPTURE(box.min_z);
         CAPTURE(box.max_x);
         CAPTURE(box.max_z);
+        const auto all = hits_of(*corrected_, box, std::numeric_limits<std::int32_t>::max());
+        REQUIRE(difference(all, hits_of(folder, box, std::numeric_limits<std::int32_t>::max())) == "");
+        CHECK(difference(all, hits_of(folder, box, all.size())) == "");
+        if (!all.empty())
+            CHECK(difference(hits_of(*corrected_, box, all.size() - 1), hits_of(folder, box, all.size() - 1)) == "");
+    }
+
+    /// Works out the whole window in both formats. A folder gets a source of its own, as every window has one, unless
+    /// the source of an earlier window comes along.
+    void product(const ground_box& box, scene_channels channels = all_but_plants,
+                 const std::shared_ptr<const scene_source>& used = {}) {
+        CAPTURE(box.min_x);
+        CAPTURE(box.min_z);
+        CAPTURE(box.max_x);
+        CAPTURE(box.max_z);
+        CAPTURE((used != nullptr));
         const auto scope = scope_of(box, channels);
-        const auto nine = acquire_scene(*map_.map, corrected_, scope, {});
-        const auto ten = acquire_scene(scene_manifest{}, map_.ten(), scope, {});
-        CHECK(static_cast<int>(ten.status) == static_cast<int>(nine.status));
+        const scene_manifest old_map(*map_.map), no_map;
+        const std::shared_ptr<const scene_source> expected = corrected_, folder = used ? used : map_.ten();
+        const auto nine = acquire_scene(old_map, expected, scope, {});
+        const auto ten = acquire_scene(no_map, folder, scope, {});
+        // No window of a folder says that it holds the whole world.
+        const auto whole = nine.status == scoped_scene_status::whole_world_complete;
+        CHECK(static_cast<int>(ten.status) ==
+              static_cast<int>(whole ? scoped_scene_status::complete_for_scope : nine.status));
+        CHECK_FALSE(ten.witness.whole_world_complete);
+        CHECK(refusals_of(ten) == refusals_of(nine));
         REQUIRE((ten.scene != nullptr) == (nine.scene != nullptr));
-        if (!ten.scene) {
-            REQUIRE((ten.detail.has_value() && nine.detail.has_value()));
-            CHECK(static_cast<int>(filled(ten.detail).reason) == static_cast<int>(filled(nine.detail).reason));
+        if (!ten.scene)
             return;
-        }
-        CHECK(difference(product_of(*map_.map, corrected_, scope, *nine.scene),
-                         product_of(scene_manifest{}, map_.ten(), scope, *ten.scene)) == "");
+        const auto wanted = product_of(old_map, expected, scope, nine);
+        CHECK(difference(wanted.lines, product_of(no_map, folder, scope, ten).lines) == "");
+        CHECK(ten.work.metadata_rows <= nine.work.metadata_rows);
+        CHECK(ten.work.memberships <= nine.work.memberships);
+        CHECK(ten.work.prepared_faces <= nine.work.prepared_faces);
+        CHECK(ten.work.payload_reads <= nine.work.payload_reads);
+        CHECK(ten.work.patch_scopes <= nine.work.patch_scopes);
+        CHECK(ten.work.native_queries <= nine.work.native_queries);
+        CHECK(ten.work.resolutions <= nine.work.resolutions);
+        if (used)
+            return;
+        under_the_limits_of(scope);
         ++counts_.products;
+        for (std::size_t kind = 0; kind < wanted.counts.size(); ++kind)
+            counts_.held.at(kind) += wanted.counts.at(kind);
     }
 
   private:
+    static std::string refusals_of(const scene_acquisition_result& answer) {
+        std::string text;
+        for (const auto* error : {&answer.detail, &answer.capacity})
+            text.append(*error ? whole_text(**error) : "nothing").append("\n");
+        return text;
+    }
+
+    static std::vector<std::string> hits_of(const scene_source& source, const scene_box& box, std::size_t maximum) {
+        const scene_row_filter any{
+            nullptr, [](const void*, const scene_resource& row) noexcept { return row.key.kind != "Foliage"; }};
+        std::uint64_t visits = 0;
+        std::vector<std::string> names;
+        try {
+            for (const auto key : source.touching(box, all_but_plants, any, maximum, visits))
+                names.push_back(name_of(key));
+        } catch (const limit_reached& reached) {
+            names.push_back(whole_text(reached.detail));
+        }
+        return names;
+    }
+
+    /// What just opens in format 9 opens in a folder. A window that takes other things there, or that gets a moved floor
+    /// for nothing, has the limits of the corrected format 9.
+    void under_the_limits_of(const scene_scope& scope) {
+        std::shared_ptr<const scene_source> reference = corrected_;
+        auto free = acquire_scene(*map_.map, corrected_, scope, {});
+        const auto demand = discover_scene(*map_.map, map_.nine, scope);
+        if (choice_of(demand) == choice_of(discover_scene(*map_.map, corrected_, scope))) {
+            auto plain = acquire_scene(*map_.map, map_.nine, scope, {});
+            if (plain.work.patch_scopes < free.work.patch_scopes) {
+                const auto has_moved = [&](patch_key_view key) {
+                    return map_.nine->pose({"Surface", key.surface_id}) != nullptr;
+                };
+                CHECK(std::ranges::any_of(demand.native_patches, has_moved));
+                ++counts_.by_place;
+            } else {
+                reference = map_.nine;
+                free = std::move(plain);
+            }
+        }
+        REQUIRE(free.scene);
+        const scene_acquisition_limits exact{
+            {.selected_resources = static_cast<std::int32_t>(free.witness.required.size())},
+            free.work.patch_scopes,
+            static_cast<std::int32_t>(free.work.prepared_faces)};
+        REQUIRE(acquire_scene(*map_.map, reference, scope, exact).scene);
+        const auto given = acquire_scene(scene_manifest{}, map_.ten(), scope, exact);
+        CHECK(refusals_of(given) == "nothing\nnothing\n");
+        CHECK(given.scene);
+    }
+
+    /// Why format 9 as it is takes something else. Everything in which the two differ has to follow from a thing whose
+    /// box stands elsewhere there, or from a floor without a box that paints.
+    [[nodiscard]] std::set<box_cause> causes_of(const scene_demand_result& plain,
+                                                const scene_demand_result& expected) const {
+        std::vector<scene_dependency_key> differing;
+        std::ranges::set_symmetric_difference(plain.required, expected.required, std::back_inserter(differing),
+                                              scene_key_less{});
+        std::set<box_cause> causes;
+        std::set<std::string_view, ordinal_less> painted, owners;
+        std::set<scene_dependency_key, scene_key_less> reached;
+        std::vector<std::string_view> next;
+        for (const auto& [key, cause] : corrected_->changed()) {
+            if (std::ranges::binary_search(differing, key, scene_key_less{})) {
+                causes.insert(cause);
+                reached.insert(key);
+                if (const auto& owner = corrected_->row(key)->owner)
+                    next.push_back(*owner);
+            } else if (key.kind == "Surface" && cause == box_cause::no_box &&
+                       std::ranges::binary_search(expected.required, key, scene_key_less{})) {
+                // Where nothing has a box, format 9 looks in the whole world for the ground that a floor paints.
+                causes.insert(cause);
+                for (const auto target : corrected_->row(key)->dependencies)
+                    painted.insert(target.id);
+            }
+        }
+        while (!next.empty()) {
+            const auto id = next.back();
+            next.pop_back();
+            if (!owners.insert(id).second)
+                continue;
+            const auto& owner = *corrected_->owner(id);
+            next.insert(next.end(), owner.owner_edges.begin(), owner.owner_edges.end());
+            for (const auto key : owner.resources) {
+                reached.insert(key);
+                for (const auto named : corrected_->row(key)->dependencies) {
+                    reached.insert(named);
+                    if (const auto* row = corrected_->row(named); row != nullptr && row->owner)
+                        next.push_back(*row->owner);
+                }
+            }
+        }
+        for (const auto key : differing) {
+            CAPTURE(name_of(key));
+            const auto* row = corrected_->row(key);
+            const auto patch = key.kind == "Patch" ? corrected_->patch(key.id) : std::nullopt;
+            // The ground under a thing comes with it.
+            const auto ground = (row == nullptr || !row->owner) && !owners.empty();
+            CHECK((reached.contains(key) || ground || (patch && painted.contains(patch->key.surface_id))));
+        }
+        return causes;
+    }
+
     const both_formats& map_;
     std::shared_ptr<const scene_with_whole_boxes> corrected_;
     tally& counts_;
 };
+
+/// Compares what lies just at each end of each thing of a map, and just behind it.
+inline void compare_ends(const both_formats& map, window_comparison& windows) {
+    constexpr auto infinity = std::numeric_limits<double>::infinity();
+    const auto folder = map.ten();
+    for (const auto& [key, row] : windows.nine().rows()) {
+        if (!row.bounds || !std::isfinite(row.bounds->min_x))
+            continue;
+        CAPTURE(name_of(key));
+        const auto& box = *row.bounds;
+        const auto x = (box.min_x + box.max_x) / 2, z = (box.min_z + box.max_z) / 2;
+        for (const bool behind : {false, true}) {
+            const auto east = behind ? std::nextafter(box.max_x, infinity) : box.max_x;
+            const auto south = behind ? std::nextafter(box.max_z, infinity) : box.max_z;
+            const auto west = behind ? std::nextafter(box.min_x, -infinity) : box.min_x;
+            const auto north = behind ? std::nextafter(box.min_z, -infinity) : box.min_z;
+            windows.hits({east, -infinity, z, east + 1, infinity, z}, *folder);
+            windows.hits({x, -infinity, south, x, infinity, south + 1}, *folder);
+            windows.hits({west - 1, -infinity, z, west, infinity, z}, *folder);
+            windows.hits({x, -infinity, north - 1, x, infinity, north}, *folder);
+        }
+    }
+}
 
 /// Compares a window of every kind at every thing of a map, or only one of so many.
 inline void compare_map(const both_formats& map, tally& counts, std::size_t step = 1) {
@@ -227,14 +361,17 @@ inline void compare_map(const both_formats& map, tally& counts, std::size_t step
                                   scene_channels::annotations, scene_channels::rooms};
     window_comparison windows(map, counts);
     std::set<std::string> products;
+    const std::shared_ptr<const scene_source> used = map.ten();
     const auto boxes = windows_of(windows.nine());
     for (std::size_t at = 0; at < boxes.size(); at += step) {
         // The windows at one thing differ less than the channels, so each channel has every fifth of them.
         static_cast<void>(windows.choice(boxes[at], channels.at(at / step % channels.size())));
         // Many windows take the same things, and each of these choices is worked out once.
         const std::shared_ptr<const scene_source> folder = map.ten();
-        if (products.insert(windows.choice(boxes[at], all_but_plants, folder)).second)
+        if (products.insert(windows.choice(boxes[at], all_but_plants, folder)).second) {
             windows.product(boxes[at]);
+            windows.product(boxes[at], all_but_plants, used);
+        }
         // What a folder has read by then changes no answer.
         static_cast<void>(windows.choice(boxes[(at + step) % boxes.size()], scene_channels::annotations, folder));
     }

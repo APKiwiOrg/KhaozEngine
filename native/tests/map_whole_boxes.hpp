@@ -2,6 +2,7 @@
 
 #include "map_both_formats.hpp"
 
+#include "worlddata/map/answer_errors.hpp"
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/folder_areas.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
@@ -27,12 +28,13 @@ namespace khaoz::worlddata::map::test_folder {
 /// Why format 9 places a thing without a box of its own elsewhere than a folder.
 enum class box_cause : std::uint8_t { hanging_light, far_points, no_box, lone_group, floor_without_cells };
 
-/// Format 9 with the boxes that a folder has. A thing without a box of its own has the box of its whole building or
+/// Format 9 with the boxes that a folder has and with floors where they really stand. A thing without a box of its own has the box of its whole building or
 /// object, with every light and every point where it really stands. This is worked out from what format 9 says about
 /// the whole map and from nothing that the reader of a folder uses.
 class scene_with_whole_boxes final : public scene_on_ground {
   public:
-    explicit scene_with_whole_boxes(const both_formats& map) : scene_on_ground(map.nine, map.nine->ground()) {
+    explicit scene_with_whole_boxes(const both_formats& map)
+        : scene_on_ground(map.nine, std::make_shared<const corrected_ground>(*map.nine)) {
         seen_things seen;
         const scene_observer observer{.context = &seen, .thing = see};
         const auto captured = scene_generation::capture(*map.map, map.assets, {}, observer);
@@ -80,13 +82,20 @@ class scene_with_whole_boxes final : public scene_on_ground {
         const auto found = owners_.find(id);
         return found != owners_.end() ? &found->second : scene_on_ground::owner(id);
     }
-    std::vector<scene_dependency_key> touching(scene_box box, scene_channels, scene_row_filter filter, std::size_t,
-                                               std::uint64_t&) const override {
+    std::vector<scene_dependency_key> touching(scene_box box, scene_channels, scene_row_filter filter,
+                                               std::size_t maximum, std::uint64_t&) const override {
         std::vector<scene_dependency_key> found;
         for (const auto& [key, row] : rows_)
             if (row.bounds && row.bounds->min_x <= box.max_x && row.bounds->max_x >= box.min_x &&
-                row.bounds->min_z <= box.max_z && row.bounds->max_z >= box.min_z && filter.accepts(filter.context, row))
+                row.bounds->min_z <= box.max_z && row.bounds->max_z >= box.min_z &&
+                filter.accepts(filter.context, row)) {
+                if (found.size() == maximum)
+                    throw limit_reached(refusal(refusal_reason::work_capacity_exceeded)
+                                            .budget("MaxSelectedResources")
+                                            .actual_count(static_cast<std::int64_t>(maximum) + 1)
+                                            .limit(static_cast<std::int64_t>(maximum)));
                 found.push_back(row.key);
+            }
         return found;
     }
 

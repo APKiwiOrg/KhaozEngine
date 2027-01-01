@@ -200,6 +200,9 @@ class corrected_ground final : public stored_ground {
         lattice_result<std::optional<std::span<const surface_incident_record>>>
         incidents(patch_key_view key) noexcept override {
             const auto patches = ground_.records_.patches();
+            // A map in tiles has its patches in files, and none of these floors has moved.
+            if (patches.empty())
+                return inner_->incidents(key);
             for (std::size_t at = 0; at < patches.size(); ++at)
                 if (key_compare(patches[at]->data().key, key) == 0)
                     return std::optional(std::span<const surface_incident_record>(ground_.lists_[at]));

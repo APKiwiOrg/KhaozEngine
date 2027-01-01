@@ -77,6 +77,8 @@ class folder_squares {
     /// Every square that has been read, by z and then x. An answer depends on no other square.
     [[nodiscard]] std::span<const std::unique_ptr<const loaded_square>> all() const noexcept { return squares_; }
     [[nodiscard]] const loaded_region* region(square_place region) const noexcept;
+    /// Every region whose page has been read.
+    [[nodiscard]] std::span<const std::unique_ptr<loaded_region>> regions() const noexcept { return regions_; }
     [[nodiscard]] std::uint64_t retained_bytes() const noexcept { return retained_; }
 
   private:

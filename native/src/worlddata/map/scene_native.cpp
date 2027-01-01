@@ -111,6 +111,8 @@ void take_held(scene_native_patch& patch, const map_effective_view& view, const 
         workspace->reserve(sizeof(held_record_ids) + sizeof(std::string_view) * count);
     held_record_ids ids;
     ids.reserve(count);
+    if (workspace)
+        workspace->reserve(sizeof(std::string_view) * (ids.capacity() - count));
     for (const auto& record : records)
         if (counts(record))
             ids.push_back(record.id);

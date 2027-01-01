@@ -26,11 +26,9 @@ scene_ground_search::scene_ground_search(const scene_generation& source, const s
 scene_box scene_ground_search::box() const noexcept {
     if (placed_)
         return own_;
-    // The search looks up to two cells beside the window, on a turned floor in the box of the turned window, and a
-    // float can miss by less than a metre.
     const auto& native = source_.native();
     const auto half = native.posed_floors ? std::max(own_.max_x - own_.min_x, own_.max_z - own_.min_z) / 2 : 0;
-    const auto more = 1 + 3 * native.widest_cell + half;
+    const auto more = native.search_reach + half;
     return {own_.min_x - more, own_.min_y, own_.min_z - more, own_.max_x + more, own_.max_y, own_.max_z + more};
 }
 
@@ -48,8 +46,7 @@ bool scene_ground_search::finds(const scene_resource& row) {
 }
 
 const surface_slot_rect& scene_ground_search::cells(std::string_view surface) {
-    const auto [at, fresh] = cells_.try_emplace(surface);
-    if (fresh) {
+    if (surface != floor_) {
         auto local = extent_;
         const auto& poses = source_.native().poses;
         if (const auto stands = poses.find({"Surface", surface}); stands != poses.end()) {
@@ -58,9 +55,10 @@ const surface_slot_rect& scene_ground_search::cells(std::string_view surface) {
                 lattice_value(composed_local_scope(window_, {pose.x, pose.y, pose.z, pose.yaw_radians, pose.scale})),
                 local));
         }
-        require(window_cells(local, source_.lease().surface(surface)->ground.frame, at->second));
+        require(window_cells(local, source_.lease().surface(surface)->ground.frame, cells_));
+        floor_ = surface;
     }
-    return at->second;
+    return cells_;
 }
 
 } // namespace khaoz::worlddata::map

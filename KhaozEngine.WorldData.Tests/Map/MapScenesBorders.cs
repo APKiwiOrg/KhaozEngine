@@ -14,13 +14,16 @@ public enum BorderCase
 {
     WallFarBefore, WallJustBefore, WallInside, WallBesideOnZ, WallAtTheCorner,
     RowFarBefore, RowJustBefore, TurnedFarBefore, TurnedJustBefore, TurnedAndScaled, TurnedAcross, ScaledBeside,
-    FloorFarBefore, FloorJustBefore, RingOfTheNextPatch, SeatBesideTheWindow, StripUnderATree, TwoPaintedBuildings,
+    FloorFarBefore, FloorJustBefore, FloorFarOut, FineFloorFarOut, TurnedFloorFarOut,
+    Cave, CaveByItsFloors, CaveFarOut, CaveFarOutByItsFloors,
+    RingOfTheNextPatch, SeatBesideTheWindow, StripUnderATree, TwoPaintedBuildings,
 }
 
 /// <summary>Windows that end beside a patch. The search of a window looks one cell further than the window, so it finds some of these patches.</summary>
 internal static class MapScenesBorders
 {
-    internal const string Floor = "far", Third = "far-ledge", Wall = "rim", Ring = "next-room-domain", Painted = "exterior";
+    internal const string Floor = "far", Third = "far-ledge", Wall = "rim", Ring = "next-room-domain", Painted = "exterior", Distant = "distant", CaveTop = "cave-top", Attic = "attic";
+    const int Numbers = 1 << 27;
 
     internal static (string Map, MapDocument Document, MapAssetClosure Assets, MapSceneScope Window) Build(BorderCase border)
     {
@@ -41,6 +44,13 @@ internal static class MapScenesBorders
             BorderCase.ScaledBeside => Beside(document),
             BorderCase.FloorFarBefore => Alone(document, 1278.5f),
             BorderCase.FloorJustBefore => Alone(document, 1279.5f),
+            BorderCase.FloorFarOut => FarOut(document, 1, 0),
+            BorderCase.FineFloorFarOut => FarOut(document, 256, 0),
+            BorderCase.TurnedFloorFarOut => FarOut(document, 1, Math.PI / 4),
+            BorderCase.Cave => Cave(document, 64, Enum.GetValues<MapSurfaceRole>()),
+            BorderCase.CaveByItsFloors => Cave(document, 64, [MapSurfaceRole.SupportFloor]),
+            BorderCase.CaveFarOut => Cave(document, Numbers, Enum.GetValues<MapSurfaceRole>()),
+            BorderCase.CaveFarOutByItsFloors => Cave(document, Numbers, [MapSurfaceRole.SupportFloor]),
             BorderCase.RingOfTheNextPatch => MovedRing(document),
             BorderCase.SeatBesideTheWindow => Seat(document),
             BorderCase.StripUnderATree => Strip(document),
@@ -88,6 +98,37 @@ internal static class MapScenesBorders
     {
         Next(document);
         return MapScenesWindow.Create(1270, -2, endX, 1);
+    }
+
+    /// <summary>A floor whose own numbers are so large that a float of them steps sixteen metres of the world. Its pose brings it back beside the window.</summary>
+    static MapSceneScope FarOut(MapDocument document, int scale, double yaw)
+    {
+        WaterFixtures.Surface(document.Surfaces, Distant, MapSurfaceRole.SupportFloor, WaterFixtures.Frame with { CellUnitMetres = new(1, scale) }, Numbers + 10, 0, Numbers + 14, 2, (_, _) => 100);
+        var (sin, cos) = MapYawMath.SinCos(yaw);
+        document.NativeResourceTransforms = [Pose(MapPrefabChildKind.Surface, Distant, -cos * Numbers, yaw, scale, sin * Numbers)];
+        return MapScenesWindow.Create(0, -1, .25f, -.75f);
+    }
+
+    /// <summary>A cave that ends at <paramref name="cell"/>, with a room over its ceiling whose parent stands far away. Far out the room belongs to the next patch of the ceiling,
+    /// which the floats of the window reach.</summary>
+    static MapSceneScope Cave(MapDocument document, int cell, MapSurfaceRole[] roles)
+    {
+        const string floor = "cave-floor", ring = Attic + "-domain";
+        bool farOut = cell == Numbers;
+        MapSurfacePatch far = new MapScenesFarPatch(document).Far;
+        MapSurfaceSet set = document.Surfaces, next = new();
+        WaterFixtures.Surface(set, floor, MapSurfaceRole.SupportFloor, WaterFixtures.Frame, cell - 3, 0, cell, 2, (_, _) => 0);
+        WaterFixtures.Surface(set, CaveTop, MapSurfaceRole.Ceiling, WaterFixtures.Frame, cell - 3, 0, cell, 2, (_, _) => 300);
+        WaterFixtures.Surface(next, CaveTop, MapSurfaceRole.Ceiling, WaterFixtures.Frame, cell + 10, 0, cell + 14, 2, (_, _) => 300);
+        foreach (var (key, patch) in next.Patches) set.Patches.Add(key, patch);
+        MapScenesBuilder.AddRoom(set.Patches[new(CaveTop, cell / 64 - (farOut ? 0 : 1), 0)], new("world", far.Key), Attic, "lower-storey", new(cell + 20, 0, cell + 22, 2), 4, 6);
+        WaterFixtures.Footprints(set, "cave", MapSpaceKind.Cave, WaterFixtures.Frame, cell - 1, 0, cell, 1,
+            new(MapBoundKind.SupportFloor, floor, null), new(MapBoundKind.Ceiling, CaveTop, null), new(floor, cell / 64 - 1, 0));
+        if (farOut)
+            document.NativeResourceTransforms = [Pose(MapPrefabChildKind.Surface, floor, -cell, 0, 1), Pose(MapPrefabChildKind.Surface, CaveTop, -cell, 0, 1), Pose(MapPrefabChildKind.Record, ring, -cell, 0, 1)];
+        int end = farOut ? 0 : cell;
+        MapSceneScope window = MapScenesWindow.Create(end - .75f, -.75f, end - .25f, -.25f);
+        return window with { Surfaces = window.Surfaces with { Roles = roles } };
     }
 
     /// <summary>The patch behind the window stores a ring over the window, and its pose puts it far away.</summary>
@@ -179,6 +220,6 @@ internal static class MapScenesBorders
     }
 
     static MapChainVertex[] Edge(string surface, int x) => [.. new[] { x, x + 2 }.Select(c => new MapChainVertex(new(surface, MapLatticeAddress.Corner(c, 0)), null))];
-    static MapStandaloneResourceTransform Pose(MapPrefabChildKind kind, string id, double x, double yaw, double scale) =>
-        new(kind, id, new(x, 0, 0, yaw, scale), new string('a', 64));
+    static MapStandaloneResourceTransform Pose(MapPrefabChildKind kind, string id, double x, double yaw, double scale, double z = 0) =>
+        new(kind, id, new(x, 0, z, yaw, scale), new string('a', 64));
 }

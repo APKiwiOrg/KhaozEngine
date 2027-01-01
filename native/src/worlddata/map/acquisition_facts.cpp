@@ -225,12 +225,6 @@ bool acquisition_facts::give(record_ref value) {
     return true;
 }
 
-void acquisition_facts::give_all(patch_key_view anchor) {
-    if (const auto* read = read_at(anchor); read && read->patch)
-        for (const auto& record : read->patch->data().records)
-            give({record.id, anchor});
-}
-
 void acquisition_facts::set_aside(patch_key_view anchor, bool aside) {
     if (const auto at = reads_.find(anchor); at != reads_.end())
         at->second.aside = aside;

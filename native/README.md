@@ -145,16 +145,33 @@ SDK. `--database-only` skips the parse:
 ```sh
 python3 -B scripts/check-native-dev-sources.py --database-only
 CLANG_TIDY=/opt/homebrew/opt/llvm/bin/clang-tidy \
-  sh scripts/clang-tidy.sh -p out/build/macos-arm64-dev/lint src/gpu/vulkan/device.cpp
+  python3 -B scripts/tidy-source.py -p out/build/macos-arm64-dev/lint src/gpu/vulkan/device.cpp
 ```
 
-`scripts/clang-tidy.sh` starts it with our configuration and with our own rules, which need a switch that clang-tidy
+`scripts/tidy-source.py` starts it with our configuration and with our own rules, which need a switch that clang-tidy
 calls experimental. Without the switch they are left out in silence. `test_tidy_rules.py` goes red when a new version no
 longer knows the switch or a rule.
 
 `custom-size-into-fewer-bits` finds a `size_t` that goes into fewer bits without a cast. MSVC refuses it (C4267), also
 for a constant such as the size of a `std::array`, where `-Wshorten-64-to-32` keeps silent. Write the cast. Where a size
 can really be too large, check it first.
+
+`custom-noexcept-takes-memory` finds a `noexcept` that ends the program on Windows when memory runs out. There an empty
+`std::map`, `std::set`, `std::list` or unordered container takes memory in its constructor and in its move constructor.
+On the Mac and on Linux it does not. So a constructor of a class that holds one is not `noexcept`, and neither is a
+function that makes one or returns one by value without catching the failure. The class can hold it through members of
+our own, a base class, `std::pair` or `std::array`. For a move constructor write `= default` without `noexcept`, then
+each compiler decides. `std::deque` takes memory there only in a debug build.
+
+A move assignment of these containers takes no memory. A `std::optional` that holds one does, because it makes a new
+container when it was empty. The rule finds that in a move constructor and in a move assignment that is
+`noexcept = default`, for an optional that is a member of the class itself.
+
+It stays silent for an assignment, an `emplace` or a `std::swap` in the body of a function, a `catch` handler, a lambda
+capture, a default argument, a lambda in a default argument or in a written type, a destructor without a written
+`noexcept`, a `noexcept` from a macro, a C array, `std::variant`, `std::tuple`, an optional in a member of a member, and
+a container more than four classes deep. It also reports a container in a `requires` expression or a `typeid`, which
+never runs.
 
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
@@ -2829,15 +2846,15 @@ replays. The merge looks a vertex up in a fixed number of probes and then in a t
 quadratic.
 
 The three `khaoz_producers_tile_interiors` calls make the interior height field of one window, with the same texels
-as `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, from the rows of
+as `InteriorHeightFieldBuilder.Build` over the C# reference `TileWorldInteriors.Collect`, from the rows of
 [`read_world_interiors`](#world-interiors). Roof meshes stay with the host, so a build is two calls.
 `khaoz_producers_tile_interiors_meshes` builds the interiors and names the mesh keys, and its token keeps both.
 `khaoz_producers_tile_interiors` takes that token and the geometry of the meshes, so the interiors of a world are built
 once for each build. It refuses another number of meshes than names. `khaoz_producers_tile_interiors_generation`
-builds nothing and is what a frame asks first. A world that needs the managed collector is an answer of that call and
+builds nothing and is what a frame asks first. A world that the collector does not take is an answer of that call and
 not a refusal. A mesh is checked and sampled once per call. The sums of a placed vertex are fused when `fused_transforms` says that the caller's `Vector3.Transform`
 fuses them. The raster is written for rectangles: a room fills the cells that lie whole inside it, and each roof
-triangle visits only the cells of its own bounds. Where the result differs from the managed path is listed in the
+triangle visits only the cells of its own bounds. What it leaves out is listed in the
 [package README](../KhaozEngine.TileWorld.Render3D/README.md#static-interior-cuts).
 `render.Cpu.ProducersInteriors` runs the planner and the raster on rows built by hand.
 
@@ -3796,7 +3813,7 @@ lease and compares it with `TileGroundTriangles.Build`.
 
 Steps 15200 to 15207 replay the [drawn ground sample](src/worlddata/tiles/ground_height.hpp) with the payload of steps
 15001 to 15015 and two more operations. The native side calls the kernels. The managed side calls the C exports and
-compares them with `TileGroundHeight.TrySample` and `HeightAt`.
+compares the bilinear height with `HeightAt`.
 
 | Operation | Query | Result fields |
 | --- | --- | --- |
@@ -4404,8 +4421,9 @@ direct and the captured build of the renderer.
 Steps 24100 to 24112 build [world interiors](#world-interiors) and take the
 [five steps of a reader](#from-the-rows-to-an-interior-cut) on their rows. Those steps are in
 [tiles_interior_steps.hpp](tests/tiles_interior_steps.hpp), one function each, over the public headers alone. They are the
-worked example for a renderer. The oracle calls `TileWorldInteriors.Collect` itself, and the generator refuses a checkout
-whose collector is not the pinned one. `Collect` throws as soon as a region stands at an end of the coordinate range, so
+worked example for a renderer. The oracle calls `TileWorldInteriors.Collect` itself, which stands
+[beside it](../KhaozEngine.WorldData.Tests/Tiles/Oracle/TileWorldInteriors.cs) as the reference and in no package. The
+generator refuses a checkout whose collector is not the pinned one, apart from its namespace. `Collect` throws as soon as a region stands at an end of the coordinate range, so
 only native tests cover rooms there.
 
 Steps 24113 to 24116 ask the [indoor fill](#indoor-fill). `TileInteriorFill` is internal to the renderer, which this test
@@ -5852,10 +5870,9 @@ markers in unloaded regions can survive. The [fixture inventory](tests/fixtures/
 names the public inputs, migration callbacks, expected rows and save checks. Standalone prefab
 files stay in the managed tests.
 
-The streaming comparison also asks both worlds for every [compared product](../KhaozEngine.TileWorld/README.md#compared-products)
+The streaming comparison asks both worlds for every [compared product](../KhaozEngine.TileWorld/README.md#compared-products)
 after each edit, save, unload, failed load, deletion, restore and catalog repair. It publishes the control through a second
-document, so the control itself never gets a native counterpart. The two worlds have to give the same native rows, and each has to match
-its own managed answers. Only the deck rows have their managed comparison elsewhere, in the tile physics tests.
+document and checks that the native rows agree. The fixtures also check relevant public answers and frozen reference rows.
 [TileProductCheckpointTests](../KhaozEngine.WorldData.Tests/Tiles/TileProductCheckpointTests.cs) does the same on a world with
 a ramp, water, decks, boxes and a clearance overlap. It holds one borrow while the world is edited, published again and saved,
 and it reads a finished bake and a prepared clearance check after the document's counterpart has closed.
@@ -5867,8 +5884,8 @@ tree. The diagnostic writes the compared trees and a `receipt.json` with relativ
 bytes, hashes, decoded rows, validation findings and identities. Keep that output with the input's
 private evidence. The normal test runs exclude diagnostics.
 
-The diagnostic [TileReadWorkloadTests](../KhaozEngine.WorldData.Tests/Tiles/TileReadWorkloadTests.cs) times each managed
-tile read beside its native counterpart, on a generated world or on the world folder in `M5_WORLD`. Run it in Release
+The diagnostic [TileReadWorkloadTests](../KhaozEngine.WorldData.Tests/Tiles/TileReadWorkloadTests.cs) times public C#
+entry points and direct native reads on a generated world or on the world folder in `M5_WORLD`. Run it in Release
 with `DOTNET_TieredCompilation=0`. Its rows go to the test output, or to the folder that `M5_WORKLOAD_OUT` names, which
 must not hold a finished run. There they get the name `tile-reads.tsv` only after every answer of both sides has matched,
 so a failed run leaves `tile-reads.tsv.partial`. The columns are the case, the side, the part, the calls, the total
@@ -5880,6 +5897,8 @@ which on the native side also opens the read. With thousands of questions such a
 them. It finds a current copy of the world, with two exceptions. The rebake opens the first read after an edit, so it
 publishes the edited region. The clearance check starts without a copy, makes one and ends it. Any other operation that
 finds no copy also pays the `open` row for the first of a document. A case that managed code cannot call says `not there`.
+The diagnostic label `managed` identifies the C# entry point, which can itself call C++. The snapshot path timing uses
+a copied flag map. Production path searches read the live map.
 
 The rows after the clearance check come from [TileEditWorkload](../KhaozEngine.WorldData.Tests/Tiles/TileEditWorkload.cs) and
 have no counterpart to compare with. They are what a change costs: a value of a layer by index and through `foreach`, the
@@ -6232,7 +6251,8 @@ into a range inside them. An extent past the bounds stops at them, and NaN takes
 
 Three exports repeat [TileGroundTriangles](../KhaozEngine.TileWorld/TileGroundTriangles.cs) through one
 [native kernel](src/worlddata/tiles/ground_triangles.hpp). `khaoz_tiles_is_drawable` answers `IsDrawable`.
-`khaoz_tiles_describe_cell` answers `TryDescribe`, or `TryDescribeIncludingNoDraw` when `include_no_draw` is 1. The
+`khaoz_tiles_describe_cell` answers `TryDescribe`. With `include_no_draw` 1 it also describes a tile with an underlay
+that is marked `NoDraw`, as a pick sees it. The
 order of the reads is part of the contract, because the first one that fails decides the outcome. A tile that stops
 early never reaches a short layer behind that point.
 
@@ -6271,7 +6291,7 @@ A region that is missing or draws nothing is a mesh with both counts zero. The f
 mesh with an outcome and zero counts. When either array is too short, the call reports both required counts and fills
 neither, so two null arrays with zero capacities ask for the sizes.
 
-`khaoz_tiles_sample_ground` answers `TileGroundHeight.TrySample` and shares its records with
+`khaoz_tiles_sample_ground` answers the height of the drawn triangles at a point and shares its records with
 `khaoz_tiles_sample_bilinear`. Its [kernel](src/worlddata/tiles/ground_height.hpp) takes the triangles of the tile under
 the point from `describe_ground`, so the height follows the split and the effective cut that the ground is drawn with.
 The bilinear height crosses both. They also part ways where there is no ground to stand on:
@@ -6545,8 +6565,8 @@ the walk needs them and the arrays as that search left them. It needs no lease.
 - `khaoz_tiles_read_path` checks the chain before it looks at the capacity of the output, so a required count always
   belongs to a walk that can be read. A short output stays as it is.
 
-Only comparison tests call the two exports, directly and through the internal
-[path adapter](../KhaozEngine.TileWorld/README.md#path-search-comparison).
+Comparison tests exercise these snapshot exports directly and through the internal
+[path adapter](../KhaozEngine.TileWorld/README.md#path-search-comparison). Public searches use the live map below.
 
 `khaoz_tiles_map_create` owns a live collision map. Each region retains one block of 16-bit flags, with every
 4096-cell plane stored consecutively. `khaoz_tiles_map_set_regions` changes the region table as a batch. A block
@@ -7653,9 +7673,9 @@ channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cp
 [materials_channel.cpp](src/worlddata/tiles/materials_channel.cpp), and the Objects and Archetypes channels in
 [objects_channel.cpp](src/worlddata/tiles/objects_channel.cpp) and
 [archetypes_channel.cpp](src/worlddata/tiles/archetypes_channel.cpp). The world description is built in
-[world_description.cpp](src/worlddata/tiles/world_description.cpp). Only tests call the reads so far. There
-is no renderer C export or change to the managed TileWorld routes.
-[Native tile world reads](../docs/design/TILEWORLD-NATIVE-READS.md) has the reasons behind this shape and the costs.
+[world_description.cpp](src/worlddata/tiles/world_description.cpp). The native
+[render producers](#producers-area) call this reader for ground and cover and read world interiors for the cut.
+[Native tile world reads](../docs/design/TILEWORLD-NATIVE-READS.md) explains the callers, read costs and table rules.
 
 The two channels of [ground cover](#ground-cover) are built in
 [cover_channel.cpp](src/worlddata/tiles/cover_channel.cpp) and the rows of [world interiors](#world-interiors) in
@@ -7693,8 +7713,8 @@ record empty. Each step runs only when the ones before it pass:
 The first row that applies gives the reason and the key, so a foliage layer that stops the batch comes before an
 unreadable region.
 
-An unreadable region has the reason `ManagedOnlyInputs`, because only the managed read may still answer there.
-A resident region is readable for a channel when all of these hold:
+The region reader uses `ManagedOnlyInputs` for inputs outside its contract. A resident region is readable for a
+channel when all of these hold:
 
 - It holds plane zero and the requested plane.
 - Each layer that the channel reads on the requested plane is absent or has at least 4,096 values. So are the heights
@@ -7705,10 +7725,8 @@ planes count.
 
 The region and generation reads check this before any build, for every region that a requested channel depends on.
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
-So one bad region never hides behind a partial result, and nothing of that read is cached. The managed read is less
-strict and throws only when it reaches the bad value. No load produces such a region. Only code that changes the
-managed document directly can make one, with a higher `PlaneCount` after the regions exist. A layer that is too short
-comes from native code alone.
+So one bad region never hides behind a partial result, and nothing of that read is cached. Public document queries
+also refuse a region plane-count mismatch during hand-over. Set `PlaneCount` before adding regions.
 
 `KHAOZ_OK` means every requested slot in the caller's fixed `tile_region_products` aggregate
 is filled and the refusal reason is `None`. A semantic refusal returns
@@ -8190,7 +8208,8 @@ measured in 64 bits, so one that ends past the last tile is cut there, while the
 
 #### World interiors
 
-`read_world_interiors` returns what `TileWorldInteriors.Collect` derives from the document, for the whole world. It
+`read_world_interiors` returns what the C# reference `TileWorldInteriors.Collect` derives from the document, for the
+whole world. It
 knows no window and no mesh, because both belong to the renderer. It is no channel of a region, since an empty world
 has no region to ask for. Such a world gives a product without rows. `read_world_interiors_generation` returns the
 generation without a build, as `read_region_generations` does.
@@ -8207,9 +8226,9 @@ order, and the first that applies wins:
 | `ManagedOnlyInputs` | The tile size is outside 0.001 to 1,000 metres. | The geometry block |
 | `ManagedOnlyInputs` | A region lacks a plane of the world, has a height layer with fewer than 4,096 values or a settings layer with any other number than 4,096, or stores a roof on a plane that the world lacks. | The first such region |
 
-Settings are stricter than for a region, because the managed collector walks the whole layer. It puts surplus values
+Settings are stricter than for a region, because the C# reference walks the whole layer. It puts surplus values
 on the tiles north of the region. The limits of the tile size are those of [the bound of Cover](#the-bound-of-cover),
-and the managed collector has none.
+and the reference has none.
 
 | Table | Order and how a reader finds its rows | Empty |
 | --- | --- | --- |
@@ -8224,7 +8243,7 @@ and the managed collector has none.
   is the smaller one. Use them for outlines and for the touch test. A tile times the tile size is another float for
   sizes such as 1.2 m. A footprint with a negative size keeps its raw edges, so its `west_x` or `north_z` is the greater
   one, and the touch test takes them like that.
-- `cell_metres` is `CellSizeFor` of the tile size. A window takes it as its cell size.
+- `cell_metres` is the largest cell of at most 25 cm that divides the tile size. A window takes it as its cell size.
 - A volume runs from `lowest_plane` through `top_plane`. `ceiling_y_metres` can be below `floor_y_metres`, when an
   authored upper plane dips under the lower one.
 - `archetype_key` is what the object stores. `archetype_id` is the id inside the record that the key resolves to. A
@@ -8260,13 +8279,13 @@ pays for it. A version that fails is looked at again by every read.
 
 These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. The
 view's [producer](#producers-area) follows them. Line numbers are those of
-[TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is named.
+[TileWorldInteriors.cs](../KhaozEngine.WorldData.Tests/Tiles/Oracle/TileWorldInteriors.cs) unless another file is named.
 
-1. **Check the window** (line 51). It needs a finite corner, a finite and positive cell size, 1 to 4,096 cells and a
+1. **Check the window** (line 53). It needs a finite corner, a finite and positive cell size, 1 to 4,096 cells and a
    far corner that is finite and beyond the first. Its cell size is for sampling the meshes (step 2). A row touches the
    window when `west_x` and `north_z` are at most its far corner and `east_x` and `south_z` are at least its near one,
-   so an edge that only touches counts (lines 266 to 271). `InteriorLattice.Corner` gives the far corner.
-2. **Load each mesh key once per collection** (lines 166 to 189), for all roofs in order. Ask the mesh source again in
+   so an edge that only touches counts (lines 268 to 273). `InteriorLattice.Corner` gives the far corner.
+2. **Load each mesh key once per collection** (lines 168 to 191), for all roofs in order. Ask the mesh source again in
    every collection, because a file can be exported again without an edit of the document, and no generation shows
    that. Sample a mesh at half the cell size of the window. A roof is unreadable when its key is absent or blank, when
    the source has no mesh, when `validate_mesh` refuses the mesh (no triangle, a partial one, a position that is not
@@ -8275,18 +8294,18 @@ view's [producer](#producers-area) follows them. Line numbers are those of
    samples. The highest point of a readable roof is its highest sample plus `local_to_world.rows[3][1]`. Take the
    samples and not the vertices, because a sample between two vertices can round above both. Keep the checked mesh with
    its samples. The field clips the triangles of the roofs, and a second load could give another export.
-3. **Take the encoding from all volumes of the world** (lines 57, 66 to 74 and 85 to 96). Leave broken rooms out first
+3. **Take the encoding from all volumes of the world** (lines 59, 68 to 76 and 87 to 98). Leave broken rooms out first
    and log one line for each, for which the example lists them: a ceiling below its floor, or two opposite `sides` that
    round to the same value far from zero. `Collect` keeps them, and the [field
    builder](../KhaozEngine.Primitives/InteriorCut/InteriorHeightFieldBuilder.cs) then throws in the frame (lines 26 to
    28). The base is the lowest floor. The top is the highest of each ceiling and of its own readable roofs. A tall roof
    that no volume names does not count, and a distant room without a roof does. No volume gives 0 and 0. The step is
    0.01 m up to a range of 655.35 m, and the range divided by 65,534 above it. A top below the base has no encoding, and
-   neither has a world in which one of these heights is not finite, a roof with a broken matrix included. The managed
-   collector throws there.
-4. **Only then cut by the window** (lines 75 to 82 and 251 to 257). Keep the volumes whose `sides` touch it, in order,
+   neither has a world in which one of these heights is not finite, a roof with a broken matrix included. The
+   reference throws there.
+4. **Only then cut by the window** (lines 77 to 84 and 253 to 259). Keep the volumes whose `sides` touch it, in order,
    each with its readable roofs in order. The outline is southwest, southeast, northeast, northwest.
-5. **Report in this order** (lines 97 to 102, 157 to 159 and 181 to 182): each touching unsafe wall, then the first
+5. **Report in this order** (lines 99 to 104, 159 to 161 and 183 to 184): each touching unsafe wall, then the first
    touching unreadable roof per `archetype_id`, then an encoding step above 0.01 m. Test the touch before the id, or a
    distant roof hides a near one.
 
@@ -8791,7 +8810,7 @@ enumerated. Core queries exercise library loading without initializing any domai
 a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
 the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
-includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs `scripts/clang-tidy.sh` in
+includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs `scripts/tidy-source.py` in
 three parts, each on every third source. [`Test: native-sanitized-linux-x64`](#sanitizer-cache) builds the
 same preset with ASan and UBSan and runs CTest.
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header

@@ -94,7 +94,7 @@ public sealed class TileWorldViewOptions
     /// <summary>How many queued region-planes one <see cref="TileWorldView.Flush()"/> may remesh, oldest first.
     /// The rest stay queued for the next flush, so a burst spreads over frames instead of landing on one.
     /// <para>The burst is real rather than theoretical: streaming one region in marks its eight neighbours dirty
-    /// on every plane, because the mesher reads heights, normals and corner colours ACROSS region borders, so a
+    /// on every plane, because the mesher reads heights, normals and corner materials ACROSS region borders, so a
     /// neighbour meshed while this region was absent is stale the moment it arrives. Two loads an update against
     /// a four-plane world is 64 marks, of which the loaded ones are real remeshes. 16 keeps that inside a frame
     /// at a cost of a few frames of latency on a border that is already only a corner blend out of date.</para>

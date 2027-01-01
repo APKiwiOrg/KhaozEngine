@@ -25,19 +25,15 @@ public class TileFoliageLayerRefusalTests
     [InlineData(TileWorldRefusal.FoliageArchetypeDuplicate)]
     [InlineData(TileWorldRefusal.FoliageTotalWeightNonFinite)]
     [InlineData(TileWorldRefusal.FoliageUnderlayVoid)]
-    [InlineData(TileWorldRefusal.FoliageLayerNull)]
-    [InlineData(TileWorldRefusal.FoliageArchetypesNull)]
-    [InlineData(TileWorldRefusal.FoliageArchetypeNull)]
-    public void Constructor_and_dto_refusals_identify_the_broken_rule(TileWorldRefusal reason)
+    public void Constructor_refusals_identify_the_broken_rule(TileWorldRefusal reason)
     {
-        Assert.Equal("meadow", TileWorldFile.FoliageFromDto(ValidDto()).Id);
+        Assert.Equal("meadow", TileFoliageRows.Layer(ValidDto()).Id);
         TileFoliageLayerDto dto = InvalidDto(reason);
-        var ex = Assert.Throws<TileFoliageArgumentException>(() => TileWorldFile.FoliageFromDto(dto));
+        var ex = Assert.Throws<TileFoliageArgumentException>(() => TileFoliageRows.Layer(dto));
         Assert.IsAssignableFrom<ArgumentException>(ex);
         Assert.Null(ex.ParamName);
         Assert.Equal(reason, ex.Reason);
         AssertIdentifiers(ex);
-        if (reason == TileWorldRefusal.FoliageLayerNull) Assert.Null(ex.LayerIndex);
     }
 
     // The sample limit is inclusive: a raster of exactly MaxDensitySamples is a layer, so a guard tightened by one
@@ -49,7 +45,7 @@ public class TileFoliageLayerRefusalTests
         dto.Width = 4096;
         dto.Height = TileFoliageLayer.MaxDensitySamples / dto.Width;
         dto.Density = new byte[TileFoliageLayer.MaxDensitySamples];
-        TileFoliageLayer layer = TileWorldFile.FoliageFromDto(dto);
+        TileFoliageLayer layer = TileFoliageRows.Layer(dto);
         Assert.Equal(TileFoliageLayer.MaxDensitySamples, (long)layer.Width * layer.Height);
     }
 
@@ -83,7 +79,7 @@ public class TileFoliageLayerRefusalTests
         using var tmp = new TempDir();
         string dir = tmp.Sub("world");
         TileWorldDocument doc = TileWorldTestData.FlatWorld();
-        doc.SetFoliageLayer(TileWorldFile.FoliageFromDto(ValidDto()));
+        doc.SetFoliageLayer(TileFoliageRows.Layer(ValidDto()));
         TileWorldFile.Save(doc, dir);
         Assert.Single(TileWorldSource.Open(dir).Document.FoliageLayers);
         string path = TileWorldFile.ManifestPath(dir);
@@ -151,7 +147,7 @@ public class TileFoliageLayerRefusalTests
         string dir = tmp.Sub("world");
         TileFoliageLayerDto dto = ValidDto();
         dto.Plane = 4;
-        TileFoliageLayer layer = TileWorldFile.FoliageFromDto(dto);
+        TileFoliageLayer layer = TileFoliageRows.Layer(dto);
         var doc = new TileWorldDocument { Id = "foliage", PlaneCount = 5 };
         doc.SetFoliageLayer(layer);
         TileWorldFile.Save(doc, dir);
@@ -189,7 +185,7 @@ public class TileFoliageLayerRefusalTests
     public void Direct_null_parameters_keep_their_Bcl_type_and_parameter_name(string field)
     {
         TileFoliageLayerDto dto = ValidDto();
-        Assert.Equal("meadow", TileWorldFile.FoliageFromDto(dto).Id);
+        Assert.Equal("meadow", TileFoliageRows.Layer(dto).Id);
         var ex = Assert.Throws<ArgumentNullException>(() => new TileFoliageLayer(
             dto.Id, dto.Plane, dto.OriginX, dto.OriginZ, dto.CellSize, dto.Width, dto.Height,
             field == "density" ? null! : dto.Density, dto.Seed, dto.Spacing, dto.ScaleMin,

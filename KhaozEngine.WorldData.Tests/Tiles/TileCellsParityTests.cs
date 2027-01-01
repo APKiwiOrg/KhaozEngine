@@ -75,6 +75,35 @@ public sealed unsafe class TileCellsParityTests
     }
 
     [NativeFact]
+    public void ANoDrawTileIsDescribedOnlyWhenAsked()
+    {
+        var document = new TileWorldDocument();
+        using var lifetime = TileVersionReads.Open(document);
+        document.GetOrCreateRegion(default);
+        foreach (int x in (int[])[3, 7])
+        {
+            document.SetOverlay(x, 5, 0, 65000);
+            document.SetOverlayShape(x, 5, 0, TileOverlayShape.CornerQuarter);
+            document.SetSettings(x, 5, 0, TileSettings.NoDraw);
+        }
+        document.SetUnderlay(3, 5, 0, 1);
+        document.SetCornerHeightCm(4, 6, 0, 100);
+
+        using var read = Read(document, null);
+        Assert.Equal(0, Cell(read, document, new(new(3, 5, 0)), out var triangles, out _).drawable);
+        Assert.Empty(triangles);
+
+        var hidden = Cell(read, document, new(new(3, 5, 0), IncludeNoDraw: true), out triangles, out _);
+        Assert.Equal((1, (byte)TileOverlayShape.CornerQuarter, 0, 0), (hidden.drawable, hidden.effective_cut, hidden.raw_rotation, hidden.split_sw_ne));
+        Assert.Equal(4, triangles.Length);
+        Assert.Equal(new TileLatticeTriangle(TileLatticePoint.Sw, TileLatticePoint.MidS, TileLatticePoint.MidW, true), triangles[0]);
+
+        // Without an underlay there is no ground to describe either way.
+        Assert.Equal(0, Cell(read, document, new(new(7, 5, 0), IncludeNoDraw: true), out triangles, out _).drawable);
+        Assert.Empty(triangles);
+    }
+
+    [NativeFact]
     public void EveryShapeTurnAndSettingByteMatchesTheLiveCell()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
@@ -204,9 +233,14 @@ public sealed unsafe class TileCellsParityTests
     {
         (int x, int z, int plane) = query.Tile;
         var expected = new TileLatticeTriangle[TileTriangulation.MaxTriangles];
-        bool described = query.IncludeNoDraw
-            ? TileGroundTriangles.TryDescribeIncludingNoDraw(live, x, z, plane, out var cut, expected)
-            : TileGroundTriangles.TryDescribe(live, x, z, plane, out cut, expected);
+        bool described = TileGroundTriangles.TryDescribe(live, x, z, plane, out var cut, expected);
+        // The live question has no such option, so a tile that only this query describes is cut from its own corners.
+        if (!described && query.IncludeNoDraw && live.GetUnderlay(x, z, plane) != 0)
+        {
+            described = true;
+            cut = TileGroundTriangles.Describe(live, x, z, plane, live.CornerHeightCm(x, z, plane), live.CornerHeightCm(x + 1, z, plane),
+                live.CornerHeightCm(x, z + 1, plane), live.CornerHeightCm(x + 1, z + 1, plane), out _, expected);
+        }
         Assert.Equal(described, cell.drawable != 0);
         Assert.Equal(cut, new TileGroundCell((TileOverlayShape)cell.effective_cut, cell.raw_rotation, cell.split_sw_ne != 0, (int)cell.triangle_count));
         Assert.Equal(expected[..cut.TriangleCount], triangles);

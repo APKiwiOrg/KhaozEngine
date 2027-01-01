@@ -5,7 +5,9 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Primitives;
 
-namespace KhaozEngine.TileWorld;
+namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
+
+using KhaozEngine.TileWorld;
 
 /// <summary>Safe interior rectangles and sampled roofs from a detached tile-world document.</summary>
 public sealed class TileWorldInteriors : IInteriorSource
@@ -104,7 +106,7 @@ public sealed class TileWorldInteriors : IInteriorSource
 
     HashSet<TileCoord> IndoorTiles()
     {
-        var indoor = new HashSet<TileCoord>(TileFileKeyHash.Instance);
+        var indoor = new HashSet<TileCoord>();
         foreach (TileRegion region in _document.Regions.Values)
             for (int p = 0; p < _document.PlaneCount; p++)
             {
@@ -120,7 +122,7 @@ public sealed class TileWorldInteriors : IInteriorSource
     void ExcludeUnsafeWalls(HashSet<TileCoord> indoor, InteriorWindow window, List<TileWorldIssue> issues)
     {
         var walls = new List<(TileObject Object, int Edges, bool Diagonal)>();
-        var owned = new HashSet<(TileCoord Tile, TileDirection Edge)>(TileFileKeyHash.Instance);
+        var owned = new HashSet<(TileCoord Tile, TileDirection Edge)>();
         foreach (TileObject o in _document.AllObjects().OrderBy(o => o.Id))
         {
             TileCollisionKind? kind = _catalogs.Archetype(o.ArchetypeId)?.CollisionKind;
@@ -138,7 +140,7 @@ public sealed class TileWorldInteriors : IInteriorSource
                 owned.Add((o.Coord.Offset(dx, dz), Opposite(edge)));
             }
         }
-        var excluded = new HashSet<TileCoord>(TileFileKeyHash.Instance);
+        var excluded = new HashSet<TileCoord>();
         foreach ((TileObject o, int edges, bool diagonal) in walls)
         {
             if (!indoor.Contains(o.Coord)) continue;
@@ -193,7 +195,7 @@ public sealed class TileWorldInteriors : IInteriorSource
 
     List<IndoorRect> Rectangles(HashSet<TileCoord> indoor)
     {
-        var columns = new Dictionary<(int X, int Z), Planes>(TileFileKeyHash.Instance);
+        var columns = new Dictionary<(int X, int Z), Planes>();
         foreach (TileCoord tile in indoor)
         {
             var key = (tile.X, tile.Z);
@@ -242,16 +244,10 @@ public sealed class TileWorldInteriors : IInteriorSource
 
     float MinimumCorner(TileRect rect, int plane)
     {
-        _ = rect.Z1;
-        _ = rect.X1;
-        var corners = new TileRect(rect.X, rect.Z, rect.Width + 1, rect.Height + 1);
-        int count = checked(corners.Width * corners.Height);
-        const int side = TileRegion.Size + 1;
-        Span<short> heights = count <= side * side ? stackalloc short[count] : new short[count];
-        TileWorldRowReader.ReadCorners(_document, corners, plane, heights);
-        short minimum = short.MaxValue;
-        foreach (short height in heights) minimum = Math.Min(minimum, height);
-        return minimum * 0.01f;
+        float minimum = float.PositiveInfinity;
+        for (int z = rect.Z; z <= rect.Z1; z++)
+            for (int x = rect.X; x <= rect.X1; x++) minimum = Math.Min(minimum, _document.CornerHeight(x, z, plane));
+        return minimum;
     }
 
     Vector2[] Outline(TileRect rect) =>

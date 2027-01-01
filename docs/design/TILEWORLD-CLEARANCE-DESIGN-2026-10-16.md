@@ -69,9 +69,8 @@ world produced.
 
 ## The geometry core
 
-The core lives in `KhaozEngine.Primitives` under `Clearance`, so `KhaozEngine.TileWorld` and a later
-`KhaozEngine.MapDoc` adapter can both reach it without a reference cycle. It knows meshes, transforms and pitches,
-never a document type.
+Native worlddata computes the clearance result. Its geometry kernels work on meshes, transforms and pitches.
+`KhaozEngine.Primitives.Clearance` still supplies the managed mesh type passed to the adapter.
 
 - `ClearanceMesh` copies and validates an indexed triangle mesh once and keeps its local bounds.
 - **Triangle sampling.** Each triangle is sampled in rows parallel to its longest edge, no more than one pitch
@@ -80,18 +79,15 @@ never a document type.
   always visited exactly. The spec asked for barycentric samples. Barycentric steps on a long thin sliver
   oversample one direction and undersample the other, so rows along the longest edge replaced them and the cost
   now scales with area plus perimeter for every triangle shape. A pitch below 0.01 or not finite is refused.
-- `ClearanceSamples` is a subject's probe points at the block's cell size, built once per mesh in local space.
-- `ClearanceSolid` is an obstacle built once per mesh in local space. The spec rasterized triangles. The shipped
-  solid instead fills a planar grid from the same surface samples at half the cell size, each filled cell keeping
-  its highest sample as its top, and every cell's base is the mesh's lowest point. A two-pass chamfer distance
-  transform gives each filled cell its planar distance to the nearest empty cell, less half a cell. A grid above
-  `ClearanceSolid.MaxCells` throws `ClearanceTooLargeException`.
+- The subject's probe points are sampled at the block's cell size in mesh-local space.
+- The obstacle grid uses surface samples at half the cell size. Each filled cell keeps its highest sample as its
+  top and uses the mesh's lowest point as its base. A two-pass chamfer distance transform gives each filled cell
+  its planar distance to the nearest empty cell, less half a cell. A grid above the cell limit refuses the mesh.
 - **Depth** is the nearest way out of the solid: up to the cell top, down to the base, or sideways to an empty
   cell. A thin obstacle such as a wall therefore caps reported depth near half its thickness, which is the honest
   answer to how far the subject must move to leave it.
-- `ClearanceProbe.Deepest` carries each subject point into the obstacle's frame through the inverse of the
-  obstacle's placement and returns the deepest point beyond the tolerance, with its world position.
-  `PlanarBounds` is the broad phase.
+- The probe uses the inverse placement to carry subject points into the obstacle's frame. It reports the
+  deepest point beyond the tolerance, with its world position. Planar bounds narrow the candidate pairs.
 
 ### The filled-solid limit
 
@@ -122,16 +118,16 @@ in a world with steep roofs.
 ## The TileWorld adapter
 
 - `ITileMeshGeometry.TryLoad(meshRef, out mesh, out error)` keeps mesh loading out of `KhaozEngine.TileWorld`.
-- `TileWorldClearance.Check(doc, catalogs, meshes)` reads loaded regions only and returns `TileWorldIssue`s.
-  Each object is placed with `TileObjectPlacement.LocalToWorld`, the transform the prop renderer draws with, so
-  quarter turns, archetype yaw offsets and plane heights come out exactly as drawn, and pairs across planes are
-  checked because a roof stands on the plane above the trees beside it.
+- `TileWorldClearance.Check(doc, catalogs, meshes)` holds one version of the loaded regions and returns
+  `TileWorldIssue`s. Native placement follows the same transform as drawn props, including quarter turns,
+  archetype yaw offsets and plane heights. Pairs can cross planes because a roof stands on the plane above
+  the trees beside it. The [mesh callbacks](../../KhaozEngine.TileWorld/README.md#clearance-snapshot) run after
+  opening the version, so an edit from a callback applies to a later check.
 - Matching reads archetype catalog tags. The waiver reads the object's own tags and removes that object from
   every pair. An object whose archetype the catalogs lack is skipped, because the validator already reports
   `archetype.missing`. An object never pairs with itself.
-- Every mesh is loaded, rasterized and sampled once per call, shared by every archetype naming it. A 16 m planar
-  bucket grid over placed bounds limits probing to pairs that can touch, so cost stays near linear in object
-  count.
+- Each mesh reference is loaded once per call. Archetypes share its obstacle grid and subject samples as needed.
+  The planar bucket grid narrows the search to pairs whose placed bounds can meet.
 - Codes, all sharing `TileWorldIssue`:
   - `clearance.rule`: a rule's subject or obstacle tags match no archetype, so a typo cannot pass everything.
   - `clearance.mesh`: a matched archetype has no `meshRef`, or its mesh cannot be read or built. Reported once

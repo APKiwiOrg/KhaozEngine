@@ -25,17 +25,25 @@ public sealed class ContactNavigationProofReuseBaselineTests
     // A replay runs on the caller without any reuse, so the degree cannot reach it. One scene repeats it after workers.
     public static IEnumerable<object[]> Orders => Fixtures.Select(fixture => new object[] { fixture, 1 }).Append([RowBands, 3]);
 
-    // A phase has up to four bands per worker and never more than rows. One scene meets every partition, the others the
-    // serial one, the longest shared bands if there are any, and last the one where no row shares a band.
-    internal static int[] Degrees(string fixture) => fixture switch
+    // A degree that splits every phase into the same bands as a lower one repeats that bake. Degree 1 has no bands.
+    internal static IEnumerable<int> Degrees(string fixture)
     {
-        RowBands => [1, 2, 3, 8, 21],
-        "wide-lip-576" => [1, 2, 49],
-        "deck-over-ground" => [1, 2, 8],
-        "wade-only-pool" => [1, 2, 3],
-        // Links split by candidates, so the stairs take all the workers that their three rows allow.
-        "stair-accepted-refused" => [1, 3],
-        _ => [1, 2],
+        var (captured, layers, links) = Phases(fixture);
+        return new[] { 1, 2, 3, 8, layers + 1 }.DistinctBy(degree =>
+            degree == 1 ? default : (Bands(degree, captured), Bands(degree, layers), Bands(degree, links)));
+        int Bands(int degree, int rows) => ContactNavigationWorkers.BandCount(Math.Min(degree, captured), rows);
+    }
+
+    // The captured rows, layer rows and link candidates that admission, edges and links split.
+    internal static (int Captured, int Layers, int Links) Phases(string fixture) => fixture switch
+    {
+        "deck-over-ground" => (8, 16, 0),
+        "wade-only-pool" => (12, 12, 0),
+        "stair-accepted-refused" => (3, 6, 14),
+        RowBands => (10, 20, 56),
+        "wide-lip-576" => (48, 48, 0),
+        "single-flat" => (1, 1, 0),
+        _ => (8, 8, 0),
     };
 
     [Theory, Trait("Category", "NativePhysics")]
@@ -44,10 +52,7 @@ public sealed class ContactNavigationProofReuseBaselineTests
     {
         using var hooks = ContactNavigationBuildHooks.Install(ContactNavigationReuseFixture.Hooks(ContactNavigationReuseMode.Off));
         using var capture = PhysicsNavBake.Capture(context, options, _ => 0);
-        GroundNavigationBake bake = Pinned(fixture, capture, options, profiles, new(degree));
-        if (degree != Degrees(fixture)[^1]) return;
-        int rows = bake.GetProfile(profiles[^1].Name).Graph.Space.Layers.Sum(layer => layer.Height);
-        Assert.Equal(rows, ContactNavigationWorkers.BandCount(Math.Min(degree, capture.Columns.Height), rows));
+        Pinned(fixture, capture, options, profiles, new(degree));
     });
 
     [Theory, Trait("Category", "NativePhysics")]

@@ -31,13 +31,12 @@ navigation space, request adoption, lease hand-over on reset and arrival, and su
 behavior while a request is pending. Allocation guards cover immediate and queued begins and a warmed pending
 slice.
 
-The proof reuse tests bake small scenes serially and with workers. Admission and edges split their rows into up to four
-bands per worker, so two workers already leave each row of an eight row scene alone in its band, and more workers repeat
-that partition. `multi-layer-row-bands` runs every worker count. Each other scene runs the serial bake, the count with the
-longest shared bands where rows share any, and one that leaves every row alone. Links split by their candidates, so
-`stair-accepted-refused` runs with all the workers that its rows allow. `ParallelContactBakeTests` holds the seven pinned
-scenes at one, two, three and eight workers with the default settings, where workers reuse proofs. A replay in another
-source and direction order runs on the caller and reads the worker count only for a reuse that these tests switch off, so
-one scene repeats it after workers have shared its context.
+The proof reuse tests bake small scenes serially and with 2, 3, 8 and more workers than rows. Admission splits the captured
+rows, edges the rows of all layers and links their candidates, each into up to four bands per worker. A worker count that splits
+all three like a smaller one repeats that bake, so `ContactNavigationProofReuseBaselineTests.Degrees` leaves it out. It works
+from the three sizes of a scene, and the work tests check those sizes against every bake. `ParallelContactBakeTests` holds the
+seven pinned scenes at one, two, three and eight workers with the default settings, where workers reuse proofs. A replay in
+another source and direction order runs on the caller and reads the worker count only for a reuse that these tests switch off,
+so one scene repeats it after workers have shared its context.
 
 Passing a research fixture does not authorize a measurement campaign.

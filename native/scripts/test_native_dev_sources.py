@@ -60,20 +60,21 @@ inline int width() { return 2; }
 inline int width() { return 1; }
 #endif
 """
-MODULE = """define float @added(float %0) #1 {
-  %2 = fadd float %0, 1.000000e+00
-  %3 = call float @llvm.experimental.constrained.fadd.f32(float %2, float %0, metadata !"round.dynamic") #3
-  ret float %3
+MODULE = """@"table\\01" = internal constant [1 x float] [float 1.000000e+00], align 4
+
+define i1 @over(float %0) #1 {
+  %2 = call float @llvm.experimental.constrained.fmul.f32(float %0, float 2.0, metadata !"round.dynamic") #3
+  %3 = call i1 @llvm.experimental.constrained.fcmps.f32(float %2, float %0, metadata !"oge"), !tbaa !7
+  ret i1 %3
 }
-define void @"called \\01once"(ptr %0) #2 {
-  %2 = call i1 @llvm.is.fpclass.f32(float 1.0, i32 3)
+
+define void @empty(ptr %0) #1 {
+  call void @llvm.lifetime.end.p0(ptr %0)
   ret void
 }
-define void @empty(ptr %fadd) #2 {
-  call void @llvm.lifetime.end.p0(ptr %fadd)
-  ret void
-}
-declare float @llvm.experimental.constrained.fadd.f32(float, float, metadata) #2
+
+declare float @llvm.experimental.constrained.fmul.f32(float, float, metadata) #2
+
 attributes #1 = { mustprogress noinline strictfp "frame-pointer"="non-leaf" }
 attributes #2 = { mustprogress noinline "frame-pointer"="non-leaf" }
 """
@@ -225,7 +226,10 @@ class DevSourceCheck(unittest.TestCase):
         cls.run_tool("cmake", "--build", cls.build)
 
     def setUp(self):
-        self.addCleanup(self.run_tool, "git", "checkout", "-q", "--", "..")
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        self.run_tool("git", "checkout", "-q", "--", "..")
 
     def write(self, sources):
         for name, text in sources.items():
@@ -355,8 +359,12 @@ class DevSourceCheck(unittest.TestCase):
                           *(f"unit{index}.cpp" for index in range(UNITS))])
         self.assertFalse([entry for entry in entries if any("pch" in argument for argument in entry["arguments"])])
 
+    def restore_build(self):
+        self.restore()
+        self.dev_build()
+
     def test_a_source_takes_the_header_of_its_own_target_or_none(self):
-        self.addCleanup(self.dev_build)
+        self.addCleanup(self.restore_build)
         self.write({"CMakeLists.txt": (self.native / "src/CMakeLists.txt").read_text()
                     + "set_source_files_properties(unit3.cpp loose2.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)\n"})
         self.dev_build()
@@ -370,11 +378,22 @@ class DevSourceCheck(unittest.TestCase):
                          {key: taken[key] for key in (("large", "unit1.cpp"), ("large", "unit3.cpp"), ("large", "loose1.cpp"),
                                                       ("small", "loose1.cpp"), ("large", "loose2.cpp"))})
 
-    def test_the_strict_check_reads_what_each_function_calculates(self):
-        self.assertEqual({
-            "added": (True, {"fadd": 1, "llvm.experimental.constrained.fadd.f32": 1}),
-            "called \\01once": (False, {"llvm.is.fpclass.f32": 1}),
-        }, import_module("check-native-strict-header").calculations(MODULE))
+    def test_the_strict_check_finds_every_change_but_a_mark_on_a_function_that_calculates_nothing(self):
+        strict_header = import_module("check-native-strict-header")
+        for change, old, new, named in (
+            ("other numbers", "!7", "!8", []),
+            ("a mark without an operation", "@empty(ptr %0) #1", "@empty(ptr %0) #2", []),
+            ("a mark with an operation", "@over(float %0) #1", "@over(float %0) #2", ["over"]),
+            ("a constant", "float 2.0", "float 3.0", ["over"]),
+            ("a comparison", "oge", "ogt", ["over"]),
+            ("a rounding", "round.dynamic", "round.tonearest", ["over"]),
+            ("a table", "[float 1.0", "[float 2.0", ["table\\01"]),
+            ("a function on one side", "@empty", "@other", ["empty", "other"]),
+        ):
+            with self.subTest(change):
+                self.assertIn(old, MODULE)
+                taken, plain = strict_header.Module(MODULE.replace(old, new)), strict_header.Module(MODULE)
+                self.assertEqual(named, [name for name, _ in strict_header.differences(taken, plain)])
 
     def compare_strict(self):
         """Return the exit status, the findings and how many sources the strict header check compared."""
@@ -386,7 +405,7 @@ class DevSourceCheck(unittest.TestCase):
         return result.returncode, findings, int(re.search(r"^(\d+) compared", result.stdout, re.M)[1])
 
     def test_the_strict_check_names_what_a_header_without_strict_floating_point_changes(self):
-        self.addCleanup(self.dev_build)
+        self.addCleanup(self.restore_build)
         self.assertEqual((0, set(), UNITS), self.compare_strict())
         recipe, targets = (path.read_text() for path in (self.native / "cmake/PrecompiledHeaders.cmake",
                                                          self.native / "src/CMakeLists.txt"))
@@ -397,17 +416,18 @@ class DevSourceCheck(unittest.TestCase):
             "CMakeLists.txt": targets + "set_source_files_properties(found-later.cpp PROPERTIES COMPILE_OPTIONS -frounding-math)\n",
         })
         self.addCleanup((self.native / "src/found-later.cpp").unlink)
-        self.dev_build()
         found = {("src/unit4.cpp", "is_nan(float)"), ("src/found-later.cpp", "is_nan(float)")}
         self.assertEqual((1, found, UNITS + 1), self.compare_strict())
         self.write({"CMakeLists.txt": (self.native / "src/CMakeLists.txt").read_text()
                     + "set_source_files_properties(unit4.cpp found-later.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)\n"})
-        self.dev_build()
         self.assertEqual((0, set(), UNITS - 1), self.compare_strict())
 
-    def test_the_strict_check_is_red_for_a_source_that_it_cannot_compare(self):
+    def test_the_strict_check_is_red_for_what_it_cannot_compare(self):
         self.write({"unit5.cpp": "int unit5() { return row_list{2}.size(); }\n"})
         self.assertEqual((1, {("src/unit5.cpp", "")}, UNITS), self.compare_strict())
+        self.restore()
+        self.write(dict.fromkeys(("unit4.cpp", "unit8.cpp"), "int nothing;\n"))
+        self.assertEqual((1, {("src/unit0.cpp", "")}, UNITS), self.compare_strict())
 
     def test_the_precompiled_header_leaves_the_machine_code_unchanged(self):
         self.assertEqual(self.check("--database-only"), (0, set(), set()))

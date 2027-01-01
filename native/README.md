@@ -189,9 +189,10 @@ inlines them differently. So these sources calculate the same as in a shipping b
 same byte for byte. Use `macos-arm64` for a comparison of bytes and for times that stand for the shipped library.
 
 [`check-native-strict-header.py`](scripts/check-native-strict-header.py) proves that only the inlining differs. It
-compiles every such source with and without its header, and compares the strict mark and the floating point operations of
-each function before any optimization. It takes the sources from the compile commands of the build, so a source that gets
-the option later is compared too, and it lists those that have the option and no header. It runs in the
+compiles every such source with and without its header and compares the two before any optimization. Every function and
+every constant has to be the same, and only a function without a floating point operation may have lost its mark. It
+takes the sources from the compile commands of the build, so a source that gets the option later is compared too, and it
+lists those that have the option and no header. It runs in the
 [nightly Mac run](../docs/CROSS-PLATFORM.md#nightly-mac-run), for every domain. By hand it takes a configured dev build,
 and the names of sources when not all of them are wanted:
 
@@ -3180,8 +3181,8 @@ Two checks hold that nothing is left out:
 - [`check-checkpoint-reads.py`](scripts/check-checkpoint-reads.py) checks the primary sources from the compile database
   and the headers Ninja records. It requires the dependency from `checkpoint.cpp` to the identity header and refuses
   headers from `/usr/local/include` and generated inputs other than that header and the CMake precompiled-header files
-  for the three targets. Every
-  qualified physics build runs it, as does the native gate.
+  for the three targets, those of a helper target `<target>_header_N` included. Every qualified physics build runs it,
+  as does the native gate.
 - The test program `khaoz_native_physics_allocation` links these objects and no others. A call from them into another
   source of ours does not link. Add the target of that source to the rules, the program and the check.
 

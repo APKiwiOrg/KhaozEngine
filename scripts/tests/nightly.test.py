@@ -178,8 +178,8 @@ class ReportTests(unittest.TestCase):
                 self.assertIn(f"`CandidateTests.{named}` failed.", body)
 
     def test_mac_issue_names_the_function_and_the_source_that_the_strict_header_changes(self):
-        finding = {"source": "src/worlddata/a.cpp", "function": "is_nan(float)", "problem": "loses its strict mark"}
-        named = "`is_nan(float)` in `native/src/worlddata/a.cpp` loses its strict mark."
+        finding = {"source": "src/worlddata/a.cpp", "function": "is_nan`(float)", "problem": "is not the same"}
+        named = "`is_nan'(float)` in `native/src/worlddata/a.cpp` is not the same."
         for case, findings, expected, absent in (
             ("one function", [finding], [named, "native/README.md#strict-header-check"], "more in the log"),
             ("a source alone", [{**finding, "function": "", "problem": "does not compile"}],
@@ -500,6 +500,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertLessEqual(job["timeout-minutes"], 15)
         upload, = (step for step in job["steps"] if "actions/upload-artifact@" in step.get("uses", ""))
         self.assertEqual("strict-header-2", ScopedRun({"github.run_attempt": "2"}).text(upload["with"]["name"]))
+        folder = upload["with"]["path"].replace("${{ runner.temp }}", "$RUNNER_TEMP")
+        self.assertTrue(any(f'--report "{folder}/findings.json"' in step.get("run", "") for step in job["steps"]))
+        self.assertIn("strict-header", self.jobs["report"]["needs"])
 
     def test_only_the_report_of_main_can_write_and_only_to_issues(self):
         for document in (self.nightly, read_workflow(WINDOWS)):

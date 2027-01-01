@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Check that a precompiled header changes no floating point operation in a source with strict floating point.
+"""Check that a source with strict floating point calculates the same with its precompiled header as without.
 
 Clang can drop the strict mark of a function that comes out of a precompiled header. So this compiles each source that
-has both, once with its header and once without, and compares what every function calculates before any optimization. It
-builds the headers itself and needs a configured dev build.
+has both, once with its header and once without, and compares every function before any optimization. It builds the
+headers itself and needs a configured dev build.
 
 Exit status: 0 when every source calculates the same, 1 for a finding or a source that could not be compared.
 """
 
 import argparse
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from importlib import import_module
 import json
@@ -28,10 +27,14 @@ fp_scope = import_module("check-native-fp-scope")
 
 NATIVE = dev_sources.NATIVE
 BEFORE_OPTIMIZATION = ("-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes", "-g0", "-o", "-")
-FUNCTION = re.compile(r'define .*?@("[^"]+"|[\w.$-]+)\(')
+NAME = re.compile(r'@("[^"]+"|[\w.$-]+)(?: = |\()')
+DEFINITION = re.compile(r"^define .*", re.M)
+GROUP = re.compile(r"#\d+")
+# Both compiles write the same text apart from the numbers of attribute groups and metadata.
+NUMBERING = re.compile(r"(?:, )?!\w+ !\d+|!\d+| ?#\d+")
 STRICT_GROUP = re.compile(r"^attributes (#\d+) = \{.*\bstrictfp\b", re.M)
-OPERATION = re.compile(r"  (?:%\S+ = )?(fadd|fsub|fmul|fdiv|frem|fneg|fcmp|fptosi|fptoui|sitofp|uitofp|fptrunc|fpext)\b"
-                       r"|@(llvm\.[\w.]+\.(?:v\d+)?f(?:16|32|64|80|128)\b[\w.]*)\(")
+OPERATION = re.compile(r"  (?:%\S+ = )?(?:fadd|fsub|fmul|fdiv|frem|fneg|fcmp|fptosi|fptoui|sitofp|uitofp|fptrunc|fpext)\b"
+                       r"|@llvm\.[\w.]+\.(?:v\d+)?f(?:16|32|64|80|128)\b[\w.]*\(")
 
 
 class Unit:
@@ -49,13 +52,13 @@ class Unit:
     def name(self):
         return str(self.source.relative_to(NATIVE)) if self.source.is_relative_to(NATIVE) else str(self.source)
 
-    def calculations(self, entry):
+    def module(self, entry):
         command = [compile_arguments(entry, windows=False)[0], *dev_sources.include_guard.own_options(entry),
                    *BEFORE_OPTIMIZATION, str(self.source)]
         result = subprocess.run(command, cwd=self.directory, capture_output=True, text=True)
         if result.returncode != 0:
             raise ValueError(result.stderr)
-        return calculations(result.stdout)
+        return Module(result.stdout)
 
 
 def strict_units(build):
@@ -65,44 +68,57 @@ def strict_units(build):
             and fp_scope.effective_fp_access(entry, False, [])[0]]
 
 
-def calculations(module):
-    """Map each function that calculates to its strict mark and how often it has each operation."""
-    strict = set(STRICT_GROUP.findall(module))
-    found = {}
-    name = None
-    for line in module.splitlines():
-        if line.startswith("define "):
-            name, marked = FUNCTION.match(line)[1].strip('"'), not strict.isdisjoint(re.findall(r"#\d+", line))
-        elif line == "}":
-            name = None
-        elif name and (operation := OPERATION.search(line)):
-            found.setdefault(name, (marked, Counter()))[1][operation[1] or operation[2]] += 1
-    return found
+class Module:
+    """What the compiler made of a source: every function and global value as text, and which functions are strict."""
+
+    def __init__(self, text):
+        strict = set(STRICT_GROUP.findall(text))
+        self.strict = {name_of(line) for line in DEFINITION.findall(text) if not strict.isdisjoint(GROUP.findall(line))}
+        values, *functions = NUMBERING.sub("", f"\n{text}").split("\ndefine ")
+        self.functions = {name_of(function): function[:function.index("\n}")] for function in functions}
+        self.texts = {name_of(line): line for line in values.splitlines() if line.startswith("@")} | self.functions
+
+    def operations(self):
+        return sum(len(OPERATION.findall(function)) for function in self.functions.values())
+
+
+def name_of(text):
+    return NAME.search(text)[1].strip('"')
+
+
+def differences(taken, plain):
+    """Name what the header changes. A function that calculates nothing may lose its strict mark."""
+    found = {name: "is not the same with the header" for name in taken.texts.keys() | plain.texts.keys()
+             if taken.texts.get(name) != plain.texts.get(name)}
+    found |= {name: "has another strict mark with the header" for name in (taken.strict ^ plain.strict) - found.keys()
+              if OPERATION.search(plain.functions[name])}
+    return sorted(found.items())
+
+
+def run_ninja(build, *targets):
+    subprocess.run([ninja_program(build), *targets], cwd=build, check=True)
 
 
 def build_headers(build, units):
     """Build the headers and every generated file that the sources read."""
     targets = {str(unit.header.relative_to(build)) for unit in units}
     targets |= {f"cmake_object_order_depends_target_{compile_target(unit.entry).removesuffix('.dir')}" for unit in units}
-    subprocess.run([ninja_program(build), *sorted(targets)], cwd=build, check=True)
+    run_ninja(build, *sorted(targets))
 
 
-def readable(names):
-    demangled = subprocess.run(["c++filt", "-n"], input="\n".join(names), capture_output=True, text=True, check=True)
-    return demangled.stdout.splitlines()
+def readable(name):
+    return subprocess.run(["c++filt", "-n", name], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def compare(unit):
     """Return how many operations the source has, and a finding for each function that differs."""
     try:
-        taken, plain = unit.calculations(unit.entry), unit.calculations(unit.plain)
+        taken, plain = unit.module(unit.entry), unit.module(unit.plain)
     except ValueError as error:
         return 0, [{"source": unit.name, "function": "", "problem": "does not compile", "output": str(error)}]
-    differing = sorted(name for name in taken.keys() | plain.keys() if taken.get(name) != plain.get(name))
-    findings = [{"source": unit.name, "function": function, "problem":
-                 "loses its strict mark" if plain.get(name, (False,))[0] and not taken.get(name, (False,))[0] else
-                 "calculates something else"} for name, function in zip(differing, readable(differing))]
-    return sum(sum(operations.values()) for _, operations in plain.values()), findings
+    differing = differences(taken, plain)
+    return plain.operations(), [{"source": unit.name, "function": readable(name), "problem": problem}
+                                for name, problem in differing]
 
 
 def chosen(units, sources):
@@ -122,6 +138,8 @@ def main():
     args = parser.parse_args()
     try:
         build = args.build.resolve()
+        # An edit of a build file counts only after CMake wrote the compile commands again.
+        run_ninja(build, "build.ninja")
         strict = strict_units(build)
         with_header = [unit for unit in strict if unit.used_pch]
         units = chosen(with_header, args.sources)
@@ -138,6 +156,8 @@ def main():
         return 1
 
     operations, findings = sum(count for count, _ in results), [row for _, rows in results for row in rows]
+    if not operations and not findings:
+        findings.append({"source": units[0].name, "function": "", "problem": "and all others show no floating point operation"})
     if args.report:
         args.report.write_text(json.dumps(findings, indent=1) + "\n", encoding="utf-8")
     for finding in findings:
@@ -147,9 +167,7 @@ def main():
         if not unit.used_pch:
             print(f"  without one: {unit.name}")
     print(f"{len(units)} compared, {operations} floating point operations, {len(findings)} findings")
-    if not operations:
-        print("The compiler's output showed no operation, so nothing was compared", file=sys.stderr)
-    return int(bool(findings) or not operations)
+    return int(bool(findings))
 
 
 if __name__ == "__main__":

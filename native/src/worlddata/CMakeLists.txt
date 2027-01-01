@@ -2000,6 +2000,14 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWindowOracle 12 TARGET khaoz_native_map_seed_tests --test-suite=map_window_oracle)
     khaoz_add_doctest(worlddata.MapWindowOracleSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_seeds)
+    khaoz_add_doctest(worlddata.MapWindowOracleMovedWalls 2 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_moved_walls)
+    khaoz_add_doctest(worlddata.MapWindowOracleUnreadWalls 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_unread_walls)
+    khaoz_add_doctest(worlddata.MapWindowOracleLongStairs 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_long_stairs)
+    khaoz_add_doctest(worlddata.MapWindowOraclePorches 2 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_porches)
     khaoz_add_doctest(worlddata.MapWindowOracleFarMask 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_far_mask)
     khaoz_add_doctest(worlddata.MapWindowOraclePaintedPlants 1 TARGET khaoz_native_map_seed_tests
@@ -2023,13 +2031,37 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_plants.cpp" APPEND
         PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWindowOracle worlddata.MapWindowOracleSeeds worlddata.MapWindowOracleMixed
+        worlddata.MapWindowOracleMovedWalls worlddata.MapWindowOracleUnreadWalls
+        worlddata.MapWindowOracleLongStairs worlddata.MapWindowOraclePorches
         worlddata.MapWindowOracleFarMask worlddata.MapWindowOraclePaintedPlants worlddata.MapWindowOraclePaintInside
         worlddata.MapWindowOraclePaintOutside worlddata.MapWindowOraclePaintBuilding worlddata.MapWindowOraclePaintEdge PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture fine-ring rim-wall rim-chain rim-chain-turned rim-seat rim-ground paint-gap far-mask paint-plant-gap paint-edge-gap)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/${fixture}.json"
                        "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/${fixture}.json" COPYONLY)
     endforeach()
-    foreach(asset assets/deck-support assets/doorway.collider assets/glow-light assets/hut assets/item.selection assets/light assets/manifest assets/material assets/mesh assets/pool-material assets/roof.collider assets/surface)
+    foreach(fixture
+            seed-neither.json
+            seed-only-strip.json
+            seed-porch-east-plain.json
+            seed-porch-east-turned-scaled.json
+            seed-porch-north-plain.json
+            seed-porch-north-turned-scaled.json
+            seed-porch-south-plain.json
+            seed-porch-south-turned-scaled.json
+            seed-porch-west-plain.json
+            seed-porch-west-turned-scaled.json
+            seed-read-strip.json
+            seed-stair-diagonal-far.json
+            seed-stair-diagonal-near.json
+            seed-stair-straight-far.json
+            seed-stair-straight-near.json
+            seed-unseen-strip.json
+            windows.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/solid/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/solid/${fixture}" COPYONLY)
+    endforeach()
+    foreach(asset assets/deck-support assets/doorway.collider assets/glow-light assets/hut assets/item.selection assets/light assets/manifest assets/material assets/mesh assets/pool-material assets/roof.collider assets/surface
+            assets/oracle-structure assets/oracle-structure-manifest)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/${asset}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/${asset}" COPYONLY)
     endforeach()

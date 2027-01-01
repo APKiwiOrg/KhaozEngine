@@ -60,7 +60,12 @@ covering overlay account for material-hidden ground. The suites report cut check
 The full family sweep and strict mixed sweep require a positive count of matched rooms, walls,
 links, plants, seats, lights, water bodies and drawn triangles. These counts come from actual
 comparison inside the window. Retained records, refusals and limited windows give no coverage.
-The family report names kinds a family does not exercise. The fixed list applies to the complete
+The family report names kinds a family does not exercise.
+
+The solid geometry fixtures pair saved maps with exact windows and expected record IDs in
+`solid/windows.tsv`. They cover translated chains, far and near stair storage, and porch
+windows on each building side. Cases where the strip's patch was never read have a separate
+suite and count. The fixed list applies to the complete
 sweep independently of those declarations.
 
 > A window may lack only the paint of things that lie wholly outside of it, and only on ground that lies outside of it. Everything else has to be equal.

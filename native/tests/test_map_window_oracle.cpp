@@ -319,7 +319,76 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
     probe_windows(seed, generated.kind, generated.borders, check);
 }
 
+void compare_solid_cases(std::string_view group) {
+    const std::filesystem::path cases("fixtures/map/window-oracle/solid");
+    std::ifstream windows(cases / "windows.tsv");
+    REQUIRE(windows.good());
+    std::string line;
+    std::size_t checked = 0;
+    std::size_t undiscovered = 0;
+    std::size_t unequal = 0;
+    while (std::getline(windows, line)) {
+        const auto fields = map_prefab_inventory_trace::columns<10>(line, '\t');
+        if (fields[0] != group)
+            continue;
+        ++checked;
+        const auto coordinates = [&](std::size_t column) { return std::stof(std::string(fields[column])); };
+        const auto scope = scope_for(coordinates(3), coordinates(4), coordinates(5), coordinates(6));
+        const auto path = cases / fields[1];
+        const auto map = map_trace::opened(open_map::from_file(path.string()));
+        const window_case window{fields[1], 0, scope};
+        CAPTURE(fields[1]);
+        const auto generation = capture(*map, fields[2]);
+        const auto answer = compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});
+        report_compared(window.map, answer.compared);
+        for (const auto& id : answer.format9_undiscovered)
+            MESSAGE(window.map << " format 9 undiscovered " << id);
+        undiscovered += answer.format9_undiscovered.size();
+        CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+        if (answer.result != outcome::equal) {
+            ++unequal;
+            continue;
+        }
+        const auto minimum = [&](std::size_t column) { return std::stoull(std::string(fields[column])); };
+        CHECK(answer.compared[compared_kind::walls] >= minimum(7));
+        CHECK(answer.compared[compared_kind::links] >= minimum(8));
+        CHECK(answer.format9_undiscovered.empty());
+    }
+    CHECK(checked > 0);
+    MESSAGE(group << " windows=" << checked << " unequal=" << unequal
+                  << " format 9 undiscovered topology=" << undiscovered);
+}
+
 } // namespace
+
+TEST_CASE("a translated chain brings a wall stored in a read patch" *
+          doctest::test_suite("map_window_oracle_moved_walls")) {
+    compare_solid_cases("read-chain");
+}
+
+TEST_CASE("a translated wall crosses a window whose patches hold neither chain" *
+          doctest::test_suite("map_window_oracle_moved_walls")) {
+    compare_solid_cases("unread-chains");
+}
+
+TEST_CASE("a translated wall crosses a window that reads no patch of its strip" *
+          doctest::test_suite("map_window_oracle_unread_walls")) {
+    compare_solid_cases("unread-wall");
+}
+
+TEST_CASE("a small window holds the wall and its stairs between the ends" *
+          doctest::test_suite("map_window_oracle_long_stairs")) {
+    compare_solid_cases("long-stair");
+}
+
+TEST_CASE("a window over a porch and the building floor holds the porch records" *
+          doctest::test_suite("map_window_oracle_porches")) {
+    compare_solid_cases("porch-and-floor");
+}
+
+TEST_CASE("a window over only the porch holds the porch records" * doctest::test_suite("map_window_oracle_porches")) {
+    compare_solid_cases("porch-only");
+}
 
 TEST_CASE("the far storage patch supplies a room ring at its own location" * doctest::test_suite("map_window_oracle")) {
     compare_map("fixtures/map/window-oracle/fine-ring.json", "shore",

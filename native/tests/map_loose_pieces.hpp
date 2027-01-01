@@ -82,14 +82,21 @@ class loose_pieces {
 
 inline std::string hash_of(std::string_view text) { return hex_text(sha256(std::as_bytes(std::span(text)))); }
 
-/// The checked models of a public map.
-inline std::shared_ptr<const verified_assets> models_of(std::string_view name) {
-    const auto opened = open_map::from_folder(std::string("fixtures/map/maps/").append(name).append("/tiled"));
+/// The checked models that a map names, out of the folder of a public map.
+inline std::shared_ptr<const verified_assets> models_for(const open_map_result& opened, std::string_view name) {
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
     const auto lease = std::get<std::unique_ptr<open_map>>(opened)->lease();
     auto verified = verify_assets(map_prefab_inventory_trace::source(*lease.picture().root, name));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
     return std::get<std::shared_ptr<const verified_assets>>(std::move(verified));
+}
+
+/// The checked models of a public map.
+inline std::shared_ptr<const verified_assets> models_of(std::string_view name) {
+    return models_for(open_map::from_folder(std::string("fixtures/map/maps/").append(name).append("/tiled")), name);
+}
+inline std::shared_ptr<const verified_assets> models_named_by(const std::string& whole, std::string_view folder) {
+    return models_for(open_map::from_memory(whole), folder);
 }
 
 /// The models of the yard after somebody has edited these files, or the manifest itself, and has put their hashes into

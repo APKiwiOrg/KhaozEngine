@@ -178,6 +178,57 @@ std::string whole_map(std::span<const std::string_view> lines) {
     return text;
 }
 
+struct lost_row {
+    std::string name;
+    bool floor;
+    square_place square;
+    square_place home;
+};
+
+/// The rows of the records and the floors of a map. Each one is taken away by itself, and the check has to name the
+/// thing and the square.
+std::vector<lost_row> without_each_row(const std::string& text, const std::shared_ptr<const verified_assets>& models) {
+    const auto map = map_in(text);
+    folder_budget budget;
+    const auto files = written(*map, models, budget);
+    std::vector<lost_row> lost;
+    for (std::size_t at = 0; at < files.size(); ++at) {
+        if (files[at].name.kind != folder_kind::reach)
+            continue;
+        for (const auto line : split(files[at].text, '\n')) {
+            if (!line.starts_with(R"(["in",)"))
+                continue;
+            const auto cells = canonical_items(line);
+            const bool floor = cells[3] == R"("patch")" && cells[4] != R"("exterior")";
+            if (!floor && cells[3] != R"("record")")
+                continue;
+            CAPTURE(line);
+            auto name = "record " + canonical_decoded(cells[4]);
+            if (floor) {
+                const auto slot = canonical_items(cells[5]);
+                name = "patch " + canonical_decoded(slot[0]) + "/" + std::string(canonical_inside(slot[1])) + "/" +
+                       std::string(canonical_inside(slot[2]));
+            }
+            const auto& row = lost.emplace_back(lost_row{
+                std::move(name), floor, {number(cells[1]), number(cells[2])}, {number(cells[6]), number(cells[7])}});
+            auto fewer = files;
+            fewer[at].text = changed(files[at].text, {std::string(line) + "\n", ""});
+            // The start page names the shorter page, as a writer that loses the row would do it.
+            auto& start = fewer.back().text;
+            start = changed(start, {reference(files[at].text), reference(fewer[at].text)});
+            const auto answer = check_folder_links(*map, fewer, models, budget);
+            const auto* failure = std::get_if<check_failure>(&answer);
+            REQUIRE(failure != nullptr);
+            const auto gap = failure->gap.value_or(link_gap{});
+            CHECK(failure->kind.view() == "box");
+            CHECK(failure->name.view() == row.name);
+            CHECK(gap.fault == row_fault::missing);
+            CHECK(gap.square == row.square);
+        }
+    }
+    return lost;
+}
+
 /// The pages with the settings and the pieces that they were made from.
 std::vector<written_file> whole_folder(const map_copy& folder, const std::vector<written_file>& pages) {
     auto files = pages;
@@ -379,49 +430,35 @@ TEST_CASE("each member of a row in a reach page counts, and each row once") {
 }
 
 TEST_CASE("a record or a floor of a square without one of its rows is refused") {
-    const auto map = map_in(yard());
-    const auto models = models_of("yard");
-    folder_budget budget;
-    const auto files = written(*map, models, budget);
-    std::size_t taken = 0, floors = 0, own = 0;
-    for (std::size_t at = 0; at < files.size(); ++at) {
-        if (files[at].name.kind != folder_kind::reach)
-            continue;
-        for (const auto line : split(files[at].text, '\n')) {
-            if (!line.starts_with(R"(["in",)"))
-                continue;
-            const auto cells = canonical_items(line);
-            const bool floor = cells[3] == R"("patch")" && cells[4] != R"("exterior")";
-            if (!floor && cells[3] != R"("record")")
-                continue;
-            floors += floor ? 1 : 0;
-            own += cells[1] == cells[6] && cells[2] == cells[7] ? 1 : 0;
-            CAPTURE(line);
-            ++taken;
-            auto fewer = files;
-            fewer[at].text = changed(files[at].text, {std::string(line) + "\n", ""});
-            // The start page names the shorter page, as a writer that loses the row would do it.
-            auto& start = fewer.back().text;
-            start = changed(start, {reference(files[at].text), reference(fewer[at].text)});
-            const auto answer = check_folder_links(*map, fewer, models, budget);
-            const auto* failure = std::get_if<check_failure>(&answer);
-            REQUIRE(failure != nullptr);
-            const auto gap = failure->gap.value_or(link_gap{});
-            CHECK(failure->kind.view() == "box");
-            auto name = "record " + canonical_decoded(cells[4]);
-            if (floor) {
-                const auto slot = canonical_items(cells[5]);
-                name = "patch " + canonical_decoded(slot[0]) + "/" + std::string(canonical_inside(slot[1])) + "/" +
-                       std::string(canonical_inside(slot[2]));
-            }
-            CHECK(failure->name.view() == name);
-            CHECK(gap.fault == row_fault::missing);
-            CHECK(gap.square == square_place{number(cells[1]), number(cells[2])});
-        }
+    const auto yard_rows = without_each_row(yard(), models_of("yard"));
+    std::size_t floors = 0, own = 0;
+    for (const auto& row : yard_rows) {
+        floors += row.floor ? 1 : 0;
+        own += row.square == row.home ? 1 : 0;
     }
-    CHECK(taken == 5 + floors);
+    CHECK(yard_rows.size() == 5 + floors);
     CHECK(floors == 18);
     CHECK(own == 5);
+}
+
+TEST_CASE("a wall has its row in every square that it touches, also where no ground lies") {
+    // Both lines of the wall stand beside the ground of their floor, and another floor stores the wall.
+    const auto beside = canonical_line(read_bytes("fixtures/map/window-oracle/solid/seed-unread-moved-wall.json"));
+    const auto corner =
+        changed(beside, {R"("transform":{"x":-130,"y":0,"z":19,)", R"("transform":{"x":-74.5,"y":0,"z":81,)"});
+    struct wall_over {
+        const std::string& map;
+        std::vector<square_place> squares;
+    };
+    for (const auto& [map, squares] :
+         {wall_over{beside, {{8, 0}}}, wall_over{corner, {{8, 0}, {9, 0}, {8, 1}, {9, 1}}}}) {
+        CAPTURE(squares.size());
+        std::vector<square_place> found;
+        for (const auto& row : without_each_row(map, models_named_by(map, "shore")))
+            if (row.name == "record wall-2-0")
+                found.push_back(row.square);
+        CHECK(found == squares);
+    }
 }
 
 TEST_CASE("a row of a floor with another mark or another box is refused") {

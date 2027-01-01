@@ -13,7 +13,6 @@
 #include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/scene_manifest.hpp"
 #include "worlddata/map/scoped_scene.hpp"
-#include "worlddata/map/verified_assets.hpp"
 
 #include <doctest/doctest.h>
 
@@ -32,14 +31,6 @@ using namespace khaoz::worlddata::map;
 using namespace khaoz::worlddata::map::test_folder;
 
 namespace {
-
-/// The models that a map names, out of the folder of a public map.
-std::shared_ptr<const verified_assets> models_named_by(const std::string& whole, std::string_view folder) {
-    const auto map = map_trace::opened(open_map::from_memory(whole));
-    auto verified = verify_assets(map_prefab_inventory_trace::source(*map->lease().picture().root, folder));
-    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
-    return std::get<std::shared_ptr<const verified_assets>>(std::move(verified));
-}
 
 /// What a window takes of its map and what it costs, by the names of things, which do not change with their place.
 struct taken {

@@ -2,6 +2,7 @@
 #include "map_window_oracle_maps.hpp"
 
 #include "worlddata/map/paint_clip.hpp"
+#include "worlddata/map/prefab_set.hpp"
 #include "worlddata/map/space_geometry.hpp"
 #include "worlddata/map/surface_scope.hpp"
 #include "worlddata/map/water_polygon.hpp"
@@ -55,21 +56,14 @@ class window_geometry {
 
     bool hits_line(const map_effective_view& view, std::span<const lattice_vertex> line) {
         std::vector<exact_xz> points;
+        points.reserve(line.size());
         for (const auto& vertex : line) {
-            const auto* floor = view.surface(vertex.surface_id);
-            if (!floor)
-                return false;
-            const auto pose = pose_for(floor->pose);
-            const auto value = surface_vertex(fp_, floor->ground.frame, pose_ptr(pose), vertex.address);
-            const auto* point = std::get_if<exact_xz>(&value);
+            const auto point = placed_vertex(view, vertex);
             if (!point)
                 return false;
             points.push_back(*point);
         }
-        for (std::size_t i = 1; i < points.size(); ++i)
-            if (segment_hits(wide(points[i - 1]), wide(points[i])))
-                return true;
-        return false;
+        return hits_polyline(points);
     }
 
     bool hits_opening(const map_effective_view& view, const horizontal_opening& opening) {
@@ -84,7 +78,105 @@ class window_geometry {
         return false;
     }
 
+    bool hits_chain(const map_effective_view& view, record_ref ref) { return hits_polyline(chain_points(view, ref)); }
+
+    bool hits_strip(const map_effective_view& view, const wall_strip& strip) {
+        const auto lower = chain_points(view, strip.lower_chain);
+        const auto upper = chain_points(view, strip.upper_chain);
+        if (hits_polyline(lower) || hits_polyline(upper))
+            return true;
+        if (lower.size() != upper.size())
+            return false;
+        for (std::size_t i = 1; i < lower.size(); ++i) {
+            const std::array face{lower[i - 1], lower[i], upper[i], upper[i - 1]};
+            if (hits(face))
+                return true;
+        }
+        return false;
+    }
+
+    bool hits_patch(const effective_surface& surface, const surface_patch_view& patch) {
+        const auto frame = surface.ground.frame;
+        const auto pose = pose_for(surface.pose);
+        const auto rectangle = patch.rectangle;
+        const auto x = patch.key.slot_x * slot_cells_per_side + rectangle.min_x;
+        const auto z = patch.key.slot_z * slot_cells_per_side + rectangle.min_z;
+        return hits_grid_rectangle(frame, pose_ptr(pose), {x, z, x + rectangle.width, z + rectangle.depth});
+    }
+
+    bool hits_prism(const prism_domain& ring, const std::optional<space_pose>& placement) {
+        const ground_frame frame{ring.footprint.frame, 0};
+        const auto pose = pose_for(placement);
+        for (const auto& rectangle : ring.footprint.rects)
+            if (hits_grid_rectangle(frame, pose_ptr(pose),
+                                    {rectangle.min_x, rectangle.min_z, rectangle.max_x, rectangle.max_z}))
+                return true;
+        for (const auto& boundary : ring.footprint.rings) {
+            std::vector<exact_xz> points;
+            for (const auto& corner : boundary) {
+                const auto value = surface_vertex(fp_, frame, pose_ptr(pose), corner);
+                const auto* point = std::get_if<exact_xz>(&value);
+                if (!point) {
+                    points.clear();
+                    break;
+                }
+                points.push_back(*point);
+            }
+            if (hits(points))
+                return true;
+        }
+        return false;
+    }
+
   private:
+    std::optional<exact_xz> placed_vertex(const map_effective_view& view, const lattice_vertex& vertex) {
+        const auto* floor = view.surface(vertex.surface_id);
+        if (!floor)
+            return std::nullopt;
+        const auto pose = pose_for(floor->pose);
+        const auto value = surface_vertex(fp_, floor->ground.frame, pose_ptr(pose), vertex.address);
+        const auto* point = std::get_if<exact_xz>(&value);
+        return point ? std::optional(*point) : std::nullopt;
+    }
+
+    std::vector<exact_xz> chain_points(const map_effective_view& view, record_ref reference) {
+        const auto found = view.record(reference);
+        const auto* chain = found.record ? std::get_if<boundary_chain>(&found.record->value) : nullptr;
+        if (!chain)
+            return {};
+        std::vector<exact_xz> points;
+        points.reserve(chain->vertices.size());
+        for (const auto& vertex : chain->vertices) {
+            const auto point = placed_vertex(view, vertex.vertex);
+            if (!point)
+                return {};
+            points.push_back(*point);
+        }
+        return points;
+    }
+
+    bool hits_polyline(std::span<const exact_xz> points) {
+        for (std::size_t i = 1; i < points.size(); ++i)
+            if (segment_hits(wide(points[i - 1]), wide(points[i])))
+                return true;
+        return false;
+    }
+
+    bool hits_grid_rectangle(const ground_frame& frame, const resource_pose* pose, lattice_rect rectangle) {
+        std::array<exact_xz, 4> corners;
+        const std::array addresses{
+            lattice_address{rectangle.min_x, rectangle.min_z, 1}, lattice_address{rectangle.max_x, rectangle.min_z, 1},
+            lattice_address{rectangle.max_x, rectangle.max_z, 1}, lattice_address{rectangle.min_x, rectangle.max_z, 1}};
+        for (std::size_t i = 0; i < corners.size(); ++i) {
+            const auto value = surface_vertex(fp_, frame, pose, addresses[i]);
+            const auto* point = std::get_if<exact_xz>(&value);
+            if (!point)
+                return false;
+            corners[i] = *point;
+        }
+        return hits(corners);
+    }
+
     static wide_xz wide(exact_xz point) { return {wide_rational::from(point.x), wide_rational::from(point.z)}; }
 
     bool segment_hits(wide_xz a, wide_xz b) {
@@ -155,6 +247,105 @@ auto in_window_links(window_geometry& window, const map_effective_view& view,
     return result;
 }
 
+class authored_topology {
+  public:
+    authored_topology(const effective_source_input& source, const space_scope& scope) {
+        for (const auto& entry : source.patches) {
+            const auto patch = entry.patch->data();
+            reads_.push_back({patch.key, surface_patch_status::present, entry.patch, entry.digest});
+            for (const auto& record : patch.records) {
+                const auto at = std::ranges::lower_bound(source.record_poses, record.id, ordinal_less{},
+                                                         &effective_record_pose::id);
+                const auto pose =
+                    at != source.record_poses.end() && at->id == record.id ? std::optional(at->pose) : std::nullopt;
+                records_.push_back({{record.id, patch.key}, pose});
+            }
+        }
+        view_.scope = scope;
+        view_.surfaces = source.surfaces;
+        view_.reads = reads_;
+        view_.records = records_;
+        view_.has_effective_context = true;
+        view_.lists_every_surface = true;
+        view_.witness.complete = true;
+        surfaces_ = order_surfaces(view_);
+        view_.surfaces_by_id = surfaces_;
+    }
+
+    const map_effective_view& view() const { return view_; }
+
+  private:
+    std::vector<space_patch_read> reads_;
+    std::vector<space_record_read> records_;
+    std::vector<std::size_t> surfaces_;
+    map_effective_view view_{};
+};
+
+const prefab_instance* prefab_for_record(const map_root& root, std::string_view id) {
+    const auto* prefabs = root.prefabs();
+    if (!prefabs)
+        return nullptr;
+    const auto& instances = prefabs->data().instances;
+    const auto owns = [&](const prefab_instance& instance) {
+        return !instance.removed && !instance.unpacked &&
+               std::ranges::any_of(instance.bindings.entries, [&](const prefab_binding& binding) {
+                   return !binding.removed && binding.child.kind == "Record" && binding.world_id == id;
+               });
+    };
+    const auto at = std::ranges::find_if(instances, owns);
+    return at == instances.end() ? nullptr : &*at;
+}
+
+bool touches_floor(window_geometry& window, const map_effective_view& view, const prefab_instance& owner) {
+    for (const auto& read : view.reads) {
+        const auto* floor = view.surface(read.key.surface_id);
+        if (!floor)
+            continue;
+        const auto role = static_cast<surface_role>(floor->ground.role);
+        if (role != surface_role::support_floor && role != surface_role::ceiling)
+            continue;
+        const auto matches = [&](const prefab_binding& row) {
+            return !row.removed && row.child.kind == "Surface" && row.world_id == floor->ground.id;
+        };
+        if (std::ranges::any_of(owner.bindings.entries, matches) && window.hits_patch(*floor, read.payload->data()))
+            return true;
+    }
+    return false;
+}
+
+bool carrier_geometry_hits(window_geometry& window, const map_effective_view& inventory, record_ref ref, bool placed) {
+    const auto found = inventory.record(ref);
+    if (!found.record)
+        return false;
+    if (const auto* wall = std::get_if<wall_strip>(&found.record->value))
+        return window.hits_strip(inventory, *wall);
+    if (const auto* opening = std::get_if<horizontal_opening>(&found.record->value))
+        return window.hits_opening(inventory, *opening);
+    if (const auto* portal = std::get_if<cave_portal>(&found.record->value))
+        return window.hits_line(inventory, portal->interval);
+    if (std::holds_alternative<boundary_chain>(found.record->value))
+        return window.hits_chain(inventory, ref);
+    if (const auto* ring = std::get_if<prism_domain>(&found.record->value); ring && placed) {
+        const auto* row = inventory.record_witness(ref.id);
+        return row && window.hits_prism(*ring, row->pose);
+    }
+    return false;
+}
+
+bool record_geometry_hits(window_geometry& window, const map_effective_view& inventory, const space_record_read& row,
+                          const topology_record& record, bool placed) {
+    if (const auto* strip = std::get_if<wall_strip>(&record.value))
+        return window.hits_strip(inventory, *strip);
+    if (const auto* link = std::get_if<vertical_link>(&record.value))
+        return link_hits(window, inventory, *link, {}) ||
+               std::ranges::any_of(link->geometry_owners, [&](record_ref ref) {
+                   return carrier_geometry_hits(window, inventory, ref, placed);
+               });
+    if (const auto* ring = std::get_if<prism_domain>(&record.value))
+        return window.hits_prism(*ring, row.pose);
+    return false;
+}
+
 } // namespace
 
 bool window_contains(const membership_rect& window, float x, float z) {
@@ -197,6 +388,51 @@ std::optional<std::string> compare_visible_links(const paired_link_views& views,
     if (index != actual.size() || index != expected.size())
         return "visible link missing on one side";
     return std::nullopt;
+}
+
+solid_topology_check compare_authored_topology(const scoped_scene& narrow, const scoped_scene& whole,
+                                               const scene_scope& scope) {
+    const auto asks = [&](scene_channels channel) {
+        return (static_cast<unsigned>(scope.channels) & static_cast<unsigned>(channel)) != 0;
+    };
+    solid_topology_check result;
+    const bool walls = asks(scene_channels::terrain);
+    const bool rooms = asks(scene_channels::rooms) || asks(scene_channels::water);
+    if (!walls && !rooms)
+        return result;
+    const auto whole_context = whole.product().context().source();
+    const authored_topology raw(whole_context, scope.surfaces);
+    const auto narrow_view = narrow.surface_view();
+    const auto whole_view = whole.surface_view();
+    const auto& root = *whole.generation_owner()->lease().picture().root;
+    const auto& inventory = raw.view();
+    window_geometry window(scope.surfaces);
+    for (const auto& row : inventory.records) {
+        const auto found = inventory.record(row.reference);
+        if (!found.record)
+            continue;
+        const auto& record = *found.record;
+        if ((std::holds_alternative<wall_strip>(record.value) && !walls) ||
+            (std::holds_alternative<prism_domain>(record.value) && !rooms))
+            continue;
+        if (narrow_view.record_witness(record.id) && whole_view.record_witness(record.id))
+            continue;
+        const auto* owner = prefab_for_record(root, record.id);
+        if (!record_geometry_hits(window, inventory, row, record, owner != nullptr))
+            continue;
+        if (root.version() == 9 && owner && !touches_floor(window, inventory, *owner) &&
+            !narrow_view.record_witness(record.id) && !whole_view.record_witness(record.id)) {
+            result.format9_undiscovered.push_back(std::string(record.id));
+            continue;
+        }
+        result.missing +=
+            " missing authored " + std::string(record_type_name(record.value)) + ' ' + std::string(record.id);
+        result.missing += narrow_view.record_witness(record.id)  ? " whole"
+                          : whole_view.record_witness(record.id) ? " narrow"
+                                                                 : " narrow and whole";
+        result.missing += ';';
+    }
+    return result;
 }
 
 void add_compared(compared_content& total, const compared_content& next) {

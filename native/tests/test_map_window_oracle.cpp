@@ -125,6 +125,8 @@ void check_map(const open_map& map, std::string_view assets, const window_case& 
     const auto answer =
         compare_window(map, capture(map, assets), window, {.narrow = narrow_scene, .whole = whole_scene});
     report_compared(window.map, answer.compared);
+    for (const auto& id : answer.format9_undiscovered)
+        MESSAGE(window.map << " format 9 undiscovered " << id);
     if (answer.cut.measured)
         MESSAGE(window.map << " drawn cut narrow=" << answer.cut.narrow_triangles
                            << " whole=" << answer.cut.whole_triangles);
@@ -221,6 +223,7 @@ struct sweep_counts {
     std::size_t cut_windows{};
     std::size_t nonempty_cuts{};
     compared_content compared;
+    std::size_t format9_undiscovered{};
     outside_paint_pieces paint_pieces{};
     std::size_t calibration_differences{};
     std::size_t first_difference_map{};
@@ -234,6 +237,9 @@ struct sweep_counts {
 
 void count_window(const comparison& answer, sweep_counts& counts, std::chrono::steady_clock::time_point start) {
     ++counts.windows;
+    counts.format9_undiscovered += answer.format9_undiscovered.size();
+    for (const auto& id : answer.format9_undiscovered)
+        MESSAGE("format 9 undiscovered " << id);
     if ((answer.result == outcome::equal || answer.result == outcome::paint_outside) && answer.whole_problem.empty())
         add_compared(counts.compared, answer.compared);
     if (answer.cut.measured) {
@@ -502,6 +508,8 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
                 << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
                 << " paint-disjoint=" << counts.paint_pieces.separated << " paint-rounded-plain-windows="
                 << counts.paint_pieces.rounded_plain << " known=" << counts.calibration_differences);
+        if (counts.format9_undiscovered != 0)
+            MESSAGE("format 9 undiscovered topology=" << counts.format9_undiscovered);
         if (counts.cut_windows != 0)
             MESSAGE("terrain cuts checked=" << counts.cut_windows << " nonempty=" << counts.nonempty_cuts);
         for (const auto& [reason, seen] : counts.whole_problems)
@@ -643,6 +651,8 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                   << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
                   << " paint-disjoint=" << counts.paint_pieces.separated
                   << " paint-rounded-plain-windows=" << counts.paint_pieces.rounded_plain);
+        if (counts.format9_undiscovered != 0)
+            MESSAGE("format 9 undiscovered topology=" << counts.format9_undiscovered);
         if (counts.cut_windows != 0)
             MESSAGE("terrain cuts checked=" << counts.cut_windows << " nonempty=" << counts.nonempty_cuts);
         for (const auto& [reason, seen] : counts.whole_problems)

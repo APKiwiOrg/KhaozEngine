@@ -28,6 +28,18 @@ The check also acquires the same window for each surface role alone. The filtere
 appear in the all-role answer with the same anchors, poses, payloads and resolved dependencies.
 These checks run on both acquisition paths before the product comparison.
 
+Before comparing the two final views, check separately whether raw whole-map walls, links and
+room rings cross the physical window. Chains take their points from the referenced floor with
+its pose applied. A link's openings, portals or geometry owners give it a position. Two portals
+outside a window give no position between them by themselves.
+
+For format 9, count a named porch wall, link or ring that is absent from both views when the
+window touches no floor of its building. Use the persisted prefab bindings to identify those
+floors, including custom world IDs. When a building floor touches the window, the record must
+appear in both views. The family sweep requires at least five physical wall comparisons each
+for the far-wall, far-strip and plants families, and at least five link comparisons for portal-link.
+
+
 The normal narrow window uses a 128 page read allowance. A separate window checks its own lower
 limit. Page reads, work, acquisition digests and facts about what was read are outside the
 answer comparison.

@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace map_window_oracle {
 
@@ -27,6 +28,14 @@ struct paired_link_views {
 
 [[nodiscard]] std::optional<std::string> compare_visible_links(const paired_link_views& views, const space_scope& scope,
                                                                compared_content& compared);
+
+struct solid_topology_check {
+    std::string missing;
+    std::vector<std::string> format9_undiscovered;
+};
+
+[[nodiscard]] solid_topology_check compare_authored_topology(const scoped_scene& narrow, const scoped_scene& whole,
+                                                             const scene_scope& scope);
 
 void add_compared(compared_content& total, const compared_content& next);
 void report_compared(std::string_view name, const compared_content& counts, bool require_all = false);

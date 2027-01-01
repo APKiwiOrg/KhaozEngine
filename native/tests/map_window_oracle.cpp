@@ -375,11 +375,15 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     const auto narrow_view = actual.scene->surface_view();
     const auto whole_view_snapshot = expected.scene->surface_view();
     const auto outside = outside_rim_patches({narrow_view, whole_view_snapshot}, window.scope);
+    auto authored = compare_authored_topology(*actual.scene, *expected.scene, window.scope);
+    if (!authored.missing.empty())
+        return {outcome::difference, describe(window) + authored.missing};
     terrain_cut_count cut;
     compared_content compared;
     const auto with_cut = [&](comparison answer) {
         answer.cut = cut;
         answer.compared = compared;
+        answer.format9_undiscovered = std::move(authored.format9_undiscovered);
         return answer;
     };
     std::optional<comparison> outside_paint;

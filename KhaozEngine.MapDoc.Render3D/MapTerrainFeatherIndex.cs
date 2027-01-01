@@ -9,7 +9,7 @@ namespace KhaozEngine.MapDoc.Render3D;
 internal sealed class MapTerrainFeatherIndex
 {
     const int SmallOutline = 4;
-    const double Reach = .25;
+    internal const double Reach = .25;
     const int GridLevels = 4;
     const int FinestCellsPerMetre = 1 << (GridLevels - 1);
     const int MaxFineEntriesPerEdge = 32;
@@ -177,6 +177,7 @@ internal sealed class MapTerrainFeatherIndex
         [ThreadStatic] static Work? t_current;
         internal static Work? Current => t_current;
         internal bool FullOutlineForTests { get; set; }
+        internal bool WholeNeighboursForTests { get; init; }
         internal long Samples;
         internal long Distances;
         internal long IndexEdges;

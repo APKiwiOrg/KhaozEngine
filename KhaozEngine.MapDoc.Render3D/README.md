@@ -88,6 +88,11 @@ sampling density within the captured scene allowance refuse with `CapacityExceed
 Canonical geometry never changes with observer distance. Ceilings retain inward normals and wall sides
 retain their compiled winding and normals. Colour and shadows consume the same geometry.
 
+A scene holds more ground than its window draws. That ground costs nothing where no drawn face has a soft edge.
+Otherwise only its rim is worked out, as deep as the band reaches, because patches of one surface meet only there. A
+patch is worked out whole where a seam names it, or where a seam joins its surface to another one that is drawn within
+reach of it. Paint edges act across joined surfaces that lie above each other. The result equals the one from all held ground.
+
 Material zero has no invented layer. Missing selected materials refuse before registration. Sets split
 deterministically at `TileGroundMaterialConfig.MaxMaterials`, keeping every canonical face's materials
 together. A face that cannot fit refuses with `CapacityExceeded`. Albedo images within a set need equal

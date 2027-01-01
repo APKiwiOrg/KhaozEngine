@@ -36,6 +36,15 @@ stair. A posed room ring can also carry one. The opt-in
 `--test-suite=map_window_oracle_map_ring_stair` requires and counts a standalone stair carried
 only by its ring. Its shared omission is tracked in #2605.
 
+The opt-in unread-wall cases require `far-wall` in both answers for two format 9 windows
+that read no patch of its strip (#2585). Format 10 stores the wall's real position and includes
+the wall in both windows.
+
+From the CTest build directory, run the C++ cases with
+`./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_unread_walls`.
+From the repository root, run the C# cases with
+`KE_NATIVE_TESTS=1 KE_MAP_WINDOW_ORACLE_UNREAD_WALLS=1 dotnet test KhaozEngine.WorldData.Tests -c Release --no-build --filter FullyQualifiedName~ItAcquiresUnreadWallsInTheWindow`.
+
 The family sweep requires at least five physical wall comparisons each
 for the far-wall, far-strip and plants families, and at least five link comparisons for portal-link.
 

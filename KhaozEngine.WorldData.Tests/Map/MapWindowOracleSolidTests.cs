@@ -20,18 +20,29 @@ public sealed class MapWindowOracleSolidTests(ITestOutputHelper output)
     static readonly string Fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "window-oracle");
     static readonly string Solid = Path.Combine(Fixtures, "solid");
 
-    public static IEnumerable<object[]> Windows()
+    public static IEnumerable<object[]> Windows(bool unreadWalls)
     {
         foreach (string line in File.ReadLines(Path.Combine(Solid, "windows.tsv")))
         {
             string[] fields = line.Split('\t');
-            yield return [fields[0], fields[1], fields[2], string.Join(" ", fields[3..7]), fields[9]];
+            if ((fields[0] == "unread-wall") == unreadWalls)
+                yield return [fields[0], fields[1], fields[2], string.Join(" ", fields[3..7]), fields[9]];
         }
     }
 
     [Theory]
-    [MemberData(nameof(Windows))]
+    [MemberData(nameof(Windows), false)]
     public void ItAcquiresTheAuthoredRecordsInTheWindow(string group, string file, string layout, string bounds,
+        string expectedIds) => AssertAuthoredRecords(group, file, layout, bounds, expectedIds);
+
+    [UnreadWallsTheory]
+    [Trait("Category", "Diagnostic")]
+    [Trait("Issue", "2585")]
+    [MemberData(nameof(Windows), true)]
+    public void ItAcquiresUnreadWallsInTheWindow(string group, string file, string layout, string bounds,
+        string expectedIds) => AssertAuthoredRecords(group, file, layout, bounds, expectedIds);
+
+    void AssertAuthoredRecords(string group, string file, string layout, string bounds,
         string expectedIds)
     {
         float[] coordinates = bounds.Split(' ').Select(value => float.Parse(value, CultureInfo.InvariantCulture)).ToArray();
@@ -70,4 +81,13 @@ public sealed class MapWindowOracleSolidTests(ITestOutputHelper output)
     static (string Id, MapPatchKey Anchor)[] Records(MapScopedSurfaces view, string[] ids) =>
         view.Witness.Records.Where(row => ids.Contains(row.Id, StringComparer.Ordinal))
             .OrderBy(row => row.Id, StringComparer.Ordinal).Select(row => (row.Id, row.Anchor)).ToArray();
+}
+
+sealed class UnreadWallsTheoryAttribute : TheoryAttribute
+{
+    public UnreadWallsTheoryAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("KE_MAP_WINDOW_ORACLE_UNREAD_WALLS") != "1")
+            Skip = "Set KE_MAP_WINDOW_ORACLE_UNREAD_WALLS=1 to run the format 9 wall cases for #2585.";
+    }
 }

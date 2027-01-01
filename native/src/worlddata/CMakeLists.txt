@@ -1925,7 +1925,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_generation_memory.cpp")
     khaoz_add_doctest(worlddata.MapSceneGeneration 1 --test-suite=map_scene_generation)
     khaoz_add_doctest(worlddata.MapSceneDemand 2 --test-suite=map_scene_demand)
-    khaoz_add_doctest(worlddata.MapSceneGenerationAllocations 4 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSceneGenerationAllocations 5 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_generation_allocations)
     khaoz_add_doctest(worlddata.MapScenePlantChunkAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_plant_chunk_allocations)

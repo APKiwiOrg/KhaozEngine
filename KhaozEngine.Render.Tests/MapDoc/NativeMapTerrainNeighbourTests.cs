@@ -64,6 +64,66 @@ public sealed class NativeMapTerrainNeighbourTests
         Assert.NotEqual(Vertices(without, "deck"), Vertices(actual, "deck"));
     }
 
+    /// <summary>A slanted edge that is cut short changes the last bit of a distance to it, so the cells that can hold one stay.</summary>
+    [Fact]
+    public void CellsWithSlantedPaint_StayBesideTheRim()
+    {
+        const int cut = 60 * 64 + 3;
+        using var fixture = Corner(1, (x, z) => (x, z) == (67, 60) ? Soft with { Cut = MapOverlayCut.DiagonalHalf, Topology = MapCellTopology.Auto } : Soft);
+        MapSlotCellMask Kept()
+        {
+            var scene = Acquire(fixture, 57.5f, -61.5f, 61.5f, -57.5f);
+            var held = scene.Surfaces;
+            return new MapTerrainNeighbours(scene.SurfaceView, held).Cells(held.Refs.Single(s => s.Id == "ground"), held.Patches[new("ground", 1, 0)]);
+        }
+        var kept = Kept();
+        Assert.True(kept.Contains(cut));
+        Assert.False(kept.Contains(cut + 1));
+
+        var surfaces = fixture.Document.Surfaces;
+        surfaces.Refs.Add(surfaces.Refs[0] with { Id = "paint", Role = MapSurfaceRole.PaintOverride, PaintTargetSurfaceId = "ground" });
+        var paint = surfaces.Patches[new("ground", 0, 0)].Clone();
+        paint.Key = new("paint", 0, 0);
+        paint.Records.Clear();
+        surfaces.Patches.Add(paint.Key, paint);
+        Refresh(fixture);
+        Assert.True(Kept().Contains(cut + 1));
+    }
+
+    [Fact]
+    public void TurnedSurface_KeepsTheLengthOfItsEdges()
+    {
+        using var fixture = Pair();
+        fixture.Document.NativeResourceTransforms = [new(MapPrefabChildKind.Surface, "ground", new(0, 0, 0, Math.Atan2(9, 40), 41.0 / 128), new string('a', 64))];
+        var scene = Acquire(fixture, 19.25f, -5.21f, 19.38f, -5.10f, padding: 2);
+        Assert.Equal(2, scene.Surfaces.Patches.Count);
+        Assert.Equal(1, Draw(fixture, scene, whole: false).Patches);
+        AssertSame(Draw(fixture, scene, whole: true), Draw(fixture, scene, whole: false));
+    }
+
+    /// <summary>A record brings in the neighbour here, and no drawn object does. The view has read it, the effective context does not hold it.</summary>
+    [Fact]
+    public void NeighbourThatOnlyARecordBrought_TakesPartInTheSoftEdge()
+    {
+        using var fixture = Pair();
+        var patches = fixture.Document.Surfaces.Patches;
+        MapPatchKey left = new("ground", 0, 0), right = new("ground", 1, 0);
+        var far = patches[left].Clone();
+        far.Key = new("ground", 0, -2);
+        patches.Add(far.Key, far);
+        patches[right].Records.Add(new MapSpaceDoc("outside", MapSpaceKind.Exterior, null, null, [], [], [], []));
+        patches[left].Records.Add(new MapSpaceFootprint("cells", new("outside", right), left, [62],
+            new(MapBoundKind.SupportFloor, "ground", null), new(MapBoundKind.OpenTop, null, null)));
+        Refresh(fixture);
+        var near = Acquire(fixture, 62.25f, .25f, 62.75f, .75f, drawNorth: 130);
+        var padded = Acquire(fixture, 62.25f, .25f, 62.75f, .75f, drawNorth: 130, padding: 2);
+        Assert.False(near.SurfaceView.EffectiveContext!.Surfaces.Patches.ContainsKey(right));
+        Assert.True(near.Surfaces.Patches.ContainsKey(right));
+        var drawn = Draw(fixture, near, whole: false);
+        AssertSame(Draw(fixture, near, whole: true), drawn);
+        AssertSame(Draw(fixture, padded, whole: false), drawn);
+    }
+
     [Fact]
     public void GroundWithoutASoftEdge_PreparesOnlyWhatItDraws()
     {
@@ -83,15 +143,23 @@ public sealed class NativeMapTerrainNeighbourTests
 
     static NativeSceneFixture Corner(int seed, int cellsPerMetre, bool wide)
     {
-        const int size = 7;
         var random = new Random(seed);
+        return Corner(cellsPerMetre, (_, _) => wide && random.Next(8) != 0 ? Soft : Cell(random));
+    }
+
+    static MapSurfaceCell[] Cells(MapSurfacePatch patch, Func<long, long, MapSurfaceCell> cell) => Enumerable.Range(0, patch.Width * patch.Depth)
+        .Select(i => cell(patch.Key.SlotX * 64 + patch.CellMinX + i % patch.Width, patch.Key.SlotZ * 64 + patch.CellMinZ + i / patch.Width)).ToArray();
+
+    static NativeSceneFixture Corner(int cellsPerMetre, Func<long, long, MapSurfaceCell> cell)
+    {
+        const int size = 7;
         var fixture = Empty(new MapLatticeFrame(new(1, cellsPerMetre), new(1, 100), MapRowDirection.NegativeZ, MapHeightDatum.WorldY0));
         foreach (var (x, z) in new[] { (0, 0), (1, 0), (0, 1), (1, 1) })
         {
             var patch = new MapSurfacePatch { Key = new("ground", x, z), CellMinX = x == 0 ? 64 - size : 0, CellMinZ = z == 0 ? 64 - size : 0, Width = size, Depth = size };
             patch.Heights = Enumerable.Range(0, (size + 1) * (size + 1)).Select(i =>
                 100 + ((x * 64 + patch.CellMinX + i % (size + 1)) * 7 + (z * 64 + patch.CellMinZ + i / (size + 1)) * 13) % 11).ToArray();
-            patch.Cells = Enumerable.Range(0, size * size).Select(_ => wide && random.Next(8) != 0 ? Soft : Cell(random)).ToArray();
+            patch.Cells = Cells(patch, cell);
             patch.Presence = [(1UL << (size * size)) - 1];
             Add(fixture, patch);
         }
@@ -105,6 +173,22 @@ public sealed class NativeMapTerrainNeighbourTests
         var cut = (MapOverlayCut)random.Next(4);
         return new(random.Next(4) == 0 ? (ushort)12 : (ushort)10, 11, cut, cut == MapOverlayCut.Full ? (byte)0 : (byte)random.Next(4),
             random.Next(5) == 0 ? MapCellFlags.None : MapCellFlags.FeatherOverlay, MapCellTopology.Auto);
+    }
+
+    /// <summary>Two patches side by side. Two bare rows, then three soft ones.</summary>
+    static NativeSceneFixture Pair()
+    {
+        var fixture = Empty(MapLatticeFrame.ImportedMetreCentimetre);
+        foreach (var (slot, first, width) in new[] { (0, 62, 2), (1, 0, 3) })
+            fixture.Document.Surfaces.Patches.Add(new("ground", slot, 0), new()
+            {
+                Key = new("ground", slot, 0), CellMinX = first, Width = width, Depth = 5,
+                Heights = Enumerable.Repeat(125, (width + 1) * 6).ToArray(),
+                Cells = Enumerable.Range(0, width * 5).Select(i => i / width < 2 ? Bare : Soft).ToArray(),
+                Presence = [(1UL << (width * 5)) - 1],
+            });
+        Refresh(fixture);
+        return fixture;
     }
 
     static NativeSceneFixture DeckOverFloor()
@@ -168,10 +252,10 @@ public sealed class NativeMapTerrainNeighbourTests
             };
     }
 
-    static MapScopedScene Acquire(NativeSceneFixture fixture, float west, float south, float east, float north)
+    static MapScopedScene Acquire(NativeSceneFixture fixture, float west, float south, float east, float north, float? drawNorth = null, double padding = 0)
     {
         var acquired = NativeSceneFixtures.Open(fixture, false).Acquire(new MapSceneScope(new(WorldFrame.Origin, new(west, south), new(east, north), null, null,
-            Enum.GetValues<MapSurfaceRole>(), null, new()), new(west, -1, south, east, 5, north), MapSceneChannels.Terrain));
+            Enum.GetValues<MapSurfaceRole>(), null, new()), new(west, -1, south, east, 5, drawNorth ?? north), MapSceneChannels.Terrain, padding));
         Assert.True(acquired.Witness.CompleteForScope, string.Join("\n", acquired.Findings));
         return Assert.IsType<MapScopedScene>(acquired.Scene);
     }

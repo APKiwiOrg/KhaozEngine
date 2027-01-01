@@ -43,25 +43,21 @@ public static class NativeMapTerrain
             admission.ReserveBytes(512);
             var sources = new MapBoundarySources(scene.SurfaceView);
             // A scene holds more ground than its window draws. The window that lies over that ground draws it.
-            var canonical = Capture(scene, admission, sources, (_, patch) => scene.SurfaceView.Meets(patch.Key) ? MapSlotCellMask.All : null);
+            bool undrawn = false;
+            var canonical = Capture(scene, admission, sources, (_, patch) =>
+            {
+                if (scene.SurfaceView.Meets(patch.Key)) return MapSlotCellMask.All;
+                undrawn = true;
+                return null;
+            });
             var regionLookup = scene.PaintRegions.Values.SelectMany(p => p.Regions).ToLookup(r => r.Face);
             using var partitionScratch = admission.Workspace();
             MapTerrainPartition[] Paint(IEnumerable<MapTerrainCanonicalFace> faces) =>
                 faces.SelectMany(f => MapTerrainPaint.Partition(f, regionLookup[f.Face.Key], admission, partitionScratch)).ToArray();
             var partitions = Paint(canonical);
             // Only the soft paint edge needs the ground beside the drawn one, and only where it can reach.
-            var painted = partitions;
-            // MapScopedScene.Surfaces copies all ground at every call. This set is the one behind it.
-            if (partitions.Any(MapTerrainPaint.NeedsFeather) && scene.SurfaceView.EffectiveContext?.Surfaces is { } held &&
-                held.Patches.Keys.Any(k => !scene.SurfaceView.Meets(k)))
-            {
-                var neighbours = new MapTerrainNeighbours(scene.SurfaceView, held);
-                bool whole = MapTerrainFeatherIndex.Work.Current?.WholeNeighboursForTests == true;
-                var beside = new List<MapTerrainCanonicalFace>();
-                CapturePatches(scene.SurfaceView, held, admission, beside, (surface, patch) => scene.SurfaceView.Meets(patch.Key) ? null
-                    : whole ? MapSlotCellMask.All : neighbours.Cells(surface, patch));
-                painted = partitions.Concat(Paint(beside)).OrderBy(p => p.Face).ToArray();
-            }
+            var painted = undrawn && partitions.Any(MapTerrainPaint.NeedsFeather)
+                ? partitions.Concat(Paint(Beside(scene, admission))).OrderBy(p => p.Face).ToArray() : partitions;
             var palettes = Palettes(canonical, partitions, maxMaterials, admission);
             var required = palettes.Sets.SelectMany(s => s).Distinct().Order().ToArray();
             var layers = new Dictionary<ushort, MapTerrainLayer>();
@@ -108,6 +104,18 @@ public static class NativeMapTerrain
         catch (MapSceneCapacityException error) { throw new MapRenderAssetRefusal(MapRenderAssetStatus.CapacityExceeded, error.Message, error); }
         catch (Exception ex) when (ex is MapExactOverflowException or OverflowException)
         { throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "Terrain geometry is not exactly representable."); }
+    }
+
+    static List<MapTerrainCanonicalFace> Beside(MapScopedScene scene, MapSceneAdmission admission)
+    {
+        var view = scene.SurfaceView;
+        if (MapTerrainFeatherIndex.Work.Current?.WholeNeighboursForTests == true)
+            return Capture(scene, admission).FindAll(f => f.Face.Key.Patch is { } patch && !view.Meets(patch));
+        var held = scene.Surfaces;
+        var neighbours = new MapTerrainNeighbours(view, held);
+        var result = new List<MapTerrainCanonicalFace>();
+        CapturePatches(view, held, admission, result, (surface, patch) => view.Meets(patch.Key) ? null : neighbours.Cells(surface, patch));
+        return result;
     }
 
     internal static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission) =>

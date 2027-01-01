@@ -13,7 +13,7 @@ internal readonly partial struct WidgetPaint
         ThemeStyles styles = _frame.Assets.Styles;
         StyleNumber style = styles.Style(name);
         var theme = (WindowTheme)_batch.FrameTheme!;
-        ThemeBlend blend = part.Transition.Advance(state, theme.Steady ? 0 : styles.Look(style, state).Change, theme.Clock);
+        ThemeBlend blend = part.Transition.Advance(state, styles.Look(style, state).Change, theme.Clock);
         ref readonly StyleLook from = ref styles.Look(style, blend.From);
         ref readonly StyleLook to = ref styles.Look(style, blend.To);
         Vector4 ink = ThemeInk.Blend(from.Ink, to.Ink, blend.Share);

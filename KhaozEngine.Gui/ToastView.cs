@@ -130,19 +130,11 @@ public sealed partial class ToastView
         return false;
     }
 
-    /// <summary>
-    /// Draw every active toast (a no-op when <see cref="ToastStack.Active"/> is empty): the themed background
-    /// and border from <see cref="ToastTheme.GetPalette"/>, the word-wrapped and vertically centered message
-    /// text, and, for a non-sticky toast, a countdown timer bar along the bottom edge that shrinks as
-    /// <see cref="Toast.Remaining"/> counts down toward zero. Bounds come from <see cref="GetToastBounds"/>,
-    /// the same layout <see cref="Update"/> hit-tests against. <paramref name="white"/> is a 1x1 white texture
-    /// used for the fills (see <see cref="GuiDraw"/>). <paramref name="font"/> must back <see cref="Measurer"/>
-    /// so the drawn wrap matches the measured wrap.
-    /// </summary>
+    /// <summary>Draws active and fading toasts through the last toast's exit.</summary>
     public void Draw(SpriteBatch batch, Texture2D white, SpriteFont font)
     {
         var active = Stack.Active;
-        if (active.Count == 0) return;
+        if (active.Count == 0 && _notices.Count == 0) return;
         _themeBatch = batch;
         if (WidgetPaint.TryOpen(batch, out var paint))
         {

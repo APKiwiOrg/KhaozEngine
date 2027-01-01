@@ -49,7 +49,7 @@ internal readonly partial struct WidgetPaint
     internal double Milliseconds => ((WindowTheme)_batch.FrameTheme!).Clock;
 
     internal float ChangeMilliseconds(string style) =>
-        ((WindowTheme)_batch.FrameTheme!).Steady ? 0 : _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), StyleState.Rest).Change;
+        _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), StyleState.Rest).Change;
 
     internal Vector4 TextInk(string style, float opacity) =>
         ThemeBoxPaint.WithAlpha(_frame.Assets.Styles.Look(_frame.Assets.Styles.Text(style)).Color, opacity);

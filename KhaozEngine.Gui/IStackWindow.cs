@@ -5,14 +5,17 @@ using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Gui
 {
-    /// <summary>
-    /// A non-modal window a <see cref="WindowStack"/> orders, updates and draws. A closed window stays registered
-    /// and is skipped by update, draw, <see cref="WindowStack.Covers"/> and <see cref="WindowStack.CloseFront"/>.
-    /// </summary>
+    /// <summary>A non-modal window ordered, updated and drawn by a <see cref="WindowStack"/>.</summary>
     public interface IStackWindow
     {
         /// <summary>Whether the window is showing. The stack raises a window on the frame this becomes true.</summary>
         bool IsOpen { get; }
+
+        /// <summary>Retains drawing while a themed closing animation is visible.</summary>
+        bool DrawsWhileClosing => false;
+
+        /// <summary>The window style that supplies movement.</summary>
+        string StyleName => "window";
 
         /// <summary>Where the window sits this frame, in the pointer's space. Reserved with
         /// <see cref="Pointer.BlockRegion"/> once the window has updated.</summary>

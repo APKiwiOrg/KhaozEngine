@@ -70,6 +70,9 @@ public sealed class WindowTheme : IFrameTheme
     /// <summary>Reduces motion in the theme.</summary>
     public bool ReduceMotion { get; set; }
 
+    /// <summary>Holds pulses and animated artwork still without removing transitions.</summary>
+    public bool SteadyGlow { get; set; }
+
     private float _playerSize = 1;
 
     /// <summary>Prepares a frame in a custom loop before recording its commands.</summary>
@@ -86,7 +89,14 @@ public sealed class WindowTheme : IFrameTheme
     internal ThemeAssets Assets { get; }
     internal float Factor => Assets.DrawingFactor;
     internal double Clock => _clock;
-    internal bool Steady => _steady;
+    internal bool Steady => _steady || SteadyGlow;
+    internal Vector2 MotionOffset(in ThemeMotion motion) => _steady ? Vector2.Zero : motion.Offset * Factor;
+    internal ThemeSteps Steps(string style)
+    {
+        var styles = Assets.Styles;
+        ThemeSteps steps = styles.Look(styles.Style(style), StyleState.Rest).Steps;
+        return _steady && steps.Enabled ? steps with { Come = 100, From = default, Go = 100, Flare = 0 } : steps;
+    }
     internal ThemePassScales PassScales { get; private set; } = ThemePassScales.Identity;
     internal bool IsDisposed => _disposed;
     internal bool Started => _started && !_disposed;
@@ -161,7 +171,7 @@ public sealed class WindowTheme : IFrameTheme
         }
 
         FrameNumber++;
-        if (_paint?.Boxes.BeginFrame(Assets, milliseconds, steady) == true) ReportScope();
+        if (_paint?.Boxes.BeginFrame(Assets, milliseconds, Steady) == true) ReportScope();
     }
 
     private bool ApplyReady()

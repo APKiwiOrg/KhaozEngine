@@ -26,6 +26,10 @@ public sealed partial class Tooltip
     private LayoutKey _layoutKey;
     private TooltipBodyLayout? _themeBody;
     private Vector2 _themeSize;
+    private ThemeMotion _motion;
+    private ulong _lastFrame;
+    private Rect _lastBounds;
+    private LayoutKey _lastContent;
 
     private bool BodyChanged(IReadOnlyList<TooltipLine> lines)
     {
@@ -76,6 +80,22 @@ public sealed partial class Tooltip
     {
         SpriteFont title = TitleFace, font = BodyFace;
         Rect bounds = ThemedLayout(title, font, out TooltipMetrics metrics, out TooltipBodyLayout body);
+        var theme = paint.HostTheme;
+        if (_lastFrame == 0 || theme.FrameNumber - _lastFrame > 1)
+            _motion.Snap(false, theme.Clock);
+        else if (bounds != _lastBounds || _lastContent != _layoutKey)
+            _motion.Snap(true, theme.Clock);
+        (_lastFrame, _lastBounds, _lastContent) = (theme.FrameNumber, bounds, _layoutKey);
+        _motion.Advance(true, theme.Clock, theme.Steps(BodyStyle));
+        bool moving = paint.BeginMotion(bounds, _motion);
+        try { DrawThemedBody(paint, title, font, bounds, metrics, body); }
+        catch { paint.CancelMotion(moving); throw; }
+        paint.EndMotion(moving);
+    }
+
+    private void DrawThemedBody(WidgetPaint paint, SpriteFont title, SpriteFont font, Rect bounds,
+        TooltipMetrics metrics, TooltipBodyLayout body)
+    {
         paint.BeginWindow(bounds);
         var box = paint.Begin(bounds, BodyStyle, StyleState.Rest, ref _themeBox, window: true, opacity: Opacity);
         Vector4 bodyInk = paint.Ink(box);

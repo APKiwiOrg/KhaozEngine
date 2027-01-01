@@ -47,6 +47,7 @@ namespace KhaozEngine.Gui
         readonly ReadOnlyCollection<IStackWindow> _orderView;
         readonly List<IStackWindow> _updateScratch = new();
         readonly List<IStackWindow> _drawScratch = new();
+        readonly Dictionary<IStackWindow, WindowMotion> _motion = new();
         readonly List<IStackWindow> _syncScratch = new();
 
         // The mode of the last Update, which Draw mirrors so draw-time hover agrees with it.
@@ -54,6 +55,13 @@ namespace KhaozEngine.Gui
         IStackWindow? _lastCaptor;
 
         enum UpdateMode { Normal, Capture, NoInput }
+
+        sealed class WindowMotion
+        {
+            internal ThemeMotion Motion;
+            internal bool Drawn;
+            internal WindowMotion(bool open) => Motion.Snap(open, 0);
+        }
 
         /// <summary>Build an empty stack.</summary>
         public WindowStack() => _orderView = _order.AsReadOnly();
@@ -72,6 +80,7 @@ namespace KhaozEngine.Gui
         {
             ArgumentNullException.ThrowIfNull(window);
             if ((uint)band >= BandCount) throw new ArgumentOutOfRangeException(nameof(band));
+            if (!_motion.ContainsKey(window)) _motion.Add(window, new(window.IsOpen));
             if (_bandOf.TryGetValue(window, out var old)) _bands[(int)old].Remove(window);
             _bandOf[window] = band;
             _bands[(int)band].Add(window);
@@ -86,6 +95,7 @@ namespace KhaozEngine.Gui
         public void Remove(IStackWindow window)
         {
             if (window is null || !_bandOf.Remove(window, out var band)) return;
+            _motion.Remove(window);
             _bands[(int)band].Remove(window);
             _seenOpen.Remove(window);
             _pendingRaise.Remove(window);
@@ -188,15 +198,25 @@ namespace KhaozEngine.Gui
 
             var open = _drawScratch;
             open.Clear();
-            foreach (var window in _order)
-                if (window.IsOpen) open.Add(window);
+            open.AddRange(_order);
+            var theme = WidgetPaint.FindTheme(null, batch);
+            var front = open.FindLast(static window => window.IsOpen);
 
             for (int i = 0; i < open.Count; i++)
             {
                 var window = open[i];
-                if (!IsLive(window)) continue;
+                if (!_motion.TryGetValue(window, out var entry)) continue;
+                bool isOpen = window.IsOpen;
+                ref var motion = ref entry.Motion;
+                if (!isOpen && (theme is null || !window.DrawsWhileClosing || !entry.Drawn))
+                {
+                    motion.Snap(false, theme?.Clock ?? 0);
+                    continue;
+                }
+                if (theme is not null) motion.Advance(isOpen, theme.Clock, theme.Steps(window.StyleName));
+                if (!isOpen && motion.Share == 0) continue;
                 pointer.ClearOcclusion();
-                if (_lastMode == UpdateMode.NoInput || (_lastMode == UpdateMode.Capture && window != _lastCaptor))
+                if (!isOpen || _lastMode == UpdateMode.NoInput || (_lastMode == UpdateMode.Capture && window != _lastCaptor))
                 {
                     pointer.OccludeAll();
                 }
@@ -207,12 +227,28 @@ namespace KhaozEngine.Gui
                 }
                 if (batch is not null && WidgetPaint.TryOpen(batch, out var paint))
                 {
-                    paint.BeginWindow(window.Bounds, i == open.Count - 1);
+                    bool moving = motion.Share < 1 && batch.BeginMotion(window.Bounds, theme!.MotionOffset(motion), motion.Share);
+                    paint.BeginWindow(window.Bounds, ReferenceEquals(window, front));
                     try { window.Draw(batch, pointer); }
-                    catch { paint.AbandonWindow(); pointer.ClearOcclusion(); open.Clear(); throw; }
-                    paint.EndWindow();
+                    catch
+                    {
+                        paint.CancelMotion(moving);
+                        paint.AbandonWindow();
+                        pointer.ClearOcclusion();
+                        open.Clear();
+                        throw;
+                    }
+                    try { paint.EndWindow(); }
+                    catch { paint.CancelMotion(moving); throw; }
+                    if (motion.Share < 1 && (!moving || !batch.EndMotion())) motion.Snap(isOpen, theme!.Clock);
+                    entry.Drawn |= isOpen && motion.Share > 0;
                 }
-                else window.Draw(batch!, pointer);
+                else if (isOpen)
+                {
+                    window.Draw(batch!, pointer);
+                    motion.Snap(true, theme?.Clock ?? 0);
+                    entry.Drawn = true;
+                }
             }
             pointer.ClearOcclusion();
             open.Clear();

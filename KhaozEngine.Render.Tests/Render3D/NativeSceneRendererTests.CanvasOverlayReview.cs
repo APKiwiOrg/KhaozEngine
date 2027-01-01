@@ -47,14 +47,23 @@ public sealed partial class NativeSceneRendererTests
         AssertCanvasRgb(surface, pixels, 42, 12, 0, 0, 0);
 
         theme.BeginFrame(surface.Width, surface.Height, milliseconds: 21);
-        surface.Record(() =>
+        CheckRefusal(queuedSprite: true);
+        CheckRefusal(queuedSprite: false);
+
+        void CheckRefusal(bool queuedSprite) => surface.Record(() =>
         {
             batch.Begin();
             region.BeginClip(batch);
             batch.OpenCanvas(out _)!.Box(new Vector4(1, 1, -3, 5), Vector4.One);
-            Assert.Throws<CanvasException>(() => region.EndClip(batch));
+            if (queuedSprite)
+            {
+                batch.Draw(surface.White, new Rect(6, 6, 4, 4), Color.White);
+                Assert.Throws<CanvasException>(() => region.EndClip(batch));
+            }
+            else region.EndClip(batch);
             Assert.Equal(0, batch.ScissorDepth);
-            batch.End();
+            if (queuedSprite) batch.End();
+            else Assert.Throws<CanvasException>(batch.End);
         });
     }
 

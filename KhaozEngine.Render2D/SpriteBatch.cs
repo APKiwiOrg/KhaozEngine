@@ -74,17 +74,8 @@ namespace KhaozEngine.Render2D
         internal int CachedSetCount => _sets.Count;
 
         const uint VertexSizeBytes = 64;       // V = Pos(8)+Uv(8)+Color(16)+Local(8)+Shape(16)+Mode(8)
-        // One growable vertex buffer PER (frame-ring-slot, flush-within-frame). Two hazards drive this shape:
-        //  - WITHIN a frame, a buffer referenced by an already-recorded Draw must not be overwritten before the GPU
-        //    runs that Draw, so every flush (each SetScissor/ClearScissor forces one) gets its own buffer, never one
-        //    reused at offset 0.
-        //  - ACROSS frames, the loop submits+presents with NO WaitForIdle, so the CPU runs ahead and a later frame's
-        //    write to a reused buffer can race the GPU still reading it for an earlier, in-flight present: a 1-frame
-        //    tear that only surfaces when the buffer contents change frame-to-frame (a moving/resizing widget; static
-        //    content writes identical bytes so the race is invisible). So the per-flush buffers are RING-BUFFERED:
-        //    NewFrame advances to the next of RingDepth slots and a slot is not rewritten until RingDepth frames
-        //    later, by which point its prior GPU reads have retired (the same margin _retire is built on).
-        // Buffers persist across frames (only grow); _flushIndex resets each NewFrame; the ring slot is _frame % RingDepth.
+        // Every sprite flush owns a buffer until its recorded draws retire. NewFrame resets the flush index
+        // and advances the ring so multiple in-flight frames can retain their own vertices.
         const int RingDepth = 3;               // triple-buffered: safe while the CPU runs up to RingDepth-1 frames ahead
         readonly List<IGpuBuffer>[] _vbRing;
         readonly List<uint>[] _vbCapRing;
@@ -205,6 +196,7 @@ namespace KhaozEngine.Render2D
         internal void NewFrame(IGpuCommandList cl, int viewportW, int viewportH)
         {
             _cl = cl; _vw = viewportW; _vh = viewportH; _flushIndex = 0; _beginIndex = 0; _batchActive = false;
+            _motionRows = null;
             _canvas?.Reset();
             _frame++; _stats.Reset(); _lastBoundTex = null; _scissorStack.Clear();
             _retire.BeginFrame();   // frees what the GPU has provably finished with, and never stalls doing it
@@ -445,6 +437,8 @@ namespace KhaozEngine.Render2D
             Vector4 srcUV, Vector4 colorTop, Vector4 colorBottom,
             Vector2 localTL, Vector2 localTR, Vector2 localBR, Vector2 localBL, Vector4 shape, Vector2 mode)
         {
+            if (_motionRows is not null && MotionSprite(tex, worldTL, worldTR, worldBR, worldBL, srcUV, colorTop, colorBottom, mode))
+                return;
             // Corners go in the batch's authoring space (world / screen / design units). The vertex shader applies
             // the per-Begin view-projection UBO, so there is no per-corner CPU transform here any more.
             var uTL = new Vector2(srcUV.X, srcUV.Y); var uTR = new Vector2(srcUV.Z, srcUV.Y);
@@ -608,7 +602,7 @@ namespace KhaozEngine.Render2D
         // Every Begin overload sets _vp (clip-corrected) and then calls this, so uploading the view-projection here
         // covers all Begins from one place: a fresh batch always claims and writes its own UBO slot. _cl is live
         // (set by NewFrame before the user's draw callback runs any Begin).
-        void ResetBatches() { _canvas?.Reset(); _runs.Reset(); _blend = BlendMode.Alpha; _groupByTexture = false; _deviceScale = Vector2.Zero; _deviceOffset = Vector2.Zero; _batchActive = true; UploadViewProj(); }
+        void ResetBatches() { _motionRows = null; _canvas?.Reset(); _runs.Reset(); _blend = BlendMode.Alpha; _groupByTexture = false; _deviceScale = Vector2.Zero; _deviceOffset = Vector2.Zero; _batchActive = true; UploadViewProj(); }
 
         // Arm device-pixel snapping for this pass iff the viewport is a point-space one (UiViewport). A fractional
         // design viewport, or any other Begin, leaves the frame cleared (Vector2.Zero) so snapping is a no-op.

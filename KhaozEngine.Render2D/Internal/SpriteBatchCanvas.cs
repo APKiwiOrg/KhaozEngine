@@ -13,11 +13,30 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
     private readonly CanvasRows _rows = new();
     private NativeCanvasLease? _canvas;
     private IGpuFramebuffer? _target;
-    private int _count, _beforeRun, _vertexCount, _start;
+    private int _count, _beforeRun, _vertexCount, _start, _scissors, _scissorRows;
     private bool _open, _transformed, _clipped;
     private Matrix3x2 _transform;
 
     internal int Count => _count;
+
+    internal bool PushScissor((uint X, uint Y, uint Width, uint Height) region)
+    {
+        // Native scopes also hold widget clips, layers and transforms.
+        if (!_open || _transformed || _scissors >= 8) return false;
+        _rows.BeginClip(new(region.X, region.Y, region.Width, region.Height));
+        _scissors++;
+        _scissorRows++;
+        return true;
+    }
+
+    internal bool PopScissors(int count)
+    {
+        if (!_open || count > _scissors) return false;
+        for (int i = 0; i < count; i++) _rows.EndClip();
+        _scissors -= count;
+        _scissorRows += count;
+        return true;
+    }
 
     internal CanvasRows Open(IGpuFramebuffer target, in CanvasPassSpace space, int beforeRun, int vertexCount,
         (uint X, uint Y, uint Width, uint Height)? clip, out bool opened)
@@ -29,6 +48,7 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
         _target = target;
         _vertexCount = vertexCount;
         _beforeRun = beforeRun;
+        _scissorRows = 0;
         _open = true;
         _clipped = clip.HasValue;
         _transform = space.Transform;
@@ -43,8 +63,9 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
     internal void Close()
     {
         if (!_open) return;
+        PopScissors(_scissors);
         _open = false;
-        if (_rows.Written.Length == _start)
+        if (_rows.Written.Length == _start + _scissorRows)
         {
             _rows.Clear();
             return;
@@ -133,6 +154,7 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
             _rows.Clear();
         }
         _count = 0;
+        _scissors = 0;
         _open = false;
         _target = null;
     }

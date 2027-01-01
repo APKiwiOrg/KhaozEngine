@@ -31,4 +31,11 @@ navigation space, request adoption, lease hand-over on reset and arrival, and su
 behavior while a request is pending. Allocation guards cover immediate and queued begins and a warmed pending
 slice.
 
+The proof reuse tests bake small scenes serially and with workers. A phase has up to four bands per worker and never more
+than it has rows, so a scene of eight rows meets its last new partition at two workers. `multi-layer-row-bands` therefore
+runs every worker count, and each other scene runs the serial bake and one count that leaves every row alone in its band.
+`ParallelContactBakeTests` holds all scenes at one, two, three and eight workers with the default settings. A replay in
+another source and direction order runs on the caller and never reads the worker count, so one scene repeats it after
+workers have shared its context.
+
 Passing a research fixture does not authorize a measurement campaign.

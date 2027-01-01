@@ -35,11 +35,12 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
     };
 
     public static IEnumerable<object[]> Matrix => Targets.Keys.SelectMany(fixture =>
-        new[] { 1, 2, 3, 8, (fixture == "wide-lip-576" ? 48 : fixture == "single-flat" ? 1 :
-            ContactNavigationProofReuseBaselineTests.Rows(fixture)) + 1 }.Distinct().Select(degree => new object[] { fixture, degree }));
+        ContactNavigationProofReuseBaselineTests.Degrees(fixture).Select(degree => new object[] { fixture, degree }));
+
+    public static IEnumerable<object[]> Workers => Matrix.Where(row => (int)row[1] > 1);
 
     [Theory]
-    [MemberData(nameof(Matrix))]
+    [MemberData(nameof(Workers))]
     public void EveryModePreservesSerialWorkAcrossWorkerAssignments(string fixture, int degree)
     {
         var serial = measurements.Get(fixture, 1);
@@ -109,7 +110,7 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
     }
 
     internal sealed record Result(byte[] File, SupportQueryCounts Counts, SupportProofReuseRetention Retention,
-        int ObservedFinds, string FindTrace, string OrderedFindTrace, SupportRouteCounts Routes);
+        int ObservedFinds, string FindTrace, SupportRouteCounts Routes);
 
     // Share observations, never physics state or mutable reuse sessions. Each named configuration builds once.
     public sealed class Measurements
@@ -133,7 +134,7 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
                     SupportQueryCounts counts = SupportQueryDiagnostics.Snapshot();
                     Assert.Equal(counts.Find, finds.Count);
                     results.Add(new(GroundNavigationBakeRoundTripTests.Write(bake.Bake), counts,
-                        SupportQueryDiagnostics.Retention, finds.Count, Digest(finds.Order(StringComparer.Ordinal)), Digest(finds),
+                        SupportQueryDiagnostics.Retention, finds.Count, Digest(finds.Order(StringComparer.Ordinal)),
                         SupportQueryDiagnostics.Routes));
                 }
                 finally

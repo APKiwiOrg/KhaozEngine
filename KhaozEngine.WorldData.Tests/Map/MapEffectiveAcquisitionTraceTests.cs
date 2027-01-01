@@ -91,6 +91,8 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
         yield return new("ground", false, false, [400, 0, 401, 1], [256, 32, 128, 8]);
         yield return new("ground", false, false, [0, 0, 1, 1], [256, 32, 128, 0]);
         yield return new("ground", false, false, [0, 0, 1, 1], [4, 32, 128, 8]);
+        yield return new("ground-torn", false, false, [0, 0, 1, 1], [256, 32, 128, 8]);
+        yield return new("ground-torn", false, false, [1281, 0, 1282, 1], [256, 32, 128, 8]);
         yield return new("ground-turned", false, false, [11, 20, 13, 22], [256, 32, 128, 8]);
         yield return new("ground-turned", false, false, [11, 20, 13, 26], [256, 32, 128, 8]);
         yield return new("incidence", true, true, [64, 0, 65, 1], [256, 32, 128, 8]);

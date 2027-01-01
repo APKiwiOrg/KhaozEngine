@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc;
@@ -12,13 +13,13 @@ namespace KhaozEngine.Tests.WorldData.MapScenes;
 
 public enum FarRecord
 {
-    ChainOfOtherGround, StripOfANearChain, StripOfTwoWindows, WallsOfTwoWindows, RingWithAPose, RingOverNoGround, RingMovedOverNoGround, LineBehindARow, LineBesideTheWindow,
+    ChainOfOtherGround, StripOfANearChain, StripOfTwoWindows, WallsOfTwoWindows, WallOfTwoPoses, RingWithAPose, RingOverNoGround, RingMovedOverNoGround, LineBehindARow, LineBesideTheWindow,
 }
 
 /// <summary>Puts a patch 1280 metres to the east of a map. It stores the space around the outdoor space of the map, so every window over the map reads it for that record alone.</summary>
 internal sealed class MapScenesFarPatch
 {
-    internal const string Ring = "far-room-domain";
+    internal const string Ring = "far-room-domain", PosedWall = "posed-wall";
     readonly MapDocument _document;
     readonly MapSurfaceSet _set;
     readonly MapSurfacePatch _ledge;
@@ -61,6 +62,14 @@ internal sealed class MapScenesFarPatch
                 next.Records.Add(Exterior("yard") with { Parent = new("far-yard", Far.Key) });
                 Wall(Near);
                 Wall(next, "next");
+                break;
+            case FarRecord.WallOfTwoPoses:
+                // Both grounds are turned by a quarter, each about its own place, and their chains meet on one line beside the shore.
+                MapSurfacePatch low = Add("turned", MapSurfaceRole.SupportFloor, 384, 100), high = Add("turned-vault", MapSurfaceRole.Ceiling, 640, 700);
+                low.Records.Add(Edge("turned-low", low));
+                high.Records.Add(Edge("turned-high", high));
+                Far.Records.Add(Strip(PosedWall, new("turned-low", low.Key), new("turned-high", high.Key)));
+                _document.NativeResourceTransforms = [Turned("turned", 388), Turned("turned-vault", 644)];
                 break;
             case FarRecord.RingWithAPose:
                 Room(new("world", Far.Key));
@@ -119,6 +128,8 @@ internal sealed class MapScenesFarPatch
         MapScenesBuilder.AddRoom(Far, parent, "far-room", "lower-storey", new(east + 80, 0, east + 84, 2), 1, 3.5f);
 
     void Move(double east) => _document.NativeResourceTransforms = [new(MapPrefabChildKind.Record, Ring, new(east, 0, 0, 0, 1), new string('a', 64))];
+
+    static MapStandaloneResourceTransform Turned(string surface, double z) => new(MapPrefabChildKind.Surface, surface, new(20, 0, z, Math.PI / 2, 1), new string('a', 64));
 
     internal MapSurfacePatch Add(string surface, MapSurfaceRole role, int x, int height) => Add(surface, role, x, x + 8, 8, height).Single();
     MapSurfacePatch[] AddRow(string surface, int from, int to, int height) => Add(surface, MapSurfaceRole.SupportFloor, from, to, 1, height);

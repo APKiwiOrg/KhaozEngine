@@ -94,20 +94,6 @@ template <typename Visit> void visit_references(const record_payload& payload, c
         payload);
 }
 
-/// The records that bring this one with them.
-template <typename Visit> void visit_leaders(const record_payload& payload, const Visit& visit) {
-    if (const auto* prism = std::get_if<prism_domain>(&payload)) {
-        visit(prism->space);
-    } else if (const auto* strip = std::get_if<wall_strip>(&payload)) {
-        visit(strip->lower_chain);
-        visit(strip->upper_chain);
-    } else if (const auto* link = std::get_if<vertical_link>(&payload)) {
-        for (const auto list : {link->openings, link->portals})
-            for (const auto reference : list)
-                visit(reference);
-    }
-}
-
 std::optional<patch_key_view> heights_of(const record_payload& payload) noexcept {
     if (const auto* chain = std::get_if<boundary_chain>(&payload))
         return chain->source_patch;
@@ -222,8 +208,8 @@ void window_expansion::whole(patch_key_view key, std::int64_t depth) {
         schedule({record.id, record.anchor.view()}, depth + 1);
 }
 
-// No list names the ring of a room, or the strips and links of a placed building. So each patch beside the window is
-// asked for the rings that meet it and for what belongs to a record of the window.
+// No list names the ring of a room. So each patch beside the window is asked for the rings that meet the window and for
+// those of its rooms.
 void window_expansion::beside(patch_key_view key, std::int64_t depth) {
     key = facts_.key(key);
     const auto* read = facts_.read_at(key);
@@ -231,23 +217,22 @@ void window_expansion::beside(patch_key_view key, std::int64_t depth) {
         return;
     facts_.set_aside(key, true);
     for (const auto* record : in_order(*read->patch, window_.held(key))) {
-        const record_ref reference{record->id, key};
-        if (std::holds_alternative<prism_domain>(record->value) && room_meets(*record)) {
-            give(reference, *record, depth);
+        const auto* ring = std::get_if<prism_domain>(&record->value);
+        if (!ring)
             continue;
-        }
-        visit_leaders(record->value, [&](record_ref named) {
-            if (facts_.has_record(named))
-                schedule(reference, depth + 1);
-            else
-                wait_for(named, reference);
-        });
+        const record_ref reference{record->id, key};
+        if (ring_meets(*record))
+            give(reference, *record, depth);
+        else if (facts_.has_record(ring->space))
+            schedule(reference, depth + 1);
+        else
+            wait_for(ring->space, reference);
     }
 }
 
-bool window_expansion::room_meets(const topology_record& room) const {
+bool window_expansion::ring_meets(const topology_record& ring) const {
     const fp::FpScope scope;
-    const auto bounds = ring_extent(scope, room, window_.record_pose(room.id));
+    const auto bounds = ring_extent(scope, ring, window_.record_pose(ring.id));
     return bounds && rectangle_.touches(*bounds);
 }
 
@@ -262,14 +247,14 @@ void window_expansion::give(record_ref reference, const topology_record& record,
         reader_.reserve(64);
         heights_.insert({depth, facts_.key(*heights)});
     }
-    if (const auto followers = waiting_.extract(reference))
-        for (const auto follower : followers.mapped())
-            schedule(follower, depth + 1);
+    if (const auto rings = waiting_.extract(reference))
+        for (const auto ring : rings.mapped())
+            schedule(ring, depth + 1);
 }
 
-void window_expansion::wait_for(record_ref named, record_ref follower) {
+void window_expansion::wait_for(record_ref room, record_ref ring) {
     reader_.reserve(96);
-    waiting_[facts_.reference(named)].push_back(follower);
+    waiting_[facts_.reference(room)].push_back(ring);
 }
 
 void window_expansion::schedule(record_ref reference, std::int64_t depth) {

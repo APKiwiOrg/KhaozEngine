@@ -28,8 +28,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
     readonly SortedSet<Need> _pending = new();
     readonly HashSet<MapRecordRef> _scheduled = new();
     readonly SortedSet<(int Depth, MapPatchKey Key)> _heights = new();
-    // No list names the ring of a room, or the strips and links of a placed building. So a ring waits for its room, a strip for its
-    // chains, and a link for its openings and portals.
+    // No list names the ring of a room, so a ring waits for its room.
     readonly Dictionary<MapRecordRef, List<MapRecordRef>> _waiting = new();
     MapExactRect? _window;
     int _footprints;
@@ -118,38 +117,27 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         foreach (MapRecordRef reference in reader.Incidents(key) ?? []) Schedule(reference, depth + 1);
     }
 
-    /// <summary>A patch that the window does not meet. It gives the rings that touch the window, and what belongs to a record of the window without a list that says so.</summary>
+    /// <summary>A patch that the window does not meet. It gives the rings that touch the window, and the rings of the rooms that the window holds.</summary>
     void Beside(MapPatchKey key, int depth)
     {
         if (facts.OwnedPatch(key) is not { } patch) return;
         facts.SetAside(key, true);
-        foreach (MapTopologyRecord record in InOrder(patch))
+        foreach (MapPrismDomain prism in InOrder(patch).OfType<MapPrismDomain>())
         {
-            var reference = new MapRecordRef(record.Id, key);
-            if (record is MapPrismDomain prism && MapEffectiveGeometry.Outline(context, prism).ToArray() is { Length: > 0 } ring
-                && Window.Touches(MapEffectiveGeometry.Bounds(ring)))
-                Give(reference, record, depth);
-            else
-                foreach (MapRecordRef named in WaitsFor(record))
-                    if (facts.HasRecord(named)) Schedule(reference, depth + 1);
-                    else Wait(named, reference);
+            var reference = new MapRecordRef(prism.Id, key);
+            if (MapEffectiveGeometry.Outline(context, prism).ToArray() is { Length: > 0 } ring && Window.Touches(MapEffectiveGeometry.Bounds(ring)))
+                Give(reference, prism, depth);
+            else if (facts.HasRecord(prism.Space)) Schedule(reference, depth + 1);
+            else Wait(prism.Space, reference);
         }
     }
 
-    void Wait(MapRecordRef named, MapRecordRef follower)
+    void Wait(MapRecordRef room, MapRecordRef ring)
     {
         Scene.MapSceneAdmission.Current?.ReserveBytes(96);
-        if (_waiting.TryGetValue(named, out var waiting)) waiting.Add(follower);
-        else _waiting.Add(named, [follower]);
+        if (_waiting.TryGetValue(room, out var waiting)) waiting.Add(ring);
+        else _waiting.Add(room, [ring]);
     }
-
-    static IEnumerable<MapRecordRef> WaitsFor(MapTopologyRecord record) => record switch
-    {
-        MapPrismDomain prism => [prism.Space],
-        MapWallStrip strip => [strip.LowerChain, strip.UpperChain],
-        MapVerticalLink link => link.Openings.Concat(link.Portals),
-        _ => [],
-    };
 
     void Give(MapRecordRef reference, MapTopologyRecord record, int depth)
     {
@@ -165,7 +153,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
             _heights.Add((depth, heights));
         }
         if (_waiting.Remove(reference, out var waiting))
-            foreach (MapRecordRef follower in waiting) Schedule(follower, depth + 1);
+            foreach (MapRecordRef ring in waiting) Schedule(ring, depth + 1);
     }
 
     // A scene has read only what its counting records name, so its views give no other record.

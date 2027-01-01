@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <ranges>
 #include <type_traits>
 
 namespace khaoz::worlddata::map {
@@ -29,6 +30,13 @@ class bounds_accumulator {
     void add(std::span<const exact_xz> points) noexcept {
         for (const auto point : points)
             add(point);
+    }
+
+    void add(const std::optional<membership_rect>& other) noexcept {
+        if (other) {
+            add(other->minimum);
+            add(other->maximum);
+        }
     }
 
     [[nodiscard]] std::optional<membership_rect> bounds() const noexcept { return bounds_; }
@@ -161,6 +169,23 @@ std::optional<membership_rect> effective_source_geometry::record(const topology_
                     bounds.add(vertex(edge.from));
                     bounds.add(vertex(edge.to));
                 }
+            } else if constexpr (std::is_same_v<T, wall_strip>) {
+                const std::array chains{records_(value.lower_chain), records_(value.upper_chain)};
+                if (!std::ranges::all_of(chains, [](const auto* chain) {
+                        return chain && std::holds_alternative<boundary_chain>(chain->value);
+                    }))
+                    return std::nullopt;
+                for (const auto* chain : chains)
+                    bounds.add(record(*chain));
+            } else if constexpr (std::is_same_v<T, vertical_link>) {
+                const auto carriers = carriers_of(value);
+                if (!std::ranges::all_of(carriers | std::views::join,
+                                         [&](const auto& reference) { return records_(reference) != nullptr; }))
+                    return std::nullopt;
+                for (const auto& reference : carriers | std::views::join)
+                    if (const auto& carrier = *records_(reference);
+                        !std::holds_alternative<vertical_link>(carrier.value))
+                        bounds.add(record(carrier));
             }
             return bounds.bounds();
         },
@@ -187,7 +212,9 @@ std::optional<membership_rect> ring_extent(const fp::FpScope& scope, const topol
     const effective_source_geometry::surface_lookup none = [](std::string_view id) -> const effective_surface& {
         reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Surface"));
     };
-    return effective_source_geometry(scope, none, row ? std::span(&*row, 1) : std::span<const effective_record_pose>())
+    const effective_source_geometry::record_lookup alone = [](const record_ref&) { return nullptr; };
+    return effective_source_geometry(scope, none, alone,
+                                     row ? std::span(&*row, 1) : std::span<const effective_record_pose>())
         .record(ring);
 }
 

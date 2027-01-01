@@ -34,12 +34,16 @@ struct effective_record_extent {
 class effective_source_geometry {
   public:
     using surface_lookup = std::function<const effective_surface&(std::string_view)>;
+    /// None for a record that is not here.
+    using record_lookup = std::function<const topology_record*(const record_ref&)>;
 
-    effective_source_geometry(const fp::FpScope& scope, const surface_lookup& surface,
+    effective_source_geometry(const fp::FpScope& scope, const surface_lookup& surface, const record_lookup& records,
                               std::span<const effective_record_pose> poses) noexcept
-        : scope_(scope), surface_(surface), poses_(poses) {}
+        : scope_(scope), surface_(surface), records_(records), poses_(poses) {}
 
     [[nodiscard]] membership_rect patch(const surface_patch_view& patch) const;
+    /// The box around a record. A wall lies between its chains, and a link lies where the records that carry it lie.
+    /// None when one of them is not here. Then only a window over the patch of the record says what is missing.
     [[nodiscard]] std::optional<membership_rect> record(const topology_record& row) const;
 
   private:
@@ -49,6 +53,7 @@ class effective_source_geometry {
 
     const fp::FpScope& scope_;
     const surface_lookup& surface_;
+    const record_lookup& records_;
     std::span<const effective_record_pose> poses_;
 };
 

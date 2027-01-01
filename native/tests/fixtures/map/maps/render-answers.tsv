@@ -23,7 +23,6 @@ cave	terrain-mesh	west-wall/strip/set/0/0	5bf99b9a69d7099f2e812382e6527475dba6ce
 ledge	placement-cells	buildings/0/0/0/0	f6c9bb885de6390808b0ad0e4522d36e77f43ba2a9ecabdb561c5a6c75009d9a
 ledge	placement-cells	buildings/0/0/0/1	69cc6ad4ffb4f683cc8d7d7c97984051657be552554348f1efb27a441a268234
 ledge	placement-cells	count	53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3
-ledge	terrain-mesh	far-wall/strip/set/0/0	b1301affbcef8cd37a0e08922758417bcca9ef2e9547ddf4983060968e25afd7
 ledge	terrain-mesh	floor/patch/-1/-1/set/0/0	14b52164b77eca4b4c76c261269dd327460840afe01498e4e1041e8a7152bb8b
 ledge	terrain-mesh	floor/patch/-1/0/set/0/0	6533ee2eca530673f381e8f4a0c71ac3e8b11be72520d0fc5a6c46b9ac870461
 ledge	terrain-mesh	floor/patch/0/-1/set/0/0	0f3ff53a8e4adbd9df124dcf7624ee05a4eada6043f2ba97823639f3ca5cb649

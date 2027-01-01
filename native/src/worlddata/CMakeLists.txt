@@ -1999,6 +1999,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_water.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_whole.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_moved_paint.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_presence.cpp")
     khaoz_add_doctest(worlddata.MapWindowOracle 12 TARGET khaoz_native_map_seed_tests --test-suite=map_window_oracle)
     khaoz_add_doctest(worlddata.MapWindowOracleSeeds 1 TARGET khaoz_native_map_seed_tests
@@ -2066,6 +2067,10 @@ if(BUILD_TESTING)
             windows.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/solid/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/solid/${fixture}" COPYONLY)
+    endforeach()
+    foreach(fixture paint-on-moved-floor.json moved-paint-windows.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/${fixture}" COPYONLY)
     endforeach()
     foreach(asset assets/deck-support assets/doorway.collider assets/glow-light assets/hut assets/item.selection assets/light assets/manifest assets/material assets/mesh assets/pool-material assets/roof.collider assets/surface
             assets/oracle-structure assets/oracle-structure-manifest)

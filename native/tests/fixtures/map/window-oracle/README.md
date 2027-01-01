@@ -112,6 +112,11 @@ omitted paint from the whole answer and require an exact mesh match. The report 
 disjoint. It reports the number of omitted unpacked paint surfaces and the number of windows
 whose plain ground changed tessellation separately.
 
+The moved-target paint diagnostic runs with `--test-suite=map_window_oracle_moved_paint`.
+It counts scoped mismatches separately for six windows. The three moved windows must show the
+paint for translated, turned and scaled, and finer paint grids. The old coordinates have no
+ground. Use the complete raw terrain view as the reference.
+
 Product CI runs `worlddata.MapWindowOracle`, `worlddata.MapWindowOracleSeeds`,
 the mixed sweep and focused plant and paint cases. For a longer run on a
 hosted Linux runner, build `khaoz_native_map_seed_tests` and use its CTest working directory.

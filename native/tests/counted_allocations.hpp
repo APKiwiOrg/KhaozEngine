@@ -27,4 +27,7 @@ void cancel_allocation_failure() noexcept;
 
 void on_next_allocation(void (*callback)(void*), void* context) noexcept;
 
+/// Calls it after each allocation of this thread, when its bytes are counted. The callback allocates nothing.
+void after_each_allocation(void (*callback)(void*), void* context) noexcept;
+
 } // namespace khaoz::test

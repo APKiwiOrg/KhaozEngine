@@ -1,4 +1,5 @@
 #include "map_folder_checks.hpp"
+#include "map_loose_pieces.hpp"
 
 #include "worlddata/json/js_escape.hpp"
 #include "worlddata/map/folder_digests.hpp"
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -154,6 +156,65 @@ TEST_CASE("a map opens with its revision and its digests") {
     }
 }
 
+TEST_CASE("an open map says whether its models were compared, and which one has changed") {
+    for (const std::string_view name : {"cave", "river", "rooms", "shore", "stacked", "yard"}) {
+        CAPTURE(name);
+        opened folder(std::string("fixtures/map/format-10/").append(name));
+        CHECK(folder.map().models_unchecked());
+        folder_budget budget;
+        CHECK_FALSE(folder.map().check_models(*models_of(name), budget).has_value());
+        CHECK_FALSE(folder.map().models_unchecked());
+        CHECK(budget.used() == 0);
+        if (budget.peak() == 0)
+            continue;
+        // A comparison that found no room has compared nothing.
+        folder_budget little(budget.peak() - 1);
+        const auto refusal = folder.map().check_models(*models_of(name), little);
+        CHECK(refusal.value_or(folder_failure{}).fault == folder_fault::over_budget);
+        CHECK(folder.map().models_unchecked());
+        CHECK_FALSE(folder.map().check_models(*models_of(name), budget).has_value());
+        CHECK_FALSE(folder.map().models_unchecked());
+    }
+    const auto deck = read_bytes("fixtures/map/maps/yard/assets/deck-support"),
+               tower = read_bytes("fixtures/map/maps/yard/assets/tower");
+    opened folder(std::string_view("fixtures/map/format-10/yard"));
+    struct changed_model {
+        std::shared_ptr<const verified_assets> models;
+        folder_fault fault;
+        named_thing model;
+        std::uint64_t line;
+    };
+    // The last map has none of these models, so the first row counts.
+    for (const auto& [models, fault, model, line] :
+         {changed_model{
+              yard_models_with({{"assets/deck-support", changed(deck, {R"("numerator":1,"denominator":100)",
+                                                                       R"("numerator":1,"denominator":50)"})}}),
+              folder_fault::models_changed,
+              {"asset", "deck"},
+              2},
+          {yard_models_with({{"assets/tower", changed(tower, {R"("intensity":1)", R"("intensity":2)"})}}),
+           folder_fault::models_changed,
+           {"prefab", "tower"},
+           7},
+          {models_of("shore"), folder_fault::missing_target, {"asset", "deck"}, 2}}) {
+        CAPTURE(model.name);
+        folder_budget budget;
+        const auto failure = folder.map().check_models(*models, budget);
+        REQUIRE(failure.has_value());
+        const auto& found = failure.value_or(folder_failure{});
+        CHECK(found.fault == fault);
+        CHECK(folder_path(found.file) == "pages/models.jsonl");
+        CHECK(found.line == line);
+        REQUIRE(found.names);
+        CHECK(found.names->thing == model);
+        CHECK(folder.map().models_unchecked());
+        // Nothing else about the map has changed.
+        CHECK(given(folder.map().region({0, -1}, budget)).squares.size() == 2);
+        CHECK_FALSE(folder.map().check_models(*models_of("yard"), budget).has_value());
+        CHECK_FALSE(folder.map().models_unchecked());
+    }
+}
+
 TEST_CASE("names, numbers and places lead to their squares") {
     const opened folder("fixtures/map/format-10/yard");
     const auto& map = folder.map();
@@ -189,6 +250,21 @@ TEST_CASE("names, numbers and places lead to their squares") {
     CHECK(rows[4].at.value_or(place_entry::point{}).y == 0.0);
     CHECK(rows.back().archetype == "\"rat\"");
     CHECK_FALSE(rows.back().at.value_or(place_entry::point{0, 1, 0}).y.has_value());
+
+    // A spawn has the numbers of format 9, which are binary32, and a marker has binary64.
+    const map_copy copy("yard");
+    constexpr std::string_view page = "pages/r_0_-1.places.jsonl";
+    copy.edit(page, {"true,5.5,null,-12", "true,0.1,null,0.3"});
+    copy.edit(page, {"true,3.25,0,-4", "true,0.1,0,0.3"});
+    const opened changed_folder(copy);
+    const auto changed_places = changed_folder.map().places({0, -1}, budget);
+    const auto place_of_row = [&](std::size_t at) {
+        return given(changed_places).places[at].at.value_or(place_entry::point{});
+    };
+    CHECK(place_of_row(8).x == double{0.1F});
+    CHECK(place_of_row(8).z == double{0.3F});
+    CHECK(place_of_row(4).x == 0.1);
+    CHECK(place_of_row(4).z == 0.3);
 }
 
 TEST_CASE("a number says which square has given it") {
@@ -382,7 +458,7 @@ TEST_CASE("every page has one form, and another one is refused at its line") {
     constexpr std::string_view ids = "pages/ids_0.jsonl";
     constexpr std::string_view numbers = "pages/numbers_0.jsonl";
     constexpr std::string_view models = "pages/models.jsonl";
-    constexpr std::array<change_row, 59> rows{{
+    constexpr std::array<change_row, 62> rows{{
         // The head names the format, the map and the place.
         {"yard", region, {"Version\":10", "Version\":11"}, other_version, 1},
         {"yard", region, {"\"yard\"", "\"farm\""}, other_map, 1},
@@ -404,12 +480,25 @@ TEST_CASE("every page has one form, and another one is refused at its line") {
         {"yard", region, {"\"x\":0,\"z\":-4", "\"x\":0,\"y\":0,\"z\":-4"}, malformed, 2},
         {"yard", region, {"\"ground\":\"92bf", "\"shape\":\"92bf"}, malformed, 2},
         {"yard", region, {"\"92bf", "\"92b"}, malformed, 2},
+        {"yard",
+         region,
+         {R"({"ground":"92bfa5ff01037d5a413587f16d050307","rooms":"6a7ec1c8e139989f5c443d6a711611d3",)"
+          R"("paint":"befed4af18ee2ecc009af946e64f2e65"})",
+          "{}"},
+         malformed,
+         2},
         {"yard", region, {",2418]", ",2418,1]"}, malformed, 2},
         // Squares are in range, in their region, single and in order.
         {"yard", region, {"\"x\":0,\"z\":-4", "\"x\":32768,\"z\":-4"}, out_of_range, 2},
         {"yard", region, {"\"x\":0,\"z\":-4", "\"x\":0,\"z\":-9"}, other_owner, 2},
         {"yard", region, {"\"x\":0,\"z\":-4", "\"x\":0,\"z\":-1"}, malformed, 3},
         {"yard", region, {"\"x\":0,\"z\":-1,\"things\"", "\"x\":0,\"z\":-5,\"things\""}, malformed, 3},
+        {"yard",
+         "pages/r_-1_-1.region.jsonl",
+         {"\n{\"square\"", "\n{\"plants\":{\"layer\":1,\"file\":["
+                           "\"1549073949dd978498a72641279db01848b7a201f983358b4f582dc7e54e1fcb\",1507]}}\n{\"square\""},
+         malformed,
+         3},
         {"yard", "pages/r_-1_-1.region.jsonl", {"\"layer\":1", "\"layer\":0"}, out_of_range, 3},
         {"yard", "pages/r_-1_-1.region.jsonl", {"\"layer\":1", "\"layer\":65536"}, out_of_range, 3},
         // What reaches in stands before the names, each in order and from another square.
@@ -438,6 +527,7 @@ TEST_CASE("every page has one form, and another one is refused at its line") {
         // Places stand by kind and name, and each kind says only what it has.
         {"yard", places, {"\"hearth\"", "\"altar\""}, malformed, 6},
         {"yard", places, {"[\"area\",\"\"", "[\"area\",\"x\""}, malformed, 2},
+        {"yard", places, {"\"green\",\"\",null,true", "\"green\",\"\",null,false"}, malformed, 2},
         {"yard", places, {"true,5.5,null", "true,5.5,1"}, malformed, 10},
         {"yard", places, {"[\"playerSpawn\"", "[\"spawnPoint\""}, malformed, 9},
         {"yard", places, {"3.25,0,-4,0,-1", "3.25,0,-4,8,-1"}, other_owner, 6},
@@ -486,7 +576,7 @@ TEST_CASE("a start page of another form needs a rebuild") {
         text_change change;
         folder_fault fault;
     };
-    constexpr std::array<change_row, 21> rows{{
+    constexpr std::array<change_row, 22> rows{{
         {{"Version\":10", "Version\":9"}, other_version},
         {{"{\"formatVersion\"", "<<<<<<< HEAD\n{\"formatVersion\""}, rebuild_needed},
         {{"{\"end\":true}\n", ""}, rebuild_needed},
@@ -500,6 +590,7 @@ TEST_CASE("a start page of another form needs a rebuild") {
         {{"{\"region\":{\"x\":0,\"z\":-1", "{\"region\":{\"x\":-1,\"z\":-1"}, rebuild_needed},
         {{"{\"region\":{\"x\":0,\"z\":-1", "{\"region\":{\"x\":-2,\"z\":-1"}, rebuild_needed},
         {{"{\"region\":{\"x\":0,\"z\":0", "{\"region\":{\"x\":4096,\"z\":0"}, rebuild_needed},
+        {{"{\"ids\"", "{\"region\":{\"x\":1,\"z\":0}}\n{\"ids\""}, rebuild_needed},
         {{"{\"ids\":{\"n\":0", "{\"ids\":{\"n\":1"}, rebuild_needed},
         {{"{\"numbers\":{\"n\":0", "{\"numbers\":{\"n\":1099511627776"}, rebuild_needed},
         {{"{\"ids\"", "{\"numbers\""}, rebuild_needed},

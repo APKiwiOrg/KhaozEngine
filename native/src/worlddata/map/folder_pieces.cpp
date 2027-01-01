@@ -77,31 +77,16 @@ class number_reader {
                 add(cells, *number, {0, row.at("id"), line, false});
         } else if (list == thing_list::instance) {
             const canonical_object row(text);
-            for (const auto entry : canonical_items(canonical_object(row.at("bindings")).at("entries")))
+            for (const auto entry : canonical_elements(canonical_object(row.at("bindings")).at("entries")))
                 add_binding(cells, entry, line, row.is_true("removed"));
         } else if (list == thing_list::transfer) {
             const canonical_object row(text);
-            add_binding(cells, row.at("binding"), line, building_removed(row.at("instanceId")));
+            // The object that has the number now has a row of its own.
+            add_binding(cells, row.at("binding"), line, true);
         }
     }
 
   private:
-    /// A building that is not in this square has no transfers here either, so its numbers are only kept. The rows of
-    /// buildings and transfers have the same order, so each building is read once, however many transfers it has.
-    [[nodiscard]] bool building_removed(std::string_view id) {
-        const auto buildings = piece_.of(thing_list::instance);
-        for (; next_ < buildings.size(); ++next_, building_ = {}) {
-            if (building_.empty()) {
-                const canonical_object row(buildings[next_]);
-                building_ = row.at("id");
-                removed_ = row.is_true("removed");
-            }
-            if (const auto order = canonical_order(building_, id); order >= 0)
-                return order != 0 || removed_;
-        }
-        return true;
-    }
-
     void add_binding(const folder_cells& cells, std::string_view text, std::uint64_t line, bool removed) {
         const canonical_object binding(text);
         const auto number = binding.at("numericId");
@@ -117,10 +102,6 @@ class number_reader {
     }
 
     things_piece& piece_;
-    /// The first building that does not stand before the last transfer, and its name once it has been read.
-    std::size_t next_ = 0;
-    std::string_view building_;
-    bool removed_ = false;
 };
 
 /// How often a text stands in another one, which bounds the numbers that a piece can hold.

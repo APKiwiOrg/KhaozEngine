@@ -194,13 +194,15 @@ public sealed class GroundPiecesProgressTests
 
     // The mover plans again at the end of the first time. Something pushed it back before, unless it begins nearer.
     [Theory]
-    [InlineData(5.5f, 1f, 2, true, true)]
-    [InlineData(5.5f, 1f, 5, true, false)]
-    [InlineData(5.95f, 1f, 3, false, false)]
-    [InlineData(5.5f, 0.01f, 80, false, true)]
-    [InlineData(5.5f, 0.01f, 100, false, false)]
-    public void AMoverThatIsHeldAgainOnlyGivesUpIfItCameNoFarther(float from, float speed, int ticks, bool straighten,
-        bool givesUp)
+    [InlineData(5.5f, 1f, 0f, 2, true, true)]
+    [InlineData(5.5f, 1f, 0f, 5, true, false)]
+    [InlineData(5.5f, 1f, 0.6f, 2, true, true)]
+    [InlineData(5.5f, 1f, 1f, 4, true, false)]
+    [InlineData(5.95f, 1f, 0f, 3, false, false)]
+    [InlineData(5.5f, 0.01f, 0f, 80, false, true)]
+    [InlineData(5.5f, 0.01f, 0f, 100, false, false)]
+    public void AMoverThatIsHeldAgainOnlyGivesUpAtTheSamePlace(float from, float speed, float thrown, int ticks,
+        bool straighten, bool givesUp)
     {
         using PathWorldLoader pieces = Field();
         using GroundMoveContext context = Ground();
@@ -210,6 +212,7 @@ public sealed class GroundPiecesProgressTests
         walk.Body = At(from, 5.5f) with { SpeedScale = speed };
         Assert.False(IsBlockedWhileHeld(walk, 1 + Patience));
 
+        walk.Body = At(from - thrown, 5.5f) with { SpeedScale = speed };
         walk.Go(ticks);
 
         Assert.Equal(givesUp, IsBlockedWhileHeld(walk, 1 + Patience));

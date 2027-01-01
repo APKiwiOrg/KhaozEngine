@@ -25,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <ostream>
+#include <ranges>
 #include <set>
 #include <span>
 #include <sstream>
@@ -336,7 +337,10 @@ void compare_solid_cases(std::string_view group) {
         const auto scope = scope_for(coordinates(3), coordinates(4), coordinates(5), coordinates(6));
         const auto path = cases / fields[1];
         const auto map = map_trace::opened(open_map::from_file(path.string()));
-        const window_case window{fields[1], 0, scope};
+        std::vector<std::string_view> expected;
+        for (const auto part : std::views::split(fields[9], ','))
+            expected.emplace_back(part.begin(), part.end());
+        const window_case window{.map = fields[1], .seed = 0, .scope = scope, .expected_records = expected};
         CAPTURE(fields[1]);
         const auto generation = capture(*map, fields[2]);
         const auto answer = compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});

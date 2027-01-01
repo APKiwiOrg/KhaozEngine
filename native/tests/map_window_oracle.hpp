@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,6 +21,7 @@ struct window_case {
     scene_scope scope;
     bool needs_plant_at_origin{};
     bool report_plant_partitions{};
+    std::span<const std::string_view> expected_records{};
 };
 
 using acquisition = scene_acquisition_result (*)(const open_map&, const std::shared_ptr<const scene_generation>&,

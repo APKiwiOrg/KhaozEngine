@@ -20,7 +20,7 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapWindowOracleTests
 {
     const int WholeLimit = 1_048_576;
-    static readonly MapQueryLimits WholeQuery = new(WholeLimit, WholeLimit, WholeLimit, WholeLimit, WholeLimit, WholeLimit)
+    internal static readonly MapQueryLimits WholeQuery = new(WholeLimit, WholeLimit, WholeLimit, WholeLimit, WholeLimit, WholeLimit)
     {
         Refinement = new(WholeLimit, WholeLimit, WholeLimit, WholeLimit, WholeLimit, WholeLimit),
     };
@@ -131,7 +131,7 @@ public sealed class MapWindowOracleTests
         return Enumerable.Range(0, batch.Count).Select(i => batch.Columns[i]).ToArray();
     }
 
-    static (MapFaceKey Key, MapExactTriangle Triangle)[] Terrain(MapScopedSurfaces view)
+    internal static (MapFaceKey Key, MapExactTriangle Triangle)[] Terrain(MapScopedSurfaces view)
     {
         var rows = new List<(MapFaceKey, MapExactTriangle)>();
         var surfaces = view.Surfaces.ToDictionary(row => row.Id, StringComparer.Ordinal);

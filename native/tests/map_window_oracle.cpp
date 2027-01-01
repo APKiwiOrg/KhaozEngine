@@ -386,6 +386,19 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         answer.format9_undiscovered = std::move(authored.format9_undiscovered);
         return answer;
     };
+    std::ostringstream missing;
+    const auto has_record = [](const map_effective_view& view, std::string_view id) {
+        const auto* row = view.record_witness(id);
+        return row && view.record(row->reference).record != nullptr;
+    };
+    for (const auto id : window.expected_records) {
+        if (!has_record(narrow_view, id))
+            missing << " missing required narrow record " << id << ';';
+        if (!has_record(whole_view_snapshot, id))
+            missing << " missing required whole record " << id << ';';
+    }
+    if (!missing.str().empty())
+        return with_cut({outcome::difference, describe(window) + missing.str()});
     std::optional<comparison> outside_paint;
     std::vector<std::string_view> narrow_hidden_walls;
     std::vector<std::string_view> whole_hidden_walls;

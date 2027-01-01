@@ -6,6 +6,7 @@ using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Primitives;
@@ -51,6 +52,26 @@ public sealed class MapStandalonePaintSearchTests
             Assert.Contains(result.Patches, patch => patch.Key.SurfaceId == id);
         else
             Assert.DoesNotContain(result.Patches, patch => patch.Key.SurfaceId == id);
+    }
+
+    [Theory]
+    [InlineData(.75f, 1f, false)]
+    [InlineData(1.0625f, 1.125f, true)]
+    public void AScaledPainter_ContributesRecordsOnlyInItsOrdinarySearch(float minX, float maxX, bool ordinary)
+    {
+        var document = MapDocumentFile.Load(Path.Combine(Fixtures, "fine-paint-fade.json"));
+        document.NativeResourceTransforms = document.NativeResourceTransforms!.Select(t =>
+            t with { Transform = t.Transform with { Scale = .5 } }).ToArray();
+        var paint = document.Surfaces.Patches[new("painter", 0, 0)];
+        var room = new MapSpaceDoc("paint-anchor", MapSpaceKind.Exterior, null, null, [], [], [], []);
+        paint.Records.Add(room);
+
+        var scope = new MapSurfaceScope(WorldFrame.Origin, new(minX, -.375f), new(maxX, -.125f),
+            null, null, [MapSurfaceRole.SupportFloor, MapSurfaceRole.PaintOverride], null, new(MaxPageReads: 128));
+        var view = MapScopedSurfaces.Acquire(Source(document), scope, []);
+        Assert.Equal(MapAcquireStatus.Complete, view.Status);
+        Assert.Contains(view.Witness.Present, row => row.Key == paint.Key);
+        Assert.Equal(ordinary, view.Witness.Records.Contains(new MapRecordRef(room.Id, paint.Key)));
     }
 
     [Fact]

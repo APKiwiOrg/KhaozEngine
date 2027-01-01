@@ -62,6 +62,9 @@ public sealed class MapScenePaintSearchTests
         Assert.Equal((ushort)(replaced ? 9 : 7), paint.Cells[0].Underlay);
         Assert.DoesNotContain(window.Surfaces.Patches.Keys, key => key.SurfaceId is "a/floor" or "a/ceiling");
         Assert.DoesNotContain(window.SurfaceView.Witness.Records, record => record.Id.StartsWith("a/", StringComparison.Ordinal));
+        var smaller = window.Product.Acquire(window.Scope.Surfaces with { LocalMin = new(1, -1.5f), LocalMax = new(1.2f, -.75f) });
+        Assert.Equal(MapAcquireStatus.Complete, smaller.Status);
+        Assert.Contains(smaller.Witness.Present, row => row.Key == paint.Key);
         Assert.Contains(whole.SurfaceView.Witness.Records, record => record.Id == "a/room");
         Assert.Contains(whole.SurfaceView.Witness.Records, record => record.Id == "a/wall");
     }

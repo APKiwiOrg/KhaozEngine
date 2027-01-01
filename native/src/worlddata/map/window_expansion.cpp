@@ -151,6 +151,17 @@ void window_expansion::run() {
     }
 }
 
+void window_expansion::found(patch_key_view key) {
+    const auto* surface = facts_.surface(key.surface_id);
+    const auto* read = facts_.read_at(key);
+    if (surface && surface->ground.role == static_cast<std::uint8_t>(surface_role::paint_override) && read &&
+        read->patch && !reader_.meets(*read->patch)) {
+        facts_.set_aside(key, true);
+        return;
+    }
+    whole(key, 0);
+}
+
 void window_expansion::take_over(record_ref reference) {
     if (facts_.has_record(reference) || scheduled_.contains(reference))
         return;

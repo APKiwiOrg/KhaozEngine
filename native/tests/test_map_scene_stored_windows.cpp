@@ -292,6 +292,17 @@ TEST_CASE("fine ground has the same paint feather in a scene window and the whol
                               [](const auto& p) { return p.patch->data().key.surface_id == "painter"; }));
     CHECK_FALSE(std::ranges::any_of(narrow->patches(),
                                     [](const auto& p) { return p.patch->data().key.surface_id == "coarse-painter"; }));
+    const auto smaller_scope = paint_scope({.875F, -.6875F}, {1, -.3125F}).surfaces;
+    const std::array assets{narrow->product().context().source().digest};
+    const auto smaller = std::visit(
+        [&](const auto& owned) { return acquire_effective(owned, {.scope = smaller_scope, .asset_sha256 = assets}); },
+        narrow->product().source());
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scoped_acquisition>>(smaller));
+    const auto& smaller_view = std::get<std::shared_ptr<const scoped_acquisition>>(smaller)->view();
+    CHECK(smaller_view.status == space_acquire_status::complete);
+    const auto* painter = smaller_view.read({"painter", 0, 0});
+    REQUIRE(painter);
+    CHECK(painter->status == surface_patch_status::present);
 
     const auto inside = [](const scoped_scene& scene) {
         const auto prepared = prepare_terrain_window(scene.surface_view(), scene.product().paint_regions());

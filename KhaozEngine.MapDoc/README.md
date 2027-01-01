@@ -311,7 +311,8 @@ The payload of a patch that was read for a record is whole. Whoever serves the p
 ground of the map itself counts none, also when it has a pose. The records that the window does not hold are not in
 `Witness.Records`, and `TryRecord` answers `Unloaded` for them. `NativeMapTerrain.Prepare` uses the paint of the patch
 at a common edge and draws none of its ground. The same goes for the neighbours that the window did not read and only
-the scene holds for that fade. `MapTerrainPhysics.Compile` makes no ground there. A wall strip that the window holds is
+the scene holds for that fade. A paint patch found only by the wider paint search gives paint without adding
+its own records or searching for incident records. `MapTerrainPhysics.Compile` makes no ground there. A wall strip that the window holds is
 drawn and solid, also where the ground beside it is neither.
 
 A scene opens more windows than its own: one of two metres to each side around every object and marker that takes its

@@ -8854,9 +8854,10 @@ The repository budgets 8.5 GB for lasting caches and 10 GB during fills. One ent
 January 2027. The four Linux object jobs held 2.14 GB of it, the Mac objects 0.54 GB, the sanitizer objects 0.47 GB,
 Windows NuGet 1.55 GB, the build tool archives 0.21 GB, shader stages 0.12 GB and the other caches 0.85 GB. NuGet grows
 with every save, because a new copy starts from the one before. One replacement each for the native, sanitizer and
-shader archives brings the total to 9.2 GB, and a landing that also changes the build recipe and a project file to 10.9
-GB. So such a landing passes the budget until the next trimming, which waits for the end of the next Product CI or
-Shader stage cache run.
+shader archives brings the total to 9.2 GB. A landing that also changes the build recipe and a project file reaches 10.9
+GB, which is over GitHub's limit of 10 GB. The next trimming, at the end of the next Product CI or Shader stage cache
+run, removes the older objects. The older downloads go at the first trimming after a job has restored the new ones, and
+until then up to 7.6 GB stay.
 A second library run can save more archives before then.
 [GitHub evicts archives in order of oldest access](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
 when the cache exceeds its quota. An evicted archive can cost a rebuild. The same object checks still apply to any

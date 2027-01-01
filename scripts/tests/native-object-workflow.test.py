@@ -178,6 +178,14 @@ class ReuseTests(unittest.TestCase):
                             if "actions/cache/" in item.get("uses", "") and "build-tool-archives" in item["with"]["path"]}
                     self.assertEqual(kinds if system != "Windows" else set(), used)
 
+    def test_maintenance_trims_the_downloads_under_the_names_that_main_saves(self):
+        gpu = Document("cross-platform-gpu.yml", (ROOT / ".github/workflows/cross-platform-gpu.yml").read_text(encoding="utf-8")).read()
+        nuget, = (item for job in gpu["jobs"].values() for item in job.get("steps", []) if item.get("id") == "nuget-cache")
+        names = [nuget["with"]["key"].replace("${{ runner.os }}", "Windows")]
+        names += [step(f"native-build-{rid}", "id", "build-tool-archives")["with"]["key"].replace("${{ matrix.rid }}", rid)
+                  for rid in policy.COMPARED_RIDS]
+        self.assertEqual(policy.DOWNLOAD_CACHE_PREFIXES, tuple(name.partition("${{")[0] for name in names))
+
     def test_the_cache_keys_of_the_save_match_those_of_the_restores(self):
         for job, rid in zip(COMPARES, policy.LINUX_RIDS):
             keys = [item["with"]["key"].replace("${{ env.RID }}", rid) for item in JOBS[job]["steps"]

@@ -539,7 +539,7 @@ if args[:1] == ['api']:
         new = "b" * 64
         for case, entries, expected in (
             ("the new copy is there and was restored",
-             [self.download(601, nuget, 3), self.download(602, nuget, 2), self.download(603, nuget, 1, digest=new),
+             [self.download(603, nuget, 1, digest=new), self.download(602, nuget, 2), self.download(601, nuget, 3),
               self.download(604, mac, 2), self.download(605, mac, 1, digest=new)], {601, 602, 604}),
             ("no new copy", [self.download(601, nuget, 2)], set()),
             ("no job has restored the new copy",

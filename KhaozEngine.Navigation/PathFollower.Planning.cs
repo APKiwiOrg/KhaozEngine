@@ -105,7 +105,7 @@ public sealed partial class PathFollower
         _requestOrigin = position;
         _requestGoal = region;
         LeaveRoute();
-        _drop = null;
+        EndDrop();
         _freshRegionTerminal = false;
         request.Advance(Quota);
         if (request.Result is not { } path) return false;

@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Navigation;
@@ -78,6 +79,9 @@ internal sealed class NavPathStands
         }
         return false;
     }
+
+    /// <summary>A hold of its own on some blocks of the route, or null when the route has let them go.</summary>
+    internal NavNativeHandle? HoldDrop(ReadOnlySpan<khaoz_nav_block_place> places) => _hold?.HoldDrop(places);
 
     private bool IsCurrentAt(long revision)
     {

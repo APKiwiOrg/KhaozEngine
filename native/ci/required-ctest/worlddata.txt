@@ -39,6 +39,7 @@ worlddata.NavSearchCorpus
 worlddata.NavSearchPrices
 worlddata.NavSquareFile
 worlddata.NavWorld
+worlddata.NavWorldDrop
 worlddata.NavWorldHandles
 worlddata.NavWorldLevelFields
 worlddata.NavWorldLevels

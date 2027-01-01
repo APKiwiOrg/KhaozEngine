@@ -143,19 +143,19 @@ public sealed partial class MoveToRange
         if (_stalled) return Hold(RangeMoveStatus.Blocked);
         Vector3 feet = Feet(body, tuning);
         PathFollowOutput route = preparingDrop
-            ? _follower.TickDropPreparation<TPlanning>(feet, goal, tuning.CapsuleRadius)
+            ? PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius)
             : _follower.TickRegion<TPlanning>(feet, goal, tuning.CapsuleRadius, followerDt);
         if (route.State == PathFollowState.Dropping)
         {
             if (_navigation is null || _navigation.MaxDropMetres == 0 || route.DropTraversal is not { } traversal)
                 return Hold(RangeMoveStatus.UnsupportedTransition);
-            if (_drop is null || _drop.Traversal != traversal) _drop = new ContactDropFollower(_navigation, traversal);
+            NavWorldDrop? pieces = _follower.WorldDrop;
+            if (_drop is null || _drop.Traversal != traversal || _drop.Pieces != pieces) _drop = new(_navigation, traversal, pieces);
             if (TickDrop<TPlanning>(body, tuning, run, dt, context, playerInput, out dropping)) return dropping;
             return Counted(body, Hold(RangeMoveStatus.Following));
         }
         if (preparingDrop)
         {
-            _drop = null;
             if (typeof(TPlanning) != typeof(PathFollower.IncrementalPlanning) || !PlanningPending) ClearStall();
             if (within) return Hold(RangeMoveStatus.InRange);
         }

@@ -310,7 +310,9 @@ khaoz_status KHAOZ_CALL khaoz_nav_drop_hold(khaoz_worldstore_token route, const 
         for (uint32_t i = 0; i < count; ++i)
             picked[i] = {places[i].x, places[i].z};
         auto keeping = held->drop(std::span(picked).first(count));
-        return keeping ? drops.insert(std::move(keeping), *drop) : KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (!keeping)
+            return KHAOZ_OK;
+        return *keeping ? drops.insert(std::move(*keeping), *drop) : KHAOZ_ERROR_INVALID_ARGUMENT;
     });
 }
 

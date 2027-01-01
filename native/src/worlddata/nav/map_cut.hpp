@@ -36,6 +36,7 @@ struct held_columns {
 struct cut_body {
     std::shared_ptr<const map> owner;
     std::array<uint8_t, 32> source{};
+    khaoz_nav_drop_trial trial{};
 };
 
 /// Whole maps of several bodies over one capture, read block by block as a path world places them.

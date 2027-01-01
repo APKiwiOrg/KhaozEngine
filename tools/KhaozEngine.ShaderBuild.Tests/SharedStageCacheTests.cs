@@ -263,8 +263,7 @@ public sealed class SharedStageCacheTests : IDisposable
 
     private static (SlangcPins Pins, ResolvedSlangc Slangc) Compiler()
     {
-        var pins = SlangcPins.Load(Path.Combine(AppContext.BaseDirectory, "slangc.pins.json"));
-        return (pins, SlangcResolver.ResolveToolchain(pins, slangcOverride: null, SlangcResolver.DefaultCacheRoot()));
+        return (SlangcPins.Load(PinnedCompiler.PinsPath), PinnedCompiler.Resolve());
     }
 
     public void Dispose()

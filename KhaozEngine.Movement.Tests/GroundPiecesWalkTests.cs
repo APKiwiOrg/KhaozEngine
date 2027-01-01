@@ -186,31 +186,10 @@ public sealed class GroundPiecesWalkTests(GroundPursuitFixture scenes) : IClassF
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ADropOverPiecesIsRefusedAsATransition(bool goesWithoutMissingBlocks)
-    {
-        using var fixture = new ContactDropFixture();
-        MoveTuning tuning = ContactDropFixture.Tuning;
-        using var pieces = new PathWorldLoader(fixture.Capture.BuildProfile(tuning, default,
-            new GroundProfileOptions { MaxDropMetres = 6 })).LoadAll();
-        var mover = new MoveToRange(pieces.Navigation, null,
-            new RouteApproachOptions { GoesWithoutMissingBlocks = goesWithoutMissingBlocks });
-        var body = new MoveState { Position = new(-1.25f, 4f + tuning.CapsuleHalfHeight, 0f), Grounded = true, SpeedScale = 1f };
-        var walk = new PiecesWalk(mover, body, tuning, ReachTarget.Point(new(1.25f, tuning.CapsuleHalfHeight, 0f)), 0.01f,
-            run: false, fixture.Context);
-
-        List<WalkTick> walked = walk.Go(120);
-
-        Assert.Equal(RangeMoveStatus.UnsupportedTransition, walked[^1].Status);
-        Assert.InRange(walk.Feet.Y, 3.9f, 4.1f);
-    }
-
-    [Theory]
-    [InlineData(6f, false)]
     [InlineData(6f, true)]
+    [InlineData(6f, false)]
     [InlineData(0f, false)]
-    public void AProfileWithDropsNeedsAWholeMap(float maxDropMetres, bool allowsTerrainDescents)
+    public void AProfileThatTakesSlopesNeedsAWholeMap(float maxDropMetres, bool allowsTerrainDescents)
     {
         using var fixture = new ContactDropFixture();
         MoveTuning tuning = ContactDropFixture.Tuning;
@@ -219,7 +198,7 @@ public sealed class GroundPiecesWalkTests(GroundPursuitFixture scenes) : IClassF
         var options = new GroundProfileOptions { MaxDropMetres = maxDropMetres, AllowTerrainDescents = allowsTerrainDescents };
         GroundNavigation Make() => new(pieces.World, 0, tuning, whole.Footprint.Areas, options);
 
-        if (maxDropMetres > 0) Assert.Throws<NotSupportedException>(Make);
-        else Assert.NotNull(Make());
+        if (allowsTerrainDescents) Assert.Throws<NotSupportedException>(Make);
+        else Assert.Equal(maxDropMetres, Make().MaxDropMetres);
     }
 }

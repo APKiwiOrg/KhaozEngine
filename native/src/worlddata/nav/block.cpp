@@ -251,7 +251,7 @@ std::size_t block::storage_bytes() const noexcept {
 
 std::vector<std::shared_ptr<const block>> make_blocks(const square_facts& facts, uint32_t chosen) {
     const auto source = std::make_shared<const block_source>(
-        block_source{facts.hash, facts.frame, facts.rules, facts.bodies, facts.relied});
+        block_source{facts.hash, facts.frame, facts.rules, facts.bodies, facts.trials, facts.relied});
     std::vector<std::shared_ptr<const block>> blocks;
     for (std::size_t i = 0; i < facts.blocks.size(); ++i)
         if ((chosen >> i & 1u) != 0)

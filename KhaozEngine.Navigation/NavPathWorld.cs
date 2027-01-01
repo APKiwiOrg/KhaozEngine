@@ -66,7 +66,9 @@ internal sealed class NavPathWorld : IDisposable
     private readonly NavNativeHandle _world;
     private readonly HashSet<NavBlockPlace> _wanted = [];
     private readonly HashSet<ulong> _routes = [];
+    private readonly List<WeakReference<NavNativeHandle>> _drops = [];
     private int _sweepAt = SmallestSweep;
+    private int _forgetAt = SmallestSweep;
 
     /// <param name="world">The native world, which this owner releases.</param>
     /// <param name="frame">Where its columns lie.</param>
@@ -149,6 +151,22 @@ internal sealed class NavPathWorld : IDisposable
         route.Dispose();
     }
 
+    /// <summary>Notes the hold of a body on its way down, to end it with the world. False when that is gone.</summary>
+    internal bool KeepDrop(NavNativeHandle drop)
+    {
+        lock (_drops)
+        {
+            if (IsDisposed) return false;
+            if (_drops.Count >= _forgetAt)
+            {
+                _drops.RemoveAll(static held => !held.TryGetTarget(out NavNativeHandle? drop) || drop.IsClosed);
+                _forgetAt = Math.Max(SmallestSweep, 2 * _drops.Count);
+            }
+            _drops.Add(new(drop));
+            return true;
+        }
+    }
+
     private int RouteCount
     {
         get { lock (_routes) return _routes.Count; }
@@ -182,6 +200,12 @@ internal sealed class NavPathWorld : IDisposable
             if (IsDisposed) return;
             _world.Dispose();
             while (Searches.TryTake(out NavNativeSearch? search)) search.Dispose();
+        }
+        lock (_drops)
+        {
+            foreach (WeakReference<NavNativeHandle> held in _drops)
+                if (held.TryGetTarget(out NavNativeHandle? drop)) drop.Dispose();
+            _drops.Clear();
         }
     }
 }

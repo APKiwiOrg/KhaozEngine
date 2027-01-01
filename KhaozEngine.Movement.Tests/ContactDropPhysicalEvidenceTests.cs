@@ -124,8 +124,8 @@ public class ContactDropPhysicalEvidenceTests(ITestOutputHelper output)
         Assert.True(nav.Footprint.Accepts(fixture.From));
         Assert.True(nav.Footprint.Accepts(fixture.To));
         Assert.Empty(ContactDropCandidates.Generate(nav.Graph.Space.Layers, nav.Graph.Layers, ContactTerrainFixture.Tuning, 6));
-        var corridor = new NavDropFootprint(nav.Footprint, ContactTerrainFixture.Tuning, fixture.From, fixture.To, 6);
-        Assert.False(corridor.Certify());
+        var corridor = new NavDropFootprint(ContactTerrainFixture.Tuning, fixture.From, fixture.To, 6);
+        Assert.False(corridor.Certify(nav.Footprint));
         Assert.DoesNotContain(nav.Graph.Links, link => link.Kind == KhaozEngine.Navigation.NavLinkKind.Drop);
     }
 

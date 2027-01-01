@@ -35,19 +35,38 @@ public sealed class NativeSessionLimitsTests
         AssertRefused(patches, new() { Query = new(), Render = new(), MaxPreparedFaces = new MapSceneLimits().MaxPreparedFaces }, limit);
     }
 
-    [Fact]
-    public void FacesOfTheSession_AreALimitToo() => AssertRefused(1, new() { MaxPreparedFaces = 1000 }, nameof(MapSceneLimits.MaxPreparedFaces));
+    /// <summary>One limit at a time is too low for one full patch and high enough for the empty place where the editor opens.</summary>
+    [Theory]
+    [InlineData(nameof(MapSceneLimits.MaxPreparedFaces))]
+    [InlineData(nameof(MapRenderBudgets.MaxPlanBytes))]
+    [InlineData(nameof(MapRenderBudgets.MaxResidentCpuBytes))]
+    public void EachLimitOfTheSession_StopsTheView(string limit)
+    {
+        var session = new MapEditSessionLimits();
+        AssertRefused(1, limit switch
+        {
+            nameof(MapSceneLimits.MaxPreparedFaces) => session with { MaxPreparedFaces = 1000 },
+            nameof(MapRenderBudgets.MaxPlanBytes) => session with { Render = session.Render with { MaxPlanBytes = 8 << 20 } },
+            _ => session with { Render = session.Render with { MaxResidentCpuBytes = 8 << 20 } },
+        }, limit);
+    }
 
     static Vector3 Middle(int patches) => new((First + patches / 2f) * 64, 0, patches / 2f * 64);
 
     static void AssertRefused(int patches, MapEditSessionLimits limits, string limit)
     {
         using var editor = new NativeOpenEditor(document => Fill(document, patches), limits);
+        editor.Show(Vector3.Zero);
+        Assert.Empty(editor.Scene.NoticeLines());
         var place = Middle(patches);
         editor.Show(place);
         var capacity = editor.Scene.SceneViewport.NativeRefusal!.Capacity!;
         Assert.Equal(limit, capacity.LimitName);
-        Assert.Equal(new[] { MapEditorStrings.Resolve(MapEditorStrings.ViewRefusedLimit, place.X, place.Z, limit, capacity.Requested, capacity.Allowance) }, editor.Scene.NoticeLines());
+        string[] notice = [MapEditorStrings.Resolve(MapEditorStrings.ViewRefusedLimit, place.X, place.Z, limit, capacity.Requested, capacity.Allowance)];
+        Assert.Equal(notice, editor.Scene.NoticeLines());
+        // Back at the accepted view the notice still names the place that was refused.
+        editor.Scene.SceneViewport.Update(Vector3.Zero, 0);
+        Assert.Equal(notice, editor.Scene.NoticeLines());
     }
 
     static void Fill(MapDocument document, int patches)

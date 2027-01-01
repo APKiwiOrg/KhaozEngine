@@ -107,9 +107,13 @@ public sealed partial class ViewportWorld
         // Every window shows the newest map, so an accepted one ends the refusal, unless the host has refused a newer map since.
         if (!_nativeHostRefused && transition.Status != MapSceneStatus.Incomplete)
         {
+            // A refusal is seen again in every frame, and only the first time is its window still the pending one.
+            if (NativeRefusal?.Epoch != transition.Epoch)
+            {
+                var window = (_nativePendingState ?? _nativeState)!.Windows[0].DrawBounds;
+                NativeRefusalPlace = new((float)(window.MinX + window.MaxX) / 2, 0, (float)(window.MinZ + window.MaxZ) / 2);
+            }
             NativeRefusal = transition.Status == MapSceneStatus.CompleteForScope ? null : transition;
-            var window = (_nativePendingState ?? _nativeState)!.Windows[0].DrawBounds;
-            NativeRefusalPlace = new((float)(window.MinX + window.MaxX) / 2, 0, (float)(window.MinZ + window.MaxZ) / 2);
         }
     }
     void AcceptNative(MapRenderReadiness readiness)

@@ -153,6 +153,7 @@ public sealed partial class MapRenderResidency : IDisposable
             throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "Replacement requires the exact complete proof-bound source and closure.");
         if (DemandDiagnostics.Check(this, "MapRenderResidency.MaxActiveWindows.1", "MaxActiveWindows", 0, state.Windows.Count, _budgets.MaxActiveWindows, state.Windows.Count > _budgets.MaxActiveWindows, CapacityDemandLifetime.Inventory, allowanceSource: _budgets))
             throw new MapSceneCapacityException(nameof(MapRenderBudgets.MaxActiveWindows), state.Windows.Count, _budgets.MaxActiveWindows);
+        state.SceneLimits.Validate();
         foreach (var window in state.Windows) window.Validate();
         foreach (string id in state.Policy.MaterialResourceIds.Concat(state.Policy.TerrainMaterials.Values)) state.Closure.GetResource(id);
         foreach (string id in state.Policy.AnimatedAssets) state.Closure.GetAsset(id);

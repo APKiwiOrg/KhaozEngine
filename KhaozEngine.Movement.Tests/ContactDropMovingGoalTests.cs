@@ -91,6 +91,25 @@ public sealed class ContactDropMovingGoalTests
         Assert.InRange(turned, 1, 59);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NobodyFallsForAGoalThatRoseToADeckOverItsLanding(bool overPieces)
+    {
+        using var scene = new EdgeScene(LedgeShape.InnerCorner, drops: true, bridged: true);
+        GroundNavigation map = overPieces ? scene.Pieces.Navigation : scene.Whole;
+        using var pool = map.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
+        var below = new Vector3(1.125f, 0f, 0.625f);
+        PiecesWalk walk = scene.Walk(map, Assert.NotNull(scene.Settled(-0.375f, 0.625f)), below, Stalls, Sliced(200, pool));
+        TickUntil(walk, tick => tick.Status == RangeMoveStatus.Dropping);
+        walk.Target = ReachTarget.Point(below + new Vector3(0f, EdgeScene.Top + scene.Tuning.CapsuleHalfHeight, 0f));
+        TickUntil(walk, tick =>
+        {
+            Assert.True(walk.Body.Grounded && walk.Feet.Y > EdgeScene.Top - 0.1f, $"Fell to {walk.Feet}.");
+            return tick.Status == RangeMoveStatus.InRange;
+        });
+    }
+
     private static void TickUntil(PiecesWalk walk, Func<WalkTick, bool> reached)
     {
         for (int tick = 0; tick < 300; tick++)

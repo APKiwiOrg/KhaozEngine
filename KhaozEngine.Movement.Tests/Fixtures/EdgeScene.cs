@@ -32,8 +32,10 @@ internal sealed class EdgeScene : IDisposable
     /// <param name="high">How high the ledge lies over the floor.</param>
     /// <param name="radius">The radius of the body, zero for the one of the other scenes.</param>
     /// <param name="fenced">Whether a fence over Z 0 to 0.25 parts the ledge, and the floor from X 0.75 on.</param>
+    /// <param name="bridged">Whether a deck as high as the ledge lies over the floor from X 0.75 and Z 0 on. It joins the
+    /// ledge of an inner corner.</param>
     internal EdgeScene(LedgeShape shape, bool legacy = false, bool drops = false, float cell = 0.25f, float within = 0f,
-        float aside = 0f, bool fenced = false, float high = Top, float radius = 0f)
+        float aside = 0f, bool fenced = false, float high = Top, float radius = 0f, bool bridged = false)
     {
         _high = high;
         Tuning = legacy
@@ -56,6 +58,8 @@ internal sealed class EdgeScene : IDisposable
                         new(ledges[i].Max.X, high, ledges[i].Max.Y));
                 if (shape == LedgeShape.BesideAWall)
                     ContactNavigationFixture.Box(world, builder, "wall", new(-8, 0, Wall), new(8, 6, 8));
+                if (bridged)
+                    ContactNavigationFixture.Box(world, builder, "deck", new(0.75f, high - 0.2f, 0), new(8, high, 8));
                 if (!fenced) return;
                 ContactNavigationFixture.Box(world, builder, "fence-above", new(-8, high, 0), new(0, 6, 0.25f));
                 ContactNavigationFixture.Box(world, builder, "fence-below", new(0.75f, 0, 0), new(8, 6, 0.25f));

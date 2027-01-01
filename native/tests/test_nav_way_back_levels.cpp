@@ -77,6 +77,13 @@ TEST_SUITE("nav_way_back") {
             CHECK(world.place(feet) == node{1, 7, 2});
             come_back(world, feet);
         }
+        // Behind the edge the line leads through a cell with room by its columns, which only the face keeps from a
+        // stand.
+        auto wide = ledge_of([](int, int z) { return z < 7 ? 2.5F : 2.88F; });
+        wide.radius = 0.3;
+        wide.reach = 0.7;
+        const edge_world behind(nav_test::baked_beside_faces(wide));
+        CHECK(behind.place(behind.at(1.85F, 1.57F, 2.5F)) == node{1, 7, 5});
         for (int z = 0; z < 3; ++z)
             hide_row(map, z);
         const edge_world higher(map);
@@ -139,17 +146,26 @@ TEST_SUITE("nav_way_back") {
 
     TEST_CASE("on a steep slope a body that only a wall refuses stays where it is") {
         // The next column lies more than a step lower, and the one after it below the reach of the feet.
-        for (const float cell : {0.5F, 1.0F})
+        struct example {
+            float cell;
+            double radius, reach;
+            int hidden; // rows beside the wall without a stand
+        };
+        // The wall takes two rows of stands from the wide body, so the walks that show the slope begin two columns
+        // away.
+        for (const auto& [cell, radius, reach, hidden] :
+             {example{0.5F, 0.3, 0.73, 1}, example{1.0F, 0.3, 0.73, 1}, example{0.5F, 0.8, 1.9, 2}})
             for (const float rise : {0.42F, 0.45F, 0.7F})
                 for (const bool across : {false, true}) {
                     CAPTURE(cell);
+                    CAPTURE(radius);
                     CAPTURE(rise);
                     CAPTURE(across);
                     const auto height = [&](float x, float z) { return rise * (across ? z : x); };
                     level_map map(14, 14);
                     map.cell = cell;
-                    map.radius = 0.3;
-                    map.reach = 0.73;
+                    map.radius = radius;
+                    map.reach = reach;
                     map.climb = 1.0;
                     for (int z = 0; z < map.height; ++z)
                         for (int x = 0; x < map.width; ++x)
@@ -159,8 +175,9 @@ TEST_SUITE("nav_way_back") {
                             map.at({0, x, z}) = nav_test::gap;
                             map.closed[{x, z}] = {{40.0F, std::numeric_limits<float>::infinity(), 0}};
                         }
-                    for (int x = 0; x < map.width; ++x)
-                        nav_test::hide(map, x, 5, 0);
+                    for (int z = 5; z < 5 + hidden; ++z)
+                        for (int x = 0; x < map.width; ++x)
+                            nav_test::hide(map, x, z, 0);
                     const edge_world world(map);
                     for (const float along : {0.2F, 0.5F, 0.8F})
                         for (const float aside : {0.05F, 0.4F, 0.9F}) {

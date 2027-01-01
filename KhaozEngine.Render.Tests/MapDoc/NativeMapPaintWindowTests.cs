@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -79,6 +80,57 @@ public sealed class NativeMapPaintWindowTests
             }
             return mesh.ToArray();
         }
+    }
+
+    [Fact]
+    public void PaintWithoutAPose_StaysWithItsMovedFloorInTheFinishedMesh()
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map");
+        var document = MapDocumentFile.Load(Path.Combine(root, "paint-on-moved-floor.json"));
+        var (assets, ids) = NativeRenderAssetFixtures.TexturelessMaterials(2);
+        document.NativeAssets = assets.Roots.ToList();
+        using var stored = MapDocumentSource.FromDocument(document);
+        var captured = MapSceneSource.Capture(stored, assets);
+        Assert.True(captured.Source is not null, string.Join('\n', captured.Findings));
+        var proofs = MapRenderExtentValidator.Validate(assets, [], new(new())).Proofs!;
+        using var input = MapPreparedInputLease.LoadSelected(assets, [], ids, proofs, new(new())).Input!;
+        var materials = new Dictionary<ushort, string> { [1] = ids[0], [3] = ids[1] };
+        using var whole = Draw(-32, -32, 768, 64);
+        foreach (string line in File.ReadLines(Path.Combine(root, "moved-paint-windows.tsv")))
+        {
+            string[] fields = line.Split('\t');
+            float x = float.Parse(fields[1], CultureInfo.InvariantCulture), z = float.Parse(fields[2], CultureInfo.InvariantCulture);
+            using var narrow = Draw(x - .125f, z - .125f, x + .125f, z + .125f);
+            string[] label = fields[0].Split('-');
+            if (label[1] == "old")
+            {
+                Assert.Empty(Parts(narrow));
+                continue;
+            }
+            string floor = label[0] + "-floor";
+            var part = Assert.Single(Parts(narrow));
+            Assert.All(part.FaceKeys, face => Assert.Equal(floor, face.OwnerId));
+            Assert.Contains(part.Materials.Layers, layer => layer.MaterialId == 3);
+            var expected = Assert.Single(Parts(whole), mesh => mesh.FaceKeys[0].OwnerId == floor);
+            NativeMapTerrainFeatherIndexTests.AssertMeshBits(expected, part);
+        }
+
+        MapTerrainRenderBatch Draw(float minX, float minZ, float maxX, float maxZ)
+        {
+            var scope = new MapSceneScope(new(WorldFrame.Origin, new(minX, minZ), new(maxX, maxZ), null, null,
+                Enum.GetValues<MapSurfaceRole>(), null, new(MaxPageReads: 128)),
+                new(minX, -10, minZ, maxX, 10, maxZ), MapSceneChannels.Terrain);
+            var acquired = captured.Source.Acquire(scope);
+            Assert.True(acquired.Witness.CompleteForScope, string.Join('\n', acquired.Findings));
+            return NativeMapTerrain.Prepare(acquired.Scene!, input, materials);
+        }
+    }
+
+    static IEnumerable<MapTerrainResource> Parts(MapTerrainRenderBatch batch)
+    {
+        var recorder = new MapDrawRecorder();
+        batch.Register(new("fixture", "source", "scope", "paint-window", 1), recorder);
+        return recorder.Snapshot().Resources.Select(resource => (MapTerrainResource)resource.Payload);
     }
 
     static bool Inside(Vector3 point) => point.X is >= .75f and <= 1 && point.Z is >= -.75f and <= -.25f;

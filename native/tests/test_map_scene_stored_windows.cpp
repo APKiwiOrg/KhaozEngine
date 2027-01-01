@@ -17,6 +17,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -24,6 +25,17 @@ namespace {
 
 using namespace map_scene_trace;
 using map_prefab_inventory_trace::columns;
+
+scene_scope paint_scope(float_xz minimum, float_xz maximum) {
+    scene_scope window{};
+    window.surfaces.minimum = minimum;
+    window.surfaces.maximum = maximum;
+    window.surfaces.roles = scene_roles;
+    window.surfaces.limits.page_reads = 128;
+    window.draw = {minimum.x, -10, minimum.z, maximum.x, 10, maximum.z};
+    window.channels = scene_channels::terrain;
+    return window;
+}
 
 constexpr std::array floors_alone{surface_role::support_floor};
 
@@ -188,17 +200,8 @@ TEST_CASE("fine ground has the same paint feather in a scene window and the whol
     const auto file = map_prefab_inventory_trace::file("fixtures/map/paint-search/fine-paint-fade.json");
     const auto map = map_trace::opened(open_map::from_memory(file));
     const auto source = capture(*map, "river");
-    const auto scope = [](float_xz min, float_xz max) {
-        scene_scope window{};
-        window.surfaces.minimum = min;
-        window.surfaces.maximum = max;
-        window.surfaces.roles = scene_roles;
-        window.draw = {min.x, -10, min.z, max.x, 10, max.z};
-        window.channels = scene_channels::terrain;
-        return window;
-    };
-    const auto narrow = acquire_scene(*map, source, scope({.75F, -.75F}, {1, -.25F})).scene;
-    const auto whole = acquire_scene(*map, source, scope({-2, -3}, {18, 2})).scene;
+    const auto narrow = acquire_scene(*map, source, paint_scope({.75F, -.75F}, {1, -.25F})).scene;
+    const auto whole = acquire_scene(*map, source, paint_scope({-2, -3}, {18, 2})).scene;
     REQUIRE(narrow);
     REQUIRE(whole);
     CHECK(std::ranges::any_of(narrow->patches(),
@@ -242,4 +245,41 @@ TEST_CASE("fine ground has the same paint feather in a scene window and the whol
         return output;
     };
     CHECK(inside(*narrow) == inside(*whole));
+}
+
+TEST_CASE("translated turned and fine paint keep the material in the mesh of the moved floor" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    const auto file = map_prefab_inventory_trace::file("fixtures/map/paint-search/paint-on-moved-floor.json");
+    const auto map = map_trace::opened(open_map::from_memory(file));
+    const auto source = capture(*map, "river");
+    const auto mesh = [&](const scene_scope& window) {
+        auto scene = acquire_scene(*map, source, window).scene;
+        REQUIRE(scene);
+        const auto input = prepare_terrain_window(scene->surface_view(), scene->product().paint_regions());
+        REQUIRE(std::holds_alternative<terrain_window_input>(input));
+        auto product = mesh_terrain_window(std::get<terrain_window_input>(input));
+        REQUIRE(std::holds_alternative<terrain_window_mesh>(product));
+        return std::pair{std::move(scene), std::get<terrain_window_mesh>(std::move(product))};
+    };
+    const auto whole = mesh(paint_scope({-32, -32}, {768, 64}));
+    for (const auto& line : map_session::lines_of("fixtures/map/paint-search/moved-paint-windows.tsv")) {
+        const auto row = columns<3>(line, '\t');
+        CAPTURE(row[0]);
+        const auto x = std::stof(std::string(row[1]));
+        const auto z = std::stof(std::string(row[2]));
+        const auto narrow = mesh(paint_scope({x - .125F, z - .125F}, {x + .125F, z + .125F}));
+        if (row[0].ends_with("-old")) {
+            CHECK(narrow.second.mesh.triangles.empty());
+            continue;
+        }
+        const auto floor = std::string(row[0].substr(0, row[0].find('-'))) + "-floor";
+        const auto expected =
+            std::ranges::find_if(whole.second.parts, [&](const auto& part) { return part.sheet.owner == floor; });
+        REQUIRE(expected != whole.second.parts.end());
+        REQUIRE(narrow.second.parts.size() == 1);
+        CHECK(narrow.second.parts.front().content_stamp == expected->content_stamp);
+        CHECK(std::ranges::any_of(narrow.second.mesh.triangles, [](const auto& triangle) {
+            return triangle.underlay == 3 && triangle.overlay == 0;
+        }));
+    }
 }

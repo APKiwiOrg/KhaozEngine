@@ -1,6 +1,7 @@
 #include "folder_ground.hpp"
 
 #include "answer_errors.hpp"
+#include "filled.hpp"
 #include "refusal_error.hpp"
 #include "resident_pages.hpp"
 #include "scene_acquisition_admission.hpp"
@@ -96,11 +97,17 @@ class folder_session final : public acquisition_source {
     [[nodiscard]] patch_answer payload(const folder_patch& patch);
     /// The rule of the search for one patch, without its filters.
     [[nodiscard]] bool under_window(const surface_patch& patch);
-    /// Finds what touches the asked patch and every other one under the window that this session has given and that
-    /// nobody has asked about yet. Nobody asks about a patch beside the window.
+    /// Finds what touches the asked patch, every other one in its squares and every one under the window that this
+    /// session has given, if nobody has asked about it yet. Nobody asks about a patch beside the window.
     void find_touching(const surface_page_key& wanted);
-    /// Looks up what touches these patches. The work gets the tables and the place of each patch in them.
-    template <typename Work> void look_around(std::span<const folder_patch* const> asked, const Work& work) const;
+    struct asked_patches {
+        std::vector<const folder_patch*> asked;
+        /// Those whose records can touch one of the asked ones.
+        std::vector<const folder_patch*> near;
+    };
+    [[nodiscard]] asked_patches with_near(std::vector<const folder_patch*> asked) const;
+    /// Looks up what touches the asked patches. The work gets the tables and the place of each patch in them.
+    template <typename Work> void look_around(const asked_patches& given, const Work& work) const;
     /// Whether a patch is in one of the rooms that the scope asks for, by its own records and those that touch it.
     [[nodiscard]] bool in_asked_room(const resident_records& records, std::size_t place,
                                      std::span<const std::uint32_t> touching) const;
@@ -195,8 +202,8 @@ void folder_session::find_on(const map_surface& floor, const membership_rect& wo
         }
     }
     if (!by_room.empty())
-        look_around(by_room, [&](const folder_patch& patch, const resident_records& records, std::size_t place,
-                                 std::span<const std::uint32_t> touching) {
+        look_around(with_near(std::move(by_room)), [&](const folder_patch& patch, const resident_records& records,
+                                                       std::size_t place, std::span<const std::uint32_t> touching) {
             if (in_asked_room(records, place, touching))
                 add_candidate(patch, found);
         });
@@ -325,8 +332,34 @@ void folder_session::find_touching(const surface_page_key& wanted) {
     for (const auto& [name, patch] : served_)
         if (is_asked(name, patch->patch))
             asked.push_back(patch);
-    look_around(asked, [&](const folder_patch& patch, const resident_records& records, std::size_t,
-                           std::span<const std::uint32_t> touching) {
+    auto patches = with_near(std::move(asked));
+    const auto most = patches.asked.size() + patches.near.size();
+    const budget_room longer(loads_->budget(), most * (sizeof(const folder_patch*) + sizeof(square_window)));
+    std::vector<square_window> covered;
+    covered.reserve(patches.asked.size());
+    const auto& places = loads_->rows().places();
+    const auto squares_of = [&](const folder_patch& patch) {
+        return squares_under(filled(patch.resource.bounds), places.scale(places.of(patch.key().surface_id)));
+    };
+    for (const auto* patch : patches.asked)
+        covered.push_back(squares_of(*patch));
+    // The same records tell what touches the other patches in these squares, and a search asks about them one by one.
+    patches.asked.reserve(most);
+    for (const auto* patch : patches.near) {
+        const auto key = patch->key();
+        const surface_page_key name{std::string(key.surface_id), key.slot_x, key.slot_z};
+        if (served_.contains(name) || touching_.contains(name))
+            continue;
+        const auto own = squares_of(*patch);
+        const auto covers = [&](const square_window& window) {
+            return window.first.x <= own.first.x && window.first.z <= own.first.z && window.last.x >= own.last.x &&
+                   window.last.z >= own.last.z;
+        };
+        if (std::ranges::any_of(covered, covers))
+            patches.asked.push_back(patch);
+    }
+    look_around(patches, [&](const folder_patch& patch, const resident_records& records, std::size_t,
+                             std::span<const std::uint32_t> touching) {
         const auto all = records.rows();
         std::uint64_t bytes = touching.size() * sizeof(surface_incident_record);
         for (const auto row : touching)
@@ -343,9 +376,13 @@ void folder_session::find_touching(const surface_page_key& wanted) {
     });
 }
 
-template <typename Work>
-void folder_session::look_around(std::span<const folder_patch* const> asked, const Work& work) const {
-    const auto near = loads_->settled([&](folder_scene_rows& rows) { return rows.around(asked); });
+folder_session::asked_patches folder_session::with_near(std::vector<const folder_patch*> asked) const {
+    auto near = loads_->settled([&](folder_scene_rows& rows) { return rows.around(asked); });
+    return {std::move(asked), std::move(near)};
+}
+
+template <typename Work> void folder_session::look_around(const asked_patches& given, const Work& work) const {
+    const auto& near = given.near;
     std::size_t rows = 0;
     for (const auto* patch : near)
         rows += patch->patch.data().records.size();
@@ -358,7 +395,7 @@ void folder_session::look_around(std::span<const folder_patch* const> asked, con
     growing_room lists(loads_->budget());
     const incidence_limits limits{.before_growth = [&](std::uint64_t bytes) { lists.charge(bytes); }};
     const auto incidents = incident_rows(records, limits, loads_->rows().places());
-    for (const auto* patch : asked) {
+    for (const auto* patch : given.asked) {
         const auto key_of = [](const surface_patch* row) { return row->data().key; };
         const auto at = std::ranges::lower_bound(records.patches(), patch->key(), surface_detail::key_less{}, key_of);
         const auto place = static_cast<std::size_t>(at - records.patches().begin());

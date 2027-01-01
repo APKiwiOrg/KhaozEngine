@@ -64,18 +64,6 @@ bool shown(const reach_entry& thing, scene_channels channels) {
     }
 }
 
-/// Visits each record that the shape of another one is made of.
-template <typename Visit> void each_shape_part(const topology_record& record, const Visit& visit) {
-    if (const auto* strip = std::get_if<wall_strip>(&record.value)) {
-        visit(strip->lower_chain);
-        visit(strip->upper_chain);
-    } else if (const auto* link = std::get_if<vertical_link>(&record.value)) {
-        for (const auto& list : {link->geometry_owners, link->openings, link->portals})
-            for (const auto& part : list)
-                visit(part);
-    }
-}
-
 /// Visits the floor of each point and each cell of a shape.
 template <typename Visit> void each_shape_floor(const topology_record& record, const Visit& visit) {
     if (const auto* chain = std::get_if<boundary_chain>(&record.value)) {
@@ -671,22 +659,29 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::around(std::span
         room(0);
         missing.add(more);
     };
-    const auto complete = static_cast<std::ptrdiff_t>(found.size());
-    for (std::size_t at = 0; at < found.size(); ++at)
-        for (const auto& record : found[at]->patch.data().records)
-            each_shape_part(record, [&](const record_ref& part) {
-                const auto answer = patch(part.anchor);
+    // Only the lines of a wall can stand elsewhere, because each part of stairs has rows of its own in these squares.
+    // The walls beside those lines do not count, or a row of walls would lead through the whole map.
+    const auto complete = found.size();
+    for (std::size_t at = 0; at < complete; ++at)
+        for (const auto& record : found[at]->patch.data().records) {
+            const auto* wall = std::get_if<wall_strip>(&record.value);
+            if (wall == nullptr)
+                continue;
+            for (const auto& line : {wall->lower_chain, wall->upper_chain}) {
+                const auto answer = patch(line.anchor);
                 if (const auto* more = std::get_if<not_loaded>(&answer)) {
                     wait_for(*more);
-                    return;
+                    continue;
                 }
-                const auto* named = std::get<const folder_patch*>(answer);
-                if (named == nullptr || std::ranges::binary_search(squares, named->home, before) ||
-                    std::find(found.begin() + complete, found.end(), named) != found.end())
-                    return;
+                const auto* holder = std::get<const folder_patch*>(answer);
+                if (holder == nullptr || std::ranges::binary_search(squares, holder->home, before) ||
+                    std::find(found.begin() + static_cast<std::ptrdiff_t>(complete), found.end(), holder) !=
+                        found.end())
+                    continue;
                 room(1);
-                found.push_back(named);
-            });
+                found.push_back(holder);
+            }
+        }
     // A point can stand on a floor whose home is none of these squares.
     std::string_view known_floor;
     for (const auto* patch : found)

@@ -689,6 +689,40 @@ TEST_CASE("a line that runs over a floor of a third square is found before anybo
     }
 }
 
+TEST_CASE("walls, stairs and doors touch the patch under them, however far away they and their lines are stored" *
+          doctest::test_suite("map_folder_window")) {
+    // One line of the wall lies west of the patch, the other one on a floor that stands 512 m further east, and the
+    // wall, the stairs along it and the door stand in three other squares.
+    const auto reference = [](std::string_view id, const std::string& key) {
+        return R"({"id":")" + std::string(id) + R"(","anchor":)" + key + "}";
+    };
+    const auto outside = reference("outside", patch_key("floor", -8, -1));
+    const auto door_point = [](int x) {
+        return R"({"surfaceId":"moved","address":{"x":")" + std::to_string(x) + R"(","z":"-32","d":1}})";
+    };
+    ground_strip west{"floor", -2, {{"west-line", -100}}}, wall{"floor", 6}, stairs{"floor", -4}, door{"floor", -6},
+        room{"floor", -8}, east{"moved", 0, {{"east-line", 10}}};
+    wall.records.push_back(R"({"type":"strip","id":"far-wall","lowerChain":)" +
+                           reference("west-line", patch_key("floor", -2, -1)) + R"(,"upperChain":)" +
+                           reference("east-line", patch_key("moved", 0, -1)) + R"(,"facing":0,"materialId":1})");
+    stairs.records.push_back(R"({"type":"link","id":"far-stairs","upperSpace":)" + outside + R"(,"lowerSpace":)" +
+                             outside + R"(,"openings":[],"portals":[],"geometryOwners":[)" +
+                             reference("far-wall", patch_key("floor", 6, -1)) + "]}");
+    const auto sill = reference("west-line", patch_key("floor", -2, -1));
+    door.records.push_back(R"({"type":"portal","id":"far-door","fromSpace":)" + outside + R"(,"toSpace":)" + outside +
+                           R"(,"interval":[)" + door_point(-500) + "," + door_point(-499) + R"(],"bandBottom":)" +
+                           sill + R"(,"bandTop":null})");
+    room.records.push_back(R"({"type":"space","id":"outside","kind":1,"parent":null,"aliasOf":null,"domainTags":[],)"
+                           R"("walls":[],"portals":[],"links":[]})");
+    const moved_ground made({512, 0, 0, 0, 1}, {{"floor", 0}, west, wall, stairs, door, room, east});
+    const both_formats map(made);
+    const auto wanted = std::set<std::string>{"far-door", "far-stairs", "far-wall"};
+    const ground_box box{11, 30, 15, 34};
+    CHECK(touching(*session_over(*map.ten(), "floor", box), {"floor", 0, -1}) == wanted);
+    const scene_on_ground nine(map.nine, std::make_shared<const corrected_ground>(*map.nine));
+    CHECK(touching(*session_over(nine, "floor", box), {"floor", 0, -1}) == wanted);
+}
+
 TEST_CASE("a floor that has moved is touched where it really stands, and not where its lattice says" *
           doctest::test_suite("map_folder_window")) {
     // In each map the one line of the second floor crosses square 3 in the south, and a line of the first floor crosses

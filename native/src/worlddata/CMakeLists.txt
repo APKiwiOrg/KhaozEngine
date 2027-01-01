@@ -2136,6 +2136,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_damage.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_dense.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_names.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_plants.cpp" "${PROJECT_SOURCE_DIR}/tests/map_window_product.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_clearing.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_walls.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_ends.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_owners.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_pages.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp"
@@ -2203,8 +2204,9 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderOwners 13 --test-suite=map_folder_owners)
     khaoz_add_doctest(worlddata.MapFolderPlants 12 --test-suite=map_folder_plants)
     khaoz_add_doctest(worlddata.MapFolderClearing 6 --test-suite=map_folder_clearing)
+    khaoz_add_doctest(worlddata.MapFolderWalls 1 --test-suite=map_folder_walls)
     khaoz_add_doctest(worlddata.MapFolderSharing 8 --test-suite=map_folder_sharing)
-    khaoz_add_doctest(worlddata.MapFolderWindow 29 --test-suite=map_folder_window)
+    khaoz_add_doctest(worlddata.MapFolderWindow 30 --test-suite=map_folder_window)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_library_memory.cpp"
@@ -2225,7 +2227,7 @@ if(BUILD_TESTING)
         --test-suite=map_reach_rows_memory)
     set_tests_properties(worlddata.MapFolderLibraryMemory worlddata.MapReachRowsMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     set_tests_properties(worlddata.MapFolderDigests worlddata.MapFolderRead worlddata.MapFolderLibrary worlddata.MapFolderDamage
-        worlddata.MapFolderSquares worlddata.MapFolderWriting worlddata.MapFolderConvert worlddata.MapFolderPages worlddata.MapFolderBorder worlddata.MapFolderDense worlddata.MapFolderNames worlddata.MapFolderEnds worlddata.MapFolderOwners worlddata.MapFolderPlants worlddata.MapFolderClearing worlddata.MapFolderSharing worlddata.MapFolderWindow worlddata.MapFolderMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+        worlddata.MapFolderSquares worlddata.MapFolderWriting worlddata.MapFolderConvert worlddata.MapFolderPages worlddata.MapFolderBorder worlddata.MapFolderDense worlddata.MapFolderNames worlddata.MapFolderEnds worlddata.MapFolderOwners worlddata.MapFolderPlants worlddata.MapFolderClearing worlddata.MapFolderWalls worlddata.MapFolderSharing worlddata.MapFolderWindow worlddata.MapFolderMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/unpacked-marker.tsv"
         "${PROJECT_BINARY_DIR}/fixtures/map/unpacked-marker.tsv" COPYONLY)
     configure_file("${PROJECT_SOURCE_DIR}/../docs/design/MAP-FOLDER-FORMAT.md"

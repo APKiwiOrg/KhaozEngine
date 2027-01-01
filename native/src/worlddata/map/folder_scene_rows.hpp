@@ -55,6 +55,9 @@ struct folder_patch {
 
 /// The squares of everything that a scene can find in a box. Every question about a box takes them from here.
 [[nodiscard]] square_window squares_touched(const scene_box& box) noexcept;
+/// The squares that a patch covers, from its box and the scale of its floor. A record that touches the patch stands in
+/// one of them or has a row there.
+[[nodiscard]] square_window squares_under(const scene_box& patch, double scale) noexcept;
 
 /// The ground of one square, and the floors and transforms that stand in it.
 struct square_ground {

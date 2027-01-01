@@ -189,6 +189,17 @@ std::string digits(std::size_t bytes) {
     return list.append("]");
 }
 
+/// The rows of MapFolderRows in the place of a whole map, with the pages that belong to them.
+void write_with_pages(const map_copy& map, std::span<const std::string_view> rows) {
+    write_rows(map, rows);
+    folder_budget budget;
+    const loose_pieces pieces(map.path(""));
+    const auto pages = write_pages(pieces.pieces(), models_of("river"), budget);
+    REQUIRE(std::holds_alternative<std::vector<written_file>>(pages));
+    for (const auto& page : std::get<std::vector<written_file>>(pages))
+        map.write({folder_path(page.name).value_or(""), page.text});
+}
+
 } // namespace
 
 TEST_SUITE_BEGIN("map_folder_memory");
@@ -444,13 +455,7 @@ TEST_CASE("the tables that say what touches a patch charge what they take") {
         const auto settings_row = "settings\t" + changed(settings, {value_of(settings, "surfaces"), levels + "]"});
         std::vector<std::string_view> tower_rows{settings_row};
         tower_rows.insert(tower_rows.end(), ground_rows.begin(), ground_rows.end());
-        write_rows(tower, tower_rows);
-        folder_budget budget;
-        const loose_pieces pieces(tower.path(""));
-        const auto pages = write_pages(pieces.pieces(), models_of("river"), budget);
-        REQUIRE(std::holds_alternative<std::vector<written_file>>(pages));
-        for (const auto& page : std::get<std::vector<written_file>>(pages))
-            tower.write({folder_path(page.name).value_or(""), page.text});
+        write_with_pages(tower, tower_rows);
 
         const auto levels_loads = std::make_shared<folder_scene_loads>(tower.place(), models_of("river"), 1ULL << 40U);
         const folder_ground tower_ground(levels_loads);
@@ -465,6 +470,32 @@ TEST_CASE("the tables that say what touches a patch charge what they take") {
         const auto* lines_there = std::get_if<std::optional<std::span<const surface_incident_record>>>(&records);
         REQUIRE(lines_there != nullptr);
         CHECK(lines_there->value_or(std::span<const surface_incident_record>{}).size() == 300);
+        CHECK(watch.uncharged() <= small_change);
+    }
+    {
+        // Each line of the patch in the east has a row in the other square. Everything is read before, so that no file
+        // pays for the list of squares.
+        const map_copy pair("river");
+        const auto east = patch_key("floor", 1, -1);
+        std::vector<std::string> walls;
+        walls.reserve(2000);
+        for (int line = 1000; line < 3000; ++line)
+            walls.push_back(chain("line-" + std::to_string(line), east, {{64, -32}, {65, -32}}));
+        const auto settings_row = "settings\t" + canonical_line(pair.read("map.json"));
+        const auto west_row = "patch\t0\t0\t" + patch_text(patch_key("floor", 0, -1), {28, 8}, {}),
+                   east_row = "patch\t1\t0\t" + patch_text(east, {28, 8}, walls);
+        write_with_pages(pair, std::array<std::string_view, 3>{settings_row, west_row, east_row});
+        folder_scene_loads pair_loads(pair.place(), models_of("river"), 1ULL << 40U);
+        bool read = false;
+        const auto* west = pair_loads.settled([&](folder_scene_rows& rows) -> row_answer<const square_ground*> {
+            if (!std::exchange(read, true))
+                return not_loaded{.squares = {{0, 0}, {1, 0}}, .reach = {{0, 0}}};
+            return rows.ground({0, 0});
+        });
+        REQUIRE(west != nullptr);
+        const std::array<const folder_patch*, 1> asked{west->patches.front().get()};
+        const charge_watch watch(pair_loads.budget());
+        CHECK(pair_loads.settled([&](folder_scene_rows& rows) { return rows.around(asked); }).size() == 2);
         CHECK(watch.uncharged() <= small_change);
     }
     // A session that has read everything and finds no room for its own rows does not blame the system.

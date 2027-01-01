@@ -4,8 +4,6 @@
 #include "folder_root.hpp"
 #include "refusal_error.hpp"
 
-#include <algorithm>
-
 namespace khaoz::worlddata::map {
 namespace {
 
@@ -68,16 +66,10 @@ void folder_scene_loads::before_load() {
 void folder_scene_loads::prepare_once(const scene_box& box) {
     if (counts_.windows != 0)
         return;
-    const auto window = squares_touched(box);
-    // Each patch under the window is read in a search of its own, which takes in the patches beside it. What stands
-    // further out comes when somebody asks.
-    constexpr std::int32_t lowest = -32768, highest = 32767;
-    const square_window around{{std::max(window.first.x - 1, lowest), std::max(window.first.z - 1, lowest)},
-                               {std::min(window.last.x + 1, highest), std::min(window.last.z + 1, highest)}};
     guarded([&] {
         before_load();
         ++counts_.windows;
-        if (const auto failure = squares_.load(window, around))
+        if (const auto failure = squares_.load(squares_touched(box)))
             throw folder_refused(*failure);
         return true;
     });

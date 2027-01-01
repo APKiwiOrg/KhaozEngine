@@ -76,7 +76,7 @@ TEST_CASE("what reaches over the border of two regions stands on the page of the
         // A building has one box around its points and around the place where it stands.
         if (const auto home = border.homes.at(name); name.starts_with("Prefab:"))
             all.add(64 * home.first + 32, 64 * home.second + 32);
-        for (const auto& square : all.squares())
+        for (const auto& square : all.squares(name.starts_with("Record:")))
             wanted.emplace(square, name);
     }
     // A square names nothing of its own, and a marker is a point.

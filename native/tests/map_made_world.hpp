@@ -4,6 +4,7 @@
 
 #include "worlddata/map/folder_names.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -83,6 +84,14 @@ class made_world {
         return reference(text);
     }
 
+    /// A box of two metres over the border between two squares that stand side by side.
+    static std::string border_box(square_place square, square_place owner) {
+        constexpr std::int64_t side = std::int64_t{square_metres} * 100;
+        const auto x = side * std::max(square.x, owner.x), z = side * square.z;
+        return std::to_string(x - 100) + "," + std::to_string(z) + "," + std::to_string(x + 100) + "," +
+               std::to_string(z + 100);
+    }
+
     /// Writes the pages of a region and gives its row on the start page.
     [[nodiscard]] std::string region_row(square_place region) const {
         const bool first = region.x < 2 && region.z < 2;
@@ -100,7 +109,8 @@ class made_world {
             page.append("\"}}\n");
             reach.append("[\"in\",").append(std::to_string(square.x)).append(",").append(std::to_string(square.z));
             reach.append(",\"placement\",").append(id_of(owner)).append(",null,").append(std::to_string(owner.x));
-            reach.append(",").append(std::to_string(owner.z)).append(",0,0,1,1,\"").append(digest).append("\"]\n");
+            reach.append(",").append(std::to_string(owner.z)).append(",").append(border_box(square, owner));
+            reach.append(",\"").append(digest).append("\"]\n");
         }
         page.append(end_line);
         reach.append(end_line);

@@ -97,6 +97,18 @@ square_window squares_touched(const scene_box& box) noexcept {
     return {{low(box.min_x), low(box.min_z)}, {high(box.max_x), high(box.max_z)}};
 }
 
+square_window squares_under(const scene_box& patch, double scale) noexcept {
+    // The row of a record reaches a centimetre over a border, which is more than the rounding of points adds up to on a
+    // floor of this scale. So a patch that ends on a border needs no square behind it.
+    constexpr double covered_scale = 600;
+    const double wider = (scale > covered_scale ? 8 * (1 + scale) : -2) / pose_quantum;
+    const auto square = [](double at) { return static_cast<std::int32_t>(std::clamp(at, -32768.0, 32767.0)); };
+    const auto low = [&](double metres) { return square(std::floor((metres - wider) / square_metres)); };
+    const auto high = [&](double metres) { return square(std::ceil((metres + wider) / square_metres) - 1); };
+    const square_place first{low(patch.min_x), low(patch.min_z)};
+    return {first, {std::max(first.x, high(patch.max_x)), std::max(first.z, high(patch.max_z))}};
+}
+
 void not_in_this_step(std::string_view question) {
     reject(refusal(reason::prefab_state_unreadable).operation("FolderScene").field_path(question));
 }
@@ -552,13 +564,8 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::around(std::span
         list_room(list_bytes<square_place>(2 * rows));
         squares.insert(squares.end(), found.begin(), found.end());
     };
-    for (const auto* patch : asked) {
-        const auto floor = surface(patch->key().surface_id);
-        surface_slot_rect cells{};
-        require(patch_cells(patch->patch.data(), cells));
-        add_squares(homes_of(*std::get<const map_surface*>(floor), slots_of(cells)));
-        add_squares(squares_touched(filled(patch->resource.bounds)));
-    }
+    for (const auto* patch : asked)
+        add_squares(squares_under(filled(patch->resource.bounds), places_.scale(places_.of(patch->key().surface_id))));
     each_once(squares);
     const auto whole = squares.size();
     for (std::size_t at = 0; at < whole; ++at) {

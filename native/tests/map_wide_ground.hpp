@@ -65,7 +65,9 @@ enum class wide_form : std::uint8_t {
     /// first square. No mesh can show it.
     long_wall,
     /// Ground up to all four borders of each square in the place of its strip.
-    whole_squares
+    whole_squares,
+    /// The same ground, and a footprint of one room outside fills each patch. The room stands in square 0, 0.
+    footprints
 };
 
 /// Writes a made-up map in both formats, with the models of river. A strip of level ground lies through the middle of
@@ -158,10 +160,28 @@ class wide_ground {
             records.push_back(chain("long-left", key, {at(20), at(21)}));
         if (long_wall && square.z == 0 && square.x == 2)
             records.push_back(chain("long-right", key, {at(20), at(21)}));
+        if (form == wide_form::footprints)
+            add_footprint(records, square, key, reference("outside", 0));
         if (square.x < window.last.x)
             records.push_back(chain("wall_" + std::to_string(square.x) + "_" + std::to_string(square.z), key,
                                     {at(62), at(63), at(64), at(65), at(66)}));
-        return patch_text(key, form == wide_form::whole_squares ? level_cells{0, 64} : level_cells{28, 8}, records);
+        const bool whole = form == wide_form::whole_squares || form == wide_form::footprints;
+        return patch_text(key, whole ? level_cells{0, 64} : level_cells{28, 8}, records);
+    }
+
+    static void add_footprint(std::vector<std::string>& records, square_place square, const std::string& key,
+                              const std::string& room) {
+        if (square == square_place{0, 0})
+            records.emplace_back(R"({"type":"space","id":"outside","kind":1,"parent":null,"aliasOf":null,)"
+                                 R"("domainTags":[],"walls":[],"portals":[],"links":[]})");
+        std::string cells;
+        for (std::int32_t cell = 0; cell < square_metres * square_metres; ++cell)
+            cells.append(cells.empty() ? "" : ",").append(std::to_string(cell));
+        records.push_back(R"({"type":"footprint","id":"outside-)" + std::to_string(square.x) + "_" +
+                          std::to_string(square.z) + R"(","space":)" + room + ",\"lattice\":" + key +
+                          ",\"slotCells\":[" + cells +
+                          R"(],"lower":{"kind":0,"surfaceId":"floor","opening":null},)"
+                          R"("upper":{"kind":3,"surfaceId":null,"opening":null}})");
     }
 
     void write(const std::string& name, std::string_view text) const {

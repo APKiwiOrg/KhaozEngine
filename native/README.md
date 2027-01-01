@@ -7739,13 +7739,15 @@ is refused with the operation `FolderScene`, never answered as if nothing was th
 
 `folder_scene_rows` never loads. What nobody has read is the answer `not_loaded`, with the squares, reach pages or names
 that are missing. `folder_scene_loads::settled` loads them and asks again, so a reader sees only complete answers. The
-squares of a window come in one go with the first question about a box, with the ring of squares around them, because a
-patch under the window is read together with the patches beside it. Every other square comes when somebody asks for it.
-Every file goes through that class, and it ends a window in one place: a damaged file is `corrupt`, a save that ran is `stale`, too little room is `capacity_exceeded`
-with `MaxFolderBytes`. After `end_reading` every load is refused.
+squares of a window come in one go with the first question about a box. Every other square comes when somebody asks for
+it, and no ring of squares is read in advance: on three made-up maps every fifth square of such a ring was for nothing.
+Every file goes through that class, and it ends a window in one place: a damaged file is `corrupt`, a save that ran is
+`stale`, too little room is `capacity_exceeded` with `MaxFolderBytes`. After `end_reading` every load is refused.
 
 What touches the patches under a window is looked up for all of them at once. A patch beside the window is read for one
-record, and the squares around it are loaded only when somebody asks what touches it.
+record, and what touches it is looked up only when somebody asks. `folder_scene_rows::around` takes the squares that
+the patch covers and the squares whose records have a row there. That finds every wall at the border, because the row of
+a record reaches a centimetre over it. Only a floor with a scale above 600 needs a wider box.
 
 `read_squares` lists each square that a window took something from, with the parts in the order of the digests, and
 `searched` the rectangles in which it looked. A square that is not there is in no list of squares but in such a
@@ -7776,12 +7778,17 @@ squares and its direction. The models of the border map leave a beam on a floor 
 A link whose opening lies two squares beside both of its rooms stands on the page of that square, where format 9 finds it.
 `worlddata.MapFolderConvertScene` captures made-up maps in format 9 and compares every plant rectangle to the last bit,
 for owners of every kind, and every link back between squares, which the link check sees as well. A roof group that only
-format 9 shows is named by no link and has no room of a building, and the new map keeps it.
+format 9 shows is named by no link and has no room of a building, and the new map keeps it. The walls of a building
+and the ground of a moved floor are found at the same distance in both formats.
 `worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes.
 `worlddata.MapFolderForms` checks the form and order of plant and back rows with one damaged row for each rule,
 the optional product grid, and the plant owner bindings stored in settings.
 `worlddata.MapFolderPlantPages` verifies reverse owner edges, the separate external-roof rows from standing
 buildings, the limit of rule checks of a square and the end of the world.
+`worlddata.MapFolderRecordBorders` ends, begins and turns walls on the borders and in the corners of squares and a hair
+beside them, also on a moved and a turned floor. Made-up maps with random walls, strips, openings and links hold the
+rows against `incident_rows`: whatever format 9 finds at a patch stands in the square of the patch or has a row there.
+A room that fills its square gets no row, and a row whose box does not touch its square is refused.
 `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
 its marker must keep its place. `worlddata.MapFolderBorder` does the same with a made-up map whose things reach over the

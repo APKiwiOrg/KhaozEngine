@@ -981,10 +981,12 @@ class link_reader::work {
             for (const auto& named : shape.linked)
                 if (const auto* found = shape_of(named); found != nullptr && !found->prism)
                     add_all(area, *found);
-            if (thing == shape.row && !area.moved && area.exact)
-                result_->boxes.push_back({shape.row, *area.exact});
+            const bool alone = thing == shape.row;
+            const bool borders = alone && thing.kind == check_kind::record && !shape.prism;
+            if (alone && !area.moved && area.exact)
+                result_->boxes.push_back({shape.row, *area.exact, borders});
             else if (area.wide)
-                result_->boxes.push_back({shape.row, *area.wide});
+                result_->boxes.push_back({shape.row, *area.wide, borders});
         }
     }
 

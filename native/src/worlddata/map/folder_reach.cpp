@@ -225,7 +225,9 @@ class reach_finder {
         }
         if (parts.empty())
             return;
-        add({thing_kind::record, text.at("id"), anchor}, area_of(parts),
+        // Format 9 names no prism at a patch because of a border that both share.
+        const bool inside = std::holds_alternative<prism_domain>(record.value);
+        add({thing_kind::record, text.at("id"), anchor}, inside ? area_of(parts) : with_borders(area_of(parts)),
             [&] { return digests_->record(row, digest_sources()); });
     }
 

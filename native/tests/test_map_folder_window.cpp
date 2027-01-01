@@ -189,6 +189,29 @@ bool same_pose(const effective_transform& first, const effective_transform& seco
            first.yaw_radians == second.yaw_radians && first.scale == second.scale;
 }
 
+/// The ground of a window that has the metres of one floor.
+std::unique_ptr<acquisition_source> session_over(const scene_source& source, std::string_view floor,
+                                                 const ground_box& box) {
+    const std::array floors{source.surface(floor)};
+    REQUIRE(floors.front() != nullptr);
+    auto session = source.ground()->open(scope_of(box).surfaces, {.floors = floors});
+    REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(session));
+    return std::get<std::unique_ptr<acquisition_source>>(std::move(session));
+}
+
+/// The names of the records that touch a patch which the window has read.
+std::set<std::string> touching(acquisition_source& session, patch_key_view key) {
+    const auto read = session.read(key);
+    REQUIRE(std::holds_alternative<patch_answer>(read.value));
+    const auto records = session.incidents(key);
+    const auto* rows = std::get_if<std::optional<std::span<const surface_incident_record>>>(&records);
+    REQUIRE((rows != nullptr && rows->has_value()));
+    std::set<std::string> names;
+    for (const auto& row : rows->value_or(std::span<const surface_incident_record>()))
+        names.insert(row.id);
+    return names;
+}
+
 struct compared_windows {
     std::size_t equal = 0;
     std::size_t with_ground = 0;
@@ -295,6 +318,29 @@ TEST_CASE("a window over many squares is equal in both formats, with walls that 
     };
     CHECK(has_wall(nine));
     CHECK(has_wall(ten));
+}
+
+TEST_CASE("a small window reads few squares beside its own" * doctest::test_suite("map_folder_window")) {
+    struct counted_ground {
+        wide_form form;
+        std::size_t most;
+    };
+    // Without footprints these are the square itself, the eight around it and those whose walls end there. Footprints
+    // that fill their patches bring the patches two squares away as well, as in format 9, and the home of their room.
+    // That number may only go down, to about the twelve of the other ground.
+    for (const auto& [form, most] : {counted_ground{wide_form::whole_squares, 16}, {wide_form::footprints, 26}}) {
+        CAPTURE(most);
+        const map_trace::scratch_folder made;
+        const wide_ground wide(made.path, {{-6, -6}, {0, 0}}, form);
+        auto opened = folder_scene_source::open(wide.ten(), models_of("river"), enough);
+        REQUIRE(std::holds_alternative<std::shared_ptr<const folder_scene_source>>(opened));
+        const auto ten = std::get<std::shared_ptr<const folder_scene_source>>(std::move(opened));
+        REQUIRE(acquire_scene(scene_manifest{}, ten, scope_of({-230, -230, -220, -220}), {}).scene);
+        const auto read = ten->read_squares().size();
+        MESSAGE("10 by 10 m take something from " << read << " squares, with " << ten->loads().single << " loads in "
+                                                  << ten->loads().rounds << " rounds after the first batch");
+        CHECK(read <= most);
+    }
 }
 
 TEST_CASE("a map folder answers about its floors, patches and records as format 9" *
@@ -601,28 +647,16 @@ TEST_CASE("a floor that has moved is touched where it really stands, and not whe
         const both_formats map(made);
         const auto ten = map.ten();
         const auto window_over = [&](std::string_view floor, std::int32_t at) {
-            const std::array floors_of_one{ten->surface(floor)};
-            REQUIRE(floors_of_one.front() != nullptr);
             const auto x = at * 64.0;
-            auto opened = ten->ground()->open(scope_of({x + 20, 30, x + 40, 34}).surfaces, {.floors = floors_of_one});
-            REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(opened));
-            return std::get<std::unique_ptr<acquisition_source>>(std::move(opened));
+            return session_over(*ten, floor, {x + 20, 30, x + 40, 34});
         };
-        const auto touching = [&](std::string_view floor, std::int32_t at) {
-            const auto session = window_over(floor, at);
-            REQUIRE(std::holds_alternative<patch_answer>(session->read({floor, at, -1}).value));
-            const auto records = session->incidents({floor, at, -1});
-            const auto* rows = std::get_if<std::optional<std::span<const surface_incident_record>>>(&records);
-            REQUIRE((rows != nullptr && rows->has_value()));
-            std::set<std::string> names;
-            for (const auto& row : **rows)
-                names.insert(row.id);
-            return names;
+        const auto touched = [&](std::string_view floor, std::int32_t at) {
+            return touching(*window_over(floor, at), {floor, at, -1});
         };
-        CHECK(touching("floor", 3) == std::set<std::string>{"moved-line"});
-        CHECK(touching("moved", slot) == std::set<std::string>{"line-3"});
-        CHECK(touching("floor", 0).empty());
-        CHECK(touching("floor", 1).empty());
+        CHECK(touched("floor", 3) == std::set<std::string>{"moved-line"});
+        CHECK(touched("moved", slot) == std::set<std::string>{"line-3"});
+        CHECK(touched("floor", 0).empty());
+        CHECK(touched("floor", 1).empty());
         const auto meets = [&](std::string_view floor, std::int32_t at, patch_key_view other) {
             const auto session = window_over(floor, at);
             const auto read = session->read(other);
@@ -653,21 +687,126 @@ TEST_CASE("a floor that has moved is touched where it really stands, and not whe
     }
 }
 
+TEST_CASE("a wall that ends on the border of a patch or in its corner is found, however far away it begins" *
+          doctest::test_suite("map_folder_window")) {
+    // Eight walls end at the patch in the middle, and eight more a metre before it. All of them stand in squares that
+    // the window does not read for itself.
+    constexpr level_cells whole{0, 64};
+    std::vector<ground_strip> strips{{"floor", 0, {}, {}, -1, whole}};
+    std::set<std::string> walls;
+    for (std::int32_t z = -1; z <= 1; ++z)
+        for (std::int32_t x = -1; x <= 1; ++x) {
+            if (x == 0 && z == 0)
+                continue;
+            const auto at = [&](std::int32_t metres) {
+                const auto side = [&](std::int32_t way) {
+                    return way < 0 ? -metres : way == 0 ? 32 : square_metres + metres;
+                };
+                return std::pair{side(x), -side(z)};
+            };
+            const auto wall = "wall " + std::to_string(x) + " " + std::to_string(z);
+            walls.insert(wall);
+            strips.push_back(
+                {"floor", 3 * x, {}, {{wall, at(150), at(0)}, {wall + " short", at(150), at(1)}}, -1 - 3 * z, whole});
+        }
+    const moved_ground made({0, 0, 0, 0, 1}, strips);
+    const both_formats map(made);
+    const auto ten = map.ten();
+    const ground_box window{20, 20, 40, 40};
+    const auto nine = session_over(*map.nine, "floor", window), folder = session_over(*ten, "floor", window);
+    CHECK(touching(*folder, {"floor", 0, -1}) == walls);
+    // The patch ends on its borders, so nobody looks behind them.
+    const auto seen = squares_of(*ten);
+    for (std::int32_t z = -1; z <= 1; ++z)
+        for (std::int32_t x = -1; x <= 1; ++x)
+            CHECK(seen.contains({x, z}) == (x == 0 && z == 0));
+    for (const auto& strip : strips) {
+        const patch_key_view key{strip.floor, strip.slot_x, strip.slot_z};
+        CAPTURE(strip.slot_x);
+        CAPTURE(strip.slot_z);
+        const auto expected = touching(*nine, key);
+        CHECK(touching(*folder, key) == expected);
+    }
+    compared_windows counts;
+    compare_window(map, window, counts);
+    CHECK(counts.with_ground == 1);
+}
+
+TEST_CASE("a record on a moved or a turned floor is found up to the margin of a contact, and no further" *
+          doctest::test_suite("map_folder_window")) {
+    struct turned_floor {
+        double yaw;
+        /// Where the line begins on its floor, and where it goes from there. In the world it leads away from the patch.
+        std::pair<std::int32_t, std::int32_t> begins;
+        std::pair<std::int32_t, std::int32_t> leads;
+    };
+    constexpr turned_floor floors[] = {
+        {0, {-190, -10}, {1, 1}}, {1.5707963267948966, {10, -190}, {-1, 1}}, {0.5, {-190, -10}, {1, 1}}};
+    constexpr double hair = 2.0 / pose_quantum;
+    for (const auto& [yaw, begins, leads] : floors)
+        for (const bool corner : {false, true})
+            for (const double beside : {-hair, 0.0, hair, 1.0 / 1024}) {
+                CAPTURE(yaw);
+                CAPTURE(corner);
+                CAPTURE(beside);
+                // The floor stands so that the line begins this far behind the border, two squares away from its home.
+                const auto [x, z] = begins;
+                const effective_transform pose{64 + beside - (std::cos(yaw) * x + std::sin(yaw) * z), 0,
+                                               (corner ? 64 + beside : 32) - (std::cos(yaw) * z - std::sin(yaw) * x),
+                                               yaw, 1};
+                const auto slot = [](std::int32_t at) {
+                    return static_cast<std::int32_t>(std::floor(static_cast<double>(at) / square_metres));
+                };
+                const ground_line line{"line", {x, -z}, {x + leads.first, -(z + leads.second)}};
+                const moved_ground made(
+                    pose, {{"floor", 0, {}, {}, -1, {0, 64}}, {"moved", slot(x), {}, {line}, slot(-z), {0, 64}}});
+                const both_formats map(made);
+                const ground_box window{20, 30, 40, 34};
+                const auto ten = map.ten();
+                const auto found = touching(*session_over(*ten, "floor", window), {"floor", 0, -1});
+                CHECK(found.contains("line") == (beside <= hair));
+                const auto nine = std::make_shared<const scene_on_ground>(
+                    map.nine, std::make_shared<const corrected_ground>(*map.nine));
+                CHECK(found == touching(*session_over(*nine, "floor", window), {"floor", 0, -1}));
+            }
+}
+
+TEST_CASE("a patch whose floor is scaled far up is asked about with a wider box" *
+          doctest::test_suite("map_folder_window")) {
+    struct scaled_floor {
+        std::int32_t scale;
+        /// Where a wall ends, in millimetres. The patch begins at 64 m.
+        std::int32_t ends;
+    };
+    // 600 is a safe number. By calculation the centimetre of a row is enough up to a scale of about 1,850, so the
+    // second row does not need the wider box. Only the last one does, whose wall has no row on the border.
+    constexpr scaled_floor floors[] = {{600, 63'999}, {601, 63'999}, {10'000, 63'986}};
+    for (const auto& [scale, ends] : floors) {
+        CAPTURE(scale);
+        const ground_line wall{"wall", {-127'990, -31'990}, {ends, -31'990}};
+        const moved_ground made({64, 0, 0, 0, static_cast<double>(scale)},
+                                {{"floor", -2000, {}, {wall}, -500, {0, 64}}, {"moved", 0, {}, {}, -1, {0, 64}}},
+                                {1000, scale});
+        const both_formats map(made);
+        const ground_box window{84, 30, 100, 34};
+        const auto ten = map.ten();
+        const auto found = touching(*session_over(*ten, "moved", window), {"moved", 0, -1});
+        CHECK(found == std::set<std::string>{"wall"});
+        const auto nine =
+            std::make_shared<const scene_on_ground>(map.nine, std::make_shared<const corrected_ground>(*map.nine));
+        CHECK(found == touching(*session_over(*nine, "moved", window), {"moved", 0, -1}));
+    }
+}
+
 TEST_CASE("a patch beside the window is read for its records, and nobody looks around it until it is asked about" *
           doctest::test_suite("map_folder_window")) {
     const map_trace::scratch_folder made;
     const both_formats map(wide_ground(made.path, {{-4, -3}, {3, 2}}, wide_form::long_wall));
     const auto ten = map.ten();
     // The window lies over the middle patch, which the long wall crosses. One line of that wall stands in the other.
-    const auto scope = scope_of({10, 20, 29, 35}).surfaces;
+    const ground_box window{10, 20, 29, 35};
     const patch_key_view under{"floor", 0, -1}, beside{"floor", -2, -1};
-    const auto opened = [&](const scene_source& source) {
-        const std::array floors{source.surface("floor")};
-        auto session = source.ground()->open(scope, {.floors = floors});
-        REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(session));
-        return std::get<std::unique_ptr<acquisition_source>>(std::move(session));
-    };
-    const auto nine = opened(*map.nine), folder = opened(*ten);
+    const auto nine = session_over(*map.nine, "floor", window), folder = session_over(*ten, "floor", window);
     for (auto* session : {nine.get(), folder.get()}) {
         const auto found = session->find();
         REQUIRE(std::holds_alternative<acquisition_discovery>(found.value));
@@ -680,15 +819,6 @@ TEST_CASE("a patch beside the window is read for its records, and nobody looks a
             CHECK(std::get<bool>(meets) == (key == under));
         }
     }
-    const auto touching = [](acquisition_source& session, patch_key_view key) {
-        const auto records = session.incidents(key);
-        const auto* rows = std::get_if<std::optional<std::span<const surface_incident_record>>>(&records);
-        REQUIRE((rows != nullptr && rows->has_value()));
-        std::set<std::string> names;
-        for (const auto& row : **rows)
-            names.insert(row.id);
-        return names;
-    };
     const auto near = touching(*folder, under);
     CHECK(near == touching(*nine, under));
     CHECK(near.contains("long-wall"));
@@ -754,8 +884,16 @@ TEST_CASE("a window that starts or ends a hair beside a border finds the same pa
             compare_window(map, {side, side, side + 3, side + 3}, counts);
             compare_window(map, {side - 3, side - 3, side, side}, counts);
         }
-        CHECK(counts.equal == 4);
-        CHECK(counts.with_ground == 4);
+        // So far behind the corner only the search under the one patch finds the others, because it goes a cell wider.
+        const double past = corner + 4 * widened, before = corner - 4 * widened;
+        const ground_box behind{past, past, past + 3, past + 3}, ahead{before - 3, before - 3, before, before};
+        for (const auto& box : {behind, ahead}) {
+            const auto first = squares_touched(scope_of(box).draw);
+            CHECK(first.first == first.last);
+            compare_window(map, box, counts);
+        }
+        CHECK(counts.equal == 6);
+        CHECK(counts.with_ground == 6);
     }
 }
 

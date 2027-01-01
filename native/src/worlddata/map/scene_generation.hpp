@@ -81,7 +81,6 @@ class scene_generation final : public scene_source {
     }
 
     [[nodiscard]] const map_lease& lease() const noexcept { return *lease_; }
-    [[nodiscard]] std::shared_ptr<const map_lease> lease_owner() const noexcept { return lease_; }
     [[nodiscard]] const scene_spatial_index& spatial() const noexcept { return spatial_; }
     [[nodiscard]] const scene_owners& contents() const noexcept { return contents_; }
     [[nodiscard]] const scene_native_rows& native() const noexcept { return native_; }

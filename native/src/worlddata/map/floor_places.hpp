@@ -29,6 +29,7 @@ class floor_places {
     /// The same for floors that stand alike. Their heights do not count.
     [[nodiscard]] std::uint32_t of(std::string_view surface) const noexcept;
     [[nodiscard]] std::uint32_t count() const noexcept { return static_cast<std::uint32_t>(poses_.size()); }
+    [[nodiscard]] double scale(std::uint32_t place) const { return poses_[place].scale; }
     /// A point in the metres of another place. It is rounded, and never further off than the margin there.
     [[nodiscard]] exact_xz point(const exact_xz& at, way through) const;
     [[nodiscard]] exact_value margin(std::uint32_t place) const;

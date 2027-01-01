@@ -40,8 +40,7 @@ class folder_scene_loads {
             }
         });
     }
-    /// Reads what nearly every window on the ground needs in one go, when it asks for the first time: the squares that
-    /// it touches, and the ring around them.
+    /// Reads the squares that a window touches in one go, when it asks for the first time.
     void prepare_once(const scene_box& box);
     /// From now on every load is refused. What has been read stays.
     void end() noexcept { ended_ = true; }

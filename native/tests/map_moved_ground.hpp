@@ -8,12 +8,13 @@
 #include "worlddata/map/scene_generation.hpp"
 #include "worlddata/map/surface_incidence.hpp"
 
+#include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,22 +23,46 @@
 
 namespace khaoz::worlddata::map::test_folder {
 
-/// One strip of level ground in the slot of a floor, with lines through it. The cells lie 28 to 36 m south of the
-/// north side of the slot.
+/// A line between two lattice points of its floor.
+struct ground_line {
+    std::string id;
+    std::pair<std::int32_t, std::int32_t> from;
+    std::pair<std::int32_t, std::int32_t> to;
+};
+
+/// One strip of level ground in the slot of a floor, with lines through it. Unless it says otherwise, the cells lie 28
+/// to 36 m south of the north side of the slot.
 struct ground_strip {
     std::string_view floor;
     std::int32_t slot_x;
     /// The name of a line, and the cell to the east of whose corner it begins. It is one metre long.
     std::vector<std::pair<std::string, std::int32_t>> lines{};
+    std::vector<ground_line> free_lines{};
+    std::int32_t slot_z = -1;
+    level_cells cells{28, 8};
+};
+
+/// How many cells of a floor lie on a metre of its lattice.
+struct cells_in_a_metre {
+    std::int32_t floor = 1;
+    std::int32_t moved = 1;
 };
 
 /// Writes a made-up map in both formats. Its floor "floor" stands in map.json, and "moved" has the transform.
 class moved_ground {
   public:
-    moved_ground(const effective_transform& pose, const std::vector<ground_strip>& strips) {
-        const auto settings = canonical_line(copy_.read("map.json"));
-        const std::string floor(canonical_items(value_of(settings, "surfaces")).front());
-        const auto moved = changed(floor, {R"("id":"floor")", R"("id":"moved")"});
+    moved_ground(const effective_transform& pose, const std::vector<ground_strip>& strips,
+                 cells_in_a_metre cells = {}) {
+        constexpr std::string_view metre_cells = R"("cellUnitMetres":{"numerator":1,"denominator":1})";
+        const auto with_cells = [&](const std::string& floor, std::int32_t parts) {
+            return changed(floor, {metre_cells,
+                                   R"("cellUnitMetres":{"numerator":1,"denominator":)" + std::to_string(parts) + "}"});
+        };
+        auto settings = canonical_line(copy_.read("map.json"));
+        const std::string plain(canonical_items(value_of(settings, "surfaces")).front());
+        const auto floor = with_cells(plain, cells.floor);
+        settings = changed(settings, {plain, floor});
+        const auto moved = with_cells(changed(plain, {R"("id":"floor")", R"("id":"moved")"}), cells.moved);
         const auto number = [](double value) { return json_number(value); };
         const auto transform = R"({"kind":"Surface","ownerId":"moved","transform":{"x":)" + number(pose.x) +
                                R"(,"y":0,"z":)" + number(pose.z) + R"(,"yawRadians":)" + number(pose.yaw_radians) +
@@ -53,14 +78,19 @@ class moved_ground {
         std::string patches("[");
         lines.reserve(lines.size() + strips.size());
         for (const auto& strip : strips) {
-            const auto key = patch_key(strip.floor, strip.slot_x, -1);
+            const auto key = patch_key(strip.floor, strip.slot_x, strip.slot_z);
             std::vector<std::string> records;
-            records.reserve(strip.lines.size());
+            records.reserve(strip.lines.size() + strip.free_lines.size());
             for (const auto& [id, x] : strip.lines)
                 records.push_back(chain(id, key, {{x, -32}, {x + 1, -32}}));
-            const auto row = patch_text(key, {28, 8}, records);
+            for (const auto& [id, from, to] : strip.free_lines)
+                records.push_back(chain(id, key, {from, to}));
+            const auto row = patch_text(key, strip.cells, records);
             patches.append(patches.size() == 1 ? "" : ",").append(row);
-            lines.push_back("patch\t" + (strip.floor == "moved" ? home : square(strip.slot_x, 0)) + row);
+            // The rows of a floor run to the south, so its slots count the other way round.
+            const auto stands = square(std::llround(std::floor(static_cast<double>(strip.slot_x) / cells.floor)),
+                                       std::llround(std::floor(static_cast<double>(-1 - strip.slot_z) / cells.floor)));
+            lines.push_back("patch\t" + (strip.floor == "moved" ? home : stands) + row);
         }
         const std::vector<std::string_view> rows(lines.begin(), lines.end());
         write_rows(copy_, rows);
@@ -76,8 +106,9 @@ class moved_ground {
         whole = changed(whole, {value_of(whole, "surfacePatches"), patches.append("]")});
         whole = changed(whole, {value_of(value_of(whole, "water"), "bodies"), "[]"});
         const std::string old(canonical_items(value_of(whole, "surfaces")).front());
-        const auto first = changed(old, {value_of(old, "semanticSha256"), "\"\""});
-        const auto second = changed(first, {R"("id":"floor")", R"("id":"moved")"});
+        const auto unsigned_floor = changed(old, {value_of(old, "semanticSha256"), "\"\""});
+        const auto first = with_cells(unsigned_floor, cells.floor);
+        const auto second = with_cells(changed(unsigned_floor, {R"("id":"floor")", R"("id":"moved")"}), cells.moved);
         whole = changed(whole, {value_of(whole, "surfaces"), "[" + first + "," + second + "]"});
         whole = changed(
             whole, {R"("supportRecipe":)", R"("nativeResourceTransforms":[)" + transform + R"(],"supportRecipe":)"});
@@ -89,10 +120,10 @@ class moved_ground {
 
   private:
     static std::string json_number(double value) {
-        std::ostringstream out;
-        out.precision(17);
-        out << value;
-        return out.str();
+        // A row takes the shortest number that reads back as the same one.
+        std::array<char, 64> text{};
+        const auto end = std::to_chars(text.data(), text.data() + text.size(), value, std::chars_format::fixed).ptr;
+        return {text.data(), end};
     }
 
     map_copy copy_{"river"};

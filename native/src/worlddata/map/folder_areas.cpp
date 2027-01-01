@@ -62,9 +62,14 @@ exact_value divided(const exact_value& metres) {
 }
 
 axis_range exact(const exact_value& low, const exact_value& high) {
-    const auto first = divided(low), last = divided(high);
-    return inside_world(low == high ? first.ceiling() - 1 : first.floor(),
-                        low == high ? last.floor() : last.ceiling() - 1);
+    return inside_world(divided(low).floor(), divided(high).ceiling() - 1);
+}
+
+/// The squares that touch a range of whole centimetres.
+axis_range touched(std::int64_t low, std::int64_t high) noexcept {
+    constexpr std::int64_t side = std::int64_t{square_metres} * centimetres;
+    const auto below = [](std::int64_t at) { return at / side - (at % side < 0 ? 1 : 0); };
+    return inside_world(below(low) - (low % side == 0 ? 1 : 0), below(high));
 }
 
 struct exact_corners {
@@ -258,6 +263,13 @@ reach_area area_of(std::span<const lattice_points> parts) {
             {x.last, z.last},
             {hundredfold(lower.x).floor(), hundredfold(lower.z).floor(), hundredfold(upper.x).ceiling(),
              hundredfold(upper.z).ceiling()}};
+}
+
+reach_area with_borders(reach_area area) noexcept {
+    const auto x = touched(area.box[0], area.box[2]), z = touched(area.box[1], area.box[3]);
+    area.first = {x.first, z.first};
+    area.last = {x.last, z.last};
+    return area;
 }
 
 } // namespace khaoz::worlddata::map

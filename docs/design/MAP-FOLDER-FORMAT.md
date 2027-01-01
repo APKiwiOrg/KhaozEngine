@@ -31,7 +31,7 @@ pages/numbers_<n>.jsonl           the same for the numbers that format 9 gave
 
 - **`pieces/` holds what people make and merge. `pages/` holds what `rebuild` makes again.** When no staged file is left, you can delete `pages/` and `world.jsonl` and lose nothing. **`world.jsonl` stands in the root folder,** because that is where the safe writer commits a save.
 - **Plant files stand in `pieces/`,** because people paint the density.
-- A square is 64 m, a region 8 x 8 squares. Square `x` holds world x from `64x` to `64x + 64`. The lower border is inside, the upper outside, the same for z. Height never cuts. Region `x` is `x / 8`, rounded down. So -1 is the square west of 0.
+- A square is 64 m, a region 8 x 8 squares. Square `x` holds world x from `64x` to `64x + 64`. The lower border is inside, the upper outside, the same for z. That says which square owns a thing. Which squares a thing touches is another question, and `in` in section 5 answers it. Height never cuts. Region `x` is `x / 8`, rounded down. So -1 is the square west of 0.
 - **Every name is built from whole numbers,** in decimal, with `-` when negative, without `+`, leading zeros or `-0`. Square numbers run from -32,768 to 32,767, region numbers from -4,096 to 4,095, layers from 1 to 65,535, `n` from 0.
 - A new file is made only when it has at least one row. Exceptions are `map.json` and `world.jsonl`, which always exist. Pages without a row are deleted.
 - **A save never deletes a piece.** A square or a plant file that was emptied keeps its file, with the head and no row, and its page names it like any other. If a save deleted it and stopped halfway, or Windows held the file open, `rebuild` would read the old piece and bring its objects back. In Git, "one side empties, the other edits" is then a normal conflict. **The head of an emptied square also keeps its number mark,** see section 4.
@@ -178,9 +178,9 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 
 **The revision of a map is the SHA-256 of the bytes of `world.jsonl`.** It is written nowhere. It takes the place of the SHA-256 of `map.json`.
 
-**`region`**, limit 1 MiB. First `{"square":{"x","z","things","ground","digests","reach"}}`: the two files, the digests by kind in the order of section 7, and the digest of what reaches in. Each is left out when empty. An emptied square has its file and no digest, and it is not in the digest of its region. A square that only receives `plant` or `back` rows has only `{"square":{"x":0,"z":0}}` with its coordinates and is left out of the region digest. A region with only such squares has a region page, a reach page and a start page entry without `digest`. Then `{"plants":{"layer","file"}}` by layer.
+**`region`**, limit 1 MiB. First `{"square":{"x","z","things","ground","digests","reach"}}`: the two files, the digests by kind in the order of section 7, and the digest of what reaches in. Each is left out when empty. An emptied square has its file and no digest, and it is not in the digest of its region. A square that only receives `plant` or `back` rows has only `{"square":{"x":0,"z":0}}` with its coordinates and is left out of the region digest. A region with only such squares has a region page, a reach page and a start page entry without `digest`. **A square in which nothing stands can have `in` rows too,** and with them a region page and a reach page, also beside the bounds of the map: the footprint of ground that begins at 0 touches the squares before it. Such a page is no fault. Then `{"plants":{"layer","file"}}` by layer.
 
-**`reach`**, limit 16 MiB. Order by square z, then x, and within each square by row kind in the order below. Each sort key occurs at most once.
+**`reach`**, limit 16 MiB. Order by square z, then x, and within each square by row kind in the order below. Each sort key occurs at most once. With 2,000 objects in every square a page has about 1.7 MiB. Only the reader stops at the limit, so when a denser world needs more, a higher number in the reader is enough and no file changes.
 
 | Row | Order within its square |
 |---|---|
@@ -197,7 +197,13 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 ```
 
 - `in` is a thing of another square whose box touches this one. Kinds are `placement`, `instance`, `light`, `water`, `patch`, `record`. `anchor` is `[surface,slotX,slotZ]` for a patch and a record, else null. For a patch, `id` is its surface.
-- The box is in whole centimetres, rounded outward. Only squares inside the world range get reach rows. A box wholly outside it reaches no square, even when its slot lies billions of squares away.
+- The box is in whole centimetres, rounded outward on all four sides: the lower sides down, the upper sides up, below 0 too. So nothing stands beyond its box. Only squares inside the world range get reach rows. A box wholly outside it reaches no square, even when its slot lies billions of squares away.
+- **A `record` counts both borders.** Its row stands in every square that the box in the row touches, and the borders on all four sides belong to a square for this. In these centimetres they lie at 6,400 x and 6,400 x + 6,400, the same for z. A wall that ends at x = 64 m has a row in the square that begins there, a wall that begins there has one in the square that ends there, and a wall that ends in a corner has one in all three others. Every other kind ends where the table says.
+- **Two kinds of records have no shape at a patch, and so no border brings them there.** A room has no row at all. A prism, the ring of a room, ends before its upper border, because format 9 never names it at a patch. With both borders a room that fills its square would name eight squares for nothing, and its row does not say that it is a prism.
+- **So a record of the map that touches a patch stands in a square that the patch touches, or has an `in` row there.** A reader needs no ring of squares around a patch to find a wall. What stands in a building or comes with an object is found through the box of the whole, as in format 9. **The box of a building or an object is also the box of each of its records,** because a record has none of its own. It holds the points of all of them and each light where it really stands.
+- **A window still opens squares beside its own, for two reasons that have nothing to do with records.** The search for ground goes one cell beyond the slot of each patch under the window, as in format 9, and so it also finds the patches behind the border. And the paint at the edge of a patch fades into the patch beside it, which is there only when that search or a name has brought it. Nothing opens a square for its paint alone.
+- **Every row can be checked by itself:** a box that does not touch the square of its row is `malformed`. A row that is missing can be seen only by whoever has the thing. `rebuild` finds each one. The reader of a window finds none, because it has the thing only when a row has led to it.
+- **A missing row fails without a word: the wall is simply not there.** So the check that finds it runs over every whole map before the map goes out, in the check command of the map tool and after a conversion. The converter compares its own finished pages with a second calculation and gives no map when a row is missing. A save of the editor checks the squares that it has written, with everything that reaches into them or out of them.
 - **Every box covers the thing as it stands, with its transform.** `kemap/thing/1` in the last column says when a thing changed inside the same box.
 
 | Thing | Its box |
@@ -205,13 +211,26 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 | placement | `MapSceneResourceBounds`, with its widening. **Also the floors and lights that its model brings** (`supportResourceIds`, `lightResourceIds`), unless an attachment took them over, and the points of a support on a floor outside of the model |
 | building | **all children after its own changes** (`MapPrefabMaterializationOverrides.Reconcile`): added, replaced, moved, given another model, without the removed ones. Each with the pose it really has, also a captured one. For placements their models with floors and lights. Also surfaces, water, lights, markers, prisms and the points of all other records, **also those on a floor outside of the building**, where the transform of that floor puts them, and those of the chains outside that its strips and portals name. A removed building has no row |
 | light | its radius, around the pose of its transform, else of its owner |
-| water, prism, footprint, opening, patch | the exact area. The upper border is outside, so a lake that ends on a border is not listed behind it |
-| chain, strip, portal, seam | the exact box of the points, for a strip and a portal with their chains. A line without any width that lies exactly on a border counts on both of its sides. For every other one, such as a wall around a corner, the upper border is outside as in the row above, so a reader that needs a wall beside its square reads the neighbour too |
+| water, prism, patch | the exact area. The upper border is outside, so a lake that ends on a border is not listed behind it |
+| footprint, opening | the exact area |
+| chain, strip, portal, seam | the exact box of the points, for a strip and a portal with their chains |
 | link | one box around the openings, portals and geometry owners that it names, a strip and a portal with their chains. A prism among them gives nothing, as in format 9, and a link that names nothing else has no row |
-| the last three, when a transform moves them | the moved points, widened like a placement |
+| the last four, when a transform moves them | the moved points, widened like a placement |
 
 - **Points on a floor move with the transform of the floor. The transform of a record moves the shape of a prism only.** For every other record it moves nothing, but it still counts in the digest of the rooms, and so it stands in `kemap/thing/1`.
 - For a widened box both ends count, so a thing that ends on a border is also listed behind it.
+- **The centimetres are also the distance at which two things still touch.** What ends less than 1 cm before a border counts, and that is more than any rule of contact allows:
+
+| Rule | How near two things touch |
+|---|---|
+| a wall, strip, portal, seam, link, footprint or opening at a patch, nothing moved | on a shared border, in exact numbers |
+| the same when a transform moves the floor of one of them | each point is rounded to steps of 2^-20 m. That adds up to 14.5 steps for a strip with two chains, 0.014 mm, while the transform makes nothing bigger |
+| which things a window shows | each box is one step and one rounding wider on every side |
+| heights, paint, the room at a point | exact: one cell or one ring has the point |
+| roofs | by names alone |
+| plants | 0.001 m and more, by rows of their own, see plant reach |
+
+- The second distance grows with the scale of a moved floor. Up to a scale of 600 it stays below 1 cm. A reader that asks about a patch with a bigger scale has to widen the box of that patch.
 - **No row has a height.** An object without `y` stands on what is under it, and that can be ground, a floor or another object. An edit there would otherwise change rows in other squares.
 - **A room is in no `in` row,** because it has no place of its own. A name can still give it a `ref` row. A reader follows the anchor to the square of the room.
 - **A link has no place of its own either, and has a row,** with the box of what it names. Nothing else leads from an opening, a portal or a wall to its link, and a window can see one of them without either room of the link.
@@ -457,6 +476,7 @@ The same window of the same map gives the same in both formats, with these excep
 | Records and patches whose floor has another transform than the patch that was asked | Format 9 compares them without their transforms, and here every box stands where the thing is | format 10 |
 | The storeys are those that a loaded record names | Format 9 gives every window all storeys of the map | both, no window reads another one |
 | A roof group that no link names and that has no room of a building is in no window | Format 9 shows it at the patches of its rooms, and without a room in every window. It hides nothing, because only a link uses a group. The map keeps it | format 10 |
+| A record of a building or an object has the box of the whole, as its row gives it | Format 9 gives it the box of everything else there. A light that hangs on an object outside counts at a place where it does not stand, a wall that reaches beyond the rest is missing at its far end, and where nothing else has a box it is the whole world | format 10 |
 
 ## 9. Saving, merging, growing
 
@@ -477,6 +497,20 @@ The same window of the same map gives the same in both formats, with these excep
 | while it deleted pages that are no longer used | the new map |
 
 After such a stop **a staged file can be the only copy.** A reader reports it: the answer to `open` counts the files that it found staged, and the editor shows "The last save did not finish". A person sees `*.new` in `git status`. The next save or `rebuild` finishes the renames under the lock. Until then nobody should commit or copy the folder.
+
+### What one edit rewrites
+
+Counted by making all files of the map before and after the edit, in a map whose ground fills every square. Each one rewrites the piece that changed, the region page above it and the start page. The rest comes from the squares that the thing reaches: their reach pages, and the region pages that hold the digest of what reaches in.
+
+| Edit | Files | Pieces | Region pages | Reach pages | Start page |
+|---|---:|---:|---:|---:|---:|
+| a wall away from every border | 3 | 1 | 1 | 0 | 1 |
+| a wall or a footprint at a border inside a region | 4 | 1 | 1 | 1 | 1 |
+| a footprint at the border of two regions | 6 | 1 | 2 | 2 | 1 |
+| a wall that ends in the corner of four regions | 9 | 1 | 4 | 3 | 1 |
+| a footprint that fills its square in the corner of four regions | 10 | 1 | 4 | 4 | 1 |
+
+None of these edits changes a page of names or numbers. A new or a removed thing also changes its page of names, and a numbered one its page of numbers. The size of the map plays no part, the start page alone grows with it.
 
 ### `rebuild`
 

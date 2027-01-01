@@ -82,15 +82,13 @@ page_area page_area_of(const scene_box& box) {
              -centimetres_below(-box.max_z)}};
 }
 
-/// An exact area ends before its upper border. Without a width it is a line, and one on a border is in both squares.
+/// An exact area ends before its upper border.
 page_area page_area_of(const exact_area& area) {
     const auto ends = [](const exact_value& low, const exact_value& high) {
         exact_value from, to;
         require(low.divide_by_positive(square_metres, from));
         require(high.divide_by_positive(square_metres, to));
-        const bool line = low == high;
-        return std::pair(inside_world(line ? from.ceiling() - 1 : from.floor()),
-                         inside_world(line ? to.floor() : to.ceiling() - 1));
+        return std::pair(inside_world(from.floor()), inside_world(to.ceiling() - 1));
     };
     const auto above = [](const exact_value& metres) {
         exact_value below;
@@ -102,6 +100,16 @@ page_area page_area_of(const exact_area& area) {
         first_square(x.first, z.first),
         last_square(x.second, z.second),
         {centimetres_below(area.lower.x), centimetres_below(area.lower.z), above(area.upper.x), above(area.upper.z)}};
+}
+
+/// The same box with every square that touches it, from its centimetres alone.
+page_area with_borders(const page_area& area) {
+    const auto square = [](std::int64_t centimetres) {
+        constexpr std::int64_t side = 6400;
+        return inside_world((centimetres - ((centimetres % side) + side) % side) / side);
+    };
+    const auto& [min_x, min_z, max_x, max_z] = area.box;
+    return {first_square(square(min_x - 1), square(min_z - 1)), last_square(square(max_x), square(max_z)), area.box};
 }
 
 /// The gap as the converter says it.
@@ -452,7 +460,7 @@ std::optional<check_failure> folder_places::compare_boxes(const map_links& links
     // A page has one box for a thing with all its parts. Only a thing without parts has an exact one.
     std::pmr::map<link_name, scene_box, link_name_less> whole(reached_.get_allocator());
     std::pmr::map<link_name, page_area, link_name_less> areas(reached_.get_allocator());
-    for (const auto& [thing, area] : links.boxes) {
+    for (const auto& [thing, area, borders] : links.boxes) {
         if (std::ranges::find(with_row, thing.kind) == with_row.end() || find(thing) == nullptr)
             continue;
         if (const auto* exact = std::get_if<exact_area>(&area))
@@ -462,6 +470,9 @@ std::optional<check_failure> folder_places::compare_boxes(const map_links& links
     }
     for (const auto& [thing, box] : whole)
         areas.emplace(thing, page_area_of(box));
+    for (const auto& box : links.boxes)
+        if (const auto found = areas.find(box.row); box.borders && found != areas.end())
+            found->second = with_borders(found->second);
 
     std::pmr::vector<reached> right(reached_.get_allocator());
     for (const auto& row : reached_) {

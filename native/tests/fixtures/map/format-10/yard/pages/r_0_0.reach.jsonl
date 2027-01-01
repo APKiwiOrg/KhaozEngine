@@ -3,4 +3,5 @@
 ["in",0,0,"light","prefab/b/Light/deck%2Fglow-light%2Fglow",null,0,-1,864,-673,1586,48,"713b02cda47ed8ada1e9a393d74838db"]
 ["in",0,0,"placement","b/doorway",null,0,-1,993,-855,1904,56,"d0f5495352e5d41c050d0db7cad53f08"]
 ["in",0,0,"placement","b/roof",null,0,-1,885,-653,1565,28,"5de381ccfc24d4816ddf4293c966c176"]
+["in",0,0,"record","exterior-domain",["exterior","0","0"],0,-4,0,-3200,4000,0,"6b93128e3528b970aaa220fab72773c2"]
 {"end":true}

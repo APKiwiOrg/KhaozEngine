@@ -290,6 +290,7 @@ worlddata.MapFolderSquares
 worlddata.MapFolderWriting
 worlddata.MapFolderForms
 worlddata.MapFolderPlantPages
+worlddata.MapFolderRecordBorders
 worlddata.MapFolderConvert
 worlddata.MapFolderConvertPlants
 worlddata.MapFolderCheck

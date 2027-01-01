@@ -249,73 +249,35 @@ std::optional<folder_failure> folder_squares::load_reach(square_place square) no
     });
 }
 
-std::optional<folder_failure> folder_squares::add_squares(std::span<const square_place> places) {
-    std::optional<folder_failure> first;
-    for (const auto square : places)
-        if (auto failure = add_square(square); failure && !first)
-            first = std::move(failure);
-    return first;
-}
-
-std::optional<folder_failure> folder_squares::add_window(const square_window& window) {
-    place_list squares(budget_), owners(budget_), names(budget_);
-    each_square(window, [&](square_place square) { squares.add(square); });
-    auto first = add_squares(squares.sorted());
-    const auto add_all = [&](place_list& places) {
-        if (auto failure = add_squares(places.sorted()); failure && !first)
-            first = std::move(failure);
-    };
-    for (const auto square : squares.sorted())
-        if (const auto* reach = reach_of(square))
-            for (const auto& thing : reach->things_of(square))
-                owners.add(thing.owner);
-    add_all(owners);
-    for (const auto owner : owners.sorted())
-        squares.add(owner);
-    for (const auto square : squares.sorted())
-        if (const auto* reach = reach_of(square))
-            for (const auto& name : reach->names_of(square))
-                names.add(name.owner);
-    add_all(names);
-    return first;
-}
-
-void folder_squares::add_around(const square_window& window) {
-    place_list squares(budget_), owners(budget_);
-    each_square(window, [&](square_place square) { squares.add(square); });
-    static_cast<void>(add_squares(squares.sorted()));
-    for (const auto square : squares.sorted())
-        if (const auto* reach = reach_of(square))
-            for (const auto& thing : reach->things_of(square))
-                if (thing.kind == thing_kind::record && !thing.patch)
-                    owners.add(thing.owner);
-    static_cast<void>(add_squares(owners.sorted()));
-}
-
 std::optional<folder_failure> folder_squares::load(const square_window& window) noexcept {
     return failure_of([&]() -> std::optional<folder_failure> {
         require_window(window);
-        auto first = add_window(window);
+        std::optional<folder_failure> first;
+        {
+            const auto add_all = [&](place_list& places) {
+                for (const auto square : places.sorted())
+                    if (const auto failure = add_square(square); failure && !first)
+                        first = failure;
+            };
+            place_list squares(budget_), owners(budget_), names(budget_);
+            each_square(window, [&](square_place square) { squares.add(square); });
+            add_all(squares);
+            for (const auto square : squares.sorted())
+                if (const auto* reach = reach_of(square))
+                    for (const auto& thing : reach->things_of(square))
+                        owners.add(thing.owner);
+            add_all(owners);
+            for (const auto owner : owners.sorted())
+                squares.add(owner);
+            for (const auto square : squares.sorted())
+                if (const auto* reach = reach_of(square))
+                    for (const auto& name : reach->names_of(square))
+                        names.add(name.owner);
+            add_all(names);
+        }
         if (!first)
             check_numbers();
         return first;
-    });
-}
-
-std::optional<folder_failure> folder_squares::load(const square_window& window, const square_window& around) noexcept {
-    return failure_of([&]() -> std::optional<folder_failure> {
-        require_window(window);
-        require_window(around);
-        if (auto failure = add_window(window))
-            return failure;
-        auto beside = failure_of([&]() -> std::optional<folder_failure> {
-            add_around(around);
-            return std::nullopt;
-        });
-        if (beside && !is_damage(beside->fault))
-            return beside;
-        check_numbers();
-        return std::nullopt;
     });
 }
 

@@ -69,6 +69,14 @@ public sealed class GroundPiecesSlopeTests
 
         Assert.Equal(RangeMoveStatus.InRange, expected[^1].Status);
         PiecesWalk.Same(expected, Walk(pieces.Navigation, scene.Context, from, to).Go(240));
+        // Off the middle of one end a body touches columns that only come near the other.
+        (ContactTerrainDropCertificate baked, ContactTerrainDropCertificate read) = Certificates(whole, pieces.Navigation, link, from, to);
+        float[] off = [-0.12f, 0f, 0.12f];
+        foreach (Vector3 end in new[] { from, to })
+            foreach (float x in off)
+                foreach (float z in off)
+                    Assert.Equal(baked.Ground.Accepts(end + new Vector3(x, 0f, z)), read.Ground.Accepts(end + new Vector3(x, 0f, z)));
+        Assert.True(baked.Ground.Accepts(to + 0.12f * Vector3.UnitZ));
     }
 
     [Fact]
@@ -183,20 +191,25 @@ public sealed class GroundPiecesSlopeTests
         for (int z = 0; z < was.Height; z++)
             for (int x = 0; x < was.Width; x++) Assert.Equal(was.SurfaceHeightAt(x, z), now.SurfaceHeightAt(x, z));
 
-        PiecesWalk walk = scene.Walk(scene.Whole, context: edited.Context);
-        Refuses(walk);
-        walk = scene.Walk(scene.Pieces.Navigation, context: edited.Context);
-        Refuses(walk);
+        GroundNavigation map = scene.Pieces.Navigation;
+        Refuses(scene.Whole);
+        Refuses(map);
+        NavPath route = map.Planner.FindPath(Above, Below, map.AgentRadius, PathQueryBudget.Default);
+        Assert.Equal(NavRouteAnswer.Yes, map.Map.Routes.Drop(route, route.Waypoints.Count - 1, out NavRouteDrop drop));
+        Assert.Equal(RangeMoveStatus.Blocked, new ContactDropFollower(map, drop.Traversal, drop.World)
+            .Tick(Standing(Above), Tuning, false, PiecesWalk.Dt, edited.Context, null, out _, out _).Status);
+        Assert.False(drop.World!.IsHeld);
         scene.Pieces.Unload(scene.Source, scene.Landing);
         Assert.Equal(0UL, scene.Pieces.OldBlocks.drops);
 
         scene.Pieces.Show(after);
         scene.Pieces.LoadAll();
-        walk = scene.Walk(scene.Pieces.Navigation, context: edited.Context);
-        Assert.Equal(RangeMoveStatus.InRange, walk.Go(240)[^1].Status);
+        PiecesWalk again = scene.Walk(scene.Pieces.Navigation, context: edited.Context);
+        Assert.Equal(RangeMoveStatus.InRange, again.Go(240)[^1].Status);
 
-        void Refuses(PiecesWalk walk)
+        void Refuses(GroundNavigation map)
         {
+            PiecesWalk walk = scene.Walk(map, context: edited.Context);
             for (int tick = 0; tick < 2; tick++)
             {
                 RangeSteering refused = walk.Mover.Tick(walk.Body, Tuning, walk.Target, 0.01f, false, PiecesWalk.Dt,
@@ -209,10 +222,13 @@ public sealed class GroundPiecesSlopeTests
     }
 
     private static (ContactTerrainDropCertificate Baked, ContactTerrainDropCertificate Read) Certificates(PiecesSlope scene)
+        => Certificates(scene.Whole, scene.Pieces.Navigation, scene.Link, Above, Below);
+
+    private static (ContactTerrainDropCertificate Baked, ContactTerrainDropCertificate Read) Certificates(GroundNavigation whole,
+        GroundNavigation pieces, NavLink link, Vector3 from, Vector3 to)
     {
-        Assert.True(scene.Whole.Terrain!.TryGet(scene.Link, out ContactTerrainDropCertificate? baked));
-        GroundNavigation map = scene.Pieces.Navigation;
-        NavPath route = map.Planner.FindPath(Above, Below, map.AgentRadius, PathQueryBudget.Default);
-        return (baked!, RecordedDescent.Read(map, route));
+        Assert.True(whole.Terrain!.TryGet(link, out ContactTerrainDropCertificate? baked));
+        NavPath route = pieces.Planner.FindPath(from, to, pieces.AgentRadius, PathQueryBudget.Default);
+        return (baked!, RecordedDescent.Read(pieces, route));
     }
 }

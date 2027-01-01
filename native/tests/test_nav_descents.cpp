@@ -310,6 +310,18 @@ TEST_SUITE("nav_descents") {
             CHECK(records.faces.size() == names.size());
             CHECK(names.size() < records.uses.size());
             CHECK(facts.names[0].owners.size() == (drifted ? 3 : 2));
+            // An old block that a body holds keeps its records too, so they have to count.
+            const auto weight = [](const nav::square_facts& of) {
+                const auto block = nav::make_blocks(of, 1).front();
+                return block->storage_bytes() + block->source().storage_bytes();
+            };
+            auto without = facts;
+            without.names[0].owners = {};
+            CHECK(weight(facts) >= weight(without) + facts.names[0].owners.size() * sizeof(nav::shape_owner));
+            without = facts;
+            without.blocks[0].bodies[0].descents = {};
+            CHECK(weight(facts) >= weight(without) + records.faces.size() * sizeof(nav::descent_face) +
+                                       records.points.size() * sizeof(khaoz_nav_shape_point));
         }
     }
 

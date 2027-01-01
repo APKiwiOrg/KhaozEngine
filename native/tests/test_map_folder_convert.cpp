@@ -134,12 +134,16 @@ converted_folder check_public_map(std::string_view name) {
     const auto snapshot = std::get<std::unique_ptr<open_map>>(whole)->lease();
     const auto& root = *snapshot.picture().root;
     compare_untouched_patches(root, result.files);
+    CHECK(result.unnamed_files == std::vector<std::string>{});
     // A floor held a digest over the whole map in format 9, and a moved outline has a new anchor.
     const auto checked = compared(result);
     CHECK(checked.of(check_kind::surface).approved == root.surfaces().size());
     CHECK(checked.of(check_kind::record).approved == result.moved_footprints.size());
     CHECK(checked.sum().approved == root.surfaces().size() + result.moved_footprints.size());
     CHECK(checked.sum().different == 0);
+    // The one transform of ledge was written by hand with a digest of nothing.
+    CHECK(checked.transform_pins.wrong == (name == "ledge" ? 1 : 0));
+    CHECK(checked.attachment_pins.wrong == 0);
     CHECK(checked.of(check_kind::patch).equal == root.patches().size());
     return result;
 }

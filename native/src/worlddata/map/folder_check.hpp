@@ -158,6 +158,16 @@ struct name_ways {
     }
 };
 
+/// Digests that format 9 states and never compares, so a wrong one stops nothing.
+struct pin_count {
+    std::uint64_t right = 0;
+    std::uint64_t wrong = 0;
+    /// The map itself has nothing under that name, so nobody can tell.
+    std::uint64_t unknown = 0;
+
+    bool operator==(const pin_count&) const = default;
+};
+
 /// How many facts of each kind both formats give.
 struct check_report {
     std::array<check_count, check_kind_names.size()> kinds{};
@@ -167,6 +177,10 @@ struct check_report {
     /// follow and has a reason for.
     check_count names{};
     name_ways ways{};
+    /// The digests in the transforms of the old map, each of the thing that it moves.
+    pin_count transform_pins{};
+    /// The digests of model files in the attachments of the old map that are in use.
+    pin_count attachment_pins{};
 
     [[nodiscard]] const check_count& of(check_kind kind) const noexcept {
         return kinds[static_cast<std::size_t>(kind)];

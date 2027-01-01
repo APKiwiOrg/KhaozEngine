@@ -79,8 +79,9 @@ struct footprint_move {
 struct converted_folder {
     std::vector<written_file> files;
     std::vector<footprint_move> moved_footprints;
-    /// The moved outlines whose transform held a pin that did not fit before. They keep it.
-    std::uint64_t stale_pins = 0;
+    /// The files in the folder `tiles` of the old map that it does not name, by their paths. What stands in them is not
+    /// in the new map. Nothing for a map in one file, or when the folder does not give its list.
+    std::optional<std::vector<std::string>> unnamed_files{};
     /// The names inside buildings and objects that nobody has. Format 9 allows them.
     std::vector<missing_count> missing;
     resting_rows resting;

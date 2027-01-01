@@ -7642,6 +7642,9 @@ the indented settings before allocating their output text. Refusals return no ou
 restore the caller's used-byte count.
 A successful conversion reports every footprint that changed patches, with its id and both patch
 keys. The length of the list is the number of relocated footprints.
+`unnamed_files` has the path of every file under `tiles` that the old `map.json` does not name. It is empty when there is
+none, and not set for a map in one file or when the folder does not give its list. What such a tile holds is not in the
+new map.
 
 A caller opens the map in C# first. Its `MapDocumentValidator` refuses maps that the native reader accepts, for example
 one with an indoor floor in a room that nobody has.
@@ -7674,6 +7677,8 @@ member that a file leaves out has the value that C# gives it.
 Agreed are the digest over the whole map that a floor held in format 9, and the new anchor and digest of a moved
 outline. Any other difference is `self_check` with the kind, the name and the square of the first one. An old map that
 format 9 does not open as a whole is `unreadable_source` with its `refusal_reason`.
+`check_report::transform_pins` and `attachment_pins` count the digests of the old map that format 9 never compares: right,
+wrong, and unknown when the map has nothing under that name. A wrong one stops nothing.
 
 The names and boxes of the `reach` pages are compared too, in both directions: a row that is missing and a row that
 nothing in the map asks for are both a difference. Every thing that has a name of its own has to stand in both maps, so
@@ -7745,7 +7750,9 @@ parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes the
 loads their squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files.
 Each expects the fault, the file and the line. `worlddata.MapFolderConvert` converts every public map, compares
 every file byte for byte and checks the digest of each patch untouched by footprint relocation. It also accounts for
-every format 9 document member, and refuses floors that state another digest than their patches have. `worlddata.MapFolderConvertSeeds` compares all files of 12 seeded
+every format 9 document member, and refuses floors that state another digest than their patches have.
+`worlddata.MapFolderConvertFiles` damages a tiled map: a tile that C# refuses is refused with the same reason, and files
+that nobody names and digests that nobody compares are counted. `worlddata.MapFolderConvertSeeds` compares all files of 12 seeded
 maps with the independent format writer, including a number above 2^43 on its legacy number page.
 `worlddata.MapFolderConvertPlants` checks settings-surface masks, the authored product grid,
 empty reached regions, and the named plant fan-out refusal.

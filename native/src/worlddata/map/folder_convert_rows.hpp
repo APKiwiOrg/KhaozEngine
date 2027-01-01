@@ -149,7 +149,6 @@ class rows {
     const fp::FpScope& scope;
     folder_budget& budget;
     const map_root& root;
-    [[nodiscard]] std::uint64_t stale_pins() const noexcept { return outlines_.stale_pins(); }
     std::vector<footprint_move> moved_footprints;
     conversion_memory memory;
     std::pmr::vector<thing_row> things{&memory};

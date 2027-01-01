@@ -153,7 +153,7 @@ A line is `{"patch":<patch>}`. The patch is exactly the bytes of `MapSurfacePatc
 - A patch of a floor in `map.json` belongs to the square that holds the lower corner of its **slot**, not of its window. So a patch never moves when its window grows. For cells of 1 m and `PositiveZ`, slot z is square z. For `NegativeZ`, slot z is square `-z - 1`.
 - **A footprint stands in the patch of its own lattice slot.** So no patch grows with the world, because an outline almost always lies over ground. The patch is always there: an outline whose slot has no patch is refused (`MapTopologyReferenceValidator.Slots`). Every other record stays where it is anchored, the outdoors too.
 - **The conversion moves an outline of format 9 that stands elsewhere.** An attachment that captured it then names the new anchor. The `sourceDigest` in the attachment and in the transform of the record covers the anchor, so both are made again. An attachment whose digest did not fit before the move is refused with its name.
-- **The conversion refuses a floor whose digest in format 9 is not the one of its patches** (`changed_floor`). It gives every such floor at once, with the digest that the map states and the real one. Its rows were changed without a save then. Format 10 does not keep this digest, so this is the last moment in which the change shows. To accept it, let C# save the map, which writes the digest anew. A map in one file opens there as always. A tiled one does not open as a whole, so open one window of it and save that into the same folder.
+- **The conversion refuses a floor whose digest in format 9 is not the one of its patches** (`changed_floor`). It gives every such floor at once, with the digest that the map states and the real one. Its rows were changed without a save then. Format 10 does not keep this digest, so this is the last moment in which the change shows. To accept it, let C# save the map, which writes the digest anew. A map in one file opens there as always. A tiled one does not open as a whole, so open one window of it and save that into the same folder. Such a save also deletes every file under `tiles` that `map.json` does not name, so run the check of section 6 before it.
 - **Heights at a corner that belongs to a neighbour:** both patches store the height. `cornerDependencies` names the owner, and the owner decides. The other one must be equal, or `MapSeamValidator` refuses it. An edit there writes both files and changes both ground digests.
 
 ### Plant file, limit 32 MiB
@@ -315,6 +315,16 @@ A save or conversion refuses a rectangle touching more than 256 squares after cl
 | `foliage.layers[].ownerSupports` | `map.json` for an owner that is a surface listed there, otherwise `things`, `plantOwner` |
 | `foliage.layers[].exceptionMasks` | `things`, `plantMask`. A mask of a surface in `map.json` stands at the lower corner of its footprint |
 | `foliage.layers[].chunks`, `foliage.packs` | the plant file holds key and density. The hash follows from the density. `ownerRegion` and `regions` follow from the key. `dataOffset` and `chunkCount` have no use in a text file |
+
+**Run the check of format 9 over the old map before the conversion** (`MapDocumentFile.VerifyTiled` for a folder). It compares `incidentRecords` and `spaceIds` with the patches, which the converter does not, and it names every file that `map.json` does not name.
+
+**The conversion counts three things in its report and refuses none of them,** because format 9 opens a map with them:
+
+| Count | What it means |
+|---|---|
+| `sourceDigest` of a transform | right, wrong, or unknown when the map itself has nothing under the name. Format 9 compares it only for what an attachment holds. The new map keeps the digest as it is |
+| `resourceSha256` of an attachment in use | right, wrong, or unknown when its model is not there. The new map keeps it too |
+| files under `tiles` that `map.json` does not name | their paths. A tile that fell out of the list is such a file, and **what stands on it is not in the new map**. Nothing else says so |
 
 ## 7. Digests
 

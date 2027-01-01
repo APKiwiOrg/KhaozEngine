@@ -51,6 +51,11 @@ std::string captured_outline(std::string_view pin) {
     return before(std::move(map), R"({"kind":"Record","ownerId":"b/door-bottom")", outline_transform(pin));
 }
 
+pin_count transform_pins(const converted_folder& folder) {
+    REQUIRE(folder.checked.has_value());
+    return folder.checked.value_or(check_report{}).transform_pins;
+}
+
 convert_answer convert(std::string_view text) {
     const auto source = open_map::from_memory(text);
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(source));
@@ -84,7 +89,7 @@ TEST_CASE("an attachment and its transform follow a captured outline into the pa
     const auto answer = convert(captured_outline(old_pin));
     const auto& folder = given(answer);
     REQUIRE(folder.moved_footprints.size() == 1);
-    CHECK(folder.stale_pins == 0);
+    CHECK(transform_pins(folder) == pin_count{29, 0, 0});
     CHECK(stands(folder, anchored("-1") + std::string(new_pin)));
     CHECK(stands(folder, outline_transform(new_pin)));
     CHECK_FALSE(stands(folder, old_pin));
@@ -132,9 +137,9 @@ TEST_CASE("the pin of a moved outline that no attachment holds is made again onl
     };
     const auto fits = with(old_pin), stale = with(other);
     CHECK(stands(given(fits), outline_transform(new_pin)));
-    CHECK(given(fits).stale_pins == 0);
+    CHECK(transform_pins(given(fits)) == pin_count{29, 0, 0});
     CHECK(stands(given(stale), outline_transform(other)));
-    CHECK(given(stale).stale_pins == 1);
+    CHECK(transform_pins(given(stale)) == pin_count{28, 1, 0});
 }
 
 TEST_SUITE_END();

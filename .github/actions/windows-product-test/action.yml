@@ -48,7 +48,7 @@ runs:
         mkdir -p local-feed obj/ci-product
         args=()
         if [[ -n "$TEST_PART" ]]; then args+=(--windows-test-part "$TEST_PART"); fi
-        if [[ "$NATIVE_COVERED" == true ]]; then args+=(--windows-native-covered); fi
+        if [[ "$NATIVE_COVERED" == true ]]; then args+=(--native-covered); fi
         python -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
           --solutions obj/ci-product "${args[@]}" > obj/ci-product/selection.json
     - name: Build and archive Windows Release output

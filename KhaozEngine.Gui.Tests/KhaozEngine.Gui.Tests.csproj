@@ -24,6 +24,13 @@
     <EmbeddedResource Include="Gui/Fixtures/PLAY_CHANGELOG.md">
       <LogicalName>PLAY_CHANGELOG.md</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Gui/Fixtures/CanvasRecord/*.gz;Gui/Fixtures/CanvasRecord/theme.json" />
+    <EmbeddedResource Include="../KhaozEngine.Gui/*.cs;../KhaozEngine.Gui/Chat/*.cs">
+      <LogicalName>CanvasRecord.Widget.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="../KhaozEngine.Gui/Styles/StyleReader.cs;../KhaozEngine.Gui/Styles/ThemeDocumentReader.cs;../KhaozEngine.Gui/Styles/ThemeMotion.cs;../KhaozEngine.Gui/Styles/ThemePulse.cs">
+      <LogicalName>CanvasRecord.Parser.%(Filename)</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="Gui/Fixtures/NeutralTheme.json">
       <LogicalName>NeutralTheme.json</LogicalName>
     </EmbeddedResource>

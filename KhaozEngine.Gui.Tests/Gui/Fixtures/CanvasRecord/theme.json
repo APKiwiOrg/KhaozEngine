@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "extends": "plain",
+  "colors": { "navy": "#152c49", "gold": "#eeac32", "blue": "#086ccc" },
+  "sizes": { "pad": 11, "em": 17, "compact": { "pad": 7, "em": 13 } },
+  "fonts": { "primary": { "file": "primary.ttf" }, "alternate": { "file": "alternate.ttf" } },
+  "icons": { "font": "alternate", "names": { "mark": "0057", "close": "0058", "down": "0056", "search": "003f" } },
+  "pictures": {
+    "tile": { "file": "tile.png", "parts": 3, "cut": [2, 0, 3, 0], "middle": "repeat" },
+    "iron": { "file": "iron.png", "density": 2, "parts": 9, "cut": [2, 3, 4, 5], "over": [1, 2, 3, 4] },
+    "flare": { "file": "flare.png", "frames": { "count": 3, "columns": 3, "per.second": 6 } }
+  },
+  "texts": {
+    "text": { "font": "primary", "size": "$em", "line": 1.25, "spacing": 0.5, "thicken": 0.25, "color": "#faf2d4",
+      "outline": { "width": 1, "color": "$navy" },
+      "shadow": [{ "offset": [1, 2], "soft": 1, "color": "#44110080" }, { "offset": [-2, 1], "soft": 2, "color": "#000040a0" }] },
+    "text.probe": { "parent": "text", "font": "alternate", "size": 19, "wrap": true, "end": "dots" },
+    "ribbon.title": { "parent": "text", "font": "alternate", "size": 24 },
+    "ribbon.alert.title": { "parent": "ribbon.title", "size": 28 },
+    "ribbon.text": { "parent": "text", "size": 15 },
+    "slot.count": { "parent": "text.number", "size": 15 }
+  },
+  "styles": {
+    "box": { "pad": "$pad", "gap": 5, "radius": [3, 5, 7, 9], "min": [18, 22], "change": 90, "text": "text", "ink": "#fcf2d2",
+      "rest": { "fill": "$navy", "border": { "width": 1, "color": "#305780" } },
+      "hover": { "fill": "$blue", "change": 75 }, "pressed": { "fill": "#134e62", "move": [1, 2] },
+      "selected": { "fill": "#2f225a", "ink": "$gold" }, "selected.hover": { "fill": "#433171" },
+      "disabled": { "fill": "#535f67", "content": { "grey": 0.75, "opacity": 0.6 } },
+      "focus": { "border": { "width": 2, "color": "$gold", "sides": ["left", "bottom"], "outside": 3 } }
+    },
+    "record.button": { "parent": "box", "text": "text.probe",
+      "pulse": { "low": 0.25, "high": 0.75, "time": 900 },
+      "rest": { "fill": { "from": "left", "stops": [[0, "$navy"], [0.375, "$blue"], [1, "$gold"]] },
+        "picture": "iron", "cover": { "name": "tile", "at": "bottom", "move": [-1, 2] },
+        "light": { "name": "flare", "over": [3, 5, 7, 9], "opacity": 0.7 },
+        "content": { "tint": "#80d0ff", "bright": 0.25 },
+        "shadow": [{ "offset": [-1, 3], "soft": 2, "spread": 1, "color": "#22100470" }, { "offset": [3, 4], "soft": 1, "color": "#00204090" }],
+        "inner": { "offset": [0, 1], "soft": 3, "color": "#00002060" }
+      },
+      "hover": { "picture": "iron", "light": { "name": "tile", "at": "top", "opacity": 0.5 } },
+      "selected": { "fill": { "from": "centre", "stops": [[0, "$gold"], [1, "$navy"]] } }
+    },
+    "window": { "parent": "record.button", "steps": { "come": 120, "from": [12, 8], "go": 90 } },
+    "window.title": { "parent": "box", "min": [20, 26], "pad": [9, 2, 7, 2] },
+    "keycap": { "parent": "box", "pad": [3, 1, 3, 1], "min": [40, 32] },
+    "field.hint": { "parent": "box", "ink": "#9da9bd" },
+    "field.caret": { "parent": "box", "min": [2, 0], "rest": { "fill": "$gold" } },
+    "slot.amount": { "parent": "box", "pad": [3, 0, 3, 0], "text": "slot.count" },
+    "slot": { "parent": "record.button", "pad": 2 },
+    "slot.empty": { "parent": "box", "pad": 2 },
+    "ribbon": { "parent": "window", "gap": 8, "steps": { "come": 120, "from": [0, -8], "go": 90, "stay": 200, "flare": 120 } },
+    "ribbon.crest": { "parent": "record.button", "pad": 4 },
+    "toast": { "parent": "window", "pad": [4, 2, 4, 2], "steps": { "come": 120, "from": [24, 0], "go": 90 } },
+    "tooltip": { "parent": "record.button", "steps": { "come": 120 } },
+    "sheet": { "parent": "window" }
+  }
+}

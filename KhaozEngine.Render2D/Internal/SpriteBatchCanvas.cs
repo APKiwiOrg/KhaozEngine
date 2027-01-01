@@ -118,13 +118,18 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
     internal int BeforeRun(int index) => _groups[index].BeforeRun;
 
     internal void Submit(int index, IGpuCommandList commands, IGpuCommandListNativeRecording state,
-        (uint X, uint Y, uint Width, uint Height)? clip)
+        (uint X, uint Y, uint Width, uint Height)? clip, Action<CanvasRows>? record)
     {
         IGpuFramebuffer target = _target!;
-        _canvas ??= NativeCanvasLease.Borrow(device, target.Outputs);
         try
         {
-            _canvas.Canvas.Record(commands, target, _groups[index].Rows);
+            if (record is null)
+            {
+                _canvas ??= NativeCanvasLease.Borrow(device, target.Outputs);
+                _canvas.Canvas.Record(commands, target, _groups[index].Rows);
+            }
+            else
+                record(_groups[index].Rows);
         }
         catch
         {

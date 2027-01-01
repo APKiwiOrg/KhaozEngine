@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gui;
 using KhaozEngine.Primitives;
@@ -41,8 +42,9 @@ internal sealed class TreeViewDrawRig : IDisposable
         _device.Dispose();
     }
 
-    internal sealed class Device : IGpuDevice
+    internal sealed class Device : IGpuDevice, INativeGpuToken
     {
+        public ulong NativeToken => 1;
         public GpuBackendKind Backend => GpuBackendKind.Vulkan;
         public GpuCapabilities Capabilities { get; } = new(false, true, "Row recorder",
             samplerAnisotropy: false, samplerLodBias: false, maxMsaaSampleCount: 1,
@@ -93,8 +95,10 @@ internal sealed class TreeViewDrawRig : IDisposable
         public void Dispose() { }
     }
 
-    internal sealed class Texture(uint width, uint height) : IGpuTexture
+    internal sealed class Texture(uint width, uint height) : IGpuTexture, INativeGpuToken
     {
+        private static long _tokens;
+        public ulong NativeToken { get; } = (ulong)Interlocked.Increment(ref _tokens);
         public uint Width => width;
         public uint Height => height;
         public uint MipLevels => 1;
@@ -109,12 +113,23 @@ internal sealed class TreeViewDrawRig : IDisposable
         public void Dispose() { }
     }
 
-    internal sealed class Commands : IGpuCommandList
+    internal sealed record Framebuffer(uint Width, uint Height) : IGpuFramebuffer, INativeGpuToken
     {
+        public GpuOutputDescription Outputs { get; } = new(null, GpuPixelFormat.R8G8B8A8UNorm);
+        public ulong NativeToken => 1;
+        public void Dispose() { }
+    }
+
+    internal sealed class Commands : IGpuCommandList, IGpuCommandListNativeRecording, INativeGpuToken
+    {
+        public ulong NativeToken => 1;
+        public IGpuFramebuffer? FramebufferForNativeRecording { get; private set; }
+        public void AfterNativeRecording() { }
+        internal Action? SpriteDraw { get; set; }
         internal List<Rect> Scissors { get; } = new();
         public void Begin() { }
         public void End() { }
-        public void SetFramebuffer(IGpuFramebuffer fb) { }
+        public void SetFramebuffer(IGpuFramebuffer fb) => FramebufferForNativeRecording = fb;
         public void ClearColorTarget(uint index, Color rgba) { }
         public void ClearDepthStencil(float depth) { }
         public void SetPipeline(IGpuPipeline p) { }
@@ -125,7 +140,7 @@ internal sealed class TreeViewDrawRig : IDisposable
         public void SetIndexBuffer(IGpuBuffer b, GpuIndexFormat fmt) { }
         public void SetScissorRect(uint index, uint x, uint y, uint w, uint h) => Scissors.Add(new Rect(x, y, w, h));
         public void SetFullScissorRects() { }
-        public void Draw(uint vertexCount, uint instanceCount, uint vertexStart, uint instanceStart) { }
+        public void Draw(uint vertexCount, uint instanceCount, uint vertexStart, uint instanceStart) => SpriteDraw?.Invoke();
         public void Draw(uint vertexCount) { }
         public void DrawIndexed(uint indexCount, uint instanceCount, uint indexStart, int vertexOffset, uint instanceStart) { }
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, in T data) where T : unmanaged { }

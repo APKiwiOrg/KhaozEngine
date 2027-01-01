@@ -21,6 +21,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Gui.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Windowing" />
     <InternalsVisibleTo Include="KhaozEngine.Windowing.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />

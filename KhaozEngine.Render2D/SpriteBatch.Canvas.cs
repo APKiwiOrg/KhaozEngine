@@ -8,6 +8,7 @@ namespace KhaozEngine.Render2D;
 public sealed partial class SpriteBatch
 {
     private SpriteBatchCanvas? _canvas;
+    internal Action<CanvasRows>? CanvasRecorder { get; set; }
 
     /// <summary>The native canvas is available for an active pass with a compatible framebuffer.</summary>
     internal bool HasCanvas => _batchActive &&
@@ -61,7 +62,7 @@ public sealed partial class SpriteBatch
             for (int run = 0; run <= runs.Count; run++)
             {
                 if (group < canvas.Count && canvas.BeforeRun(group) == run)
-                    canvas.Submit(group++, _cl, state, clip);
+                    canvas.Submit(group++, _cl, state, clip, CanvasRecorder);
                 if (run == runs.Count) break;
                 var (key, start, count) = runs[run];
                 DrawSpriteRun(factory, buffer!, key, (uint)count, (uint)start);

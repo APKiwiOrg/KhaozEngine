@@ -158,6 +158,17 @@ fresh; printf 'internal sealed partial\nclass WaterFloatingPointEnvironment { }\
 run --tree; said 'KhaozEngine.Game.Tests/Split.cs: a WaterFloatingPointEnvironment half outside'; check split_half 1
 fresh; put KhaozEngine.Game.Tests/Bsd.cs "[DllImport(\"libc\")] static extern int fp$(printf setround)(int mode);"; stage
 run --tree; said 'KhaozEngine.Game.Tests/Bsd.cs'; check bsd_setter_name 1
+# C# also splits a declaration at a space outside ASCII, here U+2003.
+wide=$(printf '\342\200\203')
+LC_ALL=$(locale -a | grep -iE '^(C|en_US)\.utf-?8$' | head -1); export LC_ALL
+fresh; put KhaozEngine.Game.Tests/Wide.cs "internal sealed partial${wide}class WaterFloatingPointEnvironment { }"
+put KhaozEngine.Game.Tests/Call.cs "[DllImport(\"libm.so.6\")] static extern int $set_round${wide}(int mode);"; stage
+run --tree; said 'Wide.cs: a WaterFloatingPointEnvironment half outside'
+said 'Call.cs: declares a native floating point control setter'; check wide_space 1
+unset LC_ALL
+# A file that Git cannot read is an error, never a pass.
+fresh; blob=$(git rev-parse HEAD:KhaozEngine.Game.Tests/Physics/Reader.cs)
+rm -f ".git/objects/$(printf %.2s "$blob")/${blob#??}"; run; check unreadable_file 2
 # A floating point test project must carry the default-environment guard and its registration test.
 fresh; project KhaozEngine.Render.FloatingPoint.Tests/KhaozEngine.Render.FloatingPoint.Tests.csproj "$(link "../$MODES")"; stage
 run --tree; said "KhaozEngine.Render.FloatingPoint.Tests/KhaozEngine.Render.FloatingPoint.Tests.csproj: a floating point test project that does not compile $GUARD_ATTRIBUTE"

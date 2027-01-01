@@ -28,8 +28,6 @@
 # code a test writes and runs itself is not recognised.
 # Exit 0 clean, 1 on a violation, 2 on bad usage or a git error.
 set -eu
-LC_ALL=C
-export LC_ALL
 
 mode=${1:-staged}
 case "$mode" in
@@ -63,28 +61,43 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 fail=0
 violation() { echo "check-fp-control-tests: $1" >&2; fail=1; }
+fatal() { echo "check-fp-control-tests: $1" >&2; exit 2; }
 tab=$(printf '\t')
 # Everything is read from Git's own store, because on a Mac a virus scanner looks at every file that is opened, and
 # 17,000 of them took a minute. For --tree a private index takes up what the work tree changed.
 if [ "$mode" = --tree ]; then
   objects=$(git rev-parse --path-format=absolute --git-path objects)
-  cp "$(git rev-parse --git-path index)" "$TMP/index"
+  cp "$(git rev-parse --git-path index)" "$TMP/index" || fatal 'could not copy the index'
   mkdir "$TMP/objects"
   GIT_INDEX_FILE=$TMP/index
   GIT_OBJECT_DIRECTORY=$TMP/objects
   GIT_ALTERNATE_OBJECT_DIRECTORIES=$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}
   export GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-  g add -u || { echo 'check-fp-control-tests: git could not read the work tree' >&2; exit 2; }
+  g add -u || fatal 'git could not read the work tree'
 fi
-# Prints each file of the list $1 as one line: its path, a tab, a semicolon and its text.
+# git grep on the index. It exits 1 on no match, and only prints an error for a file that it could not read.
+search() {
+  status=0
+  LC_ALL=C git -c core.quotePath=false grep --cached --no-recurse-submodules --no-color --no-line-number --no-column \
+    "$@" 2> "$TMP/errors" || status=$?
+  if [ "$status" -gt 1 ] || grep -q 'error:' "$TMP/errors"; then cat "$TMP/errors" >&2; fatal 'git could not search the index'; fi
+}
+# Writes each file of the list $1 to $2 as one line: its path, a tab, a semicolon and its text. Only tr, awk, cut and
+# sort work on bytes, because a declaration can hold a space that only the locale of the caller knows.
 join_() {
-  if [ ! -s "$1" ]; then return 0; fi
-  tr '\n' '\0' < "$1" | xargs -0 git --literal-pathspecs -c core.quotePath=false \
-    grep --cached --no-line-number --no-column --no-color -a -z -e '' -- | tr '\0\r' '\t ' | awk '
+  list=$1 joined=$2
+  : > "$joined"
+  if [ ! -s "$list" ]; then return 0; fi
+  set --
+  while IFS= read -r file; do set -- "$@" ":(literal)$file"; done < "$list"
+  search -a -z -e '' -- "$@" > "$TMP/lines"
+  LC_ALL=C tr '\0\r' '\t ' < "$TMP/lines" > "$TMP/text" || fatal 'tr failed'
+  LC_ALL=C awk '
     { at = index($0, "\t"); path = substr($0, 1, at - 1) }
     path != last { if (NR > 1) print ""; printf "%s\t;", path; last = path }
     { printf "%s ", substr($0, at + 1) }
-    END { if (NR) print "" }'
+    END { if (NR) print "" }' "$TMP/text" > "$joined" || fatal 'awk failed'
+  if [ "$(wc -l < "$joined")" -ne "$(wc -l < "$list")" ]; then fatal 'git did not return every file'; fi
 }
 
 # Declarations, matched on each candidate file's text with its lines joined. A setter is a quoted entry or export
@@ -93,14 +106,18 @@ setter_pattern="\"($SETTERS)\"|(extern|partial)[^;=]*[^A-Za-z0-9_]($SETTERS)[[:s
 half_pattern='partial[[:space:]]+class[[:space:]]+WaterFloatingPointEnvironment([^A-Za-z0-9_]|$)'
 # Plain words, because the regular expressions of a Mac's Git take twenty times as long.
 words=$(printf '%s\n' "$SETTERS|WaterFloatingPointEnvironment" | tr '|' '\n')
-g grep --cached -lF -e "$words" -- '*.cs' > "$TMP/candidates" || true
-join_ "$TMP/candidates" > "$TMP/joined"
-# No match can begin in the path, because neither pattern crosses the semicolon.
-grep -E "$setter_pattern" "$TMP/joined" | cut -f1 > "$TMP/setters" || true
-grep -E "$half_pattern" "$TMP/joined" | cut -f1 > "$TMP/halves" || true
+search -lF -e "$words" -- '*.cs' > "$TMP/candidates"
+join_ "$TMP/candidates" "$TMP/joined"
+# Writes the path of each joined file that matches $1 to $2. Neither pattern crosses the semicolon, so none begins in a path.
+declaring() {
+  grep -aE "$1" "$TMP/joined" > "$TMP/matches" || [ $? -eq 1 ] || fatal 'grep failed'
+  LC_ALL=C cut -f1 "$TMP/matches" > "$2" || fatal 'cut failed'
+}
+declaring "$setter_pattern" "$TMP/setters"
+declaring "$half_pattern" "$TMP/halves"
 g ls-files -- '*.csproj' > "$TMP/csprojs"
-g grep --cached -l '<AssemblyName>' -- '*.csproj' > "$TMP/renamed" || true
-g grep --cached -l '<Compile' -- . ':(exclude)*.cs' ':(exclude)*.md' ":(exclude)$SELF_TEST" > "$TMP/compiling" || true
+search -l '<AssemblyName>' -- '*.csproj' > "$TMP/renamed"
+search -l '<Compile' -- . ':(exclude)*.cs' ':(exclude)*.md' ":(exclude)$SELF_TEST" > "$TMP/compiling"
 # Sets dir, without a subshell.
 dir_of() { case "$1" in */*) dir=${1%/*} ;; *) dir=. ;; esac; }
 
@@ -115,7 +132,8 @@ $project
 "*) continue ;; esac
   case "$project" in */*.FloatingPoint.Tests.csproj) printf '%s\n' "$project" >> "$TMP/fpprojects" ;; esac
 done < "$TMP/csprojs"
-join_ "$TMP/renamed" | sed -n "s/^\([^$tab]*\)$tab;.*<AssemblyName>[[:space:]]*\([^<[:space:]]*\)[[:space:]]*<\/AssemblyName>.*/\1$tab\2/p" > "$TMP/names"
+join_ "$TMP/renamed" "$TMP/named"
+sed -n "s/^\([^$tab]*\)$tab;.*<AssemblyName>[[:space:]]*\([^<[:space:]]*\)[[:space:]]*<\/AssemblyName>.*/\1$tab\2/p" "$TMP/named" > "$TMP/names" || fatal 'sed failed'
 while IFS=$tab read -r project name; do
   case "$name" in *.FloatingPoint.Tests) printf '%s\n' "$project" >> "$TMP/fpprojects" ;; esac
 done < "$TMP/names"
@@ -136,7 +154,7 @@ done <<EOF
 $ALLOW
 EOF
 printf '%s\n' "$ALLOW" | cut -d'|' -f1 > "$TMP/allowed"
-grep -vxF -f "$TMP/allowed" "$TMP/setters" > "$TMP/strangers" || true
+grep -vxF -f "$TMP/allowed" "$TMP/setters" > "$TMP/strangers" || [ $? -eq 1 ] || fatal 'grep failed'
 while IFS= read -r file; do
   violation "$file: declares a native floating point control setter outside the allow-list"
 done < "$TMP/strangers"
@@ -162,7 +180,8 @@ done < "$TMP/halves"
 # when a separator follows the property, and from anywhere when the property ends inside a path segment.
 compiles() { violation "$1: compiles $2, which can set a non-default floating point control"; }
 # Every Compile item of every file that has one: the file, a tab and the pattern of the item.
-join_ "$TMP/compiling" | awk -v q="'" '
+join_ "$TMP/compiling" "$TMP/imports"
+LC_ALL=C awk -v q="'" '
     function fold(path,    n, m, i, part, kept, out) {
       n = split(path, part, "/"); m = 0; climbed = 0
       for (i = 1; i <= n; i++) {
@@ -207,7 +226,7 @@ join_ "$TMP/compiling" | awk -v q="'" '
         tag = substr(text, RSTART, RLENGTH); text = substr(text, RSTART + RLENGTH)
         items_of(tag)
       }
-    }' > "$TMP/items"
+    }' "$TMP/imports" > "$TMP/items" || fatal 'awk failed'
 matched() {
   while IFS=$tab read -r owner pattern; do
     if [ "$owner" != "$1" ]; then continue; fi
@@ -228,7 +247,8 @@ while IFS=$tab read -r project pattern; do
     # shellcheck disable=SC2254 # the item is a pattern on purpose
     case "$source" in $pattern) printf '%s\t%s\n' "$project" "$source" ;; esac
   done < "$TMP/fponly"
-done < "$TMP/items" | sort -u > "$TMP/linked"
+done < "$TMP/items" > "$TMP/links"
+LC_ALL=C sort -u "$TMP/links" > "$TMP/linked" || fatal 'sort failed'
 while IFS=$tab read -r project source; do
   if in_fp_project "$project"; then case "$project" in *.csproj) continue ;; esac; fi
   compiles "$project" "$source"

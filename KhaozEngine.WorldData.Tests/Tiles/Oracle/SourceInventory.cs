@@ -399,7 +399,7 @@ internal static class SourceInventory
 
     /// <summary>The pinned files that the product no longer has. They stand beside this one, with <see cref="MovedNamespace"/> for their namespace line.</summary>
     private static readonly string[] MovedSources =
-        ["KhaozEngine.TileWorld/TileWorldInteriors.cs", "KhaozEngine.TileWorld/TileInteriorRoofSamples.cs"];
+        ["KhaozEngine.TileWorld/TileWorldInteriors.cs", "KhaozEngine.TileWorld/TileInteriorRoofSamples.cs", "KhaozEngine.TileWorld/TileInteriorInputs.cs"];
 
     /// <summary>A moved file with its first namespace line again, or null for a pin whose file still stands at its path.</summary>
     internal static byte[]? MovedBytes(Pin pin, string root)

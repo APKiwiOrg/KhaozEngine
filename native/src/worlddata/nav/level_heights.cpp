@@ -122,18 +122,23 @@ answer compare(const feet_column& at, stand_here stand, body_size body, Heights 
     const auto [lowest, floors] = at.floors();
     for (uint32_t surface = lowest; surface < lowest + floors; ++surface) {
         const float floor = at.read().height(surface);
-        const float middle = std::abs(floor - at.feet());
-        if (floor == own_floor || middle - body.step - body.lift >= own.most || at.slope_known(floor))
+        if (floor == own_floor || std::abs(floor - at.feet()) - body.step - body.lift >= own.most ||
+            at.slope_known(floor))
             continue;
-        if (middle < own.least && std::abs(floor - own_floor) >= body.room)
-            return answer::no;
-        // Only the height in the middle is known. A body can be anywhere on the slope, if one fits between there.
+        // Only the height in the middle is known. A body can be anywhere on the slope.
         const float slope = at.slope();
-        if (std::abs(floor - own_floor) + 2.0F * slope < body.room)
+        height_range other{floor - slope, floor + slope + body.lift};
+        // Under the level it needs its own height below it, right at the feet.
+        if (floor < own_floor)
+            other.high =
+                std::min(other.high, (at.slope_known(own_floor) ? own_height.high : own_floor + slope) - body.room);
+        if (other.high < other.low)
             continue;
-        const float away = distance({floor - slope, floor + slope + body.lift}, at.feet()).least;
-        elsewhere |= away < own.least;
-        clear &= away < own.least || away >= own.most;
+        const auto away = distance(other, at.feet());
+        if (away.most < own.least)
+            return answer::no;
+        elsewhere |= away.least < own.least;
+        clear &= away.least >= own.most || (away.least < own.least && away.most >= own.most);
     }
     if (!clear)
         return answer::unclear;

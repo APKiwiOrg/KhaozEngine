@@ -4,6 +4,7 @@
 #include "map_window_oracle_paint.hpp"
 #include "map_window_oracle_plants.hpp"
 #include "map_window_oracle_records.hpp"
+#include "map_window_oracle_seats.hpp"
 #include "map_window_oracle_water.hpp"
 
 #include "worlddata/map/terrain_canonical.hpp"
@@ -450,6 +451,8 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         scene_records(whole_view_snapshot, {outside, whole_hidden_walls, narrow_view, &narrow_view});
     if (const auto delta = first_difference("held record", narrow_records, whole_records, same_record, add_record))
         return with_cut({outcome::difference, describe(window) + ' ' + *delta});
+    if (auto seats = compare_authored_seats(*actual.scene, *expected.scene, window.scope))
+        return with_cut({outcome::difference, describe(window) + ' ' + *seats});
     if (auto observation = compare_observations(*actual.scene, *expected.scene, window.scope, compared)) {
         observation->description = describe(window) + ' ' + observation->description;
         return with_cut(std::move(*observation));

@@ -32,6 +32,8 @@ narrow_scene(const open_map& map, const std::shared_ptr<const scene_generation>&
 [[nodiscard]] scene_acquisition_result
 whole_scene(const open_map& map, const std::shared_ptr<const scene_generation>& source, const scene_scope& scope);
 
+[[nodiscard]] std::shared_ptr<const effective_enumeration>
+whole_layout(const std::shared_ptr<const scene_generation>& source);
 [[nodiscard]] space_query_limits whole_query();
 [[nodiscard]] scene_acquisition_limits whole_limits();
 [[nodiscard]] std::shared_ptr<const effective_product>

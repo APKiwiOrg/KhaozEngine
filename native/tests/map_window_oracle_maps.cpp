@@ -219,7 +219,7 @@ void far_chain(map_rows& map, std::uint32_t seed) {
     other.finish();
 }
 
-void seat(map_rows& map, std::uint32_t seed) {
+void seat(map_rows& map, std::uint32_t seed, float_xz offset = {}) {
     const auto seat_slot = static_cast<std::int64_t>(seed % 10);
     const patch_key_view ledge{"ledge", 8 + seed % 41, 0};
     const auto vertices = chain_vertices(ledge);
@@ -232,11 +232,12 @@ void seat(map_rows& map, std::uint32_t seed) {
     shelf.patch(ledge);
     perch.finish();
     shelf.finish();
-    const auto x = static_cast<double>(seat_slot * 64) + 63.5;
-    map.borders.push_back({static_cast<float>(x), .5F, 1});
+    const auto x = static_cast<double>(seat_slot * 64) + 63.5 + offset.x;
+    const auto z = .5F + offset.z;
+    map.borders.push_back({static_cast<float>(x), z, 1});
     map.placements
-        << R"({"id":"tree","kind":"tree","x":)" << x
-        << R"(,"z":0.5,"yaw":0,"scale":1,"tags":[],"supportBinding":{"kind":"Surface","surfaceId":"perch"},"numericId":"1","assetId":"tree"})";
+        << R"({"id":"tree","kind":"tree","x":)" << x << R"(,"z":)" << z
+        << R"(,"yaw":0,"scale":1,"tags":[],"supportBinding":{"kind":"Surface","surfaceId":"perch"},"numericId":"1","assetId":"tree"})";
     map.numeric_ids = 1;
 }
 
@@ -673,6 +674,14 @@ std::string make_slanted_soft_map(bool turned) {
         surface_pose(map, "slope-band", 2.125, -.875, .375, 1);
     }
     return encode_map(map, false);
+}
+
+generated_map make_moved_seat_map() {
+    map_rows map;
+    constexpr float_xz offset{12.375F, 0};
+    seat(map, static_cast<std::uint32_t>(map_kind::seat), offset);
+    surface_pose(map, "perch", offset.x, offset.z, 0, 1);
+    return {encode_map(map, false), std::move(map.borders), map_kind::seat, "shore"};
 }
 
 std::string make_unlinked_opening_map() {

@@ -1,6 +1,7 @@
 #include "map_window_oracle_observations.hpp"
 
 #include "map_window_oracle_content.hpp"
+#include "map_window_oracle_seats.hpp"
 
 #include "worlddata/map/roof_evaluation.hpp"
 
@@ -42,26 +43,6 @@ auto visible_placements(const scoped_scene& scene, const scene_box& draw) {
             rows.push_back(&placement);
     }
     return rows;
-}
-
-bool same_seat(const support_result& left, const support_result& right) {
-    const auto normal = [](const std::optional<float3>& value) {
-        using bits = std::array<std::uint32_t, 3>;
-        return value
-                   ? std::optional(bits{std::bit_cast<std::uint32_t>(value->x), std::bit_cast<std::uint32_t>(value->y),
-                                        std::bit_cast<std::uint32_t>(value->z)})
-                   : std::nullopt;
-    };
-    const bool same_legacy =
-        left.legacy.has_value() == right.legacy.has_value() &&
-        (!left.legacy || (left.legacy->patch == right.legacy->patch && left.legacy->slot == right.legacy->slot &&
-                          left.legacy->policy == right.legacy->policy));
-    const bool same_route =
-        left.via.has_value() == right.via.has_value() && (!left.via || compare_record_ref(*left.via, *right.via) == 0);
-    return left.status() == right.status() && left.face == right.face && left.space == right.space &&
-           std::bit_cast<std::uint32_t>(left.world_y) == std::bit_cast<std::uint32_t>(right.world_y) &&
-           normal(left.normal) == normal(right.normal) && same_legacy && same_route &&
-           left.overlap_owners == right.overlap_owners;
 }
 
 std::optional<std::string> compare_seats(const scoped_scene& narrow, const scoped_scene& whole,
@@ -213,6 +194,11 @@ std::optional<comparison> compare_rooms_and_roofs(const scoped_scene& narrow, co
     roof_evaluation_scratch whole_scratch(*expected.buffer);
     const auto narrow_placements = visible_placements(narrow, scope.draw);
     const auto whole_placements = visible_placements(whole, scope.draw);
+    std::vector<std::string_view> required_roofs;
+    for (const auto roof : whole.product().roofs().intent.roofs)
+        if (std::ranges::find(whole_placements, roof.id, [](const auto* placement) { return placement->id; }) !=
+            whole_placements.end())
+            required_roofs.push_back(roof.id);
     const auto& window = scope.surfaces;
     std::set<std::string_view> rooms;
     for (const float x : axis(window.minimum.x, window.maximum.x))
@@ -221,6 +207,13 @@ std::optional<comparison> compare_rooms_and_roofs(const scoped_scene& narrow, co
                 const membership_frame_point point{window.frame, x, y, z};
                 const auto left = actual.buffer->evaluate(point, roof_mode::automatic, narrow_scratch);
                 const auto right = expected.buffer->evaluate(point, roof_mode::automatic, whole_scratch);
+                for (const auto id : required_roofs) {
+                    const auto has = [&](const roof_observation& answer) {
+                        return std::ranges::find(answer.rows, id, &roof_intent_row::roof) != answer.rows.end();
+                    };
+                    if (!has(left) || !has(right))
+                        return comparison{outcome::difference, "missing authored roof " + std::string(id)};
+                }
                 const auto point_status_equal = left.status == right.status && left.space == right.space;
                 const auto state =
                     left.status == membership_status::capacity_exceeded ? outcome::narrow_limit : outcome::difference;

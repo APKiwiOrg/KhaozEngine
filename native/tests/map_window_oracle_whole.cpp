@@ -61,6 +61,22 @@ scene_native_input hold_every_patch(const std::shared_ptr<const map_lease>& leas
     return result;
 }
 
+scene_effective_input hold_everything(const std::shared_ptr<const scene_generation>& source, bool composed) {
+    std::vector<std::string_view> owners;
+    for (const auto& entry : source->contents().owners)
+        owners.push_back(entry.first);
+    auto merged = accepted<scene_merge_result>(merge_scene_owners(source, owners));
+    auto native = hold_every_patch(source->lease_owner());
+    REQUIRE(native.patches.size() == source->native().patches.size());
+    return make_scene_effective_input(source, std::move(merged), std::move(native), {}, composed);
+}
+
+std::shared_ptr<const effective_enumeration> enumerate_whole(const scene_generation& source,
+                                                             const scene_effective_input& input) {
+    return accepted<std::shared_ptr<const effective_enumeration>>(
+        enumerate_effective_children(source.lease().picture().root, source.assets_owner(), input.enumeration));
+}
+
 } // namespace
 
 scene_acquisition_limits whole_limits() {
@@ -85,25 +101,21 @@ scene_acquisition_result narrow_scene(const open_map& map, const std::shared_ptr
 
 std::shared_ptr<const effective_product> whole_product(const std::shared_ptr<const scene_generation>& source,
                                                        const space_query_limits& limits, bool composed) {
-    const auto& lease = source->lease();
-    std::vector<std::string_view> owners;
-    for (const auto& entry : source->contents().owners)
-        owners.push_back(entry.first);
-    auto merged = accepted<scene_merge_result>(merge_scene_owners(source, owners));
-    auto native = hold_every_patch(source->lease_owner());
-    REQUIRE(native.patches.size() == source->native().patches.size());
-    const auto input = make_scene_effective_input(source, std::move(merged), std::move(native), {}, composed);
+    const auto input = hold_everything(source, composed);
     const auto& authored = input.enumeration.authored;
     const auto has_water = (authored.water_media && !authored.water_media->empty()) ||
                            (authored.water_bodies && !authored.water_bodies->empty());
-    auto enumeration = accepted<std::shared_ptr<const effective_enumeration>>(
-        enumerate_effective_children(lease.picture().root, source->assets_owner(), input.enumeration));
+    auto enumeration = enumerate_whole(*source, input);
     auto context = accepted<std::shared_ptr<const effective_context>>(build_effective_context(std::move(enumeration)));
     return accepted<std::shared_ptr<const effective_product>>(
         build_effective_product(std::move(context), {.native = composed ? source->lease_owner() : nullptr,
                                                      .limits = limits,
                                                      .authored_water_present = has_water,
                                                      .native_rows = input.native_rows}));
+}
+
+std::shared_ptr<const effective_enumeration> whole_layout(const std::shared_ptr<const scene_generation>& source) {
+    return enumerate_whole(*source, hold_everything(source, false));
 }
 
 scene_acquisition_result whole_scene(const open_map&, const std::shared_ptr<const scene_generation>& source,

@@ -1995,6 +1995,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint_bounds.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint_cut.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_records.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_seats.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_water.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_whole.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle.cpp"
@@ -2002,7 +2003,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWindowOracle 12 TARGET khaoz_native_map_seed_tests --test-suite=map_window_oracle)
     khaoz_add_doctest(worlddata.MapWindowOracleSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_seeds)
-    khaoz_add_doctest(worlddata.MapWindowOraclePresence 3 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapWindowOraclePresence 5 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_presence)
     khaoz_add_doctest(worlddata.MapWindowOracleSoftOutline 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_soft_outline)

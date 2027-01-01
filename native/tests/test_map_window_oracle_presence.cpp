@@ -1,3 +1,4 @@
+#include "map_window_oracle_content.hpp"
 #include "map_window_oracle_fixture.hpp"
 #include "map_window_oracle_windows.hpp"
 
@@ -9,12 +10,12 @@ namespace {
 
 using namespace map_window_oracle;
 
-comparison compare_presence(std::string_view document, const window_case& window) {
+comparison compare_presence(std::string_view document, const window_case& window, std::string_view assets = {}) {
     save_sample("seed-" + std::string(window.map) + ".json", document);
     if (export_only())
         return {outcome::equal, {}};
     const auto map = map_trace::opened(open_map::from_memory(document));
-    return compare_window(*map, capture_fixture(*map, {}), window, {.narrow = narrow_scene, .whole = whole_scene});
+    return compare_window(*map, capture_fixture(*map, assets), window, {.narrow = narrow_scene, .whole = whole_scene});
 }
 
 } // namespace
@@ -41,4 +42,23 @@ TEST_CASE("the ground of a present raw cell is not held only for its rim" *
         CHECK(answer.cut.narrow_triangles > 0);
         CHECK(answer.cut.whole_triangles > 0);
     }
+}
+
+TEST_CASE("an authored seat answers against raw floor geometry" * doctest::test_suite("map_window_oracle_presence")) {
+    const auto generated = make_moved_seat_map();
+    const auto site = generated.borders.front();
+    const window_case window{
+        "raw-seat", 0,
+        scope_for(site.x - .25F, site.z - .25F, site.x + .25F, site.z + .25F, scene_channels::placements)};
+    const auto answer = compare_presence(generated.document, window, generated.assets);
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+    CHECK(answer.compared[compared_kind::seats] != 0);
+}
+
+TEST_CASE("a visible authored roof is present in both roof answers" *
+          doctest::test_suite("map_window_oracle_presence")) {
+    const auto generated = make_map(static_cast<std::uint32_t>(map_kind::buildings));
+    const window_case window{"raw-roof", 0, scope_for(.4F, .15F, .9F, .8F, scene_channels::rooms)};
+    const auto answer = compare_presence(generated.document, window, generated.assets);
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
 }

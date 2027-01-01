@@ -22,6 +22,10 @@ struct effective_record_extent {
     membership_rect bounds;
 };
 
+/// The ground under the ring of a room that stands under this pose.
+[[nodiscard]] std::optional<membership_rect> ring_extent(const fp::FpScope& scope, const topology_record& ring,
+                                                         std::optional<space_pose> pose);
+
 /// Computes managed discovery bounds using existing turned-cell and vertex geometry.
 class effective_source_geometry {
   public:

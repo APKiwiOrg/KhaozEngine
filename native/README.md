@@ -4764,7 +4764,9 @@ charges the record depth and read allowances. [`window_expansion`](src/worlddata
 chooses the records: a patch that the window meets gives all of them and asks what touches it, and any
 other patch gives only what the window needs. Such a patch is `space_patch_read::aside`. Its payload is
 whole, `map_effective_view::holds` tells which of its records count, and the terrain mesh takes its paint
-for the fade and none of its faces. The acquisition captures the surfaces used by geometry and follows
+for the fade and none of its faces. A scene keeps the same list for each patch that no window held whole
+(`scene_native_patch::held`), and its views give only the records in it. All stored records keep their pose. A patch with
+a list is read again as a whole when it stores a ring over the scene (`scene_native_ground`). The acquisition captures the surfaces used by geometry and follows
 paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
 An unposed footprint skips cells outside the exact touching range when every corner of its slot is

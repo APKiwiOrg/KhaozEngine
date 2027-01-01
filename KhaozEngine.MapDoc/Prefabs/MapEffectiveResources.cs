@@ -54,12 +54,17 @@ internal sealed class MapEffectiveContext
     internal MapSurfaceSet Surfaces { get; }
     /// <summary>The digests of the patches in <see cref="Surfaces"/>, which nobody changes.</summary>
     internal MapPatchDigests PatchDigests { get; } = new();
+    /// <summary>The records in <see cref="Surfaces"/> that count, or null when all of them do.</summary>
+    internal MapHeldRecords? Held { get; }
+    /// <summary>The records of a patch in <see cref="Surfaces"/> that count. The others may name ground that is not here.</summary>
+    internal IEnumerable<MapTopologyRecord> RecordsOf(MapSurfacePatch patch) => Held is null ? patch.Records : patch.Records.Where(r => Held.Holds(patch.Key, r.Id));
     internal IReadOnlyDictionary<string, MapEffectiveTransform> Transforms { get; }
     internal string Digest { get; }
     internal IReadOnlyList<MapStoreyDoc> Storeys { get; }
     internal IReadOnlyDictionary<string, MapWaterBodyDoc> WaterSources { get; }
     internal MapEffectiveContext(MapSurfaceSet surfaces, IReadOnlyDictionary<string, MapEffectiveTransform> transforms, string digest,
-        IReadOnlyList<MapStoreyDoc>? storeys = null, IReadOnlyList<MapWaterBodyDoc>? waterSources = null, MapPatchDigests? known = null)
+        IReadOnlyList<MapStoreyDoc>? storeys = null, IReadOnlyList<MapWaterBodyDoc>? waterSources = null, MapPatchDigests? known = null,
+        MapHeldRecords? held = null)
     {
         using var preparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(256L + 128L * surfaces.Refs.Count + 96L * transforms.Count + 8L * (storeys?.Count ?? 0)));
@@ -81,8 +86,9 @@ internal sealed class MapEffectiveContext
         _transformValues = new(transforms, StringComparer.Ordinal);
         Transforms = new ReadOnlyDictionary<string, MapEffectiveTransform>(_transformValues);
         IndexBytes = checked(MapSurfaceSourcePreparation.DictionaryBytes(surfaceIndex) +
-            MapSurfaceSourcePreparation.DictionaryBytes(_transformValues) + MapSurfaceSourcePreparation.DictionaryBytes(waterIndex));
+            MapSurfaceSourcePreparation.DictionaryBytes(_transformValues) + MapSurfaceSourcePreparation.DictionaryBytes(waterIndex) + (held?.Bytes ?? 0));
         Digest = digest;
+        Held = held;
         InventoryBytes = new Scene.MapSceneInventory().Context(this);
         PreparationOwnership = preparation?.Complete(InventoryBytes);
         PreparationOwnership?.Share(Scene.MapSceneAdmission.Current!, this);

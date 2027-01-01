@@ -142,7 +142,7 @@ public sealed partial class ToastView
     public void Draw(SpriteBatch batch, Texture2D white, SpriteFont font)
     {
         var active = Stack.Active;
-        if (active.Count == 0) return;
+        if (active.Count == 0 && _notices.Count == 0) return;
         _themeBatch = batch;
         if (WidgetPaint.TryOpen(batch, out var paint))
         {

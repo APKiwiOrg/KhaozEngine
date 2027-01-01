@@ -66,6 +66,7 @@ public sealed partial class SpriteBatch
     {
         ArgumentNullException.ThrowIfNull(tex);
         ArgumentNullException.ThrowIfNull(mask);
+        CancelMotion();
         var key = EnsureMaskedResources().KeyFor(tex.Handle, _sampler, mask.Handle,
             Resolve(maskSampler), _blend, _frame);
         float x = destRect.X, y = destRect.Y, w = destRect.Z, h = destRect.W;

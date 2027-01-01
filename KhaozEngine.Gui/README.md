@@ -1486,6 +1486,18 @@ grid.CellStyle = index => CanAfford(index) ? null : "slot.unavailable";
 grid.SetContent(index, new SlotContent(icon, Vector4.One, cooldown: .4f) { CooldownSeconds = 2 });
 ```
 
+A style can opt into movement with `"steps": { "come": 140, "from": [0, 8], "go": 90 }`.
+Times are in milliseconds and can refer to named sizes. `come`, `go` and `flare` accept 0 to 1,000.
+The ribbon also accepts `stay` from 0 to 60,000 and an optional `flare`. Each `from` coordinate is
+a whole theme unit from -1,024 to 1,024. Theme clock values advance one picture for each moving window,
+notice, ribbon, or card. The entrance offset is rounded to whole pixels and the exit fades in place.
+
+`WindowTheme.ReduceMotion` uses a 100 ms fade without displacement or flare. `WindowTheme.SteadyGlow`
+holds pulses and animated artwork still while movement continues. A window can set `IStackWindow.StyleName`
+to choose its timing. Set `IStackWindow.DrawsWhileClosing` only when that window can still draw after
+it closes. Its input and occlusion end immediately. A sprite that cannot join the moving canvas layer
+makes the window settle at once.
+
 A ribbon queues localized messages and advances on real time. Pass picture bounds to place artwork independently
 of the box inset. Use `ThemeDraw.Label` to draw a caption with the box style's text and ink in the chosen state.
 

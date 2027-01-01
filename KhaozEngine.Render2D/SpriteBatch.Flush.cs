@@ -46,6 +46,7 @@ public sealed partial class SpriteBatch
     /// </summary>
     void FlushCore()
     {
+        CancelMotion();
         _canvas?.Close();
         if (_canvas is { Count: > 0 } canvas)
         {

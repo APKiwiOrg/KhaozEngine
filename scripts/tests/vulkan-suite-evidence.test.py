@@ -475,6 +475,8 @@ class ReceiptTests(unittest.TestCase):
         canvas = {("NativeSceneRendererTests", method) for method in (
             "MetalCanvasInterleavesSpriteRunsAndLayers",
             "MetalCanvasKeepsInlineScissorPixels",
+            "MetalCanvasMovesTheWholeWindow",
+            "MetalCanvasClosingWindowsDrawWithoutCoveringInput",
             "MetalCanvasOrdersThemedWidgetsWithSpriteRuns",
             "MetalCanvasClipsScrollLightAndLayersWindows",
             "MetalCanvasOverlayWidgetsUseThemeGeometryAndState",

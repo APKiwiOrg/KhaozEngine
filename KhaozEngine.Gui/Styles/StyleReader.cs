@@ -141,6 +141,9 @@ internal static class StyleReader
             case "pulse":
                 look.Pulse = Once(look.Pulse, RawPulse.Read(node), node);
                 return true;
+            case "steps":
+                look.Steps = Once(look.Steps, RawSteps.Read(node), node);
+                return true;
             default:
                 return false;
         }

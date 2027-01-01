@@ -55,6 +55,7 @@ internal sealed class RawLook
     internal RawPair? Move { get; set; }
     internal RawNumber? Change { get; set; }
     internal RawPulse? Pulse { get; set; }
+    internal RawSteps? Steps { get; set; }
 
     /// <summary>Takes every property that is still missing from the look below.</summary>
     internal void FallBackTo(RawLook? below)
@@ -84,6 +85,7 @@ internal sealed class RawLook
         Move ??= below.Move;
         Change ??= below.Change;
         Pulse ??= below.Pulse;
+        Steps ??= below.Steps;
     }
 }
 

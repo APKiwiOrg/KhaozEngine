@@ -24,12 +24,12 @@ internal sealed class ThemeDrawing(CanvasRows rows)
     private ThemeAtlas _atlas = null!;
     private float _factor;
     private double _clock;
-    private bool _steady;
+    private bool _steady, _snapControls;
 
-    internal bool BeginFrame(ThemeAssets assets, double milliseconds, bool steady) =>
-        BeginFrame(assets.Styles, assets.Atlas, assets.DrawingFactor, milliseconds, steady);
+    internal bool BeginFrame(ThemeAssets assets, double milliseconds, bool steady, bool? snapControls = null) =>
+        BeginFrame(assets.Styles, assets.Atlas, assets.DrawingFactor, milliseconds, steady, snapControls);
 
-    internal bool BeginFrame(ThemeStyles styles, ThemeAtlas atlas, float factor, double milliseconds, bool steady)
+    internal bool BeginFrame(ThemeStyles styles, ThemeAtlas atlas, float factor, double milliseconds, bool steady, bool? snapControls = null)
     {
         if (!double.IsFinite(milliseconds) || milliseconds < 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
         if (!float.IsFinite(factor) || factor <= 0) throw new ArgumentOutOfRangeException(nameof(factor));
@@ -39,6 +39,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         _factor = factor;
         _clock = milliseconds;
         _steady = steady;
+        _snapControls = snapControls ?? steady;
         return leftOpen;
     }
 
@@ -62,7 +63,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
 
     internal ThemeBox BeginBox(Vector4 bounds, StyleNumber style, StyleState state, ref ThemeTransition transition,
         bool focus = false, bool window = false, float opacity = 1, Vector4? fill = null) =>
-        BeginBox(bounds, style, transition.Advance(state, _steady ? 0 : _styles.Look(style, state).Change, _clock), focus, window, opacity, fill);
+        BeginBox(bounds, style, transition.Advance(state, _snapControls ? 0 : _styles.Look(style, state).Change, _clock), focus, window, opacity, fill);
 
     internal ThemeBox BeginBox(Vector4 bounds, StyleNumber style, StyleState state, bool focus = false, bool window = false) =>
         BeginBox(bounds, style, ThemeBlend.At(state), focus, window, 1);
@@ -95,6 +96,12 @@ internal sealed class ThemeDrawing(CanvasRows rows)
     internal void EndFocusOverlay(in ThemeBox draw, Vector4? scissor)
     {
         PaintFocus(draw, scissor);
+        _lights.EndBox(_atlas, _pictures, _factor, _clock, _steady);
+    }
+
+    internal void Flare(in ThemeBox draw, float strength)
+    {
+        PictureRun(draw, _styles.Look(draw.Style, StyleState.Rest).Light, strength, light: true);
         _lights.EndBox(_atlas, _pictures, _factor, _clock, _steady);
     }
 

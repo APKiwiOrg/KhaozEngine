@@ -106,6 +106,7 @@ internal sealed class TableBuilder
             Move = values.Pair(raw.Move),
             Change = values.Number(raw.Change, 0),
             Pulse = raw.Pulse?.Resolve(values) ?? default,
+            Steps = raw.Steps?.Resolve(values) ?? default,
         };
     }
 

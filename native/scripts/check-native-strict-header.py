@@ -28,13 +28,13 @@ fp_scope = import_module("check-native-fp-scope")
 NATIVE = dev_sources.NATIVE
 BEFORE_OPTIMIZATION = ("-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes", "-g0", "-o", "-")
 NAME = re.compile(r'@("[^"]+"|[\w.$-]+)(?: = |\()')
-ATTRIBUTES = re.compile(r"^attributes (#\d+) = \{ (.*) \}\n", re.M)
-# A quoted text can hold what looks like a group of attributes.
-GROUP = re.compile(r'"[^"]*"| ?#\d+')
-# Comments, and the nodes with the position of inline assembly in the source, say nothing about the code.
-COMMENT = re.compile(r"^;.*\n", re.M)
-POSITION = re.compile(r"!srcloc (!\d+)")
-STRICT = " strictfp"
+NUMBERED = re.compile(r"attributes (#\d+) = \{ (.*) \}|(!\d+) = (.*)")
+# A quoted text is one piece, whatever it holds. A position of inline assembly in the source and a comment are no code.
+LEXEME = re.compile(r'"[^"]*"|;.*|!srcloc !\d+|!\d+| ?#\d+')
+MARK = re.compile(r'("[^"]*")| ?\bstrictfp\b')
+# Clang writes this character as an escape, so it can only stand for the strict mark.
+STRICT = "\0"
+FUNCTION_EDGE = re.compile(r"\n(?=define )|(?<=\n\})\n")
 FLOATING_POINT = re.compile(r"\b(?:half|bfloat|float|double|fp128|x86_fp80)\b")
 
 
@@ -70,44 +70,60 @@ def strict_units(build):
 
 
 def parts(module, kinds):
-    """Map every function, value, type and other part of a module to its text, with attributes in place of their number."""
-    attributes = {group: text.split() for group, text in ATTRIBUTES.findall(module)}
-    positions = set(POSITION.findall(module))
+    """Map the functions, values, types and other lines of a module to their text, with a meaning in place of each number."""
+    numbered, lines = {}, []
+    for line in module.split("\n"):
+        if match := NUMBERED.fullmatch(line):
+            numbered[match[1] or match[3]] = match[2] or match[4]
+        else:
+            lines.append(line)
+    known = {}
 
-    def named(match):
-        if match[0].startswith('"'):
+    def meaning(match):
+        text = match[0].strip()
+        if text.startswith('"'):
             return match[0]
-        words = attributes[match[0].strip()]
-        others = " ".join(word for word in words if word != STRICT.strip())
-        return (f" #{kinds.setdefault(others, len(kinds))}" if others else "") + STRICT * (STRICT.strip() in words)
+        if text.startswith((";", "!srcloc")):
+            return ""
+        if text not in known:
+            # A loop names itself in its own node.
+            known[text] = "!itself"
+            if text.startswith("#"):
+                content = MARK.sub(lambda word: word[1] or "", numbered[text]).strip()
+            else:
+                content = LEXEME.sub(meaning, numbered[text])
+            known[text] = f" {text[0]}{kinds.setdefault(content, len(kinds))}" if content else ""
+            if text.startswith("#") and content != numbered[text]:
+                known[text] += STRICT
+        return known[text]
 
-    rest, *functions = GROUP.sub(named, COMMENT.sub("", ATTRIBUTES.sub("", f"\n{module}"))).split("\ndefine ")
     found = {}
-    for function in functions:
-        end = function.index("\n}")
-        found[name_of(function)] = function[:end]
-        rest += function[end + 2:]
-    for line in rest.splitlines():
-        name = name_of(line) if line.startswith(("@", "declare ")) else line.partition(" = ")[0]
-        if name not in positions:
-            found[name] = found.get(name, "") + line
+    for chunk in FUNCTION_EDGE.split("\n".join(lines)):
+        for part in [chunk] if chunk.startswith("define ") else chunk.split("\n"):
+            if text := LEXEME.sub(meaning, part).strip(" "):
+                name = name_of(part)
+                found[name] = found.get(name, "") + text + "\n"
     return found
 
 
-def name_of(text):
-    return NAME.search(text)[1].strip('"')
+def name_of(part):
+    if part.startswith(("@", "declare ", "define ")):
+        return NAME.search(part)[1].strip('"')
+    return "module asm" if part.startswith("module asm ") else part.partition(" = ")[0]
 
 
 def differences(taken, plain):
-    """Name what differs, functions first. Only a part without a floating point value may have another strict mark."""
-    found = {}
-    for name in taken.keys() | plain.keys():
+    """Name each part that differs. Only one without a floating point value may have another strict mark."""
+    kinds = {}
+    taken, plain = parts(taken, kinds), parts(plain, kinds)
+    found = []
+    for name in plain | taken:
         with_header, without = taken.get(name, ""), plain.get(name, "")
         if with_header.replace(STRICT, "") != without.replace(STRICT, ""):
-            found[name] = "is not the same with the header"
+            found.append((name, "is not the same with the header"))
         elif with_header != without and FLOATING_POINT.search(without):
-            found[name] = "has another strict mark with the header"
-    return sorted(found.items(), key=lambda item: (item[0][:1] in "!%$", item[0]))
+            found.append((name, "has another strict mark with the header"))
+    return found
 
 
 def run_ninja(build, *targets):
@@ -126,15 +142,13 @@ def readable(name):
 
 
 def compare(unit):
-    """Return how many parts of the source have a floating point value, and a finding for each part that differs."""
+    """Return whether the source has a floating point value, and a finding for each part that differs."""
     try:
-        modules = unit.module(unit.entry), unit.module(unit.plain)
+        taken, plain = unit.module(unit.entry), unit.module(unit.plain)
     except ValueError as error:
         return 0, [{"source": unit.name, "function": "", "problem": "does not compile", "output": str(error)}]
-    kinds = {}
-    taken, plain = (parts(module, kinds) for module in modules)
-    return (sum(bool(FLOATING_POINT.search(part)) for part in plain.values()),
-            [{"source": unit.name, "function": readable(name), "problem": problem} for name, problem in differences(taken, plain)])
+    return bool(FLOATING_POINT.search(plain)), [{"source": unit.name, "function": readable(name), "problem": problem}
+                                                for name, problem in differences(taken, plain)]
 
 
 def chosen(units, sources):
@@ -182,7 +196,7 @@ def main():
     for unit in strict:
         if not unit.used_pch:
             print(f"  without one: {unit.name}")
-    print(f"{len(units)} compared, {calculating} functions and constants with floating point, {len(findings)} findings")
+    print(f"{len(units)} compared, {calculating} of them with floating point values, {len(findings)} findings")
     return int(bool(findings))
 
 

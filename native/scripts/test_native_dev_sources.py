@@ -63,14 +63,18 @@ inline int width() { return 1; }
 MODULE = """; ModuleID = 'module.cpp'
 %struct.Row = type { i32, [1 x i32], float }
 
+module asm ".long 2"
+module asm ".long 3"
+
 @"table\\01" = internal constant [1 x float] [float 1.000000e+00], align 4
-@text = private constant [3 x i8] c"#2\\00", align 1
+@text = private constant [32 x i8] c"#2 !srcloc !9 2 strictfp34; x\\00", align 1
 
 ; Function Attrs: mustprogress noinline strictfp
 define i1 @over(float %0) #1 {
   %2 = call float @llvm.experimental.constrained.fmul.f32(float %0, float 2.0, metadata !"round.dynamic") #3
-  %3 = call i1 @llvm.experimental.constrained.fcmps.f32(float %2, float %0, metadata !"oge") #3, !tbaa !7
-  ret i1 %3
+  %3 = load i32, ptr @rows, align 4, !tbaa !7, !range !9
+  %4 = call i1 @llvm.experimental.constrained.fcmps.f32(float %2, float %0, metadata !"oge") #3
+  ret i1 %4
 }
 
 define void @empty(ptr %0) #1 {
@@ -85,8 +89,10 @@ attributes #1 = { mustprogress noinline strictfp "use-soft-float"="false" }
 attributes #2 = { mustprogress noinline "use-soft-float"="false" }
 attributes #3 = { strictfp }
 
-!7 = !{!"float", !9}
+!7 = !{!"int", !10}
 !8 = !{i64 7525114}
+!9 = !{i32 0, i32 4}
+!10 = !{!"omnipotent char"}
 """
 IS_NAN = "#include <row_nan.hpp>\nbool {name}_nan(float value) {{ return is_nan(value); }}\n"
 LIST = "#include <row_list.hpp>\n"
@@ -390,11 +396,14 @@ class DevSourceCheck(unittest.TestCase):
 
     def test_the_strict_check_finds_every_change_but_a_mark_on_what_holds_no_floating_point_value(self):
         strict_header = import_module("check-native-strict-header")
-        empty = MODULE[MODULE.index("define void @empty"):MODULE.index("declare")]
+        over, empty = re.findall(r"^define .*?^}\n", MODULE, re.S | re.M)
+        order = 'module asm ".long 2"\nmodule asm ".long 3"'
         for change, old, new, named in (
             ("a position in the source", "i64 7525114", "i64 75", []),
             ("a comment", "; Function Attrs: mustprogress", "; Function Attrs:", []),
-            ("other group numbers", " #2", " #4", []),
+            ("another number of a group", " #2", " #4", []),
+            ("another number of a node", "!7", "!12", []),
+            ("another order of functions", f"{over}\n{empty}", f"{empty}\n{over}", []),
             ("no mark and no value", empty, empty.replace("#1", "#2").replace(" #3", ""), []),
             ("no mark on a function with a value", "@over(float %0) #1", "@over(float %0) #2", ["over"]),
             ("no mark on a call with a value", '"round.dynamic") #3', '"round.dynamic")', ["over"]),
@@ -402,18 +411,22 @@ class DevSourceCheck(unittest.TestCase):
             ("a comparison", "oge", "ogt", ["over"]),
             ("a rounding", "round.dynamic", "round.tonearest", ["over"]),
             ("a table", "[float 1.0", "[float 2.0", ["table\\01"]),
-            ("a text", 'c"#2', 'c"#3', ["text"]),
+            ("a text like a group", 'c"#2', 'c"#3', ["text"]),
+            ("a text like a position", "!srcloc !9 2", "!srcloc !8 2", ["text"]),
+            ("a text with a mark", "2 strictfp34", "234 strictfp", ["text"]),
+            ("a text like a comment", "; x", "; y", ["text"]),
             ("a type", "[1 x i32]", "[2 x i32]", ["%struct.Row"]),
-            ("an attribute", "@sample() #2", "@sample() #1", []),
-            ("another attribute", "noinline \"use", "noinline memory(none) \"use", ["sample"]),
-            ("metadata", '!{!"float"', '!{!"int"', ["!7"]),
+            ("a mark on a declaration", "@sample() #2", "@sample() #1", []),
+            ("an attribute", "noinline \"use", "noinline memory(none) \"use", ["sample"]),
+            ("a range", "i32 0, i32 4", "i32 0, i32 8", ["over"]),
+            ("the order of assembly", order, "\n".join(reversed(order.split("\n"))), ["module asm"]),
+            ("assembly that is there twice", order, f"{order}\n{order}", ["module asm"]),
             ("a function on one side", "@empty", "@other", ["empty", "other"]),
         ):
             with self.subTest(change):
                 self.assertIn(old, MODULE)
-                kinds = {}
-                taken, plain = (strict_header.parts(text, kinds) for text in (MODULE.replace(old, new), MODULE))
-                self.assertEqual(named, [name for name, _ in strict_header.differences(taken, plain)])
+                found = strict_header.differences(MODULE.replace(old, new), MODULE)
+                self.assertEqual(named, [name for name, _ in found])
 
     def compare_strict(self):
         """Return the exit status, the findings and how many sources the strict header check compared."""

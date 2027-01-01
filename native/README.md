@@ -184,17 +184,18 @@ Most sources with `-frounding-math` share a header that is parsed with that opti
 second of processor time. The time that a source waits for its compile fell by between 1 and 11 seconds, measured over 32
 sources on a busy Mac, because it opens far fewer files.
 
-With a header Clang drops the strict mark of some library functions that hold no floating point value, and then
-inlines them differently. So these sources calculate the same as in a shipping build, but their machine code is not the
-same byte for byte. Use `macos-arm64` for a comparison of bytes and for times that stand for the shipped library.
+With a header Clang drops the strict mark of some library functions that hold no floating point value, and then optimizes
+them differently, mostly by inlining. So these sources calculate the same as in a shipping build, but their machine code
+is not the same byte for byte. Use `macos-arm64` for a comparison of bytes and for times that stand for the shipped
+library.
 
-[`check-native-strict-header.py`](scripts/check-native-strict-header.py) proves that only the inlining differs. It
-compiles every such source with and without its header and compares what Clang hands to its optimizer, letter by letter.
-Everything has to be the same, types, constants and attributes included. Only a function that holds no floating point
-value may have another strict mark. It takes the sources from the compile commands of the build, so a source that gets
-the option later is compared too, and it lists those that have the option and no header. It runs in the
-[nightly Mac run](../docs/CROSS-PLATFORM.md#nightly-mac-run), for every domain. By hand it takes a configured dev build,
-and the names of sources when not all of them are wanted:
+[`check-native-strict-header.py`](scripts/check-native-strict-header.py) holds that to such functions. It compiles every
+such source with and without its header and compares what Clang hands to its optimizer. Every function, constant, type
+and attribute has to be the same. Only a function that holds no floating point value may have another strict mark. It
+takes the sources from the compile commands of the build, so a source that gets the option later is compared too, and it
+lists those that have the option and no header. It runs for every domain in the [nightly Mac
+run](../docs/CROSS-PLATFORM.md#nightly-mac-run). By hand it takes a configured dev build. All sources take several
+minutes there, so name those that you changed:
 
 ```sh
 python3 -B scripts/check-native-strict-header.py src/worlddata/map/scene_foliage_capture.cpp
@@ -202,7 +203,7 @@ python3 -B scripts/check-native-strict-header.py src/worlddata/map/scene_foliage
 
 When it names a function and a source, take that source out of the header with
 `set_source_files_properties(<source> PROPERTIES SKIP_PRECOMPILE_HEADERS ON)` in its `CMakeLists.txt`, and never ignore
-the finding, because the local tests would calculate something other than the library that ships.
+the finding, because the local tests could then calculate something other than the library that ships.
 
 ### Deliberate faults
 

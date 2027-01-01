@@ -2074,6 +2074,8 @@ if(BUILD_TESTING)
         worlddata.MapScenePlantWindowAllocations worlddata.MapScenePlantWindowSeeds worlddata.MapScenePlantWindow
         worlddata.MapPlantChunkSummary worlddata.MapPreparedWindow worlddata.MapPreparedWindowAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    # CTest starts these two first, because otherwise the longest tests run alone at the end.
+    set_tests_properties(worlddata.MapSceneGenerationAllocations worlddata.MapScenePlantWindowAllocations PROPERTIES COST 100)
     foreach(fixture scene-foliage-kernel.tsv scene-plant-chunks.tsv scene-plant-keys.tsv scene-plant-window.tsv
             plant-chunk-summary.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"

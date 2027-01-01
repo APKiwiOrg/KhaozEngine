@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.ShaderBuild;
 /// <summary>Builds through the command line into a project cache of the test's own, or without one.</summary>
 public abstract class ShaderBundleCacheCase : IDisposable
 {
-    protected static readonly string PinsPath = Path.Combine(AppContext.BaseDirectory, "slangc.pins.json");
+    protected static readonly string PinsPath = PinnedCompiler.PinsPath;
     protected readonly string _folder = Path.Combine(Path.GetTempPath(), $"khaozengine-stage-cache-tests-{Guid.NewGuid():N}");
     protected string Cache => Path.Combine(_folder, "cache");
     protected static string ComputeManifest => Path.Combine(AppContext.BaseDirectory, "Fixtures", "compute", "programs.json");
@@ -16,12 +16,9 @@ public abstract class ShaderBundleCacheCase : IDisposable
     protected static byte[] BuildUncached(string manifest, string degree)
     {
         var pins = SlangcPins.Load(PinsPath);
-        return ShaderBundleBuilder.Build(manifest, ResolvePinnedCompiler(pins), pins.Version,
+        return ShaderBundleBuilder.Build(manifest, PinnedCompiler.Resolve().Executable, pins.Version,
             name => name == "KHAOZ_SHADER_BUILD_JOBS" ? degree : Environment.GetEnvironmentVariable(name), TextWriter.Null);
     }
-
-    protected static string ResolvePinnedCompiler(SlangcPins pins) =>
-        SlangcResolver.Resolve(pins, slangcOverride: null, SlangcResolver.DefaultCacheRoot());
 
     protected byte[] BuildCached(string manifest)
     {
@@ -45,6 +42,7 @@ public abstract class ShaderBundleCacheCase : IDisposable
             SharedStageStore.Variable => "off",
             _ => Environment.GetEnvironmentVariable(name),
         };
+        if (compiler is null) PinnedCompiler.RequireCached();
         string[] arguments = ["--manifest", manifest, "--out", output, "--pins", PinsPath, "--cache-dir", cache];
         if (strictDiagnostics) arguments = [.. arguments, "--strict-diagnostics", "true"];
         return Program.Run(arguments, TextWriter.Null, error, EnvironmentForBuild);

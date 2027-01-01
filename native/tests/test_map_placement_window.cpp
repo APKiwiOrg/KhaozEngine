@@ -238,6 +238,6 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
         ++count;
     }
     CHECK(overlapping_windows > 1);
-    CHECK(shared_roof_cells == 2);
-    CHECK(count == 103);
+    CHECK(shared_roof_cells == 3);
+    CHECK(count == 107);
 }

@@ -7,6 +7,7 @@
 #include "map_terrain_mesh_trace.hpp"
 #include "map_wide_ground.hpp"
 
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/folder_reading.hpp"
 #include "worlddata/map/folder_root.hpp"
 #include "worlddata/map/folder_scene_loads.hpp"
@@ -121,7 +122,7 @@ std::string ground_of(const map_effective_view& view, const scene_generation& ni
     }
     for (const auto& read : view.reads)
         out << "patch " << scene_patch_id(read.key) << ' ' << static_cast<int>(read.status) << ' ' << read.digest << ' '
-            << (read.payload != nullptr) << '\n';
+            << (read.payload != nullptr) << (read.aside ? " aside" : "") << '\n';
     for (const auto& empty : view.known_empty)
         if (!nine.patches_of(empty.surface_id).empty())
             out << "empty " << empty.surface_id << ' ' << empty.slots.min_x << ' ' << empty.slots.min_z << ' '
@@ -244,9 +245,8 @@ TEST_CASE("a terrain window of a map folder has the ground and the mesh of forma
                                 {63, 63, 65, 65}})
             compare_window(map, box, counts);
         for (const auto* row : map.nine->metadata())
-            if (row->key.kind == "Patch")
-                compare_window(map, {row->bounds.min_x, row->bounds.min_z, row->bounds.max_x, row->bounds.max_z},
-                               counts);
+            if (const auto& box = row->bounds; box && row->key.kind == "Patch")
+                compare_window(map, {box->min_x, box->min_z, box->max_x, box->max_z}, counts);
         CHECK(counts.equal > 0);
         MESSAGE(name << ": " << counts.equal << " equal, " << counts.with_ground << " with ground, " << counts.meshes
                      << " with a mesh, " << counts.later << " for a later step, at most " << counts.most.single
@@ -323,8 +323,9 @@ TEST_CASE("a map folder answers about its floors, patches and records as format 
             REQUIRE(row != nullptr);
             if (name != "yard" || entry->key.surface_id != "ledge")
                 CHECK(row->digest == entry->semantic_sha256);
-            CHECK(row->bounds.min_x == nine.row({"Patch", id})->bounds.min_x);
-            CHECK(row->bounds.max_z == nine.row({"Patch", id})->bounds.max_z);
+            const auto &box = filled(row->bounds), &same = filled(nine.row({"Patch", id})->bounds);
+            CHECK(box.min_x == same.min_x);
+            CHECK(box.max_z == same.max_z);
             for (const auto& record : entry->record_ids) {
                 CAPTURE(record);
                 // A source of its own, so that the name has to be looked up.
@@ -390,7 +391,7 @@ TEST_CASE("a patch of a map folder is touched by the same records as in format 9
             CAPTURE(id);
             if (id == "nothing")
                 continue;
-            const auto& box = map.nine->row({"Patch", id})->bounds;
+            const auto& box = filled(map.nine->row({"Patch", id})->bounds);
             const auto x = (box.min_x + box.max_x) / 2, z = (box.min_z + box.max_z) / 2;
             const auto alone = lists(*map.ten(), {x - 0.25, z - 0.25, x + 0.25, z + 0.25});
             REQUIRE(alone.contains(id));
@@ -401,6 +402,53 @@ TEST_CASE("a patch of a map folder is touched by the same records as in format 9
     }
     // The long wall crosses this patch, and neither the wall nor one of its two lines stands in a square beside it.
     CHECK(maps[3].ten()->record("long-wall").has_value());
+}
+
+TEST_CASE("a patch beside the window is read for its records, and nobody looks around it until it is asked about" *
+          doctest::test_suite("map_folder_window")) {
+    const map_trace::scratch_folder made;
+    const both_formats map(wide_ground(made.path, {{-4, -3}, {3, 2}}, true));
+    const auto ten = map.ten();
+    // The window lies over the middle patch, which the long wall crosses. One line of that wall stands in the other.
+    const auto scope = scope_of({10, 20, 29, 35}).surfaces;
+    const patch_key_view under{"floor", 0, -1}, beside{"floor", -2, -1};
+    const auto opened = [&](const scene_source& source) {
+        const std::array floors{source.surface("floor")};
+        auto session = source.ground()->open(scope, {.floors = floors});
+        REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(session));
+        return std::get<std::unique_ptr<acquisition_source>>(std::move(session));
+    };
+    const auto nine = opened(*map.nine), folder = opened(*ten);
+    for (auto* session : {nine.get(), folder.get()}) {
+        const auto found = session->find();
+        REQUIRE(std::holds_alternative<acquisition_discovery>(found.value));
+        CHECK(std::get<acquisition_discovery>(found.value).found.patches.size() == 1);
+        for (const auto key : {under, beside}) {
+            const auto read = session->read(key);
+            REQUIRE(std::holds_alternative<patch_answer>(read.value));
+            const auto meets = session->meets(*std::get<patch_answer>(read.value).patch);
+            REQUIRE(std::holds_alternative<bool>(meets));
+            CHECK(std::get<bool>(meets) == (key == under));
+        }
+    }
+    const auto touching = [](acquisition_source& session, patch_key_view key) {
+        const auto records = session.incidents(key);
+        const auto* rows = std::get_if<std::optional<std::span<const surface_incident_record>>>(&records);
+        REQUIRE((rows != nullptr && rows->has_value()));
+        std::set<std::string> names;
+        for (const auto& row : **rows)
+            names.insert(row.id);
+        return names;
+    };
+    const auto near = touching(*folder, under);
+    CHECK(near == touching(*nine, under));
+    CHECK(near.contains("long-wall"));
+    CHECK_FALSE(squares_of(*ten).contains({-3, 0}));
+    // The list of the other patch is a whole one as well, with the wall on its border.
+    const auto far = touching(*folder, beside);
+    CHECK(far == touching(*nine, beside));
+    CHECK(far.contains("wall_-3_0"));
+    CHECK(squares_of(*ten).contains({-3, 0}));
 }
 
 TEST_CASE("an answer does not depend on what was read before" * doctest::test_suite("map_folder_window")) {

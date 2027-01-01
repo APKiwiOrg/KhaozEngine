@@ -75,8 +75,11 @@ bool same_xz(scene_box first, scene_box second) noexcept {
 scene_box required_geometry(scene_box bounds, const scene_witness& witness, const scene_source& source) {
     for (const auto& key : witness.required)
         if (key.kind == "Patch" || key.kind == "Record" || key.kind == "Surface") {
-            if (const auto* row = source.row({key.kind, key.id}))
-                bounds = union_xz(bounds, row->bounds);
+            const auto* row = source.row({key.kind, key.id});
+            if (row == nullptr)
+                continue;
+            if (const auto& place = row->bounds; place)
+                bounds = union_xz(bounds, *place);
         }
     return bounds;
 }

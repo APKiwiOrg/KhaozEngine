@@ -168,7 +168,7 @@ public sealed class MapSceneSource
                 foreach (var group in input.BuildingIntent?.RoofGroups ?? []) AddRow(new("RoofGroup", group.Id), null, new MapPrefabRoofGroupChild(new(MapPrefabChildKind.RoofGroup, group.Id), group));
                 var fallback = groupBounds ?? new MapBox3(root.Bounds.MinX, double.NegativeInfinity, root.Bounds.MinZ,
                     root.Bounds.MaxX, double.PositiveInfinity, root.Bounds.MaxZ);
-                foreach (var key in ownerRows) if (double.IsNaN(rows[key].Bounds.MinX)) rows[key] = rows[key] with { Bounds = fallback };
+                foreach (var key in ownerRows) if (rows[key].Bounds is null) rows[key] = rows[key] with { Bounds = fallback };
                 owners.Add(id, new(id, storage, input, Array.AsReadOnly(ownerRows.ToArray())));
                 roofs.Name(expanded.Roofs, scan);
 
@@ -184,7 +184,7 @@ public sealed class MapSceneSource
                     if (!producing.TryAdd(key, id)) throw new MapDocumentException(MapDocumentRefusal.IdentityDuplicate, "Duplicate effective scene resource identity.") { OwnerId = id, EntityId = child.Key.Key, ChildKind = child.Key.Kind };
                     ownerRows.Add(key);
                     dependencyEdges.Add(key, dependencies);
-                    rows.Add(key, new(key, storage, bounds ?? new(double.NaN, 0, 0, 0, 0, 0), MapPrefabIdentity.ChildDigest(child)));
+                    rows.Add(key, new(key, storage, bounds, MapPrefabIdentity.ChildDigest(child)));
                 }
             }
 
@@ -246,19 +246,27 @@ public sealed class MapSceneSource
                 foreach (var dependency in dependencies)
                     if (producing.TryGetValue(dependency, out string? owner))
                     {
+                        // Rooms and links bring a group in, so it needs no place, and none that spans the ground between its rooms.
+                        foreach (var group in new[] { resource, dependency })
+                            if (group.Kind == "RoofGroup") rows[group] = rows[group] with { Bounds = null };
                         dependenciesByOwner[producing[resource]].Add(owner);
                         if (resource.Kind is "RoofLink" or "RoofGroup" or "Light" || resource.Kind == "Surface" &&
                             owners[producing[resource]].Input.Prefabs is not null)
                             dependenciesByOwner[owner].Add(producing[resource]);
                     }
-            // Non-geometric annotation groups get the finite reach of their referenced producers.
-            foreach (var pair in rows.ToArray())
-                if (pair.Key.Kind is "RoofLink" or "RoofGroup" or "Storey")
-                {
-                    MapBox3? b = null;
-                    foreach (var dependency in dependencyEdges[pair.Key]) if (rows.TryGetValue(dependency, out var row)) b = b?.Union(row.Bounds) ?? row.Bounds;
-                    if (b is { } box) rows[pair.Key] = pair.Value with { Bounds = box };
-                }
+            foreach (var (key, row) in rows.ToArray())
+                if (key.Kind == "RoofLink" && dependencyEdges[key].FirstOrDefault(dependency => dependency.Kind == "Placement") is { } roof && rows.TryGetValue(roof, out var placed))
+                    rows[key] = row with { Bounds = placed.Bounds };
+                else if (key.Kind == "RoofGroup" && row.Bounds is not null && NativeRooms(dependencyEdges[key]) is { } place)
+                    rows[key] = row with { Bounds = place };
+            MapBox3? NativeRooms(IReadOnlySet<MapSceneResourceKey> rooms)
+            {
+                MapBox3? place = null;
+                foreach (var entry in nativeEntries)
+                    if (entry.RecordIds.Any(id => rooms.Contains(new("Record", id))) && rows[MapSceneAcquisition.PatchKey(entry.Key)].Bounds is { } patch)
+                        place = place?.Union(patch) ?? patch;
+                return place;
+            }
             var foliageStorage = source.SceneDocument?.Tiles?.Foliage ?? source.Tiles.Foliage;
             var foliage = CaptureFoliage(root.Foliage, foliageStorage, assets, rows, scan, requiredAssets);
             CheckManifest(source.SceneDirectory, manifestDigest, scan);

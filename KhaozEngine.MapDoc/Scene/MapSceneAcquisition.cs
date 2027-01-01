@@ -130,7 +130,7 @@ internal static class MapSceneAcquisition
                 foreach (var key in owner.Resources)
                     if (key.Kind == "Surface" && data.ResourceDependencies.TryGetValue(key, out var deps) && deps.Any(d => d.Kind == "Surface" && data.NativeRefs.ContainsKey(d.Id)))
                     {
-                        var bounds = data.MetadataByKey[key].Bounds;
+                        var bounds = data.MetadataByKey[key].Bounds!.Value;
                         Discover(bounds, k => k.Kind == "Patch" && deps.Any(d => d.Id == data.NativePatches[k].Key.SurfaceId));
                     }
                 var enumeration = MapEffectiveResolutionKernel.Enumerate(owner.Input, data.Assets, metadataOnly: true);

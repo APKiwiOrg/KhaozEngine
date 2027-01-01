@@ -14,6 +14,11 @@ struct acquisition_record_order {
 
 using acquisition_keys = std::set<patch_key_view, surface_detail::key_less>;
 
+struct acquired_patch : patch_answer {
+    /// The window does not meet the patch. It was read for a record, for heights or for a bound.
+    bool aside = false;
+};
+
 class acquisition_window;
 
 class acquisition_facts {
@@ -24,13 +29,19 @@ class acquisition_facts {
     [[nodiscard]] const effective_surface* surface(std::string_view id) const noexcept;
     void add_surface(const effective_surface& value, bool borrowed_tags = false);
     void read(patch_answer answer, bool digest_vouched);
+    /// Takes a record of a read patch into the window. False when the window holds it already.
+    bool give(record_ref value);
+    void give_all(patch_key_view anchor);
+    void set_aside(patch_key_view anchor, bool aside);
     void empty(std::string_view id, surface_slot_rect slots);
     void unavailable(std::string_view what, patch_key_view anchor, surface_patch_status status);
-    [[nodiscard]] const patch_answer* read_at(patch_key_view anchor) const noexcept;
+    [[nodiscard]] const acquired_patch* read_at(patch_key_view anchor) const noexcept;
     [[nodiscard]] std::shared_ptr<const surface_patch> patch_owner(patch_key_view key) const noexcept;
     [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
     [[nodiscard]] std::uint64_t excluded_bytes() const noexcept;
     [[nodiscard]] bool has_record(record_ref value) const noexcept;
+    /// A record of a read patch, also when the window does not hold it.
+    [[nodiscard]] const topology_record* stored(record_ref value) const noexcept;
     [[nodiscard]] bool complete() const noexcept { return unavailable_.empty() && !search_ended_early_; }
     /// Keeps the word of a source that did not find everything, also when it names nothing that is unavailable.
     void end_search_early() noexcept { search_ended_early_ = true; }
@@ -49,6 +60,14 @@ class acquisition_facts {
         bool operator()(const space_unavailable& a, const space_unavailable& b) const noexcept;
     };
 
+    struct record_row {
+        patch_key_view anchor;
+        const topology_record* record;
+        bool held;
+    };
+
+    [[nodiscard]] const record_row* row_of(record_ref value) const noexcept;
+
     struct captured_surface {
         effective_surface row;
         std::vector<std::string_view> tags;
@@ -56,8 +75,8 @@ class acquisition_facts {
 
     std::set<std::string, ordinal_less> strings_;
     std::map<std::string_view, captured_surface, ordinal_less> surfaces_;
-    std::map<patch_key_view, patch_answer, surface_detail::key_less> reads_;
-    std::map<std::string_view, patch_key_view, ordinal_less> record_ids_;
+    std::map<patch_key_view, acquired_patch, surface_detail::key_less> reads_;
+    std::map<std::string_view, record_row, ordinal_less> record_ids_;
     std::map<std::string_view, const space_footprint*, ordinal_less> footprints_;
     std::set<space_empty_range, empty_order> empty_;
     std::set<space_unavailable, unavailable_order> unavailable_;

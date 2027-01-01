@@ -34,6 +34,7 @@ class posed_window final : public acquisition_window {
     }
 
     void publish(map_effective_view& view) const noexcept override { view.has_effective_context = true; }
+    bool places_buildings() const noexcept override { return true; }
     std::span<const space_storey> storeys() const noexcept override { return storeys_; }
 
     std::optional<space_pose> record_pose(std::string_view id) const noexcept override {

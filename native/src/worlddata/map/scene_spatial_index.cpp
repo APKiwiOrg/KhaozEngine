@@ -1,11 +1,13 @@
 #include "scene_spatial_index.hpp"
 
 #include "answer_errors.hpp"
+#include "filled.hpp"
 
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -31,8 +33,8 @@ class scene_spatial_index::builder {
             for (std::size_t i = 0; i < rows.size(); ++i)
                 rows[i] = i;
             std::ranges::sort(rows, [&](std::size_t left, std::size_t right) {
-                const auto a = centre(source[left]->bounds, axis);
-                const auto b = centre(source[right]->bounds, axis);
+                const auto a = centre(filled(source[left]->bounds), axis);
+                const auto b = centre(filled(source[right]->bounds), axis);
                 return a == b ? scene_key_less{}(source[left]->key, source[right]->key) : a < b;
             });
         }
@@ -40,9 +42,9 @@ class scene_spatial_index::builder {
 
     void add(std::size_t first, std::size_t end) {
         const auto count = end - first;
-        auto bounds = source_[ordered_[0][first]]->bounds;
+        auto bounds = filled(source_[ordered_[0][first]]->bounds);
         for (auto index = first + 1; index < end; ++index)
-            bounds = scene_union(bounds, source_[ordered_[0][index]]->bounds);
+            bounds = scene_union(bounds, filled(source_[ordered_[0][index]]->bounds));
         const auto index = output_.nodes_.size();
         output_.nodes_.push_back({bounds, output_.rows_.size(), count, 0});
         if (count <= 8) {
@@ -80,9 +82,12 @@ void scene_spatial_index::build(std::span<const scene_resource* const> rows) {
     const fp::FpScope scope;
     nodes_.clear();
     rows_.clear();
-    if (!rows.empty()) {
-        rows_.reserve(rows.size());
-        builder(*this, rows).add(0, rows.size());
+    std::vector<const scene_resource*> placed;
+    placed.reserve(rows.size());
+    std::ranges::copy_if(rows, std::back_inserter(placed), [](const auto* row) { return row->bounds.has_value(); });
+    if (!placed.empty()) {
+        rows_.reserve(placed.size());
+        builder(*this, placed).add(0, placed.size());
     }
 }
 
@@ -107,7 +112,7 @@ void scene_spatial_index::visit(std::size_t index, scene_box box, scene_row_filt
         return;
     }
     for (const auto* row : std::span(rows_).subspan(current.start, current.count))
-        if (touches(box, row->bounds) && filter.accepts(filter.context, *row)) {
+        if (touches(box, filled(row->bounds)) && filter.accepts(filter.context, *row)) {
             if (matches.size() >= maximum)
                 throw limit_reached(refusal(refusal_reason::work_capacity_exceeded)
                                         .budget("MaxSelectedResources")

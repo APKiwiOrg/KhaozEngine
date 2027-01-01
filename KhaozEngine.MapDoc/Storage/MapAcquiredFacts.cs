@@ -21,14 +21,21 @@ internal sealed class MapAcquiredFacts
     readonly HashSet<MapUnavailable> _unavailable = new();
     internal (int Reads, int RecordIds, int Empty, int Unavailable) CapacitiesForTests =>
         (_reads.EnsureCapacity(0), _recordIds.EnsureCapacity(0), _empty.EnsureCapacity(0), _unavailable.EnsureCapacity(0));
-    readonly record struct RecordRow(int Read, int Index);
+    // The complement of the index marks a record that lies in a read patch and that the window does not hold.
+    readonly record struct RecordRow(int Read, int Index)
+    {
+        internal bool Held => Index >= 0;
+        internal int Place => Held ? Index : ~Index;
+    }
+    readonly HashSet<MapPatchKey> _aside = new();
+    int _held;
     [ThreadStatic] static long t_recordSteps;
     internal static long ThreadRecordSteps => t_recordSteps;
     long _readBytes, _recordBytes, _emptyBytes, _unavailableBytes;
     bool _searchEndedEarly;
     internal long ContainerBytes => checked((Unsafe.SizeOf<MapPatchKey>() + 32L) * _reads.EnsureCapacity(0) +
         (Unsafe.SizeOf<string>() + Unsafe.SizeOf<RecordRow>() + 24L) * _recordIds.EnsureCapacity(0) + 32L * (_empty.EnsureCapacity(0) + _unavailable.EnsureCapacity(0)) +
-        64L * _reads.Count + _surfaces.Values.Sum(s => 192L + 8L * (s.IndoorSpan?.DomainTags.Count ?? 0)));
+        32L * _aside.EnsureCapacity(0) + 64L * _reads.Count + _surfaces.Values.Sum(s => 192L + 8L * (s.IndoorSpan?.DomainTags.Count ?? 0)));
 
     internal IEnumerable<MapPatchRead> Reads => _reads.Values.OrderBy(r => r.Key);
     internal IEnumerable<MapSurfaceRef> Surfaces => _surfaces.Values;
@@ -37,8 +44,9 @@ internal sealed class MapAcquiredFacts
     internal IEnumerable<MapCoveredRange> KnownEmpty => _empty.OrderBy(r => r.SurfaceId, StringComparer.Ordinal)
         .ThenBy(r => r.Slots.MinZ).ThenBy(r => r.Slots.MinX).ThenBy(r => r.Slots.MaxZExclusive).ThenBy(r => r.Slots.MaxXExclusive);
     internal IEnumerable<MapUnavailable> Unavailable => _unavailable.OrderBy(r => r.Key).ThenBy(r => r.What, StringComparer.Ordinal).ThenBy(r => r.Status);
-    internal int RecordCount => _recordIds.Count;
-    internal IEnumerable<MapRecordRef> Records => _recordIds.Select(row => new MapRecordRef(row.Key, _reads.GetAt(row.Value.Read).Key))
+    internal int SurfaceCount => _surfaces.Count;
+    internal int RecordCount => _held;
+    internal IEnumerable<MapRecordRef> Records => _recordIds.Where(row => row.Value.Held).Select(row => new MapRecordRef(row.Key, _reads.GetAt(row.Value.Read).Key))
         .OrderBy(r => r.Anchor).ThenBy(r => r.Id, StringComparer.Ordinal);
     internal bool Complete => _unavailable.Count == 0 && !_searchEndedEarly;
     /// <summary>Keeps the word of a source that did not find everything, also when it names nothing that is unavailable.</summary>
@@ -71,7 +79,7 @@ internal sealed class MapAcquiredFacts
         IndoorSpan = surface.IndoorSpan is { } span ? span with { DomainTags = Array.AsReadOnly(span.DomainTags.ToArray()) } : null,
     };
     /// <summary>Takes one read in. <paramref name="digest"/> is that of exactly this payload object, from its engine owner.</summary>
-    internal void AddRead(MapPatchRead read, bool ownsPayload = false, string? digest = null)
+    internal void AddRead(MapPatchRead read, bool ownsPayload = false, string? digest = null, bool holdsRecords = false)
     {
         ValidateKey(read.Key);
         if (!Enum.IsDefined(read.Status) || read.PagesRead < 0 || _reads.ContainsKey(read.Key))
@@ -111,7 +119,7 @@ internal sealed class MapAcquiredFacts
             {
                 MapTopologyRecord record = read.Patch.Records[i];
                 if (workspace is not null) MapPreparationCollections.Dictionary(_recordIds, workspace, ref _recordBytes);
-                if (!_recordIds.TryAdd(record.Id, new(_reads.Count, i)))
+                if (!_recordIds.TryAdd(record.Id, new(_reads.Count, holdsRecords ? i : ~i)))
                     throw new MapDocumentException(MapDocumentRefusal.IdentityDuplicate, "duplicate acquired record id")
                     { RecordId = record.Id, Patch = read.Key, FieldPath = nameof(record.Id) };
             }
@@ -119,6 +127,7 @@ internal sealed class MapAcquiredFacts
         else if (read.Patch is not null) throw new MapDocumentException(MapDocumentRefusal.AcquisitionContractMismatch, "unavailable patch carries a payload")
         { Patch = read.Key, PatchStatus = read.Status, FieldPath = nameof(read.Patch) };
         _reads.Add(read.Key, read);
+        if (holdsRecords) _held += read.Patch?.Records.Count ?? 0;
         if (read.Status == MapPatchStatus.KnownEmpty) AddEmpty(new(read.Key.SurfaceId, MapSurfaceAcquisitionRead.KeyRange(read.Key)));
         else if (read.Status != MapPatchStatus.Present) AddUnavailable("patch", read.Key, read.Status);
     }
@@ -148,15 +157,40 @@ internal sealed class MapAcquiredFacts
     internal MapPatchStatus Status(MapPatchKey key) => _reads.TryGetValue(key, out MapPatchRead? read) ? read.Status : MapPatchStatus.Unloaded;
     internal MapSurfacePatch? OwnedPatch(MapPatchKey key) => _reads.TryGetValue(key, out MapPatchRead? read) ? read.Patch : null;
     internal bool HasRecord(MapRecordRef reference) => TryRecord(reference, out _, out _);
+    /// <summary>Takes a record of a read patch into the window, once. False when the window holds it already.</summary>
+    internal bool Give(MapRecordRef reference)
+    {
+        var row = _recordIds[reference.Id];
+        if (row.Held) return false;
+        _recordIds[reference.Id] = row with { Index = row.Place };
+        _held++;
+        return true;
+    }
+    internal void GiveAll(MapPatchKey key)
+    {
+        foreach (MapTopologyRecord record in OwnedPatch(key)!.Records) Give(new(record.Id, key));
+    }
+    /// <summary>A record of a read patch, also when the window does not hold it.</summary>
+    internal MapTopologyRecord? Stored(MapRecordRef reference) =>
+        _reads.TryGetValue(reference.Anchor, out var read) && _recordIds.TryGetValue(reference.Id, out var row) && ReferenceEquals(_reads.GetAt(row.Read).Value, read)
+            ? read.Patch!.Records[row.Place] : null;
+    /// <summary>Marks a patch that the window does not meet. It was read for a record, for heights or for a bound.</summary>
+    internal void SetAside(MapPatchKey key, bool aside)
+    {
+        if (aside) _aside.Add(key);
+        else _aside.Remove(key);
+    }
+    internal bool IsAside(MapPatchKey key) => _aside.Contains(key);
 
     // Injects the invalid enum after snapshot admission so coverage's defensive validation is reachable.
     internal void InjectInvalidSpaceKindForTests(MapRecordRef reference, MapSpaceKind kind)
     {
         var records = OwnedPatch(reference.Anchor)!.Records;
-        int index = _recordIds[reference.Id].Index;
+        int index = _recordIds[reference.Id].Place;
         records[index] = ((MapSpaceDoc)records[index]) with { Kind = kind };
     }
-    internal IEnumerable<MapTopologyRecord> OwnedRecords => Reads.Where(r => r.Patch is not null).SelectMany(r => r.Patch!.Records);
+    internal IEnumerable<MapTopologyRecord> OwnedRecords => Reads.SelectMany(r => HeldRecords(r.Key));
+    internal IEnumerable<MapTopologyRecord> HeldRecords(MapPatchKey key) => OwnedPatch(key)?.Records.Where(r => _recordIds[r.Id].Held) ?? [];
 
     internal MapPatchRead CopyPatch(MapPatchKey key) => _reads.TryGetValue(key, out MapPatchRead? read) &&
         read.Status is MapPatchStatus.Present or MapPatchStatus.KnownEmpty
@@ -183,6 +217,11 @@ internal sealed class MapAcquiredFacts
             t_recordSteps++;
             if (_recordIds.TryGetValue(id, out var row) && ReferenceEquals(_reads.GetAt(row.Read).Value, read))
             {
+                if (!row.Held)
+                {
+                    status = MapPatchStatus.Unloaded;
+                    return false;
+                }
                 record = patch.Records[row.Index];
                 return true;
             }
@@ -193,10 +232,10 @@ internal sealed class MapAcquiredFacts
     internal MapTopologyRecord? RecordById(string id)
     {
         t_recordSteps++;
-        return id is not null && _recordIds.TryGetValue(id, out var row)
+        return id is not null && _recordIds.TryGetValue(id, out var row) && row.Held
             ? _reads.GetAt(row.Read).Value.Patch!.Records[row.Index] : null;
     }
     internal IEnumerable<MapTopologyRecord> CopyRecords(MapPatchKey key) => OwnedPatch(key) is { } patch
-        ? Array.AsReadOnly(patch.Clone().Records.OrderBy(r => r.Id, StringComparer.Ordinal).ToArray())
+        ? Array.AsReadOnly(patch.Clone().Records.Where(r => _recordIds[r.Id].Held).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray())
         : Array.Empty<MapTopologyRecord>();
 }

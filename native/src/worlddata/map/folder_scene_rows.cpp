@@ -1,6 +1,7 @@
 #include "folder_scene_rows.hpp"
 
 #include "answer_errors.hpp"
+#include "filled.hpp"
 #include "folder_refusal.hpp"
 #include "patch_storage.hpp"
 #include "refusal_error.hpp"
@@ -510,7 +511,7 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::touching(scene_b
         patches += ground_here->patches.size();
         list_room(list_bytes<square_place>(rows) + list_bytes<const folder_patch*>(patches));
         for (const auto& patch : ground_here->patches)
-            if (touches(box, patch->resource.bounds))
+            if (touches(box, filled(patch->resource.bounds)))
                 found.push_back(patch.get());
     }
     return found;
@@ -538,7 +539,7 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::around(std::span
         surface_slot_rect cells{};
         require(patch_cells(patch->patch.data(), cells));
         add_squares(homes_of(*std::get<const map_surface*>(floor), slots_of(cells)));
-        add_squares(squares_touched(patch->resource.bounds));
+        add_squares(squares_touched(filled(patch->resource.bounds)));
     }
     each_once(squares);
     const auto whole = squares.size();

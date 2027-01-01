@@ -429,6 +429,9 @@ class search_that_ends_early final : public acquisition_source {
     incidents(patch_key_view key) noexcept override {
         return source_->incidents(key);
     }
+    [[nodiscard]] lattice_result<bool> meets(const surface_patch& patch) noexcept override {
+        return source_->meets(patch);
+    }
     [[nodiscard]] const acquisition_reservations& reserved() const noexcept override { return reserved_; }
     [[nodiscard]] std::int32_t pages_read() const noexcept override { return source_->pages_read(); }
 
@@ -441,7 +444,7 @@ class search_that_ends_early final : public acquisition_source {
 } // namespace
 
 TEST_CASE("effective and composed windows reproduce managed facts and rooms" * doctest::test_suite("map_effective")) {
-    compare("effective-windows.tsv", 59);
+    compare("effective-windows.tsv", 66);
 }
 
 TEST_CASE("seeded posed windows share allowances and facts" * doctest::test_suite("map_effective_seeds")) {

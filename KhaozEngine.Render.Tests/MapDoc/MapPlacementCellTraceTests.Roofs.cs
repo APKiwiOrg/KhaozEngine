@@ -43,6 +43,7 @@ public sealed partial class MapPlacementCellTraceTests
         var thrice = Map("thrice", [Tree(1011)], [Building(900), Building(1010, "home", "door")], [new(1005, 1015), new(895, 1015)]);
         yield return Named(thrice, MapPrefabReferenceScope.World);
         yield return Named(Map("scope", [Door(1010)], [Building(900)], [new(1005, 1015)]), MapPrefabReferenceScope.Local);
+        yield return Linked(Map("linked", [Door(1010), Tree(1011)], [Building(900)], [new(1005, 1015), new(895, 1015)]));
 
         static MapPlacement Door(float x, string id = "door") => new() { Id = id, Kind = "door", AssetId = "ordinary-tree", X = x, Y = 1, Z = .5f };
         static MapPlacement Tree(float x) => new() { Id = FormattableString.Invariant($"tree-{x}"), Kind = "prop", AssetId = "tree", X = x, Y = 1, Z = .5f };
@@ -50,6 +51,12 @@ public sealed partial class MapPlacementCellTraceTests
         {
             map.Doc.BuildingIntent = new(1, [], [], [], []) { Roofs = [new(scope, MapPrefabChildKind.Placement, "door")] };
             return map;
+        }
+        // As after a building is unpacked, its link stands in the map. The group has a hall on each side of the first window.
+        static (string, MapDocument, Slice[]) Linked((string, MapDocument Doc, Slice[]) map)
+        {
+            map.Doc.BuildingIntent = FarRoomFixtures.Add(map.Doc, "leaf", 14, 17);
+            return map with { Doc = MapDocumentFile.LoadText(MapDocumentFile.SaveText(map.Doc)) };
         }
         MapPrefabInstance Building(float x, string id = "distant", string leaf = "leaf") => building with
         {

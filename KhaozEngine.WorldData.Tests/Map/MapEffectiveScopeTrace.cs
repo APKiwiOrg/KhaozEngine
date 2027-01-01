@@ -11,6 +11,7 @@ using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Primitives;
+using KhaozEngine.Tests.MapDoc.Storage;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
@@ -50,6 +51,19 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
             poses["Surface:" + row.Id] = new(0, 0, 0, 0.17, 0.00000001);
         var context = new MapEffectiveContext(source.Document.Surfaces, poses, new string('e', 64));
         scenes.Add("collapsed", new(source.Map, source.Document, context));
+    }
+
+    /// <summary>Rows of ground whose strips, links and rooms stand in patches that a window at the western end does not meet.</summary>
+    static void MakeGroundScenes(Dictionary<string, Scene> scenes)
+    {
+        var document = WindowGroundFixtures.Document();
+        var ground = document.Surfaces;
+        var storeys = document.BuildingIntent!.Storeys;
+        scenes.Add("ground", new("cave", scenes["cave"].Document, new MapEffectiveContext(ground, new Dictionary<string, MapEffectiveTransform>(), new string('e', 64), storeys)));
+        var pose = new MapEffectiveTransform(10, 0.5, 20, 0.25, 2);
+        var poses = ground.AllRecords().Select(r => MapEffectiveContext.Key(MapPrefabChildKind.Record, r.Id))
+            .Append(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "ground")).ToDictionary(key => key, _ => pose, System.StringComparer.Ordinal);
+        scenes.Add("ground-turned", new("cave", scenes["cave"].Document, new MapEffectiveContext(ground, poses, new string('f', 64), storeys)));
     }
 
     static void MakeIncidentScene(Dictionary<string, Scene> scenes)

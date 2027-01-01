@@ -162,7 +162,8 @@ class opening_sources {
         const auto [patch, inserted] = records_.try_emplace(index);
         if (inserted)
             for (const auto& row : acquired->payload->data().records)
-                patch->second.try_emplace(row.id, std::get_if<horizontal_opening>(&row.value));
+                if (view.holds(*acquired, row.id))
+                    patch->second.try_emplace(row.id, std::get_if<horizontal_opening>(&row.value));
         const auto found = patch->second.find(reference.id);
         return found == patch->second.end() ? nullptr : found->second;
     }

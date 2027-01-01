@@ -4760,7 +4760,11 @@ the files with `KE_MAP_SESSION_OUTPUT`.
 
 [Scoped acquisition](src/worlddata/map/scoped_acquisition.hpp) asks a pinned session to discover a
 window, then follows record references by depth, anchor and ordinal ID. Only an unread anchor
-charges the record depth and read allowances. It captures the surfaces used by geometry and follows
+charges the record depth and read allowances. [`window_expansion`](src/worlddata/map/window_expansion.hpp)
+chooses the records: a patch that the window meets gives all of them and asks what touches it, and any
+other patch gives only what the window needs. Such a patch is `space_patch_read::aside`. Its payload is
+whole, `map_effective_view::holds` tells which of its records count, and the terrain mesh takes its paint
+for the fade and none of its faces. The acquisition captures the surfaces used by geometry and follows
 paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
 An unposed footprint skips cells outside the exact touching range when every corner of its slot is
@@ -4895,6 +4899,9 @@ verified collision or selection resource. The traversal checks counts against re
 uses a fixed 16-level compound stack and retains no vertices. Opaque resources give zero reach.
 Dependency visitation preserves declared order and repetitions. A light, marker or water body with an entry in
 `nativeResourceTransforms`, as an unpacked building leaves it, is found at its transformed place.
+A roof link is found at its roof. A roof group has no bounds as soon as a link or a building of one of
+its rooms can bring it in, and `scene_resource::bounds` is empty. Any other group is found at the patches
+of its rooms, or everywhere when it has none.
 
 The scene scan accounts for rows, total and per-resource memberships, scanned bytes and metadata
 bytes in the managed order. Surface metadata reads only directory and index pages. Stored pages
@@ -7627,6 +7634,9 @@ that are missing. `folder_scene_loads::settled` loads them and asks again, so a 
 squares of a window come in one go with the first question about a box. Every file goes through that class, and it ends a
 window in one place: a damaged file is `corrupt`, a save that ran is `stale`, too little room is `capacity_exceeded`
 with `MaxFolderBytes`. After `end_reading` every load is refused.
+
+What touches the patches under a window is looked up for all of them at once. A patch beside the window is read for one
+record, and the squares around it are loaded only when somebody asks what touches it.
 
 `read_squares` lists each square that a window took something from, with the parts in the order of the digests, and
 `searched` the rectangles in which it looked. A square that is not there is in no list of squares but in such a

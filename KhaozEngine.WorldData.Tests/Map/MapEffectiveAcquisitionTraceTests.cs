@@ -44,6 +44,7 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
                 MakeTurnedScene(scenes, seed);
             MakeCollapsedScene(scenes);
             MakeIncidentScene(scenes);
+            MakeGroundScenes(scenes);
             Contexts(scenes);
             Write("effective-windows.tsv", Directed(), scenes, directory.FullName);
             Write("effective-window-seeds.tsv", Seeded(), scenes, directory.FullName);
@@ -85,6 +86,13 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
             yield return new(id, false, true, [0, -4, 12, 8], [256, 32, 0, 0]);
         }
         yield return new("collapsed", false, false, [-4, -4, 4, 4], [256, 32, 128, 8]);
+        yield return new("ground", false, false, [0, 0, 1, 1], [256, 32, 128, 8]);
+        yield return new("ground", false, false, [0, 0, 1, 3], [256, 32, 128, 8]);
+        yield return new("ground", false, false, [400, 0, 401, 1], [256, 32, 128, 8]);
+        yield return new("ground", false, false, [0, 0, 1, 1], [256, 32, 128, 0]);
+        yield return new("ground", false, false, [0, 0, 1, 1], [4, 32, 128, 8]);
+        yield return new("ground-turned", false, false, [11, 20, 13, 22], [256, 32, 128, 8]);
+        yield return new("ground-turned", false, false, [11, 20, 13, 26], [256, 32, 128, 8]);
         yield return new("incidence", true, true, [64, 0, 65, 1], [256, 32, 128, 8]);
         for (int patches = 1; patches <= 10; patches++)
             yield return new("incidence", true, true, [64, 0, 65, 1], [patches, 32, 128, 8]);

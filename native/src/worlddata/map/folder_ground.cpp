@@ -71,6 +71,7 @@ class folder_session final : public acquisition_source {
     lattice_result<std::optional<effective_surface>> surface(std::string_view id) noexcept override;
     lattice_result<std::optional<std::span<const surface_incident_record>>>
     incidents(patch_key_view key) noexcept override;
+    lattice_result<bool> meets(const surface_patch& patch) noexcept override;
 
   private:
     using candidates = std::map<patch_key_view, const folder_patch*, surface_detail::key_less>;
@@ -79,8 +80,11 @@ class folder_session final : public acquisition_source {
     void find_on(const map_surface& floor, const membership_rect& world, candidates& found, found_patches& result);
     void reserve(patch_key_view key);
     [[nodiscard]] patch_answer payload(const folder_patch& patch);
-    /// Finds what touches every patch that this session has given and that nobody has asked about yet.
-    void find_touching();
+    /// The rule of the search for one patch, without its filters.
+    [[nodiscard]] bool under_window(const surface_patch& patch);
+    /// Finds what touches the asked patch and every other one under the window that this session has given and that
+    /// nobody has asked about yet. Nobody asks about a patch beside the window.
+    void find_touching(const surface_page_key& wanted);
 
     std::shared_ptr<folder_scene_loads> loads_;
     std::vector<surface_role> roles_;
@@ -249,14 +253,32 @@ lattice_result<std::optional<effective_surface>> folder_session::surface(std::st
     });
 }
 
-void folder_session::find_touching() {
+bool folder_session::under_window(const surface_patch& patch) {
+    const auto id = patch.data().key.surface_id;
+    const auto* floor = loads_->settled([&](folder_scene_rows& rows) { return rows.surface(id); });
+    if (floor == nullptr)
+        reject(refusal(reason::reference_missing).surface_id(id).field_path("Surface"));
+    membership_rect world{};
+    surface_slot_rect near{}, own{};
+    require(scope_rectangle(scope_, world));
+    require(window_cells(world, floor->ground.frame, near));
+    require(patch_cells(patch.data(), own));
+    return own.overlaps(near);
+}
+
+lattice_result<bool> folder_session::meets(const surface_patch& patch) noexcept {
+    return answered<bool>([&] { return under_window(patch); });
+}
+
+void folder_session::find_touching(const surface_page_key& wanted) {
+    const auto is_asked = [&](const surface_page_key& name, const surface_patch& patch) {
+        return !touching_.contains(name) && (name == wanted || under_window(patch));
+    };
     std::vector<const folder_patch*> asked;
     asked.reserve(served_.size());
     for (const auto& [name, patch] : served_)
-        if (!touching_.contains(name))
+        if (is_asked(name, patch->patch))
             asked.push_back(patch);
-    if (asked.empty())
-        return;
     const auto near = loads_->settled([&](folder_scene_rows& rows) { return rows.around(asked); });
     std::size_t rows = 0;
     for (const auto* patch : near)
@@ -272,7 +294,8 @@ void folder_session::find_touching() {
     for (std::size_t place = 0; place < records.patches().size(); ++place) {
         const auto key = records.patches()[place]->data().key;
         const surface_page_key name{std::string(key.surface_id), key.slot_x, key.slot_z};
-        if (!served_.contains(name) || touching_.contains(name))
+        // The squares around any other patch were not read, so a list for it would have gaps.
+        if (!served_.contains(name) || !is_asked(name, *records.patches()[place]))
             continue;
         std::uint64_t bytes = incidents[place].size() * sizeof(surface_incident_record);
         for (const auto row : incidents[place])
@@ -293,8 +316,8 @@ folder_session::incidents(patch_key_view key) noexcept {
     using rows = std::optional<std::span<const surface_incident_record>>;
     return answered<rows>([&]() -> rows {
         const surface_page_key name{std::string(key.surface_id), key.slot_x, key.slot_z};
-        if (served_.contains(name))
-            find_touching();
+        if (served_.contains(name) && !touching_.contains(name))
+            find_touching(name);
         const auto found = touching_.find(name);
         return found == touching_.end() ? rows{} : rows(found->second);
     });

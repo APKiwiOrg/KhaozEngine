@@ -154,6 +154,15 @@ class effective_session final : public acquisition_source {
         });
     }
 
+    lattice_result<bool> meets(const surface_patch& patch) noexcept override {
+        return guarded_effective<bool>([&] {
+            membership_rect window{};
+            require(scope_rectangle(scope_, window));
+            const auto* bound = data_->patch(patch.data().key);
+            return bound && window.touches(bound->bounds);
+        });
+    }
+
   private:
     void reserve(patch_key_view key) {
         if (reserved_.contains(key))

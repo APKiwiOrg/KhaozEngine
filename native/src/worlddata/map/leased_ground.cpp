@@ -44,6 +44,9 @@ class leased_session final : public acquisition_source {
     incidents(patch_key_view key) noexcept override {
         return session_->incidents(key);
     }
+    lattice_result<bool> meets(const surface_patch& patch) noexcept override {
+        return native_patch_meets(*session_, patch);
+    }
     const acquisition_reservations& reserved() const noexcept override { return session_->reserved(); }
     std::int32_t pages_read() const noexcept override { return session_->pages_read(); }
     bool vouches_for_patch_digests() const noexcept override { return true; }

@@ -34,6 +34,19 @@ internal static class MapSurfaceReferences
         MapSpaceFootprint footprint => new[] { footprint.Space }.Concat(new[] { footprint.Lower.Opening, footprint.Upper.Opening }.OfType<MapRecordRef>()),
         _ => Array.Empty<MapRecordRef>(),
     };
+    /// <summary>The surfaces whose lattices hold the shape of a record.</summary>
+    internal static IEnumerable<string> Surfaces(MapTopologyRecord record) => record switch
+    {
+        MapBoundaryChain chain => (chain.SourcePatch is { } source ? new[] { source.SurfaceId } : [])
+            .Concat(chain.Vertices.Select(v => v.Vertex.SurfaceId)),
+        MapSurfaceSeam seam => new[] { seam.First.Patch.SurfaceId, seam.Second.Patch.SurfaceId, seam.First.From.SurfaceId,
+                seam.First.To.SurfaceId, seam.Second.From.SurfaceId, seam.Second.To.SurfaceId }
+            .Concat(seam.Pairs.SelectMany(p => new[] { p.First.SurfaceId, p.Second.SurfaceId })),
+        MapCavePortal portal => portal.Interval.Select(v => v.SurfaceId),
+        MapHorizontalOpening opening => [opening.Patch.SurfaceId],
+        MapSpaceFootprint footprint => [footprint.Lattice.SurfaceId],
+        _ => [],
+    };
     internal static IReadOnlyList<string> Spaces(MapSurfaceSet set, MapSurfacePatch patch, IReadOnlyList<MapRecordRef> incident)
     {
         var records = patch.Records.Concat(incident.Select(r => set.TryGetRecord(r, out MapTopologyRecord? record) ? record : null).OfType<MapTopologyRecord>());

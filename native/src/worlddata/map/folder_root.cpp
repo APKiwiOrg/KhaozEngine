@@ -2,9 +2,12 @@
 
 #include "folder_refusal.hpp"
 #include "folder_row_form.hpp"
+#include "map_json.hpp"
 
 #include <array>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace khaoz::worlddata::map {
@@ -70,9 +73,27 @@ std::string root_text(const canonical_object& settings) {
     return text.append("}");
 }
 
+/// The kernel counts the samples of a raster from 0, so the plants of any other raster would stand in the wrong place.
+void refuse_grown_rasters(const folder_settings& settings) {
+    for (const auto& layer : settings.layers()) {
+        const canonical_object row(layer.row);
+        for (const std::string_view member : {"firstX", "firstZ"}) {
+            const auto first = canonical_int64(row.at(member));
+            if (first == 0)
+                continue;
+            folder_failure answer{folder_fault::raster_start, {folder_kind::settings}};
+            answer.number = first;
+            answer.names = std::make_shared<const failure_names>(
+                failure_names{{"plantLayer", canonical_decoded(layer.id)}, {{"member", std::string(member)}}});
+            throw folder_refused(std::move(answer));
+        }
+    }
+}
+
 } // namespace
 
 std::shared_ptr<const map_root> root_of_settings(const folder_settings& settings, folder_budget& budget) {
+    refuse_grown_rasters(settings);
     budget_scope charged(budget);
     // The text is built once, and the reader keeps it beside the values.
     const auto bytes = row_form::typed_bytes(settings.retained_bytes());

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "foliage_pack_source.hpp"
+#include "foliage_density_source.hpp"
 #include "scene_demand.hpp"
 
 namespace khaoz::worlddata::map {
@@ -8,6 +8,8 @@ namespace khaoz::worlddata::map {
 struct scene_foliage_chunk_request {
     std::string_view layer_id;
     foliage::coord key;
+    /// The layer as the plan of a window describes it, or null for the one of the source.
+    const foliage::layer* layer = nullptr;
 };
 
 struct scene_foliage_layer {

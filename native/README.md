@@ -7793,9 +7793,9 @@ The digests copy the exact bytes of the rows and never write a value again. A pl
 format and gets `kemap/foliage-batch/3`.
 
 A window asks a `scene_source`, and its readers do not know the format. `scene_generation` answers for format 9 and
-`folder_scene_source` for a map folder. **So far a folder answers about everything but plants:** a question about them is
-refused with the operation `FolderScene`, never answered as if nothing was there. No product uses a folder yet, and
-`compare_manifest` does not look whether a save ran.
+`folder_scene_source` for a map folder. **Two questions are still refused in a folder,** with the operation `FolderScene`
+and never answered as if nothing was there: the pose of something that is neither a floor nor a record, and all patches
+of a floor of `map.json`. No product uses a folder yet, and `compare_manifest` does not look whether a save ran.
 
 `folder_scene_rows` never loads. What nobody has read is the answer `not_loaded`, with the squares, reach pages or names
 that are missing. `folder_scene_loads::settled` loads them and asks again, so a reader sees only complete answers. The
@@ -7804,7 +7804,8 @@ it, and no ring of squares is read in advance: on three made-up maps every fifth
 Every file goes through that class, and it ends a window in one place: a damaged file is `corrupt`, a save that ran is
 `stale`, too little room is `capacity_exceeded` with `MaxFolderBytes`, and no memory is `out_of_memory`. From then on
 every question gets the same end, because something can have been kept in part. After `end_reading` every load is
-refused.
+refused. Every load also checks the numbers of the squares that it has brought against those of all squares before them,
+so a number that stands twice ends the window whoever brings the second one.
 Every question can be the first one that has to read, also the one for the roofs when the owners are merged. So nothing
 between a question and the end of its window is `noexcept`, and the window ends with the reason of its source.
 
@@ -7815,6 +7816,22 @@ brings the thing.
 
 A name leads to its square through the `ref` row of a square that has been read, and only without one through the pages
 of the names. A window of format 9 gives every storey of the map, and one of a folder only those that its records name.
+
+The density of the plants stands in one file for each layer and region, and a file is read when somebody asks for a chunk
+in it. A chunk belongs to the region of its first corner, so a window asks the region beside it too when a plant from
+there can reach in. `foliage::density_source` is the interface for both formats. A layer of a folder also has its number
+from `map.json`, which decides how a batch is named.
+
+`scene_plants` is the interface for what keeps plants away: the floors on which a chunk can grow, the owners of masks and
+rules around it, and the ground that such an owner needs for its seat. Each square of a folder has a
+`scene_foliage_metadata` of its own, made by the capture of format 9, and the `plant` rows of the reach pages lead to the
+squares from which something reaches in. A layer of format 9 always has all its masks. A folder knows only those of the
+squares that it has read, so a plan asks at its end for the layer as its own queries have met it, and the answer does not
+depend on what was read before. A mask of a floor of `map.json` stands in the square that it covers, and each counts
+alone, so a far mask of the same floor brings nothing.
+
+The kernel counts the samples of a raster from 0. A folder with a layer whose `firstX` or `firstZ` is not 0 opens, and a
+window of it is refused with `raster_start`, because its plants would stand in the wrong place.
 
 What touches the patches under a window is looked up for all of them at once. A window that asks for rooms does that
 before it chooses its patches, because the record of one patch can put another one into a room. A patch beside the window is read for one
@@ -7835,7 +7852,8 @@ link or with a room of a building.
 `searched` the rectangles in which it looked. A square that is not there is in no list of squares but in such a
 rectangle, because somebody can build there later. Both are filled where a square is handed out and not by the readers.
 `files` names every file that the window was made from, with its hash. Only these hashes tell whether a whole window is
-still right, because the digests of the squares leave out which building far away gives a house its roof.
+still right, because the digests of the squares leave out which building far away gives a house its roof. A page that the
+map does not have yet is in the list without a hash, because the first thing that reaches into such a region makes it.
 
 A window of a map folder never says that it holds the whole world. Its status is `complete_for_scope` also in a small
 map, where a window of format 9 says `whole_world_complete`, because nobody counts the things of a folder.

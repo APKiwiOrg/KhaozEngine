@@ -252,7 +252,7 @@ TEST_CASE("a building and an object that end on a border are found behind it") {
             for (const double steps : {0.0, 0.5, 2.0, 4.0, 64.0}) {
                 CAPTURE(steps);
                 const auto from = border + steps / pose_quantum;
-                const auto taken = windows.choice({from, -34, from + 10, -30}, all_but_plants);
+                const auto taken = windows.choice({from, -34, from + 10, -30}, scene_channels::all);
                 CHECK((steps != 0 ||
                        taken.find(building ? "owner Prefab:tower\n" : "owner Placement:edge\n") != std::string::npos));
             }
@@ -330,6 +330,17 @@ TEST_CASE("the roof of a building can be an object of the map in another square"
     window_comparison windows(map, counts);
     const ground_box shed{-51, 39, -49, 41};
     CHECK(takes_wing(windows, shed, scene_channels::annotations));
+
+    // The building is damaged now. Only a window at its roof needs it, and none beside the roof in the same square.
+    const auto status_of = [&](const ground_box& box) {
+        return static_cast<int>(
+            acquire_scene(scene_manifest{}, map.ten(), scope_of(box, scene_channels::all), {}).status);
+    };
+    constexpr ground_box beside{-20, 10, -19, 11};
+    CHECK(status_of(beside) == static_cast<int>(scoped_scene_status::complete_for_scope));
+    std::ofstream(place.path / "pieces" / "s_0_-1.things.jsonl", std::ios::binary | std::ios::trunc) << "x";
+    CHECK(status_of(shed) == static_cast<int>(scoped_scene_status::corrupt));
+    CHECK(status_of(beside) == static_cast<int>(scoped_scene_status::complete_for_scope));
 }
 
 TEST_CASE("the model of a building can name a roof outside or a roof that nobody has") {
@@ -451,7 +462,7 @@ TEST_CASE("a floor without cells looks for the ground that it paints where forma
         tally counts;
         compare_map(map, counts, 3);
         CHECK(counts.with_buildings > 0);
-        const auto scope = scope_of({25, -27, 26, -26}, all_but_plants);
+        const auto scope = scope_of({25, -27, 26, -26}, scene_channels::all);
         const auto nine = discover_scene(*map.map, map.nine, scope);
         CHECK(choice_of(discover_scene(scene_manifest{}, map.ten(), scope)) == choice_of(nine));
         CHECK((choice_of(nine).find("patch plaza") != std::string::npos) == is_taken);

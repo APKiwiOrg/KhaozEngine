@@ -32,7 +32,9 @@ folder_scene_loads::folder_scene_loads(std::shared_ptr<const folder_library> lib
       revision_room_(std::in_place, budget_, map_.start().revision.bytes),
       squares_(*opened_, library_->squares(), budget_), reading_(squares_, budget_),
       rows_(map_, *opened_->root(), reading_, budget_),
-      owners_(rows_, reading_, opened_->root(), opened_->models(), opened_->world_digest(), budget_) {}
+      chunks_(map_, *opened_->root(), opened_->models()->graph(), reading_, budget_),
+      owners_(rows_, chunks_, reading_, opened_->root(), opened_->models(), opened_->world_digest(), budget_),
+      plants_(rows_, owners_, chunks_, reading_, budget_) {}
 
 void folder_scene_loads::end() noexcept {
     if (std::exchange(ended_, true) || end_)
@@ -147,6 +149,11 @@ void folder_scene_loads::load(const not_loaded& missing) {
             throw folder_refused(*failure);
         rows_.add_name(name, std::get<std::vector<name_home>>(std::move(homes)));
     }
+    for (const auto& [region, layer] : missing.plants) {
+        ++counts_.plants;
+        require(squares_.load_plants_of(region, layer));
+    }
+    require(squares_.check_numbers());
 }
 
 } // namespace khaoz::worlddata::map

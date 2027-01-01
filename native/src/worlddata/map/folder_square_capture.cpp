@@ -10,9 +10,12 @@
 #include "scene_capture_checks.hpp"
 #include "scene_foliage_capture.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -25,6 +28,17 @@ using reason = refusal_reason;
 constexpr std::array owned_lists{thing_list::placement,  thing_list::instance, thing_list::light,
                                  thing_list::marker,     thing_list::roof,     thing_list::roof_link,
                                  thing_list::roof_group, thing_list::water};
+
+/// The lists that say where plants may not grow.
+constexpr std::array plant_lists{thing_list::plant_owner, thing_list::plant_mask};
+/// What one clearance rule takes in the index that finds it by its model.
+constexpr std::uint64_t rule_bytes = 512;
+constexpr effective_transform standing{0, 0, 0, 0, 1};
+
+bool is_settings_floor(const folder_scene_rows& ground, std::string_view id) noexcept {
+    return std::ranges::binary_search(ground.settings_floors(), id, ordinal_less{},
+                                      [](const map_surface& floor) { return floor.ground.id; });
+}
 
 /// The budget of the window counts, and the limits of a whole map have nothing to stop in one square.
 constexpr scene_scan_limits one_square{.tiles = std::numeric_limits<std::int32_t>::max(),
@@ -80,7 +94,85 @@ class square_payer final : public scene_scan_payer {
 } // namespace
 
 bool folder_square_capture::has_owners(const things_piece& things) noexcept {
-    return std::ranges::any_of(owned_lists, [&](thing_list list) { return !things.of(list).empty(); });
+    const auto any = [&](thing_list list) { return !things.of(list).empty(); };
+    return std::ranges::any_of(owned_lists, any) || std::ranges::any_of(plant_lists, any);
+}
+
+const foliage_rule_index* folder_square_capture::rules() {
+    const auto* foliage = root_->foliage();
+    if (foliage == nullptr)
+        return nullptr;
+    if (!rules_) {
+        std::uint64_t bytes = 0;
+        for (const auto& layer : foliage->layers)
+            bytes += layer.rules.size() * rule_bytes;
+        if (!budget_.charge(bytes))
+            throw budget_exceeded{};
+        rules_.emplace(*foliage);
+    }
+    return &*rules_;
+}
+
+void folder_square_capture::read_plants(const things_piece& things, square_owners& part) {
+    const auto* foliage = root_->foliage();
+    if (foliage == nullptr)
+        return;
+    std::uint64_t bytes = sizeof(foliage::block) + foliage->layers.size() * sizeof(foliage::layer);
+    for (const auto list : plant_lists)
+        bytes += ground_.form().plant_bytes(things.of(list));
+    if (!budget_.charge(bytes))
+        throw budget_exceeded{};
+    part.bytes += bytes;
+    part.plant_rows = std::make_unique<foliage::block>(false);
+    auto& layers = part.plant_rows->layers;
+    layers.resize(foliage->layers.size());
+    for (std::size_t at = 0; at < layers.size(); ++at) {
+        layers[at].id = foliage->layers[at].id;
+        layers[at].door_clearance = foliage->layers[at].door_clearance;
+    }
+    for (const auto list : plant_lists)
+        for (auto& [number, block] : ground_.form().read_plants(list, things.of(list))) {
+            const auto place = chunks_.place_of(number);
+            const auto& read = dynamic_cast<const foliage::block&>(*block).layers.front();
+            auto& layer = layers.at(place.value_or(layers.size()));
+            layer.masks.insert(layer.masks.end(), read.masks.begin(), read.masks.end());
+            layer.owners.insert(layer.owners.end(), read.owners.begin(), read.owners.end());
+            part.blocks.push_back(std::move(block));
+        }
+    const fp::FpScope scope;
+    for (std::size_t at = 0; at < layers.size(); ++at)
+        for (const auto& mask : layers[at].masks) {
+            if (mask.owner.kind != foliage::child_kind::surface || !is_settings_floor(ground_, mask.owner.id))
+                continue;
+            const auto door =
+                mask.kind == foliage::clearance_kind::door ? std::optional(layers[at].door_clearance) : std::nullopt;
+            part.lone_masks.push_back({&mask, at, foliage_proxy(scope, standing, mask.footprint, door)});
+        }
+}
+
+void folder_square_capture::add_grounds(square_place square, square_owners& part, scene_foliage_capture& plants) {
+    const auto* here = ground_.ground(square);
+    if (here == nullptr || !part.plant_rows)
+        return;
+    // The charge for the text of these rows is far above what this list takes.
+    std::set<scene_dependency_key, scene_key_less> named;
+    for (const auto& layer : part.plant_rows->layers) {
+        for (const auto& mask : layer.masks)
+            named.insert(foliage_owner_key(mask.owner));
+        for (const auto& owner : layer.owners)
+            named.insert(foliage_owner_key(owner.owner));
+    }
+    const auto add = [&](scene_dependency_key key) {
+        const auto* moved = transform_in(*here, key);
+        plants.add_native(key, moved != nullptr ? moved->pose : standing);
+    };
+    for (const auto& floor : here->floors)
+        if (const scene_dependency_key key{"Surface", floor.ground.id}; named.contains(key))
+            add(key);
+    for (const auto& patch : here->patches)
+        for (const auto& record : patch->patch.data().records)
+            if (const scene_dependency_key key{"Record", record.id}; named.contains(key))
+                add(key);
 }
 
 folder_buildings& folder_square_capture::buildings() {
@@ -181,8 +273,9 @@ std::unique_ptr<square_owners> folder_square_capture::capture(const loaded_squar
     const scene_observer nobody;
     square_payer payer(budget_);
     scene_scan scan(one_square, &payer);
-    scene_foliage_metadata no_plants;
-    scene_foliage_capture plants(nullptr, assets_->graph(), part->made, scan, no_plants);
+    read_plants(filled(square.things), *part);
+    scene_foliage_capture plants(part->plant_rows.get(), assets_->graph(), part->made, scan, part->plants,
+                                 max_foliage_rule_checks, rules());
     scene_owner_capture capture(root_, lists, assets_, digest_, std::nullopt, part->made, scan, plants, nobody,
                                 layouts_);
     const auto& things = filled(square.things);
@@ -201,6 +294,8 @@ std::unique_ptr<square_owners> folder_square_capture::capture(const loaded_squar
             }
         const budget_room building(budget_, largest);
         part->loose = capture.add_part();
+        add_grounds(square.place, *part, plants);
+        plants.finish();
     } catch (...) {
         // The capture has its own word for a limit, and this one is that of the window.
         if (payer.is_empty())

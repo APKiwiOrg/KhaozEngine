@@ -32,8 +32,12 @@ void free_slots::add(surface_slot_rect piece) {
 }
 
 wanted_patches::wanted_patches(const space_scope& scope) : min_y_(scope.min_y), max_y_(scope.max_y) {
-    if (scope.space_ids)
-        spaces_.emplace(scope.space_ids->begin(), scope.space_ids->end());
+    if (!scope.space_ids)
+        return;
+    // GCC 14 takes the end of a set for uninitialized when a range fills it inside of an optional.
+    auto& spaces = spaces_.emplace();
+    for (const auto id : *scope.space_ids)
+        spaces.emplace(id);
 }
 
 bool wanted_patches::operator()(const surface_index_entry& entry, const map_surface& surface,

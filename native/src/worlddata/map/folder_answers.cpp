@@ -10,7 +10,7 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-constexpr std::array<std::string_view, 21> fault_names{"missing",
+constexpr std::array<std::string_view, 22> fault_names{"missing",
                                                        "over_limit",
                                                        "wrong_length",
                                                        "wrong_hash",
@@ -30,8 +30,9 @@ constexpr std::array<std::string_view, 21> fault_names{"missing",
                                                        "over_budget",
                                                        "out_of_memory",
                                                        "plant_fanout",
-                                                       "plant_rule_work"};
-static_assert(fault_names.size() == static_cast<std::size_t>(folder_fault::plant_rule_work) + 1);
+                                                       "plant_rule_work",
+                                                       "raster_start"};
+static_assert(fault_names.size() == static_cast<std::size_t>(folder_fault::raster_start) + 1);
 
 /// Whether another file stands there than the one that the page names, which a merge explains as well as damage.
 bool other_content(folder_fault fault) noexcept {
@@ -72,6 +73,10 @@ std::string describe(const folder_failure& failure) {
     text.append(".");
     if (failure.fault == folder_fault::rebuild_needed)
         text.append(" Run `rebuild`.");
+    else if (failure.fault == folder_fault::raster_start)
+        text.append(
+            " This version reads only layers whose first sample is 0, so convert the map from format 9 again or "
+            "set the layer back to 0.");
     else if (other_content(failure.fault))
         text.append(" Run `rebuild` if you merged or edited. Otherwise take the file from Git.");
     return text;

@@ -18,16 +18,21 @@ namespace khaoz::worlddata::map {
 class folder_scene_owners {
   public:
     /// All of them outlive this. The budget keeps the charge for what is decoded.
-    folder_scene_owners(folder_scene_rows& ground, folder_reading& reading, std::shared_ptr<const map_root> root,
-                        std::shared_ptr<const verified_assets> assets, std::string_view digest, folder_budget& budget)
+    folder_scene_owners(folder_scene_rows& ground, const folder_plant_chunks& chunks, folder_reading& reading,
+                        std::shared_ptr<const map_root> root, std::shared_ptr<const verified_assets> assets,
+                        std::string_view digest, folder_budget& budget)
         : ground_(ground), reading_(reading), root_(root), budget_(budget),
-          capture_(ground, std::move(root), std::move(assets), digest, budget) {}
+          capture_(ground, chunks, std::move(root), std::move(assets), digest, budget) {}
     folder_scene_owners(const folder_scene_owners&) = delete;
     folder_scene_owners& operator=(const folder_scene_owners&) = delete;
     ~folder_scene_owners() { budget_.release(charged_); }
 
+    /// What is decoded of a loaded square. Null when nothing in it has an owner and no plant row.
+    [[nodiscard]] square_owners* at(square_place square);
     /// Whether an earlier answer has named this, so that it has an owner.
     [[nodiscard]] bool has(scene_dependency_key key) const { return find(key).has_value(); }
+    /// The square of whoever owns this. Nothing for what the map itself has, and for what nobody has.
+    [[nodiscard]] row_answer<std::optional<square_place>> square_of(scene_dependency_key key);
     /// A row with the box of its place. Null for what the map itself has, and for what nobody has.
     [[nodiscard]] row_answer<const scene_resource*> row(scene_dependency_key key);
     /// An owner with the edges in both directions. Null when nobody has this name.
@@ -47,8 +52,6 @@ class folder_scene_owners {
     using place_answer = row_answer<std::optional<scene_box>>;
     using floor_answer = row_answer<std::optional<outside_places::standing_floor>>;
 
-    /// What is decoded of a loaded square. Null when nothing in it has an owner.
-    [[nodiscard]] square_owners* at(square_place square);
     [[nodiscard]] std::optional<owned_row> find(scene_dependency_key key) const;
     /// A row that may have no box yet.
     [[nodiscard]] row_answer<std::optional<owned_row>> named(scene_dependency_key key);

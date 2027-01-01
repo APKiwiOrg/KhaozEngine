@@ -29,8 +29,9 @@ read_files files_of(const map_folder& map, const folder_squares& squares, std::s
         if (entry == nullptr)
             continue;
         add({folder_kind::region, region->place}, entry->region);
+        // A page that is not there yet counts too, because the first thing that reaches in from outside makes it.
         if (region->reach_read)
-            add({folder_kind::reach, region->place}, entry->reach);
+            read.files.push_back({{folder_kind::reach, region->place}, entry->reach});
         for (const auto& plants : region->plants)
             add({folder_kind::plants, region->place, plants.layer},
                 content_of(region->page->plants, plants.layer, &numbered_file::n));

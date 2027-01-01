@@ -98,6 +98,14 @@ std::optional<folder_scene_owners::owned_row> folder_scene_owners::find(scene_de
     return std::nullopt;
 }
 
+row_answer<std::optional<square_place>> folder_scene_owners::square_of(scene_dependency_key key) {
+    const auto owned = named(key);
+    if (const auto* missing = std::get_if<not_loaded>(&owned))
+        return *missing;
+    const auto& found = std::get<std::optional<owned_row>>(owned);
+    return found ? std::optional(found->part->place) : std::nullopt;
+}
+
 row_answer<const scene_resource*> folder_scene_owners::row(scene_dependency_key key) {
     const auto answer = named(key);
     if (const auto* missing = std::get_if<not_loaded>(&answer))
@@ -537,6 +545,18 @@ folder_scene_owners::touching(const scene_box& box, scene_channels channels, sce
                 if (back.source_kind != thing_kind::roof_link || back.target_kind != thing_kind::placement ||
                     std::ranges::find(squares, back.source_square) != squares.end())
                     continue;
+                // The link has the box of its roof, which stands here. So no window reads the square of a link for a
+                // roof beside it.
+                if (const auto roof = find({"Placement", canonical_decoded(back.target_id)})) {
+                    const auto stands = place_of(*roof->part, *roof->row);
+                    if (const auto* more = std::get_if<not_loaded>(&stands)) {
+                        missing.add(*more);
+                        continue;
+                    }
+                    const auto& known = std::get<std::optional<scene_box>>(stands);
+                    if (!known || !touches(box, *known))
+                        continue;
+                }
                 if (reading_.state(back.source_square) == square_state::not_loaded) {
                     missing.squares.push_back(back.source_square);
                     continue;

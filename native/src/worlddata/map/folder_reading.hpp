@@ -83,6 +83,8 @@ class folder_reading {
     /// have the same box.
     [[nodiscard]] const reach_entry* reaching_from(square_place owner, thing_kind kind,
                                                    std::string_view id) const noexcept;
+    /// The owners and masks of other squares that keep plants out of this one. Nothing when no page says anything.
+    [[nodiscard]] std::span<const plant_entry> plants_of(square_place square);
     /// Who leads back to the things of a square. Nothing when no page says anything about it.
     [[nodiscard]] std::span<const back_entry> backs_of(square_place square);
     /// The page of a region, which says which squares there are. Nothing before it has been read.

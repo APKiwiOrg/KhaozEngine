@@ -24,10 +24,6 @@ constexpr effective_transform identity{0, 0, 0, 0, 1};
 constexpr float frame_grid = 128.0F;
 constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
 
-scene_dependency_key owner_key(const foliage::owner_ref& owner) noexcept {
-    return {foliage::child_names[static_cast<std::size_t>(owner.kind)], owner.id};
-}
-
 template <typename Row>
 const support_result* find_support(std::span<const Row> supported, std::string_view id) noexcept {
     const auto match = std::ranges::lower_bound(supported, id, ordinal_less{}, &Row::id);
@@ -123,9 +119,9 @@ void scene_foliage_kernel::build_clearance_owners(const fp::FpScope& scope, cons
         auto& index = mask_layers_[layer.id];
         std::vector<foliage_bounds> bounds;
         for (const auto& binding : layer.owners)
-            index.bindings.emplace(owner_key(binding.owner), &binding.support);
+            index.bindings.emplace(foliage_owner_key(binding.owner), &binding.support);
         for (const auto& mask : layer.masks) {
-            const auto owner = owner_rows_.find(owner_key(mask.owner));
+            const auto owner = owner_rows_.find(foliage_owner_key(mask.owner));
             if (owner == owner_rows_.end())
                 continue;
             const auto door =
@@ -144,11 +140,14 @@ std::string_view scene_foliage_kernel::stable_surface_id(std::string_view id) co
 
 foliage_masks scene_foliage_kernel::masks_in(const foliage::layer& layer, foliage_bounds bounds) const {
     foliage_masks result;
-    result.candidates = generation_->foliage_metadata().mask_candidates(layer.id, bounds);
+    const auto candidates = generation_->foliage_metadata().mask_candidates(layer.id, bounds);
+    result.candidates = candidates.value_or(0);
     const auto index = mask_layers_.find(layer.id);
     if (index == mask_layers_.end())
         return result;
     auto hits = index->second.spatial.query(bounds).rows;
+    if (!candidates)
+        result.candidates = hits.size();
     std::ranges::sort(hits, [&](auto a, auto b) {
         const auto by_id = ordinal_compare(index->second.masks[a]->id, index->second.masks[b]->id);
         return by_id != 0 ? by_id < 0 : a < b;
@@ -156,7 +155,7 @@ foliage_masks scene_foliage_kernel::masks_in(const foliage::layer& layer, foliag
     result.rows.reserve(hits.size());
     for (const auto hit : hits) {
         const auto* mask = index->second.masks[hit];
-        const auto& pose = owner_rows_.find(owner_key(mask->owner))->second.pose;
+        const auto& pose = owner_rows_.find(foliage_owner_key(mask->owner))->second.pose;
         result.rows.push_back({mask, {{pose.x, pose.y, pose.z, pose.yaw_radians, pose.scale}, {}}});
     }
     return result;

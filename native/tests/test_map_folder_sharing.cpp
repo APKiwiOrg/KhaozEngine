@@ -91,7 +91,7 @@ TEST_CASE("shared windows agree with the whole map in sequence and on two thread
     const auto first = open_source(library);
     tally sequential;
     window_comparison comparison(map, sequential);
-    comparison.product(box, all_but_plants, first);
+    comparison.product(box, scene_channels::all, first);
     const auto sources = first->files().files;
     const auto during = library->squares().counts().bytes;
     first->end_reading();
@@ -100,7 +100,7 @@ TEST_CASE("shared windows agree with the whole map in sequence and on two thread
     CHECK(first->files().files == sources);
     const auto second = open_source(library);
     CHECK(first->root() == second->root());
-    comparison.product(box, all_but_plants, second);
+    comparison.product(box, scene_channels::all, second);
     second->end_reading();
     REQUIRE(second->ended() == nullptr);
 
@@ -113,7 +113,7 @@ TEST_CASE("shared windows agree with the whole map in sequence and on two thread
         try {
             tally counts;
             window_comparison parallel(map, counts);
-            parallel.product(box, all_but_plants, overlap[at]);
+            parallel.product(box, scene_channels::all, overlap[at]);
             overlap[at]->end_reading();
             CHECK(overlap[at]->ended() == nullptr);
         } catch (...) {
@@ -130,7 +130,7 @@ TEST_CASE("shared windows agree with the whole map in sequence and on two thread
 
 TEST_CASE("an overlapping window has the same admission and product at folder budget edges") {
     const both_formats map("river");
-    const auto scope = scope_of({-8, -8, 16, 12}, all_but_plants);
+    const auto scope = scope_of({-8, -8, 16, 12}, scene_channels::all);
     const auto warm = std::make_shared<const folder_library>(map.folder, map.assets);
     const auto loads = std::make_shared<folder_scene_loads>(warm, plenty);
     const auto opening = loads->budget().peak();
@@ -170,7 +170,7 @@ TEST_CASE("ending a superseded window keeps its refusal private to that window")
     const map_copy copy("river");
     const auto library = std::make_shared<const folder_library>(copy.place(), models_of("river"));
     const auto older = open_source(library);
-    const auto scope = scope_of({-8, -8, 16, 12}, all_but_plants);
+    const auto scope = scope_of({-8, -8, 16, 12}, scene_channels::all);
     const auto original = acquire_scene(scene_manifest{}, older, scope, {});
     REQUIRE(original.scene);
     const auto start = copy.read("world.jsonl");
@@ -323,6 +323,31 @@ TEST_CASE("a saved revision takes precedence over a decoded square budget refusa
             CHECK(detail.path().view() == "world.jsonl");
         }
     }
+}
+
+TEST_CASE("a later square refuses the same duplicate number in a cold and a warm window") {
+    constexpr square_place first{-1, -1}, later{0, -1};
+    const map_copy copy("yard");
+    copy.edit("pieces/s_-1_-1.things.jsonl", {R"("numericId":"117")", R"("numericId":"116")"});
+    const folder_library library(copy.place(), models_of("yard"));
+    folder_budget root_budget;
+    const auto opened = library.open(root_budget);
+    REQUIRE(std::holds_alternative<held_piece<opened_folder>>(opened));
+    const auto& map = *std::get<held_piece<opened_folder>>(opened);
+    folder_budget cold_budget, warm_budget;
+    folder_squares cold(map, library.squares(), cold_budget), warm(map, library.squares(), warm_budget);
+    const auto later_number = [&](folder_squares& squares) {
+        REQUIRE_FALSE(squares.load(first).has_value());
+        REQUIRE_FALSE(squares.check_numbers().has_value());
+        REQUIRE_FALSE(squares.load(later).has_value());
+        const auto duplicate = squares.check_numbers();
+        REQUIRE(duplicate.has_value());
+        CHECK(duplicate->fault == folder_fault::number_refused);
+        CHECK(duplicate->number == 116);
+        return duplicate->file;
+    };
+    const auto cold_file = later_number(cold);
+    CHECK(later_number(warm) == cold_file);
 }
 
 TEST_SUITE_END();

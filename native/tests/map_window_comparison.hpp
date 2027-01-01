@@ -26,9 +26,6 @@
 
 namespace khaoz::worlddata::map::test_folder {
 
-/// Everything but the plants.
-constexpr auto all_but_plants = static_cast<scene_channels>(47);
-
 inline std::string name_of(scene_dependency_key key) { return std::string(key.kind).append(" ").append(key.id); }
 
 /// What a window takes of its map, before anything is worked out.
@@ -136,6 +133,10 @@ struct tally {
     }
 };
 
+inline bool meet_from_above(const scene_box& a, const scene_box& b) noexcept {
+    return a.min_x <= b.max_x && b.min_x <= a.max_x && a.min_z <= b.max_z && b.min_z <= a.max_z;
+}
+
 /// Compares windows of one map folder with format 9, which has the boxes of a folder here.
 class window_comparison {
   public:
@@ -143,6 +144,7 @@ class window_comparison {
         : map_(map), corrected_(std::make_shared<const scene_with_whole_boxes>(map)), counts_(counts) {}
 
     [[nodiscard]] const scene_with_whole_boxes& nine() const noexcept { return *corrected_; }
+    [[nodiscard]] std::shared_ptr<const scene_source> source() const noexcept { return corrected_; }
 
     /// Gives what both take. The folder has read nothing before, unless the source of an earlier window comes along.
     std::string choice(const ground_box& box, scene_channels channels,
@@ -170,6 +172,77 @@ class window_comparison {
         return taken;
     }
 
+    /// In what a window of format 9 as it is differs from the corrected one.
+    struct explained_difference {
+        std::set<box_cause> causes;
+        std::vector<scene_dependency_key> unexplained;
+    };
+    /// Everything in which the two differ has to follow from a thing whose box stands elsewhere there, or from a floor
+    /// without a box that paints. The ground under such a thing comes with it.
+    [[nodiscard]] explained_difference difference_of(const scene_demand_result& plain,
+                                                     const scene_demand_result& expected) const {
+        std::vector<scene_dependency_key> differing;
+        std::ranges::set_symmetric_difference(plain.required, expected.required, std::back_inserter(differing),
+                                              scene_key_less{});
+        explained_difference found;
+        std::set<std::string_view, ordinal_less> painted, owners;
+        std::set<scene_dependency_key, scene_key_less> reached;
+        std::vector<std::string_view> next;
+        for (const auto& [key, cause] : corrected_->changed()) {
+            if (std::ranges::binary_search(differing, key, scene_key_less{})) {
+                found.causes.insert(cause);
+                reached.insert(key);
+                if (const auto& owner = corrected_->row(key)->owner)
+                    next.push_back(*owner);
+            } else if (key.kind == "Surface" && cause == box_cause::no_box &&
+                       std::ranges::binary_search(expected.required, key, scene_key_less{})) {
+                // Where nothing has a box, format 9 looks in the whole world for the ground that a floor paints.
+                found.causes.insert(cause);
+                for (const auto target : corrected_->row(key)->dependencies)
+                    painted.insert(target.id);
+            }
+        }
+        while (!next.empty()) {
+            const auto id = next.back();
+            next.pop_back();
+            if (!owners.insert(id).second)
+                continue;
+            const auto& owner = *corrected_->owner(id);
+            next.insert(next.end(), owner.owner_edges.begin(), owner.owner_edges.end());
+            for (const auto key : owner.resources) {
+                reached.insert(key);
+                for (const auto named : corrected_->row(key)->dependencies) {
+                    reached.insert(named);
+                    if (const auto* row = corrected_->row(named); row != nullptr && row->owner)
+                        next.push_back(*row->owner);
+                }
+            }
+        }
+        const auto stands_under = [&](const scene_resource* ground) {
+            return ground != nullptr && ground->bounds && std::ranges::any_of(reached, [&](scene_dependency_key key) {
+                       const auto* row = corrected_->row(key);
+                       return row != nullptr && row->owner && row->bounds &&
+                              meet_from_above(*row->bounds, *ground->bounds);
+                   });
+        };
+        // A building names the room around it, and the patch with that room comes with the name.
+        const auto stores_reached = [&](patch_key_view patch) {
+            return std::ranges::any_of(reached, [&](scene_dependency_key key) {
+                return key.kind == "Record" && corrected_->record(key.id) == patch;
+            });
+        };
+        for (const auto key : differing) {
+            const auto patch = key.kind == "Patch" ? corrected_->patch(key.id) : std::nullopt;
+            const auto only_in_nine = std::ranges::binary_search(plain.required, key, scene_key_less{});
+            const auto explained =
+                reached.contains(key) || (patch && ((only_in_nine && painted.contains(patch->key.surface_id)) ||
+                                                    stands_under(corrected_->row(key)) || stores_reached(patch->key)));
+            if (!explained)
+                found.unexplained.push_back(key);
+        }
+        return found;
+    }
+
     /// What lies at a box, in its order, and how both refuse one thing less than that.
     void hits(const scene_box& box, const scene_source& folder) {
         CAPTURE(box.min_x);
@@ -185,7 +258,7 @@ class window_comparison {
 
     /// Works out the whole window in both formats. A folder gets a source of its own, as every window has one, unless
     /// the source of an earlier window comes along.
-    void product(const ground_box& box, scene_channels channels = all_but_plants,
+    void product(const ground_box& box, scene_channels channels = scene_channels::all,
                  const std::shared_ptr<const scene_source>& used = {}) {
         CAPTURE(box.min_x);
         CAPTURE(box.min_z);
@@ -232,12 +305,11 @@ class window_comparison {
     }
 
     static std::vector<std::string> hits_of(const scene_source& source, const scene_box& box, std::size_t maximum) {
-        const scene_row_filter any{
-            nullptr, [](const void*, const scene_resource& row) noexcept { return row.key.kind != "Foliage"; }};
+        const scene_row_filter any{nullptr, [](const void*, const scene_resource&) noexcept { return true; }};
         std::uint64_t visits = 0;
         std::vector<std::string> names;
         try {
-            for (const auto key : source.touching(box, all_but_plants, any, maximum, visits))
+            for (const auto key : source.touching(box, scene_channels::all, any, maximum, visits))
                 names.push_back(name_of(key));
         } catch (const limit_reached& reached) {
             names.push_back(whole_text(reached.detail));
@@ -275,56 +347,14 @@ class window_comparison {
         CHECK(given.scene);
     }
 
-    /// Why format 9 as it is takes something else. Everything in which the two differ has to follow from a thing whose
-    /// box stands elsewhere there, or from a floor without a box that paints.
     [[nodiscard]] std::set<box_cause> causes_of(const scene_demand_result& plain,
                                                 const scene_demand_result& expected) const {
-        std::vector<scene_dependency_key> differing;
-        std::ranges::set_symmetric_difference(plain.required, expected.required, std::back_inserter(differing),
-                                              scene_key_less{});
-        std::set<box_cause> causes;
-        std::set<std::string_view, ordinal_less> painted, owners;
-        std::set<scene_dependency_key, scene_key_less> reached;
-        std::vector<std::string_view> next;
-        for (const auto& [key, cause] : corrected_->changed()) {
-            if (std::ranges::binary_search(differing, key, scene_key_less{})) {
-                causes.insert(cause);
-                reached.insert(key);
-                if (const auto& owner = corrected_->row(key)->owner)
-                    next.push_back(*owner);
-            } else if (key.kind == "Surface" && cause == box_cause::no_box &&
-                       std::ranges::binary_search(expected.required, key, scene_key_less{})) {
-                // Where nothing has a box, format 9 looks in the whole world for the ground that a floor paints.
-                causes.insert(cause);
-                for (const auto target : corrected_->row(key)->dependencies)
-                    painted.insert(target.id);
-            }
-        }
-        while (!next.empty()) {
-            const auto id = next.back();
-            next.pop_back();
-            if (!owners.insert(id).second)
-                continue;
-            const auto& owner = *corrected_->owner(id);
-            next.insert(next.end(), owner.owner_edges.begin(), owner.owner_edges.end());
-            for (const auto key : owner.resources) {
-                reached.insert(key);
-                for (const auto named : corrected_->row(key)->dependencies) {
-                    reached.insert(named);
-                    if (const auto* row = corrected_->row(named); row != nullptr && row->owner)
-                        next.push_back(*row->owner);
-                }
-            }
-        }
-        for (const auto key : differing) {
+        const auto found = difference_of(plain, expected);
+        for (const auto key : found.unexplained) {
             CAPTURE(name_of(key));
-            const auto* row = corrected_->row(key);
-            const auto patch = key.kind == "Patch" ? corrected_->patch(key.id) : std::nullopt;
-            // The ground under a thing comes with it.
-            const auto ground = (row == nullptr || !row->owner) && !owners.empty();
-            CHECK((reached.contains(key) || ground || (patch && painted.contains(patch->key.surface_id))));
+            FAIL_CHECK("nothing that was reached explains this difference");
         }
-        return causes;
+        return found.causes;
     }
 
     const both_formats& map_;
@@ -368,9 +398,9 @@ inline void compare_map(const both_formats& map, tally& counts, std::size_t step
         static_cast<void>(windows.choice(boxes[at], channels.at(at / step % channels.size())));
         // Many windows take the same things, and each of these choices is worked out once.
         const std::shared_ptr<const scene_source> folder = map.ten();
-        if (products.insert(windows.choice(boxes[at], all_but_plants, folder)).second) {
+        if (products.insert(windows.choice(boxes[at], scene_channels::all, folder)).second) {
             windows.product(boxes[at]);
-            windows.product(boxes[at], all_but_plants, used);
+            windows.product(boxes[at], scene_channels::all, used);
         }
         // What a folder has read by then changes no answer.
         static_cast<void>(windows.choice(boxes[(at + step) % boxes.size()], scene_channels::annotations, folder));

@@ -46,7 +46,9 @@ enum class folder_fault : std::uint8_t {
     over_budget,
     out_of_memory,
     plant_fanout,
-    plant_rule_work
+    plant_rule_work,
+    /// The raster of a plant layer starts at another sample than 0, and this version reads no such layer.
+    raster_start
 };
 
 /// How a page names a file.

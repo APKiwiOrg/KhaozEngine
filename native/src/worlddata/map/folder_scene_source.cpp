@@ -55,8 +55,10 @@ const scene_resource* folder_scene_source::row(scene_dependency_key key) const {
             patch ? loads_->settled([&](folder_scene_rows& rows) { return rows.patch(*patch); }) : nullptr;
         return found != nullptr ? &found->resource : nullptr;
     }
-    if (key.kind == "Foliage")
-        not_in_this_step("Row");
+    if (key.kind == "Foliage") {
+        const auto* found = loads_->settled([&](folder_scene_rows&) { return loads_->chunks().named(key.id); });
+        return found != nullptr ? &found->resource : nullptr;
+    }
     return loads_->settled([&](folder_scene_rows&) { return loads_->owners().row(key); });
 }
 
@@ -104,14 +106,14 @@ bool folder_scene_source::is_global(scene_dependency_key key) const {
 std::vector<scene_dependency_key> folder_scene_source::touching(scene_box box, scene_channels channels,
                                                                 scene_row_filter filter, std::size_t maximum,
                                                                 std::uint64_t& visits) const {
-    if ((static_cast<unsigned>(channels) & static_cast<unsigned>(scene_channels::foliage)) != 0 &&
-        root()->foliage() != nullptr)
-        not_in_this_step("Touching");
     loads_->prepare_once(box);
     const auto patches = loads_->settled([&](folder_scene_rows& rows) { return rows.touching(box, channels); });
     const auto owned =
         loads_->settled([&](folder_scene_rows&) { return loads_->owners().touching(box, channels, filter); });
-    visits += patches.size() + owned.size();
+    std::vector<const folder_chunk*> chunks;
+    if ((static_cast<unsigned>(channels) & static_cast<unsigned>(scene_channels::foliage)) != 0)
+        chunks = loads_->settled([&](folder_scene_rows&) { return loads_->chunks().touching(box); });
+    visits += patches.size() + owned.size() + chunks.size();
     std::vector<scene_dependency_key> matches;
     const auto add = [&](const scene_resource& row) {
         if (matches.size() >= maximum)
@@ -126,6 +128,9 @@ std::vector<scene_dependency_key> folder_scene_source::touching(scene_box box, s
             add(patch->resource);
     for (const auto* row : owned)
         add(*row);
+    for (const auto* chunk : chunks)
+        if (filter.accepts(filter.context, chunk->resource))
+            add(chunk->resource);
     std::ranges::sort(matches, scene_key_less{});
     return matches;
 }
@@ -138,8 +143,9 @@ const scene_roofs& folder_scene_source::map_roofs() const {
     return *loads_->settled([&](folder_scene_rows&) { return loads_->owners().roofs(); });
 }
 
-const scene_foliage_metadata& folder_scene_source::foliage_metadata() const { not_in_this_step("FoliageMetadata"); }
-
-std::optional<scene_chunk> folder_scene_source::chunk(std::string_view) const { not_in_this_step("Chunk"); }
+std::optional<scene_chunk> folder_scene_source::chunk(std::string_view id) const {
+    const auto* found = loads_->settled([&](folder_scene_rows&) { return loads_->chunks().named(id); });
+    return found != nullptr ? std::optional(scene_chunk{found->layer, found->chunk.key}) : std::nullopt;
+}
 
 } // namespace khaoz::worlddata::map

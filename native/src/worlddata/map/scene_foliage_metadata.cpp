@@ -93,47 +93,87 @@ space_scope foliage_scope(foliage_bounds bounds, space_query_limits limits) {
             limits};
 }
 
+foliage_bounds foliage_floor_box(const fp::FpScope& scope, const ground_frame& frame, lattice_rect cells,
+                                 const effective_transform& pose) {
+    const resource_pose world(pose);
+    const auto corner = [&](std::int64_t x, std::int64_t z) {
+        exact_xz local{};
+        require(frame_world(frame, {x, z, 1}, local));
+        const auto point = scene_value(world.point(scope, {local.x, {}, local.z}));
+        return exact_xz{point.x, point.z};
+    };
+    const auto first = corner(cells.min_x, cells.min_z);
+    membership_rect bounds{first, first};
+    for (const auto point :
+         {corner(cells.min_x, cells.max_z), corner(cells.max_x, cells.min_z), corner(cells.max_x, cells.max_z)}) {
+        bounds.minimum.x = std::min(bounds.minimum.x, point.x);
+        bounds.minimum.z = std::min(bounds.minimum.z, point.z);
+        bounds.maximum.x = std::max(bounds.maximum.x, point.x);
+        bounds.maximum.z = std::max(bounds.maximum.z, point.z);
+    }
+    return foliage_envelope(scope, bounds);
+}
+
+space_scope foliage_seat(const fp::FpScope& scope, const effective_transform& pose, space_query_limits limits) {
+    const auto point = scene_value(resource_pose(pose).point(scope, {}));
+    const auto x = point.x.to_single();
+    const auto z = point.z.to_single();
+    const auto frame = foliage_frame(x, z);
+    const auto dx = x - static_cast<float>(frame.x) * frame_grid;
+    const auto dz = z - static_cast<float>(frame.z) * frame_grid;
+    return {frame, {dx - seat_reach, dz - seat_reach}, {dx + seat_reach, dz + seat_reach}, {}, {}, foliage_roles, {},
+            limits};
+}
+
 const effective_transform* scene_foliage_metadata::floor_pose(std::string_view id) const noexcept {
     const auto found = poses_.find(id);
     return found == poses_.end() ? nullptr : &found->second;
 }
 
+void foliage_floor_search::add(const foliage_floor& floor, const effective_transform* pose) {
+    if (!seen_.try_emplace(floor.id, floor).second)
+        return;
+    effective_surface surface{};
+    surface.ground.id = floor.id;
+    surface.ground.frame = floor.frame;
+    if (pose)
+        surface.pose = space_pose{pose->x, pose->y, pose->z, pose->yaw_radians, pose->scale};
+    const auto unit = surface.ground.frame.lattice.cell_unit_metres;
+    exact_value exact_unit{};
+    require(exact_value::make(unit.numerator, unit.denominator, exact_unit));
+    cell_ = std::max(cell_, exact_unit.to_double(scope_) * (pose ? pose->scale : 1.0));
+    if (!reach_.include(scope_, surface))
+        throw not_exact(exact_status::overflow);
+}
+
+bool foliage_floor_search::widen() {
+    if (seen_.size() == counted_)
+        return false;
+    counted_ = seen_.size();
+    clearance_ = reach_.distance(layer_.edge_fade);
+    padding_ = 3.0 * cell_ + clearance_ + 0.01;
+    return true;
+}
+
+foliage_floor_window foliage_floor_search::finish() {
+    foliage_floor_window result;
+    result.cell = cell_;
+    result.clearance = clearance_;
+    result.floors.reserve(seen_.size());
+    for (const auto& [id, floor] : seen_)
+        result.floors.push_back(floor);
+    return result;
+}
+
 foliage_floor_window scene_foliage_metadata::floors_for(const fp::FpScope& scope, const foliage::layer& layer,
                                                         foliage::coord chunk) const {
-    const auto rect = foliage_chunk_bounds(scope, layer, chunk);
-    scene_foliage_index::growing_query floors(floor_index_, rect);
-    std::map<std::string_view, const foliage_floor*, ordinal_less> seen;
-    foliage_floor_window result;
-    plant_read_reach read_reach;
-    double pad = 0.01;
-    for (;;) {
-        const auto previous = seen.size();
-        for (const auto hit : floors.expand(pad)) {
-            const auto& floor = floors_[hit];
-            if (!seen.try_emplace(floor.id, &floor).second)
-                continue;
-            const auto* pose = floor_pose(floor.id);
-            effective_surface surface{};
-            surface.ground.id = floor.id;
-            surface.ground.frame = floor.frame;
-            if (pose)
-                surface.pose = space_pose{pose->x, pose->y, pose->z, pose->yaw_radians, pose->scale};
-            const auto unit = surface.ground.frame.lattice.cell_unit_metres;
-            exact_value exact_unit{};
-            require(exact_value::make(unit.numerator, unit.denominator, exact_unit));
-            result.cell = std::max(result.cell, exact_unit.to_double(scope) * (pose ? pose->scale : 1.0));
-            if (!read_reach.include(scope, surface))
-                throw not_exact(exact_status::overflow);
-        }
-        if (seen.size() == previous)
-            break;
-        result.clearance = read_reach.distance(layer.edge_fade);
-        pad = 3.0 * result.cell + result.clearance + 0.01;
-    }
-    result.floors.reserve(seen.size());
-    for (const auto& [id, floor] : seen)
-        result.floors.push_back(*floor);
-    return result;
+    scene_foliage_index::growing_query floors(floor_index_, foliage_chunk_bounds(scope, layer, chunk));
+    foliage_floor_search search(scope, layer);
+    do {
+        for (const auto hit : floors.expand(search.padding()))
+            search.add(floors_[hit], floor_pose(floors_[hit].id));
+    } while (search.widen());
+    return search.finish();
 }
 
 std::vector<scene_dependency_key> scene_foliage_metadata::owners_for(const fp::FpScope& scope,
@@ -185,23 +225,30 @@ std::optional<space_scope> scene_foliage_metadata::seat_for(const fp::FpScope& s
     const auto pose = exceptions_.find(owner);
     if (binding == found->second.supports.end() || !binding->second.has_seat || pose == exceptions_.end())
         return std::nullopt;
-    const auto point = scene_value(resource_pose(pose->second).point(scope, {}));
-    const auto x = point.x.to_single();
-    const auto z = point.z.to_single();
-    const auto frame = foliage_frame(x, z);
-    const auto dx = x - static_cast<float>(frame.x) * frame_grid;
-    const auto dz = z - static_cast<float>(frame.z) * frame_grid;
-    return space_scope{
-        frame, {dx - seat_reach, dz - seat_reach}, {dx + seat_reach, dz + seat_reach}, {}, {}, foliage_roles, {},
-        limits};
+    return foliage_seat(scope, pose->second, limits);
 }
 
-std::size_t scene_foliage_metadata::mask_candidates(std::string_view layer, foliage_bounds rectangle) const {
+std::span<const scene_dependency_key> scene_foliage_metadata::owners_of(std::string_view layer) const noexcept {
+    const auto found = layers_.find(layer);
+    return found == layers_.end() ? std::span<const scene_dependency_key>() : std::span(found->second.owners);
+}
+
+const foliage_owner_support* scene_foliage_metadata::support_of(std::string_view layer,
+                                                                scene_dependency_key owner) const noexcept {
+    const auto found = layers_.find(layer);
+    if (found == layers_.end())
+        return nullptr;
+    const auto support = found->second.supports.find(owner);
+    return support == found->second.supports.end() ? nullptr : &support->second;
+}
+
+std::optional<std::size_t> scene_foliage_metadata::mask_candidates(std::string_view layer,
+                                                                   foliage_bounds rectangle) const {
     const auto found = layers_.find(layer);
     return found == layers_.end() ? 0 : found->second.mask_index.query(rectangle).candidates;
 }
 
-std::size_t scene_foliage_metadata::placement_candidates(foliage_bounds rectangle) const {
+std::optional<std::size_t> scene_foliage_metadata::placement_candidates(foliage_bounds rectangle) const {
     return placement_index_.query(rectangle).candidates;
 }
 

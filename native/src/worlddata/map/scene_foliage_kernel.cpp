@@ -269,7 +269,7 @@ foliage_placements scene_foliage_kernel::placements_in(foliage_bounds bounds) co
     auto hits = owners_.query(bounds).rows;
     std::ranges::sort(hits);
     foliage_placements result;
-    result.candidates = generation_->foliage_metadata().placement_candidates(bounds);
+    result.candidates = generation_->foliage_metadata().placement_candidates(bounds).value_or(hits.size());
     result.blockers.reserve(hits.size());
     for (const auto row : hits) {
         auto blocker = owner_placements_[row];

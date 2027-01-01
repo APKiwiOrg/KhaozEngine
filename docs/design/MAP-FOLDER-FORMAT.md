@@ -540,7 +540,7 @@ Before step 3 a reader refuses with `rebuild_needed`, or with a wrong hash at th
 ### Growth to the west and north
 
 - Squares and regions may be negative from the start. Rounding is always down, never toward zero.
-- **The origin of a plant layer never moves,** because chunk keys count from it. The raster grows by `firstX` or `firstZ` going down and `width` or `depth` going up by the same number. Chunk -1 then holds the samples -32 to -1. No existing chunk gets another key, and no batch far from the edge gets another name.
+- **The origin of a plant layer never moves,** because chunk keys count from it. The raster grows by `firstX` or `firstZ` going down and `width` or `depth` going up by the same number. Chunk -1 then holds the samples -32 to -1. No existing chunk gets another key, and no batch far from the edge gets another name. Today's reader refuses a layer whose first sample is not 0, and the editor that lets a layer grow brings the reading with it.
 - `bounds` and `playableBounds` change in `map.json`. They are in the settings digest and in no square and no path digest.
 
 ## 10. Worked answers

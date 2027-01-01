@@ -272,7 +272,9 @@ class acquisition {
             input_work->reserve(4096U + 128U * (demand.owners.size() + demand.native_patches.size()));
         }
         auto merged = scene_value(merge_scene_owners(generation_, demand.owners));
-        auto native = acquire_native(demand.native_patches, work_of(input_work));
+        auto native =
+            acquire_native(demand.native_patches, request ? request->demand.seats : std::span<const space_scope>{},
+                           work_of(input_work));
         const auto input_payload_bytes = native.retained_payload_bytes;
         scene_surface_admission admission(result_.work.patch_scopes, limits_.patch_scopes, limits_.paint_targets,
                                           shared_);
@@ -387,12 +389,16 @@ class acquisition {
         return work ? &*work : nullptr;
     }
 
-    scene_native_input acquire_native(std::span<const patch_key_view> patches,
+    scene_native_input acquire_native(std::span<const patch_key_view> patches, std::span<const space_scope> seats,
                                       scene_acquisition_admission::workspace* workspace) {
         scene_native_work counters;
+        std::vector<membership_rect> windows(1 + seats.size());
+        require(scope_rectangle(scope_.surfaces, windows.front()));
+        for (std::size_t i = 0; i < seats.size(); ++i)
+            require(scope_rectangle(seats[i], windows[i + 1]));
         auto native = acquire_scene_native(map_lease::of(generation_->lease_owner()), patches,
                                            {scope_.surfaces.limits, limits_.patch_scopes}, counters, shared_, workspace,
-                                           dependencies_);
+                                           dependencies_, {windows, &generation_->native()});
         result_.work.patch_scopes = counters.patch_scopes;
         result_.work.native_queries = counters.queries_opened;
         if (const auto* error = std::get_if<scene_native_failure>(&native))

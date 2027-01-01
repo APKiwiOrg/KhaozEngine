@@ -175,4 +175,14 @@ std::optional<membership_rect> effective_source_geometry::record(const topology_
         row.value);
 }
 
+std::optional<membership_rect> ring_extent(const fp::FpScope& scope, const topology_record& ring,
+                                           std::optional<space_pose> pose) {
+    const auto row = pose ? std::optional(effective_record_pose{ring.id, *pose}) : std::nullopt;
+    const effective_source_geometry::surface_lookup none = [](std::string_view id) -> const effective_surface& {
+        reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Surface"));
+    };
+    return effective_source_geometry(scope, none, row ? std::span(&*row, 1) : std::span<const effective_record_pose>())
+        .record(ring);
+}
+
 } // namespace khaoz::worlddata::map

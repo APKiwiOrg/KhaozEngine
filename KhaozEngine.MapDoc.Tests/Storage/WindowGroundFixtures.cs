@@ -57,11 +57,17 @@ internal static class WindowGroundFixtures
             Add(set, key, 40, 400).Records.Add(Space("of-" + key.SurfaceId));
         }
         set.Patches[Near].Records.AddRange([Chain("low", Near), Chain("high", Roof), new MapHorizontalOpening("hole", Near, [0]),
-            new MapHorizontalOpening("shaft", Upper, [41]), Space("caller") with { Parent = new("called", Far) }]);
+            new MapHorizontalOpening("shaft", Upper, [41]), Space("caller") with { Parent = new("called", Far) },
+            Space("twin") with { AliasOf = new("first-twin", Far) },
+            new MapCavePortal("gate", new("outside", Near), new("caller", Near), Edge(Near), new("low", Near), new("eave", Far))]);
         Named(set, [.. Room("here", 0), .. Room("there", 1280), .. Room("called", 1290), .. Room("loose", 0, 2),
             Space("beside") with { Parent = new("parent", Over) }, Strip("wall", "low", "high", Near), Link("stairs", "hole", Near),
             Chain("far-low", Far), Chain("far-high", Far), new MapHorizontalOpening("far-hole", Far, [0]),
-            Strip("far-wall", "far-low", "far-high", Far), Link("far-stairs", "far-hole", Far)]);
+            Strip("far-wall", "far-low", "far-high", Far), Link("far-stairs", "far-hole", Far),
+            // Each of these hangs on one record that the window holds, the strip by its upper chain and the link by its portal.
+            Space("first-twin"), Chain("hung-low", Far), new MapBoundaryChain("eave", MapChainKind.Authored, null, [.. Edge(Far).Select(v => new MapChainVertex(v, 300))]),
+            Strip("hung", "hung-low", "eave", Far),
+            new MapHorizontalOpening("gate-hole", Far, [1]), Link("gate-stairs", "gate-hole", Far) with { Portals = [new("gate", Near)] }]);
         AddFiltered(set);
         for (int i = 0; i < set.Refs.Count; i++)
             set.Refs[i] = set.Refs[i] with { SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(set.Refs[i], set.Patches.Where(p => p.Key.SurfaceId == set.Refs[i].Id)
@@ -106,7 +112,8 @@ internal static class WindowGroundFixtures
 
     /// <summary>Two cells along the northern edge of a patch, with its heights.</summary>
     static MapBoundaryChain Chain(string id, MapPatchKey ground) => new(id, MapChainKind.SurfaceEdge, ground,
-        [.. new[] { 40, 42 }.Select(x => new MapChainVertex(new(ground.SurfaceId, MapLatticeAddress.Corner(ground.SlotX * 64 + x, 0)), null))]);
+        [.. Edge(ground).Select(v => new MapChainVertex(v, null))]);
+    static MapLatticeVertex[] Edge(MapPatchKey ground) => [.. new[] { 40, 42 }.Select(x => new MapLatticeVertex(ground.SurfaceId, MapLatticeAddress.Corner(ground.SlotX * 64 + x, 0)))];
     static MapWallStrip Strip(string id, string lower, string upper, MapPatchKey at) => new(id, new(lower, at), new(upper, at), MapStripFacing.TwoSided, 1);
     static MapVerticalLink Link(string id, string opening, MapPatchKey at) => new(id, new("outside", Near), new("outside", Near), [new(opening, at)], [], []);
 }

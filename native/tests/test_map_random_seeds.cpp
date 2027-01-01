@@ -95,20 +95,13 @@ struct seed_failure : std::runtime_error {
 };
 
 struct window_counts {
-    std::size_t both_complete = 0;
+    std::size_t seen = 0;
     std::size_t changed = 0;
-};
-
-struct edit_coverage {
-    std::vector<map_random::refused_edit_window> refused;
-    std::optional<map_random::square> complete;
 };
 
 struct required_edit_counts {
     std::size_t seen = 0;
     std::size_t changed = 0;
-    std::size_t refused = 0;
-    std::size_t refused_windows = 0;
 };
 
 struct shard_report {
@@ -129,15 +122,11 @@ struct shard_report {
     std::size_t roof_expansion_stale = 0;
     std::uint64_t followed_names = 0;
     std::size_t checked_windows = 0;
-    std::size_t refused_windows = 0;
-    std::size_t unpaired_windows = 0;
-    std::size_t excused_edits = 0;
     khaoz::worlddata::sha256_stream documents;
     std::array<std::uint64_t, check_kind_names.size()> links{};
     std::array<check_count, check_kind_names.size()> facts{};
     std::map<std::string, std::size_t> refusals;
     std::map<std::string, std::size_t> damaged;
-    std::map<std::string_view, std::size_t> window_refusals;
     std::map<std::string_view, std::size_t> edits;
     map_random::counters authored;
     std::map<std::string_view, window_counts> completed;
@@ -327,8 +316,6 @@ struct window_result {
     std::string witness;
     std::string ground_chain;
     std::string roof_expansion;
-    bool complete = false;
-    std::string_view refusal{};
 };
 
 struct window_state {
@@ -340,39 +327,21 @@ struct window_state {
     map_random::plant_window_digests new_plants;
 };
 
-std::string_view known_window_refusal(const map_random::window_refusal& refusal) {
-    if (refusal.stage != "window" || !refusal.reason)
-        return {};
-    if (refusal.reason->reason == refusal_reason::acquisition_incomplete &&
-        refusal.status == static_cast<std::uint8_t>(scoped_scene_status::capacity_exceeded) && refusal.capacity &&
-        refusal.capacity->reason == refusal_reason::work_capacity_exceeded &&
-        refusal.capacity->budget().view() == "MaxPageReads")
-        return map_random::page_read_refusal;
-    return {};
-}
-
 window_result old_window(const map_random::old_map& old, map_random::square square, shard_report& report) {
     ++report.checked_windows;
-    try {
-        std::string ground_chain, roof_expansion;
-        auto witness = old.window(square, &ground_chain, &roof_expansion);
-        return {std::move(witness), std::move(ground_chain), std::move(roof_expansion), true};
-    } catch (const map_random::window_refusal& refusal) {
-        ++report.refused_windows;
-        const auto reason = known_window_refusal(refusal);
-        if (reason.empty())
-            throw;
-        ++report.window_refusals[reason];
-        return {"refused " + std::to_string(refusal.status) + " " + std::string(reason), {}, {}, false, reason};
-    }
+    window_result result;
+    result.witness = old.window(square, &result.ground_chain, &result.roof_expansion);
+    return result;
 }
 
-edit_coverage compare_windows(const map_random::old_map& old, const map_random::pages& pages,
-                              std::span<const map_random::square> squares, std::vector<window_state>& previous,
-                              const map_random::shape_index& before_shapes, const map_random::shape_index& after_shapes,
-                              std::span<const scene_box> occupied, test_position position, bool compare,
-                              bool plant_seed, const map_random::map_edit& edit, shard_report& report) {
-    edit_coverage coverage;
+/// Gives a square that the edited shape touches, if there is one.
+std::optional<map_random::square>
+compare_windows(const map_random::old_map& old, const map_random::pages& pages,
+                std::span<const map_random::square> squares, std::vector<window_state>& previous,
+                const map_random::shape_index& before_shapes, const map_random::shape_index& after_shapes,
+                std::span<const scene_box> occupied, test_position position, bool compare, bool plant_seed,
+                const map_random::map_edit& edit, shard_report& report) {
+    std::optional<map_random::square> touched;
     for (std::size_t index = 0; index < squares.size(); ++index) {
         position.square = squares[index];
         const square_place place{position.square.x, position.square.z};
@@ -382,7 +351,7 @@ edit_coverage compare_windows(const map_random::old_map& old, const map_random::
                              pages.reach_digest(place),
                              {},
                              {}};
-        if (plant_seed && current.old.complete) {
+        if (plant_seed) {
             current.old_plants = old.plant_window(position.square);
             current.new_plants = pages.plant_window(place);
         }
@@ -404,7 +373,7 @@ edit_coverage compare_windows(const map_random::old_map& old, const map_random::
             else if (changes.stale_reach)
                 report.remember({position, "the receiving square kept its reach digest after a shape change"});
         }
-        if (compare && previous[index].old.complete && current.old.complete) {
+        if (compare) {
             const auto changed_plants = previous[index].old_plants != current.old_plants;
             const auto changed_scene = previous[index].old.witness != current.old.witness;
             const auto changed = changed_plants || changed_scene;
@@ -427,7 +396,7 @@ edit_coverage compare_windows(const map_random::old_map& old, const map_random::
                                     << " format 9 plants changed with every format 10 plant component unchanged");
             }
             auto& completed = report.completed[position.operation];
-            ++completed.both_complete;
+            ++completed.seen;
             if (changed)
                 ++completed.changed;
             const auto visible = previous[index].new_digest != current.new_digest;
@@ -448,37 +417,12 @@ edit_coverage compare_windows(const map_random::old_map& old, const map_random::
                 ++report.extra_changes;
             if (changed)
                 ++report.old_changes;
-        } else if (compare)
-            ++report.unpaired_windows;
-        if (compare && map_random::affected_window(occupied, position.square)) {
-            if (previous[index].old.complete && current.old.complete)
-                coverage.complete = position.square;
-            else
-                coverage.refused.push_back(
-                    {position.square, current.old.complete ? previous[index].old.refusal : current.old.refusal});
         }
+        if (compare && map_random::affected_window(occupied, position.square))
+            touched = position.square;
         previous[index] = std::move(current);
     }
-    return coverage;
-}
-
-struct capped_damage_window {
-    map_random::square place;
-    std::int64_t limit;
-    std::int64_t requested;
-};
-
-bool caps_already_present(const map_random::old_map& before, std::span<const capped_damage_window> windows) {
-    return !windows.empty() && std::ranges::all_of(windows, [&](const capped_damage_window& window) {
-        try {
-            static_cast<void>(before.window(window.place));
-        } catch (const map_random::window_refusal& failure) {
-            const auto& capacity = failure.capacity;
-            return !known_window_refusal(failure).empty() && capacity && capacity->limit() == window.limit &&
-                   capacity->actual_count() == window.requested;
-        }
-        return false;
-    });
+    return touched;
 }
 
 void check_damage(const map_random::world& world, std::span<const map_random::asset_file> files, test_position position,
@@ -492,18 +436,13 @@ void check_damage(const map_random::world& world, std::span<const map_random::as
     if (damaged.probe)
         places.insert(places.begin(), {damaged.probe->first, damaged.probe->second});
     using map_random::damage_answer;
-    bool complete_window = false;
-    std::vector<capped_damage_window> caps;
+    bool window_opens = false;
     if (!old_failure) {
         for (const auto place : places) {
             try {
                 static_cast<void>(old.window(place));
-                complete_window = true;
+                window_opens = true;
             } catch (const map_random::window_refusal& failure) {
-                if (const auto& capacity = failure.capacity; capacity && !known_window_refusal(failure).empty()) {
-                    caps.push_back({place, capacity->limit(), capacity->actual_count()});
-                    continue;
-                }
                 old_failure = failure;
                 if (damaged.expected != damage_answer::overlapping_rooms ||
                     (failure.reason &&
@@ -515,18 +454,13 @@ void check_damage(const map_random::world& world, std::span<const map_random::as
     const auto resting = damaged.expected == damage_answer::resting_transfer ||
                          damaged.expected == damage_answer::resting_transform ||
                          damaged.expected == damage_answer::retired_attachment;
-    const auto unchanged_limit = resting && !damaged.legacy_control && !old_failure && !complete_window &&
-                                 caps.size() == places.size() &&
-                                 caps_already_present(map_random::old_map(world.document(), files, old.models()), caps);
     folder_budget budget;
     const auto result = convert_folder(old.map(), old.models(), budget,
                                        resting ? convert_work::write_only : convert_work::write_and_check);
     const auto* failure = std::get_if<convert_failure>(&result);
     std::string outcome(damaged.edit);
     outcome.append(" old=");
-    outcome.append(old_failure && old_failure->reason ? reason_name(old_failure->reason->reason)
-                   : unchanged_limit                  ? "not answerable (unchanged MaxPageReads)"
-                                                      : "ready");
+    outcome.append(old_failure && old_failure->reason ? reason_name(old_failure->reason->reason) : "ready");
     outcome.append(" pages=");
     if (!failure)
         outcome.append("accepted");
@@ -539,7 +473,7 @@ void check_damage(const map_random::world& world, std::span<const map_random::as
     ++report.damaged[outcome];
 
     if (resting) {
-        if (old_failure || (!complete_window && !unchanged_limit))
+        if (old_failure || !window_opens)
             throw seed_failure{position, old_failure ? format_old_refusal(*old_failure)
                                                      : "no format 9 window accepted the resting row"};
         if (failure)
@@ -551,7 +485,7 @@ void check_damage(const map_random::world& world, std::span<const map_random::as
     } else if (damaged.expected == damage_answer::dead_name) {
         const auto actual =
             old_failure && old_failure->reason ? std::optional(old_failure->reason->reason) : std::nullopt;
-        const auto old_agrees = damaged.legacy_accepts_dead_name ? !old_failure && complete_window
+        const auto old_agrees = damaged.legacy_accepts_dead_name ? !old_failure && window_opens
                                                                  : actual == refusal_reason::reference_missing;
         if (!old_agrees)
             throw seed_failure{position, old_failure ? format_old_refusal(*old_failure)
@@ -574,33 +508,18 @@ void check_damage(const map_random::world& world, std::span<const map_random::as
     }
 }
 
-void count_required_edit(const test_position& position, bool changed, const edit_coverage& coverage,
+void count_required_edit(const test_position& position, bool changed, const std::optional<map_random::square>& touched,
                          shard_report& report) {
-    const auto& allowances = map_random::accepted_edit_refusals;
-    const auto found = std::ranges::find_if(allowances, [&](const auto& allowance) {
-        return allowance.seed == position.seed && allowance.edit == position.edit;
-    });
     auto& counts = report.required_edits[position.operation];
     ++counts.seen;
-    if (found == allowances.end() && changed) {
+    if (changed) {
         ++counts.changed;
         return;
     }
-    if (found != allowances.end() && !changed && !coverage.complete &&
-        std::ranges::equal(found->windows, coverage.refused)) {
-        ++report.excused_edits;
-        ++counts.refused;
-        counts.refused_windows += coverage.refused.size();
-        return;
-    }
     auto failed = position;
-    if (coverage.complete)
-        failed.square = *coverage.complete;
-    else if (!coverage.refused.empty())
-        failed.square = coverage.refused.front().place;
-    throw seed_failure{failed, found == allowances.end()
-                                   ? "the edit did not change a complete window of its old or new shape"
-                                   : "the edit did not use its exact window refusal allowance"};
+    if (touched)
+        failed.square = *touched;
+    throw seed_failure{failed, "the edit did not change a window of its old or new shape"};
 }
 
 void run_seed(const map_random::row& sample, const map_random::linked_prefabs& prefabs, std::uint64_t seed,
@@ -664,7 +583,7 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
             const auto changed_before = applied.plant_edit ? report.observed_plant_changes : report.old_changes;
             const auto occupied =
                 previous_scene ? map_random::edit_bounds(*previous_scene, *scene, applied) : std::vector<scene_box>{};
-            const auto coverage =
+            const auto touched =
                 compare_windows(old, pages, squares, previous, previous_shapes, shapes, occupied, position,
                                 position.edit != 0 && target, map.plant_edits(), applied, report);
             auto digests = pages.edit_digests();
@@ -686,7 +605,7 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
             if (!only && applied.must_change) {
                 const auto changed =
                     (applied.plant_edit ? report.observed_plant_changes : report.old_changes) != changed_before;
-                count_required_edit(position, changed, coverage, report);
+                count_required_edit(position, changed, touched, report);
             }
             if (!target)
                 continue;
@@ -723,8 +642,7 @@ void print_report(const shard_report& report, std::uint64_t first, std::uint64_t
               << " changedPlantWindows=" << report.observed_plant_changes
               << " farPlantHomeOnly=" << report.far_home_only << " staleThingDigests=" << report.stale_things
               << " extraThingDigests=" << report.extra_things << " staleReachDigests=" << report.stale_reach
-              << " extraReachDigests=" << report.extra_reach << " refusedWindows=" << report.refused_windows
-              << " unpairedWindows=" << report.unpaired_windows << " staleWindows=" << report.stale_changes
+              << " extraReachDigests=" << report.extra_reach << " staleWindows=" << report.stale_changes
               << " groundChain=" << report.ground_chain << " groundChainWithoutPageChange=" << report.ground_chain_stale
               << " roofExpansion=" << report.roof_expansion
               << " roofExpansionWithoutPageChange=" << report.roof_expansion_stale
@@ -735,19 +653,16 @@ void print_report(const shard_report& report, std::uint64_t first, std::uint64_t
         std::cout << " authored(" << kind << ")=" << count;
     for (const auto& [reason, count] : report.refusals)
         std::cout << " refused(" << reason << ")=" << count;
-    for (const auto& [reason, count] : report.window_refusals)
-        std::cout << " windowRefused(" << reason << ")=" << count;
     for (const auto& [reason, count] : report.damaged)
         std::cout << " damage(" << reason << ")=" << count;
     for (const auto& [edit, count] : report.completed)
-        std::cout << " completeWindows(" << edit << ")=" << count.both_complete << '/' << count.changed;
+        std::cout << " windows(" << edit << ")=" << count.seen << '/' << count.changed;
     for (const auto& [edit, count] : report.edits)
         std::cout << " edits(" << edit << ")=" << count;
     for (const auto& [kind, count] : report.extra_thing_kinds)
         std::cout << " extraThing(" << kind << ")=" << count;
     for (const auto& [edit, count] : report.required_edits)
-        std::cout << " requiredEdits(" << edit << ")=" << count.changed << '/' << count.seen << " editsRefused(" << edit
-                  << ")=" << count.refused << " touchedWindowsRefused(" << edit << ")=" << count.refused_windows;
+        std::cout << " requiredEdits(" << edit << ")=" << count.changed << '/' << count.seen;
     for (const auto& failure : report.errors)
         std::cout << " red(" << format(failure.position) << ", " << failure.position.operation
                   << ")=" << failure.what();
@@ -790,14 +705,11 @@ void run_shard(std::uint64_t shard) {
                  std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start));
     CHECK((report.checked_windows > 0 || (only && !report.damaged.empty())));
     if (!only) {
-        CHECK_MESSAGE(report.refused_windows == (shard == 3 ? 28 : 0),
-                      report.refused_windows << " of " << report.checked_windows << " regular windows refused");
-        CHECK(report.excused_edits == (shard == 3 ? map_random::accepted_edit_refusals.size() : 0));
         CHECK(hex_text(report.documents.digest()) == map_random::document_hashes.at(shard));
     }
     CHECK(report.extra_reach == 0);
     for (const auto& [edit, count] : report.required_edits)
-        CHECK_MESSAGE(count.changed > 0, edit << " never changed a complete format 9 window");
+        CHECK_MESSAGE(count.changed > 0, edit << " never changed a format 9 window");
     for (const auto& failure : report.errors)
         CHECK_MESSAGE(false, "KE_RANDOM_MAP_REPLAY=" << format(failure.position) << " " << failure.position.operation
                                                      << " " << std::string_view(failure.what()));

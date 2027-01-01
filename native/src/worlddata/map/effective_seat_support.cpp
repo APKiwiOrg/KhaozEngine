@@ -122,7 +122,7 @@ effective_support sample_effective_support(const fp::FpScope&, exact_point point
                 return refusal(refusal_reason::geometry_not_representable).operation("LocalScope");
             if (const auto* opened = std::get_if<std::unique_ptr<acquisition_source>>(&session))
                 return acquire_effective(**opened, request, {source.snapshot_id(), source.root_sha256()},
-                                         source.record_poses(), source.storeys());
+                                         source.record_poses(), source.storeys(), source.patches());
             return refusal(refusal_reason::prefab_state_unreadable);
         },
         input.source);

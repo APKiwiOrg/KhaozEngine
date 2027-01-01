@@ -16,11 +16,13 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-std::vector<const topology_record*> in_order(const surface_patch& patch) {
+/// A scene has read only what its counting records name, so its views give no other record.
+std::vector<const topology_record*> in_order(const surface_patch& patch, const held_record_ids* held) {
     std::vector<const topology_record*> rows;
     rows.reserve(patch.data().records.size());
     for (const auto& record : patch.data().records)
-        rows.push_back(&record);
+        if (record_counts(held, record.id))
+            rows.push_back(&record);
     std::ranges::sort(rows, ordinal_less{}, &topology_record::id);
     return rows;
 }
@@ -92,12 +94,10 @@ template <typename Visit> void visit_references(const record_payload& payload, c
         payload);
 }
 
-/// The records that bring this one with them. Strips and links wait only in placed buildings.
-template <typename Visit> void visit_leaders(const record_payload& payload, bool placed, const Visit& visit) {
+/// The records that bring this one with them.
+template <typename Visit> void visit_leaders(const record_payload& payload, const Visit& visit) {
     if (const auto* prism = std::get_if<prism_domain>(&payload)) {
         visit(prism->space);
-    } else if (!placed) {
-        return;
     } else if (const auto* strip = std::get_if<wall_strip>(&payload)) {
         visit(strip->lower_chain);
         visit(strip->upper_chain);
@@ -205,29 +205,29 @@ void window_expansion::whole(patch_key_view key, std::int64_t depth) {
         return;
     facts_.set_aside(key, false);
     if (read->patch)
-        for (const auto* record : in_order(*read->patch))
+        for (const auto* record : in_order(*read->patch, window_.held(key)))
             give({record->id, key}, *record, depth);
-    if (read->status != surface_patch_status::present && read->status != surface_patch_status::known_empty)
+    if (read->status != surface_patch_status::present)
         return;
     for (const auto& record : reader_.incidents(key))
         schedule({record.id, record.anchor.view()}, depth + 1);
 }
 
-// A room with a ring stands in no list, so each patch beside the window is asked for the rooms that do meet it and for
-// the ring of every room of the window.
+// No list names the ring of a room, or the strips and links of a placed building. So each patch beside the window is
+// asked for the rings that meet it and for what belongs to a record of the window.
 void window_expansion::beside(patch_key_view key, std::int64_t depth) {
     key = facts_.key(key);
     const auto* read = facts_.read_at(key);
     if (!read->patch)
         return;
     facts_.set_aside(key, true);
-    for (const auto* record : in_order(*read->patch)) {
+    for (const auto* record : in_order(*read->patch, window_.held(key))) {
         const record_ref reference{record->id, key};
         if (std::holds_alternative<prism_domain>(record->value) && room_meets(*record)) {
             give(reference, *record, depth);
             continue;
         }
-        visit_leaders(record->value, window_.places_buildings(), [&](record_ref named) {
+        visit_leaders(record->value, [&](record_ref named) {
             if (facts_.has_record(named))
                 schedule(reference, depth + 1);
             else
@@ -238,14 +238,7 @@ void window_expansion::beside(patch_key_view key, std::int64_t depth) {
 
 bool window_expansion::room_meets(const topology_record& room) const {
     const fp::FpScope scope;
-    const auto pose = window_.record_pose(room.id);
-    const auto row = pose ? std::optional(effective_record_pose{room.id, *pose}) : std::nullopt;
-    const effective_source_geometry::surface_lookup none = [](std::string_view id) -> const effective_surface& {
-        reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Surface"));
-    };
-    const effective_source_geometry geometry(scope, none,
-                                             row ? std::span(&*row, 1) : std::span<const effective_record_pose>());
-    const auto bounds = geometry.record(room);
+    const auto bounds = ring_extent(scope, room, window_.record_pose(room.id));
     return bounds && rectangle_.touches(*bounds);
 }
 

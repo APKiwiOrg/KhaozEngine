@@ -54,16 +54,21 @@ public sealed class WindowGroundTests
         Assert.All(["there", "there-ring"], id => Assert.DoesNotContain(id, ids));
     }
 
-    /// <summary>On the lattice the lists of the map name the strip and the link. A placed building has no list for them.</summary>
+    /// <summary>The lists of a map name the strip and the link. A placed building has no list for them, so one chain, opening or portal under the window is enough.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AStripAndALink_ComeWithTheShapesThatTheyName(bool placed)
     {
         IReadOnlyList<string> ids = Ids(Acquire(All(), placed));
-        Assert.All(["wall", "stairs"], id => Assert.Contains(id, ids));
+        Assert.All(["wall", "stairs", "hung", "gate-stairs"], id => Assert.Contains(id, ids));
         Assert.All(["far-wall", "far-stairs", "far-low", "far-high", "far-hole"], id => Assert.DoesNotContain(id, ids));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAlias_BringsTheSpaceThatItNames(bool placed) => Assert.Contains("first-twin", Ids(Acquire(All(), placed)));
 
     [Theory]
     [InlineData(false)]

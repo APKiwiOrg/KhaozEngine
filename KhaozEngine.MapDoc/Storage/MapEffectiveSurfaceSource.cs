@@ -42,7 +42,7 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
         _bounds = context.Surfaces.Patches.Values.Where(p => ownedSurfaces is null || ownedSurfaces.Contains(p.Key.SurfaceId)).ToDictionary(p => p.Key, Bounds);
         var records = new List<(MapRecordRef, MapExactRect)>();
         foreach (var patch in context.Surfaces.Patches.Values.Where(p => _bounds.ContainsKey(p.Key)))
-            foreach (var record in patch.Records)
+            foreach (var record in context.RecordsOf(patch))
             {
                 using var recordPreparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
                 Scene.MapSceneAdmission.Current?.ReserveBytes(checked(512L + 192L * MapSurfaceSourcePreparation.Vertices(record)));

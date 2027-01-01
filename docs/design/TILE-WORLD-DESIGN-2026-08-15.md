@@ -345,8 +345,9 @@ coalescing scheduler. Sub-chunking is not built until measured.
   saddle artifacts, deterministic). A `DiagonalHalf` overlay forces the split along its diagonal.
 - Vertices are the existing `ModelVertex` (position, normal, colour, uv, tangent). They carry the material slots,
   weights and brightness of 7.5.
-- A corner takes its material from the up-to-4 tiles that share it (void tiles excluded), and its brightness from
-  their mean. Each tile has a small deterministic brightness hashed from its world coordinate. This is the soft
+- The most common visible underlay of the up-to-4 tiles at a corner wins there, with ties going to the lower id. A
+  drawn full overlay without feathering hides its underlay. `NoDraw` tiles still count. The brightness is the mean
+  over the same tiles, each hashed from its world coordinate and plane, and 1 when none contributes. This is the soft
   grass-to-dirt gradient.
 - Overlays are flat per tile (no blend), cut by shape: `Full` replaces the tile's two triangles,
   `DiagonalHalf` colours one triangle, `CornerQuarter` and `CornerThreeQuarter` add sub-triangles. The
@@ -503,7 +504,7 @@ The fields are repurposed for this pipeline only:
   with the magenta of the dangling-id rule (7.1). `ITileGroundSlotMap.MissingSlot` names it and a dangling id maps
   there, which is what carries that rule through texturing: slot 0 stays an ordinary material, because a set built
   in catalog id order would otherwise burn its first layer in every set.
-- `Tangent.z` = the per-vertex brightness jitter, the average over the tiles that share the corner, so
+- `Tangent.z` = the per-vertex brightness jitter, the average over the tiles that count at the corner (7.1), so
   it stays soft across corners rather than stepping per tile. `Tangent.w` = 0.
 - `Normal` = the lattice normal as today. No normal maps in R5 (they arrived later as optional relief, see the
   note at the end of this section): the OSRS register is flat low-frequency
@@ -566,7 +567,7 @@ catalog change, never mid-frame (a mipped upload opens its own command list, #42
 
 **The mesher: one material per corner, four slots per tile.** The mesher walks the up-to-four
 tiles sharing a corner, reads their underlay ids and picks the corner's
-MATERIAL: the id with the most sharing tiles (void excluded, and a `NoDraw` tile COUNTED: it
+MATERIAL: the id with the most sharing tiles (void and hidden underlays excluded, and a `NoDraw` tile COUNTED: it
 draws no ground of its own, but its underlay is what keeps the ground continuous across the hole it punches, and
 a rule that dropped it would step at the edge of every object floor), ties broken by the lower
 material id. The tie-break must be the same from every tile that shares the corner or the corner seams, so it

@@ -16,6 +16,12 @@
         }
       },
       "build_tools": {
+        "ccache": {
+          "url": "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-darwin.tar.gz",
+          "sha256": "de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72",
+          "bin": "ccache-4.14.4-darwin",
+          "version": "4.14.4"
+        },
         "cmake": {
           "url": "https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5-macos-universal.tar.gz",
           "sha256": "679e77a96b9ef9484cc6c1445255fc4f84206b48a65420efbedf16bdab55fbff",

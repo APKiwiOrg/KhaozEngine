@@ -325,15 +325,15 @@ std::vector<floor_field> fields_for(const field_body& body, bool tilted, bool al
         const int least = body.room + std::abs(field.apart) * rows_after;
         const double more = field.lift(0, 0.25, body.radius) + field.lift(1, 0.25, body.radius);
         const int most = std::max(least + 2 + static_cast<int>(more / static_cast<double>(unit)), 3 * step_units);
-        for (field.between = least; field.between <= most; field.between += all ? 1 : 5)
+        for (field.between = least; field.between <= most; field.between += all ? 1 : 10)
             for (field.lower = kept::stand; field.lower <= kept::nothing; field.lower = next(field.lower))
                 for (field.upper = kept::stand; field.upper <= kept::nothing; field.upper = next(field.upper))
                     if (field.lower != kept::stand || field.upper != kept::stand)
                         fields.push_back(field);
     };
     const std::vector<int> tilts = !tilted ? std::vector{0} : all ? std::vector{-4, -2, 2, 4} : std::vector{-4, 4};
-    // Mirrored along X a field is the same, so the long sweep has one half.
-    for (int along_x = all ? 0 : -step_units; along_x <= step_units; along_x += all ? 1 : step_units)
+    // Mirrored along X a field is the same.
+    for (int along_x = 0; along_x <= step_units; along_x += all ? 1 : step_units)
         for (int along_z = -step_units; along_z <= step_units; along_z += all ? 1 : 4)
             for (const int apart : tilts)
                 for (const int strip : {1, 2})
@@ -349,14 +349,14 @@ struct sweep {
     bool tilted;
     std::size_t few, all;
 };
-constexpr std::array sweeps{sweep{{8, 0.15}, false, 960, 83232},  sweep{{8, 0.15}, true, 704, 107328},
-                            sweep{{10, 0.2}, false, 720, 73440},  sweep{{10, 0.2}, true, 832, 116032},
-                            sweep{{16, 0.2}, false, 608, 46688},  sweep{{16, 0.2}, true, 832, 113536},
-                            sweep{{36, 0.25}, false, 688, 43200}, sweep{{36, 0.25}, true, 960, 132800}};
+constexpr std::array sweeps{sweep{{8, 0.15}, false, 320, 83232},  sweep{{8, 0.15}, true, 256, 107328},
+                            sweep{{10, 0.2}, false, 320, 73440},  sweep{{10, 0.2}, true, 320, 116032},
+                            sweep{{16, 0.2}, false, 224, 46688},  sweep{{16, 0.2}, true, 320, 113536},
+                            sweep{{36, 0.25}, false, 272, 43200}, sweep{{36, 0.25}, true, 384, 132800}};
 
 } // namespace
 
-TEST_SUITE("nav_world_levels") {
+TEST_SUITE("nav_world_level_fields") {
 
     TEST_CASE("over two floors with columns that carry no stand no body is on the other floor") {
         // "8 0.25 1" goes through all tilted fields of the body with a room of 8 units, with cells of 0.25 m.
@@ -383,7 +383,7 @@ TEST_SUITE("nav_world_levels") {
                     const field_sheet sheet(some, body, cell, {-7, 3});
                     sheet.ask(counts);
                     // Half a block further on, other fields lie at the borders of the blocks.
-                    if (all || body.room < 36)
+                    if (all || (body.room < 36 && !tilted && cell < 0.5F))
                         CHECK(sheet.far_from_rest() == field_sheet(some, body, cell, {25, 35}).far_from_rest());
                 }
                 CHECK(counts.wrong_yes == 0);

@@ -8653,11 +8653,13 @@ header bytes, including system headers, to the data that [ccache compares](https
 The compiler audits remove only the configured ccache launcher.
 
 The receipt and RID inventory report `reused_objects` from that build's ccache statistics.
+The receipt also reports `cache_misses`, the compiled objects that went into the cache, forced compiles included.
 A build without an object cache reports zero. Unavailable statistics prevent qualification.
 Host tests and GPU test suites can pass `--allow-reused-objects` to accept a stage with reused objects or
 an older stage without a count. GPU qualification records carry the count from the selected stage.
 The local feed, releases, packaged GPU qualification and GPU qualification that requires an exact
-Product CI dispatch require an explicit zero count. Gate 3 also requires zero in its stage records and feed inventory.
+Product CI dispatch require an explicit zero count. The feed, releases and packaged GPU stages also require
+all four RIDs to have been built by the run itself. Gate 3 requires zero in its stage records and feed inventory.
 
 ### Object cache of Product CI
 
@@ -8666,7 +8668,22 @@ or merge group restore the objects that the last build on `main` saved and compi
 The key is `native-objects-v1-<build or worlddata>-<rid>-<hash>-<run id>`, restored by prefix. The hash
 covers the build recipe, the manylinux Dockerfile, its package lists and their install script. A failed
 restore compiles everything without the cache. Every other event compiles everything, and no pull request
-or merge group saves. Windows and macOS have no object cache.
+or merge group saves.
+
+An explicit qualified Mac build can use the recipe ccache with `--objects`. It runs the launcher for
+C, C++, Objective-C and Objective-C++, with direct mode disabled. The compiler check hashes the
+actual Apple Clang drivers and macOS SDK identity. A cached build verifies that CMake selected those drivers
+or their Xcode stubs. Mac builds remove `CCC_OVERRIDE_OPTIONS`. The preprocessor wrapper hashes flags and the
+raw bytes of dependency files, including SDK headers. Qualified Mac builds record the toolchain in their
+build receipt. A clean library run builds the Mac without ccache. Apple Clang builds of Jolt
+omit timestamps in its precompiled header, including builds without ccache. The engine's own
+precompiled headers remain disabled in qualified builds. Before each Mac cache lookup, ccache runs the preprocessor
+for the translation unit, so `Build: native-osx-arm64` still catches missing includes with warm objects.
+A same-repository PR or merge group restores the newest main archive matching the Xcode and SDK digest
+when the Mac verdict permits it. A miss, failed restore or changed archive compiles from nothing. The cache folder
+is the ignored `native/out/mac-native-objects`. When the build produces new cache entries, the job uploads the
+objects used by the build for three days. The summary records size, upload time, reuse, total objects and build time.
+The producing jobs warn and summarize when an upload, promotion or save fails.
 
 A library run is Product CI dispatched with `native-library`. It builds the native library alone: the four
 `Build: native-<rid>` jobs, the world data jobs, `Package: native`, the Linux package smokes, `Test: secrets`
@@ -8695,9 +8712,10 @@ compiled objects are kept, or dispatch a new library run.
 gh workflow run product-ci.yml --ref main -f native-library=true
 ```
 
-Windows and macOS build on a Linux runner in a library run when a stage with zero reused objects exists whose
-source has the same repository tree and native inputs as this commit, whatever its commit and whatever the
-event of its run. The same tree means every source and script is byte for byte the same, and a merge group that
+The command compiles all four platforms from nothing. The separate library run started by a push to `main`
+can take over Windows and macOS stages on a Linux runner when a stage exists whose source has the same
+repository tree and native inputs as this commit. The Windows stage requires zero reused objects. A Mac stage
+keeps its verified count, including a positive one, through `Package: native`. A merge group that
 reused its pull request run leaves no other stage. A stage of another tree is built again, even with the same
 native inputs. `Scope` looks first at the runs of this commit and of its parents. A search that takes over
 six minutes ends with no stage. The build job checks the tree again, names this commit in the
@@ -8710,7 +8728,25 @@ never cancelled, and a newer one replaces a waiting one, since it contains the o
 group of its ref and replaces a waiting run too, so rerun a job when none waits, or dispatch a new library run.
 
 [`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
-GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run.
+GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run with takeover.
+Before dispatch, Ubuntu can promote the Mac object folder from the successful same-repository PR or merge
+group that tested the exact landing tree. It checks the producing job's upload digest and build receipt against
+the qualified stage. A refusal leaves the previous archive available and the dispatch continues. The Mac archive
+key includes the Xcode and SDK digest. The next cache maintenance run keeps the newest generation. Promotion
+takes no Mac runner time.
+At 18:10 UTC the same workflow dispatches a clean run unless the newest finished Mac comparison covers the current
+native tree and is `different`, or `equal` and at most four days old. The artifacts of a landing live seven days, so
+a refresh after four days still finds its partner. An `unreadable` comparison starts a run, and a replaced, carried
+or partnerless run is no finished comparison. The three-hour lead leaves room for builds, comparisons and typical
+queueing before Nightly Mac at 21:10 UTC.
+`Test: native-object-bytes-osx-arm64` compares the shipping object digests with those in the authenticated
+landing build's `shipping-objects.txt`. The linker output and precompiled headers are outside the comparison.
+Another Xcode or SDK is `no-partner`. Mac reuse requires an equal comparison at most seven days old with no
+later red comparison. Both `different` and `unreadable` are red. A red comparison still counts when its run or a
+rerun of it was cancelled, an equal one does not. While a clean run is being rerun its verdict is open, so the
+Mac reuses nothing. Only dispatches titled `Product CI native library clean` can give a Mac verdict.
+Nightly Mac reports the last passing comparison and its age, reuse status and the reason it is off. It also warns
+when the newest native landing has no Mac cache entry.
 
 The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
 such a run. The second job, `Deploy: native object caches`, wakes when Product CI or Shader stage cache completes.
@@ -8718,8 +8754,9 @@ It takes nothing from the run that woke it. It asks GitHub for the finished libr
 artifact `native-library-done-<run>-<attempt>`, with which the job marks each one it is done with. It takes the
 oldest one after the last mark. A rerun counts only while no newer one is done. One job works at a time.
 
-Maintenance keeps the newest archive on `main` for each Linux object job and platform, each shader runner OS
-and architecture, and the sanitizer objects, even when no library is due. An incomplete or failed cache listing
+Maintenance keeps the newest archive on `main` for each Linux object job and platform, the Mac build,
+each shader runner OS and architecture, and the sanitizer objects. It trims even when no library is due.
+An incomplete or failed cache listing
 leaves the archives alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
 difference purge is due. A failed list request leaves the job red. An archive already removed counts as deleted.
 A due library run also supplies its `native-object-compare-<rid>` artifacts as data. When a `status` says
@@ -8733,7 +8770,7 @@ no difference. When GitHub lets the job down it leaves no mark, and the next one
 The repository budgets 8.5 GB for lasting caches and 10 GB during fills. The budget uses the measured Linux
 archives before higher compression, around 2.50 GB for one generation of the four jobs. Sanitizer objects use
 around 0.45 GB for their newest generation, shader stages use 0.12 GB, Windows NuGet uses 1.29 GB and the other
-caches use 0.84 GB. The planned macOS generation has 0.65 GB of room and brings the projected lasting total
+caches use 0.84 GB. One Mac object archive is budgeted at 0.65 GB and brings the projected lasting total
 to 5.86 GB. With one replacement each for the native, sanitizer and shader archives, simultaneous fills
 are projected at 9.58 GB using the measured Linux sizes before level 9 compression. Trimming waits for the
 end of the next Product CI or Shader stage cache run. A second library run can save archives before then
@@ -8744,13 +8781,14 @@ Make room before adding a cache family and check both budgets. Windows caching w
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
-- The newest library run on `main`. A platform reuses only when its byte check there ended in success, or was
+- The newest comparison verdict on `main`. Linux reuses only when its byte check in the latest library run succeeded, or was
   skipped in a run where nothing failed. A red check, a check skipped because a build or a world data job failed,
   and a cancelled run offer no reuse. While a run is being rerun it offers none either, since its verdict is open.
   A run that has not finished its first attempt is passed over, and so is a waiting run that a newer one replaced,
-  which has no job. Without any library run there is no cache, so reuse stays allowed.
+  which has no job. Without any library run there is no Linux cache, so reuse stays allowed. Mac reuse starts
+  once a clean comparison with a partner succeeds and follows the Mac verdict described above.
 - An open issue with the label `native-object-cache-off`, for the platforms its title names, such as `linux-x64`.
-  A title that names none turns off both. Only people with write access can set the label.
+  A title that names none turns off every platform. Only people with write access can set the label.
 - An entry under `native-objects-` on the run's own ref or, for a pull request, on its base branch when that is not
   `main`. A pull request that changes the workflow can save one, and GitHub restores it before one of `main`. Other
   runs cannot read it and go on reusing. The summary names the ref. Reuse returns when the entry is deleted or
@@ -8761,8 +8799,8 @@ its closing. After a real difference, every library run for the same native inpu
 the landing exists, whatever other pull requests build. Reuse then stays off until a later native landing has a
 green comparison. The pull request run of that landing compiled everything, since reuse was off, so it is an
 honest partner. Once the artifact of the landing has expired, after seven days, the wrong library can no longer be
-compared. A library run then takes another run or finds no partner, can end green and allows reuse again. The
-issue still holds reuse off until someone closes it.
+compared. A Linux comparison can then take another run or find no partner and allow Linux reuse again.
+The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until someone closes it.
 
 The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
 record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI

@@ -42,8 +42,12 @@ def cmake_target_directory(entry):
 
 def audit_clang_pch(entry, arguments):
     option = next(arguments, "")
-    require(option in CLANG_PCH_OPTIONS, f"{entry['file']}: unexpected Clang forwarding option {option!r}")
     target = cmake_target_directory(entry)
+    if option == "-fno-pch-timestamp":
+        require(target is not None and target.name == "Jolt.dir",
+                f"{entry['file']}: -fno-pch-timestamp is permitted only for Jolt's precompiled header")
+        return option
+    require(option in CLANG_PCH_OPTIONS, f"{entry['file']}: unexpected Clang forwarding option {option!r}")
     require(target is not None, f"{entry['file']}: expected a CMake output for Clang precompiled header options")
     directory = Path(entry["directory"]).resolve()
     source = (directory / entry["file"]).resolve()

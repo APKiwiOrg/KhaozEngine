@@ -10,12 +10,36 @@ namespace khaoz::worlddata::nav {
 /// behind it, and what the columns round off on the way.
 [[nodiscard]] constexpr double way_back_reach(double radius, double cell) noexcept { return 2.0 * radius + 1.5 * cell; }
 
+/// The columns of a box one after the other, row by row.
+struct box_scan {
+    cell_box box;
+    int x{}, z{};
+
+    void begin(cell_box columns) noexcept {
+        box = columns;
+        x = columns.x0;
+        z = columns.z0;
+    }
+    [[nodiscard]] bool done() const noexcept { return x > box.x1 || z > box.z1; }
+    [[nodiscard]] direction at() const noexcept { return {x, z}; }
+    void next() noexcept {
+        if (++x > box.x1) {
+            x = box.x0;
+            ++z;
+        }
+    }
+};
+
 /// Finds the nearest stand to which a body that hangs over an edge can go back in a straight line. It is asked only
 /// for feet that no stand admits.
 template <class Ground> class way_back_request {
   public:
+    enum class stage : uint8_t { edge, ground, around, rim, choose, stand, way, line, hidden, face, done };
+
     way_back_request(const Ground& ground, khaoz_nav_vector feet) noexcept;
     [[nodiscard]] operation next() const noexcept;
+    /// What the next step works on. A step that waits for a block stays in its stage.
+    [[nodiscard]] stage now() const noexcept { return stage_; }
     [[nodiscard]] std::optional<node> place() const noexcept { return place_; }
     void take_list() noexcept;
     // As the step of an endpoint.
@@ -24,7 +48,6 @@ template <class Ground> class way_back_request {
   private:
     using footprint = footprint_request<typename Ground::column_source>;
     using column = typename Ground::column_source::column;
-    enum class stage : uint8_t { edge, ground, around, choose, stand, way, line, hidden, done };
 
     /// A column by the distance of its middle, counted from the edge of the ground.
     struct choice {
@@ -43,26 +66,31 @@ template <class Ground> class way_back_request {
 
     [[nodiscard]] uint32_t step_edge(uint32_t columns) noexcept;
     [[nodiscard]] uint32_t step_ground(uint32_t columns) noexcept;
+    /// Goes on once the ground that carries the body is known. Like a step it returns what it took.
+    [[nodiscard]] uint32_t leave_ground() noexcept;
     [[nodiscard]] uint32_t step_around(uint32_t columns) noexcept;
+    [[nodiscard]] uint32_t step_rim(uint32_t columns) noexcept;
     [[nodiscard]] uint32_t step_stand(uint32_t columns) noexcept;
     [[nodiscard]] uint32_t step_way(uint32_t columns) noexcept;
     [[nodiscard]] uint32_t step_line() noexcept;
     [[nodiscard]] uint32_t step_hidden(uint32_t columns) noexcept;
+    [[nodiscard]] uint32_t step_face(uint32_t columns) noexcept;
     /// The columns whose middle lies at most this far from a point along each axis.
     [[nodiscard]] cell_box near(khaoz_nav_vector at, double reach) const noexcept;
     void find_ground(bool near_edge) noexcept;
     void take_ground(direction at, double floor) noexcept;
     /// Whether two floors are the same ground, by the columns between them along one axis and then the other.
-    [[nodiscard]] bool one_ground(const floor_place& a, const floor_place& b) const noexcept;
-    [[nodiscard]] bool joined(const floor_place& a, const floor_place& b, bool x_first) const noexcept;
+    [[nodiscard]] bool one_ground(const floor_place& a, const floor_place& b) noexcept;
+    [[nodiscard]] bool joined(const floor_place& a, const floor_place& b, bool x_first) noexcept;
     /// Whether two floors lie on a slope that the bake walks near them, and not above and below an edge.
-    [[nodiscard]] bool slopes(const floor_place& from, const floor_place& to) const noexcept;
+    [[nodiscard]] bool slopes(const floor_place& from, const floor_place& to) noexcept;
     [[nodiscard]] bool touched(direction at) const noexcept;
     [[nodiscard]] bool on_level(double height) const noexcept;
-    /// Whether the ground that carries the body ends within its radius and one column more, at a hole or a low edge.
-    [[nodiscard]] bool ends_near(bool at_hole) const noexcept;
-    /// Whether a column that a body touches in the middle of this one rises like a step or lies below an edge.
-    [[nodiscard]] bool beside_a_step(direction at, double floor) const noexcept;
+    /// Whether the ground that carries the body ends at a column, at a hole or a low edge. It counts within the radius
+    /// and one column more.
+    [[nodiscard]] bool ends_at(direction at) noexcept;
+    /// Whether a column rises like a step from the crossed one or lies below an edge beside it.
+    [[nodiscard]] bool is_face(direction at) noexcept;
     void find_choices() noexcept;
     void begin_choice() noexcept;
     void choose_row() noexcept;
@@ -89,8 +117,11 @@ template <class Ground> class way_back_request {
     floor_place carrier_{};
     bool carried_{}, near_edge_{};
 
+    box_scan scan_;
+    /// How many columns the last look at one of them took, with those that it was compared with.
+    uint32_t reads_{};
     cell_box box_;
-    int row_{}, column_{};
+    int row_{};
     /// Whether the places on the level of that ground are all tried, and now those a step higher or lower.
     bool other_level_{};
     bool picking_{};

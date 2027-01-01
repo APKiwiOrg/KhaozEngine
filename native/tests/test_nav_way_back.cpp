@@ -1,5 +1,9 @@
 #include "nav_edge_scenes.hpp"
 #include "nav_world_calls.hpp"
+#include "worlddata/nav/way_back.hpp"
+#include "worlddata/nav/world_ground.hpp"
+
+#include <map>
 
 using nav_test::back;
 using nav_test::back_rule;
@@ -527,5 +531,132 @@ TEST_SUITE("nav_way_back") {
         CHECK(waypoints.front().x == first.x);
         CHECK(waypoints.front().z == first.z);
         CHECK(starts().verdict == back);
+    }
+
+    TEST_CASE("in whichever stage its way back waits for a block, it goes on to the place of the full map") {
+        using request = nav_test::nav::way_back_request<nav_test::nav::world_ground>;
+        using stage = request::stage;
+        using place = nav_test::nav::block_place;
+        std::map<stage, int> waits;
+        const auto ask = [&](const nav_test::loaded_world& loaded, khaoz_nav_vector feet, std::span<const place> gone) {
+            auto list = loaded.world->with({}, gone);
+            nav_test::nav::world_ground ground({list, 0, 0});
+            request question(ground, feet);
+            std::size_t loads = 0;
+            while (question.next() != nav_test::nav::operation::done) {
+                question.step(4);
+                if (!ground.waits())
+                    continue;
+                REQUIRE(loads++ < gone.size());
+                ++waits[question.now()];
+                list = list->with(std::array{loaded.pieces.blocks.at(ground.lacking().value())});
+                ground.take_list({list, 0, 0});
+                question.take_list();
+                ground.ask_again();
+            }
+            return question.place();
+        };
+        const auto check = [&](const edge_world& world, direction first, khaoz_nav_vector feet) {
+            CAPTURE(first.x);
+            CAPTURE(first.z);
+            CAPTURE(feet.x);
+            CAPTURE(feet.z);
+            const auto& loaded = world.world().loaded();
+            const auto whole = ask(loaded, feet, {});
+            std::vector<place> others;
+            for (const auto& [at, block] : loaded.pieces.blocks)
+                if (!(at == nav_test::nav::block_of(first.x + static_cast<int>(feet.x / 0.25F),
+                                                    first.z + static_cast<int>(feet.z / 0.25F))))
+                    others.push_back(at);
+            CHECK(ask(loaded, feet, others) == whole);
+            for (const auto& other : others)
+                CHECK(ask(loaded, feet, std::array{other}) == whole);
+        };
+        struct example {
+            float near, far;
+            bool wall;
+        };
+        // A low edge beside a wall, and a step across a high and a low ledge. Each lies at a corner of four blocks.
+        for (const auto& [near, far, wall] :
+             {example{0.55F, 0.55F, true}, example{2.5F, 2.88F, false}, example{0.6F, 0.95F, false}}) {
+            CAPTURE(near);
+            level_map map(20, 16, 2);
+            map.radius = 0.3;
+            map.reach = 0.7;
+            map.climb = 1.0;
+            for (int z = 0; z < map.height; ++z)
+                for (int x = 0; x < map.width; ++x)
+                    if (wall && z < 5)
+                        map.closed[{x, z}] = {{6.0F, std::numeric_limits<float>::infinity(), 0}};
+                    else if (x < 6)
+                        map.at({0, x, z}) = 0.0F;
+                    else
+                        map.at({1, x, z}) = z < 7 ? near : far;
+            map = nav_test::baked_beside_faces(map);
+            for (const int first_x : {55, 56, 57, 58, 59, 60, 61})
+                for (const int first_z : {20, 55, 56, 57, 58}) {
+                    const edge_world world(map, {first_x, first_z});
+                    for (const float z : {1.325F, 1.475F, 1.6F, 1.7F})
+                        for (int step = -3; step <= 9; ++step)
+                            if (const auto feet = world.at(1.5F + static_cast<float>(step) * 0.06F, z, near);
+                                world.ask(feet).verdict != yes)
+                                check(world, {first_x, first_z}, feet);
+                }
+        }
+        // The choice has mostly read what the line and the way touch. A narrow strip that carries a wide body to the
+        // side of its stand leaves them a block of their own, behind the corner of four. A low floor at that corner
+        // parts the two, and while it is missing they look joined.
+        for (const bool joined : {true, false}) {
+            CAPTURE(joined);
+            auto strip = ledge_where([&](int x, int z) { return z < 8 ? x == 6 : joined || x < 6; }, 14, 14);
+            strip.radius = 0.35;
+            strip.reach = 0.9;
+            for (int z = 0; z < strip.height; ++z)
+                for (int x = 0; x < strip.width; ++x)
+                    if (x == 6 && z < 8)
+                        strip.at({1, x, z}) = ledge_height + 0.02F;
+                    else if (!joined && !std::isnan(strip.at({0, x, z})))
+                        strip.at({0, x, z}) = ledge_height - 0.6F;
+            strip = baked(strip);
+            for (const auto& [first, x] : {std::pair{direction{59, 55}, 1.5F}, std::pair{direction{58, 56}, 1.06F}}) {
+                const edge_world world(strip, first);
+                check(world, first, world.at(x, 1.66F, ledge_height + 0.02F));
+            }
+        }
+        // The ground that carries the body lies in the next block, and a lower one in its own. Only from the higher one
+        // the floor is another level.
+        level_map higher(14, 14);
+        higher.radius = 0.35;
+        higher.reach = 0.9;
+        for (int z = 0; z < higher.height; ++z)
+            for (int x = 0; x < higher.width; ++x)
+                higher.at({0, x, z}) = z >= 8 ? 0.62F : x >= 6 ? 0.32F : 0.0F;
+        const edge_world two_steps(nav_test::baked_beside_faces(higher), {53, 56});
+        for (const float x : {1.04F, 1.15F, 1.25F})
+            check(two_steps, {53, 56}, two_steps.at(x, 1.62F, 0.62F));
+        // On a steep slope only the next block shows that the bake walks it. One lone stand beside the body shows
+        // nothing.
+        level_map slope(14, 14);
+        slope.radius = 0.35;
+        slope.reach = 0.9;
+        slope.climb = 1.0;
+        for (int z = 0; z < slope.height; ++z)
+            for (int x = 0; x < slope.width; ++x)
+                if (z < 5)
+                    slope.closed[{x, z}] = {{40.0F, std::numeric_limits<float>::infinity(), 0}};
+                else
+                    slope.at({0, x, z}) = 0.45F * static_cast<float>(x);
+        for (int z = 5; z < 8; ++z)
+            for (int x = 0; x < slope.width; ++x)
+                if (x != 5 || z != 6)
+                    nav_test::hide(slope, x, z, 0);
+        const edge_world steep(slope, {54, 56});
+        for (const float x : {1.02F, 1.12F, 1.22F})
+            check(steep, {54, 56}, steep.at(x, 1.52F, 0.45F * (x / 0.25F - 0.5F)));
+        for (const auto at : {stage::edge, stage::ground, stage::around, stage::rim, stage::choose, stage::stand,
+                              stage::way, stage::line, stage::hidden, stage::face}) {
+            CAPTURE(static_cast<int>(at));
+            CHECK(waits[at] > 0);
+        }
     }
 }

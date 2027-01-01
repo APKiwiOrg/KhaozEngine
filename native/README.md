@@ -3304,8 +3304,9 @@ costs nothing more.
   or too near to a wall. The README of
   [KhaozEngine.Movement](../KhaozEngine.Movement/README.md#back-from-an-edge) says what counts as a hole and as a way.
 - The stands less than a step from the height of that ground are tried first, in the order of their distance, then by Z
-  and X, and after them the others in the same order. So a block is only waited for when a stand in it could be the
-  next one.
+  and X, and after them the others in the same order. A block is waited for as soon as the search reads a column in it.
+  That can be one with floor only, which tells a slope from an edge or which ground carries the body. A question that
+  waited goes on in the stage that it waited in, and each column that it reads is paid for.
 - Two floors are one ground when the columns between them, along one axis and then the other, join them, each by at most
   a step of height. A gap between floors of the same level joins them too. Where a slope rises more than a step for each
   column its heights look like an edge. It is none when the bake walks nearly as high a step between two stands beside

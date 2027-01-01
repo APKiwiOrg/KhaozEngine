@@ -13,20 +13,19 @@ inline constexpr float ledge_height = 2.5F;
 inline constexpr auto back_rule = uint32_t{KHAOZ_NAV_SEGMENT_BACK};
 inline constexpr auto walk_rule = uint32_t{KHAOZ_NAV_SEGMENT_WALK};
 
-/// The map as a bake leaves it: a body has no stand where a column that it touches there holds no ground for it.
-inline level_map baked(const level_map& map) {
+/// The map without the stands at which a column that the body touches has no room for it.
+template <class Room> level_map baked_where(const level_map& map, Room has_room) {
     auto result = map;
     const int reach = static_cast<int>(map.radius / map.cell) + 1;
     const auto away = [&](int columns) { return std::max(0.0, std::abs(columns) - 0.5) * map.cell; };
-    const auto has_room = [&](nav::direction at, float floor) {
+    const auto rests = [&](nav::direction at, float floor) {
         const auto [x, z] = at;
         for (int dz = -reach; dz <= reach; ++dz)
             for (int dx = -reach; dx <= reach; ++dx) {
                 if (std::hypot(away(dx), away(dz)) > map.radius)
                     continue;
                 const bool inside = x + dx >= 0 && x + dx < map.width && z + dz >= 0 && z + dz < map.height;
-                const auto column = inside ? map.captured(x + dx, z + dz) : std::vector<khaoz_nav_surface>{};
-                if (std::ranges::none_of(column, [&](const auto& row) { return std::abs(row.height - floor) <= 0.5F; }))
+                if (!has_room(inside ? map.captured(x + dx, z + dz) : std::vector<khaoz_nav_surface>{}, floor))
                     return false;
             }
         return true;
@@ -34,11 +33,28 @@ inline level_map baked(const level_map& map) {
     for (std::size_t level = 0; level < map.levels.size(); ++level)
         for (int z = 0; z < map.height; ++z)
             for (int x = 0; x < map.width; ++x)
-                if (const float floor = map.at({level, x, z}); !std::isnan(floor) && !has_room({x, z}, floor)) {
+                if (const float floor = map.at({level, x, z}); !std::isnan(floor) && !rests({x, z}, floor)) {
                     result.at({level, x, z}) = gap;
                     result.closed[{x, z}].push_back({floor, std::numeric_limits<float>::infinity(), 0});
                 }
     return result;
+}
+
+/// The map as a bake leaves it: a body has no stand where a column that it touches there holds no ground for it.
+inline level_map baked(const level_map& map) {
+    return baked_where(map, [](const std::vector<khaoz_nav_surface>& column, float floor) {
+        return std::ranges::any_of(column, [&](const auto& row) { return std::abs(row.height - floor) <= 0.5F; });
+    });
+}
+
+/// The same for a body that climbs steep slopes. The face of a step takes the stands beside it.
+inline level_map baked_beside_faces(const level_map& map) {
+    return baked_where(map, [&](const std::vector<khaoz_nav_surface>& column, float floor) {
+        return std::ranges::any_of(column,
+                                   [&](const auto& row) { return std::abs(row.height - floor) <= map.reach; }) &&
+               std::ranges::none_of(
+                   column, [&](const auto& row) { return row.height > floor + 0.3F && row.height < floor + 1.8F; });
+    });
 }
 
 /// Takes the stand of a cell away and leaves its surface, as something does that no column shows.

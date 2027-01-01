@@ -80,6 +80,8 @@ template <class Ground> operation way_back_request<Ground>::next() const noexcep
     case stage::line:
         return operation::cell_crossing;
     case stage::ground:
+    case stage::rim:
+    case stage::face:
         return operation::footprint_column;
     case stage::around:
     case stage::hidden:
@@ -104,6 +106,8 @@ template <class Ground> uint32_t way_back_request<Ground>::step(uint32_t columns
         return step_ground(columns);
     case stage::around:
         return step_around(columns);
+    case stage::rim:
+        return step_rim(columns);
     case stage::choose:
         if (picking_)
             return choose_stand();
@@ -117,6 +121,8 @@ template <class Ground> uint32_t way_back_request<Ground>::step(uint32_t columns
         return step_line();
     case stage::hidden:
         return step_hidden(columns);
+    case stage::face:
+        return step_face(columns);
     case stage::done:
         break;
     }
@@ -150,45 +156,42 @@ template <class Ground> cell_box way_back_request<Ground>::near(khaoz_nav_vector
 
 template <class Ground> void way_back_request<Ground>::find_ground(bool near_edge) noexcept {
     near_edge_ = near_edge;
-    box_ = near(feet_, ground_->body().radius + axes_.x.size);
-    column_ = box_.x0;
-    row_ = box_.z0;
+    scan_.begin(near(feet_, ground_->body().radius + axes_.x.size));
     stage_ = stage::ground;
 }
 
 template <class Ground> uint32_t way_back_request<Ground>::step_ground(uint32_t columns) noexcept {
-    for (uint32_t taken = 0; taken < columns; ++taken) {
-        if (row_ > box_.z1 || column_ > box_.x1) {
-            const auto under = ground_->columns().at(from_.x, from_.z);
-            const auto floor = sweep_.floor_near(under, feet_.y);
-            const bool stands = !near_edge_ && carried_ && floor &&
-                                (one_ground({from_, *floor}, carrier_) || slopes({from_, *floor}, carrier_));
-            if (ground_->waits())
-                return taken;
-            if (stands) {
-                centre_.look_around(feet_, axes_.x.size);
-                stage_ = stage::around;
-            } else if (carried_) {
-                find_choices();
-            } else {
-                finish(std::nullopt);
-            }
-            return taken + 1;
-        }
-        const direction at{column_, row_};
-        if (touched(at)) {
-            const auto floor = sweep_.floor_near(ground_->columns().at(at.x, at.z), feet_.y);
-            if (ground_->waits())
-                return taken;
-            if (floor)
-                take_ground(at, *floor);
-        }
-        if (++column_ > box_.x1) {
-            column_ = box_.x0;
-            ++row_;
-        }
+    for (uint32_t taken = 0; taken < columns; ++taken, scan_.next()) {
+        if (scan_.done())
+            return taken + leave_ground();
+        const auto at = scan_.at();
+        if (!touched(at))
+            continue;
+        const auto floor = sweep_.floor_near(ground_->columns().at(at.x, at.z), feet_.y);
+        if (ground_->waits())
+            return taken;
+        if (floor)
+            take_ground(at, *floor);
     }
     return columns;
+}
+
+template <class Ground> uint32_t way_back_request<Ground>::leave_ground() noexcept {
+    reads_ = 1;
+    const auto floor = sweep_.floor_near(ground_->columns().at(from_.x, from_.z), feet_.y);
+    const bool stands = !near_edge_ && carried_ && floor &&
+                        (one_ground({from_, *floor}, carrier_) || slopes({from_, *floor}, carrier_));
+    if (ground_->waits())
+        return 0;
+    if (stands) {
+        centre_.look_around(feet_, axes_.x.size);
+        stage_ = stage::around;
+    } else if (carried_) {
+        find_choices();
+    } else {
+        finish(std::nullopt);
+    }
+    return reads_;
 }
 
 /// Ground below the feet only carries a body where nothing lies above them, as where a slope falls off from its edge.
@@ -215,37 +218,29 @@ template <class Ground> bool way_back_request<Ground>::on_level(double height) c
     return std::abs(height - carrier_.height) < ground_->body().step - level;
 }
 
-template <class Ground> bool way_back_request<Ground>::ends_near(bool at_hole) const noexcept {
+template <class Ground> bool way_back_request<Ground>::ends_at(direction at) noexcept {
     const double size = axes_.x.size;
-    const double reach = ground_->body().radius + size;
-    const auto box = near(feet_, reach + size / 2.0);
-    for (int row = box.z0; row <= box.z1; ++row)
-        for (int column = box.x0; column <= box.x1; ++column) {
-            const column_square square{axes_.x.origin + column * size, axes_.z.origin + row * size, size};
-            if (!touches({feet_, feet_}, square, reach))
-                continue;
-            const auto there = ground_->columns().at(column, row);
-            const auto floor = sweep_.floor_near(there, carrier_.height);
-            const bool hole = at_hole && !floor && centre_.is_hole(there);
-            if (hole && there.size() == 0)
-                return true;
-            if (!hole && !floor)
-                continue;
-            const floor_place lower{{column, row}, floor ? *floor : nearest_surface(there, carrier_.height)};
-            if (lower.height < carrier_.height - ground_->body().step - level &&
-                (hole || !one_ground(lower, carrier_)) && !slopes(carrier_, lower))
-                return true;
-        }
-    return false;
+    const column_square square{axes_.x.origin + at.x * size, axes_.z.origin + at.z * size, size};
+    if (!touches({feet_, feet_}, square, ground_->body().radius + size))
+        return false;
+    const auto there = ground_->columns().at(at.x, at.z);
+    const auto floor = sweep_.floor_near(there, carrier_.height);
+    const bool hole = centre_.over_hole() && !floor && centre_.is_hole(there);
+    if (!hole && !floor)
+        return false;
+    if (there.size() == 0)
+        return true;
+    const floor_place lower{at, floor ? *floor : nearest_surface(there, carrier_.height)};
+    return lower.height < carrier_.height - ground_->body().step - level && (hole || !one_ground(lower, carrier_)) &&
+           !slopes(carrier_, lower);
 }
 
-template <class Ground>
-bool way_back_request<Ground>::one_ground(const floor_place& a, const floor_place& b) const noexcept {
+template <class Ground> bool way_back_request<Ground>::one_ground(const floor_place& a, const floor_place& b) noexcept {
     return joined(a, b, true) || (!ground_->waits() && joined(a, b, false));
 }
 
 template <class Ground>
-bool way_back_request<Ground>::joined(const floor_place& a, const floor_place& b, bool x_first) const noexcept {
+bool way_back_request<Ground>::joined(const floor_place& a, const floor_place& b, bool x_first) noexcept {
     const double step = ground_->body().step;
     auto [at, floor] = a;
     while (at.x != b.at.x || at.z != b.at.z) {
@@ -253,6 +248,7 @@ bool way_back_request<Ground>::joined(const floor_place& a, const floor_place& b
             at.x += at.x < b.at.x ? 1 : -1;
         else
             at.z += at.z < b.at.z ? 1 : -1;
+        ++reads_;
         const auto next = sweep_.floor_near(ground_->columns().at(at.x, at.z), floor);
         // A body can lie over a gap between two parts of the same level.
         if (!next)
@@ -266,8 +262,7 @@ bool way_back_request<Ground>::joined(const floor_place& a, const floor_place& b
 
 // By its heights a steep slope looks like an edge. Where a wall takes the stands of two columns, those farther along or
 // beside the slope still show that the bake walks nearly as high a step.
-template <class Ground>
-bool way_back_request<Ground>::slopes(const floor_place& from, const floor_place& to) const noexcept {
+template <class Ground> bool way_back_request<Ground>::slopes(const floor_place& from, const floor_place& to) noexcept {
     const direction apart{to.at.x - from.at.x, to.at.z - from.at.z};
     const double rise = (to.height - from.height) / std::max(std::abs(apart.x), std::abs(apart.z));
     const int farthest = static_cast<int>(ground_->body().radius / axes_.x.size) + 1;
@@ -276,6 +271,7 @@ bool way_back_request<Ground>::slopes(const floor_place& from, const floor_place
         for (int away = -farthest; away <= farthest && (step.x != 0 || step.z != 0); ++away)
             for (const direction at :
                  {direction{from.at.x + away, from.at.z}, direction{from.at.x, from.at.z + away}}) {
+                ++reads_;
                 const auto here = ground_->columns().at(at.x, at.z);
                 const auto floor = sweep_.floor_near(here, from.height);
                 const auto stand = floor ? stand_on(at, here, *floor) : std::nullopt;
@@ -288,17 +284,32 @@ bool way_back_request<Ground>::slopes(const floor_place& from, const floor_place
 
 template <class Ground> uint32_t way_back_request<Ground>::step_around(uint32_t columns) noexcept {
     const auto taken = centre_.step(columns);
-    if (centre_.next() != operation::done)
-        return taken;
-    // The first stands lie up to a column more than a radius behind an edge. On the way there a body can be off the
-    // hole, in a cell that has no stand because its middle is over the hole or too near to a wall.
-    const bool near = ends_near(centre_.over_hole());
-    if (ground_->waits())
-        return 0;
-    if (near)
-        find_choices();
-    else
-        finish(std::nullopt);
+    if (centre_.next() == operation::done) {
+        scan_.begin(near(feet_, ground_->body().radius + 1.5 * axes_.x.size));
+        stage_ = stage::rim;
+    }
+    return taken;
+}
+
+// The first stands lie up to a column more than a radius behind an edge. On the way there a body can be off the hole,
+// in a cell that has no stand because its middle is over the hole or too near to a wall.
+template <class Ground> uint32_t way_back_request<Ground>::step_rim(uint32_t columns) noexcept {
+    uint32_t taken = 0;
+    for (; taken < columns; scan_.next()) {
+        if (scan_.done()) {
+            finish(std::nullopt);
+            return taken + 1;
+        }
+        reads_ = 1;
+        const bool ends = ends_at(scan_.at());
+        if (ground_->waits())
+            return taken;
+        taken += reads_;
+        if (ends) {
+            find_choices();
+            return taken;
+        }
+    }
     return taken;
 }
 
@@ -396,6 +407,7 @@ template <class Ground> uint32_t way_back_request<Ground>::step_line() noexcept 
     const auto crossed = ground_->columns().at(at_.x, at_.z);
     if (ground_->waits())
         return 0;
+    reads_ = 1;
     const bool there = at_.x == chosen_.x && at_.z == chosen_.z;
     const bool leads = take_floor(crossed);
     if (ground_->waits())
@@ -432,7 +444,7 @@ template <class Ground> uint32_t way_back_request<Ground>::step_line() noexcept 
             stage_ = stage::hidden;
         }
     }
-    return 1;
+    return reads_;
 }
 
 template <class Ground> bool way_back_request<Ground>::take_floor(const column& crossed) noexcept {
@@ -447,6 +459,9 @@ template <class Ground> bool way_back_request<Ground>::take_floor(const column& 
         if ((over_edge_ && lower) || !one_ground({at_, *floor}, carrier_))
             return lower;
         if (!touched(at_) || (!on_level(*floor) && *floor > feet_.y + body.step + level))
+            return false;
+        // A missing block can look like a gap between two parts of one ground.
+        if (ground_->waits())
             return false;
     }
     on_floor_ = true;
@@ -470,36 +485,50 @@ template <class Ground> uint32_t way_back_request<Ground>::step_hidden(uint32_t 
     const auto taken = centre_.step(columns);
     if (centre_.next() != operation::done)
         return taken;
-    // The columns have room for a body here and the bake found none, so something lies between them. A step takes the
-    // room too, and its columns show it. Beside an edge, low or not, the bake tells nothing.
-    const bool hides = centre_.has_room() && !beside_a_step(at_, floor_);
-    if (ground_->waits())
-        return 0;
-    if (hides && !crossed_floor_ && floor_ < carrier_.height - level) {
-        // Below the ground that carries the body it is the edge itself that hides there.
-        floor_ = carrier_.height;
-        on_floor_ = false;
-        over_edge_ = true;
-        cross();
-    } else if (hides) {
-        begin_choice();
+    if (centre_.has_room()) {
+        scan_.begin(near(middle(at_, floor_), ground_->body().radius + axes_.x.size / 2.0));
+        stage_ = stage::face;
     } else {
         cross();
     }
     return taken;
 }
 
-template <class Ground> bool way_back_request<Ground>::beside_a_step(direction at, double floor) const noexcept {
-    const auto box = near(middle(at, floor), ground_->body().radius + axes_.x.size / 2.0);
-    for (int row = box.z0; row <= box.z1; ++row)
-        for (int column = box.x0; column <= box.x1; ++column) {
-            const auto next = centre_.floor_near(ground_->columns().at(column, row), floor);
-            const double step = ground_->body().step;
-            if (next && (*next > floor + step / 2.0 || *next < floor - step - level) &&
-                !slopes({at, floor}, {{column, row}, *next}))
-                return true;
+// The columns have room for a body here and the bake found none, so something lies between them. A step takes the room
+// too, and its columns show it. Beside an edge, low or not, the bake tells nothing.
+template <class Ground> uint32_t way_back_request<Ground>::step_face(uint32_t columns) noexcept {
+    uint32_t taken = 0;
+    for (; taken < columns; scan_.next()) {
+        if (scan_.done()) {
+            if (!crossed_floor_ && floor_ < carrier_.height - level) {
+                // Below the ground that carries the body it is the edge itself that hides there.
+                floor_ = carrier_.height;
+                on_floor_ = false;
+                over_edge_ = true;
+                cross();
+            } else {
+                begin_choice();
+            }
+            return taken + 1;
         }
-    return false;
+        reads_ = 1;
+        const bool face = is_face(scan_.at());
+        if (ground_->waits())
+            return taken;
+        taken += reads_;
+        if (face) {
+            cross();
+            return taken;
+        }
+    }
+    return taken;
+}
+
+template <class Ground> bool way_back_request<Ground>::is_face(direction at) noexcept {
+    const auto next = centre_.floor_near(ground_->columns().at(at.x, at.z), floor_);
+    const double step = ground_->body().step;
+    return next && (*next > floor_ + step / 2.0 || *next < floor_ - step - level) &&
+           !slopes({at_, floor_}, {at, *next});
 }
 
 template <class Ground> khaoz_nav_vector way_back_request<Ground>::middle(direction at, double height) const noexcept {

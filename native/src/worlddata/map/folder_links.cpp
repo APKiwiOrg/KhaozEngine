@@ -698,7 +698,7 @@ class link_reader::work {
     }
     void add_floor(const map_surface& surface) {
         const auto own = has(check_kind::surface, surface.ground.id);
-        prefab_surface_child content;
+        prefab_surface_child content{};
         content.surface.id = own.id;
         if (const auto& paint = surface.row->paint_target_surface_id)
             content.surface.paint_target_surface_id = *paint;

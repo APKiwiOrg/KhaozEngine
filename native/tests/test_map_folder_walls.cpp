@@ -65,6 +65,21 @@ taken taken_from(const scene_acquisition_result& answer) {
     return found;
 }
 
+/// The map with its wall `far-wall` stored beside a third floor, which is moved too and which nothing near it names.
+std::string with_wall_on_third_floor(std::string map) {
+    const std::string_view start = R"({"type":"strip","id":"far-wall")", end = R"("materialId":1})";
+    const auto from = map.find(start);
+    REQUIRE(from != map.npos);
+    const auto wall = map.substr(from, map.find(end, from) + end.size() - from);
+    map = changed(std::move(map), {"," + wall, ""});
+    map = changed(std::move(map), {R"({"type":"space","id":"moored")", wall + R"(,{"type":"space","id":"moored")"});
+    const auto pose =
+        R"(,{"kind":"Surface","ownerId":"mast","transform":{"x":2048,"y":0,"z":0,"yawRadians":0,"scale":1},)"
+        R"("sourceDigest":")" +
+        std::string(64, 'a') + R"("})";
+    return changed(std::move(map), {R"(],"supportRecipe")", pose + R"(],"supportRecipe")"});
+}
+
 /// The map in front of a window that a test of format 9 stores.
 std::string map_of_window(const std::vector<std::string>& lines, std::string_view label) {
     std::string stored;
@@ -105,10 +120,18 @@ TEST_CASE("a window over a row of houses on moved floors reads no more of a long
 }
 
 TEST_CASE("a window of a map folder takes a wall on moved floors as format 9 takes one on floors that stand still") {
-    const auto moved = canonical_line(read_bytes("fixtures/map/window-oracle/solid/seed-neither.json"));
+    auto moved = canonical_line(read_bytes("fixtures/map/window-oracle/solid/seed-neither.json"));
+    bool third_floor = false;
+    SUBCASE("the wall is stored beside its upper line") {}
+    SUBCASE("the wall is stored beside a third floor") { third_floor = true; }
+    CAPTURE(third_floor);
+    if (third_floor)
+        moved = with_wall_on_third_floor(std::move(moved));
     // The lower line of the wall is moved 512 m and the upper one 640 m. Without that they stand at the same place.
     auto still = changed(moved, {R"("transform":{"x":-512,)", R"("transform":{"x":0,)"});
     still = changed(still, {R"("transform":{"x":-640,)", R"("transform":{"x":0,)"});
+    if (third_floor)
+        still = changed(still, {R"("transform":{"x":2048,)", R"("transform":{"x":0,)"});
     still = changed(changed(still, {R"("x":"513")", R"("x":"1")"}), {R"("x":"515")", R"("x":"3")"});
     still = changed(changed(still, {R"("x":"641")", R"("x":"1")"}), {R"("x":"643")", R"("x":"3")"});
     const map_trace::scratch_folder place, other;
@@ -128,8 +151,10 @@ TEST_CASE("a window of a map folder takes a wall on moved floors as format 9 tak
         tally counts, still_counts;
         window_comparison(map, counts).product(box);
         window_comparison(twin, still_counts).product(box);
-        CHECK(counts.missed_walls == (seen ? 1 : 0));
-        CHECK(still_counts.missed_walls == 0);
+        // A search reads the third floor for the room that stands on it.
+        CHECK(counts.unseen_walls == (seen && !third_floor ? 1 : 0));
+        CHECK(counts.passed_walls == (seen && third_floor ? 1 : 0));
+        CHECK(still_counts.unseen_walls + still_counts.passed_walls == 0);
         const auto scope = scope_of(box, scene_channels::all);
         const auto wanted = taken_from(acquire_scene(*twin.map, twin.nine, scope, {}));
         CHECK(wanted.holds("far-wall") == seen);
@@ -138,7 +163,7 @@ TEST_CASE("a window of a map folder takes a wall on moved floors as format 9 tak
     }
 }
 
-TEST_CASE("the comparison takes a wall for missed only over the ground of its window and only when nobody read it") {
+TEST_CASE("the comparison takes a wall for missed only over the ground of its window and only without its patch") {
     const map_trace::scratch_folder place;
     const auto whole = canonical_line(read_bytes("fixtures/map/scene-through-line-wall-beside.json"));
     const both_formats map(whole, place.path, models_named_by(whole, "rooms"));
@@ -149,10 +174,11 @@ TEST_CASE("the comparison takes a wall for missed only over the ground of its wi
     // The patch with the wall stores none of its lines.
     const patch_place holder{"patch-q", -2, 0};
     const auto found = walls.missed(over, {});
-    CHECK(found.walls == 1);
+    CHECK(found.unseen == 1);
     CHECK(found.patches == std::set<patch_place>{holder, {"patch-r", -4, 0}});
-    CHECK(walls.missed(over, {{}, {holder}}).walls == 0);
-    CHECK(walls.missed(away, {}).walls == 0);
+    CHECK(walls.missed(over, {{}, {}, {holder}}).passed == 1);
+    CHECK(walls.missed(over, {{}, {holder}, {holder}}).patches.empty());
+    CHECK(walls.missed(away, {}).patches.empty());
 }
 
 TEST_CASE("only format 9 searches around a patch for the line of a wall alone") {
@@ -162,7 +188,7 @@ TEST_CASE("only format 9 searches around a patch for the line of a wall alone") 
     tally counts;
     window_comparison(map, counts).product({0.25, 0.75, 0.75, 1.25});
     CHECK(counts.for_lines > 0);
-    CHECK(counts.missed_walls == 0);
+    CHECK(counts.unseen_walls + counts.passed_walls == 0);
 }
 
 TEST_SUITE_END();

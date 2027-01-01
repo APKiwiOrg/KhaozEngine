@@ -189,7 +189,8 @@ TEST_CASE("a window of a map folder takes the same buildings and objects as one 
                      << " patches that only format 9 reads for the line of a wall, and " << counts.held_text());
     }
     all.require_every_kind();
-    CHECK(all.missed_walls == 0);
+    CHECK(all.unseen_walls == 0);
+    CHECK(all.passed_walls == 0);
     CHECK(all.otherwise[box_cause::hanging_light] > 0);
     CHECK(all.otherwise[box_cause::far_points] > 0);
     CHECK(all.otherwise[box_cause::no_box] > 0);

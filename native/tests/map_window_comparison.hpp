@@ -108,8 +108,10 @@ struct tally {
     std::map<box_cause, std::size_t> otherwise;
     /// The windows for which a folder searches around more patches, because format 9 finds a moved floor elsewhere.
     std::size_t by_place = 0;
-    /// The walls that format 9 misses in a window, because it reads their patch in none of its searches.
-    std::size_t missed_walls = 0;
+    /// The walls that format 9 misses in a window because the window does not read their patch. Either no search reads
+    /// it, or one reads it for something else.
+    std::size_t unseen_walls = 0;
+    std::size_t passed_walls = 0;
     /// The patches beside a window that only format 9 searches around, for the line of a wall.
     std::size_t for_lines = 0;
 
@@ -120,7 +122,8 @@ struct tally {
         for (std::size_t kind = 0; kind < held.size(); ++kind)
             held.at(kind) += other.held.at(kind);
         by_place += other.by_place;
-        missed_walls += other.missed_walls;
+        unseen_walls += other.unseen_walls;
+        passed_walls += other.passed_walls;
         for_lines += other.for_lines;
         for (const auto& [cause, many] : other.otherwise)
             otherwise[cause] += many;
@@ -355,7 +358,7 @@ class window_comparison {
         if (fewer.empty() && more.empty() && std::ranges::includes(old.required, made.required))
             return false;
         const map_walls walls(corrected_->world(), plain);
-        const auto missed = walls.missed(scope, {made.whole, read});
+        const auto missed = walls.missed(scope, {made.whole, old.seen, read});
         const auto beside = walls.lines_beside(scope, read);
         for (const auto& place : fewer) {
             CAPTURE(text_of(place));
@@ -372,13 +375,14 @@ class window_comparison {
             by_place |= moved;
         }
         counts_.by_place += by_place ? 1 : 0;
-        counts_.missed_walls += missed.walls;
+        counts_.unseen_walls += missed.unseen;
+        counts_.passed_walls += missed.passed;
         const auto wanted = product_of(old_map, plain, scope, acquire_scene(old_map, plain, scope, {})).lines;
         auto found = product_of(no_map, folder, scope, acquire_scene(no_map, folder, scope, {})).lines;
-        if (missed.walls > 0)
+        if (!missed.patches.empty())
             std::erase_if(found, [&](const std::string& line) { return names_wall(line, wanted, missed, walls); });
         CHECK(difference(wanted, found) == "");
-        return !more.empty() || missed.walls > 0;
+        return !more.empty() || !missed.patches.empty();
     }
 
     /// Whether a line stands in a window for a missed wall alone: it names a patch of such a wall, a record in one or a

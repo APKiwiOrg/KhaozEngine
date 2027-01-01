@@ -37,18 +37,21 @@ class map_walls {
             patches_.emplace(place_of_patch(row.patch->data().key), &row.patch->data());
     }
 
-    /// The patches that a window holds whole, and all that its searches have read.
+    /// The patches that one window holds whole, and those that another window of the same ground and its searches read.
     struct read_ground {
         std::set<patch_place> whole;
         std::set<patch_place> read;
+        std::set<patch_place> searched;
     };
+    /// The walls by whether a search has read their patch for something else.
     struct brought {
-        std::size_t walls = 0;
+        std::size_t unseen = 0;
+        std::size_t passed = 0;
         std::set<patch_place> patches;
     };
 
-    /// The walls and links that lie over a window or over a patch that it holds whole, although none of the patches
-    /// read holds them. With each comes its patch and the patches that it names.
+    /// The walls and links that lie over a window or over a patch that it holds whole, although the other window has
+    /// not read the patch that stores them. With each comes its patch and the patches that it names.
     [[nodiscard]] brought missed(const scene_scope& scope, const read_ground& given) const {
         const fp::FpScope fp;
         const auto places = all_places();
@@ -64,7 +67,7 @@ class map_walls {
         for (const auto& [place, patch] : patches_)
             for (const auto& record : patch->records)
                 if (!given.read.contains(place) && is_wall(record) && record_lies_over(fp, record, places, met)) {
-                    ++found.walls;
+                    ++(given.searched.contains(place) ? found.passed : found.unseen);
                     found.patches.insert(place);
                     visit_lines(record, [&](patch_key_view key) { found.patches.insert(place_of_patch(key)); });
                 }

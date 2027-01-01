@@ -4,16 +4,20 @@
 #include "map_session_folder.hpp"
 #include "worlddata/map/effective_acquire.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/terrain_window.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -24,13 +28,14 @@ using map_prefab_inventory_trace::columns;
 
 constexpr std::array floors_alone{surface_role::support_floor};
 
-/// Runs the windows of a file whose maps stand in front of them, each with the seats of its S row and the roles of its
-/// R row.
+/// Runs the windows of a file whose maps stand in front of them, each with the seats of its S row, the roles of its R
+/// row and the page reads of its P row.
 void compare_stored_scenes(const char* file, std::size_t count) {
     std::unique_ptr<open_map> map;
     std::shared_ptr<const scene_generation> generation;
     std::vector<space_scope> seats;
     bool floors = false;
+    std::optional<std::int32_t> pages;
     std::size_t cases = 0;
     for (const auto& line : map_session::lines_of(file)) {
         if (line.starts_with("S\t")) {
@@ -40,6 +45,10 @@ void compare_stored_scenes(const char* file, std::size_t count) {
         if (line.starts_with("R\t")) {
             REQUIRE(columns<2>(line, '\t')[1] == "0");
             floors = true;
+            continue;
+        }
+        if (line.starts_with("P\t")) {
+            pages = std::stoi(std::string(columns<2>(line, '\t')[1]));
             continue;
         }
         if (line.starts_with("M\t")) {
@@ -54,38 +63,80 @@ void compare_stored_scenes(const char* file, std::size_t count) {
         window_scope scope(row);
         if (floors)
             scope.value.surfaces.roles = floors_alone;
+        if (pages)
+            scope.value.surfaces.limits.page_reads = *pages;
         const auto acquired = seats.empty() ? acquire_scene(*map, generation, scope.value)
                                             : acquire_scene(*map, generation, scope.value, {},
                                                             scene_acquisition_foliage{{{}, seats}, {}});
         compare_witness(acquired, row);
-        REQUIRE(acquired.scene);
-        compare_product(*acquired.scene, row);
+        REQUIRE((acquired.scene != nullptr) == acquired.witness.complete_for_scope);
+        if (acquired.scene)
+            compare_product(*acquired.scene, row);
         seats.clear();
         floors = false;
+        pages.reset();
         ++cases;
     }
     CHECK(cases == count);
 }
 
-/// Opens a view of a stored scene that ends two metres further to the east, and looks for the patch that its scene did
-/// not read whole.
-void check_view_beyond(std::string_view label, patch_key_view missed) {
+/// The last map that stands in front of a window.
+const std::string& stored_map(const std::vector<std::string>& lines, std::vector<std::string>::const_iterator window) {
+    while (!window->starts_with("M\t")) {
+        REQUIRE(window != lines.begin());
+        --window;
+    }
+    return *window;
+}
+
+/// The scene of one window of a file, with the scope that it has there.
+template <typename Use> void with_scene(const char* file, std::string_view label, const Use& use) {
     CAPTURE(label);
-    const auto lines = map_session::lines_of("fixtures/map/scene-windows-border.tsv");
+    const auto lines = map_session::lines_of(file);
     const auto at = std::ranges::find_if(
         lines, [&](const std::string& line) { return line.starts_with("W\t") && columns<51>(line, '\t')[2] == label; });
     REQUIRE(at != lines.end());
-    const auto stored = columns<3>(*std::prev(at), '\t');
+    const auto stored = columns<3>(stored_map(lines, at), '\t');
     const auto map = map_trace::opened(open_map::from_memory(stored[2]));
     const window_scope scope(columns<51>(*at, '\t'));
     const auto scene = acquire_scene(*map, capture(*map, stored[1]), scope.value).scene;
     REQUIRE(scene);
-    auto wide = scope.value.surfaces;
+    use(*scene, scope.value);
+}
+
+/// What one window of a file costs with so many page reads at most. A window that is refused names the limit, what it
+/// asked for and what it had.
+struct window_cost {
+    scoped_scene_status status;
+    std::uint64_t patches;
+    std::string refused;
+};
+
+window_cost cost_of(const std::vector<std::string>& lines, std::string_view label, std::int32_t pages) {
+    const auto at = std::ranges::find_if(
+        lines, [&](const std::string& line) { return line.starts_with("W\t") && columns<51>(line, '\t')[2] == label; });
+    REQUIRE(at != lines.end());
+    const auto stored = columns<3>(stored_map(lines, at), '\t');
+    const auto map = map_trace::opened(open_map::from_memory(stored[2]));
+    window_scope scope(columns<51>(*at, '\t'));
+    scope.value.surfaces.limits.page_reads = pages;
+    const auto answer = acquire_scene(*map, capture(*map, stored[1]), scope.value);
+    const auto& limit = answer.capacity;
+    return {answer.status, answer.work.payload_reads,
+            limit ? std::string(limit->budget().view()) + " " + std::to_string(limit->actual_count()) + " " +
+                        std::to_string(limit->limit())
+                  : ""};
+}
+
+/// Opens a view of a stored scene that ends two metres further to the east, and looks for the patch that its scene did
+/// not read whole.
+void check_view_beyond(const scoped_scene& scene, const scene_scope& scope, patch_key_view missed) {
+    auto wide = scope.surfaces;
     wide.maximum.x += 2;
-    const std::array assets{scene->product().context().source().digest};
+    const std::array assets{scene.product().context().source().digest};
     const auto answer = std::visit(
         [&](const auto& source) { return acquire_effective(source, {.scope = wide, .asset_sha256 = assets}); },
-        scene->product().source());
+        scene.product().source());
     REQUIRE(std::holds_alternative<std::shared_ptr<const scoped_acquisition>>(answer));
     const auto& view = std::get<std::shared_ptr<const scoped_acquisition>>(answer)->view();
     CHECK(view.status == space_acquire_status::incomplete);
@@ -98,12 +149,76 @@ void check_view_beyond(std::string_view label, patch_key_view missed) {
 
 TEST_CASE("a far patch that is read for one record refuses no scene" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
-    compare_stored_scenes("fixtures/map/scene-windows-far-record.tsv", 12);
+    compare_stored_scenes("fixtures/map/scene-windows-far-record.tsv", 21);
 }
 
 TEST_CASE("a scene that ends beside a patch shows all of it or nothing" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     compare_stored_scenes("fixtures/map/scene-windows-border.tsv", 25);
+}
+
+TEST_CASE("a window costs the same however many rooms follow in the row" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    compare_stored_scenes("fixtures/map/scene-windows-rows.tsv", 20);
+}
+
+TEST_CASE("a row of moved houses costs the same however far it goes on" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    const auto lines = map_session::lines_of("fixtures/map/scene-windows-rows.tsv");
+    for (const std::string place : {"First", "Middle", "Last"}) {
+        CAPTURE(place);
+        const auto shorter = cost_of(lines, "Houses50" + place, 96);
+        const auto longer = cost_of(lines, "Houses200" + place, 96);
+        CHECK(shorter.status == scoped_scene_status::complete_for_scope);
+        CHECK(longer.status == scoped_scene_status::complete_for_scope);
+        CHECK(shorter.patches == longer.patches);
+    }
+}
+
+// The exception from the quarter of 128 page reads that stays free.
+TEST_CASE("a block of moved houses opens or names its page reads" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    const auto lines = map_session::lines_of("fixtures/map/scene-windows-rows.tsv");
+    for (const auto& [block, pages] : {std::pair{"Block8", 122}, std::pair{"Block12", 225}}) {
+        CAPTURE(block);
+        CHECK(cost_of(lines, block, 128).refused == (pages <= 128 ? "" : "MaxPageReads 129 128"));
+        CHECK(cost_of(lines, block, pages).status == scoped_scene_status::complete_for_scope);
+        CHECK(cost_of(lines, block, pages - 1).refused ==
+              "MaxPageReads " + std::to_string(pages) + " " + std::to_string(pages - 1));
+    }
+}
+
+TEST_CASE("a wall and stairs come although both of their ends lie outside" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    compare_stored_scenes("fixtures/map/scene-windows-tower.tsv", 6);
+}
+
+TEST_CASE("what stands beyond all floors of a building comes with the window over it" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    compare_stored_scenes("fixtures/map/scene-windows-porch.tsv", 16);
+}
+
+TEST_CASE("a window that reads a room without its ring or the ring alone is refused" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    constexpr auto file = "fixtures/map/scene-windows-parted.tsv";
+    compare_stored_scenes(file, 4);
+    std::string stored;
+    for (const auto& line : map_session::lines_of(file)) {
+        if (line.starts_with("M\t")) {
+            stored = line;
+            continue;
+        }
+        const auto map_row = columns<3>(stored, '\t');
+        const auto row = columns<51>(line, '\t');
+        CAPTURE(row[2]);
+        const auto map = map_trace::opened(open_map::from_memory(map_row[2]));
+        const window_scope scope(row);
+        const auto refused = acquire_scene(*map, capture(*map, map_row[1]), scope.value);
+        const auto detail = refused.detail.value_or(refusal(refusal_reason::schema_malformed));
+        CHECK(detail.reason == refusal_reason::space_prism_patch_mismatch);
+        CHECK(detail.space_id().view() == "shore-room");
+        CHECK(detail.record_id().view() == (row[2].ends_with("OverTheRing") ? "shore-room-domain" : ""));
+    }
 }
 
 TEST_CASE("seats and the window that they belong to hold the ground that each of them alone finds" *
@@ -113,6 +228,24 @@ TEST_CASE("seats and the window that they belong to hold the ground that each of
 
 TEST_CASE("a view beyond its scene names the patch that the scene did not read whole" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
-    SUBCASE("read for one record") { check_view_beyond("WallFarBefore", {"far", 20, 0}); }
-    SUBCASE("never read") { check_view_beyond("RowFarBefore", {"far", 2, 0}); }
+    constexpr auto file = "fixtures/map/scene-windows-border.tsv";
+    SUBCASE("read for one record") {
+        with_scene(file, "WallFarBefore",
+                   [](const auto& scene, const auto& scope) { check_view_beyond(scene, scope, {"far", 20, 0}); });
+    }
+    SUBCASE("never read") {
+        with_scene(file, "RowFarBefore",
+                   [](const auto& scene, const auto& scope) { check_view_beyond(scene, scope, {"far", 2, 0}); });
+    }
+}
+
+TEST_CASE("a leaning wall is refused by the window between its chains" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    for (const auto label : {"Middle", "MiddleUnpacked"})
+        with_scene("fixtures/map/scene-windows-tower.tsv", label, [](const auto& scene, const auto&) {
+            const auto ground = prepare_terrain_window(scene.surface_view(), {});
+            REQUIRE(std::holds_alternative<refusal>(ground));
+            CHECK(std::get<refusal>(ground).reason == refusal_reason::geometry_vertex_sequence_invalid);
+            CHECK(std::get<refusal>(ground).record_id().view() == "prefab/tower/Record/slope");
+        });
 }

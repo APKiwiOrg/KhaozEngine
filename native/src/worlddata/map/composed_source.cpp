@@ -136,6 +136,7 @@ class composed_session final : public acquisition_source {
     lattice_result<std::optional<effective_surface>> surface(std::string_view id) noexcept override;
     lattice_result<std::optional<std::span<const surface_incident_record>>>
     incidents(patch_key_view key) noexcept override;
+    lattice_result<std::span<const surface_incident_record>> over(const membership_rect& window) noexcept override;
     lattice_result<bool> meets(const surface_patch& patch) noexcept override;
 
   private:
@@ -251,6 +252,12 @@ composed_session::incidents(patch_key_view key) noexcept {
     if (generated_)
         return generated_->incidents(key);
     return std::optional<std::span<const surface_incident_record>>{};
+}
+
+// The window is the one of the world. A native session of format 9 has nothing to add.
+lattice_result<std::span<const surface_incident_record>>
+composed_session::over(const membership_rect& window) noexcept {
+    return generated_ ? generated_->over(window) : std::span<const surface_incident_record>{};
 }
 
 lattice_result<bool> composed_session::meets(const surface_patch& patch) noexcept {

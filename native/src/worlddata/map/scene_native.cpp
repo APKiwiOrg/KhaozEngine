@@ -6,6 +6,7 @@
 #include "scene_dependency_store.hpp"
 #include "scene_foliage_metadata.hpp"
 #include "scene_metadata_bytes.hpp"
+#include "scene_reach.hpp"
 #include "scene_source.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
@@ -121,41 +122,6 @@ void take_held(scene_native_patch& patch, const map_effective_view& view, const 
     patch.held = std::move(ids);
 }
 
-/// A patch that the scene has read for some of its records, and that counts for a window as a whole.
-template <typename Patches>
-std::optional<patch_key_view> reached_patch(const scene_native_ground& scene, const stored_ground& ground,
-                                            const Patches& present) {
-    if (scene.windows.empty())
-        return std::nullopt;
-    const fp::FpScope fp;
-    const auto pose = [&](std::string_view kind, std::string_view id) -> std::optional<space_pose> {
-        const auto* at = scene.poses->pose({kind, id});
-        if (at == nullptr)
-            return std::nullopt;
-        const auto& row = at->pose;
-        return space_pose{row.x, row.y, row.z, row.yaw_radians, row.scale};
-    };
-    const auto lies_over = [&](const std::optional<membership_rect>& extent) {
-        return extent &&
-               std::ranges::any_of(scene.windows, [&](const auto& window) { return window.touches(*extent); });
-    };
-    // A ring can reach over ground of the scene where no patch lies.
-    const auto ring_over = [&](const topology_record& record) {
-        return std::holds_alternative<prism_domain>(record.value) &&
-               lies_over(ring_extent(fp, record, pose("Record", record.id)));
-    };
-    for (const auto& [key, patch] : present) {
-        if (!patch.held)
-            continue;
-        const auto& data = patch.payload->data();
-        if (std::ranges::any_of(data.records, ring_over) ||
-            (scene.placed && lies_over(patch_extent(fp, ground.surface(key.surface_id)->ground.frame,
-                                                    pose("Surface", key.surface_id), data))))
-            return key;
-    }
-    return std::nullopt;
-}
-
 } // namespace
 
 scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> ground, const map_root& root,
@@ -177,19 +143,35 @@ scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> gr
         std::map<patch_key_view, scene_native_patch, surface_detail::key_less> present;
         std::set<std::string_view, ordinal_less> descriptors;
         scene_native_input result{std::move(ground), {}, {}};
+        std::optional<scene_reach> reach;
+        if (!scene.windows.empty())
+            reach.emplace(
+                scene, *result.ground,
+                [&present](patch_key_view key) -> const surface_patch_view* {
+                    const auto at = present.find(key);
+                    return at == present.end() ? nullptr : &at->second.payload->data();
+                },
+                workspace);
         const auto whole = [&](patch_key_view key) {
             const auto at = present.find(key);
             return at != present.end() && !at->second.held;
         };
+        bool needed_whole = false;
         for (std::size_t next = 0;; ++next) {
             // No map that the engine accepts gets here, because a double tells the borders of each patch apart.
-            if (!scene.windows.empty() && next != 0 && !whole(keys[next - 1]))
+            if (needed_whole && !whole(keys[next - 1]))
                 return scene_native_failure{scene_native_status::not_representable, {}};
             if (next == keys.size()) {
-                const auto reached = reached_patch(scene, *result.ground, present);
-                if (!reached)
+                const auto reached = std::ranges::find_if(present, [&](const auto& row) {
+                    return reach && row.second.held && reach->counts(row.second.payload->data());
+                });
+                const auto line = reached == present.end() && reach ? reach->next_near() : std::nullopt;
+                if (reached == present.end() && !line)
                     break;
-                keys.push_back(*reached);
+                keys.push_back(line ? *line : reached->first);
+                needed_whole = !line;
+            } else {
+                needed_whole = !scene.windows.empty();
             }
             const auto key = keys[next];
             // An earlier window may have read the patch for one record alone.

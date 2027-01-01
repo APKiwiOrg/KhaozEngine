@@ -17,6 +17,7 @@ namespace {
 
 constexpr std::uint64_t surface_row = 192;
 constexpr std::uint64_t patch_row = 56;
+constexpr std::uint64_t record_row = 128;
 constexpr std::uint64_t transform_row = 96;
 constexpr std::uint64_t child_row = 304;
 constexpr std::uint64_t surface_selection_row = 16;
@@ -87,7 +88,7 @@ std::uint64_t scene_context_workspace(const effective_enumeration& enumeration) 
 std::uint64_t scene_product_workspace(const effective_source_input& source) noexcept {
     auto bytes = 512U + surfaces_bytes(source.surfaces) + patch_row * source.patches.size();
     for (const auto& row : source.patches)
-        bytes += 128U * row.patch->data().records.size();
+        bytes += (record_row + sizeof(const topology_record*)) * row.patch->data().records.size();
     return bytes;
 }
 

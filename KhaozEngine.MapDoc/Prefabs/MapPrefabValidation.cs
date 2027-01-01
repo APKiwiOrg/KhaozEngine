@@ -182,7 +182,7 @@ public static class MapPrefabValidation
                 RequireAsset(reconciled.LiveAsset, assets, reuse: reuse);
                 MapPrefabLocalMaterializations.Validate(reconciled.LiveAsset, assets, reuse);
                 // Rows pin the original captured definitions, so the effective view is checked without them.
-                RequireAsset(asset with { Children = effective.Values.ToArray(), MaterializedAttachments = [] }, assets, asset.MaterializedAttachments, reuse: reuse);
+                RequireAsset(asset with { Children = effective.Values.ToArray(), MaterializedAttachments = [] }, assets, asset.MaterializedAttachments, reuse: reuse, history: true);
                 RequireLeafResources(effective.Values, assets, null, reuse);
                 foreach (MapPrefabPlacementOverride placement in Intents(instance.Overrides).OfType<MapPrefabPlacementOverride>())
                     if (placement.AssetId is { } assetId) _ = assets.GetAsset(assetId);
@@ -255,7 +255,7 @@ public static class MapPrefabValidation
 
     internal static void RequireAsset(MapPrefabAsset asset, MapAssetClosure? assets,
         IReadOnlyList<MapPrefabLocalMaterialization>? suppressed = null, long? maximumImplicitChildren = null,
-        MapPrefabReuse? reuse = null)
+        MapPrefabReuse? reuse = null, bool history = false)
     {
         if (asset.PayloadVersion != 1) throw new MapDocumentException(MapDocumentRefusal.SchemaPayloadVersionUnsupported, "Unsupported prefab payload version.")
         { FieldPath = "$.payloadVersion", ActualVersion = asset.PayloadVersion, SupportedVersions = [1], AssetId = asset.Id };
@@ -288,6 +288,10 @@ public static class MapPrefabValidation
                     throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, $"Prefab {child.Key.Kind} '{child.Key.Key}' names undeclared local {reference.Kind} '{reference.Id}'.")
                     { Child = child.Key, ChildKind = reference.Kind, EntityId = reference.Id, SubjectKind = "local annotation target" };
         }
+        // A removed room stays in the history of a building, and the ring that was its own may bound another room by now.
+        foreach (var patch in asset.Children.OfType<MapPrefabRecordChild>().Where(_ => !history).GroupBy(c => c.Anchor).OrderBy(p => p.Key))
+            if (MapRoomRings.Parted(patch.Key, patch.Select(c => c.Value)).FirstOrDefault() is { } parted)
+                throw MapDocumentRefusalFactory.FromFinding(parted with { Child = new(MapPrefabChildKind.Record, parted.RecordId ?? parted.SpaceId!) }, parted.Message, findings: []);
         Unique(asset.Roofs, r => (r.Scope, r.Kind, r.Id), "roof inventory");
         foreach (MapPrefabReference roof in asset.Roofs)
         {

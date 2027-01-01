@@ -205,10 +205,12 @@ public static class MapTopologyReferenceValidator
                         break;
                 }
             }
+            foreach (MapSurfacePatch patch in _patches.Values.OrderBy(p => p.Key))
+                foreach (MapDocumentFinding parted in MapRoomRings.Parted(patch.Key, patch.Records)) Add(parted, parted.RecordId, parted.SpaceId);
             foreach (var room in _records.Values.Select(r => r.Record).OfType<MapSpaceDoc>().Where(s => s.Kind == MapSpaceKind.Room && s.AliasOf is null))
             {
                 int count = _records.Values.Count(r => r.Record is MapPrismDomain p && p.Space.Id == room.Id);
-                if (count != 1)
+                if (count > 1)
                     Add(new(MapDocumentRefusal.SpaceRoomOccupancyInvalid, $"room requires one prism '{room.Id}'")
                     { SpaceId = room.Id, ActualCount = count, ExpectedCount = 1 }, room.Id);
             }

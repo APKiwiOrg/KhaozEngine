@@ -1561,9 +1561,9 @@ add_subdirectory(math)
 
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp map/scene_native.cpp
-    map/window_expansion.cpp)
-set_property(SOURCE map/scoped_acquisition.cpp map/scene_native.cpp map/window_expansion.cpp APPEND PROPERTY
-    COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    map/window_expansion.cpp map/room_rings.cpp map/scene_reach.cpp map/stored_records.cpp)
+set_property(SOURCE map/scoped_acquisition.cpp map/scene_native.cpp map/window_expansion.cpp map/scene_reach.cpp
+    APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapAcquisition 2 --test-suite=map_acquisition)
     khaoz_add_doctest(worlddata.MapAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
@@ -1572,7 +1572,7 @@ if(BUILD_TESTING)
         --test-suite=map_acquisition_allocations)
     set_tests_properties(worlddata.MapAcquisition worlddata.MapAcquisitionSeeds worlddata.MapAcquisitionAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture acquisition-directed.tsv acquisition-seeds.tsv window-ground.json)
+    foreach(fixture acquisition-directed.tsv acquisition-seeds.tsv window-ground.json window-parted.json)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
@@ -1775,13 +1775,14 @@ set_property(SOURCE map/effective_bound_slots.cpp APPEND PROPERTY COMPILE_OPTION
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_acquisition.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_map_window_records.cpp")
-    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_acquisition.cpp" APPEND PROPERTY
+        "${PROJECT_SOURCE_DIR}/tests/test_map_record_places.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_window_records.cpp")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_acquisition.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_record_places.cpp" APPEND PROPERTY
         COMPILE_OPTIONS ${worlddata_fp_environment_options})
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_memory.cpp")
     khaoz_add_doctest(worlddata.MapEffectiveAcquisitionAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_effective_allocations)
-    khaoz_add_doctest(worlddata.MapEffectiveAcquisition 6 --test-suite=map_effective)
+    khaoz_add_doctest(worlddata.MapEffectiveAcquisition 8 --test-suite=map_effective)
     khaoz_add_doctest(worlddata.MapEffectiveAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_effective_seeds)
     set_tests_properties(worlddata.MapEffectiveAcquisition worlddata.MapEffectiveAcquisitionSeeds
@@ -2023,7 +2024,7 @@ if(BUILD_TESTING)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/map_scene_window_trace.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapSceneAcquisition 10 --test-suite=map_scene_acquisition)
-    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 5 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 12 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_acquisition_seeds)
     khaoz_add_doctest(worlddata.MapSceneSharedByteCeilings 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_shared_byte_ceilings)
@@ -2044,7 +2045,7 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(worlddata.MapSceneAcquisition worlddata.MapSceneAcquisitionSeeds
         worlddata.MapSceneAcquisitionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture border cave far-record ledge river rooms seats shore stacked yard damage foliage limits)
+    foreach(fixture border cave far-record ledge parted porch river rooms rows seats shore stacked tower yard damage foliage limits)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-windows-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-windows-${fixture}.tsv" COPYONLY)
     endforeach()

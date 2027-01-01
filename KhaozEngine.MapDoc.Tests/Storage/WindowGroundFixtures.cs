@@ -40,15 +40,33 @@ internal static class WindowGroundFixtures
         return set;
     }
 
-    /// <summary>The rows of all cases in one map.</summary>
-    internal static MapDocument Document() => new()
+    internal static readonly MapPatchKey OfRoom = new("ground", 4, 0), OfRing = new("ground", 8, 0);
+
+    /// <summary>A row with a room in one patch and its ring in another one, each far from the other and from the western end.</summary>
+    internal static MapSurfaceSet Parted()
+    {
+        MapSurfaceSet set = Row(12);
+        MapTopologyRecord[] hall = Room("hall", 258);
+        set.Patches[OfRoom].Records.Add(hall[0]);
+        set.Patches[OfRing].Records.Add((MapPrismDomain)hall[1] with { Space = new("hall", OfRoom) });
+        return set;
+    }
+
+    /// <summary>The rows of all cases in one map, or one of the rows alone.</summary>
+    internal static MapDocument Document(MapSurfaceSet? row = null) => new()
     {
         Id = "ground", Bounds = new() { MinX = 0, MinZ = 0, MaxX = 2944, MaxZ = 64 },
-        SupportRecipe = MapSupportRecipe.AuthoredBindingsV2, ResolverIdentity = new(1, 2), Surfaces = All(),
+        SupportRecipe = MapSupportRecipe.AuthoredBindingsV2, ResolverIdentity = new(1, 2), Surfaces = row ?? All(),
         BuildingIntent = new(1, [], [], [], []) { Storeys = [new(1, "storey", "Storey", null)] },
     };
 
-    internal static MapSurfaceSet All()
+    /// <summary>The map without some of its records, one line of a wall and a gate and a hole that stairs name unless the test says which. Nobody can save it, but a building can name what is not there.</summary>
+    internal static MapSurfaceSet Torn(params string[] without) => Build([], without.Length == 0 ? ["across-high", "west-gate", "gate-hole"] : without);
+    /// <summary>The map with one more wall, whose chains lie on both sides of the ground. No compiler of the ground takes it.</summary>
+    internal static MapSurfaceSet Leaning() => Build([Line("slope-low", 0, (0, -3), (2, -3)), Line("slope-high", 300, (0, 4), (2, 4)), Strip("slope", "slope-low", "slope-high", Far)]);
+    internal static MapSurfaceSet All() => Build([]);
+
+    static MapSurfaceSet Build(MapTopologyRecord[] more, params string[] without)
     {
         MapSurfaceSet set = Row(12);
         foreach (var (key, role) in new[] { (Roof, MapSurfaceRole.Ceiling), (Upper, MapSurfaceRole.SupportFloor) })
@@ -64,16 +82,37 @@ internal static class WindowGroundFixtures
             Space("beside") with { Parent = new("parent", Over) }, Strip("wall", "low", "high", Near), Link("stairs", "hole", Near),
             Chain("far-low", Far), Chain("far-high", Far), new MapHorizontalOpening("far-hole", Far, [0]),
             Strip("far-wall", "far-low", "far-high", Far), Link("far-stairs", "far-hole", Far),
-            // Each of these hangs on one record that the window holds, the strip by its upper chain and the link by its portal.
+            // A portal under the window names the upper chain of the strip, which hangs far away. The link has that portal, so it is under the window too.
             Space("first-twin"), Chain("hung-low", Far), new MapBoundaryChain("eave", MapChainKind.Authored, null, [.. Edge(Far).Select(v => new MapChainVertex(v, 300))]),
             Strip("hung", "hung-low", "eave", Far),
-            new MapHorizontalOpening("gate-hole", Far, [1]), Link("gate-stairs", "gate-hole", Far) with { Portals = [new("gate", Near)] }]);
+            new MapHorizontalOpening("gate-hole", Far, [1]), Link("gate-stairs", "gate-hole", Far) with { Portals = [new("gate", Near)] },
+            .. Crossing(), .. more]);
         AddFiltered(set);
+        set.Patches[Far].Records.RemoveAll(r => System.Array.IndexOf(without, r.Id) >= 0);
         for (int i = 0; i < set.Refs.Count; i++)
             set.Refs[i] = set.Refs[i] with { SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(set.Refs[i], set.Patches.Where(p => p.Key.SurfaceId == set.Refs[i].Id)
                 .Select(p => KeyValuePair.Create(p.Key, MapSurfaceSemantics.PatchDigest(p.Value)))) };
         return set;
     }
+
+    /// <summary>Walls and stairs of the patch far away that no end of a line brings under the window at the western end of the row. A wall runs through it, another one cuts its
+    /// corner, and a third one passes the corner of the ground outside. The stairs lead from a gate before the ground to one behind the row, and only the first ones name the
+    /// wall that they run along.</summary>
+    static IEnumerable<MapTopologyRecord> Crossing()
+    {
+        return [.. Wall("across", (-10, 0.5), (2000, 0.5)), .. Wall("over-the-corner", (0, 2), (2, 0)), .. Wall("past-the-corner", (-2, 1), (1, -2)), .. Gate("west-gate", -10), .. Gate("east-gate", 2000),
+            Link("stairs-along-a-wall", "", Far) with { Openings = [], Portals = [new("west-gate", Far), new("east-gate", Far)], GeometryOwners = [new("across", Far)] },
+            Link("stairs-without-a-wall", "", Far) with { Openings = [], Portals = [new("west-gate", Far), new("east-gate", Far)] }];
+
+        static MapTopologyRecord[] Wall(string id, (double X, double Z) from, (double X, double Z) to) =>
+            [Line(id + "-low", 0, from, to), Line(id + "-high", 300, from, to), Strip(id, id + "-low", id + "-high", Far)];
+        static MapTopologyRecord[] Gate(string id, double x) =>
+            [Line(id + "-step", 0, (x, 0), (x, 1)), new MapCavePortal(id, new("outside", Near), new("outside", Near), [At(x, 0), At(x, 1)], new(id + "-step", Far), null)];
+    }
+
+    static MapBoundaryChain Line(string id, int height, (double X, double Z) from, (double X, double Z) to) =>
+        new(id, MapChainKind.Authored, null, [new(At(from.X, from.Z), height), new(At(to.X, to.Z), height)]);
+    static MapLatticeVertex At(double x, double z) => new("ground", MapLatticeAddress.Create((long)(x * 2), (long)(z * 2), 2));
 
     /// <summary>One cell of ground whose chains take their heights from two ceilings. The far one has a room over the ground, and the parent of that room
     /// stands in the near one, beside a space under a vault. A window of floors alone finds none of the ceilings.</summary>

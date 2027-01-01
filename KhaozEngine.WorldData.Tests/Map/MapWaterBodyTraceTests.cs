@@ -178,7 +178,7 @@ public sealed class MapWaterBodyTraceTests
         var room = new MapRecordRef("room", key);
         var poses = new Dictionary<string, MapEffectiveTransform>();
         if (fixture is Fixture.Disjoint or Fixture.Unproven)
-            patch.Records.Add(new MapSpaceDoc(room.Id, MapSpaceKind.Room, null, null, [], [], [], []));
+            patch.Records.Add(new MapSpaceDoc(room.Id, MapSpaceKind.Cave, null, null, [], [], [], []));
         var ghostKey = new MapPatchKey("floor", 1, 0);
         if (fixture == Fixture.ReadGap)
         {
@@ -196,7 +196,7 @@ public sealed class MapWaterBodyTraceTests
                 poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "roof"), new(0.25, 0, 0, 0, 1));
             else if (fixture == Fixture.ChildFootprint)
             {
-                patch.Records.Add(new MapSpaceDoc(room.Id, MapSpaceKind.Room, space, null, [], [], [], []));
+                patch.Records.Add(new MapSpaceDoc(room.Id, MapSpaceKind.Cave, space, null, [], [], [], []));
                 patch.Records.Add(new MapSpaceFootprint("early-footprint", room, key, [0], floorBound, ceilingBound));
                 poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.WaterBody, "pool"), new(0, 0, 0, 0, 1));
             }

@@ -221,6 +221,7 @@ struct asked_map {
             const auto whole = name.substr(0, name.size() - one_file.size());
             document = whole == "dense"    ? bytes_of("fixtures/map/session-document.json")
                        : whole == "ground" ? bytes_of("fixtures/map/window-ground.json")
+                       : whole == "parted" ? bytes_of("fixtures/map/window-parted.json")
                                            : bytes_of(fs::path("fixtures/map/maps") / whole / "whole.json");
             return;
         }

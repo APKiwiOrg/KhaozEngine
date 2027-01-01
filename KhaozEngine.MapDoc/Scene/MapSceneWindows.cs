@@ -45,14 +45,16 @@ internal sealed class MapSceneWindows(MapSceneData data, bool placed)
 
     static bool Ground(MapSceneResourceKey key) => key.Kind is "Surface" or "Record" or "Patch";
 
-    /// <summary>True when a patch that the scene has read for some of its records counts for a window as a whole.</summary>
-    internal bool Reach(MapSurfacePatch patch) => patch.Records.OfType<MapPrismDomain>().Any(LiesOver) || placed &&
+    /// <summary>True when a window that searches the patches of the scene finds this one.</summary>
+    internal bool Meets(MapSurfacePatch patch) => placed &&
         Touch(MapEffectiveGeometry.Bounds(data.NativeRefs[patch.Key.SurfaceId].Frame, Kernel(MapPrefabChildKind.Surface, patch.Key.SurfaceId), patch));
 
-    // A ring can reach over ground of the scene where no patch lies.
-    bool LiesOver(MapPrismDomain ring) =>
-        MapEffectiveGeometry.Outline(Kernel(MapPrefabChildKind.Record, ring.Id), ring).ToArray() is { Length: > 0 } outline && Touch(MapEffectiveGeometry.Bounds(outline));
-    bool Touch(MapExactRect ground) => _windows.Exists(window => window.Touches(ground));
+    /// <summary>The records at their real place. One can lie over a window where no patch does, and the index of the map knows its place without the pose of its floor.</summary>
+    internal MapRecordShapes Shapes(MapSurfaceSet read) => new(Frame, Kernel, new MapStoredRecords(read).Find, read.Patches.ContainsKey);
+
+    MapLatticeFrame Frame(string id) => data.NativeRefs.TryGetValue(id, out MapSurfaceRef? surface) ? surface.Frame
+        : throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, "required surface is undeclared: " + id) { SurfaceId = id, FieldPath = "Surface" };
+    internal bool Touch(MapExactRect ground) => _windows.Exists(window => window.Touches(ground));
     MapEffectiveTransform? Pose(MapPrefabChildKind kind, string id) => data.NativePoseByKey.GetValueOrDefault((kind, id))?.Transform;
     MapResourceTransform? Kernel(MapPrefabChildKind kind, string id) => Pose(kind, id) is { } pose ? new(pose) : null;
 }

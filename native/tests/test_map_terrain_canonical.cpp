@@ -210,7 +210,8 @@ TEST_CASE("a window knows and builds its own walls and none of a patch that it r
         return std::ranges::any_of(faces.rows, [&](const auto* row) { return row->key.owner == owner; });
     };
     CHECK(built("wall"));
-    CHECK(built("hung"));
+    CHECK(built("across"));
+    CHECK_FALSE(built("hung"));
     CHECK_FALSE(built("far-wall"));
 }
 

@@ -12,6 +12,7 @@ using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.MapDoc.Storage;
+using KhaozEngine.Tests.WorldData.MapScenes;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
@@ -63,7 +64,21 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
         var pose = new MapEffectiveTransform(10, 0.5, 20, 0.25, 2);
         var poses = ground.AllRecords().Select(r => MapEffectiveContext.Key(MapPrefabChildKind.Record, r.Id))
             .Append(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "ground")).ToDictionary(key => key, _ => pose, System.StringComparer.Ordinal);
+        scenes.Add("ground-torn", new("cave", scenes["cave"].Document, new MapEffectiveContext(WindowGroundFixtures.Torn(), new Dictionary<string, MapEffectiveTransform>(), new string('d', 64), storeys)));
         scenes.Add("ground-turned", new("cave", scenes["cave"].Document, new MapEffectiveContext(ground, poses, new string('f', 64), storeys)));
+    }
+
+    const string Way = "way-";
+
+    /// <summary>Maps whose own ground is the native source, so that a window reads each floor by its pose.</summary>
+    static void MakeLineScenes(Dictionary<string, Scene> scenes)
+    {
+        foreach (LineWay way in Enum.GetValues<LineWay>())
+        {
+            var (document, assets) = MapScenesThroughLine.Build(way);
+            var context = ((IMapEffectiveSurfaceContext)MapPrefabResolver.Expand(document, assets).SurfaceSource).EffectiveContext;
+            scenes.Add(Way + way, new("-", new MapDocument { Id = "effective-trace", Surfaces = context.Surfaces }, context));
+        }
     }
 
     static void MakeIncidentScene(Dictionary<string, Scene> scenes)

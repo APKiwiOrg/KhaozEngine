@@ -94,20 +94,6 @@ template <typename Visit> void visit_references(const record_payload& payload, c
         payload);
 }
 
-/// The records that bring this one with them.
-template <typename Visit> void visit_leaders(const record_payload& payload, const Visit& visit) {
-    if (const auto* prism = std::get_if<prism_domain>(&payload)) {
-        visit(prism->space);
-    } else if (const auto* strip = std::get_if<wall_strip>(&payload)) {
-        visit(strip->lower_chain);
-        visit(strip->upper_chain);
-    } else if (const auto* link = std::get_if<vertical_link>(&payload)) {
-        for (const auto list : {link->openings, link->portals})
-            for (const auto reference : list)
-                visit(reference);
-    }
-}
-
 std::optional<patch_key_view> heights_of(const record_payload& payload) noexcept {
     if (const auto* chain = std::get_if<boundary_chain>(&payload))
         return chain->source_patch;
@@ -122,37 +108,64 @@ bool window_expansion::need_order::operator()(const record_need& a, const record
     return a.depth != b.depth ? a.depth < b.depth : compare_record_ref(a.reference, b.reference) < 0;
 }
 
-bool window_expansion::need_order::operator()(const height_need& a, const height_need& b) const noexcept {
+bool window_expansion::need_order::operator()(const patch_need& a, const patch_need& b) const noexcept {
     return a.depth != b.depth ? a.depth < b.depth : key_compare(a.key, b.key) < 0;
 }
 
 window_expansion::window_expansion(acquisition_facts& facts, const acquisition_request& request,
                                    const acquisition_window& window, window_reader& reader)
-    : facts_(facts), window_(window), reader_(reader), ground_alone_(request.ground_alone) {
+    : facts_(facts), window_(window), reader_(reader), ground_alone_(request.ground_alone),
+      places_{[this](std::string_view id) -> const effective_surface& { return look(id); },
+              [this](const record_ref& reference) { return facts_.stored(reference); },
+              [this](std::string_view id) { return window_.record_pose(id); },
+              [this](patch_key_view key) { return facts_.read_at(key) != nullptr; }} {
     require(scope_rectangle(request.scope, rectangle_));
 }
 
 void window_expansion::run() {
+    if (!ground_alone_) {
+        // What follows asks the source again, so the names are kept first.
+        std::vector<record_ref> over;
+        for (const auto& record : reader_.over(rectangle_))
+            if (const record_ref named{record.id, record.anchor.view()}; !facts_.has_record(named))
+                over.push_back(facts_.reference(named));
+        for (const auto& reference : over)
+            take_over(reference);
+    }
     std::optional<std::pair<std::size_t, std::size_t>> bounded;
     while (true) {
         if (!pending_.empty()) {
             next_record();
         } else if (bounded != std::pair(footprints_, facts_.captured_surfaces().size())) {
-            const auto bounds = reader_.bounds();
+            const auto bounds = reader_.bounds(read_for_carriers_);
             bounded.emplace(footprints_, facts_.captured_surfaces().size());
             for (const auto key : bounds)
                 read_bound(key);
         } else if (!heights_.empty()) {
             next_heights();
+        } else if (!carriers_.empty()) {
+            next_carriers();
         } else {
             return;
         }
     }
 }
 
+void window_expansion::take_over(record_ref reference) {
+    if (facts_.has_record(reference) || scheduled_.contains(reference))
+        return;
+    if (!facts_.read_at(reference.anchor))
+        read_bound(reference.anchor);
+    // The patch of a ring has told whether it lies over the window.
+    const auto* record = facts_.stored(reference);
+    if (!facts_.has_record(reference) && !(record && std::holds_alternative<prism_domain>(record->value)))
+        schedule(reference, 1);
+}
+
 void window_expansion::next_record() {
     const auto [depth, reference] = *pending_.begin();
     pending_.erase(pending_.begin());
+    ask(reference.anchor, depth);
     if (facts_.has_record(reference))
         return;
     const auto* read = facts_.read_at(reference.anchor);
@@ -181,21 +194,57 @@ void window_expansion::next_record() {
 }
 
 void window_expansion::read_bound(patch_key_view key) {
+    if (facts_.read_at(key)) {
+        ask(key, 0);
+        return;
+    }
     reader_.read(key, false);
+    arrive(key, 0);
+}
+
+void window_expansion::arrive(patch_key_view key, std::int64_t depth) {
     const auto* read = facts_.read_at(key);
     if (read->patch && reader_.meets(*read->patch))
-        whole(key, 0);
+        whole(key, depth);
     else
-        beside(key, 0);
+        beside(key, depth);
 }
 
 void window_expansion::next_heights() {
     const auto [depth, key] = *heights_.begin();
     heights_.erase(heights_.begin());
+    if (facts_.read_at(key)) {
+        ask(key, depth);
+        return;
+    }
+    reader_.read(key, false);
+    beside(key, depth);
+}
+
+void window_expansion::next_carriers() {
+    const auto [depth, key] = *carriers_.begin();
+    carriers_.erase(carriers_.begin());
     if (facts_.read_at(key))
         return;
     reader_.read(key, false);
-    beside(key, depth);
+    read_for_carriers_.insert(key);
+    arrive(key, depth);
+}
+
+void window_expansion::ask(patch_key_view key, std::int64_t depth) {
+    if (read_for_carriers_.erase(key) == 0)
+        return;
+    const auto* read = facts_.read_at(key);
+    if (!read->aside)
+        return;
+    key = facts_.key(key);
+    for (const auto* record : in_order(*read->patch, window_.held(key))) {
+        const record_ref reference{record->id, key};
+        if ((std::holds_alternative<wall_strip>(record->value) ||
+             std::holds_alternative<vertical_link>(record->value)) &&
+            !facts_.has_record(reference))
+            follow({depth + 1, reference}, *record);
+    }
 }
 
 void window_expansion::whole(patch_key_view key, std::int64_t depth) {
@@ -215,6 +264,7 @@ void window_expansion::whole(patch_key_view key, std::int64_t depth) {
     if (read->patch)
         for (const auto* record : in_order(*read->patch, window_.held(key)))
             give({record->id, key}, *record, depth);
+    settle(key);
     // Nothing touches an empty slot, and what touches a patch that is not here is not known.
     if (read->status != surface_patch_status::present)
         return;
@@ -222,33 +272,75 @@ void window_expansion::whole(patch_key_view key, std::int64_t depth) {
         schedule({record.id, record.anchor.view()}, depth + 1);
 }
 
-// No list names the ring of a room, or the strips and links of a placed building. So each patch beside the window is
-// asked for the rings that meet it and for what belongs to a record of the window.
 void window_expansion::beside(patch_key_view key, std::int64_t depth) {
     key = facts_.key(key);
     const auto* read = facts_.read_at(key);
     if (!read->patch)
         return;
     facts_.set_aside(key, true);
+    if (ground_alone_)
+        return;
     for (const auto* record : in_order(*read->patch, window_.held(key))) {
-        const record_ref reference{record->id, key};
-        if (std::holds_alternative<prism_domain>(record->value) && room_meets(*record)) {
-            give(reference, *record, depth);
+        if (covers_cells_of(key, *record))
             continue;
-        }
-        visit_leaders(record->value, [&](record_ref named) {
-            if (facts_.has_record(named))
-                schedule(reference, depth + 1);
-            else
-                wait_for(named, reference);
-        });
+        const record_ref reference{record->id, key};
+        if (lies_over(*record))
+            give(reference, *record, depth);
+        else
+            follow({depth + 1, reference}, *record);
     }
+    settle(key);
 }
 
-bool window_expansion::room_meets(const topology_record& room) const {
+void window_expansion::follow(const record_need& need, const topology_record& record) {
+    if (const auto* ring = std::get_if<prism_domain>(&record.value)) {
+        if (facts_.has_record(ring->space)) {
+            schedule(need.reference, need.depth);
+            return;
+        }
+        reader_.reserve(96);
+        rings_[facts_.reference(ring->space)].push_back(need.reference);
+        return;
+    }
+    if (lies_over(record)) {
+        schedule(need.reference, need.depth);
+        return;
+    }
+    visit_elsewhere(record, places_, [&](patch_key_view anchor) {
+        const auto key = facts_.key(anchor);
+        if (!read_for_carriers_.contains(need.reference.anchor) || is_near(key))
+            carriers_.insert({need.depth, key});
+        auto& standing = standing_[key];
+        if (!standing.empty() && compare_record_ref(standing.back().reference, need.reference) == 0)
+            return;
+        reader_.reserve(96);
+        standing.push_back(need);
+    });
+}
+
+void window_expansion::settle(patch_key_view key) {
+    if (const auto standing = standing_.extract(key))
+        for (const auto& need : standing.mapped())
+            if (const auto* record = facts_.stored(need.reference))
+                follow(need, *record);
+}
+
+const effective_surface& window_expansion::look(std::string_view id) {
+    if (const auto* held = facts_.surface(id))
+        return *held;
+    if (!looked_ || looked_->ground.id != id)
+        looked_ = reader_.look(id);
+    return *looked_;
+}
+
+bool window_expansion::is_near(patch_key_view key) const {
     const fp::FpScope scope;
-    const auto bounds = ring_extent(scope, room, window_.record_pose(room.id));
-    return bounds && rectangle_.touches(*bounds);
+    return rectangle_.touches(slots_around(scope, key, places_));
+}
+
+bool window_expansion::lies_over(const topology_record& record) const {
+    const fp::FpScope scope;
+    return record_lies_over(scope, record, places_, [&](const auto& extent) { return rectangle_.touches(extent); });
 }
 
 void window_expansion::give(record_ref reference, const topology_record& record, std::int64_t depth) {
@@ -258,18 +350,14 @@ void window_expansion::give(record_ref reference, const topology_record& record,
         ++footprints_;
     visit_surfaces(record.value, [&](std::string_view id) { reader_.surface(id); });
     visit_references(record.value, [&](record_ref named) { schedule(named, depth + 1); });
-    if (const auto heights = heights_of(record.value); heights && !facts_.read_at(*heights)) {
+    if (const auto heights = heights_of(record.value);
+        heights && (!facts_.read_at(*heights) || read_for_carriers_.contains(*heights))) {
         reader_.reserve(64);
         heights_.insert({depth, facts_.key(*heights)});
     }
-    if (const auto followers = waiting_.extract(reference))
-        for (const auto follower : followers.mapped())
-            schedule(follower, depth + 1);
-}
-
-void window_expansion::wait_for(record_ref named, record_ref follower) {
-    reader_.reserve(96);
-    waiting_[facts_.reference(named)].push_back(follower);
+    if (const auto rings = rings_.extract(reference))
+        for (const auto ring : rings.mapped())
+            schedule(ring, depth + 1);
 }
 
 void window_expansion::schedule(record_ref reference, std::int64_t depth) {

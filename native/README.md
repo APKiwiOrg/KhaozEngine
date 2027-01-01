@@ -4804,7 +4804,9 @@ borrowed local patches, digests, record poses and storey owners. The generated s
 context, indexes transformed patch and incident bounds, and refuses a present cell that collapses
 after freezing its turned corners. A generated payload consumes its authored record count only on
 its first read in a session. Incident lookup charges the same metadata inspections as a full
-traversal before querying the index.
+traversal before querying the index. The index holds a wall by the box around both of its chains, and a
+link by the box around its owners, openings and portals. Without one of them the record has no place
+there, and only a window over its own patch says what is missing.
 
 A composed source groups native descriptors by pose in encounter order and visits the generated
 source last. Each posed group uses an inverse-turned discovery rectangle with a freeze-quantum

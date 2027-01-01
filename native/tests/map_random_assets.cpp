@@ -111,9 +111,21 @@ void add_room_model(row& manifest, row deck, std::vector<asset_file>& files) {
         R"({"type":"space","id":"room","kind":2,"parent":{"id":"exterior",
            "anchor":{"surfaceId":"exterior","slotX":"0","slotZ":"0"}},"aliasOf":null,
            "domainTags":[],"walls":[],"portals":[],"links":[]})"));
+    patch.get("records").elements().push_back(row::read(
+        R"({"type":"prism","id":"room-domain","payloadVersion":1,"space":{"id":"room",
+           "anchor":{"surfaceId":"floor","slotX":"0","slotZ":"0"}},"parent":{"id":"exterior",
+           "anchor":{"surfaceId":"exterior","slotX":"0","slotZ":"0"}},"instanceId":"","storeyId":"village-storey",
+           "footprint":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},
+           "heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},
+           "rects":[{"minX":"3","minZ":"3","maxX":"4","maxZ":"4"}],"rings":[]},"lowerY":0,"upperY":1})"));
     auto& slots = support.get("references").elements();
     slots.push_back(reference("/patches/0/records/0/parent/anchor/surfaceId", {"World", "Surface", "exterior"}));
     slots.push_back(reference("/patches/0/records/0/parent/id", {"World", "Record", "exterior"}));
+    slots.push_back(reference("/patches/0/records/1/parent/anchor/surfaceId", {"World", "Surface", "exterior"}));
+    slots.push_back(reference("/patches/0/records/1/parent/id", {"World", "Record", "exterior"}));
+    slots.push_back(reference("/patches/0/records/1/space/anchor/surfaceId", {"Local", "Surface", "floor"}));
+    slots.push_back(reference("/patches/0/records/1/space/id", {"Local", "Record", "room"}));
+    slots.push_back(reference("/patches/0/records/1/storeyId", {"World", "Storey", "village-storey"}));
     auto text = support.json();
     auto declaration = resource_named(manifest, "deck-support");
     pin_resource(declaration, {"room-support", "assets/room-support", digest(text)});

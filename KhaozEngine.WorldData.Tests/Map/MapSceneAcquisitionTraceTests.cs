@@ -54,13 +54,16 @@ public sealed partial class MapSceneAcquisitionTraceTests
         foreach (var (map, record) in new[]
         {
             ("shore", FarRecord.StripOfANearChain), ("yard", FarRecord.ChainOfOtherGround), ("yard", FarRecord.StripOfANearChain),
-            ("shore", FarRecord.StripOfTwoWindows), ("shore", FarRecord.WallsOfTwoWindows), ("shore", FarRecord.RingWithAPose), ("shore", FarRecord.RingOverNoGround),
+            ("shore", FarRecord.StripOfTwoWindows), ("shore", FarRecord.WallsOfTwoWindows), ("shore", FarRecord.WallOfTwoPoses), ("shore", FarRecord.RingWithAPose), ("shore", FarRecord.RingOverNoGround),
             ("shore", FarRecord.RingMovedOverNoGround), ("shore", FarRecord.LineBehindARow), ("shore", FarRecord.LineBesideTheWindow),
+            ("shore", FarRecord.WallOfAMovedLine), ("shore", FarRecord.WallBeforeItsMovedLine), ("shore", FarRecord.WallsOfUnreadLines), ("shore", FarRecord.WallBehindHeights), ("shore", FarRecord.SeamAndPortalOnMovedGround),
         })
         {
             var (document, _) = MapScenesFarPatch.Build(map, record);
             Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, map, record.ToString(), document, MapScenesFarPatch.Window(record)));
         }
+        foreach (var way in new[] { LineWay.FarPatch, LineWay.FarPatchAndCeiling, LineWay.SlotsBeside })
+            Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", $"Way{way}", MapScenesThroughLine.Build(way).Document, MapScenesThroughLine.Window));
         foreach (var cells in Enum.GetValues<FineCells>())
             Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", $"Cells{cells}", MapScenesFineFloor.Build(cells).Document, MapScenesFineFloor.Window));
         Compare("scene-windows-far-record.tsv", trace);
@@ -76,6 +79,71 @@ public sealed partial class MapSceneAcquisitionTraceTests
             Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, map, border.ToString(), document, window, full: true));
         }
         Compare("scene-windows-border.tsv", trace);
+    }
+
+    /// <summary>Rows of five and of twelve rooms and rows of moved houses, whose windows cost the same, and rooms inside each other up to the limit of the depth and one further.</summary>
+    [Fact]
+    public void Scene_windows_at_the_end_of_a_row_of_rooms()
+    {
+        var trace = new StringBuilder();
+        foreach (var (rooms, toTheWest, lead, posed) in new[]
+        {
+            (5, false, RowLead.Walls | RowLead.Stairs | RowLead.Parents, false), (12, false, RowLead.Walls | RowLead.Stairs | RowLead.Parents, false),
+            (5, true, RowLead.Walls | RowLead.Stairs, true), (12, true, RowLead.Walls | RowLead.Stairs, true),
+            (9, true, RowLead.Parents, false), (10, true, RowLead.Parents, false),
+        })
+        {
+            string label = FormattableString.Invariant($"{(toTheWest ? "East" : "West")}End{rooms}");
+            Assert.All(Beside(trace, "shore", MapScenesRoomRow.Build(rooms, toTheWest, lead, posed).Document,
+                [(label, MapScenesRoomRow.Window(toTheWest, floorsAlone: false)), (label + "ByItsFloors", MapScenesRoomRow.Window(toTheWest, floorsAlone: true))], full: true),
+                status => Assert.Equal(rooms == 10 ? MapSceneStatus.CapacityExceeded : MapSceneStatus.CompleteForScope, status));
+        }
+        foreach (int houses in new[] { 50, 200 })
+            Assert.All(Beside(trace, "shore", MapScenesThroughLine.Row(houses).Document,
+                [.. new[] { ("First", 0), ("Middle", houses / 2), ("Last", houses - 1) }.Select(w => (FormattableString.Invariant($"Houses{houses}{w.Item1}"), MapScenesThroughLine.House(w.Item2, 0, pages: 96)))]),
+                status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
+        foreach (int side in new[] { 8, 12 })
+            Assert.Equal(side == 8 ? MapSceneStatus.CompleteForScope : MapSceneStatus.CapacityExceeded,
+                Beside(trace, "shore", FormattableString.Invariant($"Block{side}"), MapScenesThroughLine.Block(side).Document, MapScenesThroughLine.House(side / 2, side / 2, pages: 128)));
+        Compare("scene-windows-rows.tsv", trace);
+    }
+
+    /// <summary>A building whose walls and stairs are stored away from where they stand, as it is placed and unpacked.</summary>
+    [Fact]
+    public void Scene_windows_through_the_walls_of_a_tower()
+    {
+        var trace = new StringBuilder();
+        foreach (bool unpacked in new[] { false, true })
+        {
+            string end = unpacked ? "Unpacked" : "";
+            Assert.All(Beside(trace, "yard", MapScenesWalledTower.Build(unpacked).Document,
+                [("Middle" + end, MapScenesWalledTower.Middle), ("Beside" + end, MapScenesWalledTower.Beside), ("Around" + end, MapScenesWindow.Create(18, -14, 34, 2))], full: true),
+                status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
+        }
+        Compare("scene-windows-tower.tsv", trace);
+    }
+
+    /// <summary>What stands beyond all floors of a building, stored with its floor and with a patch that no window reads.</summary>
+    [Fact]
+    public void Scene_windows_over_a_porch()
+    {
+        var trace = new StringBuilder();
+        foreach (bool withTheFloor in new[] { false, true })
+            Assert.All(Beside(trace, "yard", MapScenesPorch.Build(unpacked: false, withTheFloor).Document,
+                [.. MapScenesPorch.Places.Select(p => (p.Name + (withTheFloor ? "WithTheFloor" : ""), MapScenesPorch.At(p.X, p.Z))), ("BesideEverything", MapScenesPorch.At(5, 11))], full: true),
+                status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
+        Compare("scene-windows-porch.tsv", trace);
+    }
+
+    /// <summary>A room whose ring is stored in another patch. Each window reads one of the two.</summary>
+    [Fact]
+    public void Scene_windows_over_a_room_without_its_ring()
+    {
+        var trace = new StringBuilder();
+        foreach (var (label, moves) in new[] { ("RingAway", new[] { MapScenesPartedRoom.RingAway }), ("BothAway", [MapScenesPartedRoom.RingAway, MapScenesPartedRoom.RoomUp]) })
+            Assert.All(Beside(trace, "shore", MapSurfaceIncidenceCase.Text(MapScenesPartedRoom.Build(moves).Document),
+                [(label + "OverTheRoom", MapScenesPartedRoom.OverTheRoom), (label + "OverTheRing", MapScenesPartedRoom.OverTheRing)]), status => Assert.Equal(MapSceneStatus.Corrupt, status));
+        Compare("scene-windows-parted.tsv", trace);
     }
 
     /// <summary>The seats of plants and the window that they belong to each bring ground that the other does not find.</summary>
@@ -95,14 +163,24 @@ public sealed partial class MapSceneAcquisitionTraceTests
         Compare("scene-windows-seats.tsv", trace);
     }
 
-    static MapSceneStatus Beside(StringBuilder trace, string map, string label, MapDocument document, MapSceneScope scope, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null)
+    static MapSceneStatus Beside(StringBuilder trace, string map, string label, MapDocument document, MapSceneScope scope, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null) =>
+        Beside(trace, map, document, [(label, scope)], full, seats).Single();
+
+    static MapSceneStatus[] Beside(StringBuilder trace, string map, MapDocument document, (string Label, MapSceneScope Scope)[] windows, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null) =>
+        Beside(trace, map, JsonNode.Parse(MapDocumentFile.SaveText(document))!.ToJsonString(), windows, full, seats);
+
+    static MapSceneStatus[] Beside(StringBuilder trace, string map, string json, (string Label, MapSceneScope Scope)[] windows, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null)
     {
-        string json = JsonNode.Parse(MapDocumentFile.SaveText(document))!.ToJsonString();
-        if (scope.Surfaces.Roles.Count != Enum.GetValues<MapSurfaceRole>().Length) Row(trace, "R", string.Join(',', scope.Surfaces.Roles.Select(role => (int)role)));
         using var source = MapDocumentSource.FromDocument(MapDocumentFile.LoadText(json));
-        Row(trace, "M", map, json);
         var assets = MapScenesStorage.ReadAssets(Path.Combine(MapScenesStorage.Fixtures, map), source.Manifest);
-        return Window(trace, map, label, MapScenesWindow.Open(source, assets), scope, full, seats: seats).Status;
+        return [.. windows.Select((window, i) =>
+        {
+            var roles = window.Scope.Surfaces.Roles;
+            if (roles.Count != Enum.GetValues<MapSurfaceRole>().Length) Row(trace, "R", string.Join(',', roles.Select(role => (int)role)));
+            if (window.Scope.Surfaces.Limits is { MaxPageReads: var pages } && pages != new MapQueryLimits().MaxPageReads) Row(trace, "P", pages.ToString(CultureInfo.InvariantCulture));
+            if (i == 0) Row(trace, "M", map, json);
+            return Window(trace, map, window.Label, MapScenesWindow.Open(source, assets), window.Scope, full, seats: seats).Status;
+        })];
     }
 
     static MapDocumentSource Open(string folder, MapDocument doc, string storage)

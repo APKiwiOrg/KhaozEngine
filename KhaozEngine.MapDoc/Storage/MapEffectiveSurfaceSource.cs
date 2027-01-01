@@ -41,27 +41,30 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
         Surfaces = Array.AsReadOnly(context.Surfaces.Refs.Where(s => ownedSurfaces is null || ownedSurfaces.Contains(s.Id)).Select(MapAcquiredFacts.CopySurface).ToArray());
         _bounds = context.Surfaces.Patches.Values.Where(p => ownedSurfaces is null || ownedSurfaces.Contains(p.Key.SurfaceId)).ToDictionary(p => p.Key, Bounds);
         var records = new List<(MapRecordRef, MapExactRect)>();
+        var stored = new MapStoredRecords(context.Surfaces);
+        var places = new MapRecordShapes(id => context.Surface(id).Frame, context.Transform, stored.Find, _ => true);
         foreach (var patch in context.Surfaces.Patches.Values.Where(p => _bounds.ContainsKey(p.Key)))
             foreach (var record in context.RecordsOf(patch))
             {
+                // The names that this asks for stay until the list is complete.
+                MapTopologyRecord[] shapes = [.. Shapes(record, stored)];
                 using var recordPreparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
-                Scene.MapSceneAdmission.Current?.ReserveBytes(checked(512L + 192L * MapSurfaceSourcePreparation.Vertices(record)));
-                IEnumerable<MapExactXz> vertices = record switch
-                {
-                    MapPrismDomain prism => MapEffectiveGeometry.Outline(context, prism),
-                    MapSpaceFootprint footprint => footprint.SlotCells.SelectMany(c => MapEffectiveGeometry.CellPolygon(context, footprint.Lattice, c)),
-                    MapHorizontalOpening opening => opening.SlotCells.SelectMany(c => MapEffectiveGeometry.CellPolygon(context, opening.Patch, c)),
-                    MapBoundaryChain chain => chain.Vertices.Select(v => MapEffectiveGeometry.Vertex(context, v.Vertex)),
-                    MapCavePortal portal => portal.Interval.Select(v => MapEffectiveGeometry.Vertex(context, v)),
-                    MapSurfaceSeam seam => new[] { seam.First.From, seam.First.To, seam.Second.From, seam.Second.To }.Select(v => MapEffectiveGeometry.Vertex(context, v)),
-                    _ => Array.Empty<MapExactXz>(),
-                };
-                var points = vertices.ToArray();
+                Scene.MapSceneAdmission.Current?.ReserveBytes(checked(512L + 192L * shapes.Sum(MapSurfaceSourcePreparation.Vertices)));
+                var points = shapes.SelectMany(places.Points).ToArray();
                 if (points.Length != 0) records.Add((new(record.Id, patch.Key), MapEffectiveGeometry.Bounds(points)));
             }
         _records = records.AsReadOnly();
         _recordCapacity = records.Capacity;
         PreparationOwnership = preparation?.Complete(IndexBytes);
+    }
+    /// <summary>What gives a record its place: the record itself, the chains of a wall, and for a link all that carries it. A wall or a link that lacks one of them
+    /// has no place, and only a window over its own patch says what is missing.</summary>
+    static IEnumerable<MapTopologyRecord> Shapes(MapTopologyRecord record, MapStoredRecords stored)
+    {
+        if (record is not (MapWallStrip or MapVerticalLink)) return [record];
+        MapTopologyRecord?[] carriers = [.. MapSurfaceReferences.Carriers(record).Select(stored.Find)];
+        if (Array.Exists(carriers, c => c is null || record is MapWallStrip && c is not MapBoundaryChain)) return [];
+        return carriers.Where(c => c is not MapVerticalLink).SelectMany(c => Shapes(c!, stored));
     }
     MapExactRect Bounds(MapSurfacePatch patch)
     {
@@ -188,6 +191,17 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
                 }
             records = Array.AsReadOnly(incident.Distinct().OrderBy(r => r.Anchor).ThenBy(r => r.Id, StringComparer.Ordinal).ToArray());
             return true;
+        }
+        public IReadOnlyList<MapRecordRef> Over(MapExactRect window)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var over = new List<MapRecordRef>();
+            foreach (var record in _source._records)
+            {
+                _budget.BeforeMetadata();
+                if (record.Bounds.Touches(window)) over.Add(record.Record);
+            }
+            return [.. over.OrderBy(r => r.Anchor).ThenBy(r => r.Id, StringComparer.Ordinal)];
         }
         public void Dispose() => _disposed = true;
     }

@@ -359,7 +359,7 @@ class incidence {
         }
     }
     void shapes(const vertical_link& link) {
-        for (const auto& list : {link.geometry_owners, link.openings, link.portals})
+        for (const auto& list : carriers_of(link))
             for (const auto& reference : list) {
                 work(reference_work);
                 if (const auto target = records_.find(reference))

@@ -352,12 +352,18 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     if (!actual_contract.empty() || !expected_contract.empty())
         return {outcome::difference,
                 describe(window) + " narrow=[" + actual_contract + "] whole=[" + expected_contract + ']'};
+    if (!expected.scene) {
+        const auto state = actual.status == expected.status             ? outcome::whole_refusal
+                           : actual.status == status::capacity_exceeded ? outcome::narrow_limit
+                                                                        : outcome::difference;
+        return {state,
+                describe(window) + " status narrow=" + describe(actual) + " whole=" + describe(expected),
+                {},
+                std::string("scene ") + status_name(expected.status)};
+    }
     if (actual.status == status::capacity_exceeded)
         return {outcome::narrow_limit, describe(window) + ' ' + describe(actual)};
-    if (!expected.scene && expected.status == scoped_scene_status::not_representable &&
-        actual.status == expected.status)
-        return {outcome::equal, {}};
-    if (!actual.scene || !expected.scene)
+    if (!actual.scene)
         return {outcome::difference,
                 describe(window) + " status narrow=" + describe(actual) + " whole=" + describe(expected)};
     const auto narrow_view = actual.scene->surface_view();
@@ -369,16 +375,22 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     if ((static_cast<unsigned>(window.scope.channels) & static_cast<unsigned>(scene_channels::terrain)) != 0) {
         const auto narrow_terrain = terrain(*actual.scene);
         const auto whole_terrain = terrain(*expected.scene);
-        if (const auto* error = std::get_if<refusal>(&narrow_terrain)) {
-            const auto state =
-                error->reason == refusal_reason::work_capacity_exceeded ? outcome::narrow_limit : outcome::difference;
-            return {state, describe(window) + " narrow terrain refused reason=" +
-                               std::to_string(static_cast<unsigned>(error->reason)) +
-                               " budget=" + std::string(error->budget().view())};
+        const auto* narrow_error = std::get_if<refusal>(&narrow_terrain);
+        if (const auto* error = std::get_if<refusal>(&whole_terrain)) {
+            const auto reason = std::to_string(static_cast<unsigned>(error->reason));
+            const auto same = narrow_error && narrow_error->reason == error->reason;
+            return {same ? outcome::whole_refusal : outcome::difference,
+                    describe(window) + " whole terrain refused reason=" + reason,
+                    {},
+                    "terrain " + reason};
         }
-        if (const auto* error = std::get_if<refusal>(&whole_terrain))
-            return {outcome::difference, describe(window) + " whole terrain refused reason=" +
-                                             std::to_string(static_cast<unsigned>(error->reason))};
+        if (narrow_error) {
+            const auto state = narrow_error->reason == refusal_reason::work_capacity_exceeded ? outcome::narrow_limit
+                                                                                              : outcome::difference;
+            return {state, describe(window) + " narrow terrain refused reason=" +
+                               std::to_string(static_cast<unsigned>(narrow_error->reason)) +
+                               " budget=" + std::string(narrow_error->budget().view())};
+        }
         const auto& narrow_faces = std::get<terrain_canonical>(narrow_terrain);
         const auto& whole_faces = std::get<terrain_canonical>(whole_terrain);
         const auto footprint = window_with_rim(whole_view_snapshot);

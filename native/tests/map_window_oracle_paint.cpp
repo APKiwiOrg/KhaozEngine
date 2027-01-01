@@ -221,10 +221,16 @@ bool matches_without_outside_paint(const scoped_scene& whole, const painted_rows
 std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped_scene& whole, const scene_box& window,
                                         std::span<const patch_key_view> outside) {
     const auto expected = mesh(whole, whole.product().paint_regions());
-    if (const auto* error = std::get_if<refusal>(&expected))
-        FAIL("Whole terrain mesh refused, reason " << static_cast<unsigned>(error->reason)
-                                                   << " budget=" << error->budget().view());
     const auto actual = mesh(narrow, narrow.product().paint_regions());
+    if (const auto* error = std::get_if<refusal>(&expected)) {
+        const auto* narrow_error = std::get_if<refusal>(&actual);
+        const auto reason = std::to_string(static_cast<unsigned>(error->reason));
+        const auto same = narrow_error && narrow_error->reason == error->reason;
+        return comparison{same ? outcome::whole_refusal : outcome::difference,
+                          "whole mesh refused reason=" + reason,
+                          {},
+                          "mesh " + reason};
+    }
     if (const auto* error = std::get_if<refusal>(&actual)) {
         std::ostringstream text;
         text << "terrain mesh refused, reason " << static_cast<unsigned>(error->reason)

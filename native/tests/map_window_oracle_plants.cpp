@@ -43,7 +43,7 @@ bool same_chunk(const scene_foliage_chunk_request& left, const scene_foliage_chu
     return left.layer_id == right.layer_id && left.key.x == right.key.x && left.key.z == right.key.z;
 }
 
-kernel whole_kernel(scene_foliage_window& plan) {
+std::variant<kernel, comparison> whole_kernel(scene_foliage_window& plan) {
     const auto limits = whole_limits().demand;
     plan.limits = limits;
     plan.dependency_scope.surfaces.limits = whole_query();
@@ -56,11 +56,17 @@ kernel whole_kernel(scene_foliage_window& plan) {
             plan.chunks.push_back(chunk);
     }
     auto densities = acquire_scene_foliage(demand, limits, plan.chunks);
-    REQUIRE(densities.status == scene_status::ready);
+    if (densities.status != scene_status::ready) {
+        const auto failure = refused({densities.status, densities.detail}, "whole plant densities");
+        return comparison{outcome::whole_refusal, failure.description, {}, failure.description};
+    }
     auto whole =
         build_scene_foliage_kernel(plan, whole_product(plan.generation, plan.dependency_scope.surfaces.limits, false),
                                    std::make_shared<const scene_foliage_result>(std::move(densities)), {});
-    REQUIRE(std::holds_alternative<kernel>(whole));
+    if (const auto* denied = std::get_if<scene_foliage_window_failure>(&whole)) {
+        const auto failure = refused(*denied, "whole plant inputs");
+        return comparison{outcome::whole_refusal, failure.description, {}, failure.description};
+    }
     return std::get<kernel>(std::move(whole));
 }
 
@@ -102,6 +108,28 @@ bool same_plant(const plant_columns& first, const plant_columns& second, std::si
            name(first.supports, first.support_indices.at(at)) == name(second.supports, second.support_indices.at(at));
 }
 
+std::string_view plant_status_name(plant_status status) {
+    switch (status) {
+    case plant_status::complete:
+        return "Complete";
+    case plant_status::missing_support:
+        return "MissingSupport";
+    case plant_status::unavailable:
+        return "Unavailable";
+    case plant_status::partial_residency:
+        return "PartialResidency";
+    case plant_status::ambiguous:
+        return "Ambiguous";
+    case plant_status::capacity_exceeded:
+        return "CapacityExceeded";
+    case plant_status::not_representable:
+        return "NotRepresentable";
+    case plant_status::invalid:
+        return "Invalid";
+    }
+    return "Unknown";
+}
+
 std::optional<comparison> compare_chunk(const scene_foliage_kernel& narrow, const scene_foliage_kernel& whole,
                                         const scene_foliage_chunk_request& request, const window_case& window,
                                         bool& origin_plant) {
@@ -109,18 +137,27 @@ std::optional<comparison> compare_chunk(const scene_foliage_kernel& narrow, cons
     CAPTURE(request.key.x);
     CAPTURE(request.key.z);
     const auto expected = generate_scene_plant_chunk(whole, request.layer_id, request.key, whole_plant_limits());
-    REQUIRE(expected.status == plant_status::complete);
     origin_plant |= std::ranges::any_of(expected.columns.positions, [](const auto& point) {
         return 0 <= point.x && point.x <= 1 && 0 <= point.z && point.z <= 1;
     });
     const auto actual = generate_scene_plant_chunk(narrow, request.layer_id, request.key);
     std::ostringstream where;
     where << "plants " << request.layer_id << '/' << request.key.x << '/' << request.key.z;
+    if (expected.status != plant_status::complete) {
+        const auto name = plant_status_name(expected.status);
+        where << " status narrow=" << plant_status_name(actual.status) << " whole=" << name;
+        if (expected.refusal)
+            where << " whole-reason=" << static_cast<unsigned>(*expected.refusal);
+        const auto state = actual.status == expected.status && actual.refusal == expected.refusal
+                               ? outcome::whole_refusal
+                           : actual.status == plant_status::capacity_exceeded ? outcome::narrow_limit
+                                                                              : outcome::difference;
+        return comparison{state, where.str(), {}, "plants " + std::string(name)};
+    }
     if (actual.status == plant_status::capacity_exceeded)
         return comparison{outcome::narrow_limit, where.str() + " narrow limit"};
     if (actual.status != expected.status) {
-        where << " status narrow=" << static_cast<unsigned>(actual.status)
-              << " whole=" << static_cast<unsigned>(expected.status);
+        where << " status narrow=" << plant_status_name(actual.status) << " whole=Complete";
         return comparison{outcome::difference, where.str()};
     }
     const auto& first = actual.columns;
@@ -189,7 +226,10 @@ std::optional<comparison> compare_plants(const open_map& map, const std::shared_
         return refused(*failure, "plant planning");
     auto& plan = std::get<scene_foliage_window>(planned);
     auto wide_plan = plan;
-    const auto wide = whole_kernel(wide_plan);
+    const auto found = whole_kernel(wide_plan);
+    if (const auto* failure = std::get_if<comparison>(&found))
+        return *failure;
+    const auto& wide = std::get<kernel>(found);
     if (auto missing = missing_plants(*wide, plan.chunks, scope.draw, wide_plan.chunks))
         return missing;
     if (plan.chunks.empty()) {

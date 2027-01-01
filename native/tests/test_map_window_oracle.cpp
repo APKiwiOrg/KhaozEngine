@@ -19,17 +19,28 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <memory>
+#include <optional>
 #include <ostream>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
+#include <vector>
 
 namespace {
 
 using namespace map_window_oracle;
+
+std::string document_digest(std::string_view bytes) {
+    khaoz::worlddata::sha256_stream digest;
+    digest.append(std::as_bytes(std::span(bytes)));
+    return hex_text(digest.digest());
+}
 
 std::string mixed_asset(const asset_reference& reference) {
     constexpr std::array folders{"fixtures/map/window-oracle", "fixtures/map/maps/shore", "fixtures/map/maps/cave",
@@ -39,9 +50,7 @@ std::string mixed_asset(const asset_reference& reference) {
         if (!std::filesystem::is_regular_file(path))
             continue;
         auto bytes = map_prefab_inventory_trace::file(path);
-        khaoz::worlddata::sha256_stream digest;
-        digest.append(std::as_bytes(std::span(bytes)));
-        if (hex_text(digest.digest()) == reference.sha256)
+        if (document_digest(bytes) == reference.sha256)
             return bytes;
     }
     FAIL("Missing fixture asset " << reference.id);
@@ -157,6 +166,46 @@ std::array<float, 5> around(float edge, float cell) {
             std::nextafter(edge, std::numeric_limits<float>::infinity()), edge + cell / 2};
 }
 
+void save_sample(std::string_view name, std::string_view document) {
+    if (const auto folder = map_trace::environment("KE_MAP_WINDOW_ORACLE_SAVE"))
+        map_trace::write_bytes(std::filesystem::path(*folder) / name, document);
+}
+
+bool export_only() {
+    const bool enabled = map_trace::environment("KE_MAP_WINDOW_ORACLE_EXPORT_ONLY") == "1";
+    if (enabled)
+        REQUIRE(map_trace::environment("KE_MAP_WINDOW_ORACLE_SAVE"));
+    return enabled;
+}
+
+auto accepted_documents() {
+    std::set<std::string, std::less<>> accepted;
+    if (const auto receipt = map_trace::environment("KE_MAP_WINDOW_ORACLE_RECEIPT")) {
+        std::ifstream input(*receipt);
+        REQUIRE_MESSAGE(input.good(), *receipt);
+        std::string digest;
+        while (input >> digest)
+            accepted.insert(digest);
+        REQUIRE(input.eof());
+    }
+    return accepted;
+}
+
+auto all_ingredient_pairs() {
+    constexpr auto kinds = static_cast<std::size_t>(map_kind::count);
+    std::vector<std::pair<map_kind, map_kind>> result;
+    for (std::size_t first = 0; first < kinds; ++first)
+        for (std::size_t second = first + 1; second < kinds; ++second)
+            result.emplace_back(static_cast<map_kind>(first), static_cast<map_kind>(second));
+    return result;
+}
+
+struct whole_problem_counts {
+    std::size_t maps{};
+    std::size_t windows{};
+    std::size_t last_map{};
+};
+
 struct sweep_counts {
     std::size_t maps{};
     std::size_t windows{};
@@ -168,6 +217,7 @@ struct sweep_counts {
     std::size_t calibration_differences{};
     std::size_t first_difference_map{};
     std::chrono::duration<double> first_difference_time{};
+    std::map<std::string, whole_problem_counts> whole_problems;
     std::string first_limit;
     std::string first_rim_only;
     std::string first_paint_outside;
@@ -176,6 +226,15 @@ struct sweep_counts {
 
 void count_window(const comparison& answer, sweep_counts& counts, std::chrono::steady_clock::time_point start) {
     ++counts.windows;
+    if (!answer.whole_problem.empty()) {
+        auto& problem = counts.whole_problems[answer.whole_problem];
+        ++problem.windows;
+        if (problem.last_map != counts.maps) {
+            problem.last_map = counts.maps;
+            ++problem.maps;
+            MESSAGE("whole answer " << answer.whole_problem << " at map " << counts.maps << ' ' << answer.description);
+        }
+    }
     switch (answer.result) {
     case outcome::equal:
         ++counts.equal;
@@ -193,6 +252,8 @@ void count_window(const comparison& answer, sweep_counts& counts, std::chrono::s
         counts.paint_pieces.zero += answer.paint.zero;
         if (counts.paint_outside++ == 0)
             counts.first_paint_outside = answer.description;
+        break;
+    case outcome::whole_refusal:
         break;
     case outcome::difference:
         if (counts.first_difference.empty()) {
@@ -288,10 +349,9 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
     ++counts.maps;
     CAPTURE(seed);
     CAPTURE(kind_name(generated.kind));
-    if (const auto folder = map_trace::environment("KE_MAP_WINDOW_ORACLE_SAVE")) {
-        const auto path = std::filesystem::path(*folder) / ("seed-" + std::to_string(seed) + ".json");
-        map_trace::write_bytes(path, generated.document);
-    }
+    save_sample("seed-" + std::to_string(seed) + ".json", generated.document);
+    if (export_only())
+        return;
     const auto map = map_trace::opened(open_map::from_memory(generated.document));
     const auto generation = capture(*map, generated.assets);
     const auto check = [&](const scene_scope& scope) {
@@ -474,6 +534,8 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
                 << " paint-outside=" << counts.paint_outside << " paint-partial-pieces=" << counts.paint_pieces.partial
                 << " paint-zero-area-pieces=" << counts.paint_pieces.zero
                 << " known=" << counts.calibration_differences);
+        for (const auto& [reason, seen] : counts.whole_problems)
+            MESSAGE("whole refusal " << reason << " maps=" << seen.maps << " windows=" << seen.windows);
         if (counts.limited != 0)
             MESSAGE(counts.first_limit);
         if (!allow_rim_only())
@@ -497,16 +559,35 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     const auto count = number_from_environment("KE_MAP_WINDOW_ORACLE_MIX_SEEDS", 1);
     REQUIRE(count > 0);
     REQUIRE(count - 1 <= std::numeric_limits<std::uint32_t>::max() - first);
+    const bool export_samples = export_only();
+    const bool require_coverage = map_trace::environment("KE_MAP_WINDOW_ORACLE_REQUIRE_PAIR_COVERAGE") == "1";
+    const bool paired = require_coverage || map_trace::environment("KE_MAP_WINDOW_ORACLE_PAIR_MATRIX") == "1";
+    const bool has_receipt = map_trace::environment("KE_MAP_WINDOW_ORACLE_RECEIPT").has_value();
+    if (require_coverage && !export_samples)
+        REQUIRE_MESSAGE(has_receipt, "Pair evidence needs the C# open/save/reopen receipt");
+    const auto accepted = accepted_documents();
+    const auto matrix = all_ingredient_pairs();
+    std::size_t verified = 0;
+    std::size_t rejected = 0;
+    std::size_t separated = 0;
     std::array<sweep_counts, kinds> results;
     std::array<std::array<std::size_t, kinds>, kinds> pairs{};
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t i = 0; i < count; ++i) {
         const auto seed = first + i;
         CAPTURE(seed);
-        const auto generated = make_mixed_map(seed);
-        if (const auto folder = map_trace::environment("KE_MAP_WINDOW_ORACLE_SAVE")) {
-            const auto path = std::filesystem::path(*folder) / ("seed-mix-" + std::to_string(seed) + ".json");
-            map_trace::write_bytes(path, generated.document);
+        const auto pair = paired && seed < matrix.size() ? std::optional(matrix[seed]) : std::nullopt;
+        const auto generated = make_mixed_map(seed, pair);
+        save_sample("seed-mix-" + std::to_string(seed) + ".json", generated.document);
+        separated += generated.separated_water;
+        if (export_samples)
+            continue;
+        const bool verified_here = has_receipt && accepted.contains(document_digest(generated.document));
+        verified += verified_here;
+        if (has_receipt && !verified_here) {
+            ++rejected;
+            MESSAGE("map seed-mix-" << seed << " has no C# acceptance");
+            continue;
         }
         const auto map = map_trace::opened(open_map::from_memory(generated.document));
         const auto generation = capture(*map, "mixed");
@@ -516,7 +597,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
             const auto answer =
                 compare_window(*map, generation, {name, seed, scope}, {.narrow = narrow_scene, .whole = whole_scene});
             count_window(answer, counts, start);
-            return answer.result != outcome::narrow_limit;
+            return answer.result != outcome::narrow_limit && answer.whole_problem.empty();
         };
         for (const auto& ingredient : generated.ingredients) {
             ++results[static_cast<std::size_t>(ingredient.kind)].maps;
@@ -532,7 +613,8 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                         continue;
                     const auto left = static_cast<std::size_t>(std::min(ingredient.kind, other.kind));
                     const auto right = static_cast<std::size_t>(std::max(ingredient.kind, other.kind));
-                    ++pairs[left][right];
+                    if (verified_here)
+                        ++pairs[left][right];
                 }
             });
         }
@@ -557,10 +639,14 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                 const auto window =
                     scope_for(std::min(previous.x, next.x) - margin, std::min(previous.z, next.z) - margin,
                               std::max(previous.x, next.x) + margin, std::max(previous.z, next.z) + margin);
-                if (compare(a.kind, window))
+                if (compare(a.kind, window) && verified_here)
                     ++pairs[left][right];
             }
     }
+    MESSAGE("mixed maps=" << count << " C# accepted=" << verified << " without C# acceptance=" << rejected
+                          << " separated plant and water maps=" << separated);
+    if (export_samples)
+        return;
     std::string missing_ingredients;
     std::string missing_pairs;
     for (std::size_t left = 0; left < kinds; ++left) {
@@ -578,6 +664,8 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                   << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only << " paint-outside="
                   << counts.paint_outside << " paint-partial-pieces=" << counts.paint_pieces.partial
                   << " paint-zero-area-pieces=" << counts.paint_pieces.zero);
+        for (const auto& [reason, seen] : counts.whole_problems)
+            MESSAGE("whole refusal " << reason << " maps=" << seen.maps << " windows=" << seen.windows);
         if (counts.limited != 0)
             MESSAGE(counts.first_limit);
         if (!allow_rim_only())
@@ -591,7 +679,8 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     }
     MESSAGE("unseen ingredients:" << (missing_ingredients.empty() ? " none" : missing_ingredients));
     MESSAGE("unseen ingredient pairs:" << (missing_pairs.empty() ? " none" : missing_pairs));
-    if (map_trace::environment("KE_MAP_WINDOW_ORACLE_REQUIRE_PAIR_COVERAGE") == "1") {
+    if (require_coverage) {
+        CHECK_MESSAGE(rejected == 0, "Some generated maps have no C# acceptance");
         CHECK_MESSAGE(missing_ingredients.empty(), missing_ingredients);
         CHECK_MESSAGE(missing_pairs.empty(), missing_pairs);
     }

@@ -38,7 +38,7 @@ whole_product(const std::shared_ptr<const scene_generation>& source, const space
 
 [[nodiscard]] scene_box window_with_rim(const map_effective_view& view);
 
-enum class outcome : std::uint8_t { equal, narrow_limit, difference, rim_only, paint_outside };
+enum class outcome : std::uint8_t { equal, narrow_limit, difference, rim_only, paint_outside, whole_refusal };
 
 struct outside_paint_pieces {
     std::size_t partial{};
@@ -49,6 +49,7 @@ struct comparison {
     outcome result;
     std::string description;
     outside_paint_pieces paint{};
+    std::string whole_problem{};
 };
 
 struct acquisition_methods {

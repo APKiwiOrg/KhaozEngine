@@ -16,6 +16,7 @@
 #include <optional>
 #include <random>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -101,9 +102,9 @@ std::string rewrite(std::string_view source, const substitutions& names) {
     for (auto kind = reader.read(); kind != none && kind != end; kind = reader.read()) {
         if (kind == name) {
             const auto field = reader.text();
-            identifier = field == "id" || field == "ownerId" || field == "instanceId" || field == "surfaceId" ||
-                         field == "paintTargetSurfaceId" || field == "semanticSha256" || field == "worldId" ||
-                         field == "assetId" || field == "resourceId" || field == "renderMaterial";
+            identifier = field == "id" || field == "ownerId" || field == "instanceId" || field == "storeyId" ||
+                         field == "surfaceId" || field == "paintTargetSurfaceId" || field == "semanticSha256" ||
+                         field == "worldId" || field == "assetId" || field == "resourceId" || field == "renderMaterial";
             continue;
         }
         if (kind != string || reader.escaped() || !identifier)
@@ -174,6 +175,10 @@ std::string prefixed_map(std::string document, std::string_view namespace_prefix
     if (const auto water = member_named(json_value::document(document), "water"))
         if (const auto bodies = member_named(*water, "bodies"))
             bodies->for_each_element(
+                [&](std::size_t, const json_value& row) { add(map_prefab_inventory_trace::member_text(row, "id")); });
+    if (const auto intent = member_named(json_value::document(document), "buildingIntent"))
+        if (const auto storeys = member_named(*intent, "storeys"))
+            storeys->for_each_element(
                 [&](std::size_t, const json_value& row) { add(map_prefab_inventory_trace::member_text(row, "id")); });
     const auto patches = member_named(json_value::document(document), "surfacePatches");
     REQUIRE(patches);
@@ -293,17 +298,35 @@ void merge_ingredient(std::string& document, std::string_view ingredient) {
     merge_block(document, ingredient, "water", water_list);
 }
 
+void separate_water(generated_map& map) {
+    constexpr float distance = 32;
+    std::ostringstream transforms;
+    const auto digest = std::string(64, 'a');
+    transforms << R"([{"kind":"Surface","ownerId":"floor","transform":{"x":)" << distance
+               << R"(,"y":0,"z":0,"yawRadians":0,"scale":1},"sourceDigest":")" << digest
+               << R"("},{"kind":"WaterBody","ownerId":"river","transform":{"x":)" << distance
+               << R"(,"y":0,"z":0,"yawRadians":0,"scale":1},"sourceDigest":")" << digest << R"("}])";
+    set_member(map.document, "nativeResourceTransforms", transforms.str());
+    for (auto& border : map.borders)
+        border.x += distance;
+}
+
 } // namespace
 
-mixed_map make_mixed_map(std::uint32_t seed) {
+mixed_map make_mixed_map(std::uint32_t seed, std::optional<std::pair<map_kind, map_kind>> pair) {
     constexpr auto count = static_cast<std::uint32_t>(map_kind::count);
     std::mt19937 random(seed);
     std::array<bool, count> use{};
-    const auto number = 2 + random() % 4;
-    for (std::uint32_t selected = 0; selected < number;) {
-        const auto candidate = random() % count;
-        if (!std::exchange(use[candidate], true))
-            ++selected;
+    if (pair) {
+        use[static_cast<std::size_t>(pair->first)] = true;
+        use[static_cast<std::size_t>(pair->second)] = true;
+    } else {
+        const auto number = 2 + random() % 4;
+        for (std::uint32_t selected = 0; selected < number;) {
+            const auto candidate = random() % count;
+            if (!std::exchange(use[candidate], true))
+                ++selected;
+        }
     }
     mixed_map mix;
     std::vector<std::string> fragments;
@@ -318,6 +341,10 @@ mixed_map make_mixed_map(std::uint32_t seed) {
         auto ingredient = make_map(variant);
         if (with_paint && kind == map_kind::buildings)
             continue;
+        if (with_plants && kind == map_kind::water) {
+            separate_water(ingredient);
+            mix.separated_water = true;
+        }
         mix.ingredients.push_back({kind, ingredient.borders});
         if (kind == map_kind::paint) {
             if (with_buildings) {
@@ -353,7 +380,8 @@ mixed_map make_mixed_map(std::uint32_t seed) {
     for (const auto& ingredient : fragments)
         merge_ingredient(mix.document, ingredient);
     set_member(mix.document, "id", "\"window-mix\"");
-    set_member(mix.document, "bounds", R"({"minX":-16384,"minZ":-16384,"maxX":16384,"maxZ":16384})");
+    if (!member_range(mix.document, "playableBounds"))
+        set_member(mix.document, "bounds", R"({"minX":-16384,"minZ":-16384,"maxX":16384,"maxZ":16384})");
     set_member(mix.document, "numericIdHighWaterMark", "\"1048576\"");
     return mix;
 }

@@ -62,10 +62,19 @@ std::optional<comparison> compare_water(const open_map& map, const scene_acquisi
     witness->complete_for_scope = true;
     const auto expected = compile_water_scoped(map, *whole.scene, std::move(witness),
                                                {.scope = scope, .limits = limits, .dependency_provider = dependency});
-    CAPTURE(static_cast<unsigned>(expected.status));
-    REQUIRE(expected.status == scoped_scene_status::complete_for_scope);
     const auto actual =
         compile_water_scoped(map, *narrow.scene, std::make_shared<scene_witness>(narrow.witness), {.scope = scope});
+    if (expected.status != scoped_scene_status::complete_for_scope) {
+        const auto reason = expected.finding ? std::to_string(static_cast<unsigned>(expected.finding->reason))
+                                             : std::to_string(static_cast<unsigned>(expected.status));
+        const auto same = actual.status == expected.status &&
+                          actual.finding.has_value() == expected.finding.has_value() &&
+                          (!actual.finding || actual.finding->reason == expected.finding->reason);
+        return comparison{same ? outcome::whole_refusal : outcome::difference,
+                          "whole water refused reason=" + reason,
+                          {},
+                          "water " + reason};
+    }
     if (actual.status != expected.status) {
         std::ostringstream text;
         text << "water status narrow=" << static_cast<unsigned>(actual.status) << " whole=Complete";

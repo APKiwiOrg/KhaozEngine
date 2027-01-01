@@ -50,8 +50,22 @@ hosted Linux runner, build `khaoz_native_map_seed_tests` and use its CTest worki
 KE_MAP_WINDOW_ORACLE_FIRST_SEED=0 KE_MAP_WINDOW_ORACLE_SEEDS=1000 ./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_seeds
 ```
 
+For pair coverage on a hosted runner, set `KE_MAP_WINDOW_ORACLE_SAVE` to an existing private
+directory and export exactly the maps the runner will compare. Pair mode puts one map per
+unordered pair first and uses random mixes for the remaining seeds.
+
 ```sh
-KE_MAP_WINDOW_ORACLE_FIRST_SEED=0 KE_MAP_WINDOW_ORACLE_MIX_SEEDS=200 KE_MAP_WINDOW_ORACLE_REQUIRE_PAIR_COVERAGE=1 ./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_mixed
+KE_MAP_WINDOW_ORACLE_EXPORT_ONLY=1 ./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_seeds
+KE_MAP_WINDOW_ORACLE_EXPORT_ONLY=1 KE_MAP_WINDOW_ORACLE_REQUIRE_PAIR_COVERAGE=1 KE_MAP_WINDOW_ORACLE_MIX_SEEDS=200 ./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_mixed
+```
+
+Validate those documents using the built Release WorldData test assembly and its native library.
+The optional receipt contains the digests of documents that C# opened, saved and reopened.
+A rejected map is reported and its digest is absent from the receipt.
+
+```sh
+KE_NATIVE_TESTS=1 dotnet "$WORLD_DATA_TEST_DLL" map-window-oracle-validate "$KE_MAP_WINDOW_ORACLE_SAVE" "$KE_MAP_WINDOW_ORACLE_SAVE/accepted.txt"
+KE_MAP_WINDOW_ORACLE_RECEIPT="$KE_MAP_WINDOW_ORACLE_SAVE/accepted.txt" KE_MAP_WINDOW_ORACLE_REQUIRE_PAIR_COVERAGE=1 KE_MAP_WINDOW_ORACLE_MIX_SEEDS=200 ./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_mixed
 ```
 
 The default seeded run visits each family once. There are grids, far walls, third-floor chains,
@@ -63,9 +77,11 @@ border or support point and vary the channel. For each family the output gives t
 maps and windows checked, the limits and rim-only cases, and the first differing row.
 
 The mixer selects two to five ingredients for each seed and checks their boundaries in the same
-map. Its table counts windows that reach a pair of ingredients. Narrow limits are listed separately
-and do not add to pair coverage. The run prints each ingredient and pair that received no
-comparison. The hosted coverage switch makes gaps fail the run.
+map. Its table counts windows that reach a pair of ingredients. Narrow limits and unavailable whole
+answers are counted separately from pair coverage. The sweep keeps going and gives the map and
+window counts for each whole refusal and the number of mixes whose plant and water floors were
+separated. Only maps listed in the C# receipt contribute pair coverage. The hosted coverage switch
+makes gaps and rejected maps fail the run.
 
 Use `KE_MAP_WINDOW_ORACLE_KIND` to run only one family and `KE_MAP_WINDOW_ORACLE_SAVE` with an
 existing output directory to save the generated documents. The managed console command

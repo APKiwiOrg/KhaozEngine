@@ -7642,11 +7642,12 @@ logging to print a specific underlying render stream.
 | `folder_lines`, `folder_cells` | the one canonical form of a line, checked without taking memory for it |
 | `folder_pages`, `folder_name_pages`, `folder_settings` | the start page and all other pages, and `map.json` |
 | `folder_numbers` | which square has given a number |
-| `map_folder` | opens a map, gives its pages and finds a name or a number |
+| `map_folder` | opens a map, gives its pages, finds a name or a number and compares the models |
 | `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
 | `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
 | `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the owners of lights, and what a building brings after its own changes |
+| `folder_child_links` | every name that a child of a building or of a model holds |
 | `folder_areas`, `folder_reach` | the squares and the box in centimetres that a thing touches, and the rows of all that reaches into another square |
 | `folder_homes` | the square of every name and number, and the names that a square uses from another one |
 | `folder_page_set` | `write_pages`, which makes every page from the pieces, the start page last |
@@ -7658,6 +7659,11 @@ between. `used()` is what the open map and its pages hold, `peak()` the most at 
 the budget as it was. A refusal is a `folder_failure` with the fault, the file, the expected and the found length and
 hash, and the line. An empty answer always means that no page names such a file. `staged_files()` counts files that still
 have the name of a save that did not finish, `reads()` the files and bytes that were read.
+
+`map_folder::check_models` compares the boxes of every model on the page `models` with those of the caller. It answers
+`models_changed` with the first model that differs, and `missing_target` with a model that the caller does not have.
+Until it finds no difference `models_unchecked()` is true. Nothing calls it yet, and a map without models opens and reads
+as before.
 
 `over_budget` and `out_of_memory` say something about this moment and nothing about the file. `folder_refusal` turns
 every exception into an answer, so each way in which a library or a system reports a lack of memory ends there. A wrong
@@ -7679,8 +7685,13 @@ digits in the place of walls. `map.json` goes the same way when the map opens.
 `write_pages` takes `map.json`, all pieces and the checked models, and never looks at an old page. It writes nothing to a
 disk. The code of format 9 says what a building, an object with floors or a light covers. A position is computed as
 `MapEffectiveTransform.Compose` does it, from the binary32 numbers of the rows, so packing or unpacking a building
-changes no place. A name of nothing that lives is `missing_target`, and a name or a number that is there twice is
-`number_refused`, both at the row. The rows of one square at a time stand in the types of format 9. The budget is charged
+changes no place. A name of nothing that lives is `missing_target`, with `names` for the row and for what it looks for,
+and a name or a number that is there twice is `number_refused`, both at the row. `folder_homes` also knows the floors,
+rooms and lights that the model of an object brings: `home_row::object` names that object, and no page gets such a name.
+`each_child_link` gives every name that a living child of a building or a model holds. `page_sources` goes from each of
+them that stands outside, a floor, a chain or the owner of a light, to its home and looks there. Only an object whose
+model names something in the world, and a building that somebody asks, is spread a second time.
+One patch in the files of two squares and an object far outside of its square are left to a rebuild. The rows of one square at a time stand in the types of format 9. The budget is charged
 for them, for what stays of every row and for the text of each page before it grows. `write_pages` makes the pages of
 the whole map at once, so its time and memory grow with the world. A world of 4,200 dense squares without plants, 9,165
 files, takes 15 to 21 s on a hosted Linux runner and 32 to 40 s on Windows, with less than 0.8 GB of memory. Only a
@@ -7689,7 +7700,7 @@ conversion or a rebuild does that, never a player who opens a map.
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.
 
-`worlddata.MapFolderDigests` holds every name against a written answer, sixteen single edits against the kinds that
+`worlddata.MapFolderDigests` holds every name against a written answer, seventeen single edits against the kinds that
 they may change, the digest of every thing in the six public maps, and all digests in the pages of these maps in
 `tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
 parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
@@ -7697,7 +7708,13 @@ loads their squares, changes the rows and every value of `map.json`, and `worldd
 Each expects the fault, the file and the line. `worlddata.MapFolderWriting` writes every file of the same maps again
 and compares the bytes. `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
-its marker must keep its place. `worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects
+its marker must keep its place. `worlddata.MapFolderBorder` does the same with a made-up map whose things reach over the
+border of two regions: walls on floors outside, things on the floor that a model brings, lines, openings and lights.
+`MapFolderBorderTraceTests` writes its rows, the points of its things and what format 9 finds in each square.
+`MapFolderNameTraceTests` writes more than sixty small maps with a good or a bad name: whether format 9 saves, captures,
+shows and resolves each, and what format 10 answers. `worlddata.MapFolderNames` makes the pages of all of them, and of
+maps in which the file of a building or of a support holds the name.
+`worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects
 and four floors, and lets the writer make its pages. It opens them, loads a window of 42 squares and finds names and
 numbers among many pages. `worlddata.MapFolderMemory` compares what is charged with what is allocated and lets every
 allocation fail once. It also opens three made-up worlds with 256 to 9,216 squares. Opening reads two files in each of

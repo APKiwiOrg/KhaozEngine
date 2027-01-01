@@ -1,8 +1,11 @@
+#include "map_folder_copy.hpp"
 #include "map_folder_fixture.hpp"
+#include "map_loose_pieces.hpp"
 #include "map_prefab_inventory_trace.hpp"
 
 #include "worlddata/map/authored_identity.hpp"
 #include "worlddata/map/folder_digests.hpp"
+#include "worlddata/map/folder_hash.hpp"
 #include "worlddata/map/model_digests.hpp"
 #include "worlddata/map/open_map.hpp"
 #include "worlddata/map/plant_dependencies.hpp"
@@ -174,6 +177,26 @@ TEST_CASE("every digest of a map folder gives its written answer" * doctest::tes
     CHECK(all == written_answers());
 }
 
+TEST_CASE("a hash of a long text is the hash of its bytes" * doctest::test_suite("map_folder_digests")) {
+    // The letters of one to four bytes, one with an escape, stand at every place where a piece of the text can end.
+    const khaoz::fp::FpScope scope;
+    std::string text;
+    for (int n = 0; text.size() < 200'000; ++n)
+        text.append(static_cast<std::size_t>(n % 7), 'a').append("\xC3\xA4\xE2\x82\xAC\xF0\x9F\x8C\x8A\"\n");
+    const auto write = [&](form_writer& out) {
+        out.text(text);
+        out.encoded(std::string("\"").append(100'000, 'b').append("\""));
+        out.text("end");
+    };
+    std::string whole;
+    form_writer plain(scope, whole, member_order::written);
+    plain.array([&] {
+        plain.text("name");
+        write(plain);
+    });
+    CHECK(hash_named_list(scope, "name", write) == khaoz::worlddata::sha256(std::as_bytes(std::span(whole))));
+}
+
 TEST_CASE("an edit changes only the digests that cover it" * doctest::test_suite("map_folder_digests")) {
     struct edit {
         std::string_view name;
@@ -193,12 +216,14 @@ TEST_CASE("an edit changes only the digests that cover it" * doctest::test_suite
         edit{"wall side", R"("facing":0)", R"("facing":1)", {"rooms"}},
         edit{"light power", R"("intensity":1)", R"("intensity":2)", {"lights"}},
         edit{"ground height", "AAAAAAAAAAAAAAAAZAAAAA==", "AAAAAAAAAAAAAAAAyAAAAA==", {"ground"}},
-        // The cell in base64: underlay 1 to 2, overlay 2 to 3, Blocked off, FeatherOverlay off, overlay 2 to 0.
+        // The cell in base64: underlay 1 to 2, overlay 2 to 3, Blocked off, FeatherOverlay off, overlay 2 to 0, NoDraw
+        // on.
         edit{"ground material", "AQACAAIBEQA=", "AgACAAIBEQA=", {"paint"}},
         edit{"overlay material", "AQACAAIBEQA=", "AQADAAIBEQA=", {"paint"}},
         edit{"walking flag", "AQACAAIBEQA=", "AQACAAIBEAA=", {"ground"}},
         edit{"feather", "AQACAAIBEQA=", "AQACAAIBAQA=", {"paint"}},
         edit{"cut without an overlay", "AQACAAIBEQA=", "AQAAAAIBEQA=", {"ground", "paint"}},
+        edit{"hidden cell", "AQACAAIBEQA=", "AQACAAIBGQA=", {"ground"}},
     };
     const khaoz::fp::FpScope scope;
     const auto before = digest_square_kinds(scope, example_square(), {});
@@ -229,6 +254,30 @@ TEST_CASE("an edit changes only the digests that cover it" * doctest::test_suite
         const auto digests = digest_square_kinds(scope, example_square(), paint);
         CHECK(changed_kinds(before, digests) == std::set<std::string>{"ground"});
         CHECK_FALSE(digests[static_cast<std::size_t>(square_kind::ground)]);
+        // There a cell that is not drawn paints nothing.
+        auto hidden = example_square();
+        const auto patch = changed(std::string(example_patch), {"AQACAAIBEQA=", "AQACAAIBGQA="});
+        hidden.patches.front() = patch;
+        CHECK(changed_kinds(digests, digest_square_kinds(scope, hidden, paint)) == std::set<std::string>{"paint"});
+    }
+    SUBCASE("a transform counts for its square, whether anything has the name of its owner or not") {
+        for (const auto& [kind, digest] : {std::pair<std::string_view, std::string_view>{"Placement", "solid"},
+                                           {"Surface", "rooms"},
+                                           {"Record", "rooms"},
+                                           {"WaterBody", "water"},
+                                           {"WaterMedium", "water"},
+                                           {"Light", "lights"},
+                                           {"Marker", "game"}}) {
+            CAPTURE(kind);
+            auto square = example_square();
+            const auto resting = std::string(R"({"kind":")")
+                                     .append(kind)
+                                     .append(R"(","ownerId":"nobody","transform":{"x":1,"y":0,"z":2,)")
+                                     .append(R"("yawRadians":0,"scale":1},"sourceDigest":""})");
+            list(square, thing_list::transform).push_back(resting);
+            CHECK(changed_kinds(before, digest_square_kinds(scope, square, {})) ==
+                  std::set<std::string>{std::string(digest)});
+        }
     }
     SUBCASE("a square without a row has no digest") {
         for (const auto& digest : digest_square_kinds(scope, {}, {}))
@@ -405,7 +454,8 @@ TEST_CASE("the models page holds the digests of the models in use" * doctest::te
         const auto lease = std::get<std::unique_ptr<open_map>>(opened)->lease();
         const auto verified = verify_assets(map_prefab_inventory_trace::source(*lease.picture().root, name));
         REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
-        model_digests models(scope, *std::get<std::shared_ptr<const verified_assets>>(verified));
+        folder_budget budget;
+        model_digests models(scope, *std::get<std::shared_ptr<const verified_assets>>(verified), budget);
         map_files files(name);
         const auto page = files.folder / "pages/models.jsonl";
         if (!std::filesystem::exists(page))
@@ -423,6 +473,46 @@ TEST_CASE("the models page holds the digests of the models in use" * doctest::te
     }
     CHECK(maps == 4);
     CHECK(prefabs == 3);
+}
+
+TEST_CASE("each file of a model belongs to its digests" * doctest::test_suite("map_folder_digests")) {
+    const khaoz::fp::FpScope scope;
+    const auto models = models_of("yard");
+    const auto* deck = models->graph().find_asset("deck");
+    REQUIRE(deck != nullptr);
+    const auto one = hash_of("one"), other = hash_of("other");
+    using files = std::array<model_file, 2>;
+    const files plain{{{"a", one}, {"b", one}}};
+    const auto boxes = [&](const files& supports, const files& lights) {
+        return model_boxes_digest(scope, *deck, 1, {supports, lights});
+    };
+    const auto solid = [&](const files& supports) { return model_solid_digest(scope, *deck, std::nullopt, supports); };
+    for (const auto& changed : {files{{{"c", one}, {"b", one}}}, files{{{"a", other}, {"b", one}}},
+                                files{{{"a", one}, {"c", one}}}, files{{{"a", one}, {"b", other}}}}) {
+        CHECK(boxes(changed, plain) != boxes(plain, plain));
+        CHECK(boxes(plain, changed) != boxes(plain, plain));
+        CHECK(solid(changed) != solid(plain));
+    }
+}
+
+TEST_CASE("the floors that a prefab file holds itself belong to its solid digest" *
+          doctest::test_suite("map_folder_digests")) {
+    const khaoz::fp::FpScope scope;
+    constexpr std::string_view scene = "packed-local";
+    const auto table = read_bytes("fixtures/map/prefab-inventory.tsv");
+    const auto lines = split(table, '\n');
+    const auto line = std::ranges::find_if(lines, [&](std::string_view text) { return split(text, '\t')[1] == scene; });
+    REQUIRE(line != lines.end());
+    const auto opened = open_map::from_memory(split(*line, '\t')[2]);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto lease = std::get<std::unique_ptr<open_map>>(opened)->lease();
+    const auto verified = verify_assets(map_prefab_inventory_trace::source(*lease.picture().root, scene));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+    folder_budget budget;
+    model_digests models(scope, *std::get<std::shared_ptr<const verified_assets>>(verified), budget);
+    // A second writer has made these.
+    CHECK(models.prefab_solid("house") == "0e7699fdf90b74fabccf1eaa0f035fa0");
+    CHECK(models.prefab_boxes("house") == "dd28422471a90bda5adce875195d96d9");
 }
 
 TEST_CASE("every thing of the public maps gives its written digest" * doctest::test_suite("map_folder_digests")) {

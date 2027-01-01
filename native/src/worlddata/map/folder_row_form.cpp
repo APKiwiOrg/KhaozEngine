@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <iterator>
 #include <new>
 #include <utility>
@@ -123,11 +124,24 @@ std::string open_object(std::string_view row, std::span<const std::string_view> 
     return text;
 }
 
-/// Whether a check holds for each element of a list. The room for the elements is charged first.
-template <typename Check> bool all_in_list(std::string_view list, folder_budget& budget, const Check& check) {
-    const auto count = canonical_cells(list, {});
-    const budget_room room(budget, count * sizeof(std::string_view));
-    return std::ranges::all_of(canonical_items(list, count), check);
+/// The parts one after the other, in a text that never takes more memory than they need.
+std::string glued(std::initializer_list<std::string_view> parts) {
+    std::size_t size = 0;
+    for (const auto part : parts)
+        size += part.size();
+    std::string text;
+    text.reserve(size);
+    for (const auto part : parts)
+        text.append(part);
+    return text;
+}
+
+/// Whether a check holds for each element of a list.
+template <typename Check> bool all_in_list(std::string_view list, const Check& check) {
+    for (const auto item : canonical_elements(list))
+        if (!check(item))
+            return false;
+    return true;
 }
 
 std::string joined(std::span<const std::string_view> rows) {
@@ -275,6 +289,20 @@ row_form::envelope row_form::envelope_of(thing_list list, std::string_view first
     }
 }
 
+std::uint64_t row_form::block_room(thing_list list, std::span<const std::string_view> rows) const {
+    // The names of the lists around the rows, and what map.json says there.
+    std::uint64_t size = 256;
+    if (!is_plant_row(list))
+        size += std::max(prefabs_.size(), intent_.size());
+    else if (const auto layer = std::ranges::find(layers_, layer_of(rows.front()), &layer_text::number);
+             layer != layers_.end())
+        size += foliage_.size() + layer->text.size();
+    for (const auto row : rows)
+        size += row.size() + 1;
+    // The rows are joined once more, and both texts grow by doubling beside the old one.
+    return 6 * size;
+}
+
 std::string row_form::block_text(thing_list list, std::span<const std::string_view> rows) const {
     const auto around = envelope_of(list, rows.front());
     if (around.before.empty())
@@ -301,14 +329,21 @@ bool row_form::same(thing_list list, std::span<const std::string_view> rows, fol
         return same_object(type_named("MapSpawn"), rows.front(), budget);
     case thing_list::player_spawn:
         return same_object(type_named("MapPlayerSpawn"), rows.front(), budget);
-    case thing_list::area:
+    case thing_list::area: {
+        const budget_room room(budget, rows.front().size() + 1);
         return same_object(type_named("MapRegion"), without_first(rows.front(), "order"), budget);
+    }
     case thing_list::surface:
         return same_surface(rows.front(), budget);
     default:
         break;
     }
-    const auto text = block_text(list, rows);
+    std::string text;
+    {
+        const budget_room room(budget, block_room(list, rows));
+        text = block_text(list, rows);
+    }
+    const budget_room room(budget, text.capacity() + 1);
     return !text.empty() && same_block(reader_of(list), text, budget);
 }
 
@@ -368,11 +403,11 @@ bool row_form::settings(const canonical_object& settings, folder_budget& budget)
     if (!same_block(read_support_recipe, settings.at("supportRecipe"), budget))
         return false;
     // A floor with a span of its own stands in a square.
-    if (!all_in_list(settings.at("surfaces"), budget, [&](std::string_view row) {
+    if (!all_in_list(settings.at("surfaces"), [&](std::string_view row) {
             return !canonical_object(row).find("indoorSpan") && same_surface(row, budget);
         }))
         return false;
-    if (!all_in_list(settings.at("nativeAssets"), budget, [&](std::string_view row) {
+    if (!all_in_list(settings.at("nativeAssets"), [&](std::string_view row) {
             return same_object(type_named("MapAssetRef"), row, budget) && safe_path(canonical_object(row).at("path"));
         }))
         return false;
@@ -380,25 +415,25 @@ bool row_form::settings(const canonical_object& settings, folder_budget& budget)
         resolver && !same_object(type_named("MapResolverIdentityDoc"), *resolver, budget))
         return false;
     if (const auto water = settings.find("water"))
-        if (!same_block(read_water, open_object(*water).append(R"(,"bodies":[]})"), budget))
+        if (!same_block(read_water, glued({water->substr(0, water->size() - 1), R"(,"bodies":[]})"}), budget))
             return false;
     if (settings.find("prefabs") || settings.find("buildingIntent") || settings.find("foliage")) {
         const row_form form(settings);
         if (settings.find("prefabs") &&
-            !same_block(read_prefab_set, form.prefabs_ + R"(,"instances":[],"transfers":[]})", budget))
+            !same_block(read_prefab_set, glued({form.prefabs_, R"(,"instances":[],"transfers":[]})"}), budget))
             return false;
         if (settings.find("buildingIntent") &&
             !same_block(read_building_intent,
-                        form.intent_ + R"(,"roofLinks":[],"roofGroups":[],"lights":[],"markers":[]})", budget))
+                        glued({form.intent_, R"(,"roofLinks":[],"roofGroups":[],"lights":[],"markers":[]})"}), budget))
             return false;
         if (const auto foliage = settings.find("foliage");
-            foliage && !all_in_list(canonical_object(*foliage).at("layers"), budget,
+            foliage && !all_in_list(canonical_object(*foliage).at("layers"),
                                     [](std::string_view row) { return layer_members_in_place(canonical_object(row)); }))
             return false;
         for (const auto& layer : form.layers_)
             if (!same_block(read_foliage,
-                            form.foliage_ + R"(,"layers":[)" + layer.text +
-                                R"(,"exceptionMasks":[],"ownerSupports":[],"chunks":[]}]})",
+                            glued({form.foliage_, R"(,"layers":[)", layer.text,
+                                   R"(,"exceptionMasks":[],"ownerSupports":[],"chunks":[]}]})"}),
                             budget))
                 return false;
     }

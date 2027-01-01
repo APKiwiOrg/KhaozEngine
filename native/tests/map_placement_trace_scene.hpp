@@ -62,6 +62,44 @@ struct opened_window {
     map::scene_scope scope;
 };
 
+/// The whole text of a public map with the change of MapPlacementCellTraceTests.
+inline std::string changed_map(std::string_view variant) {
+    const auto text_of = [](std::string_view name) {
+        return map_prefab_inventory_trace::file(std::string("fixtures/map/").append(name));
+    };
+    const auto swap = [](std::string& text, std::string_view from, std::string_view to) {
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+        REQUIRE(text.find(from) == std::string::npos);
+    };
+    if (variant == "yard-narrow") {
+        // The layer takes some cells of a patch and leaves out the one of the old tile recipe.
+        auto text = text_of("maps/yard/whole.json");
+        swap(text, "\"originX\": -4,", "\"originX\": -4.5,");
+        swap(text, "\"cellSize\": 0.25,", "\"cellSize\": 0.125,");
+        return text;
+    }
+    if (variant == "shore-two-roofs") {
+        // The house far away has a roof of its own, which only the cell knows.
+        auto text = text_of("placement-cell-roof-union.json");
+        swap(text, R"("numericIdHighWaterMark": "3")", R"("numericIdHighWaterMark": "4")");
+        swap(text, R"("placements": [)", R"("placements":  [{"id": "shed", "kind": "roof", "x": 2, "z": 0.5, "y": 0.25,
+            "yaw": 0, "scale": 1, "tags": [], "numericId": "4", "assetId": "ordinary-tree"},)");
+        swap(text, R"("markers": [],)",
+             R"("markers":  [], "roofs": [{"scope": "World", "kind": "Placement", "id": "roof"},
+            {"scope": "World", "kind": "Placement", "id": "shed"}],)");
+        return text;
+    }
+    // The second chunk of the first layer stands on its raster and has no density.
+    REQUIRE(variant == "shore-bare");
+    auto text = text_of("maps/shore/whole.json");
+    constexpr std::string_view end = "\n          }";
+    const auto chunk = text.find(",\n          {\n            \"x\": 1,");
+    REQUIRE(chunk != std::string::npos);
+    return text.erase(chunk, text.find(end, chunk) + end.size() - chunk);
+}
+
 inline std::uint64_t trace_number(std::string_view field) {
     std::uint64_t value{};
     const auto result = std::from_chars(field.data(), field.data() + field.size(), value);
@@ -84,11 +122,14 @@ inline std::optional<window_slice> sliced(std::string_view window) {
 }
 
 inline opened_window open_window(std::string_view name, bool border, std::optional<window_slice> slice = {}) {
-    const bool roof_union = name == "shore-union";
+    const bool roof_union = name == "shore-union" || name == "shore-two-roofs";
     const bool two_layers = name == "shore-two-layers" || name == "shore-moved-member" || name.starts_with("roof-");
     const bool painted = name == "shore-painted";
+    const bool changed = name == "yard-narrow" || name == "shore-two-roofs" || name == "shore-bare";
+    const auto base = painted || changed ? name.substr(0, name.find('-')) : name;
     auto opened =
-        roof_union ? map::open_map::from_file("fixtures/map/placement-cell-roof-union.json")
+        changed      ? map::open_map::from_memory(changed_map(name))
+        : roof_union ? map::open_map::from_file("fixtures/map/placement-cell-roof-union.json")
         : two_layers || painted
             ? map::open_map::from_file(std::string("fixtures/map/placement-cell-").append(name).append(".json"))
             : map::open_map::from_folder(std::string("fixtures/map/maps/").append(name).append("/tiled"));
@@ -97,7 +138,7 @@ inline opened_window open_window(std::string_view name, bool border, std::option
     const auto lease = document->lease();
     const auto& root = *lease.picture().root;
     auto graph = roof_union || two_layers ? map_prefab_inventory_trace::placement_union_graph(root)
-                                          : map_prefab_inventory_trace::source(root, painted ? "shore" : name);
+                                          : map_prefab_inventory_trace::source(root, base);
     auto assets = map::verify_assets(std::move(graph));
     REQUIRE(std::holds_alternative<std::shared_ptr<const map::verified_assets>>(assets));
     auto captured = map::scene_generation::capture(
@@ -109,7 +150,7 @@ inline opened_window open_window(std::string_view name, bool border, std::option
                      : name == "yard"    ? map::scene_box{-2, -64, -6, 4, 32, -1}
                      : name == "stacked" ? map::scene_box{6, -64, -3, 8, 32, -1}
                                          : map::scene_box{-1, -64, -1, 2, 32, 2};
-    } else if (name == "yard") {
+    } else if (base == "yard") {
         scope.draw = {-8, -64, -32, 72, 32, 0};
     } else if (slice) {
         scope.draw = {slice->west, -64, -4, slice->east, 32, 4};

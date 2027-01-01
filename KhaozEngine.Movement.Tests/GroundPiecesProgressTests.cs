@@ -17,13 +17,15 @@ public sealed class GroundPiecesProgressTests
     private const float Dt = PiecesWalk.Dt;
     private const int TenSeconds = 300;
 
-    // The first tick at a place gives the distance that the others have to beat.
-    private static readonly int Patience = (int)Math.Ceiling(WaypointProgress.PatienceSeconds / Dt);
+    // Three seconds after the tick that gives the distance to beat.
+    private const int Patience = 90;
 
     private static readonly GroundNavigation Whole = SegmentAdmissionFixture.Flat(128, 64, Tuning.CapsuleRadius);
 
-    [Fact]
-    public void AMoverOnAWaypointUnderALowDeckPlansOnceMoreAndThenGivesUp()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMoverOnAWaypointUnderALowDeckPlansOnceMoreAndThenGivesUp(bool heldBefore)
     {
         var tight = TightFloor.Of(underDeck: true) with { FeetAbove = 0.25f };
         using PathWorldLoader pieces = Cut(tight);
@@ -37,11 +39,18 @@ public sealed class GroundPiecesProgressTests
             steering = Tick();
             if (steering.Status == RangeMoveStatus.Blocked || mover.ActivePathForTests is null)
                 ends.Add((steering.Status, tick - came));
+            if (heldBefore && tick <= 1 + Patience) continue;
             Vector3 before = body.Position;
             body = context.Step(body, steering.WorldDirection, false, Dt, tight.Tuning);
             if (body.Position != before) came = tick + 1;
         }
 
+        // Where something else held it, the map had not refused it yet.
+        if (heldBefore)
+        {
+            Assert.Equal((RangeMoveStatus.Following, Patience), ends[0]);
+            ends.RemoveAt(0);
+        }
         Assert.Equal([(RangeMoveStatus.Following, Patience), (RangeMoveStatus.Blocked, Patience)], ends);
         Assert.Equal(Vector2.Zero, steering.WorldDirection);
         // It stood on two waypoints, each far longer than it takes to report one.
@@ -68,7 +77,7 @@ public sealed class GroundPiecesProgressTests
         NavSpace space = Whole.Graph.Space;
         MoveToRange mover = overPieces ? new(pieces.Navigation) : new(new GridPathPlanner(space), space, (_, _) => true);
         int blocked = 0;
-        for (int tick = 1; tick <= TenSeconds && blocked == 0; tick++)
+        for (int tick = 1; tick <= 2 * TenSeconds && blocked == 0; tick++)
         {
             MoveState body = At(tick % 2 == 0 ? 5.9f : 5.6f, 5.5f);
             RangeSteering steering = mover.Tick(body, Tuning, Target(90.5f, 5.5f), 0.5f, false, Dt, context);
@@ -76,8 +85,8 @@ public sealed class GroundPiecesProgressTests
         }
         mover.Reset();
 
-        // The second tick comes nearest, also for the new plan to the same waypoint.
-        Assert.Equal(overPieces ? 2 + 2 * Patience : 0, blocked);
+        // Every second tick leads away from the waypoint, and the others cost no time.
+        Assert.Equal(overPieces ? 1 + 4 * Patience : 0, blocked);
         (long count, NavStuckWaypoint? last) = pieces.World.Stuck.Read();
         Assert.Equal(overPieces ? 1 : 0, count);
         Assert.Null(last?.Level);
@@ -92,7 +101,7 @@ public sealed class GroundPiecesProgressTests
         using PathWorldLoader pieces = Field();
         using GroundMoveContext context = Ground();
         using PathPlanWorkspaces? pool = pooled ? pieces.Navigation.CreatePlanningWorkspaces(1) : null;
-        PiecesWalk walk = Walk(pieces, context, follow: pool is null ? null : new() { Planning = new(new(20_000), pool) });
+        PiecesWalk walk = Walk(pieces.Navigation, context, follow: pool is null ? null : new() { Planning = new(new(20_000), pool) });
         walk.Go(10);
 
         Hold(walk, Patience + ticksTooLong);
@@ -110,7 +119,7 @@ public sealed class GroundPiecesProgressTests
     {
         using PathWorldLoader pieces = Field();
         using GroundMoveContext context = Ground();
-        PiecesWalk walk = Walk(pieces, context, speed: 0.0005f);
+        PiecesWalk walk = Walk(pieces.Navigation, context, speed: 0.0005f);
         walk.Tick();
         NavPath route = Assert.IsType<NavPath>(walk.Mover.ActivePathForTests);
 
@@ -126,7 +135,7 @@ public sealed class GroundPiecesProgressTests
     {
         using PathWorldLoader pieces = Field();
         using GroundMoveContext context = Ground();
-        PiecesWalk walk = Walk(pieces, context);
+        PiecesWalk walk = Walk(pieces.Navigation, context);
         walk.Go(10);
         NavPath? route = walk.Mover.ActivePathForTests;
         Hold(walk, 1 + Patience / 2);
@@ -160,47 +169,113 @@ public sealed class GroundPiecesProgressTests
         Assert.Equal(RangeMoveStatus.InRange, walk.Go(1500)[^1].Status);
     }
 
-    [Fact]
-    public void AMoverThatIsThrownBackHasTheTimeToWalkAgain()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASlowMoverThatIsPushedBackTwiceKeepsItsRouteAndArrives(bool overPieces)
     {
         using PathWorldLoader pieces = Field();
         using GroundMoveContext context = Ground();
-        PiecesWalk walk = Walk(pieces, context, speed: 0.5f, straighten: true);
-        walk.Go(400);
-        NavPath route = Assert.IsType<NavPath>(walk.Mover.ActivePathForTests);
+        PiecesWalk walk = Walk(overPieces ? pieces.Navigation : Whole, context, speed: 0.01f, target: 7.5f);
+        walk.Body = At(5.9f, 5.5f) with { SpeedScale = 0.01f };
+        walk.Tick();
+        NavPath? route = walk.Mover.ActivePathForTests;
 
-        walk.Body = At(10.5f, 5.5f) with { SpeedScale = 0.5f, Grounded = false };
-        Assert.Equal(RangeMoveStatus.Suspended, walk.Tick().Status);
-        walk.Body = At(10.5f, 5.5f) with { SpeedScale = 0.5f };
+        // It needs 200 ticks to come as near as it was.
+        foreach (float back in new[] { 5.5f, 5.4f })
+        {
+            walk.Body = At(back, 5.5f) with { SpeedScale = 0.01f };
+            Assert.All(walk.Go(120), tick => Assert.Equal(RangeMoveStatus.Following, tick.Status));
+        }
 
-        // The way back alone takes longer than a mover may stand twice.
-        Assert.All(walk.Go(3 * Patience), tick => Assert.Equal(RangeMoveStatus.Following, tick.Status));
         Assert.Same(route, walk.Mover.ActivePathForTests);
+        Assert.Equal(RangeMoveStatus.InRange, walk.Go(1000)[^1].Status);
+    }
+
+    // The mover plans again at the end of the first time. Something pushed it back before, unless it begins nearer.
+    [Theory]
+    [InlineData(5.5f, 1f, 2, true, true)]
+    [InlineData(5.5f, 1f, 5, true, false)]
+    [InlineData(5.95f, 1f, 3, false, false)]
+    [InlineData(5.5f, 0.01f, 80, false, true)]
+    [InlineData(5.5f, 0.01f, 100, false, false)]
+    public void AMoverThatIsHeldAgainOnlyGivesUpIfItCameNoFarther(float from, float speed, int ticks, bool straighten,
+        bool givesUp)
+    {
+        using PathWorldLoader pieces = Field();
+        using GroundMoveContext context = Ground();
+        PiecesWalk walk = Walk(pieces.Navigation, context, straighten: straighten, target: 20.5f);
+        walk.Body = At(5.9f, 5.5f);
+        walk.Tick();
+        walk.Body = At(from, 5.5f) with { SpeedScale = speed };
+        Assert.False(IsBlockedWhileHeld(walk, 1 + Patience));
+
+        walk.Go(ticks);
+
+        Assert.Equal(givesUp, IsBlockedWhileHeld(walk, 1 + Patience));
+        walk.Body = walk.Body with { SpeedScale = 1f };
+        Assert.Equal(givesUp ? RangeMoveStatus.Blocked : RangeMoveStatus.InRange, walk.Go(200)[^1].Status);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMoverThatIsLetGoInALongTickMovesInIt(bool overPieces)
+    {
+        using PathWorldLoader pieces = Field();
+        using GroundMoveContext context = Ground();
+        PiecesWalk walk = Walk(overPieces ? pieces.Navigation : Whole, context, target: 7.5f);
+        Hold(walk, 2 * Patience - 5);
+
+        RangeSteering steering = walk.Mover.Tick(walk.Body, Tuning, walk.Target, 0.5f, false, 0.25f, context);
+
+        Assert.Equal(RangeMoveStatus.Following, steering.Status);
+        Assert.NotEqual(Vector2.Zero, steering.WorldDirection);
+        walk.Body = context.Step(walk.Body, steering.WorldDirection, false, 0.25f, Tuning);
+        Assert.Equal(RangeMoveStatus.InRange, walk.Go(50)[^1].Status);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMoverThatIsThrownFarBeginsAnew(bool throughTheAir)
+    {
+        using PathWorldLoader pieces = Field();
+        using GroundMoveContext context = Ground();
+        PiecesWalk walk = Walk(pieces.Navigation, context);
+        walk.Go(40);
+        // The first time is over, and most of the second.
+        Hold(walk, 2 * Patience - 5);
+
+        MoveState back = At(walk.Feet.X - 2f, 5.5f);
+        walk.Body = back with { Grounded = !throughTheAir };
+        Assert.Equal(throughTheAir ? RangeMoveStatus.Suspended : RangeMoveStatus.Following, walk.Tick().Status);
+        walk.Body = back;
+
+        Hold(walk, 2 * Patience - 5);
         Assert.Equal(RangeMoveStatus.InRange, walk.Go(1500)[^1].Status);
     }
 
     [Fact]
-    public void AMoverThatOnlyTremblesGivesUp()
+    public void AMoverThatIsHeldForEverGivesUpAndHasAllItsTimeAgainAfterAReset()
     {
         using PathWorldLoader pieces = Field();
         using GroundMoveContext context = Ground();
-        var mover = new MoveToRange(pieces.Navigation);
-        RangeMoveStatus status = default;
-        for (int tick = 0; tick < 2 * TenSeconds && status != RangeMoveStatus.Blocked; tick++)
-        {
-            MoveState body = At(tick % 2 == 0 ? 5.9f : 5.85f, 5.5f) with { Grounded = tick % 3 != 0 };
-            status = mover.Tick(body, Tuning, Target(90.5f, 5.5f), 0.5f, false, Dt, context).Status;
-        }
-        mover.Reset();
+        PiecesWalk walk = Walk(pieces.Navigation, context);
 
-        Assert.Equal(RangeMoveStatus.Blocked, status);
+        for (int time = 0; time < 2; time++)
+        {
+            Hold(walk, 2 * Patience);
+            Assert.True(IsBlockedWhileHeld(walk, 1));
+            walk.Mover.Reset();
+        }
     }
 
     [Theory]
-    [InlineData(false, WaypointProgress.TicksOffLevel - 1)]
-    [InlineData(false, WaypointProgress.TicksOffLevel)]
-    [InlineData(true, WaypointProgress.TicksOffLevel - 1)]
-    [InlineData(true, WaypointProgress.TicksOffLevel)]
+    [InlineData(false, 29)]
+    [InlineData(false, 30)]
+    [InlineData(true, 29)]
+    [InlineData(true, 30)]
     public void AWaypointWithoutAYesForThirtyTicksIsCountedOnce(bool unsure, int ticks)
     {
         // Above the floor the deck could carry the body too. Below it nothing does.
@@ -223,7 +298,7 @@ public sealed class GroundPiecesProgressTests
 
         Assert.Equal(RangeMoveStatus.InRange, status);
         (long count, NavStuckWaypoint? last) = pieces.World.Stuck.Read();
-        Assert.Equal(ticks < WaypointProgress.TicksOffLevel ? 0 : 1, count);
+        Assert.Equal(ticks < 30 ? 0 : 1, count);
         if (last is { } stuck) Assert.Equal(unsure ? NavRouteAnswer.Unsure : NavRouteAnswer.No, stuck.Level);
 
         RangeSteering Tick(MoveState from) => mover.Tick(from, tight.Tuning, tight.Target, 0.5f, false, Dt, context);
@@ -239,19 +314,23 @@ public sealed class GroundPiecesProgressTests
         return new PathWorldLoader(whole, PathWorldPlace.AtTheOrigin(whole.Footprint.Columns.Options)).LoadAll();
     }
 
-    private static PiecesWalk Walk(PathWorldLoader pieces, GroundMoveContext context, float speed = 1f, bool straighten = false,
-        PathFollowConfig? follow = null)
-        => new(new MoveToRange(pieces.Navigation, follow, new RouteApproachOptions { StraightenRoutes = straighten }),
-            At(5.5f, 5.5f) with { SpeedScale = speed }, Tuning, Target(90.5f, 5.5f), 0.5f, run: false, context);
+    private static PiecesWalk Walk(GroundNavigation map, GroundMoveContext context, float speed = 1f, bool straighten = false,
+        PathFollowConfig? follow = null, float target = 90.5f)
+        => new(new MoveToRange(map, follow, new RouteApproachOptions { StraightenRoutes = straighten }),
+            At(5.5f, 5.5f) with { SpeedScale = speed }, Tuning, Target(target, 5.5f), 0.5f, run: false, context);
+
+    private static void Hold(PiecesWalk walk, int ticks) => Assert.False(IsBlockedWhileHeld(walk, ticks));
 
     // Something that the map does not know keeps the body where it is.
-    private static void Hold(PiecesWalk walk, int ticks)
+    private static bool IsBlockedWhileHeld(PiecesWalk walk, int ticks)
     {
         MoveState place = walk.Body;
+        bool blocked = false;
         for (int tick = 0; tick < ticks; tick++)
         {
-            Assert.NotEqual(RangeMoveStatus.Blocked, walk.Tick().Status);
+            blocked |= walk.Tick().Status == RangeMoveStatus.Blocked;
             walk.Body = place;
         }
+        return blocked;
     }
 }

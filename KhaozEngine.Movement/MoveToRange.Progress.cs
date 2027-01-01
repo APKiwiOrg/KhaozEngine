@@ -10,7 +10,8 @@ public sealed partial class MoveToRange
     private readonly WaypointProgress? _progress;
 
     // Ends a tick in which the body could move. Over a path world nobody stands before a waypoint for ever.
-    private RangeSteering Steered<TPlanning>(in MoveState body, float dt, RangeSteering steering) where TPlanning : struct
+    private RangeSteering Steered<TPlanning>(in MoveState body, float dt, float bound, RangeSteering steering)
+        where TPlanning : struct
     {
         steering = Counted(body, steering);
         if (_progress is null || _stalled) return steering;
@@ -18,7 +19,7 @@ public sealed partial class MoveToRange
         if (_follower.HeldByAChange || _follower.Level == NavRouteAnswer.Unknown) return steering;
         if (_follower.ActivePath is not { Stands: { } stands } path) return steering;
         var at = new Vector2(body.Position.X, body.Position.Z);
-        switch (_progress.Observe(path, stands, _follower.ActiveWaypointIndex, at, _follower.Level, dt))
+        switch (_progress.Observe(path, stands, _follower.ActiveWaypointIndex, at, _follower.Level, dt, bound))
         {
             case WaypointAdvice.PlanAgain:
                 _follower.Reset<TPlanning>();

@@ -20,7 +20,6 @@ public sealed partial class MoveToRange
                 ? TickCore<PathFollower.IncrementalPlanning>(body, tuning, target, range, run, dt, context, playerInput)
                 : TickCore<PathFollower.SynchronousPlanning>(body, tuning, target, range, run, dt, context, playerInput);
             drops = steering.Status == RangeMoveStatus.Dropping;
-            if (steering.Status == RangeMoveStatus.Suspended) _progress?.Suspend();
             return steering;
         }
         finally

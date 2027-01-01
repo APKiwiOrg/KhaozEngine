@@ -538,16 +538,21 @@ described below.
   body. Changes to a waiting goal can start a new request after the normal replan cooldown. Ground beside a goal is not
   waited for, only a column whose centre lies in the square of the goal. A mover made to go on without missing blocks
   takes them for closed ground and walks as far as the loaded map allows.
-- A mover that comes no nearer to its waypoint for three seconds drops its route and plans once more from where it
-  stands. When three more seconds pass like that within 2.5 m of the same place, it latches `Blocked` with the ends that
-  `Stall` has, without any option. Any new best distance in the plane starts the time again, however small, and so does
-  another waypoint. A new plan to the same waypoint does not, and neither does a change elsewhere on the map. Time only
-  passes while the body could move, refused steps included. `Suspended`, `WaitingForPath`, a drop, a zero travel bound, a
-  missing block and a change that keeps back the answer about the level cost none. A body that comes out of `Suspended`
-  more than a cell farther away was thrown back, and its best distance starts anew. A stricter `Stall` still ends the
-  walk earlier. On a whole map nothing but `Stall` does.
+- A mover that stands before its waypoint for three seconds drops its route and plans once more from where it stands.
+  When it stands for three more seconds at the same place, it latches `Blocked` with the ends that `Stall` has, without
+  any option. Time passes only while the body does not come nearer, from one tick to the next and in the plane. So one
+  that was pushed back loses none on its way, and one that paces back and forth ends later than one that stands. A new
+  best distance starts the time again, however small, and so does another waypoint. A change elsewhere on the map does
+  not. The new plan measures the distance anew from where the body stands.
+- The second time only ends the walk within three quarters of a cell of the place of the new plan, or where the map said
+  no or unsure to the level at both times. Anywhere else it is a first time again. The mover also forgets the first time
+  once it passes a waypoint, or when it still finds new best distances three seconds after the new plan. A body that
+  something moved farther than its own step and three quarters of a cell begins anew with everything.
+- This time passes only while the body could move, refused steps included. `Suspended`, `WaitingForPath`, a drop, a zero
+  travel bound, a missing block and a change that keeps back the answer about the level cost none. A stricter `Stall`
+  still ends the walk earlier. On a whole map nothing but `Stall` does.
 - The path world counts the waypoints that movers do not get past, in a shipped build too: where the map did not say yes
-  to the level for 30 ticks while the body came no nearer, and where a mover gave up. Each mover reports a waypoint once,
+  to the level for 30 ticks without a new best distance, and where a mover gave up. Each mover reports a waypoint once,
   and a later yes takes nothing back. The world keeps the last one with its stand and the last answer.
 - A goal that is a function of the caller is asked again when a block of its square is replaced before the route is
   found, also when the search has not come there yet. An answer that found no way stays, although a block that was

@@ -23,9 +23,8 @@ template <typename T> T require(std::variant<T, refusal> input) {
 
 effective_product_source make_source(const std::shared_ptr<const sealed_effective_context>& context,
                                      const effective_product_request& request) {
-    if (request.native)
-        return annotation_geometry(
-            composed_source::build(map_lease::of(request.native), context->source(), context, request.native_rows));
+    if (request.native.ground)
+        return annotation_geometry(composed_source::build(request.native, context->source(), context));
     return annotation_geometry(effective_source::build(context->source(), context));
 }
 

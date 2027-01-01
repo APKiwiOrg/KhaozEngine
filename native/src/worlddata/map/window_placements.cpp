@@ -142,7 +142,7 @@ prepared_cell prepare_cell(window_inputs& window, const checked_placement_policy
     auto routing = shared.begin();
     const auto routes = demand(route_checked_placements(*cell.scene, policy, &routing));
     const auto poses = product.transforms();
-    const auto tile = window.generation()->lease().picture().root->tile_size();
+    const auto tile = window.generation()->root()->tile_size();
     const auto belongs = [&](const routed_placement& row) {
         return row.route == placement_route::cluster && row.layer->id == key.layer &&
                member_key(poses, row, tile) == key;
@@ -301,7 +301,7 @@ void window_placements::select(window_inputs& window) {
         static_cast<std::size_t>(std::ranges::count(made.routes, placement_route::cluster, &routed_placement::route));
     if (clustered == 0)
         return;
-    const auto tile = scene.generation().lease().picture().root->tile_size();
+    const auto tile = scene.generation().root()->tile_size();
     made.keys = select_cells(tile, scene.product().transforms(), made.routes, made.choice, clustered);
     made.cell_storage.reserve(made.keys.size() * sizeof(prepared_cell));
     made.cells.reserve(made.keys.size());
@@ -349,7 +349,7 @@ void window_placements::make_rows(window_inputs& window) {
     auto first = result.rows.size();
     for (const auto& cell : cells)
         add_cell_rows(result, cell, window_roofs);
-    const auto tile = scene.generation().lease().picture().root->tile_size();
+    const auto tile = scene.generation().root()->tile_size();
     for (auto& cell : cells) {
         const auto members = cell.members.size();
         finish_cell(result, std::move(cell), tile, first);

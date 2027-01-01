@@ -1723,7 +1723,7 @@ endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/composed_scope.cpp map/composed_source.cpp map/effective_record_index.cpp
-    map/effective_source.cpp map/effective_source_geometry.cpp)
+    map/effective_source.cpp map/effective_source_geometry.cpp map/leased_ground.cpp)
 set_property(SOURCE map/composed_scope.cpp map/composed_source.cpp map/effective_source.cpp APPEND PROPERTY
     COMPILE_OPTIONS ${worlddata_fp_environment_options})
 

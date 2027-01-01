@@ -1,3 +1,4 @@
+#include "map_leased_ground.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "map_terrain_admission.hpp"
 #include "worlddata/common/sha256.hpp"
@@ -82,7 +83,7 @@ std::shared_ptr<const scoped_acquisition> acquire(std::string_view name, bool ti
     options.native_source = effective_source_identity{std::get<std::string>(root_digest), picture.snapshot_id};
     const auto context =
         accepted(build_effective_context(accepted(enumerate_effective_children(picture.root, assets, options))));
-    const auto geometry = accepted(composed_source::build(map_lease::of(lease), context->source(), context));
+    const auto geometry = accepted(map_leased_ground::composed(map_lease::of(lease), context->source(), context));
     return accepted(acquire_effective(geometry, {scope.surfaces, {}, 2, 2}));
 }
 

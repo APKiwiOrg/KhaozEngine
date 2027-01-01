@@ -1,3 +1,4 @@
+#include "map_leased_ground.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "map_session_folder.hpp"
 #include "worlddata/map/composed_source.hpp"
@@ -109,7 +110,7 @@ TEST_CASE("effective and composed sources charge carried records once per served
         REQUIRE(std::holds_alternative<effective_source>(effective));
         check_served_records(std::get<effective_source>(effective), scope, over);
         const auto composed =
-            composed_source::build(map->lease(), owner->input(), owner, std::span<const std::size_t>{});
+            map_leased_ground::composed(map->lease(), owner->input(), owner, std::span<const std::size_t>{});
         REQUIRE(std::holds_alternative<composed_source>(composed));
         check_served_records(std::get<composed_source>(composed), scope, over);
     }

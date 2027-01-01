@@ -119,7 +119,7 @@ class scene_discovery {
             scope.surfaces.space_ids = space_ids;
         }
         result_.scope_digest = scene_scope_identity(fp, scope, scene_value(scope_digest(scope.surfaces)));
-        manifest.before_reads(capture_.lease());
+        manifest.before_reads(capture_);
         if (foliage)
             for (const auto name : foliage->owners)
                 add_key(name);
@@ -251,7 +251,7 @@ class scene_discovery {
                 add_patch(*patch);
                 return;
             }
-        } else if (key.kind == "Surface" && capture_.lease().surface(key.id)) {
+        } else if (key.kind == "Surface" && capture_.surface(key.id)) {
             result_.native_surfaces.push_back(key.id);
             return;
         }
@@ -321,7 +321,7 @@ class scene_discovery {
                 continue;
             const auto& row = *capture_.row(key);
             const auto native_surface = [&](scene_dependency_key dependency) {
-                return dependency.kind == "Surface" && capture_.lease().surface(dependency.id);
+                return dependency.kind == "Surface" && capture_.surface(dependency.id) != nullptr;
             };
             if (!std::ranges::any_of(row.dependencies, native_surface))
                 continue;

@@ -93,7 +93,7 @@ void window_preparation::piece() {
     ++product_;
     const auto more = seek();
     if (reads && !(more && steps[row_].reads_map))
-        inputs_->manifest().after_last_read(inputs_->generation()->lease());
+        inputs_->manifest().after_last_read(*inputs_->generation());
     if (!more)
         finish();
 }

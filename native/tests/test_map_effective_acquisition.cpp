@@ -1,4 +1,5 @@
 #include "common/fp_scope.hpp"
+#include "map_leased_ground.hpp"
 #include "map_page_trace.hpp"
 #include "map_root_trace.hpp"
 #include "map_session_folder.hpp"
@@ -315,7 +316,7 @@ void compare(std::string_view fixture, std::size_t expected) {
             map_session::damage(path, row[3]);
             return map_trace::opened(open_map::from_folder(map_trace::text_of(path)));
         }();
-        CHECK(acquired(composed_source::build(map->lease(), context->input(), context), request) == row[6]);
+        CHECK(acquired(map_leased_ground::composed(map->lease(), context->input(), context), request) == row[6]);
     }
 }
 
@@ -489,7 +490,7 @@ TEST_CASE("seats beside a slot border match the managed support" * doctest::test
         CAPTURE(row[0]);
         const auto context =
             std::make_shared<context_rows>(std::vector<std::string>{row[0], "", row[1], row[2], "-", "-"});
-        const auto built = composed_source::build(context->geometry->lease(), context->input(), context);
+        const auto built = map_leased_ground::composed(context->geometry->lease(), context->input(), context);
         REQUIRE(std::holds_alternative<composed_source>(built));
         CHECK(seat_answer(fp, std::get<composed_source>(built), row) == row[5]);
     }
@@ -508,7 +509,7 @@ TEST_CASE("a search that ends early leaves the window incomplete" * doctest::tes
         const auto row = split(*line, '\t');
         const auto context =
             std::make_shared<context_rows>(std::vector<std::string>{row[0], "", row[1], row[2], "-", "-"});
-        const auto built = composed_source::build(context->geometry->lease(), context->input(), context);
+        const auto built = map_leased_ground::composed(context->geometry->lease(), context->input(), context);
         REQUIRE(std::holds_alternative<composed_source>(built));
         const auto& source = std::get<composed_source>(built);
         const seat_window window(row);

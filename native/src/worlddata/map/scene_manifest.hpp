@@ -2,8 +2,8 @@
 
 namespace khaoz::worlddata::map {
 
-class map_lease;
 class open_map;
+class scene_source;
 
 /// The two comparisons of map.json that cover every read of one window.
 class window_manifest {
@@ -13,8 +13,8 @@ class window_manifest {
     window_manifest& operator=(const window_manifest&) = delete;
 
     /// Compares at the first call only.
-    void before_first_read(const map_lease& lease);
-    void after_last_read(const map_lease& lease) const;
+    void before_first_read(const scene_source& source);
+    void after_last_read(const scene_source& source) const;
 
   private:
     const open_map& map_;
@@ -28,9 +28,9 @@ class scene_manifest {
     scene_manifest(const open_map& map) noexcept : map_(&map) {}
     scene_manifest(window_manifest& window) noexcept : window_(&window) {}
 
-    void before_reads(const map_lease& lease) const;
+    void before_reads(const scene_source& source) const;
     /// Leaves the comparison to the window, which may read on.
-    void after_reads(const map_lease& lease) const;
+    void after_reads(const scene_source& source) const;
 
   private:
     const open_map* map_ = nullptr;

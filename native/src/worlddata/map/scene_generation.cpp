@@ -215,6 +215,11 @@ class scene_capture {
     const map_root& root_;
 };
 
+void scene_generation::compare_manifest(const open_map& map) const {
+    scene_scan unlimited({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
+    attest_scene_manifest(map, *lease_, unlimited);
+}
+
 std::optional<scene_whole_counts> scene_generation::whole_counts() const noexcept {
     return scene_whole_counts{contents_.owners.size(), contents_.foliage_chunks.size(), native_.patches.size()};
 }

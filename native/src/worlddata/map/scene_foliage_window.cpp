@@ -36,7 +36,7 @@ class window_planner {
           owner_limit_(owner_limit), workspace_(workspace) {}
 
     [[nodiscard]] std::optional<foliage_bounds> run(foliage_bounds bounds) {
-        if (const auto* foliage = output_.generation->lease().picture().root->foliage())
+        if (const auto* foliage = output_.generation->root()->foliage())
             for (const auto& layer : foliage->layers)
                 layer_chunks(layer, bounds);
         if (workspace_ != nullptr)
@@ -188,7 +188,7 @@ scene_foliage_window_result plan_scene_foliage(scene_manifest manifest, std::sha
             return failed(scene_status::invalid, refusal(reason::value_outside_range).operation("FoliageWindow"));
         const fp::FpScope fp;
         const auto draw = scene_discovery_bounds(scope);
-        manifest.before_reads(result.generation->lease());
+        manifest.before_reads(*result.generation);
         const foliage_bounds discovery{draw.min_x, draw.min_z, draw.max_x, draw.max_z};
         const auto reads =
             window_planner(fp, result, limits, scope.surfaces.limits, owner_limit, workspace).run(discovery);

@@ -41,8 +41,8 @@ scene_query_profile scene_query_key(const space_query_limits& limits) noexcept {
 scene_dependency_store::scene_dependency_store(const scene_source& generation, scene_acquisition_admission& admission)
     : generation_(generation), admission_(admission),
       cache_(admission, this, [](void* context) noexcept { static_cast<scene_dependency_store*>(context)->discard(); }),
-      stored_(!generation.lease().picture().folder.empty()) {
-    const auto& folder = generation.lease().picture().folder;
+      stored_(!generation.ground()->folder().empty()) {
+    const auto folder = generation.ground()->folder();
     const auto bytes = 128U + 4U * folder.size();
     if (stored_ && cache_.try_reserve(bytes))
         try {
@@ -131,7 +131,7 @@ bool scene_dependency_store::query_order::operator()(const query_key& left, cons
 }
 
 patch_key_view scene_dependency_store::pinned(patch_key_view key) const noexcept {
-    if (const auto* surface = generation_.lease().surface(key.surface_id))
+    if (const auto* surface = generation_.surface(key.surface_id))
         return {surface->ground.id, key.slot_x, key.slot_z};
     return key;
 }
@@ -257,7 +257,7 @@ std::uint64_t scene_dependency_store::resolution_metadata() const noexcept {
 }
 
 std::uint64_t scene_dependency_store::cached_inventory_bytes() const noexcept {
-    std::uint64_t bytes = file_source_ ? 128U + 4U * generation_.lease().picture().folder.size() : 0;
+    std::uint64_t bytes = file_source_ ? 128U + 4U * generation_.ground()->folder().size() : 0;
     for (const auto& [key, query] : native_)
         if (query.view)
             bytes += query_cache_row_bytes + query.view->retained_bytes() + 16 * query.patches.size() +

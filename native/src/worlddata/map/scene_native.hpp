@@ -1,7 +1,7 @@
 #pragma once
 
 #include "scene_acquisition_admission.hpp"
-#include "scoped_acquisition.hpp"
+#include "stored_ground.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -39,7 +39,7 @@ struct scene_native_patch {
 };
 
 struct scene_native_input {
-    std::shared_ptr<const map_lease> lease;
+    std::shared_ptr<const stored_ground> ground;
     /// Descriptors retain their first arrival order.
     std::vector<const map_surface*> surfaces;
     /// The admitted payloads in key order.
@@ -50,7 +50,8 @@ struct scene_native_input {
 using scene_native_result = std::variant<scene_native_input, scene_native_failure, refusal>;
 
 /// Loads the selected native patch closure and borrows its immutable payloads.
-[[nodiscard]] scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_key_view> needed,
+[[nodiscard]] scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> ground,
+                                                       const map_root& root, std::span<const patch_key_view> needed,
                                                        const scene_native_limits& limits, scene_native_work& work,
                                                        scene_acquisition_admission* shared = nullptr,
                                                        scene_acquisition_admission::workspace* workspace = nullptr,

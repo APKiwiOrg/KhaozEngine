@@ -115,8 +115,7 @@ TEST_CASE("water dependency admission shares verified queries across changed res
         REQUIRE(acquired.scene);
         scene_acquisition_limits allowance;
         allowance.patch_scopes = number_of<std::int32_t>(row[6]);
-        const water_cell_grid grid{coordinate(row[5]),
-                                   acquired.scene->generation().lease().picture().root->tile_size()};
+        const water_cell_grid grid{coordinate(row[5]), acquired.scene->generation().root()->tile_size()};
         const auto reused = observe(*map, *acquired.scene, scope, grid, allowance, true);
         CHECK(name(reused.status) == row[8]);
         CHECK(reused.candidates == number_of<std::int64_t>(row[10]));

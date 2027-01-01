@@ -3,6 +3,7 @@
 #include "scene_foliage_metadata.hpp"
 #include "scene_owners.hpp"
 #include "scene_spatial_index.hpp"
+#include "stored_ground.hpp"
 #include "surface_pages.hpp"
 #include "verified_assets.hpp"
 
@@ -20,7 +21,8 @@ namespace foliage {
 class foliage_pack_source;
 }
 
-class map_lease;
+class map_root;
+class open_map;
 
 /// A patch of the map under the name that a scene gives it.
 struct scene_patch {
@@ -49,8 +51,11 @@ class scene_source {
     scene_source& operator=(const scene_source&) = delete;
     virtual ~scene_source() = default;
 
-    [[nodiscard]] virtual const map_lease& lease() const noexcept = 0;
-    [[nodiscard]] virtual std::shared_ptr<const map_lease> lease_owner() const noexcept = 0;
+    /// What map.json says.
+    [[nodiscard]] virtual const std::shared_ptr<const map_root>& root() const noexcept = 0;
+    [[nodiscard]] virtual const std::shared_ptr<const stored_ground>& ground() const noexcept = 0;
+    /// Ends the window when map.json is another one than the one that this source was made from.
+    virtual void compare_manifest(const open_map& map) const = 0;
     [[nodiscard]] virtual const verified_assets& assets() const noexcept = 0;
     [[nodiscard]] virtual std::shared_ptr<const verified_assets> assets_owner() const noexcept = 0;
     [[nodiscard]] virtual std::string_view digest() const noexcept = 0;
@@ -62,6 +67,8 @@ class scene_source {
     [[nodiscard]] virtual const scene_owner* owner(std::string_view id) const = 0;
     [[nodiscard]] virtual std::optional<scene_patch> patch(std::string_view id) const = 0;
     [[nodiscard]] virtual std::span<const surface_index_entry* const> patches_of(std::string_view surface) const = 0;
+    /// Null for a floor that is not the map's own.
+    [[nodiscard]] virtual const map_surface* surface(std::string_view id) const = 0;
     /// The patch in which a record stands.
     [[nodiscard]] virtual std::optional<patch_key_view> record(std::string_view id) const = 0;
     /// The transform that the map gives a floor or a record.

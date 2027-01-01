@@ -109,15 +109,14 @@ void demand_limit(std::string_view budget, std::uint64_t count, std::int64_t max
 }
 
 std::shared_ptr<const effective_product>
-resolve_product(const scene_source& source, const scene_effective_input& input, bool compose,
-                const space_query_limits& query, std::uint64_t input_bytes, const scene_acquisition_limits& limits,
-                scene_acquisition_work& work, scene_surface_admission& admission, scene_workspace* workspace) {
-    const auto& lease = source.lease();
-    const auto& root = lease.picture().root;
+resolve_product(const scene_source& source, const scene_effective_input& input, const space_query_limits& query,
+                std::uint64_t input_bytes, const scene_acquisition_limits& limits, scene_acquisition_work& work,
+                scene_surface_admission& admission, scene_workspace* workspace) {
     const auto water = input.enumeration.authored.water_media;
     const auto bodies = input.enumeration.authored.water_bodies;
     const auto has_water = (water && !water->empty()) || (bodies && !bodies->empty());
-    auto enumeration = scene_value(enumerate_effective_children(root, source.assets_owner(), input.enumeration));
+    auto enumeration =
+        scene_value(enumerate_effective_children(source.root(), source.assets_owner(), input.enumeration));
     std::optional<scene_workspace> construction;
     if (workspace) {
         construction.emplace(workspace->subscope());
@@ -128,11 +127,10 @@ resolve_product(const scene_source& source, const scene_effective_input& input, 
         workspace->reserve(scene_product_workspace(context->source()));
     const auto ceiling = static_cast<std::uint64_t>(limits.demand.prepared_bytes);
     paint_face_work faces{static_cast<std::uint64_t>(limits.prepared_faces), 0, admission.shared()};
-    const effective_product_request request{.native = compose ? source.lease_owner() : nullptr,
+    const effective_product_request request{.native = input.native,
                                             .limits = query,
                                             .authored_water_present = has_water,
                                             .prepared_bytes = static_cast<std::size_t>(ceiling - input_bytes),
-                                            .native_rows = input.native_rows,
                                             .scene_faces = &faces,
                                             .admission = &admission,
                                             .construction = construction ? &*construction : nullptr,
@@ -207,7 +205,7 @@ bool world_complete(const scene_source& source, const scene_scope& scope, const 
         demand.owners.size() != whole->owners || demand.foliage_selection.size() != whole->chunks ||
         patches != whole->patches)
         return false;
-    const auto bounds = checked_scene_world(*source.lease().picture().root);
+    const auto bounds = checked_scene_world(*source.root());
     const auto covers = [&](const scene_box& candidate) {
         return candidate.min_x <= bounds.min_x && candidate.min_z <= bounds.min_z && candidate.max_x >= bounds.max_x &&
                candidate.max_z >= bounds.max_z;
@@ -294,8 +292,8 @@ class acquisition {
                 admission.observe_payloads(payloads->observer());
             }
             ++result_.work.resolutions;
-            product = resolve_product(*generation_, input, !request, scope_.surfaces.limits, input_bytes, limits_,
-                                      result_.work, admission, work_of(input_work));
+            product = resolve_product(*generation_, input, scope_.surfaces.limits, input_bytes, limits_, result_.work,
+                                      admission, work_of(input_work));
             admission.observe_payloads({});
         }
         const auto native_patch_count = input.native_patch_count;
@@ -323,7 +321,7 @@ class acquisition {
             view_patches.reserve(count);
             for (const auto& read : reads)
                 if (extra(read)) {
-                    auto hold = shared_->retain_patch(*generation_->lease().picture().root, *read.payload);
+                    auto hold = shared_->retain_patch(*generation_->root(), *read.payload);
                     payload_bytes += hold.charged_bytes;
                     view_patches.push_back(std::move(hold.ownership));
                 }
@@ -341,7 +339,7 @@ class acquisition {
         witness_.finish(value.scope_digest);
         demand_limit("MaxSelectedResources", witness_.required_count(), limits_.demand.selected_resources);
         const auto whole = world_complete(*generation_, scope_, demand, native_patch_count);
-        manifest_.after_reads(generation_->lease());
+        manifest_.after_reads(*generation_);
 
         std::shared_ptr<const scene_foliage_result> retained_foliage;
         if (generation_->foliage_source())
@@ -390,7 +388,7 @@ class acquisition {
     scene_native_input acquire_native(std::span<const patch_key_view> patches,
                                       scene_acquisition_admission::workspace* workspace) {
         scene_native_work counters;
-        auto native = acquire_scene_native(map_lease::of(generation_->lease_owner()), patches,
+        auto native = acquire_scene_native(generation_->ground(), *generation_->root(), patches,
                                            {scope_.surfaces.limits, limits_.patch_scopes}, counters, shared_, workspace,
                                            dependencies_);
         result_.work.patch_scopes = counters.patch_scopes;

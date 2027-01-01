@@ -399,8 +399,8 @@ scene_foliage_kernel_result build_scene_foliage_kernel(const scene_foliage_windo
         }
 
         const auto closure = output->generation_->assets().graph().hash();
-        const auto foliage_digest = authored_foliage(
-            scope, output->generation_->lease().picture().root->foliage() ? output->foliage_.get() : nullptr);
+        const auto foliage_digest =
+            authored_foliage(scope, output->generation_->root()->foliage() ? output->foliage_.get() : nullptr);
         output->input_snapshot_ = canonical_hash(scope, [&](form_writer& out) {
             out.array([&] {
                 out.text("kemap/foliage-context/1");

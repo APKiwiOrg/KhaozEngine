@@ -8,7 +8,7 @@ namespace khaoz::worlddata::map {
 
 struct scene_effective_input {
     effective_enumeration_options enumeration;
-    std::span<const std::size_t> native_rows;
+    native_ground native;
     std::size_t native_patch_count;
 };
 

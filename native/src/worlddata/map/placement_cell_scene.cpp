@@ -155,7 +155,7 @@ placement_cell_scene_result acquire_placement_cell(scene_manifest manifest, cons
     auto& acquired = answer.acquired;
     try {
         const fp::FpScope fp;
-        const auto tile_size = window.generation().lease().picture().root->tile_size();
+        const auto tile_size = window.generation().root()->tile_size();
         auto bounds = paint::take(placement_cell_coverage(key, tile_size));
         const bool roof = key.cohort == 1;
         const auto base = window.acquisition().view().scope;

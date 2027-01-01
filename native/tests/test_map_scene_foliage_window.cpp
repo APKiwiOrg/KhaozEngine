@@ -186,7 +186,7 @@ TEST_CASE("a foliage window counts overlapping owner rows and visits each key on
 TEST_CASE("generation admits rule checks before projecting a placement" *
           doctest::test_suite("map_scene_foliage_window_seeds")) {
     const auto input = capture("shore", true);
-    const auto* foliage_data = input.generation->lease().picture().root->foliage();
+    const auto* foliage_data = input.generation->root()->foliage();
     REQUIRE(foliage_data != nullptr);
     REQUIRE_FALSE(foliage_data->layers.empty());
     REQUIRE_FALSE(foliage_data->layers.front().rules.empty());

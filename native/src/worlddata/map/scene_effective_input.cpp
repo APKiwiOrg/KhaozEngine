@@ -18,7 +18,7 @@ struct scene_input_backing {
     std::shared_ptr<const void> merged;
     std::shared_ptr<scene_geometry_backing> geometry;
     std::vector<const root_surface*> descriptors;
-    std::vector<std::size_t> ranks;
+    std::vector<const map_surface*> floors;
     std::vector<standalone_transform> transforms;
 };
 
@@ -32,8 +32,6 @@ scene_effective_input make_scene_effective_input(const std::shared_ptr<const sce
     backing->geometry = std::make_shared<scene_geometry_backing>();
     backing->geometry->source = source;
     backing->geometry->payloads = std::move(native.patches);
-    const auto& lease = *native.lease;
-    const auto& picture = lease.picture();
     std::set<std::string_view, ordinal_less> seen_surfaces;
     std::set<scene_dependency_key, scene_key_less> seen_poses;
     for (const auto& pose : owners.authored.transforms.value_or(std::span<const standalone_transform>{})) {
@@ -47,16 +45,16 @@ scene_effective_input make_scene_effective_input(const std::shared_ptr<const sce
     const auto append_surface = [&](const map_surface& surface) {
         if (seen_surfaces.insert(surface.ground.id).second) {
             backing->descriptors.push_back(surface.row);
-            backing->ranks.push_back(static_cast<std::size_t>(&surface - picture.surfaces.data()));
+            backing->floors.push_back(&surface);
             append_pose({"Surface", surface.ground.id});
         }
     };
     backing->descriptors.reserve(native.surfaces.size() + declared.size());
-    backing->ranks.reserve(backing->descriptors.capacity());
+    backing->floors.reserve(backing->descriptors.capacity());
     for (const auto* surface : native.surfaces)
         append_surface(*surface);
     for (const auto id : declared)
-        if (const auto* surface = lease.surface(id))
+        if (const auto* surface = native.ground->surface(id))
             append_surface(*surface);
         else
             reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Surfaces"));
@@ -75,12 +73,15 @@ scene_effective_input make_scene_effective_input(const std::shared_ptr<const sce
     options.authored.geometry.patches = backing->geometry->patches;
     options.authored.transforms = backing->transforms;
     if (compose_native) {
-        const auto* digest = std::get_if<std::string>(&picture.root->native_digest());
-        if (!digest)
+        const auto digest = native.ground->root_sha256();
+        if (digest.empty())
             reject(refusal(refusal_reason::prefab_state_unreadable));
-        options.native_source = effective_source_identity{*digest, picture.snapshot_id};
+        options.native_source = effective_source_identity{digest, native.ground->snapshot_id()};
     }
-    return {std::move(options), backing->ranks, backing->geometry->patches.size()};
+    native_ground floors;
+    if (compose_native)
+        floors = {std::move(native.ground), backing->floors};
+    return {std::move(options), std::move(floors), backing->geometry->patches.size()};
 }
 
 } // namespace khaoz::worlddata::map

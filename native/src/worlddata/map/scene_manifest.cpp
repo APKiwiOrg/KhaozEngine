@@ -1,38 +1,28 @@
 #include "scene_manifest.hpp"
 
-#include "scene_capture_checks.hpp"
-
-#include <limits>
+#include "scene_source.hpp"
 
 namespace khaoz::worlddata::map {
-namespace {
 
-void compare(const open_map& map, const map_lease& lease) {
-    scene_scan unlimited({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
-    attest_scene_manifest(map, lease, unlimited);
-}
-
-} // namespace
-
-void window_manifest::before_first_read(const map_lease& lease) {
+void window_manifest::before_first_read(const scene_source& source) {
     if (compared_)
         return;
-    compare(map_, lease);
+    source.compare_manifest(map_);
     compared_ = true;
 }
 
-void window_manifest::after_last_read(const map_lease& lease) const { compare(map_, lease); }
+void window_manifest::after_last_read(const scene_source& source) const { source.compare_manifest(map_); }
 
-void scene_manifest::before_reads(const map_lease& lease) const {
+void scene_manifest::before_reads(const scene_source& source) const {
     if (window_ != nullptr)
-        window_->before_first_read(lease);
+        window_->before_first_read(source);
     else
-        compare(*map_, lease);
+        source.compare_manifest(*map_);
 }
 
-void scene_manifest::after_reads(const map_lease& lease) const {
+void scene_manifest::after_reads(const scene_source& source) const {
     if (window_ == nullptr)
-        compare(*map_, lease);
+        source.compare_manifest(*map_);
 }
 
 } // namespace khaoz::worlddata::map

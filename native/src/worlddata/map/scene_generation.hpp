@@ -1,5 +1,6 @@
 #pragma once
 
+#include "leased_ground.hpp"
 #include "scene_metadata.hpp"
 #include "scene_source.hpp"
 
@@ -46,8 +47,11 @@ class scene_generation final : public scene_source {
     [[nodiscard]] static scene_capture_result
     capture(const open_map& map, std::shared_ptr<const verified_assets> assets, scene_scan_limits limits = {}) noexcept;
 
-    [[nodiscard]] const map_lease& lease() const noexcept override { return *lease_; }
-    [[nodiscard]] std::shared_ptr<const map_lease> lease_owner() const noexcept override { return lease_; }
+    [[nodiscard]] const std::shared_ptr<const map_root>& root() const noexcept override {
+        return lease_->picture().root;
+    }
+    [[nodiscard]] const std::shared_ptr<const stored_ground>& ground() const noexcept override { return ground_; }
+    void compare_manifest(const open_map& map) const override;
     [[nodiscard]] const verified_assets& assets() const noexcept override { return *assets_; }
     [[nodiscard]] std::shared_ptr<const verified_assets> assets_owner() const noexcept override { return assets_; }
     [[nodiscard]] std::string_view digest() const noexcept override { return digest_; }
@@ -58,6 +62,7 @@ class scene_generation final : public scene_source {
     [[nodiscard]] const scene_owner* owner(std::string_view id) const override;
     [[nodiscard]] std::optional<scene_patch> patch(std::string_view id) const override;
     [[nodiscard]] std::span<const surface_index_entry* const> patches_of(std::string_view surface) const override;
+    [[nodiscard]] const map_surface* surface(std::string_view id) const override { return lease_->surface(id); }
     [[nodiscard]] std::optional<patch_key_view> record(std::string_view id) const override;
     [[nodiscard]] const standalone_transform* pose(scene_dependency_key key) const override;
     [[nodiscard]] bool is_global(scene_dependency_key key) const override;
@@ -71,6 +76,7 @@ class scene_generation final : public scene_source {
         return foliage_source_.get();
     }
 
+    [[nodiscard]] const map_lease& lease() const noexcept { return *lease_; }
     [[nodiscard]] const scene_owners& contents() const noexcept { return contents_; }
     [[nodiscard]] const scene_native_rows& native() const noexcept { return native_; }
     [[nodiscard]] std::span<const scene_resource* const> metadata() const noexcept { return ordered_; }
@@ -80,9 +86,11 @@ class scene_generation final : public scene_source {
     friend class scene_capture;
     scene_generation(std::shared_ptr<const map_lease> lease, std::shared_ptr<const verified_assets> assets,
                      scene_scan_limits limits)
-        : lease_(std::move(lease)), assets_(std::move(assets)), limits_(limits) {}
+        : lease_(std::move(lease)), ground_(std::make_shared<const leased_ground>(lease_)), assets_(std::move(assets)),
+          limits_(limits) {}
 
     std::shared_ptr<const map_lease> lease_;
+    std::shared_ptr<const stored_ground> ground_;
     std::shared_ptr<const verified_assets> assets_;
     std::shared_ptr<const foliage::foliage_pack_source> foliage_source_;
     scene_scan_limits limits_;

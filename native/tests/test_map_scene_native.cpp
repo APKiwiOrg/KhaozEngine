@@ -1,3 +1,4 @@
+#include "map_leased_ground.hpp"
 #include "map_session_folder.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_native.hpp"
@@ -76,7 +77,7 @@ void compare(const std::vector<std::string>& row, map_lease lease) {
     std::vector<std::vector<std::string>> key_fields;
     const auto keys = keys_from(split(row[4], ' '), key_fields);
     scene_native_work work;
-    const auto answer = acquire_scene_native(std::move(lease), keys, limits_from(row[6]), work);
+    const auto answer = map_leased_ground::native(std::move(lease), keys, limits_from(row[6]), work);
     REQUIRE_FALSE(std::holds_alternative<refusal>(answer));
     CHECK(work.patch_scopes == number_of<std::int32_t>(row[9]));
     if (const auto* failure = std::get_if<scene_native_failure>(&answer)) {
@@ -149,7 +150,7 @@ TEST_CASE("a scene dependency leases a patch past the session and map" * doctest
     auto map = map_trace::opened(open_map::from_folder(map_trace::text_of(folder)));
     const patch_key_view key{"floor", 0, 0};
     scene_native_work work;
-    auto result = acquire_scene_native(map->lease(), std::span(&key, 1), {}, work);
+    auto result = map_leased_ground::native(map->lease(), std::span(&key, 1), {}, work);
     const auto* acquired = std::get_if<scene_native_input>(&result);
     REQUIRE(acquired);
     REQUIRE_FALSE(acquired->patches.empty());

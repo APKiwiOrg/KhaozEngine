@@ -65,8 +65,8 @@ class scoped_compiler {
           preparation_(admission.begin()), witness_work_(admission.begin()),
           dependencies_(scene.generation(), admission), fp_(fp),
           pairs_(request.limits.pair_checks, water_budget_mode::compile),
-          grid_{request.cell_size, scene.generation().lease().picture().root->tile_size()},
-          policy_(water_cell_geometry_policy(grid_)) {}
+          grid_{request.cell_size, scene.generation().root()->tile_size()}, policy_(water_cell_geometry_policy(grid_)) {
+    }
 
     water_scoped_result run() {
         result_.status = status::complete_for_scope;

@@ -682,7 +682,7 @@ TEST_CASE("a window reads map.json once at its start and once at its end at any 
         REQUIRE(acquired(window, manifest).scene);
         REQUIRE(acquired(window, manifest).scene);
         CHECK(watched->reads == 1);
-        manifest.after_last_read(watched->generation->lease());
+        manifest.after_last_read(*watched->generation);
         CHECK(watched->reads == 2);
     }
     watched_map alone;
@@ -708,7 +708,7 @@ TEST_CASE("a map.json that changes at any time of a window or an acquisition is 
     CHECK(acquired(window, manifest).scene);
     auto end = scene_status::ready;
     try {
-        manifest.after_last_read(watched.generation->lease());
+        manifest.after_last_read(*watched.generation);
     } catch (const scene_refused& stale) {
         end = stale.status;
     }

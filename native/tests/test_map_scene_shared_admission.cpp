@@ -1,3 +1,4 @@
+#include "map_leased_ground.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "map_session_folder.hpp"
 #include "worlddata/map/filled.hpp"
@@ -169,7 +170,7 @@ TEST_CASE("a revoked native query pays its patch scope again" * doctest::test_su
     const auto acquire = [&] {
         scene_native_work work{.patch_scopes = admission.counts().patch_scopes};
         auto scratch = admission.begin();
-        return acquire_scene_native(map->lease(), keys, limits, work, &admission, &scratch, &dependencies);
+        return map_leased_ground::native(map->lease(), keys, limits, work, &admission, &scratch, &dependencies);
     };
     REQUIRE(std::holds_alternative<scene_native_input>(acquire()));
     CHECK(admission.counts().patch_scopes == 1);

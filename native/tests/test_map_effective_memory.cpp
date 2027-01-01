@@ -1,5 +1,6 @@
 #include "counted_allocations.hpp"
 #include "failing_allocations.hpp"
+#include "map_leased_ground.hpp"
 #include "map_trace_environment.hpp"
 #include "worlddata/map/effective_acquire.hpp"
 #include "worlddata/map/patch_storage.hpp"
@@ -130,7 +131,7 @@ TEST_CASE("a composed session can reopen after an interrupted allocation" *
     const auto* map = std::get_if<std::unique_ptr<open_map>>(&native);
     REQUIRE(map);
     const auto data = std::make_shared<trace_geometry>(1, false);
-    const auto built = composed_source::build((*map)->lease(), data->view(), data);
+    const auto built = map_leased_ground::composed((*map)->lease(), data->view(), data);
     const auto* source = std::get_if<composed_source>(&built);
     REQUIRE(source);
     constexpr std::array roles{surface_role::support_floor, surface_role::ceiling};

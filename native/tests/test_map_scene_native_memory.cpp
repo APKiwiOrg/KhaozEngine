@@ -1,5 +1,6 @@
 #include "counted_allocations.hpp"
 #include "failing_allocations.hpp"
+#include "map_leased_ground.hpp"
 #include "map_open_folder.hpp"
 #include "map_trace_environment.hpp"
 #include "worlddata/map/scene_native.hpp"
@@ -28,10 +29,13 @@ TEST_CASE("scene native acquisition reports allocation failures" *
     const auto folder = fs::path("fixtures/map/maps/river/whole.json");
     const auto document = map_trace::bytes_of(folder);
     const auto map = map_trace::opened(open_map::from_memory(document));
+    const auto lease = std::make_shared<const map_lease>(map->lease());
+    const auto ground = std::make_shared<const leased_ground>(lease);
+    const auto& root = *lease->picture().root;
     constexpr patch_key_view key{"floor", 0, 0};
     const auto acquire = [&] {
         scene_native_work work;
-        const auto answer = acquire_scene_native(map->lease(), std::span(&key, 1), {}, work);
+        const auto answer = acquire_scene_native(ground, root, std::span(&key, 1), {}, work);
         if (const auto* failure = std::get_if<refusal>(&answer))
             return failure->reason == refusal_reason::out_of_memory;
         const auto* result = std::get_if<scene_native_input>(&answer);
@@ -60,7 +64,7 @@ TEST_CASE("measure a thousand selected native keys" * doctest::test_suite("map_s
         khaoz::test::reset_peak_bytes();
         const auto cpu = std::clock();
         const auto start = std::chrono::steady_clock::now();
-        auto answer = acquire_scene_native(map->lease(), keys, limits, work);
+        auto answer = map_leased_ground::native(map->lease(), keys, limits, work);
         const auto microseconds =
             std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
         const auto elapsed_cpu = static_cast<double>(std::clock() - cpu) / CLOCKS_PER_SEC;

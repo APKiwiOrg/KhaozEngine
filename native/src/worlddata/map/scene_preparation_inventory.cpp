@@ -160,7 +160,7 @@ std::uint64_t scene_publication_excluded_bytes(const scoped_scene& scene) noexce
     constexpr std::size_t digest_pair_bytes = 160;
     const auto source = product.context().source();
     bytes += digest_pair_bytes * source.patches.size();
-    const auto& root = *scene.generation().lease().picture().root;
+    const auto& root = *scene.generation().root();
     const auto authored = product.context().authored_patches();
     for (const auto& row : authored)
         if (!scene_patch_is_embedded(root, *row.patch))

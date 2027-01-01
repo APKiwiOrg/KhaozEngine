@@ -2,6 +2,7 @@
 #include "worlddata/map/building_intent.hpp"
 #include "worlddata/map/effective_annotation_digest.hpp"
 #include "worlddata/map/effective_product.hpp"
+#include "worlddata/map/leased_ground.hpp"
 #include "worlddata/map/prefab_reconcile.hpp"
 #include "worlddata/map/prefab_reference_edit.hpp"
 #include "worlddata/map/root_surfaces.hpp"
@@ -253,8 +254,11 @@ void compare_products(bool seeded) {
             native = std::make_shared<const map_lease>(std::get<std::unique_ptr<open_map>>(opened)->lease());
         }
         const auto context = initial_context(root, fields[1], native);
+        const auto ground = native ? std::make_shared<const leased_ground>(native) : nullptr;
+        const auto floors = ground ? ground->every_floor() : std::vector<const map_surface*>{};
         const auto result = build_effective_product(
-            context, {.native = native, .limits = {}, .authored_water_present = root->water() != nullptr});
+            context,
+            {.native = {ground, floors, true}, .limits = {}, .authored_water_present = root->water() != nullptr});
         if (const auto* error = std::get_if<refusal>(&result))
             CHECK(refused(*error) == fields[3]);
         else if (const auto* findings = std::get_if<findings_refusal>(&result))

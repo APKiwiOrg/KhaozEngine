@@ -44,7 +44,7 @@ pose_key key_of(const std::optional<space_pose>& pose) noexcept {
 
 struct native_group {
     std::optional<space_pose> pose;
-    std::vector<std::size_t> rows;
+    std::vector<const map_surface*> floors;
 };
 
 struct native_owner {
@@ -69,21 +69,16 @@ std::string identity(std::string_view context, acquisition_identity native) {
 } // namespace
 
 struct composed_source_data {
-    composed_source_data(map_lease map, effective_source geometry)
-        : lease(std::move(map)), generated(std::move(geometry)),
-          snapshot(identity(generated.root_sha256(), {lease.picture().snapshot_id, native_root()})) {}
+    composed_source_data(std::shared_ptr<const stored_ground> native, effective_source geometry)
+        : ground(std::move(native)), generated(std::move(geometry)),
+          snapshot(identity(generated.root_sha256(), {ground->snapshot_id(), ground->root_sha256()})) {}
 
-    std::string_view native_root() const noexcept {
-        const auto* digest = std::get_if<std::string>(&lease.picture().root->native_digest());
-        return digest ? *digest : std::string_view{};
-    }
-
-    map_lease lease;
+    std::shared_ptr<const stored_ground> ground;
     effective_source generated;
     std::string snapshot;
     std::vector<native_group> groups;
     std::map<std::string_view, native_owner, ordinal_less> owners;
-    bool restricted = false;
+    bool whole = false;
 };
 
 namespace {
@@ -103,32 +98,26 @@ class composed_session final : public acquisition_source {
         native_.reserve(data_->groups.size());
         for (const auto& group : data_->groups) {
             const auto local = group.pose ? lattice_value(composed_local_scope(scope, *group.pose)) : scope;
-            std::vector<std::size_t> rows;
-            for (const auto rank : group.rows)
-                if (!options.discovery_surfaces || selected.contains(data_->lease.picture().surfaces[rank].ground.id))
-                    rows.push_back(rank);
-            const surface_session_options session_options{budget_, std::span<const std::size_t>(rows),
-                                                          !data_->restricted, options.scene_admission,
-                                                          options.payloads};
-            auto held = std::shared_ptr<const map_lease>(data_, &data_->lease);
-            auto result = surface_session::open(map_lease::of(std::move(held)), local, session_options);
+            std::vector<const map_surface*> floors;
+            for (const auto* floor : group.floors)
+                if (!options.discovery_surfaces || selected.contains(floor->ground.id))
+                    floors.push_back(floor);
+            const auto& ground = *data_->ground;
+            auto result =
+                ground.open(local, {floors, data_->whole, budget_, options.scene_admission, options.payloads});
             if (const auto* error = std::get_if<refusal>(&result))
                 reject(*error);
-            auto part = std::move(*std::get_if<std::unique_ptr<surface_session>>(&result));
-            const auto& promised = data_->lease.picture();
-            const auto& actual = part->lease().picture();
-            if (actual.snapshot_id != promised.snapshot_id)
+            auto part = std::move(*std::get_if<std::unique_ptr<acquisition_source>>(&result));
+            if (part->snapshot_id() != ground.snapshot_id())
                 reject(refusal(reason::acquisition_contract_mismatch)
                            .field_path("SnapshotId")
-                           .expected_snapshot(std::string_view(promised.snapshot_id))
-                           .actual_snapshot(std::string_view(actual.snapshot_id)));
-            const auto* root = std::get_if<std::string>(&actual.root->native_digest());
-            const auto root_hash = root ? std::string_view(*root) : std::string_view{};
-            if (root_hash != data_->native_root())
+                           .expected_snapshot(ground.snapshot_id())
+                           .actual_snapshot(part->snapshot_id()));
+            if (part->root_sha256() != ground.root_sha256())
                 reject(refusal(reason::acquisition_contract_mismatch)
                            .field_path("RootSha256")
-                           .expected_hash(data_->native_root())
-                           .actual_hash(root_hash));
+                           .expected_hash(ground.root_sha256())
+                           .actual_hash(part->root_sha256()));
             native_.push_back(std::move(part));
         }
         if (data_->generated.has_surfaces())
@@ -157,7 +146,7 @@ class composed_session final : public acquisition_source {
     space_query_limits limits_;
     std::shared_ptr<surface_page_budget> budget_;
     std::string scope_digest_;
-    std::vector<std::unique_ptr<surface_session>> native_;
+    std::vector<std::unique_ptr<acquisition_source>> native_;
     std::unique_ptr<acquisition_source> generated_;
     acquisition_reservations reserved_;
     std::int32_t pages_ = 0;
@@ -208,7 +197,7 @@ acquisition_observation<acquisition_discovery> composed_session::find() noexcept
                 const auto prior = part.pages_read();
                 auto value = part.find();
                 pages_ += part.pages_read() - prior;
-                merge(found, lattice_value(std::move(value)), part.reserved(), index);
+                merge(found, lattice_value(std::move(value.value)).found, part.reserved(), index);
             }
             if (generated_) {
                 auto value = generated_->find();
@@ -233,7 +222,7 @@ acquisition_observation<patch_answer> composed_session::read(patch_key_view key)
             const auto prior = part.pages_read();
             auto value = part.read(key);
             pages_ += part.pages_read() - prior;
-            return lattice_value(std::move(value));
+            return lattice_value(std::move(value.value));
         }
         if (generated_ && data_->generated.owns_surface(key.surface_id))
             return lattice_value(generated_->read(key).value);
@@ -244,7 +233,7 @@ acquisition_observation<patch_answer> composed_session::read(patch_key_view key)
 
 lattice_result<std::optional<effective_surface>> composed_session::surface(std::string_view id) noexcept {
     if (const auto at = data_->owners.find(id); at != data_->owners.end()) {
-        auto answer = native_acquisition_surface(*native_[at->second.group], id);
+        auto answer = native_[at->second.group]->surface(id);
         if (auto* row = std::get_if<std::optional<effective_surface>>(&answer); row && *row)
             (*row)->pose = at->second.pose;
         return answer;
@@ -265,35 +254,22 @@ composed_session::incidents(patch_key_view key) noexcept {
 
 } // namespace
 
-lattice_result<composed_source>
-composed_source::build(map_lease lease, effective_source_input input, std::shared_ptr<const void> owner,
-                       std::optional<std::span<const std::size_t>> native_rows) noexcept {
+lattice_result<composed_source> composed_source::build(native_ground native, effective_source_input input,
+                                                       std::shared_ptr<const void> owner) noexcept {
     return guarded_compose<composed_source>([&] {
-        const auto& native = lease.picture().surfaces;
         std::vector<std::string_view> ids;
-        ids.reserve(native_rows ? native_rows->size() : native.size());
-        const auto each_rank = [&](auto visit) {
-            if (native_rows) {
-                for (const auto rank : *native_rows) {
-                    if (rank >= native.size())
-                        reject(refusal(reason::acquisition_contract_mismatch).field_path("Surfaces"));
-                    visit(rank);
-                }
-            } else {
-                for (const auto rank : std::views::iota(std::size_t{0}, native.size()))
-                    visit(rank);
-            }
-        };
-        each_rank([&](std::size_t rank) { ids.push_back(native[rank].ground.id); });
+        ids.reserve(native.floors.size());
+        for (const auto* floor : native.floors)
+            ids.push_back(floor->ground.id);
         auto geometry = lattice_value(effective_source::build(input, std::move(owner), ids));
-        auto data = std::make_shared<composed_source_data>(std::move(lease), std::move(geometry));
-        data->restricted = native_rows.has_value();
+        auto data = std::make_shared<composed_source_data>(std::move(native.ground), std::move(geometry));
+        data->whole = native.whole;
         std::map<std::string_view, std::optional<space_pose>, ordinal_less> poses;
         for (const auto& surface : input.surfaces)
             poses.emplace(surface.ground.id, surface.pose);
         std::map<pose_key, std::size_t> groups;
-        each_rank([&](std::size_t rank) {
-            const auto id = native[rank].ground.id;
+        for (const auto* floor : native.floors) {
+            const auto id = floor->ground.id;
             const auto order = poses.find(id);
             const auto pose = order == poses.end() ? std::nullopt : order->second;
             if (pose) {
@@ -304,12 +280,11 @@ composed_source::build(map_lease lease, effective_source_input input, std::share
             const auto [at, fresh] = groups.try_emplace(key_of(pose), data->groups.size());
             if (fresh)
                 data->groups.push_back({pose, {}});
-            data->groups[at->second].rows.push_back(rank);
+            data->groups[at->second].floors.push_back(floor);
             data->owners.emplace(id, native_owner{at->second, pose});
-        });
-        if (native_rows)
-            for (auto& group : data->groups)
-                std::ranges::sort(group.rows);
+        }
+        for (auto& group : data->groups)
+            std::ranges::sort(group.floors, ordinal_less{}, [](const map_surface* floor) { return floor->ground.id; });
         return composed_source(std::move(data));
     });
 }

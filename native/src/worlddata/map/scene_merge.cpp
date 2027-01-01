@@ -71,7 +71,7 @@ scene_merge_result merge(std::shared_ptr<const scene_source> source, std::span<c
                     owned->water_media.push_back(medium);
         }
     }
-    const auto& root = *generation.lease().picture().root;
+    const auto& root = *generation.root();
     auto input = empty_scene_input();
     if (const auto* block = root.building_intent()) {
         std::vector<const prefab_reference*> selected_roofs;

@@ -1,5 +1,5 @@
 # The complete Metal suite and the headless renderer tooling suite on a Mac, because a landing does not repeat there what
-# passed on Linux.
+# passed on Linux. Then a check of the development build, which no landing makes.
 name: Nightly Mac
 
 on:
@@ -64,9 +64,52 @@ jobs:
       trusted-ref: ${{ github.sha }}
       renderer-platforms: '["macos-26"]'
 
+  # It waits for both suites, because they guard main and Macs are scarce.
+  strict-header:
+    name: Strict header
+    needs: [changes, metal, tooling]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    runs-on: macos-26
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore recipe build tool archives
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-build-tool-archives
+          key: native-build-tool-archives-osx-arm64-${{ hashFiles('native/ci/build-recipe.json') }}
+      - id: tools
+        name: Install and verify recipe build tools
+        run: |
+          python3 -B native/scripts/install-build-tools.py osx-arm64 "$RUNNER_TEMP/native-build-tools" \
+            --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
+      - name: Configure the development build with every domain
+        working-directory: native
+        env:
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+        run: |
+          domains=$(python3 -B scripts/check-native-abi.py --list-domains)
+          "$CMAKE_EXE" --preset macos-arm64-dev -DCMAKE_MAKE_PROGRAM="$NINJA_EXE" -DKHAOZ_NATIVE_DOMAINS="$domains"
+      - name: 'Test: strict sources calculate the same with their precompiled header'
+        run: |
+          mkdir "$RUNNER_TEMP/strict-header"
+          python3 -B native/scripts/check-native-strict-header.py --report "$RUNNER_TEMP/strict-header/findings.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: strict-header-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/strict-header
+          if-no-files-found: ignore
+          retention-days: 7
+
   report:
     name: Report
-    needs: [changes, metal, tooling]
+    needs: [changes, metal, tooling, strict-header]
     if: ${{ always() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -95,5 +138,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CANCELLED: ${{ steps.cancellation.outputs.cancelled }}
           DUE: ${{ needs.changes.outputs.run }}
-          GREEN: ${{ needs.changes.result == 'success' && needs.metal.result == 'success' && needs.tooling.result == 'success' }}
+          GREEN: ${{ needs.changes.result == 'success' && needs.metal.result == 'success' && needs.tooling.result == 'success' && needs.strict-header.result == 'success' }}
         run: python3 -B scripts/nightly.py mac report

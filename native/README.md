@@ -87,7 +87,8 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 | `linux-x64-asan` | The sanitizer job and the lint jobs |
 
 A precompiled header gives a source file includes that it does not name, so the file builds here and fails in a shipping
-build. The machine code is the same, so a final gate builds with this preset and takes the missing check from
+build. Every calculation is the same (see [Strict header check](#strict-header-check)), so a final gate builds with this
+preset and takes the missing check from
 `Build: native-osx-arm64` of Product CI, which compiles that commit without the headers, in a pull request as its merge
 into main. See [Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only the preset sets
 `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. Shipping, hosted and
@@ -101,13 +102,14 @@ The local working and final gates can [reuse SDL compiler and SDK probe answers]
 between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`. CMake then deletes
 the objects of the top folder as well, so the next build compiles them again.
 
-[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
-more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
-volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build without
-one.
+[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each group of more than seven
+C++ sources that share their compile options in a first-party target. Targets that link the GPU dependencies also get
+Vulkan, volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build
+without one, and so does a C++ source with the property `SKIP_PRECOMPILE_HEADERS`. CMake makes one header for each
+target, so a second group takes the header of a helper target, `<target>_header_1`, which compiles nothing else.
 
-The header is parsed with the options, flags and definitions its users share, and a source with others builds
-without it. Clang marks a function for strict floating point when it parses it. With a header parsed without
+A header is parsed with the options, flags and definitions its users share. Clang marks a function for strict floating
+point when it parses it. With a header parsed without
 `-frounding-math`, `std::isnan` compiles to other instructions in the world data sources and fewer library calls are
 inlined. Contraction options are read at each use, so a source that only adds `-ffp-contract=off` keeps the header.
 [`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) refuses that option on the generated header, so give it
@@ -175,6 +177,31 @@ never runs.
 
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
+
+#### Strict header check
+
+Most sources with `-frounding-math` share a header that is parsed with that option. It saves each of them about half a
+second of processor time. The time that a source waits for its compile fell by between 1 and 11 seconds, measured over 32
+sources on a busy Mac, because it opens far fewer files.
+
+With a header Clang drops the strict mark of some library functions that hold no floating point operation, and then
+inlines them differently. So these sources calculate the same as in a shipping build, but their machine code is not the
+same byte for byte. Use `macos-arm64` for a comparison of bytes and for times that stand for the shipped library.
+
+[`check-native-strict-header.py`](scripts/check-native-strict-header.py) proves that only the inlining differs. It
+compiles every such source with and without its header, and compares the strict mark and the floating point operations of
+each function before any optimization. It takes the sources from the compile commands of the build, so a source that gets
+the option later is compared too, and it lists those that have the option and no header. It runs in the
+[nightly Mac run](../docs/CROSS-PLATFORM.md#nightly-mac-run), for every domain. By hand it takes a configured dev build,
+and the names of sources when not all of them are wanted:
+
+```sh
+python3 -B scripts/check-native-strict-header.py src/worlddata/map/scene_foliage_capture.cpp
+```
+
+When it names a function and a source, take that source out of the header with
+`set_source_files_properties(<source> PROPERTIES SKIP_PRECOMPILE_HEADERS ON)` in its `CMakeLists.txt`, and never ignore
+the finding, because the local tests would calculate something other than the library that ships.
 
 ### Deliberate faults
 

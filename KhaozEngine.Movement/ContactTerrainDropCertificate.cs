@@ -15,11 +15,12 @@ internal sealed class ContactTerrainDropCertificate
     readonly Dictionary<MovementSurfaceFeatureKey, int> _keys = [];
     readonly HashSet<int> _upper, _steep, _landing, _sourceCell, _targetCell;
     readonly ContactTerrainBandIndex _fringe;
-    readonly NavGrid _targetGrid;
     readonly NavLink _link;
     internal ContactTerrainRepresentation Representation { get; }
-    internal NavAreaFootprint Ground { get; }
-    internal ContactTerrainDropCorridor Corridor { get; }
+    /// <summary>The columns around both ends and twice the radius.</summary>
+    internal NavColumnRange Way { get; }
+    internal ContactTerrainDropGround Ground { get; }
+    internal NavDropFootprint Corridor { get; }
     internal Vector3 From { get; }
     internal Vector3 To { get; }
     internal NavDropFootprint CreateCorridor(MoveTuning tuning, float allowance) => new(tuning, From, To, allowance);
@@ -29,8 +30,8 @@ internal sealed class ContactTerrainDropCertificate
         _evidence = source._evidence; _keys = source._keys; _upper = source._upper;
         _steep = new(source._steep); _landing = source._landing;
         _sourceCell = source._sourceCell; _targetCell = source._targetCell; _fringe = source._fringe;
-        _targetGrid = source._targetGrid; _link = source._link; Representation = source.Representation;
-        Ground = source.Ground; Corridor = source.Corridor; From = source.From; To = source.To;
+        _link = source._link; Representation = source.Representation;
+        Ground = source.Ground; Corridor = source.Corridor; From = source.From; To = source.To; Way = source.Way;
     }
     internal ContactTerrainDropCertificate WithoutSteepForTests(MovementSurfaceFeatureKey key)
     {
@@ -44,15 +45,16 @@ internal sealed class ContactTerrainDropCertificate
         HashSet<int> upper, HashSet<int> steep, HashSet<int> landing, int sourceFace, int targetFace,
         ContactTerrainPreparation? preparation)
     {
-        _evidence = evidence; Ground = ground; From = from; To = to; _link = link;
-        _targetGrid = space.Layers[link.ToLayer];
+        _evidence = evidence; From = from; To = to; _link = link;
         _upper = upper; _steep = steep; _landing = landing;
         _sourceCell = Component(evidence, [sourceFace], upper.Intersect(evidence.Column(link.FromX, link.FromZ).ToArray().Select(c => c.Face)).ToHashSet());
         _targetCell = Component(evidence, [targetFace], landing.Intersect(evidence.Column(link.ToX, link.ToZ).ToArray().Select(c => c.Face)).ToHashSet());
         _fringe = preparation?.Band(steep) ?? new(evidence, [steep.ToArray()], tuning);
-        Corridor = new(evidence, ground, tuning, from, to, allowance);
+        Ground = new ContactTerrainDropMap(evidence.Options, ground, _fringe, space.Layers[link.ToLayer], link);
+        Corridor = new(tuning, from, to, allowance);
         foreach (int face in faces) _keys.Add(evidence.Face(face).Key, face);
-        Representation = new(evidence, faces, ProjectedRange(evidence, tuning, from, to));
+        Way = ProjectedRange(evidence, tuning, from, to);
+        Representation = new(evidence, faces, Way);
     }
 
     internal static bool HasSteep(PhysicsNavDescentEvidence evidence, MoveTuning tuning, Vector3 from, Vector3 to, float? slopeCos = null) =>
@@ -107,20 +109,10 @@ internal sealed class ContactTerrainDropCertificate
     internal bool Upper(int face) => _upper.Contains(face);
     internal bool Steep(int face) => _steep.Contains(face);
     internal bool Source(int face) => _sourceCell.Contains(face);
-    internal bool Landing(int face, Vector3 feet)
-    {
-        if (!_landing.Contains(face) || !Corridor.Contains(feet)) return false;
-        var o = _evidence.Options;
-        int x = (int)Math.Floor((feet.X - (double)o.MinX) / o.CellSize);
-        int z = (int)Math.Floor((feet.Z - (double)o.MinZ) / o.CellSize);
-        return _fringe.Covers(x, z) || x == _link.ToX && z == _link.ToZ;
-    }
-    internal bool Terminal(int face, Vector3 feet)
-    {
-        var cell = _targetGrid.CellOf(feet.X, feet.Z);
-        return _targetCell.Contains(face) && cell.X == _link.ToX && cell.Z == _link.ToZ &&
-            Ground.Accepts(feet) && GroundTraversalProbe.Near(feet, To);
-    }
+    internal bool Landing(int face, Vector3 feet) =>
+        _landing.Contains(face) && Corridor.Contains(feet) && Ground.MayLand(feet);
+    internal bool Terminal(int face, Vector3 feet) => _targetCell.Contains(face) && Ground.AtTarget(feet) &&
+        Ground.Accepts(feet) && GroundTraversalProbe.Near(feet, To);
 
     bool TargetInBand(ContactTerrainProfileEvidence sources, NavSpace space, MoveTuning tuning, float allowance)
     {
@@ -150,12 +142,12 @@ internal sealed class ContactTerrainDropCertificate
                 if (allowed.Contains(joined) && result.Add(joined)) queue.Enqueue(joined);
         return result;
     }
-    static (int X0, int X1, int Z0, int Z1) ProjectedRange(PhysicsNavDescentEvidence evidence, MoveTuning tuning, Vector3 from, Vector3 to)
+    static NavColumnRange ProjectedRange(PhysicsNavDescentEvidence evidence, MoveTuning tuning, Vector3 from, Vector3 to)
     {
         var o = evidence.Options;
         double radius = 2d * tuning.CapsuleRadius;
         int Cell(double p, float origin, int count) => (int)Math.Clamp(Math.Floor((p - origin) / o.CellSize), 0, count - 1);
-        return (Cell(Math.Min(from.X, to.X) - radius, o.MinX, evidence.Width), Cell(Math.Max(from.X, to.X) + radius, o.MinX, evidence.Width),
+        return new(Cell(Math.Min(from.X, to.X) - radius, o.MinX, evidence.Width), Cell(Math.Max(from.X, to.X) + radius, o.MinX, evidence.Width),
             Cell(Math.Min(from.Z, to.Z) - radius, o.MinZ, evidence.Height), Cell(Math.Max(from.Z, to.Z) + radius, o.MinZ, evidence.Height));
     }
 

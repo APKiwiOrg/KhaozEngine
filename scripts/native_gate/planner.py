@@ -247,11 +247,12 @@ class Planner:
         gate, notes = self.gate, self.plan.notes
         if not self.native:
             return []
-        units, chosen, wanted = gate.build.units, set(), self.changed & gate.tree.files.keys()
+        units, chosen, wanted, of_mac = gate.build.units, set(), self.changed & gate.tree.files.keys(), set()
         if not self.final:
             notes.later.append("lint of every source that only a Mac compiles")
         elif gate.is_mac:
-            wanted |= lint_steps.mac_sources(gate)
+            of_mac = lint_steps.mac_sources(gate)
+            wanted |= of_mac
         else:
             notes.partial.append("lint of what only a Mac compiles: this host is no Mac")
         for path in sorted(wanted):
@@ -263,7 +264,8 @@ class Planner:
                     (notes.only_here if gate.hides_includes else notes.by_nobody).append(path)
             elif path.startswith("native/") and is_compiled(path) and not path.startswith("native/third_party/"):
                 if readers := gate.build.readers(path):
-                    chosen.add(readers[0])
+                    # Hosted lint reads the other headers through every reader, but not the lines for a Mac.
+                    chosen.update(gate.build.readers_by_definitions(path) if path in of_mac & self.changed else readers[:1])
                 elif path in self.changed:
                     notes.hosted.append(f"{path}, which no source reads that this host compiles: Build: native")
         notes.hosted.append(f"lint of {len(units.keys() - chosen)} other sources: {TIDY}")

@@ -510,11 +510,13 @@ commit up once, prints it at the start and in the verdict, and keeps it to the e
 
 `--final` takes the native build, tests and checks, every Metal and Vulkan suite of the host, and lint of the sources
 the branch changed and of all that only a Mac compiles. Those are Objective-C sources, and sources with `metal` or
-`cocoa` in their path or `__APPLE__` or `metal_stdlib` in their text. This lint takes no precompiled header, unlike
-that of a working run, so nothing that only a Mac compiles can hide behind one. The native lint job of Product CI fails when a
-build file names a source for a Mac alone that this rule misses. The gate leaves out whole areas only. After a change
-of nothing but prose it runs the conventions and the whitespace check of Git alone. Without a change under `native/`,
-`build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
+`cocoa` in their path or `__APPLE__` or `metal_stdlib` in their text. A changed header is linted through one source that
+reads it, and one with such text through a source for each set of macros that its readers are compiled with. This lint
+takes no precompiled header, unlike that of a working run, so nothing that only a Mac compiles can hide behind one. The
+native lint job of Product CI fails when a build file names a source for a Mac alone that this rule misses. The gate
+leaves out whole areas only. After a change of nothing but prose it runs the conventions and the whitespace check of Git
+alone. Without a change under `native/`, `build/`, the tool lists or the gate it leaves out the native tests, the native
+checks and lint.
 
 **Include check.** The precompiled headers of the dev preset make the build faster and leave the machine code the same.
 One check is lost: a source compiles although it misses an include, because the header brings it along. A final run with

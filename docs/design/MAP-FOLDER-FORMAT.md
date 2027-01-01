@@ -168,7 +168,23 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 
 `rebuild` and a save write the same bytes for the same pieces, settings and models. Rows with a square are sorted by z, then x.
 
-**How a position is computed.** A number that format 9 keeps in binary32 is that binary32 value, widened, before a pose is computed with it. These are the numbers of a `MapTransform`, a placement, a light, a marker, and the unit and the boxes of a model. A `MapEffectiveTransform` is binary64 already. The calculation itself is in binary64, as `MapEffectiveTransform.Compose` does it, with the correctly rounded sine and cosine. A result is written as the shortest text of that binary64 value. So packing or unpacking a building changes no row while nothing moves.
+**How a position is computed.** A number that format 9 keeps in binary32 is that binary32 value, widened, before a pose is computed with it. These are the numbers of a `MapTransform`, a placement, a light, a marker, and the unit and the boxes of a model. A `MapEffectiveTransform` is binary64 already. The calculation itself is in binary64, with the correctly rounded sine and cosine, and no multiplication is fused with the addition after it. A result is written as the shortest text of that binary64 value. So packing or unpacking a building changes no row while nothing moves. **The order of the steps counts,** because another order gives other last digits, and that can be another centimetre and another square:
+
+- **A pose on a pose,** such as a child in its building: scale, then turn, then move, as `MapEffectiveTransform.Compose` does it.
+- **A point on a pose,** such as a corner of a floor: turn, then scale, then move. `x' = tx + (cos * x + sin * z) * scale` and `z' = tz + (-sin * x + cos * z) * scale`. For a corner of a model its unit comes before the scale.
+
+**From the corners of a patch to the box of its row, for a floor in `things`:**
+
+1. The corner in cells of the floor: `slotX * 64 + cellMinX`, and `width` more for the other side, the same with `slotZ`, `cellMinZ` and `depth`. With `NegativeZ` z gets the other sign.
+2. In metres: times the numerator and divided by the denominator of `cellUnitMetres`, exactly, and then the nearest binary64.
+3. Turn, scale and move, as above. Without a transform nothing changes.
+4. The box around the four points. Each side goes out by 2^-20 m, and then by one step of binary64.
+5. Each side goes out by `margin`, and then by one step more. See "How far a search finds a floor".
+6. Times 100, exactly, and outward to a whole number.
+
+Everything else that a transform moves takes the same steps without the fifth. What nothing moves has an exact box: the steps 1, 2 and 6, and no rounding before the last one. The floors of `map.json` belong to it.
+
+An example: cells of 1 m in `PositiveZ`, a patch in slot 0, 0 with `cellMinX` 4, `cellMinZ` 8, `width` 1 and `depth` 1, and a transform with x -69.57233669541195, z 0, `yawRadians` 0.7853981633974483 and scale 1.2. Its `minX` is -6399, and its first square is -1. Who scales before the turn gets -6400 and the square -2.
 
 **`world`**, limit 16 MiB. Rows in this order:
 1. `{"settings":[hash,bytes]}` for `map.json`.
@@ -232,9 +248,11 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 | roofs | by names alone |
 | plants | 0.001 m and more, by rows of their own, see plant reach |
 
+The distance in the second row grows with the scale of a moved floor. Up to a scale of 600 it stays below 1 cm. A reader that asks about a patch with a bigger scale has to widen the box of that patch.
+
 #### How far a search finds a floor
 
-The search of a window looks at the cells beside the window too. So it finds a patch that ends before the window begins. A reader knows all floors of `map.json` and works out for each of them how far it has to look. **A floor in `things` is known only by its rows, so its `patch` rows say it themselves:** their box is the box in which a search finds the patch.
+The search of a window looks at the cells beside the window too. So it finds a patch that ends before the window begins. A reader knows all floors of `map.json` and works out for each of them how far it has to look. **A floor in `things` is known only by its rows, so its `patch` rows say it themselves:** a window that finds the patch always touches their box. The box is a safe one and not the exact reach, so a window can touch it and find nothing.
 
 ```
 cell   = cellUnitMetres * scale          without a transform: cellUnitMetres
@@ -244,15 +262,14 @@ margin = max(1, 4 * far * cell / 8388608) + 3 * cell
 ```
 
 - Each step is a binary64 number, in the order that stands there. `cellUnitMetres` is the numerator divided by the denominator.
-- The patch gets the box of a moved thing, also without a transform. Each side goes out by `margin`, then by one step of binary64 more, and then to whole centimetres like every box. So it is never rounded inward.
+- The patch gets the box of a moved thing, also without a transform, and each side goes out by `margin`. All steps stand above under "How a position is computed", and none of them rounds inward.
 - **What the numbers stand for:** a search looks up to two cells beside its window, which is less than three to the side of a turned floor. It takes the window into the binary32 numbers of a floor with a transform, and the rounding of that is less than four of their steps, each at most 2^-23 of the number. The metre covers the rounding of the transform.
 - **These numbers belong to the format.** Old maps hold boxes that were made with them. A search that reached further would miss a floor in such a map without a word. So a test holds the search against them, and a longer reach needs a new format number.
-- **A row depends on its own patch, its floor and the transform of that floor, and on nothing else.** A new patch far away does not change the rows of the others, although it makes the search of the whole floor longer.
-- **A turned floor has a mark.** On such a floor the search takes the box of the turned window, which reaches half of the longer side of the window further on each side. When `yawRadians` is not 0, the row ends with one more element, `"turned"`. A window looks that much further out for the marked rows alone, so one turned floor makes no other window larger.
+- **The box of a row depends on its own patch, its floor and the transform of that floor, and on nothing else.** A new patch far away does not change the boxes of the others, although it makes the search of the whole floor longer. The square in `ownerX` and `ownerZ` can change with another patch: a floor without a transform stands in the square of its first patch. When a patch comes before that one, the floor moves to another square, and all its rows name the new one.
+- **A turned floor has a mark.** On such a floor the search takes the box of the turned window, which reaches at most half of the longer side of the window further on each side. When `yawRadians` is not 0, the row ends with one more element, `"turned"`. A window looks that much further out for the marked rows alone, so one turned floor makes no other window larger.
 - **A marked row stands in its own square too,** when its box touches it. Otherwise a turned floor that lies inside one square would have no row at all, and a window beside that square would never hear of it.
 - The floors of a building or of a model have no row of their own. A window finds them with the box of the whole.
 
-- The second distance grows with the scale of a moved floor. Up to a scale of 600 it stays below 1 cm. A reader that asks about a patch with a bigger scale has to widen the box of that patch.
 - **No row has a height.** An object without `y` stands on what is under it, and that can be ground, a floor or another object. An edit there would otherwise change rows in other squares.
 - **A room is in no `in` row,** because it has no place of its own. A name can still give it a `ref` row. A reader follows the anchor to the square of the room.
 - **A link has no place of its own either, and has a row,** with the box of what it names. Nothing else leads from an opening, a portal or a wall to its link, and a window can see one of them without either room of the link.
@@ -548,7 +565,12 @@ Counted by making all files of the map before and after the edit, in a map whose
 | a floor in `things` whose search box reaches the corner of four regions | 9 | 1 | 4 | 3 | 1 |
 | the same floor with a turn | 10 | 1 | 4 | 4 | 1 |
 
-None of these edits changes a page of names or numbers. A new or a removed thing also changes its page of names, and a numbered one its page of numbers. The size of the map plays no part, the start page alone grows with it.
+**These numbers hold while the thing keeps its home square and its box touches at most four regions.** A box that is shorter than 512 m on both sides never touches more. Two edits of a ceiling of 4 by 4 m that do not keep to it:
+
+- It had a turn and the scale 128 and got the scale 129. Its search box is more than a kilometre long, and the edit changed 34 files: 1 piece, 16 region pages, 16 reach pages and the start page.
+- It has a turn and moved from one corner of four regions to another. Both places count then, so the edit changed 22 files: 4 pieces, 8 region pages, 8 reach pages, a page of names and the start page. More change when other things name the floor.
+
+None of the edits in the table changes a page of names or numbers. A new or a removed thing also changes its page of names, and a numbered one its page of numbers. The size of the map plays no part, the start page alone grows with it.
 
 ### `rebuild`
 

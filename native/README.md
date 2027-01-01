@@ -7709,10 +7709,11 @@ capture add the same numbers, so there is no margin. The `plant` rows are held a
 by bit.
 
 The patch of a floor that stands in a square is the exception. Nobody knows that floor before one of its rows was read, so
-the row carries the box in which a search finds the patch. `search_area` makes it, for the page writer and for everyone
-who reads the format. The check calculates the same box a second time from the frame, the transform and the cells of the
-floor in the map, and never takes it from the page. The row of a floor with a turn has the mark `reach_entry::turned` and
-stands in the square of the floor too. `turned_reach` says how much further a window looks for these rows alone.
+the row carries a box that every window touches from which a search finds the patch. `search_area` makes it for the page
+writer. The check calculates the same box a second time from the frame, the transform and the cells of the floor in the
+map, and never takes it from the page. The row of a floor with a turn has the mark `reach_entry::turned`, and it stands in
+the square of the floor too when its box touches that square. `turned_reach` says how much further a window has to look
+for these rows alone. `folder_squares` does not do that yet.
 
 What the model of an object brings stands on no page. For these things the owner of the capture has to be the one that
 the page writer finds. The first corners of a plant chunk give its exact square, and the names of its layer have to lead
@@ -7794,7 +7795,8 @@ the optional product grid, and the plant owner bindings stored in settings.
 buildings, the limit of rule checks of a square and the end of the world.
 `worlddata.MapFolderSearchBoxes` reads the numbers of the margin from the format text and holds `search_reach` and
 `search_area` against them, for small and large cells, turned floors and floors far away. An edge that lies one step of a
-float beside a border reaches the square behind it, and the step before does not.
+float beside a border reaches the square behind it, and the step before does not. 7,200 windows with binary32 edges around
+turned and scaled floors show that whoever finds the cells of a patch also meets its box.
 `worlddata.MapFolderRecordBorders` ends, begins and turns walls on the borders and in the corners of squares and a hair
 beside them, also on a moved and a turned floor. Made-up maps with random walls, strips, openings and links hold the
 rows against `incident_rows`: whatever format 9 finds at a patch stands in the square of the patch or has a row there.

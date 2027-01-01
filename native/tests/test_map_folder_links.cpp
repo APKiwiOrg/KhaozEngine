@@ -424,7 +424,7 @@ TEST_CASE("a record or a floor of a square without one of its rows is refused") 
     CHECK(own == 5);
 }
 
-TEST_CASE("a row of a turned floor without its mark is refused, and so is a mark on another floor") {
+TEST_CASE("a row of a floor with another mark or another box is refused") {
     const auto map = map_in(yard());
     const auto models = models_of("yard");
     folder_budget budget;
@@ -432,19 +432,28 @@ TEST_CASE("a row of a turned floor without its mark is refused, and so is a mark
     const folder_file name{folder_kind::reach, {0, 0}};
     const auto page = std::ranges::find(files, name, &written_file::name);
     REQUIRE(page != files.end());
-    struct marked_row {
+    struct wrong_row {
         std::string_view row;
         std::string_view floor;
+        row_fault fault;
     };
-    for (const auto& [row, floor] : {marked_row{R"(["in",0,0,"patch","b/ceiling",)", "patch b/ceiling/0/0"},
-                                     marked_row{R"(["in",0,0,"patch","ledge",)", "patch ledge/-1/0"}}) {
+    for (const auto& [row, floor, fault] :
+         {wrong_row{R"(["in",0,0,"patch","b/ceiling",)", "patch b/ceiling/0/0", row_fault::spare},
+          wrong_row{R"(["in",0,0,"patch","ledge",)", "patch ledge/-1/0", row_fault::spare},
+          wrong_row{R"(["in",0,0,"patch","b/ceiling",)", "patch b/ceiling/0/0", row_fault::other_box},
+          wrong_row{R"(["in",0,0,"patch","ledge",)", "patch ledge/-1/0", row_fault::other_box}}) {
         CAPTURE(floor);
+        CAPTURE(static_cast<int>(fault));
         const auto from = page->text.find(row);
         REQUIRE(from != std::string::npos);
         const auto line = page->text.substr(from, page->text.find('\n', from) - from);
         constexpr std::string_view mark = R"(,"turned"])";
-        const auto other = line.ends_with(mark) ? line.substr(0, line.size() - mark.size()) + "]"
-                                                : line.substr(0, line.size() - 1) + std::string(mark);
+        auto other = line.ends_with(mark) ? line.substr(0, line.size() - mark.size()) + "]"
+                                          : line.substr(0, line.size() - 1) + std::string(mark);
+        if (fault == row_fault::other_box) {
+            const std::string upper(canonical_items(line).at(11));
+            other = changed(line, {"," + upper + ",\"", "," + std::to_string(number(upper) + 1) + ",\""});
+        }
         auto wrong = files;
         auto& text = wrong[static_cast<std::size_t>(page - files.begin())].text;
         text = changed(page->text, {line, other});
@@ -454,7 +463,7 @@ TEST_CASE("a row of a turned floor without its mark is refused, and so is a mark
         const auto* failure = std::get_if<check_failure>(&answer);
         REQUIRE(failure != nullptr);
         CHECK(failure->name.view() == floor);
-        CHECK(failure->gap.value_or(link_gap{}).fault == row_fault::spare);
+        CHECK(failure->gap.value_or(link_gap{}).fault == fault);
     }
 }
 

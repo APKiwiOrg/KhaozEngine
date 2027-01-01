@@ -35,7 +35,8 @@ MARK = re.compile(r'("[^"]*")| ?\bstrictfp\b')
 # Clang writes this character as an escape, so it can only stand for the strict mark.
 STRICT = "\0"
 FUNCTION_EDGE = re.compile(r"\n(?=define )|(?<=\n\})\n")
-FLOATING_POINT = re.compile(r"\b(?:half|bfloat|float|double|fp128|x86_fp80)\b")
+SECTION = re.compile(r'.* (section "[^"]*")')
+FLOATING_POINT = re.compile(r'"[^"]*"|\b(half|bfloat|float|double|fp128|x86_fp80)\b')
 
 
 class Unit:
@@ -103,6 +104,9 @@ def parts(module, kinds):
             if text := LEXEME.sub(meaning, part).strip(" "):
                 name = name_of(part)
                 found[name] = found.get(name, "") + text + "\n"
+                # Code can read a section by position, so the order counts there.
+                if section := SECTION.match(part):
+                    found[section[1]] = found.get(section[1], "") + name + "\n"
     return found
 
 
@@ -112,16 +116,18 @@ def name_of(part):
     return "module asm" if part.startswith("module asm ") else part.partition(" = ")[0]
 
 
+def has_floating_point(text):
+    return any(match[1] for match in FLOATING_POINT.finditer(text))
+
+
 def differences(taken, plain):
     """Name each part that differs. Only one without a floating point value may have another strict mark."""
-    kinds = {}
-    taken, plain = parts(taken, kinds), parts(plain, kinds)
     found = []
     for name in plain | taken:
         with_header, without = taken.get(name, ""), plain.get(name, "")
         if with_header.replace(STRICT, "") != without.replace(STRICT, ""):
             found.append((name, "is not the same with the header"))
-        elif with_header != without and FLOATING_POINT.search(without):
+        elif with_header != without and has_floating_point(without):
             found.append((name, "has another strict mark with the header"))
     return found
 
@@ -144,11 +150,13 @@ def readable(name):
 def compare(unit):
     """Return whether the source has a floating point value, and a finding for each part that differs."""
     try:
-        taken, plain = unit.module(unit.entry), unit.module(unit.plain)
+        kinds = {}
+        taken, plain = (parts(unit.module(entry), kinds) for entry in (unit.entry, unit.plain))
     except ValueError as error:
         return 0, [{"source": unit.name, "function": "", "problem": "does not compile", "output": str(error)}]
-    return bool(FLOATING_POINT.search(plain)), [{"source": unit.name, "function": readable(name), "problem": problem}
-                                                for name, problem in differences(taken, plain)]
+    findings = [{"source": unit.name, "function": readable(name), "problem": problem}
+                for name, problem in differences(taken, plain)]
+    return any(map(has_floating_point, plain.values())), findings
 
 
 def chosen(units, sources):

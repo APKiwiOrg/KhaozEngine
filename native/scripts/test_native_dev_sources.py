@@ -67,6 +67,8 @@ module asm ".long 2"
 module asm ".long 3"
 
 @"table\\01" = internal constant [1 x float] [float 1.000000e+00], align 4
+@first = constant i32 2, section "__DATA,__weights", align 4
+@second = constant i32 3, section "__DATA,__weights", align 4
 @text = private constant [32 x i8] c"#2 !srcloc !9 2 strictfp34; x\\00", align 1
 
 ; Function Attrs: mustprogress noinline strictfp
@@ -397,6 +399,8 @@ class DevSourceCheck(unittest.TestCase):
     def test_the_strict_check_finds_every_change_but_a_mark_on_what_holds_no_floating_point_value(self):
         strict_header = import_module("check-native-strict-header")
         over, empty = re.findall(r"^define .*?^}\n", MODULE, re.S | re.M)
+        table, *placed = re.findall(r'^@(?:"table|first|second).*', MODULE, re.M)
+        placed = "\n".join(placed)
         order = 'module asm ".long 2"\nmodule asm ".long 3"'
         for change, old, new, named in (
             ("a position in the source", "i64 7525114", "i64 75", []),
@@ -421,11 +425,15 @@ class DevSourceCheck(unittest.TestCase):
             ("a range", "i32 0, i32 4", "i32 0, i32 8", ["over"]),
             ("the order of assembly", order, "\n".join(reversed(order.split("\n"))), ["module asm"]),
             ("assembly that is there twice", order, f"{order}\n{order}", ["module asm"]),
+            ("the order in a section", placed, "\n".join(reversed(placed.split("\n"))), ['section "__DATA,__weights"']),
+            ("the order of values", f"{table}\n{placed}", f"{placed}\n{table}", []),
             ("a function on one side", "@empty", "@other", ["empty", "other"]),
         ):
             with self.subTest(change):
                 self.assertIn(old, MODULE)
-                found = strict_header.differences(MODULE.replace(old, new), MODULE)
+                kinds = {}
+                found = strict_header.differences(*(strict_header.parts(text, kinds)
+                                                    for text in (MODULE.replace(old, new), MODULE)))
                 self.assertEqual(named, [name for name, _ in found])
 
     def compare_strict(self):
@@ -459,7 +467,7 @@ class DevSourceCheck(unittest.TestCase):
         self.write({"unit5.cpp": "int unit5() { return row_list{2}.size(); }\n"})
         self.assertEqual((1, {("src/unit5.cpp", "")}, UNITS), self.compare_strict())
         self.restore()
-        self.write(dict.fromkeys(("unit4.cpp", "unit8.cpp"), "int nothing;\n"))
+        self.write(dict.fromkeys(("unit4.cpp", "unit8.cpp"), 'const char* nothing() { return "float"; }\n'))
         self.assertEqual((1, {("src/unit0.cpp", "")}, UNITS), self.compare_strict())
 
     def test_the_precompiled_header_leaves_the_machine_code_unchanged(self):

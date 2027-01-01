@@ -10807,8 +10807,9 @@ player commands. Supported preparation remains reversible. Certified descent, in
 route through the lower fringe until the actual body reaches the named raw landing within 1 mm and survives its
 ordinary supported Hold. No fringe node becomes ordinary walkable ground. `Blocked` with
 `RangeSteering.DropRefusal == ContactDropRuntimeRefusal.DependencyMissing` ends an attempt whose retained evidence
-is incomplete, without sharp fallback or an exception to the host. Certificates reconstruct under a shared lock,
-while each preview and follower owns its mutable corridor and policy state.
+is incomplete, without sharp fallback or an exception to the host. `ShapesChanged` there means that the live shapes are
+not the ones that the map was baked from: bake the map again with the engine that runs it. Certificates reconstruct
+under a shared lock, while each preview and follower owns its mutable corridor and policy state.
 
 Load needs no new movement proof. The identity covers the engine version, every capture option including
 `SampleWater`, the labelled digests, and each profile's name, area filter, `Aquatic` flag and every `MoveTuning` field except
@@ -10841,7 +10842,8 @@ Turned walk surfaces and collision boxes use the engine's portable trigonometry 
 Rebake when any input, option, probed tuning field or the engine pin
 changes, and keep a game test that loads the shipped bake and expects `Loaded`. Load also compares the normalized
 `KhaozEngine.Movement` assembly version. Any engine version change, a patch included, therefore requires
-regeneration and returns `EngineChanged`, even when the format and payload algorithm are unchanged. A backend fix
+regeneration and returns `EngineChanged`, even when the format and payload algorithm are unchanged. Bake the map again
+with the new engine then. A backend fix
 within the same engine version does not add another invalidation when the bake identity and payload remain unchanged.
 
 On the dev Mac a 36,864-column flat world wrote 664,689 bytes and loaded in about 20 to 23 ms, allocating

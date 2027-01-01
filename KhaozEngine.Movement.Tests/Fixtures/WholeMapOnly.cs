@@ -5,9 +5,6 @@ internal static class WholeMapOnly
 {
     internal const string Reason = nameof(WholeMapOnly);
 
-    /// <summary>A mover refuses a drop over a slope in pieces.</summary>
-    internal const string Drop = nameof(Drop);
-
     /// <summary>The test takes the native map away from the profile.</summary>
     internal const string NativeMap = nameof(NativeMap);
 

@@ -16,7 +16,7 @@ public enum NavBakeLoadStatus
     /// <summary>The bytes are truncated, carry trailing data, are not canonical or fail a payload check.</summary>
     Corrupt,
 
-    /// <summary>The bake was written by a different engine version.</summary>
+    /// <summary>The bake was written by a different engine version. Bake the map again with this one.</summary>
     EngineChanged,
 
     /// <summary>A capture option differs from the expectation.</summary>

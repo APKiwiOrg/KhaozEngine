@@ -237,7 +237,7 @@ public sealed partial class PathFollower
         {
             if (retainCompleteTerminal && _path.Status == NavPathStatus.Complete && _index == waypoints.Count - 1)
                 return true;
-            _index++;
+            GoOnToNextWaypoint();
         }
 
         return retainCompleteTerminal && _path.Status == NavPathStatus.Complete
@@ -245,13 +245,21 @@ public sealed partial class PathFollower
             && waypoints[_index - 1].Kind == NavWaypointKind.Drop;
     }
 
+    void GoOnToNextWaypoint()
+    {
+        _index++;
+        WaypointsPassed++;
+    }
+
     // The level is asked last, because over the blocks of a path world it is a question of its own.
     bool Reached(int index, Vector3 feet, Vector2 posXz)
     {
         bool near = Vector2.Distance(posXz, _path!.Waypoints[index].Position) <= _config.AcceptRadius
             || (_config.ConsumePassedCollinearWaypoints && PassedWaypoint(index, posXz));
+        Level = null;
         if (!near || _map is null) return near;
         NavRouteAnswer level = _map.OnLevel(_path, index, _planOriginXz, feet);
+        Level = level;
         // A missing block gives no answer either, but on a map that stays.
         if (level == NavRouteAnswer.Unknown && !_path.IsOnTheSameMap) HeldByAChange = true;
         if (level == NavRouteAnswer.Unsure) UnsureOfLevel = true;

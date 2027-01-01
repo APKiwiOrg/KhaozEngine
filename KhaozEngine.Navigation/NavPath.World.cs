@@ -54,6 +54,8 @@ internal sealed class NavPathStands
         world.Keep(hold);
     }
 
+    internal NavPathWorld World => _world;
+
     internal khaoz_nav_waypoint_stand[] Rows { get; }
 
     /// <summary>Whether the route was found with missing blocks taken for closed ground.</summary>

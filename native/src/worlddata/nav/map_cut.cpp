@@ -1,6 +1,7 @@
 #include "map_cut.hpp"
 #include "block_digest.hpp"
 #include "block_walk.hpp"
+#include "descent_cut.hpp"
 #include "exclusions.hpp"
 #include "piece_refusal.hpp"
 #include "relied_blocks.hpp"
@@ -443,6 +444,8 @@ square_facts map_cut::square(direction place, uint32_t rules) const {
     check_held(facts, *reach);
     for (auto& relied : facts.relied)
         relied.digest = block_digest(block(relied.place, false), relied.place);
+    for (uint32_t body = 0; body < bodies_.size(); ++body)
+        given_descents(bodies_[body].descents, *bodies_[body].owner, first_).add_to(facts, body);
     return facts;
 }
 

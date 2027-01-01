@@ -40,7 +40,7 @@ public sealed partial class ChatBox
         internal float LineHeight => Author is null ? 0 : MathF.Max(MathF.Max(Quiet.LineHeight, Author.LineHeight), TimeWidth > 0 ? Time.LineHeight : 0);
     }
 
-    private ChatColumns ReadColumns(SpriteFont body, TimeZoneInfo zone)
+    private ChatColumns ReadColumns(SpriteFont body, TimeZoneInfo zone, float lineWidth)
     {
         SpriteFont time = WidgetPaint.TextFont(body, _themeBatch, "chat.time")!;
         SpriteFont author = WidgetPaint.TextFont(body, _themeBatch, "text.label")!;
@@ -52,7 +52,7 @@ public sealed partial class ChatBox
             foreach (ChatEntry entry in _history.Entries)
                 width = MathF.Max(width, time.Measure(TimeText(entry, zone)).X);
         }
-        return new(time, author, quiet, width > 0 ? width + _timeGap : 0, gap);
+        return new(time, author, quiet, width > 0 ? MathF.Min(lineWidth * .5f, width + _timeGap) : 0, gap);
     }
 
     private static string TimeText(ChatEntry entry, TimeZoneInfo zone) =>
@@ -61,13 +61,24 @@ public sealed partial class ChatBox
     private void AddThemedRows(ChatEntry entry, ITextMeasurer body, TimeZoneInfo zone, float width)
     {
         string time = ShowTimestamps ? TimeText(entry, zone) : "";
-        string author = entry.Author?.Resolve() ?? "";
-        float authorWidth = author.Length == 0 ? 0 : _columns.Author.Measure(author).X + _columns.Gap;
-        float indent = MathF.Min(MathF.Max(0, width - 1), _columns.TimeWidth + authorWidth);
-        ITextMeasurer font = author.Length == 0 ? _columns.Quiet : body;
+        string? author = entry.Author?.Resolve();
+        if (author?.Length == 0) author = null;
+        float remaining = width - _columns.TimeWidth;
+        float indent = _columns.TimeWidth;
+        ITextMeasurer font = author is null ? _columns.Quiet : body;
+        if (author is not null)
+        {
+            float prefix = _columns.Author.Measure(author).X + _columns.Gap;
+            if (prefix > remaining * .5f)
+            {
+                author = GuiDraw.TruncateWithEllipsis(author, remaining, text => _columns.Author.Measure(text).X);
+                Add("");
+            }
+            else indent += prefix;
+        }
+
         float available = MathF.Max(1, width - indent);
         string repeat = RepeatSuffix(entry);
-        bool firstLine = true;
         if (entry.MarkupContent is { } markup)
         {
             var runs = new List<ColoredTextRun>();
@@ -86,10 +97,10 @@ public sealed partial class ChatBox
 
         void Add(string text, ReadOnlyMemory<ColoredTextRun> runs = default, bool rich = false)
         {
-            _rows.Add(new(entry, time, text, indent, rich, runs, author, firstLine));
+            _rows.Add(new(entry, time, text, indent, rich, runs, author));
             _cachedLines.Add(text);
             time = "";
-            firstLine = false;
+            if (author is not null) author = "";
         }
     }
 
@@ -111,7 +122,7 @@ public sealed partial class ChatBox
         }
         catch { paint.AbandonWindow(); throw; }
         paint.EndWindow();
-        Composer.Draw(batch, white);
+        if (_composerVisible) Composer.Draw(batch, white);
     }
 
     private void DrawThemedRows(WidgetPaint paint, in WidgetBox box, SpriteFont body)
@@ -130,7 +141,7 @@ public sealed partial class ChatBox
         {
             CachedRow row = _rows[i];
             Vector2 origin = new(MathF.Floor(content.X), MathF.Floor(top + (i - first) * stride));
-            bool hasAuthor = row.Author is { Length: > 0 };
+            bool hasAuthor = row.Author is not null;
             SpriteFont font = hasAuthor ? body : _columns.Quiet;
             float baseline = Baseline(font);
             if (row.TimestampText.Length > 0)
@@ -138,7 +149,7 @@ public sealed partial class ChatBox
             Vector4 selected = SelectColor(row.Entry, Theme);
             bool custom = selected != (row.Entry.Kind == ChatEntryKind.System ? _initialTheme.TextMuted :
                 row.Entry.IsOwn ? _initialTheme.AccentBright : _initialTheme.Text);
-            if (hasAuthor && row.FirstLine)
+            if (row.Author is { Length: > 0 })
                 paint.Line(_columns.Author, row.Author, origin + new Vector2(_columns.TimeWidth, baseline - Baseline(_columns.Author)),
                     custom ? selected : labelInk, 1);
             Vector4 ink = custom ? selected : hasAuthor ? paint.Ink(box) : quietInk;

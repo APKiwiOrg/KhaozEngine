@@ -38,6 +38,11 @@ public sealed partial class ScrollablePanel
     private WidgetPart _themePanel, _themeHeader, _themeScrim, _themeScroll, _themeThumb;
     private WidgetPointerState _scrollHover;
     private float? _scrollbarGrab;
+    private Pointer? _scrollPointer;
+    private ulong _scrollFrame;
+    private int _pressedItem = -1;
+
+    internal bool ScrollbarDragging => _scrollbarGrab.HasValue && _scrollPointer?.FrameNumber == _scrollFrame;
 
     private string PanelStyle => StyleName ?? "list";
 
@@ -84,26 +89,42 @@ public sealed partial class ScrollablePanel
         return (track, inner, knob);
     }
 
+    private void ReadScrollGesture(Pointer pointer)
+    {
+        bool continuous = ReferenceEquals(_scrollPointer, pointer) && pointer.FrameNumber - _scrollFrame <= 1;
+        _scrollPointer = pointer;
+        _scrollFrame = pointer.FrameNumber;
+        if (!continuous || pointer.IsPressOriginFresh || !OwnsScrollGesture(pointer))
+        {
+            _scrollbarGrab = null;
+            _pressedItem = -1;
+        }
+        if (pointer.IsPressOriginFresh && OwnsScrollGesture(pointer) && !pointer.IsConsumed)
+            _pressedItem = ItemAt(pointer);
+    }
+
+    private bool OwnsScrollGesture(Pointer pointer) => LayoutTheme is not null && TransitionAlpha > 0 &&
+        pointer.WindowFocused && !pointer.IsOccluded(pointer.PressOrigin) && !pointer.IsOccluded(pointer.Position);
+
     private bool UpdateScrollbar(Pointer pointer)
     {
-        if (_resizing || !pointer.IsDown || LayoutTheme is null)
-        {
-            _scrollbarGrab = null;
-            return false;
-        }
         var (track, inner, thumb) = ScrollbarGeometry();
-        if (track.Width <= 0)
+        if (_resizing || track.Width <= 0 || !OwnsScrollGesture(pointer))
         {
             _scrollbarGrab = null;
             return false;
         }
-        if (pointer.IsJustPressed && pointer.IsPressingIn(track))
+        if (pointer.IsPressOriginFresh && !pointer.IsConsumed &&
+            (pointer.IsTapIn(track) || pointer.IsPressingIn(track)))
         {
-            if (pointer.IsPressingIn(thumb)) _scrollbarGrab = pointer.Position.Y - thumb.Y;
-            else ScrollTo(ScrollOffset + (pointer.Position.Y < thumb.Y ? -ContentBounds.Height : ContentBounds.Height));
+            if (!thumb.Contains(pointer.Position))
+                ScrollTo(ScrollOffset + (pointer.Position.Y < thumb.Y ? -ContentBounds.Height : ContentBounds.Height));
+            else if (pointer.IsDown)
+                _scrollbarGrab = pointer.Position.Y - thumb.Y;
             pointer.ConsumeGesture();
             return true;
         }
+        if (!pointer.IsDown) _scrollbarGrab = null;
         if (_scrollbarGrab is not { } grab) return false;
         float travel = inner.Height - thumb.Height;
         if (travel > 0) ScrollTo((pointer.Position.Y - inner.Y - grab) * MaxScroll / travel);
@@ -117,7 +138,7 @@ public sealed partial class ScrollablePanel
         bool hover = paint.Hovered(_scrollHover);
         var bar = paint.Begin(track, ScrollbarStyleName ?? "scrollbar", WidgetPaint.State(hovered: hover),
             ref _themeScroll, opacity: TransitionAlpha);
-        paint.Box(thumb, _thumbStyle, WidgetPaint.State(pressed: _scrollbarGrab.HasValue, hovered: hover),
+        paint.Box(thumb, _thumbStyle, WidgetPaint.State(pressed: ScrollbarDragging, hovered: hover),
             ref _themeThumb, opacity: TransitionAlpha);
         paint.End(bar);
     }

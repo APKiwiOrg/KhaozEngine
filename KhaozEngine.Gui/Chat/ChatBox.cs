@@ -29,6 +29,7 @@ public sealed partial class ChatBox
     readonly ScrollablePanel _scroll;
     readonly List<CachedRow> _rows = new();
     readonly List<string> _cachedLines = new();
+    bool _composerVisible;
 
     ChatBoxTheme _theme = ChatBoxTheme.Default;
     ITextMeasurer? _cachedMeasurer;
@@ -145,6 +146,7 @@ public sealed partial class ChatBox
         _themeHover = WidgetPointerState.Read(WidgetPaint.FindTheme(Font, _themeBatch), pointer, Bounds);
         pointer.BlockRegion(Bounds);
         _scroll.Update(pointer, input, dt);
+        if (!_composerVisible) return;
 
         bool openedThisFrame = false;
         if (!Composer.IsFocused && input.WasPressed(Key.Enter))
@@ -290,14 +292,16 @@ public sealed partial class ChatBox
         _timeGap = padding.X;
         _scroll.ItemSpacing = spacing;
 
-        float historyFrameHeight = MathF.Max(0, Bounds.Height - composerHeight - ComposerGap);
+        _composerVisible = !themed || (Bounds.Height >= composerHeight && Bounds.Width > 0);
+        if (!_composerVisible) Composer.Unfocus();
+        float historyFrameHeight = _composerVisible ? MathF.Max(0, Bounds.Height - composerHeight - ComposerGap) : Bounds.Height;
         _frame.Bounds = themed ? Bounds with { Height = historyFrameHeight } : Bounds;
         float innerWidth = MathF.Max(0f, Bounds.Width - padding.X - padding.Z);
         float historyHeight = themed
             ? MathF.Max(0f, historyFrameHeight - padding.Y - padding.W)
             : MathF.Max(0f, Bounds.Height - padding.Y - padding.W - composerHeight - ComposerGap);
         _scroll.Bounds = new Rect(Bounds.X + padding.X, Bounds.Y + padding.Y, innerWidth, historyHeight);
-        Composer.Bounds = themed
+        Composer.Bounds = !_composerVisible ? new Rect(Bounds.X, Bounds.Y, 0, 0) : themed
             ? new Rect(Bounds.X, Bounds.Bottom - composerHeight, Bounds.Width, composerHeight)
             : new Rect(Bounds.X + padding.X, Bounds.Bottom - padding.W - composerHeight, innerWidth, composerHeight);
         Composer.Font = Font;
@@ -338,7 +342,7 @@ public sealed partial class ChatBox
             return;
 
         _columns = measurer is SpriteFont font && WidgetPaint.FindTheme(font, _themeBatch) is not null
-            ? ReadColumns(font, timeZone)
+            ? ReadColumns(font, timeZone, wrapWidth)
             : default;
         float previousMaxScroll = _scroll.MaxScroll;
         bool wasAtBottom = CachedHistoryVersion < 0 || _scroll.ScrollOffset >= previousMaxScroll - 0.5f;
@@ -428,5 +432,5 @@ public sealed partial class ChatBox
     // One wrapped line, split and measured at layout time: the stamp run (empty when the line carries none), the
     // message run (empty when the line is only the stamp), and where the message run starts after the stamp.
     readonly record struct CachedRow(ChatEntry Entry, string TimestampText, string MessageText, float MessageX,
-        bool IsRich = false, ReadOnlyMemory<ColoredTextRun> Runs = default, string? Author = null, bool FirstLine = false);
+        bool IsRich = false, ReadOnlyMemory<ColoredTextRun> Runs = default, string? Author = null);
 }

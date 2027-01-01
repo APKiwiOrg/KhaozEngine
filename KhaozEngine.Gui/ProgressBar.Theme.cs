@@ -28,7 +28,8 @@ public sealed partial class ProgressBar
     /// <summary>Moves the trailing value toward Fraction using the bar.loss transition duration.</summary>
     public bool FollowLoss { get; set; }
 
-    private float _followedLoss, _previousFraction, _lossOrigin;
+    private float _followedLoss, _previousFraction, _lossOrigin, _lossDuration;
+    private double _lossTime;
     private double? _lossStart;
 
     internal float TrailingValue(double now, float duration)
@@ -39,20 +40,22 @@ public sealed partial class ProgressBar
             return float.IsFinite(LossFraction) ? Math.Clamp(LossFraction, 0, 1) : Fraction;
         }
 
-        if (_lossStart is null || now < _lossStart || Fraction >= _followedLoss)
+        if (_lossStart is { } start && now >= _lossTime && _lossDuration > 0)
         {
-            _lossStart = now;
-            _lossOrigin = _followedLoss = Fraction;
+            float share = (float)Math.Clamp((now - start) / _lossDuration, 0, 1);
+            _followedLoss = _lossOrigin + (_previousFraction - _lossOrigin) * share;
         }
-        else if (_previousFraction != Fraction)
+        if (_lossStart is null || duration <= 0 || Fraction >= _followedLoss)
+            _followedLoss = Fraction;
+        if (_lossStart is null || now < _lossTime || _previousFraction != Fraction || _lossDuration != duration)
         {
             _lossStart = now;
             _lossOrigin = _followedLoss;
         }
-
         _previousFraction = Fraction;
-        float share = duration > 0 ? (float)Math.Clamp((now - _lossStart.Value) / duration, 0, 1) : 1;
-        return _followedLoss = _lossOrigin + (Fraction - _lossOrigin) * share;
+        _lossTime = now;
+        _lossDuration = duration;
+        return _followedLoss;
     }
 
     internal Rect LossBounds(Rect inner, Rect active, float loss)

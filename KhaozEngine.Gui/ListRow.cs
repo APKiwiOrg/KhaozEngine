@@ -9,7 +9,7 @@ using KhaozEngine.Windowing;
 namespace KhaozEngine.Gui;
 
 /// <summary>A row with a picture, two lines, a value and room for a separate control.</summary>
-public struct ListRow
+public sealed class ListRow
 {
     /// <summary>The caller's row bounds.</summary>
     public Rect Bounds { get; set; }
@@ -38,11 +38,11 @@ public struct ListRow
     private WidgetPointerState _pointer;
     private SpriteBatch? _batch;
 
-    private readonly string Style => StyleName ?? "list.row";
-    private readonly WindowTheme? LayoutTheme => _batch is null ? Theme is { Started: true } ? Theme : null : WidgetPaint.FindTheme(null, _batch);
+    private string Style => StyleName ?? "list.row";
+    private WindowTheme? LayoutTheme => _batch is null ? Theme is { Started: true } ? Theme : null : WidgetPaint.FindTheme(null, _batch);
 
     /// <summary>Measures the row height with its current theme and text.</summary>
-    public readonly float MeasureHeight(SpriteFont fallback)
+    public float MeasureHeight(SpriteFont fallback)
     {
         float height = (LayoutTheme?.PartFont(Style, ThemePass.Default) ?? fallback).LineHeight;
         if (Detail.Resolve().Length != 0) height += LayoutTheme?.Font("text.quiet").LineHeight ?? fallback.LineHeight;
@@ -50,7 +50,7 @@ public struct ListRow
     }
 
     /// <summary>The part of the row reserved for a separate control.</summary>
-    public readonly Rect ControlBounds
+    public Rect ControlBounds
     {
         get
         {
@@ -109,7 +109,7 @@ public struct ListRow
         finally { batch.ClearScissor(); }
     }
 
-    private readonly Rect Interior(out float gap)
+    private Rect Interior(out float gap)
     {
         if (WidgetMetrics.TryGet(LayoutTheme, Style, out var metrics))
         {

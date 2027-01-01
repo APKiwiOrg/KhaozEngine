@@ -52,8 +52,65 @@ public sealed class KeyScreenWidgetTests
         Step(pointer, list, new(96, 6), false);
         Step(pointer, list, new(96, 6), true);
         Step(pointer, list, new(96, 48), true);
-        if (themed) Assert.True(list.ScrollOffset > 120);
-        else Assert.Equal(0, list.ScrollOffset);
+        if (!themed)
+        {
+            Assert.Equal(0, list.ScrollOffset);
+            return;
+        }
+
+        Assert.True(list.ScrollOffset > 120);
+        Assert.True(list.ScrollbarDragging);
+        Step(pointer, list, new(96, 48), false);
+        Assert.False(list.ScrollbarDragging);
+        float afterDrag = list.ScrollOffset;
+        Step(pointer, list, new(96, 2), true);
+        Assert.Equal(afterDrag - list.ContentBounds.Height, list.ScrollOffset);
+        Step(pointer, list, new(96, 2), false);
+        float beforeTap = list.ScrollOffset;
+        Step(pointer, list, new(96, 116), false, tap: true);
+        Assert.Equal(beforeTap + list.ContentBounds.Height, list.ScrollOffset);
+        Assert.True(pointer.IsConsumed);
+    }
+
+    [Theory]
+    [InlineData("window")]
+    [InlineData("list")]
+    [InlineData("skipped")]
+    [InlineData("fresh")]
+    public void Losing_the_grab_preserves_the_next_rows_position(string interruption)
+    {
+        using var surface = new TreeViewDrawRig();
+        using var theme = WindowTheme.Attach(surface.Batch, new ThemeLibrary(), ThemeLibrary.Plain);
+        theme.BeginFrame(1920, 1080, milliseconds: 0);
+        var list = new ScrollablePanel(new(0, 0, 100, 120))
+            { Theme = theme, ItemCount = 40, ItemHeight = 24, ItemSpacing = 0, DragScrollingEnabled = false };
+        var pointer = new Pointer();
+        Step(pointer, list, new(96, 6), true);
+        Step(pointer, list, new(96, 58), true);
+        float offset = list.ScrollOffset;
+        Assert.True(offset > 120);
+
+        var input = Mouse(new(96, 90), interruption != "fresh", focus: interruption != "window");
+        pointer.Update(input);
+        if (interruption == "list") pointer.OccludeAll();
+        if (interruption == "window" || interruption == "list")
+            list.Update(pointer, input);
+
+        if (interruption == "fresh")
+        {
+            var rowPoint = new Vector2(15, 24);
+            int expected = (int)((list.ScrollOffset + rowPoint.Y) / list.Stride);
+            Assert.True(list.ItemBounds(expected).Contains(rowPoint));
+            Step(pointer, list, rowPoint, true);
+            Step(pointer, list, rowPoint, false);
+            Assert.Equal(expected, list.TappedItemIndex(pointer));
+        }
+        else
+        {
+            Step(pointer, list, new(96, 108), true);
+        }
+        Assert.False(list.ScrollbarDragging);
+        Assert.Equal(offset, list.ScrollOffset);
     }
 
     [Theory]
@@ -74,6 +131,9 @@ public sealed class KeyScreenWidgetTests
         Assert.False(row.Update(pointer));
         pointer.Update(Mouse(new(4, 20), false, tap: true));
         Assert.True(row.Update(pointer));
+        row.Disabled = true;
+        pointer.Update(Mouse(new(4, 20), false, tap: true));
+        Assert.False(row.Update(pointer));
         Assert.True(row.MeasureHeight(surface.Font) > surface.Font.LineHeight);
     }
 
@@ -85,7 +145,14 @@ public sealed class KeyScreenWidgetTests
         bar.Fraction = .3f;
         Assert.Equal(.8f, bar.TrailingValue(10, 100), 3);
         Assert.Equal(.55f, bar.TrailingValue(60, 100), 3);
-        Assert.Equal(.3f, bar.TrailingValue(110, 100), 3);
+        bar.Fraction = .2f;
+        Assert.Equal(.425f, bar.TrailingValue(85, 100), 4);
+        Assert.Equal(.3125f, bar.TrailingValue(135, 100), 4);
+        Assert.Equal(.3125f, bar.TrailingValue(100, 100), 4);
+        Assert.InRange(bar.TrailingValue(150, 100), .2562f, .2563f);
+        bar.FollowLoss = false;
+        bar.LossFraction = .7f;
+        Assert.Equal(.7f, bar.TrailingValue(150, 100));
         var inner = new Rect(0, 0, 100, 10);
         Assert.Equal(new Rect(25, 0, 50, 10), bar.LossBounds(inner, new(0, 0, 25, 10), .75f));
         bar.FillDirection = FillDirection.RightToLeft;
@@ -100,9 +167,10 @@ public sealed class KeyScreenWidgetTests
         ribbon.Show(LocalizedText.Raw("Two"), default);
         ribbon.Update(4.2f);
         Assert.Equal(2, ribbon.Count);
-        ribbon.Update(.4f);
+        ribbon.Update(.8f);
         Assert.Equal(1, ribbon.Count);
-        ribbon.Update(8);
+        ribbon.Update(-2);
+        ribbon.Update(4);
         Assert.Equal(0, ribbon.Count);
     }
 
@@ -115,19 +183,19 @@ public sealed class KeyScreenWidgetTests
             surface.White, new(0, 0, 1, 1), Color.White));
     }
 
-    private static void Step(Pointer pointer, ScrollablePanel list, Vector2 point, bool down)
+    private static void Step(Pointer pointer, ScrollablePanel list, Vector2 point, bool down, bool tap = false)
     {
-        var state = Mouse(point, down);
+        var state = Mouse(point, down, tap);
         pointer.Update(state);
         list.Update(pointer, state);
     }
 
-    private static InputState Mouse(Vector2 point, bool down, bool tap = false)
+    private static InputState Mouse(Vector2 point, bool down, bool tap = false, bool focus = true)
     {
         var keys = new HashSet<Key>();
         var left = new HashSet<MouseButton> { MouseButton.Left };
         var idle = new HashSet<MouseButton>();
         return new(keys, keys, keys, down ? left : idle, tap ? left : idle, point, Vector2.Zero, 0, 400, 240,
-            mouseReleased: tap ? left : idle);
+            windowFocused: focus, mouseReleased: tap ? left : idle);
     }
 }

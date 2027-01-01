@@ -1462,7 +1462,8 @@ ThemeDraw.Box(batch, footer, "window.footer");
 Use two to six localized options for a segmented choice. Set `TabBarItem.Icon` to a theme icon name to place it
 before the caption in themed tabs. A list with a theme reserves the scrollbar
 under the same geometry used for rows. Drag its thumb or press the track to page. Set `ListRow.ValueStyleName`
-to select the value's text style. It defaults to `text.number`.
+to select the value's text style. It defaults to `text.number`. Keep each `ListRow` instance across frames
+so its updated pointer state is available when it draws.
 
 ```csharp
 var choice = new TabBar([Strings.First, Strings.Second], font, choiceBounds) { StyleName = "segment" };
@@ -1501,7 +1502,8 @@ ThemeDraw.Label(batch, captionBounds, "portrait", WidgetState.Selected, Strings.
 A themed title uses the `window.title` gap between the readout and close button. Themed chat puts bare timestamps
 in a `chat.time` column and aligns continuation lines under their message. Authors use `text.label` and entries
 without an author use `text.quiet`. The history frame uses the chat style's gap between whole rows.
-The composer spans the chat width below the history. Explicit message and timestamp colours override the theme ink.
+Long author names take a separate line when less than half the row remains, with an ellipsis when needed.
+The composer spans the chat width below the history when it fits. Explicit message and timestamp colours override the theme ink.
 
 ### Theme files
 

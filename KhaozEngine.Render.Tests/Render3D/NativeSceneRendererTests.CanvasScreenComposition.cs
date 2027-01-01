@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Collections.Generic;
 using KhaozEngine.App;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gui;
@@ -7,6 +8,7 @@ using KhaozEngine.Gui.Chat;
 using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Gpu;
+using KhaozEngine.Windowing;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
@@ -25,6 +27,7 @@ public sealed partial class NativeSceneRendererTests
              "styles":{"window.title":{"gap":24},"window.close":{"min":[28,28]},
                        "test.caption":{"text":"text.label","ink":"#ff0000","selected":{"ink":"#ffff00"}},
                        "test.icon":{"text":"text.label","ink":"#ff0000"},
+                       "test.row":{"pressed":{"fill":"#0000ff"}},
                        "test.picture":{"rest":{"content":{"tint":"#ff0000"}}}}}
             """);
         using var surface = new CanvasBatchSurface(device, 390, 300);
@@ -36,8 +39,14 @@ public sealed partial class NativeSceneRendererTests
         var frame = theme.Frame();
         Rect title = PanelFrame.TitleRect(panel, 0, frame);
         Rect close = PanelFrame.CloseRect(panel, 0, frame);
-        var row = new ListRow { Bounds = new(8, 62, 200, 35), Theme = theme, Name = Caption("Label"),
-            Value = Caption("Value"), ValueStyleName = "text.quiet" };
+        var rows = new List<ListRow>
+        {
+            new() { Bounds = new(8, 62, 200, 35), Theme = theme, StyleName = "test.row", Name = Caption("Label"),
+                Value = Caption("Value"), ValueStyleName = "text.quiet" }
+        };
+        var pointer = new Pointer();
+        pointer.Update(OverlayInput(new(40, 75), true));
+        rows[0].Update(pointer);
         var picture = new Rect(220, 10, 130, 78);
         var image = new Rect(230, 16, 24, 24);
         var caption = new Rect(220, 102, 130, 40);
@@ -57,7 +66,7 @@ public sealed partial class NativeSceneRendererTests
             batch.Begin();
             PanelFrame.DrawTitle(batch, font, surface.White, panel, 0, Caption("Title"), Caption("MMMM"),
                 showClose: true, metrics: frame);
-            row.Draw(batch, surface.White, font);
+            rows[0].Draw(batch, surface.White, font);
             ThemeDraw.Picture(batch, picture, "test.picture", WidgetState.Rest,
                 surface.White, new Vector4(0, 0, 1, 1), Color.White, image);
             ThemeDraw.Label(batch, caption, "test.caption", WidgetState.Selected, Caption("Selected"));
@@ -69,7 +78,8 @@ public sealed partial class NativeSceneRendererTests
         byte[] pixels = surface.Read();
         AssertOverlayColor(surface, pixels, "Window readout", title, new Color(0, 1, 0));
         Assert.Equal(0, OverlayPixels(surface, pixels, new(close.X - gap + 1, title.Y, gap - 1, title.Height), 0, 255, 0));
-        AssertOverlayColor(surface, pixels, "List value", row.Bounds, new Color(0, 1, 0));
+        AssertOverlayColor(surface, pixels, "List value", rows[0].Bounds, new Color(0, 1, 0));
+        AssertOverlayColor(surface, pixels, "Indexed list row keeps its press state", rows[0].Bounds, new Color(0, 0, 1));
         AssertOverlayColor(surface, pixels, "Positioned picture", image, new Color(1, 0, 0));
         var outsideImage = new Rect(image.Right, picture.Y, picture.Right - image.Right, picture.Height);
         Assert.Equal(0, OverlayPixels(surface, pixels, outsideImage, 255, 0, 0));

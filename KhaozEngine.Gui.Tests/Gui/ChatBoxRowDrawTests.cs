@@ -5,6 +5,7 @@ using System.Numerics;
 using KhaozEngine.App;
 using KhaozEngine.Gui;
 using KhaozEngine.Gui.Chat;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.Tests.App;
@@ -99,6 +100,48 @@ public sealed class ChatBoxRowDrawTests
         Assert.All(sink.Runs.GetRange(2, sink.Runs.Count - 2),
             run => Assert.Equal((Color)Theme.OrdinaryText, run.Color));
         Assert.Equal(ExpectedRuns(box), Texts(sink));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_long_themed_author_leaves_a_full_line_for_the_message(bool markup)
+    {
+        using var surface = new TreeViewDrawRig();
+        using var theme = WindowTheme.Attach(surface.Batch, new ThemeLibrary(), ThemeLibrary.Plain);
+        theme.BeginFrame(1920, 1080, 0);
+        const string body = "Hello world";
+        var previous = LocalizationContext.Catalog;
+        try
+        {
+            LocalizationContext.Catalog = new DictionaryCatalog().Add("Chat.Rich", "[emphasis]" + body + "[/]");
+            var history = new ChatHistory(8);
+            var author = LocalizedText.Raw(new string('W', 50));
+            history.Add(markup
+                ? new ChatEntry(At(7), "wide", author, MarkupText.Of(new StringId("Chat.Rich")), "wide", ChatEntryKind.Ordinary, false)
+                : new ChatEntry(At(7), "wide", author, LocalizedText.Raw(body), "wide", ChatEntryKind.Ordinary, false));
+            var font = theme.Font("text");
+            var box = new ChatBox(history, new(0, 90, 350, 92), font) { ShowTimestamps = false };
+            box.RefreshLayout(font, Sydney);
+            Assert.Equal(["", body], box.CachedLines);
+        }
+        finally
+        {
+            LocalizationContext.Catalog = previous;
+        }
+    }
+
+    [Fact]
+    public void A_themed_chat_that_cannot_fit_its_composer_keeps_it_closed()
+    {
+        using var surface = new TreeViewDrawRig();
+        using var theme = WindowTheme.Attach(surface.Batch, new ThemeLibrary(), ThemeLibrary.Plain);
+        theme.BeginFrame(1920, 1080, 0);
+        var font = theme.Font("text");
+        var box = new ChatBox(new ChatHistory(8), new(10, 90, 175, 8), font);
+        box.RefreshLayout(font, Sydney);
+        Assert.Equal(0, box.Composer.Bounds.Height);
+        Assert.InRange(box.Composer.Bounds.Y, box.Bounds.Y, box.Bounds.Bottom);
     }
 
     [Fact]

@@ -123,6 +123,7 @@ public sealed partial class MoveToRange
             // Spend this tick once, including suspended flight and supported completion.
             _follower.AdvanceDropTime(dt);
             followerDt = 0f;
+            EndHoldOffTheWay(body);
         }
         if ((!body.Grounded && !swims && _drop is null) || body.Commitment.IsActive || body.JumpBufferRemaining > 0)
             return Hold(RangeMoveStatus.Suspended);
@@ -149,7 +150,8 @@ public sealed partial class MoveToRange
         {
             if (_navigation is null || _navigation.MaxDropMetres == 0 || route.DropTraversal is not { } traversal)
                 return Hold(RangeMoveStatus.UnsupportedTransition);
-            if (_drop is null || _drop.Traversal != traversal) _drop = new ContactDropFollower(_navigation, traversal);
+            NavWorldDrop? pieces = _follower.WorldDrop;
+            if (_drop is null || _drop.Traversal != traversal || _drop.Pieces != pieces) _drop = new(_navigation, traversal, pieces);
             if (TickDrop<TPlanning>(body, tuning, run, dt, context, playerInput, out dropping)) return dropping;
             return Counted(body, Hold(RangeMoveStatus.Following));
         }

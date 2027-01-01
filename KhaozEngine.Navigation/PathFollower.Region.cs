@@ -89,8 +89,9 @@ public sealed partial class PathFollower
             return Arrive();
         }
 
-        // The body only walks a route while the map has the blocks that it was found on.
-        if (typeof(TPlanning) == typeof(IncrementalPlanning) && _path is { IsCurrent: false })
+        // The body only walks a route while the map has the blocks that it was found on. One that runs for an edge has
+        // a hold of its own on those that it still needs, and may be too far out to stop.
+        if (typeof(TPlanning) == typeof(IncrementalPlanning) && _path is { IsCurrent: false } && _drop?.World is not { IsHeld: true })
         {
             LeaveRoute();
             _cooldown = 0f;
@@ -154,7 +155,7 @@ public sealed partial class PathFollower
             _planOriginXz = posXz;
             _index = 0;
             _cooldown = _config.ReplanCooldownSeconds;
-            _drop = null;
+            EndDrop();
         }
 
     FollowRoute:
@@ -216,7 +217,7 @@ public sealed partial class PathFollower
 
     PathFollowOutput Arrive()
     {
-        _drop = null;
+        EndDrop();
         LeaveRoute();
         _freshRegionTerminal = false;
         return new PathFollowOutput { WorldDir = Vector2.Zero, State = PathFollowState.Arrived, ActiveWaypoint = Vector2.Zero, HopStart = Vector2.Zero };

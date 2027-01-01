@@ -474,8 +474,8 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
     const bool indexed = map_trace::environment("KE_MAP_WINDOW_ORACLE_FAMILY_INDEXED") == "1";
     std::uint32_t ordinal = 0;
     if (indexed) {
-        REQUIRE(selector);
-        while (ordinal < kinds && *selector != kind_name(static_cast<map_kind>(ordinal)))
+        const auto wanted = selector.value_or("");
+        while (ordinal < kinds && wanted != kind_name(static_cast<map_kind>(ordinal)))
             ++ordinal;
         REQUIRE(ordinal < kinds);
     }

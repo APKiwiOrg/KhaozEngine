@@ -65,14 +65,14 @@ class ReuseTests(unittest.TestCase):
                         run = ScopedRun({"matrix.rid": rid, "needs.scope.outputs.reuse-objects": json.dumps(allowed)})
                         self.assertEqual(rid in allowed, run.holds(run.condition(restore["if"])))
 
-    def test_a_library_run_fills_a_restore_reuses_and_a_failed_restore_compiles_without_the_cache(self):
+    def test_every_linux_build_runs_the_same_compiler_command_and_only_a_restore_reuses(self):
         for job, _ in self.ROWS:
             build = step(job, "run", "khaoz-native-manylinux bash")
             for library, outcome, mode, options in (
                 (True, "skipped", "fill", ["--objects", "/objects", "--ccache", "/tools/ccache", "--compile-all"]),
                 (False, "success", "reuse", ["--objects", "/objects", "--ccache", "/tools/ccache"]),
-                (False, "failure", "", []),
-                (False, "skipped", "", []),
+                (False, "failure", "compile", ["--objects", "/objects", "--ccache", "/tools/ccache", "--compile-all"]),
+                (False, "skipped", "compile", ["--objects", "/objects", "--ccache", "/tools/ccache", "--compile-all"]),
             ):
                 with self.subTest(job=job, library=library, outcome=outcome):
                     run = ScopedRun({"inputs.native-library": library, "steps.objects.outcome": outcome})

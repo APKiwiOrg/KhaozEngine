@@ -1019,7 +1019,7 @@ jobs:
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-          OBJECTS: ${{ inputs.native-library && 'fill' || steps.objects.outcome == 'success' && 'reuse' || '' }}
+          OBJECTS: ${{ inputs.native-library && 'fill' || steps.objects.outcome == 'success' && 'reuse' || 'compile' }}
           CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
         run: |
           mkdir -p "$RUNNER_TEMP/native-objects"
@@ -1033,11 +1033,11 @@ jobs:
             if command -v "$tool"; then exit 1; fi
           done
           build="$PWD/out/build/$PRESET"
-          objects=()
-          if [[ -n "$OBJECTS" ]]; then objects=(--objects /objects --ccache "$CCACHE_EXE"); fi
-          if [[ "$OBJECTS" == fill ]]; then objects+=(--compile-all); fi
+          # ccache adds an option to each GCC command, and GCC writes it into the debug file. So every build uses ccache.
+          objects=(--objects /objects --ccache "$CCACHE_EXE")
+          if [[ "$OBJECTS" != reuse ]]; then objects+=(--compile-all); fi
           "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS" \
-            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" --without-tests worlddata ${objects[@]+"${objects[@]}"}
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" --without-tests worlddata "${objects[@]}"
           if [[ "$OBJECTS" == fill ]]; then chmod -R a+rX /objects; fi
           cd "$build/source/native"
           "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests --without-tests worlddata
@@ -1423,7 +1423,7 @@ jobs:
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-          OBJECTS: ${{ inputs.native-library && 'fill' || steps.objects.outcome == 'success' && 'reuse' || '' }}
+          OBJECTS: ${{ inputs.native-library && 'fill' || steps.objects.outcome == 'success' && 'reuse' || 'compile' }}
           CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
         run: |
           mkdir -p "$RUNNER_TEMP/native-objects"
@@ -1437,11 +1437,11 @@ jobs:
             if command -v "$tool"; then exit 1; fi
           done
           build="$PWD/out/build/$PRESET"
-          objects=()
-          if [[ -n "$OBJECTS" ]]; then objects=(--objects /objects --ccache "$CCACHE_EXE"); fi
-          if [[ "$OBJECTS" == fill ]]; then objects+=(--compile-all); fi
+          # ccache adds an option to each GCC command, and GCC writes it into the debug file. So every build uses ccache.
+          objects=(--objects /objects --ccache "$CCACHE_EXE")
+          if [[ "$OBJECTS" != reuse ]]; then objects+=(--compile-all); fi
           "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS" \
-            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" ${objects[@]+"${objects[@]}"}
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" "${objects[@]}"
           if [[ "$OBJECTS" == fill ]]; then chmod -R a+rX /objects; fi
           cd "$build/source/native"
           "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests

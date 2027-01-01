@@ -3,6 +3,8 @@
 #include "worlddata/map/space_geometry.hpp"
 #include "worlddata/map/surface_scope.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>

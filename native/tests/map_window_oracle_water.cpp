@@ -5,6 +5,8 @@
 #include "worlddata/map/water_body.hpp"
 #include "worlddata/map/water_scoped.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <doctest/doctest.h>
 
 #include <algorithm>

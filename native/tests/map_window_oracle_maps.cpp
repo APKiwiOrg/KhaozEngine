@@ -11,12 +11,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <iomanip>
 #include <limits>
 #include <numbers>
-#include <numeric>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -338,7 +338,8 @@ void filled(map_rows& map, std::uint32_t seed) {
     const patch_key_view anchor{"floor", first, 0};
     const patch_key_view ledge{"ledge", first + 3, 0};
     std::array<std::int32_t, 4096> slots{};
-    std::iota(slots.begin(), slots.end(), 0);
+    for (std::size_t slot = 0; slot < slots.size(); ++slot)
+        slots[slot] = static_cast<std::int32_t>(slot);
     floor_rows floor(map, {"floor", 1, 1, 100});
     floor_rows shelf(map, {"ledge", 1, 1, 425});
     const auto vertices = chain_vertices(ledge);

@@ -5,6 +5,8 @@
 #include "map_open_folder.hpp"
 #include "worlddata/map/space_geometry.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <doctest/doctest.h>
 
 namespace {

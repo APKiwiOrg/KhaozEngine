@@ -7,6 +7,8 @@
 #include "worlddata/map/surface_scope.hpp"
 #include "worlddata/map/water_polygon.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <doctest/doctest.h>
 
 #include <algorithm>

@@ -6,6 +6,8 @@
 
 #include "worlddata/map/terrain_window.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <doctest/doctest.h>
 
 #include <algorithm>

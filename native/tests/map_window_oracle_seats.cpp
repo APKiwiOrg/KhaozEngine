@@ -6,11 +6,12 @@
 #include "worlddata/map/membership_cold_input.hpp"
 #include "worlddata/map/space_geometry.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <numeric>
 #include <optional>
 #include <string>
 
@@ -55,8 +56,11 @@ std::optional<support_result> raw_support(const scoped_scene& whole, exact_point
     auto full_view = whole.product().bind_building_intent(raw.view());
     const membership_cold_view prepared(full_view);
     const bool named = binding.kind == "Surface";
-    const support_request query{{scope.frame, std::midpoint(scope.minimum.x, scope.maximum.x), position.y.to_single(),
-                                 std::midpoint(scope.minimum.z, scope.maximum.z)},
+    const auto midpoint = [](float low, float high) {
+        return static_cast<float>((static_cast<double>(low) + high) * 0.5);
+    };
+    const support_request query{{scope.frame, midpoint(scope.minimum.x, scope.maximum.x), position.y.to_single(),
+                                 midpoint(scope.minimum.z, scope.maximum.z)},
                                 binding.surface_id,
                                 binding.space_id,
                                 {},

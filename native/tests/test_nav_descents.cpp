@@ -483,18 +483,18 @@ TEST_SUITE("nav_descents") {
         struct named_bytes {
             const char *what, *text;
         };
-        for (const auto& [what, text] : {named_bytes{"a name of wide spaces", "\xc2\xa0\xe3\x80\x80"},
-                                         {"a byte that goes on nothing", "rock\x80"},
-                                         {"a character without its end", "rock\xe2\x82"},
-                                         {"a letter within a character", "\xe2\x82r"},
-                                         {"a zero in two bytes", "\xc0\x80"},
-                                         {"a zero in three bytes", "\xe0\x80\x80"},
-                                         {"half of a pair", "\xed\xa0\x80"},
-                                         {"a character past the last", "\xf4\x90\x80\x80"},
-                                         {"a character of five bytes", "\xf8\x88\x80\x80\x80"},
-                                         {"a byte that is none", "\xff"}}) {
-            refuses(value, what, [&, text = text](auto&, auto& names) { names.owners[0].world = text; });
-            refuses(value, what, [&, text = text](auto&, auto& names) { names.owners[0].local = text; });
+        for (const named_bytes& name : {named_bytes{"a name of wide spaces", "\xc2\xa0\xe3\x80\x80"},
+                                        {"a byte that goes on nothing", "rock\x80"},
+                                        {"a character without its end", "rock\xe2\x82"},
+                                        {"a letter within a character", "\xe2\x82r"},
+                                        {"a zero in two bytes", "\xc0\x80"},
+                                        {"a zero in three bytes", "\xe0\x80\x80"},
+                                        {"half of a pair", "\xed\xa0\x80"},
+                                        {"a character past the last", "\xf4\x90\x80\x80"},
+                                        {"a character of five bytes", "\xf8\x88\x80\x80\x80"},
+                                        {"a byte that is none", "\xff"}}) {
+            refuses(value, name.what, [&](auto&, auto& names) { names.owners[0].world = name.text; });
+            refuses(value, name.what, [&](auto&, auto& names) { names.owners[0].local = name.text; });
         }
         // Letters beside spaces, of two, three and four bytes, and a control character.
         for (const std::string_view text : {" \xc2\xa0r", "\xc3\xa9", "\xe2\x82\xac", "\xf0\x9f\x8c\x8b", "\x01"}) {

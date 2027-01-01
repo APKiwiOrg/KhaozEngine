@@ -66,15 +66,34 @@ public sealed class ThemeReaderRecordTests
             }
             catch (ThemeRefusedException error)
             {
-                ThemeTableRecord.Line(output, "refusal", error.Theme, new
-                {
-                    reason = error.Reason.ToString(), error.File, error.Part, error.Name, error.State, error.Field,
-                    error.Value, error.Line, error.Column, limit = error.Limit?.ToString(), error.Minimum, error.Maximum, error.Found
-                });
+                WriteRefusal(output, error);
             }
             records[i] = output.ToString();
         }
-        return "theme-reader-record-v1\n" + string.Concat(records);
+        return "theme-reader-record-v1\n" + string.Concat(records) + RecordFontRefusals();
+    }
+
+    internal static void WriteRefusal(StringBuilder output, ThemeRefusedException error) =>
+        ThemeTableRecord.Line(output, "refusal", error.Theme, new
+        {
+            reason = error.Reason.ToString(), error.File, error.Part, error.Name, error.State, error.Field,
+            error.Value, error.Line, error.Column, limit = error.Limit?.ToString(), error.Minimum, error.Maximum, error.Found
+        });
+
+    private static string RecordFontRefusals()
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteSmall(ThemeFixture.Main, json =>
+        {
+            ThemeFixture.Set(json, "icons/font", "\"plain\"");
+            ThemeFixture.Set(json, "icons/names/mark", "\"e123\"");
+        });
+        var output = new StringBuilder("case=font/decode\n");
+        WriteRefusal(output, Assert.Throws<ThemeRefusedException>(() => { using var prepared = fixture.Prepare(); }));
+        fixture.WriteRenderableFont();
+        output.Append("case=font/icon\n");
+        WriteRefusal(output, Assert.Throws<ThemeRefusedException>(() => { using var prepared = fixture.Prepare(); }));
+        return output.ToString();
     }
 
     private static string Pack(string expanded)

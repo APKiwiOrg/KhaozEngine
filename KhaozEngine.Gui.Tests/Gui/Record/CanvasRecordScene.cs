@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Text;
 using KhaozEngine.App;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
@@ -12,8 +13,10 @@ using KhaozEngine.Windowing;
 namespace KhaozEngine.Tests.Gui;
 
 internal sealed record CanvasCase(string Name, int Screen, WidgetState State, int Content = 0,
-    bool Focus = false, int Turn = 0, bool Steady = false, bool Reduce = false, bool Motion = false, int Time = 240)
+    bool Focus = false, int Turn = 0, bool Steady = false, bool Reduce = false, bool Motion = false, int Time = 240,
+    ThemePass Pass = ThemePass.Default)
 {
+    internal bool Expanded => Pass != ThemePass.Default;
     internal Rect Box => Content switch
     {
         4 => new(31.25f, 42.5f, 63, 47),
@@ -38,9 +41,11 @@ internal sealed class CanvasRecordScene : IDisposable
     private readonly TreeViewDrawRig _rig = new();
     private readonly TreeViewDrawRig.Framebuffer _target;
     private readonly CanvasRowRecord _record;
+    private readonly UiViewport _points;
+    private readonly DesignViewport _design;
     private StringBuilder? _output;
 
-    internal CanvasRecordScene(CanvasRecordFixture fixture, int screen)
+    internal CanvasRecordScene(CanvasRecordFixture fixture, int screen, ILogger? log = null, bool development = false)
     {
         var size = screen switch
         {
@@ -50,8 +55,11 @@ internal sealed class CanvasRecordScene : IDisposable
             _ => (1920u, 1080u)
         };
         _target = new(size.Item1, size.Item2);
+        _points = new(Width, Height, Width * 2 / 3, Height * 2 / 3);
+        _design = new(Width * 4 / 5, Height * 4 / 5);
+        _design.Update(Width, Height);
         _rig.CommandList.SetFramebuffer(_target);
-        Theme = WindowTheme.Attach(Batch, fixture.Theme.Library, ThemeFixture.Main);
+        Theme = new WindowTheme(Batch, fixture.Theme.Library, ThemeFixture.Main, log, development);
         Theme.BeginFrame(Width, Height, 0);
         Theme.PendingPreparation?.GetAwaiter().GetResult();
         Theme.BeginFrame(Width, Height, 0);
@@ -70,7 +78,7 @@ internal sealed class CanvasRecordScene : IDisposable
     internal SpriteBatch Batch => _rig.Batch;
     internal Texture2D White => _rig.White;
     internal WindowTheme Theme { get; }
-    internal SpriteFont Font => Theme.Font("text");
+    internal SpriteFont Font => Theme.Font("text", Case.Pass);
     internal CanvasCase Case { get; private set; } = null!;
     internal int Rows => _record.Rows;
     internal InputState FrameInput { get; private set; } = default!;
@@ -81,7 +89,7 @@ internal sealed class CanvasRecordScene : IDisposable
         _record.BeginCase();
         Theme.SteadyGlow = Case.Steady;
         Theme.ReduceMotion = Case.Reduce;
-        Theme.BeginFrame(Width, Height, 0);
+        Prepare(0);
         output.Append("case=").Append(Case.Name).Append("\tscreen=").Append(Width).Append('x').Append(Height).Append('\n');
         _output = output;
         try { scene(this); }
@@ -122,11 +130,24 @@ internal sealed class CanvasRecordScene : IDisposable
 
     internal void At(double time, Action draw)
     {
-        Theme.BeginFrame(Width, Height, time);
+        Prepare(time);
         Batch.NewFrame(_rig.CommandList, Width, Height);
-        Batch.Begin(SamplerMode.Linear);
+        if (Case.Pass is ThemePass.Points or ThemePass.Design)
+        {
+            IDesignViewport viewport = Case.Pass == ThemePass.Points ? _points : _design;
+            var offset = Matrix4x4.CreateTranslation(10.25f / viewport.ScaleX, 6.5f / viewport.ScaleY, 0);
+            Batch.Begin(viewport, offset, SamplerMode.Linear);
+        }
+        else Batch.Begin(SamplerMode.Linear);
         draw();
         Batch.End();
+    }
+
+    private void Prepare(double time)
+    {
+        if (Case.Expanded)
+            ((IFrameTheme)Theme).Prepare(Width, Height, time, 1, _points.ScaleX, _design.ScaleX);
+        else Theme.BeginFrame(Width, Height, time);
     }
 
     internal void Before(double time, Action draw)

@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gui.Styles;
 using Xunit;
@@ -69,9 +70,15 @@ public sealed class CanvasWidgetRecordTests
         {
             var (name, visual, focus, turn) = States[state];
             int pair = state + content;
-            yield return new($"{name}/{content}", pair % 4, visual, content, focus, turn,
+            var baseline = new CanvasCase($"{name}/{content}", pair % 4, visual, content, focus, turn,
                 Steady: pair % 3 == 1, Reduce: pair % 3 == 2, Motion: state % 2 != 0,
                 Time: content % 2 == 0 ? 240 : 480);
+            yield return baseline;
+            if ((state + 3 * content) % 4 == 0)
+            {
+                ThemePass pass = (state + content / 2) % 2 == 0 ? ThemePass.Points : ThemePass.Design;
+                yield return baseline with { Name = $"{baseline.Name}/{pass}", Screen = (state / 2 + content) % 4, Pass = pass };
+            }
         }
     }
 
@@ -102,10 +109,7 @@ public sealed class CanvasWidgetRecordTests
     public void The_record_theme_exercises_the_reader_field_vocabulary()
     {
         using var source = CanvasRecordFixture.Open("theme.json");
-        using var reader = new StreamReader(source);
-        string theme = reader.ReadToEnd();
-        var used = Regex.Matches(theme, "\"([^\"]+)\"\\s*:")
-            .Select(match => match.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        var theme = JsonNode.Parse(source)!.AsObject();
         HashSet<string> fields = ["format", "extends", "colors", "sizes", "compact", "fonts", "icons", "pictures", "texts", "styles"];
         var parserFiles = new[] { "StyleReader.cs", "ThemeDocumentReader.cs", "ThemeMotion.cs", "ThemePulse.cs" };
         foreach (var state in Enum.GetValues<StyleState>()) fields.Add(StyleStates.Name(state));
@@ -115,7 +119,40 @@ public sealed class CanvasWidgetRecordTests
             foreach (Match match in Regex.Matches(rules, "case \"([^\"]+)\""))
                 fields.Add(match.Groups[1].Value);
         }
-        Assert.Empty(fields.Except(used).Order(StringComparer.Ordinal));
+        using var fixture = new CanvasRecordFixture();
+        foreach (var (parent, name) in VocabularyPlaces(theme).ToArray())
+        {
+            if (!fields.Contains(name)) continue;
+            JsonNode? value = parent[name];
+            parent[name] = null;
+            try
+            {
+                fixture.Theme.WriteTheme(theme);
+                _ = ThemeReader.Read(fixture.Theme.Library, ThemeFixture.Main);
+            }
+            catch (ThemeRefusedException error) when (error.Reason == ThemeRefusal.ValueKind)
+            {
+                fields.Remove(name);
+            }
+            finally { parent[name] = value; }
+        }
+        Assert.Empty(fields.Order(StringComparer.Ordinal));
+    }
+
+    private static IEnumerable<(JsonObject Parent, string Name)> VocabularyPlaces(JsonNode? node)
+    {
+        if (node is JsonObject values)
+        {
+            foreach (var (name, value) in values)
+            {
+                yield return (values, name);
+                foreach (var place in VocabularyPlaces(value)) yield return place;
+            }
+        }
+        else if (node is JsonArray list)
+            foreach (JsonNode? entry in list)
+            foreach (var place in VocabularyPlaces(entry))
+                yield return place;
     }
 
     [Fact]

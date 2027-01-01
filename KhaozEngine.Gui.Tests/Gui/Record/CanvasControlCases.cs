@@ -22,7 +22,7 @@ internal static partial class CanvasWidgetCases
             bounds = bounds with { Width = s.Theme.PartFont(Style, ThemePass.Default).Measure(c.Text.Resolve()).X
                 + 8 * s.Theme.Factor - (c.Content == 4 ? 0 : 1) };
         var button = new Button(bounds, c.Text, s.Font)
-        { StyleName = Style, Enabled = c.Enabled, Selected = c.Selected, Opacity = c.Opacity, LabelScale = c.TextScale };
+        { StyleName = c.Expanded ? "record.mix" : Style, Enabled = c.Enabled, Selected = c.Selected, Opacity = c.Opacity, LabelScale = c.TextScale };
         s.Draw(() => button.Draw(s.Batch, s.White), p => button.Update(p), bounds);
     }
 
@@ -51,14 +51,41 @@ internal static partial class CanvasWidgetCases
     {
         var c = s.Case;
         var slider = new Slider(c.Box, c.Selected ? .75f : .375f) { Enabled = c.Enabled, Opacity = c.Opacity };
-        s.Draw(() => slider.Draw(s.Batch, s.White), p => slider.Update(p));
+        var input = new InputManager();
+        s.Draw(() => slider.Draw(s.Batch, s.White), p =>
+        {
+            if (c.Expanded)
+            {
+                input.Update(s.FrameInput);
+                slider.Update(input, c.Focus);
+            }
+            else slider.Update(p);
+        });
     }
 
     internal static void ProgressBar(CanvasRecordScene s)
     {
         var c = s.Case;
         var bar = new ProgressBar(c.Box, c.Content == 2 ? 0 : c.Selected ? 1 : .375f) { StyleName = Style };
-        s.Draw(() => bar.Draw(s.Batch, s.White, s.Font));
+        void Draw() => bar.Draw(s.Batch, s.White, s.Font);
+        if (!c.Expanded)
+        {
+            s.Draw(Draw);
+            return;
+        }
+        bar.OverlayText = Text("Charge");
+        bar.FillDirection = (FillDirection)(c.Content % 4);
+        bar.FollowLoss = true;
+        bar.Fraction = .875f;
+        s.Before(0, Draw);
+        bar.Fraction = .375f;
+        s.Before(100, Draw);
+        s.At(145, Draw);
+        s.At(205, Draw);
+        bar.FollowLoss = false;
+        bar.Fraction = (c.Content % 3) switch { 0 => 0f, 1 => 1f, _ => 1.25f };
+        bar.SegmentCount = c.Content == 4 ? 4 : 0;
+        s.At(250, Draw);
     }
 
     internal static void TextInput(CanvasRecordScene s)
@@ -67,9 +94,10 @@ internal static partial class CanvasWidgetCases
         var field = new TextInput(c.Box, s.Font)
         {
             StyleName = Style, PlaceholderContent = c.Text, TextScale = c.TextScale, Opacity = c.Opacity,
-            Text = c.Focus ? "Edit me" : "", PrefixContent = c.Icon ? Text("Find ") : default,
+            Text = c.Expanded ? "Letter \U0001F642 beside the edge \U0001F642" : c.Focus ? "Edit me" : "",
+            PrefixContent = c.Icon ? Text("Find ") : default,
         };
-        if (c.Focus) field.Focus();
+        if (c.Focus || c.Expanded) field.Focus();
         s.Draw(() => field.Draw(s.Batch, s.White), p => field.Update(p, s.FrameInput, 0));
     }
 
@@ -78,6 +106,25 @@ internal static partial class CanvasWidgetCases
         var c = s.Case;
         var area = new TextArea(c.Box, s.Font, s.Font)
         { StyleName = Style, PlaceholderContent = c.Text, TextScale = c.TextScale };
+        if (c.Expanded)
+        {
+            area.SetText("First\nA\U0001F642B beside the edge \U0001F642\nLast");
+            area.Focus();
+            var point = new Vector2(c.Box.X + 33, c.Box.Y + 32);
+            var pointer = new Pointer();
+            s.Before(0, () => area.Draw(s.Batch, s.White));
+            s.At(100, () => Advance(true));
+            s.At(130, () => Advance(false));
+            return;
+
+            void Advance(bool pressed)
+            {
+                var state = s.Input(point, down: pressed, edge: pressed);
+                pointer.Update(state);
+                area.Update(pointer, state, 0);
+                area.Draw(s.Batch, s.White);
+            }
+        }
         if (c.Focus) { area.SetText("First\nSecond"); area.Focus(); }
         s.Draw(() => area.Draw(s.Batch, s.White), p => area.Update(p, s.FrameInput, 0));
     }
@@ -86,8 +133,23 @@ internal static partial class CanvasWidgetCases
     {
         var c = s.Case;
         var field = new NumberField(c.Box, c.Selected ? -18.375f : 12.25f)
-        { StyleName = Style, Enabled = c.Enabled, Opacity = c.Opacity };
+        { StyleName = Style, Enabled = c.Expanded || c.Enabled, Opacity = c.Opacity };
         var input = new InputManager();
+        if (c.Expanded)
+        {
+            var point = new Vector2(c.Box.X + 24, c.Box.Y + 19);
+            s.Before(0, () => field.Draw(s.Batch, s.White, s.Font));
+            s.Before(60, () => Advance(s.Input(point, down: true, edge: true)));
+            s.At(90, () => Advance(s.Input(point)));
+            return;
+
+            void Advance(InputState state)
+            {
+                input.Update(state);
+                field.Update(input, 0);
+                field.Draw(s.Batch, s.White, s.Font);
+            }
+        }
         s.Draw(() => field.Draw(s.Batch, s.White, s.Font), _ =>
         {
             input.Update(s.FrameInput);

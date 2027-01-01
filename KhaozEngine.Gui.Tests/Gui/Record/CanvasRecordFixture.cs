@@ -24,6 +24,7 @@ internal sealed class CanvasRecordFixture : IDisposable
         Picture("tile", 12, 8, 1);
         Picture("iron", 18, 18, 2);
         Picture("flare", 12, 4, 3);
+        Picture("badge", 12, 8, 4);
     }
 
     internal static Stream Open(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceRoot + name)

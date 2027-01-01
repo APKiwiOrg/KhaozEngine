@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using KhaozEngine.Gui.Styles;
+using KhaozEngine.Imaging;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gui;
@@ -34,7 +35,7 @@ public sealed class ThemeAtlasRecordTests
             using var data = assembly.GetManifestResourceStream(name)!;
             size += data.Length;
         }
-        Assert.InRange(size, 1, 400_000);
+        Assert.InRange(size, 1, 600_000);
     }
 
     private static string Record(Theme theme, float[] scales)
@@ -44,23 +45,63 @@ public sealed class ThemeAtlasRecordTests
         {
             var output = new StringBuilder();
             output.Append("case=scale/").Append(RecordBits.Float(scale)).Append('\n');
-            ThemeAtlasData atlas = ThemeAtlasData.Build(theme, scale);
-            Assert.Equal(new[] { "flare", "iron", "tile" },
-                atlas.Images.Select(image => image.Picture.Name).Order(StringComparer.Ordinal));
-            for (int page = 0; page < atlas.Pages.Length; page++)
-            {
-                ThemeAtlasPixels pixels = atlas.Pages[page];
-                ThemeTableRecord.Line(output, "page", Convert.ToString(page, System.Globalization.CultureInfo.InvariantCulture)!,
-                    new { pixels.Width, pixels.Height, sha256 = Convert.ToHexString(SHA256.HashData(pixels.Pixels)) });
-            }
-            foreach (ThemeAtlasImage image in atlas.Images.OrderBy(value => value.Picture.Name, StringComparer.Ordinal))
-                WriteImage(output, atlas.Pages[image.Page], image);
+            WriteAtlas(output, ThemeAtlasData.Build(theme, scale), crop: true);
             cases.Add(scale, output.ToString());
         }
-        return "theme-atlas-record-v1\n" + string.Concat(cases.Values);
+        var advanced = new StringBuilder();
+        RecordPacking(advanced);
+        return "theme-atlas-record-v1\n" + string.Concat(cases.Values) + advanced;
     }
 
-    private static void WriteImage(StringBuilder output, ThemeAtlasPixels page, ThemeAtlasImage image)
+    private static void RecordPacking(StringBuilder output)
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteSmall(ThemeFixture.Main, json =>
+        {
+            ThemeFixture.Set(json, "pictures/a", """{"file":"a.png","density":1}""");
+            ThemeFixture.Set(json, "pictures/b", """{"file":"b.png","density":1}""");
+        });
+        byte[] png = PngWriter.Encode(new byte[26 * 26 * 4], 26, 26);
+        fixture.WriteFile("a.png", png);
+        fixture.WriteFile("b.png", png);
+        Theme theme = fixture.Read();
+        foreach (var (name, scale, side) in new[]
+        {
+            ("another-page", 1f, 32),
+            ("grow", 1.5f, 64),
+            ("above-density", 3f, 64),
+        })
+        {
+            output.Append("case=").Append(name).Append('\n');
+            WriteAtlas(output, ThemeAtlasData.Build(theme, scale, side), crop: false);
+        }
+
+        RecordRefusal(output, "capacity", () => ThemeAtlasData.Build(theme, 1, 16));
+        fixture.WriteFile("a.png", ThemeFixture.PngStart(26, 26));
+        RecordRefusal(output, "decode", () => ThemeAtlasData.Build(theme, 1));
+        fixture.WriteFile("a.png", PngWriter.Encode(new byte[4], 1, 1));
+        RecordRefusal(output, "changed-dimensions", () => ThemeAtlasData.Build(theme, 1));
+    }
+
+    private static void RecordRefusal(StringBuilder output, string name, Action draw)
+    {
+        output.Append("case=").Append(name).Append('\n');
+        ThemeReaderRecordTests.WriteRefusal(output, Assert.Throws<ThemeRefusedException>(draw));
+    }
+
+    private static void WriteAtlas(StringBuilder output, ThemeAtlasData atlas, bool crop)
+    {
+        for (int page = 0; page < atlas.Pages.Length; page++)
+        {
+            ThemeAtlasPixels pixels = atlas.Pages[page];
+            ThemeTableRecord.Line(output, "page", Convert.ToString(page, System.Globalization.CultureInfo.InvariantCulture)!,
+                new { pixels.Width, pixels.Height, sha256 = Convert.ToHexString(SHA256.HashData(pixels.Pixels)) });
+        }
+        foreach (ThemeAtlasImage image in atlas.Images.OrderBy(value => value.Picture.Name, StringComparer.Ordinal))
+            WriteImage(output, atlas.Pages[image.Page], image, crop && image.Picture.Name is "flare" or "iron" or "tile");
+    }
+
+    private static void WriteImage(StringBuilder output, ThemeAtlasPixels page, ThemeAtlasImage image, bool crop)
     {
         int[][] rectangles = image.Frames.Select(uv => new[]
         {
@@ -72,7 +113,7 @@ public sealed class ThemeAtlasRecordTests
             image.Page, rectangles, margins = RecordBits.Four(image.Layout.Margins), cuts = RecordBits.Four(image.Layout.Cuts),
             layout = Layout(image.Layout), raster = image.Raster is { } raster ? Layout(raster) : null,
             tone = RecordBits.Four(image.Tone),
-            rgba = Crop(page, rectangles[0])
+            rgba = crop ? Crop(page, rectangles[0]) : null
         });
     }
 

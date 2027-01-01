@@ -12,6 +12,11 @@ internal static partial class CanvasWidgetCases
     {
         var c = s.Case;
         var gui = new GuiSurface(s.White) { ButtonStyleName = Style, IconButtonStyleName = Style };
+        if (c.Expanded)
+        {
+            gui.IconAtlas = new IconAtlas();
+            gui.IconAtlas.Register("gear", s.White, Full);
+        }
         var pointer = new Pointer();
         s.Draw(() =>
         {
@@ -22,7 +27,7 @@ internal static partial class CanvasWidgetCases
             gui.Label(s.Font, c.Box, c.Text, Vector4.One);
             gui.Button(s.Font, c.Box with { Y = c.Box.Bottom + 8 }, c.Text, GuiStyle.Default, c.Enabled, c.Selected, c.TextScale);
             gui.IconButton(new(140, 124, 54, 42), "mark", GuiStyle.Default, c.Enabled, c.Selected);
-            gui.StatChip(new(200, 124, 166, 42), "mark", c.Text, Text("42"), s.Font, GuiStyle.Default);
+            gui.StatChip(new(200, 124, 166, 42), c.Expanded ? "gear" : "mark", c.Text, Text("42"), s.Font, GuiStyle.Default);
         }, p => pointer = p);
     }
 
@@ -31,10 +36,11 @@ internal static partial class CanvasWidgetCases
         var c = s.Case;
         s.Draw(() =>
         {
+            string style = c.Expanded ? "record.mix" : Style;
             if (c.Turn == 0)
-                ThemeDraw.Box(s.Batch, c.Box, Style, c.State, c.Focus, c.Opacity);
+                ThemeDraw.Box(s.Batch, c.Box, style, c.State, c.Focus, c.Opacity);
             else
-                ThemeDraw.Box(s.Batch, c.Box, Style, new WidgetBlend(
+                ThemeDraw.Box(s.Batch, c.Box, style, new WidgetBlend(
                     c.Turn > 0 ? WidgetState.Rest : WidgetState.Hover,
                     c.Turn > 0 ? WidgetState.Hover : WidgetState.Rest, 1f / 3), c.Focus, c.Opacity);
         });

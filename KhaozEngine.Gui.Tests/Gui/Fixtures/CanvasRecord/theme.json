@@ -8,7 +8,9 @@
   "pictures": {
     "tile": { "file": "tile.png", "parts": 3, "cut": [2, 0, 3, 0], "middle": "repeat" },
     "iron": { "file": "iron.png", "density": 2, "parts": 9, "cut": [2, 3, 4, 5], "over": [1, 2, 3, 4] },
-    "flare": { "file": "flare.png", "frames": { "count": 3, "columns": 3, "per.second": 6 } }
+    "flare": { "file": "flare.png", "frames": { "count": 3, "columns": 3, "per.second": 6 } },
+    "chip": { "file": "tile.png" },
+    "badge": { "file": "badge.png" }
   },
   "texts": {
     "text": { "font": "primary", "size": "$em", "line": 1.25, "spacing": 0.5, "thicken": 0.25, "color": "#faf2d4",
@@ -41,10 +43,21 @@
       "selected": { "fill": { "from": "centre", "stops": [[0, "$gold"], [1, "$navy"]] } }
     },
     "window": { "parent": "record.button", "steps": { "come": 120, "from": [12, 8], "go": 90 } },
+    "record.mix": { "parent": "record.button", "change": 75,
+      "rest": { "picture": "chip", "cover": { "name": "tile", "at": "bottom" },
+        "light": "flare", "border": { "width": 1, "color": "$navy" } },
+      "hover": { "picture": "badge", "cover": { "name": "iron", "at": "top" },
+        "light": { "name": "tile", "at": "top" }, "border": { "width": 3, "color": "$gold" } }
+    },
     "window.title": { "parent": "box", "min": [20, 26], "pad": [9, 2, 7, 2] },
     "keycap": { "parent": "box", "pad": [3, 1, 3, 1], "min": [40, 32] },
     "field.hint": { "parent": "box", "ink": "#9da9bd" },
     "field.caret": { "parent": "box", "min": [2, 0], "rest": { "fill": "$gold" } },
+    "field.selection": { "parent": "box", "rest": { "fill": "$blue" } },
+    "bar.loss": { "parent": "box", "change": 120, "rest": { "fill": "#b13446" } },
+    "bar.front": { "parent": "box", "min": [4, 4], "rest": { "fill": "$gold", "light": "flare" } },
+    "scrollbar": { "parent": "box", "min": [11, 0], "pad": 1 },
+    "scrollbar.thumb": { "parent": "record.button", "min": [8, 18], "pad": 1 },
     "slot.amount": { "parent": "box", "pad": [3, 0, 3, 0], "text": "slot.count" },
     "slot": { "parent": "record.button", "pad": 2 },
     "slot.empty": { "parent": "box", "pad": 2 },

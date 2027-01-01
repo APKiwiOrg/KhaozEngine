@@ -7,6 +7,7 @@ using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Markers;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
@@ -157,7 +158,8 @@ internal static class MapSceneAcquisition
             using var inputPreparation = admission.BeginPreparation();
             admission.ReserveBytes(checked(4096L + 128L * owners.Count + 128L * nativeNeeded.Count));
             var input = Merge(data, owners.Select(id => data.Owners[id]).ToArray());
-            var (acquiredNative, nativeOwnership, nativeDigests) = AcquireNativeOwned(data, nativeNeeded, admission, scope.Surfaces.Limits, waterDependencies);
+            var (acquiredNative, nativeOwnership, nativeDigests, nativeHeld) = AcquireNativeOwned(data, nativeNeeded, admission, scope.Surfaces.Limits, waterDependencies,
+                [physical, .. (foliageRequest?.Seats ?? []).Select(s => s.WorldRectangle())]);
             int acquiredPatchCount = acquiredNative.Patches.Count;
             foreach (var patch in acquiredNative.Patches) input.Surfaces.Patches.Add(patch.Key, patch.Value);
             foreach (var surface in acquiredNative.Refs.Where(s => s.Role == MapSurfaceRole.PaintOverride))
@@ -172,6 +174,7 @@ internal static class MapSceneAcquisition
             {
                 NativeResourceTransforms = (input.NativeResourceTransforms ?? []).Concat(rootTransforms).DistinctBy(t => (t.Kind, t.OwnerId)).ToArray(),
                 PatchDigests = nativeDigests,
+                Held = nativeHeld,
             };
             // The input keeps selected patch payloads. The copied native-set metadata has no further consumer.
             nativeOwnership.Release(MapSceneInventory.SurfaceMetadata(acquiredNative));
@@ -268,18 +271,36 @@ internal static class MapSceneAcquisition
 
     internal static MapSurfaceSet AcquireNative(MapSceneData data, IReadOnlySet<MapPatchKey> needed, MapSceneAdmission admission, MapQueryLimits queries)
         => AcquireNativeOwned(data, needed, admission, queries).Surfaces;
-    static (MapSurfaceSet Surfaces, MapPreparationReservation Ownership, MapPatchDigests Digests) AcquireNativeOwned(MapSceneData data,
-        IReadOnlySet<MapPatchKey> needed, MapSceneAdmission admission, MapQueryLimits queries, MapWaterDependencyStore? dependencies = null)
+    static (MapSurfaceSet Surfaces, MapPreparationReservation Ownership, MapPatchDigests Digests, MapHeldRecords Held) AcquireNativeOwned(MapSceneData data,
+        IReadOnlySet<MapPatchKey> needed, MapSceneAdmission admission, MapQueryLimits queries, MapWaterDependencyStore? dependencies = null,
+        IReadOnlyList<MapExactRect>? windows = null)
     {
         using var preparation = admission.BeginPreparation();
         dependencies?.BeginNativePass();
         preparation.Reserve(128);
         var surfaces = new MapSurfaceSet();
         var digests = new MapPatchDigests();
+        var held = new MapHeldRecords();
         var refs = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var key in needed.Order())
+        foreach (var key in needed.Order()) Take(key);
+        // A ring can reach over ground of the scene where no patch lies. The patch that stores it is needed then.
+        // The window over a patch holds it whole, so no patch is asked for twice.
+        var asked = needed.ToHashSet();
+        while (surfaces.Patches.Values.FirstOrDefault(ReachesIn) is { } patch && asked.Add(patch.Key)) Take(patch.Key);
+        var resultOwnership = preparation.Complete(new MapSceneInventory().Surfaces(surfaces));
+        return (surfaces, resultOwnership, digests, held);
+
+        bool ReachesIn(MapSurfacePatch patch) => windows is not null && !held.AllOf(patch.Key) && patch.Records.OfType<MapPrismDomain>().Any(Lies);
+        bool Lies(MapPrismDomain ring)
         {
-            if (surfaces.Patches.ContainsKey(key)) continue;
+            var pose = data.NativePoseByKey.GetValueOrDefault((MapPrefabChildKind.Record, ring.Id))?.Transform;
+            var outline = MapEffectiveGeometry.Outline(pose is { } transform ? new MapResourceTransform(transform) : null, ring).ToArray();
+            return outline.Length != 0 && MapEffectiveGeometry.Bounds(outline) is var bounds && windows!.Any(w => w.Touches(bounds));
+        }
+        void Take(MapPatchKey key)
+        {
+            // An earlier window may have read the patch for one record alone.
+            if (surfaces.Patches.ContainsKey(key) && held.AllOf(key)) return;
             var kept = dependencies?.FindNative(key, queries);
             using var diagnostics = kept is null
                 ? admission.AcquisitionDiagnostics?.Enter(MapAcquisitionStage.NativeQuery, MapAcquisitionCaller.NativeKey) : null;
@@ -311,7 +332,10 @@ internal static class MapSceneAcquisition
                     surfaces.Refs.Add(MapAcquiredFacts.CopySurface(descriptor));
                 }
             foreach (var entry in view.Witness.Present)
-                if (!surfaces.Patches.ContainsKey(entry.Key))
+            {
+                bool known = surfaces.Patches.ContainsKey(entry.Key);
+                preparation.Reserve(held.Add(view, entry.Key, known));
+                if (!known)
                 {
                     preparation.Reserve(64);
                     var patch = view.Patch(entry.Key).Patch!;
@@ -320,9 +344,8 @@ internal static class MapSceneAcquisition
                     // The view verified this digest, and its copy stays in this acquisition's own set.
                     digests.Carry(patch, entry.Value);
                 }
+            }
         }
-        var resultOwnership = preparation.Complete(new MapSceneInventory().Surfaces(surfaces));
-        return (surfaces, resultOwnership, digests);
     }
 
     static MapScopedSurfaces AcquireNativeKey(MapSceneData data, MapPatchKey key, MapSceneAdmission admission, MapQueryLimits queries)

@@ -68,8 +68,8 @@ class window_expansion {
     std::set<record_need, need_order> pending_;
     std::set<record_ref, acquisition_record_order> scheduled_;
     std::set<height_need, need_order> heights_;
-    // A room is of no use without its ring, so the ring waits for its room. Strips and links of placed buildings touch
-    // no patch in any list, so they wait for a chain or an opening that they name.
+    // No list names the ring of a room, or the strips and links of a placed building. So a ring waits for its room, a
+    // strip for its chains, and a link for its openings and portals.
     std::map<record_ref, std::vector<record_ref>, acquisition_record_order> waiting_;
     std::size_t footprints_ = 0;
 };

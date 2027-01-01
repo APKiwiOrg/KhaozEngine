@@ -322,11 +322,37 @@ space_scope point_seat(float x, float z) {
 TEST_CASE("public scene acquisitions reproduce managed window witnesses" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     SUBCASE("cave") { compare_public_windows("cave"); }
+    SUBCASE("ledge") { compare_public_windows("ledge", 24); }
     SUBCASE("river") { compare_public_windows("river"); }
     SUBCASE("rooms") { compare_public_windows("rooms"); }
     SUBCASE("shore") { compare_public_windows("shore"); }
     SUBCASE("stacked") { compare_public_windows("stacked"); }
     SUBCASE("yard") { compare_public_windows("yard", 26); }
+}
+
+TEST_CASE("a far patch that is read for one record refuses no scene" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    std::unique_ptr<open_map> map;
+    std::shared_ptr<const scene_generation> generation;
+    std::size_t cases = 0;
+    for (const auto& line : map_session::lines_of("fixtures/map/scene-windows-far-record.tsv")) {
+        if (line.starts_with("M\t")) {
+            const auto row = columns<3>(line, '\t');
+            map = map_trace::opened(open_map::from_memory(row[2]));
+            generation = capture(*map, row[1]);
+            continue;
+        }
+        const auto row = columns<51>(line, '\t');
+        CAPTURE(row[1]);
+        CAPTURE(row[2]);
+        const window_scope scope(row);
+        const auto acquired = acquire_scene(*map, generation, scope.value);
+        compare_witness(acquired, row);
+        REQUIRE(acquired.scene);
+        compare_product(*acquired.scene, row);
+        ++cases;
+    }
+    CHECK(cases == 9);
 }
 
 TEST_CASE("explicit foliage seats contribute facts without widening the main view" *

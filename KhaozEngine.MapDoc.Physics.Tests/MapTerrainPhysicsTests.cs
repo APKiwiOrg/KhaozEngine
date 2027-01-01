@@ -37,13 +37,13 @@ public class MapTerrainPhysicsTests
         Assert.Equal(1, MapBoundarySurface.ThreadPatchWalks - before);
     }
 
-    /// <summary>One wall takes its upper heights from a ceiling beside the window. Another stands in a patch read for one record, and the window does not hold its chains.</summary>
+    /// <summary>One wall takes its upper heights from a ceiling beside the window, and one hangs far away on a chain that the portal of the window names. A third stands there too, and the window does not hold its chains.</summary>
     [Fact]
     public void AWindow_GivesItsOwnWallsAndNoGroundBesideIt()
     {
         var view = MapScopedSurfaces.Acquire(MapDocumentSurfaceSource.Capture(WindowGroundFixtures.Document()), ScopeFixtures.Around(WorldFrame.Origin, 1, 0.5f, 0.25f), []);
         using var terrain = MapTerrainPhysics.Compile(view, new());
-        string[] mine = [MapTerrainPhysics.PatchChunkPrefix(WindowGroundFixtures.Near), MapTerrainPhysics.StripChunkPrefix("wall")];
+        string[] mine = [MapTerrainPhysics.PatchChunkPrefix(WindowGroundFixtures.Near), MapTerrainPhysics.StripChunkPrefix("wall"), MapTerrainPhysics.StripChunkPrefix("hung")];
         Assert.All(mine, prefix => Assert.Contains(terrain.Chunks, chunk => chunk.ChunkId.StartsWith(prefix, StringComparison.Ordinal)));
         Assert.All(terrain.Chunks, chunk => Assert.Contains(mine, prefix => chunk.ChunkId.StartsWith(prefix, StringComparison.Ordinal)));
     }

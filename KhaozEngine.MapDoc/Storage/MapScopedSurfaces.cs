@@ -166,24 +166,7 @@ public sealed class MapScopedSurfaces
             facts.AddRead(new(entry.Key, MapPatchStatus.Present, entry.Value, digest, null, 0), digest: digest, holdsRecords: true);
         }
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(128L + 256L * context.Surfaces.Patches.Count));
-        var localScope = ResidentScope(facts);
-        var corners = context.Surfaces.Patches.Values.SelectMany(p =>
-        {
-            var surface = context.Surfaces.Refs.Single(s => s.Id == p.Key.SurfaceId);
-            long x = checked(p.Key.SlotX * 64 + p.CellMinX), z = checked(p.Key.SlotZ * 64 + p.CellMinZ);
-            return new[] { MapLatticeAddress.Corner(x, z), MapLatticeAddress.Corner(x + p.Width, z),
-                MapLatticeAddress.Corner(x + p.Width, z + p.Depth), MapLatticeAddress.Corner(x, z + p.Depth) }
-                .Select(a => { var point = surface.Frame.WorldXz(a); return context.Xz(surface.Id, point); });
-        }).ToArray();
-        var frame = corners.Length == 0 ? WorldFrame.Origin : WorldFrame.Nearest(corners[0].X.ToSingle(), corners[0].Z.ToSingle());
-        long ax = (long)frame.X * (long)WorldFrame.Grid, az = (long)frame.Z * (long)WorldFrame.Grid;
-        var scope = localScope with
-        {
-            Limits = queryLimits ?? localScope.Limits,
-            Frame = frame,
-            LocalMin = corners.Length == 0 ? Vector2.Zero : new(Outward(corners.Min(c => c.X.Floor()) - ax, true), Outward(corners.Min(c => c.Z.Floor()) - az, true)),
-            LocalMax = corners.Length == 0 ? Vector2.Zero : new(Outward(corners.Max(c => c.X.Ceiling()) - ax, false), Outward(corners.Max(c => c.Z.Ceiling()) - az, false)),
-        };
+        var scope = Over(context, context.Surfaces.Patches.Values, ResidentScope(facts) with { Limits = queryLimits ?? new() });
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(512L + facts.Surfaces.Sum(s => 128L + 8L * (s.IndoorSpan?.DomainTags.Count ?? 0)) + 128L * facts.Present.Count() +
             64L * (facts.RecordCount + facts.KnownEmpty.Count())));
         var view = new MapScopedSurfaces(new(MapAcquireStatus.Complete, null, facts, "effective:" + context.Digest, context.Digest, 0, 0), scope, new[] { context.Digest },
@@ -191,6 +174,27 @@ public sealed class MapScopedSurfaces
         { EffectiveContext = context, ListsEverySurface = true };
         view.PreparationOwnership = preparation?.Complete(new Scene.MapSceneInventory().View(view));
         return view;
+    }
+    /// <summary>The scope with the rectangle of some patches of a context, each where the context places it.</summary>
+    internal static MapSurfaceScope Over(MapEffectiveContext context, IEnumerable<MapSurfacePatch> patches, MapSurfaceScope scope)
+    {
+        var corners = patches.SelectMany(p =>
+        {
+            var surface = context.Surfaces.Refs.Single(s => s.Id == p.Key.SurfaceId);
+            long x = checked(p.Key.SlotX * 64 + p.CellMinX), z = checked(p.Key.SlotZ * 64 + p.CellMinZ);
+            return new[] { MapLatticeAddress.Corner(x, z), MapLatticeAddress.Corner(x + p.Width, z),
+                MapLatticeAddress.Corner(x + p.Width, z + p.Depth), MapLatticeAddress.Corner(x, z + p.Depth) }
+                .Select(a => { var point = surface.Frame.WorldXz(a); return context.Xz(surface.Id, point); });
+        }).ToArray();
+        if (corners.Length == 0) return scope with { Frame = WorldFrame.Origin, LocalMin = Vector2.Zero, LocalMax = Vector2.Zero };
+        var frame = WorldFrame.Nearest(corners[0].X.ToSingle(), corners[0].Z.ToSingle());
+        long ax = (long)frame.X * (long)WorldFrame.Grid, az = (long)frame.Z * (long)WorldFrame.Grid;
+        return scope with
+        {
+            Frame = frame,
+            LocalMin = new(Outward(corners.Min(c => c.X.Floor()) - ax, true), Outward(corners.Min(c => c.Z.Floor()) - az, true)),
+            LocalMax = new(Outward(corners.Max(c => c.X.Ceiling()) - ax, false), Outward(corners.Max(c => c.Z.Ceiling()) - az, false)),
+        };
     }
     static MapSurfaceScope ResidentScope(MapAcquiredFacts facts)
     {

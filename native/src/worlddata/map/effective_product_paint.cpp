@@ -42,7 +42,14 @@ float outward(std::int64_t value, exact_value anchor, bool lower) {
     return number;
 }
 
-space_scope complete_scope(const fp::FpScope& scope, const map_effective_view& view, const space_query_limits& limits) {
+bool partial_paint(const effective_surface& row) {
+    return row.pose && row.ground.role == static_cast<std::uint8_t>(surface_role::paint_override);
+}
+
+/// The rectangle of all patches, or of the partial paint alone. Paint changes nothing beside its own patches, and a
+/// window over everything would meet ground that the scene read for one record.
+space_scope complete_scope(const fp::FpScope& scope, const map_effective_view& view, const space_query_limits& limits,
+                           bool paint_only) {
     space_scope result{{}, {}, {}, {}, {}, paint_roles, {}, limits};
     if (view.reads.empty())
         return result;
@@ -52,6 +59,8 @@ space_scope complete_scope(const fp::FpScope& scope, const map_effective_view& v
         const auto* surface = view.surface(read.key.surface_id);
         if (!surface)
             reject(refusal(refusal_reason::reference_missing).surface_id(read.key.surface_id));
+        if (paint_only && !partial_paint(*surface))
+            continue;
         surface_slot_rect cells{};
         require_annotation_exact(patch_cells(read.payload->data(), cells));
         const auto pose = surface->pose ? std::optional(pose_of(*surface->pose)) : std::nullopt;
@@ -84,8 +93,7 @@ class paint_target_rows {
   public:
     explicit paint_target_rows(const map_effective_view& view) : view_(view) {
         for (const auto& row : view.surfaces)
-            if (row.pose && row.paint_target &&
-                row.ground.role == static_cast<std::uint8_t>(surface_role::paint_override))
+            if (row.paint_target && partial_paint(row))
                 sources_[*row.paint_target].push_back(&row);
     }
 
@@ -167,7 +175,7 @@ effective_product_paint_result compile_effective_paint(const sealed_effective_co
         std::set<std::string_view, ordinal_less> targets;
         std::set<std::string_view, ordinal_less> discovery;
         for (const auto& row : input.surfaces)
-            if (row.pose && row.ground.role == static_cast<std::uint8_t>(surface_role::paint_override)) {
+            if (partial_paint(row)) {
                 if (!row.paint_target)
                     return refusal(refusal_reason::prefab_paint_target_required).surface_id(row.ground.id);
                 targets.insert(*row.paint_target);
@@ -188,8 +196,9 @@ effective_product_paint_result compile_effective_paint(const sealed_effective_co
         const auto by_id = order_surfaces(complete);
         complete.surfaces_by_id = by_id;
         const fp::FpScope scope;
-        complete.scope = complete_scope(scope, complete, limits);
-        if (const auto* composed = std::get_if<composed_source>(&source)) {
+        const auto* composed = std::get_if<composed_source>(&source);
+        complete.scope = complete_scope(scope, complete, limits, composed != nullptr);
+        if (composed) {
             if (admission)
                 admission->before_scope(complete.scope);
             const std::vector<std::string_view> selected(discovery.begin(), discovery.end());

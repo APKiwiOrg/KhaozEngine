@@ -21,6 +21,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
 {
     [Theory]
     [InlineData("cave")]
+    [InlineData("ledge")]
     [InlineData("river")]
     [InlineData("rooms")]
     [InlineData("shore")]
@@ -42,6 +43,28 @@ public sealed partial class MapSceneAcquisitionTraceTests
                 Window(trace, storage, label, scene, scope, full: (name is "river" or "stacked") && storage == "whole" && label == "all");
         }
         Compare("scene-windows-" + name + ".tsv", trace);
+    }
+
+    /// <summary>A public map with one record in a far patch. The yard also paints its ground with a building.</summary>
+    [Fact]
+    public void Scene_windows_beside_a_far_record()
+    {
+        var trace = new StringBuilder();
+        foreach (var (map, record) in new[]
+        {
+            ("shore", FarRecord.StripOfANearChain), ("yard", FarRecord.ChainOfOtherGround), ("yard", FarRecord.StripOfANearChain),
+            ("shore", FarRecord.StripOfTwoWindows), ("shore", FarRecord.RingWithAPose), ("shore", FarRecord.RingOverNoGround),
+            ("shore", FarRecord.RingMovedOverNoGround), ("shore", FarRecord.LineBehindARow), ("shore", FarRecord.LineBesideTheWindow),
+        })
+        {
+            string json = MapScenesFarPatch.Text(map, record);
+            using var source = MapDocumentSource.FromDocument(MapDocumentFile.LoadText(json));
+            Row(trace, "M", map, json);
+            var assets = MapScenesStorage.ReadAssets(Path.Combine(MapScenesStorage.Fixtures, map), source.Manifest);
+            var result = Window(trace, map, record.ToString(), MapScenesWindow.Open(source, assets), MapScenesFarPatch.Window(record));
+            Assert.True(result.Witness.CompleteForScope);
+        }
+        Compare("scene-windows-far-record.tsv", trace);
     }
 
     static MapDocumentSource Open(string folder, MapDocument doc, string storage)
@@ -72,6 +95,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
                 yield return (channel.ToString(), local with { Channels = channel });
         yield return ("height", local with { Surfaces = local.Surfaces with { MinY = 0, MaxY = 3 } });
         yield return ("rooms", local with { Surfaces = local.Surfaces with { SpaceIds = ["outside", "west/room", "east/room"] } });
+        if (map == "ledge") yield return ("to-the-pier", Scope(-4, -4, 70, 4));
         if (map != "yard") yield break;
         yield return ("moved-pool", MapScenesWindow.MovedPool);
         yield return ("pool-before-move", MapScenesWindow.PoolBeforeMove);

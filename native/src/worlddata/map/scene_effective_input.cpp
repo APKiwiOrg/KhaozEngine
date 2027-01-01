@@ -63,7 +63,8 @@ scene_effective_input make_scene_effective_input(const std::shared_ptr<const sce
             reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Surfaces"));
     backing->geometry->patches.reserve(backing->geometry->payloads.size());
     for (const auto& patch : backing->geometry->payloads) {
-        backing->geometry->patches.push_back({patch.payload.get(), foliage::parse_digest(patch.digest)});
+        const auto* held = patch.held ? &*patch.held : nullptr;
+        backing->geometry->patches.push_back({patch.payload.get(), foliage::parse_digest(patch.digest), held});
         for (const auto& record : patch.payload->data().records)
             append_pose({"Record", record.id});
     }

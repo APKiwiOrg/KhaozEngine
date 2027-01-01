@@ -444,6 +444,41 @@ public sealed class GroundPiecesDropTests
         Assert.Equal(walk.Body.Grounded ? 0UL : 1UL, scene.Pieces.OldBlocks.drops);
     }
 
+    [Theory]
+    [InlineData(SilentWater.Point, false)]
+    [InlineData(SilentWater.Trace, false)]
+    [InlineData(SilentWater.Trace, true)]
+    public void ABodyOnTheGroundWhoseWaterGivesNoAnswerHoldsNothing(SilentWater silent, bool landed)
+    {
+        var water = new SilentWaterField();
+        using var scene = new PiecesDrop(cut: 3, acrossSquares: true, oldBlockBytes: 0, water: water);
+
+        PiecesWalk.Same(Silenced(scene.Whole), Silenced(scene.Pieces.Navigation));
+        Silenced(scene.Pieces.Navigation, () => Assert.Equal(0u, scene.Pieces.Edit(scene.Landing).reason));
+
+        List<WalkTick> Silenced(GroundNavigation map, Action? change = null)
+        {
+            water.Silent = SilentWater.None;
+            PiecesWalk walk = scene.From(Above, map);
+            Assert.Equal(RangeMoveStatus.Dropping, walk.Tick().Status);
+            if (landed)
+            {
+                IntoTheAir(walk);
+                for (int tick = 0; tick < 120 && !walk.Body.Grounded; tick++) walk.Tick();
+            }
+            Assert.True(walk.Body.Grounded);
+            Assert.Equal(landed ? 0f : 4f, walk.Feet.Y, 3);
+
+            water.Silent = silent;
+            if (silent == SilentWater.Point) Assert.Throws<InvalidOperationException>(() => walk.Tick());
+            else Assert.Equal(RangeMoveStatus.Suspended, walk.Mover.Tick(walk.Body, Tuning, Floor, 0.01f, false,
+                PiecesWalk.Dt, scene.Context).Status);
+            change?.Invoke();
+            water.Silent = SilentWater.None;
+            return walk.Go(240);
+        }
+    }
+
     [Fact]
     public void AnEdgeThatBecomesASlopeIsRefusedUntilItIsAnEdgeAgain()
     {

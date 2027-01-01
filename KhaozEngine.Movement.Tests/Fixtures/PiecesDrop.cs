@@ -22,9 +22,11 @@ internal sealed class PiecesDrop : IDisposable
     /// <param name="acrossSquares">Whether the blocks on both sides lie in two files.</param>
     /// <param name="oldBlockBytes">How much the holds may keep.</param>
     /// <param name="roofed">Whether another floor lies over both, at the height of <see cref="Roof"/>.</param>
-    internal PiecesDrop(int cut, bool acrossSquares = false, ulong oldBlockBytes = 1 << 20, bool roofed = false)
+    /// <param name="water">The water around both, or none.</param>
+    internal PiecesDrop(int cut, bool acrossSquares = false, ulong oldBlockBytes = 1 << 20, bool roofed = false,
+        IMovementWaterField? water = null)
     {
-        _scene = new(install: (world, builder) =>
+        _scene = new(water: water, install: (world, builder) =>
         {
             if (roofed) ContactNavigationFixture.Box(world, builder, "roof", new(-8, Roof - 0.5f, -8), new(8, Roof, 8));
         });

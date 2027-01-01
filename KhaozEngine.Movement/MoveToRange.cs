@@ -123,7 +123,6 @@ public sealed partial class MoveToRange
             // Spend this tick once, including suspended flight and supported completion.
             _follower.AdvanceDropTime(dt);
             followerDt = 0f;
-            EndHoldOffTheWay(body);
         }
         if ((!body.Grounded && !swims && _drop is null) || body.Commitment.IsActive || body.JumpBufferRemaining > 0)
             return Hold(RangeMoveStatus.Suspended);

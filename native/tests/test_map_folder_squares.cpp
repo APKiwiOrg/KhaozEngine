@@ -83,7 +83,7 @@ folder_failure failure_of(const std::optional<folder_failure>& answer) {
 TEST_SUITE_BEGIN("map_folder_squares");
 
 TEST_CASE("every row of the public maps is read as it stands") {
-    for (const std::string_view name : {"cave", "river", "rooms", "shore", "stacked", "yard"}) {
+    for (const auto& name : public_maps()) {
         CAPTURE(name);
         const map_files files(name);
         loaded_map map(public_map(name));

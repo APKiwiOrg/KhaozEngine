@@ -4,9 +4,12 @@ using System.Text;
 using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
+using KhaozEngine.Primitives;
+using KhaozEngine.Tests.MapDoc.Scene;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc.Prefabs;
@@ -103,6 +106,29 @@ public sealed class MapPrefabPaintTests
         Assert.Equal(PrefabFixtures.PaintDomainArea(painted), PrefabFixtures.PaintArea(regions));
         Assert.InRange(PrefabFixtures.PaintArea(regions).ToDouble(), 3.999996d, 4.000004d);
         Assert.Equal(regions.Digest, painted.PaintRegions["ground"].Digest);
+    }
+
+    /// <summary>A scene compiles its paint in a window over the painting patches alone. The painted cells are those of the whole map, at a border too.</summary>
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(0, 0, true)]
+    [InlineData(-1, 0, false)]
+    [InlineData(-.5f, .371f, false)]
+    [InlineData(-.5f, .371f, true)]
+    public void PaintBesideABorder_IsInASceneWhatItIsInTheWholeMap(float x, float yaw, bool tiled)
+    {
+        var f = PrefabFixtures.PaintBesideABorder(x, yaw);
+        var whole = MapPrefabResolver.Expand(f.Document, f.Assets).PaintRegions["ground"];
+        using var fixture = new NativeSceneFixture(f.Document, f.Assets);
+        var window = new MapSceneScope(new(WorldFrame.Origin, new(-4, -5), new(4, 0), null, null, Enum.GetValues<MapSurfaceRole>(), null, new()),
+            new(-4, -64, -5, 4, 64, 0), MapSceneChannels.All);
+        var acquired = NativeSceneFixtures.Open(fixture, tiled).Acquire(window);
+        Assert.True(acquired.Status == MapSceneStatus.CompleteForScope, string.Join('|', acquired.Findings));
+        var painted = acquired.Scene!.PaintRegions["ground"];
+        Assert.Equal(whole.Digest, painted.Digest);
+        Assert.Equal(whole.Regions.Select(r => r.Face), painted.Regions.Select(r => r.Face));
+        // Paint that only touches the border leaves the patch on its other side alone.
+        Assert.Equal(x == 0 ? [0L] : [-1L, 0], painted.Regions.Select(r => r.Face.Patch!.Value.SlotX).Distinct().Order());
     }
 
     [Fact]

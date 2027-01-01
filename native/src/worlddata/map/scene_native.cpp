@@ -1,9 +1,11 @@
 #include "scene_native.hpp"
 
 #include "answer_errors.hpp"
+#include "effective_source_geometry.hpp"
 #include "map_text.hpp"
 #include "scene_dependency_store.hpp"
 #include "scene_metadata_bytes.hpp"
+#include "scene_source.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
 
@@ -84,13 +86,58 @@ scene_native_failure failure_of(const scoped_acquisition& acquired) noexcept {
     return {scene_native_status::incomplete, {}};
 }
 
+/// Takes in what a window holds of a patch. A fresh patch has no list yet, and a patch without a list is held whole.
+void take_held(scene_native_patch& patch, const map_effective_view& view, const space_patch_read& read, bool fresh,
+               scene_acquisition_admission::workspace* workspace) {
+    if (!read.aside) {
+        patch.held.reset();
+        return;
+    }
+    if (!fresh && !patch.held)
+        return;
+    held_record_ids ids;
+    for (const auto& record : patch.payload->data().records)
+        if (view.holds(read, record.id) || (patch.held && record_counts(&*patch.held, record.id)))
+            ids.push_back(record.id);
+    std::ranges::sort(ids, ordinal_less{});
+    const auto known = patch.held ? patch.held->size() : 0;
+    if (workspace)
+        workspace->reserve((fresh ? sizeof(held_record_ids) : 0) + sizeof(std::string_view) * (ids.size() - known));
+    patch.held = std::move(ids);
+}
+
+/// A patch that no window has met and that stores a ring over the ground of the scene.
+template <typename Patches>
+std::optional<patch_key_view> ring_over(const scene_native_ground& scene, const Patches& present) {
+    if (scene.windows.empty())
+        return std::nullopt;
+    const fp::FpScope fp;
+    const auto reaches_in = [&](const topology_record& record) {
+        if (!std::holds_alternative<prism_domain>(record.value))
+            return false;
+        std::optional<space_pose> pose;
+        if (const auto* at = scene.poses->pose({"Record", record.id})) {
+            const auto& row = at->pose;
+            pose = {row.x, row.y, row.z, row.yaw_radians, row.scale};
+        }
+        const auto extent = ring_extent(fp, record, pose);
+        return extent &&
+               std::ranges::any_of(scene.windows, [&](const auto& window) { return window.touches(*extent); });
+    };
+    for (const auto& [key, patch] : present)
+        if (patch.held && std::ranges::any_of(patch.payload->data().records, reaches_in))
+            return key;
+    return std::nullopt;
+}
+
 } // namespace
 
 scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> ground, const map_root& root,
                                          std::span<const patch_key_view> needed, const scene_native_limits& limits,
                                          scene_native_work& work, scene_acquisition_admission* shared,
                                          scene_acquisition_admission::workspace* workspace,
-                                         scene_dependency_store* dependencies) noexcept {
+                                         scene_dependency_store* dependencies,
+                                         const scene_native_ground& scene) noexcept {
     using reason = refusal_reason;
     try {
         if (workspace)
@@ -104,8 +151,16 @@ scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> gr
         std::map<patch_key_view, scene_native_patch, surface_detail::key_less> present;
         std::set<std::string_view, ordinal_less> descriptors;
         scene_native_input result{std::move(ground), {}, {}};
-        for (const auto key : keys) {
-            if (present.contains(key))
+        for (std::size_t next = 0;; ++next) {
+            if (next == keys.size()) {
+                const auto ring = ring_over(scene, present);
+                if (!ring)
+                    break;
+                keys.push_back(*ring);
+            }
+            const auto key = keys[next];
+            // An earlier window may have read the patch for one record alone.
+            if (const auto prior = present.find(key); prior != present.end() && !prior->second.held)
                 continue;
             const auto* surface = result.ground->surface(key.surface_id);
             if (!surface)
@@ -174,6 +229,7 @@ scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> gr
                 if (read.status != surface_patch_status::present)
                     continue;
                 if (const auto prior = present.find(read.key); prior != present.end()) {
+                    take_held(prior->second, window.view(), read, false, workspace);
                     if (cached_patches && prior->second.ownership)
                         cached_patches->push_back(prior->second.ownership);
                     continue;
@@ -186,8 +242,11 @@ scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> gr
                 result.retained_payload_bytes += hold.charged_bytes;
                 if (cached_patches && hold.ownership)
                     cached_patches->push_back(hold.ownership);
-                present.emplace(retained_key, scene_native_patch{std::move(hold.ownership), std::move(patch),
-                                                                 std::string(read.digest)});
+                auto& fresh = present
+                                  .emplace(retained_key, scene_native_patch{std::move(hold.ownership), std::move(patch),
+                                                                            std::string(read.digest)})
+                                  .first->second;
+                take_held(fresh, window.view(), read, true, workspace);
             }
             if (dependencies && payloads)
                 dependencies->remember_query(key, profile, kept, kept->retained_bytes(), *payloads,

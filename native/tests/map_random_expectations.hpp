@@ -1,38 +1,9 @@
 #pragma once
 
-#include "map_random_world.hpp"
-
 #include <array>
-#include <cstddef>
-#include <cstdint>
-#include <span>
 #include <string_view>
 
 namespace map_random {
-
-inline constexpr std::string_view page_read_refusal = "AcquisitionIncomplete/MaxPageReads";
-
-struct refused_edit_window {
-    square place;
-    std::string_view reason;
-
-    bool operator==(const refused_edit_window&) const = default;
-};
-
-inline constexpr std::array annex_refusals{refused_edit_window{{0, -1}, page_read_refusal}};
-inline constexpr std::array unpack_refusals{refused_edit_window{{0, -1}, page_read_refusal},
-                                            refused_edit_window{{0, 0}, page_read_refusal}};
-
-struct edit_refusal {
-    std::uint64_t seed;
-    std::size_t edit;
-    std::span<const refused_edit_window> windows;
-};
-
-inline constexpr std::array accepted_edit_refusals{
-    edit_refusal{47, 4, unpack_refusals}, edit_refusal{47, 6, annex_refusals}, edit_refusal{47, 7, annex_refusals},
-    edit_refusal{47, 8, annex_refusals},  edit_refusal{47, 9, annex_refusals}, edit_refusal{47, 10, annex_refusals},
-};
 
 inline constexpr std::array<std::string_view, 4> document_hashes{
     "79276b7bf4dd6dd525d946fa5a01f0d4eb8f53d73638b8c55b7c3b80607bfb04",

@@ -1,0 +1,4 @@
+{"formatVersion":10,"map":"ledge","page":"region","x":0,"z":0}
+{"square":{"x":0,"z":0,"things":["4208444db6460d7dfb6f4f85dd24a2d6d2d4a4f3532b7e738c6b7d130c5d9bbc",1075],"ground":["886653285705895a48c50b36b4ceb7bff4a1812487ae71f0e1d163ddf010c27b",1340],"digests":{"ground":"d1b739fd3b9eb43db2d76e7b57d29986","solid":"1f7d14a7d9e3e4ad6ab70f724045ee75","rooms":"d4f04cefc16bf6402916c2fe195e444b","looks":"df8536d7d2ffae2a826bb88427d2479f","plants":"59a37e7bcc06332a07ef7c5cb16944e8","paint":"0c4340cbc265dd1fba49d74e37436c2d","game":"1bba805dea07c955c3a4b008d8d08d30"},"reach":"93a572a2ab8eba2857713db0fb91708d"}}
+{"square":{"x":1,"z":0,"reach":"6751f9057325c7ee427f811e2d8ce442"}}
+{"end":true}

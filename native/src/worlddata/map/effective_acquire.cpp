@@ -5,14 +5,16 @@
 #include "effective_source_geometry.hpp"
 #include "refusal_error.hpp"
 
+#include <algorithm>
+
 namespace khaoz::worlddata::map {
 namespace {
 
 class posed_window final : public acquisition_window {
   public:
     posed_window(acquisition_identity expected, std::span<const effective_record_pose> poses,
-                 std::span<const space_storey> storeys) noexcept
-        : expected_(expected), poses_(poses), storeys_(storeys) {}
+                 std::span<const space_storey> storeys, std::span<const effective_patch_input> patches) noexcept
+        : expected_(expected), poses_(poses), storeys_(storeys), patches_(patches) {}
 
     void validate_identity(acquisition_identity actual) const override {
         if (actual.snapshot != expected_.snapshot)
@@ -34,17 +36,23 @@ class posed_window final : public acquisition_window {
     }
 
     void publish(map_effective_view& view) const noexcept override { view.has_effective_context = true; }
-    bool places_buildings() const noexcept override { return true; }
     std::span<const space_storey> storeys() const noexcept override { return storeys_; }
 
     std::optional<space_pose> record_pose(std::string_view id) const noexcept override {
         return effective_record_transform(poses_, id);
     }
 
+    const held_record_ids* held(patch_key_view key) const noexcept override {
+        const auto at = std::ranges::lower_bound(patches_, key, surface_detail::key_less{},
+                                                 [](const auto& row) { return row.patch->data().key; });
+        return at != patches_.end() && at->patch->data().key == key ? at->held : nullptr;
+    }
+
   private:
     acquisition_identity expected_;
     std::span<const effective_record_pose> poses_;
     std::span<const space_storey> storeys_;
+    std::span<const effective_patch_input> patches_;
 };
 
 template <typename Source>
@@ -57,7 +65,7 @@ scoped_acquisition_result acquire(const Source& source, const acquisition_reques
         if (effective.asset_sha256.empty())
             effective.asset_sha256 = std::span(&digest, 1);
         return acquire_effective(**opened, effective, {source.snapshot_id(), digest}, source.record_poses(),
-                                 source.storeys());
+                                 source.storeys(), source.patches());
     }
     if (auto* refused = std::get_if<refusal>(&session))
         return std::move(*refused);
@@ -78,13 +86,14 @@ scoped_acquisition_result acquire_effective(const composed_source& source, const
 
 scoped_acquisition_result acquire_effective(acquisition_source& session, const acquisition_request& request,
                                             acquisition_identity expected, std::span<const effective_record_pose> poses,
-                                            std::span<const space_storey> storeys) noexcept {
+                                            std::span<const space_storey> storeys,
+                                            std::span<const effective_patch_input> patches) noexcept {
     auto effective = request;
     if (request.query_policy_version >= 1 && request.build_policy_version >= 1) {
         effective.query_policy_version = 2;
         effective.build_policy_version = 2;
     }
-    return scoped_acquisition::acquire_window(session, effective, posed_window(expected, poses, storeys));
+    return scoped_acquisition::acquire_window(session, effective, posed_window(expected, poses, storeys, patches));
 }
 
 } // namespace khaoz::worlddata::map

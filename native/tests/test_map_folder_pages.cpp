@@ -32,7 +32,7 @@ using namespace khaoz::worlddata::map::test_folder;
 TEST_SUITE_BEGIN("map_folder_pages");
 
 TEST_CASE("the pieces of the public maps give every page byte for byte") {
-    for (const std::string_view name : {"cave", "river", "rooms", "shore", "stacked", "yard"}) {
+    for (const auto& name : public_maps()) {
         CAPTURE(name);
         const auto folder = std::filesystem::path("fixtures/map/format-10") / name;
         const auto written = pages_of(folder, models_of(name));
@@ -221,6 +221,36 @@ TEST_CASE("a name with slashes at any place is found where the writer has put it
     }
 }
 
+TEST_CASE("of two rows with the same name or number the later one is refused") {
+    struct twin {
+        text_change change;
+        /// A part of the row that stands later, in the order of the squares.
+        std::string_view later;
+    };
+    const map_copy copy("yard");
+    const auto models = models_of("yard");
+    constexpr std::string_view first = "pieces/s_-1_-1.things.jsonl", second = "pieces/s_0_-1.things.jsonl";
+    const auto line_of = [](std::string_view text, std::string_view part) {
+        const auto at = text.find(part);
+        REQUIRE(at != std::string_view::npos);
+        return 1 + std::ranges::count(text.substr(0, at), '\n');
+    };
+    for (const auto& [change, later] :
+         {twin{{R"("id":"post")", R"("id":"crate")"}, R"({"placement":{"id":"crate")"},
+          twin{{R"("name":"pond")", R"("name":"green")"}, R"("name":"green")"},
+          twin{{R"("numericId":"117")", R"("numericId":"101")"}, R"("numericId":"101")"}}) {
+        CAPTURE(change.to);
+        const auto before = copy.read(first);
+        copy.write({first, changed(before, change)});
+        const auto answer = pages_of(copy.path(""), models);
+        copy.write({first, before});
+        const auto& failure = refused(answer);
+        CHECK(failure.fault == folder_fault::number_refused);
+        CHECK(folder_path(failure.file) == second);
+        CHECK(failure.line == line_of(copy.read(second), later));
+    }
+}
+
 TEST_CASE("a name and a number stand once in a whole map") {
     const map_copy copy("yard");
     const auto models = models_of("yard");
@@ -236,12 +266,10 @@ TEST_CASE("a name and a number stand once in a whole map") {
         CHECK(failure.number == number);
         CHECK(failure.line.has_value());
     };
-    check({R"("id":"post")", R"("id":"crate")"}, std::nullopt);
     // Two buildings bind it, although one of them is removed.
     check({R"("worldId":"canopy/roof")", R"("worldId":"b/roof")"}, std::nullopt, "pieces/s_0_-1.things.jsonl");
-    // A floor of map.json, and an area of another square.
+    // A floor of map.json.
     check({R"("surface":{"id":"ledge")", R"("surface":{"id":"exterior")"}, std::nullopt);
-    check({R"("name":"pond")", R"("name":"green")"}, std::nullopt);
     check({R"("numericId":"117")", R"("numericId":"116")"}, 116);
     // A removed building keeps this one for another name.
     check({R"("numericId":"117")", R"("numericId":"114")"}, 114);

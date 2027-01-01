@@ -39,6 +39,17 @@ inline std::vector<std::string_view> split(std::string_view text, char mark) {
     return parts;
 }
 
+/// The names of the public maps of format 9. Each of them has its files of format 10 beside it.
+inline std::vector<std::string> public_maps() {
+    std::vector<std::string> names;
+    for (const auto& entry : std::filesystem::directory_iterator("fixtures/map/maps"))
+        if (std::filesystem::exists(entry.path() / "whole.json"))
+            names.push_back(entry.path().filename().string());
+    std::ranges::sort(names);
+    REQUIRE_FALSE(names.empty());
+    return names;
+}
+
 inline std::int32_t number(std::string_view text) {
     std::int32_t value = 0;
     const auto read = std::from_chars(text.data(), text.data() + text.size(), value);

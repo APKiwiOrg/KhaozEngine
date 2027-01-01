@@ -63,18 +63,22 @@ struct name_claim {
     bool left = false;
 };
 
+/// Each one has its place among those found. A stable sort would take a list that fails without a word.
 struct found_name {
     home_row row;
     row_place at;
+    std::size_t place;
     name_claim claim{};
 };
 struct found_number {
     number_entry entry;
     row_place at;
+    std::size_t place;
 };
 struct found_area {
     std::string_view name;
     row_place at;
+    std::size_t place;
 };
 
 int name_order(const id_entry& a, const id_entry& b) {
@@ -164,8 +168,9 @@ class name_finder {
         if (!kept && in_settings(pieces_.settings, kind, id))
             refuse_row(at, folder_fault::number_refused);
         charge(sizeof(found_name));
-        names_.push_back(
-            {{{id, square_, kind, kept}, group.empty() ? canonical_inside(id) : group, !group.empty()}, at});
+        names_.push_back({{{id, square_, kind, kept}, group.empty() ? canonical_inside(id) : group, !group.empty()},
+                          at,
+                          names_.size()});
         names_.back().row.row = row;
     }
 
@@ -174,7 +179,7 @@ class name_finder {
         if (!number)
             refuse_row(at, folder_fault::malformed);
         charge(sizeof(found_number));
-        numbers_.push_back({{number.value_or(0), id, square_, kind, kept}, at});
+        numbers_.push_back({{number.value_or(0), id, square_, kind, kept}, at, numbers_.size()});
     }
 
     void add_things(const square_pieces& things) {
@@ -191,7 +196,8 @@ class name_finder {
         }
         const auto areas = things.of(thing_list::area);
         for (std::size_t at = 0; at < areas.size(); ++at) {
-            const found_area area{canonical_object(areas[at]).at("name"), things.row_of(thing_list::area, at)};
+            const found_area area{canonical_object(areas[at]).at("name"), things.row_of(thing_list::area, at),
+                                  areas_.size()};
             refuse_blank(area.name, area.at);
             charge(sizeof(found_area));
             areas_.push_back(area);
@@ -296,7 +302,10 @@ class name_finder {
 
     /// People and scripts find an area by its name alone, so it stands once in the whole map.
     void check_areas() {
-        std::ranges::stable_sort(areas_, {}, &found_area::name);
+        std::ranges::sort(areas_, [](const found_area& a, const found_area& b) {
+            const auto order = a.name <=> b.name;
+            return order != 0 ? order < 0 : a.place < b.place;
+        });
         const auto twice = std::ranges::adjacent_find(areas_, {}, &found_area::name);
         if (twice != areas_.end())
             refuse_row(std::next(twice)->at, folder_fault::number_refused);
@@ -328,9 +337,10 @@ class name_finder {
 
     std::vector<home_row> sorted_names() {
         // A living name comes before the kept ones, and of those the last one found counts.
-        std::ranges::stable_sort(names_, [](const found_name& a, const found_name& b) {
-            const auto order = name_order(a.row.entry, b.row.entry);
-            return order != 0 ? order < 0 : !a.row.entry.kept && b.row.entry.kept;
+        std::ranges::sort(names_, [](const found_name& a, const found_name& b) {
+            if (const auto order = name_order(a.row.entry, b.row.entry); order != 0)
+                return order < 0;
+            return a.row.entry.kept != b.row.entry.kept ? b.row.entry.kept : a.place < b.place;
         });
         check_claims();
         std::vector<home_row> homes;
@@ -350,12 +360,14 @@ class name_finder {
     }
 
     std::vector<number_entry> sorted_numbers() {
-        std::ranges::stable_sort(numbers_, [](const found_number& a, const found_number& b) {
-            return a.entry.number != b.entry.number ? a.entry.number < b.entry.number : !a.entry.kept && b.entry.kept;
+        std::ranges::sort(numbers_, [](const found_number& a, const found_number& b) {
+            if (a.entry.number != b.entry.number)
+                return a.entry.number < b.entry.number;
+            return a.entry.kept != b.entry.kept ? b.entry.kept : a.place < b.place;
         });
         std::vector<number_entry> numbers;
         numbers.reserve(numbers_.size());
-        for (const auto& [entry, at] : numbers_) {
+        for (const auto& [entry, at, place] : numbers_) {
             if (!may_stand(entry.number))
                 refuse_row(at, folder_fault::number_refused, entry.number);
             const bool again = !numbers.empty() && numbers.back().number == entry.number;

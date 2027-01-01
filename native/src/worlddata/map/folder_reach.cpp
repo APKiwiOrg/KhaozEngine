@@ -99,31 +99,23 @@ class reach_finder {
                 extra_->placement(object, row, pose, square_->place);
             const auto* parts = sources_.object(index_, at);
             std::optional<scene_box> box;
-            outside_things outside;
             if (parts != nullptr)
-                box = whole_box(*parts, outside);
+                box = whole_box(scope_, *parts, places_);
             add({thing_kind::placement, canonical_object(row).at("id")},
                 widened_area(box ? *box
                                  : buildings_.object({object.value, pose, own}, budget_, {extra_, square_->place, {}})),
-                [&] { return digests_->placement(row, outside); });
+                [&] { return digests_->placement(row, parts != nullptr ? followed_by(*parts) : outside_things{}); });
         });
     }
 
-    /// The box of a building or of an object with all that it follows outside, and what the digest takes of that.
-    std::optional<scene_box> whole_box(const standing_parts& parts, outside_things& outside) {
-        auto box = parts.box;
-        const auto cover = [&](const scene_box& part) { box = box ? scene_union(*box, part) : part; };
+    /// What the digest of a building or of an object takes of the things that it follows outside.
+    outside_things followed_by(const standing_parts& parts) {
+        outside_things outside;
         std::map<std::string_view, effective_transform, ordinal_less> floors;
         const auto stand_on = [&](const floor_points& points_by_floor) {
-            for (const auto& [floor, points] : points_by_floor) {
-                // A floor that nobody has places nothing.
-                if (!sources_.has_floor(floor))
-                    continue;
-                const auto pose = sources_.pose("Surface", floor);
-                cover(widened_box({sources_.frame(floor), points, pose}));
-                if (pose)
-                    floors.emplace(floor, *pose);
-            }
+            for (const auto& [name, points] : points_by_floor)
+                if (const auto floor = places_.floor(name); floor && floor->pose)
+                    floors.emplace(name, *floor->pose);
         };
         stand_on(parts.outside);
         for (const auto& name : parts.names)
@@ -132,19 +124,14 @@ class reach_finder {
                 outside.chains.push_back(chain_digest(*chain));
             }
         outside.floors.assign(floors.begin(), floors.end());
-        for (const auto& light : parts.lights) {
-            const auto pose = scene_value(compose_pose(scope_, sources_.seat(light.owner), light.local));
-            cover(light_box(light.position, light.radius, pose));
-        }
-        return box;
+        return outside;
     }
 
     void add_buildings(std::span<const standing_parts> buildings) {
         each(thing_list::instance, [&](std::size_t at, std::string_view row) {
-            outside_things outside;
-            if (const auto box = whole_box(buildings[at], outside))
+            if (const auto box = whole_box(scope_, buildings[at], places_))
                 add({thing_kind::instance, canonical_object(row).at("id")}, widened_area(*box),
-                    [&] { return digests_->instance(row, outside); });
+                    [&] { return digests_->instance(row, followed_by(buildings[at])); });
         });
     }
 
@@ -291,6 +278,17 @@ class reach_finder {
     std::map<const chain_row*, floor_points> ends_;
     /// For the two tables of chains.
     growing_room budget_room_{budget_};
+    const outside_places places_{[this](std::string_view floor) -> std::optional<outside_places::standing_floor> {
+                                     if (!sources_.has_floor(floor))
+                                         return std::nullopt;
+                                     return outside_places::standing_floor{sources_.frame(floor),
+                                                                           sources_.pose("Surface", floor)};
+                                 },
+                                 [this](const standing_parts::outside_name& name) -> const floor_points* {
+                                     const auto* chain = sources_.chain(name);
+                                     return chain != nullptr ? &ends_of(*chain) : nullptr;
+                                 },
+                                 [this](std::string_view owner) { return sources_.seat(owner); }};
     reach_rows found_;
 };
 

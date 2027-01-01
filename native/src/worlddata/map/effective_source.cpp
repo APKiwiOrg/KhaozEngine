@@ -33,7 +33,7 @@ template <typename T, typename Read> lattice_result<T> guarded_effective(const R
 }
 
 struct effective_bound_patch {
-    effective_patch_input input;
+    const effective_patch_input* input;
     membership_rect bounds;
     const effective_surface* surface;
 };
@@ -57,8 +57,8 @@ struct effective_source_data {
 
     const effective_bound_patch* patch(patch_key_view key) const noexcept {
         const auto found = std::ranges::lower_bound(patches, key, surface_detail::key_less{},
-                                                    [](const auto& row) { return row.input.patch->data().key; });
-        return found != patches.end() && found->input.patch->data().key == key ? &*found : nullptr;
+                                                    [](const auto& row) { return row.input->patch->data().key; });
+        return found != patches.end() && found->input->patch->data().key == key ? &*found : nullptr;
     }
 
     const effective_patch_input* context_patch(patch_key_view key) const noexcept {
@@ -106,7 +106,7 @@ class effective_session final : public acquisition_source {
                                     roles_.end() ||
                                 !window.touches(row.bounds))
                                 continue;
-                            const auto key = row.input.patch->data().key;
+                            const auto key = row.input->patch->data().key;
                             reserve(key);
                             selected.push_back(key);
                         }
@@ -192,8 +192,8 @@ class effective_session final : public acquisition_source {
         if (const auto* bounded = data_->patch(key))
             return {std::move(owned),
                     surface_patch_status::present,
-                    std::shared_ptr<const surface_patch>(data_->owner, bounded->input.patch),
-                    std::string(bounded->input.digest),
+                    std::shared_ptr<const surface_patch>(data_->owner, bounded->input->patch),
+                    std::string(bounded->input->digest),
                     {}};
         return {std::move(owned), surface_patch_status::known_empty, {}, {}, {}};
     }
@@ -262,14 +262,18 @@ lattice_result<effective_source> effective_source::build(effective_source_input 
             if (auto error = validate_surface_digest(row.digest))
                 reject(*error);
             const auto& descriptor = lookup(patch.key.surface_id);
-            data->patches.push_back({row, geometry.patch(patch), &descriptor});
+            data->patches.push_back({&row, geometry.patch(patch), &descriptor});
         }
         std::vector<effective_record_extent> records;
         for (const auto& row : data->patches) {
-            const auto& patch = row.input.patch->data();
-            for (const auto& record : patch.records)
+            const auto& patch = row.input->patch->data();
+            for (const auto& record : patch.records) {
+                // The ground that any other record names may not be here.
+                if (!record_counts(row.input->held, record.id))
+                    continue;
                 if (auto bounds = geometry.record(record))
                     records.push_back({{record.id, patch.key}, *bounds});
+            }
         }
         data->index = effective_record_index(std::move(records));
         return effective_source(std::move(data));
@@ -298,5 +302,6 @@ std::span<const effective_record_pose> effective_source::record_poses() const no
 }
 
 std::span<const space_storey> effective_source::storeys() const noexcept { return data_->input.storeys; }
+std::span<const effective_patch_input> effective_source::patches() const noexcept { return data_->input.patches; }
 
 } // namespace khaoz::worlddata::map

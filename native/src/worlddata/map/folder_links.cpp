@@ -215,8 +215,8 @@ class link_reader::work {
         auto next = std::span<const ground_row>(ground_);
         const auto take = [&](const topology_record* record) {
             names_.clear();
-            for (; !next.empty() && next.front().first == record; next = next.subspan(1))
-                names_.push_back(next.front().second);
+            for (; !next.empty() && next.front().record == record; next = next.subspan(1))
+                names_.push_back(next.front().name);
         };
         take(nullptr);
         // The patch of an entry in the corners names itself first.
@@ -306,11 +306,17 @@ class link_reader::work {
     }
 
   private:
-    using ground_row = std::pair<const topology_record*, found_name>;
+    /// A name in a patch, the record that holds it and its place in the walk.
+    struct ground_row {
+        const topology_record* record;
+        std::size_t place;
+        found_name name;
+    };
+    /// A stable sort would take a list that fails without a word.
     void sort_ground() {
-        // The library takes a second list of this length for it.
-        const budget_room room(budget_, ground_.size() * sizeof(ground_row));
-        std::ranges::stable_sort(ground_, std::less<>{}, &ground_row::first);
+        std::ranges::sort(ground_, [](const ground_row& a, const ground_row& b) {
+            return a.record != b.record ? std::less<>{}(a.record, b.record) : a.place < b.place;
+        });
     }
     struct pair_less {
         bool operator()(const std::pair<link_name, link_name>& a, const std::pair<link_name, link_name>& b) const {
@@ -414,7 +420,7 @@ class link_reader::work {
     }
     void push(const prefab_occurrence& value) { names_.push_back(found(value)); }
     void push_ground(const topology_record* record, const prefab_occurrence& value) {
-        ground_.emplace_back(record, found(value));
+        ground_.push_back({record, ground_.size(), found(value)});
     }
     void push_reference(const prefab_reference& value) {
         names_.push_back({{kind_of(value.kind), value.id}, role::record_id, {}});

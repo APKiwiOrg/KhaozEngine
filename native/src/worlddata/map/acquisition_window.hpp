@@ -1,5 +1,6 @@
 #pragma once
 
+#include "effective_source_input.hpp"
 #include "native_bound_slots.hpp"
 #include "scoped_acquisition.hpp"
 
@@ -14,10 +15,10 @@ class acquisition_window {
                                                              const acquisition_keys& reserved,
                                                              const bound_surface_lookup& surface) const = 0;
     virtual void publish(map_effective_view&) const noexcept {}
-    /// True when surfaces and records can stand somewhere else than on their lattice.
-    [[nodiscard]] virtual bool places_buildings() const noexcept { return false; }
     [[nodiscard]] virtual std::span<const space_storey> storeys() const noexcept { return {}; }
     [[nodiscard]] virtual std::optional<space_pose> record_pose(std::string_view) const noexcept { return {}; }
+    /// The records of a patch that count, or nothing when all of them do.
+    [[nodiscard]] virtual const held_record_ids* held(patch_key_view) const noexcept { return nullptr; }
 };
 
 } // namespace khaoz::worlddata::map

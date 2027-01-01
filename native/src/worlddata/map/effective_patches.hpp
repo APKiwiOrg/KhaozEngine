@@ -37,9 +37,11 @@ struct effective_patch_storage {
     [[nodiscard]] std::vector<patch_digest> surface(std::string_view id) const;
 
   private:
-    void put_authored(const surface_patch& patch, const patch_digest_result* known);
+    void put_authored(const surface_patch& patch, const patch_digest_result* known,
+                      const held_record_ids* held = nullptr);
     struct patch_row {
         const surface_patch* source = nullptr;
+        const held_record_ids* held = nullptr;
         std::vector<topology_record> records;
         std::optional<surface_patch> installed;
         digest256 hash{};

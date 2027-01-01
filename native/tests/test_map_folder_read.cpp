@@ -157,7 +157,7 @@ TEST_CASE("a map opens with its revision and its digests") {
 }
 
 TEST_CASE("an open map says whether its models were compared, and which one has changed") {
-    for (const std::string_view name : {"cave", "river", "rooms", "shore", "stacked", "yard"}) {
+    for (const auto& name : public_maps()) {
         CAPTURE(name);
         opened folder(std::string("fixtures/map/format-10/").append(name));
         CHECK(folder.map().models_unchecked());

@@ -1,0 +1,12 @@
+{"formatVersion":10,"map":"wing","page":"ids","n":0}
+["outside","record",0,-8]
+["prefab/wing/Light/lamp","light",0,-1]
+["prefab/wing/Marker/entry","marker",0,-1]
+["prefab/wing/Placement/item","placement",0,-1]
+["prefab/wing/Placement/roof","placement",0,-1]
+["prefab/wing/Record/high","record",0,-1]
+["prefab/wing/Record/low","record",0,-1]
+["prefab/wing/Record/wall","record",0,-1]
+["prefab/wing/Surface/sill","surface",0,-1]
+["wing","instance",0,-1]
+{"end":true}

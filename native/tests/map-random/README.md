@@ -23,18 +23,14 @@ incoming invalidations are counted. The edit table also states which
 individual square digests must change for the authored edit, which stay
 equal in the same home, and which change when a row enters or leaves a
 square. The required digest is checked in the row's old and new homes
-even when a format 9 window refuses. An unchanged authored document
+even when no format 9 window changes. An unchanged authored document
 does not trigger an invalidation check. The final hand edit checks the
 expected result in both formats.
 
-Parts 0 to 2 require complete regular windows. Part 3 expects 28
-`AcquisitionIncomplete` refusals with a typed `MaxPageReads` limit. The edit
+Every regular window has to open, and a refused one fails its seed. The edit
 table identifies the old and new subjects of each operation. A required edit
-must change a complete window. Six edits in seed 47 carry exact allowances
-for the touched windows and typed refusal. Each allowance must be used.
-Each required kind must change a complete window in the part that exercises
-it. A resting-row damage case without a complete legacy window compares its
-refusals with the undamaged map.
+must change a window, and each required kind must do so in the part that
+exercises it. A resting-row damage case needs a format 9 window that opens.
 
 A failure prints `KE_RANDOM_MAP_REPLAY=seed,edit,x,z`. Run the same CTest case
 with that variable set. The replay applies the preceding edits and checks the

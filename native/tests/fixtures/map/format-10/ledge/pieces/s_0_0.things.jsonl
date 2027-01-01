@@ -1,0 +1,17 @@
+{"formatVersion":10,"map":"ledge","piece":"things","x":0,"z":0}
+
+{"placement":{"id":"door","kind":"door","x":2,"z":0.5,"y":0.25,"yaw":0,"scale":1,"tags":["door"],"numericId":"2","assetId":"tree"}}
+
+{"placement":{"id":"roof","kind":"roof","x":2,"z":0.5,"y":3.5,"yaw":0,"scale":1,"tags":[],"numericId":"1","assetId":"tree"}}
+
+{"roof":{"scope":"World","kind":"Placement","id":"roof"}}
+
+{"roofLink":{"id":"shore-roof","roof":{"scope":"World","kind":"Placement","id":"roof"},"rooms":[{"scope":"World","kind":"Record","id":"shore-room"}],"groups":[],"aboveY":3.5}}
+
+{"plantOwner":{"layer":1,"owner":{"scope":"World","kind":"Placement","id":"door"},"support":{"kind":"Surface","surfaceId":"floor"}}}
+
+{"plantOwner":{"layer":1,"owner":{"scope":"World","kind":"Placement","id":"roof"},"support":{"kind":"Surface","surfaceId":"upper"}}}
+
+{"plantMask":{"layer":1,"id":"roof-mask","owner":{"scope":"World","kind":"Placement","id":"roof"},"support":{"kind":"Surface","surfaceId":"floor"},"kind":"RoofAbove","footprint":{"minX":-1.875,"minZ":-0.5,"maxX":-1.125,"maxZ":0.5}}}
+
+{"end":true}

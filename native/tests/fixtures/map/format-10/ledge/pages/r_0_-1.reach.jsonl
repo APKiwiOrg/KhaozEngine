@@ -1,0 +1,11 @@
+{"formatVersion":10,"map":"ledge","page":"reach","x":0,"z":-1}
+["in",0,-1,"record","moored-cells",["floor","1","0"],1,-1,6400,-100,6600,0,"7b9ff1e2e67ca99be4472cfdd4b92b25"]
+["in",0,-1,"record","outside-cells--1--1",["floor","-1","-1"],-1,0,-400,0,0,400,"4e550c260f8d66a89f41f444b2b31879"]
+["in",0,-1,"record","outside-cells--1-0",["floor","-1","0"],-1,-1,-400,-400,0,0,"0a9e2988994950f63c2ebf0ebaeb5c74"]
+["in",0,-1,"record","outside-cells-0--1",["floor","0","-1"],0,0,0,0,400,400,"1055bd9f5624f62d14d79ed1dbbd5bd3"]
+["in",0,-1,"water","river",null,-1,-1,-400,-400,400,400,"4a13c3a366f5bb3e71061afc60476fbd"]
+["plant",0,-1,0,"placement","door",0,0,0.998999997,-0.751000003,3.001000003,1.751000003,null]
+["plant",0,-1,0,"placement","roof",0,0,0.123999999,-0.001000001,0.876000001,1.001000001,null]
+["plant",0,-1,1,"placement","door",0,0,0.998999997,-0.751000003,3.001000003,1.751000003,null]
+["plant",0,-1,1,"placement","roof",0,0,0.123999999,-0.001000001,0.876000001,1.001000001,null]
+{"end":true}

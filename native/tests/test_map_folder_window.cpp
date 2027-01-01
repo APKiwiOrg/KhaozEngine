@@ -44,16 +44,45 @@ namespace {
 using namespace khaoz::worlddata::map;
 using namespace khaoz::worlddata::map::test_folder;
 
-constexpr std::array<std::string_view, 6> public_maps{"cave", "river", "rooms", "shore", "stacked", "yard"};
 constexpr std::array all_roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
 constexpr std::uint64_t enough = std::uint64_t{1} << 30U;
+
+/// A map of format 9 with each outline of a room in the patch of its cells. The converter moves one that stands in
+/// another patch, and that is the only change that it makes.
+std::string with_outlines_at_home(const std::string& whole) {
+    const auto patches = canonical_items(value_of(whole, "surfacePatches"));
+    std::map<std::string_view, std::vector<std::string_view>> records;
+    bool any = false;
+    for (const auto patch : patches)
+        for (const auto record : canonical_items(value_of(patch, "records"))) {
+            const auto key = value_of(patch, "key");
+            const auto home = value_of(record, "type") == R"("footprint")" ? value_of(record, "lattice") : key;
+            any = any || home != key;
+            records[home].push_back(record);
+        }
+    if (!any)
+        return whole;
+    std::string text;
+    for (const auto patch : patches) {
+        auto& rows = records[value_of(patch, "key")];
+        std::ranges::sort(
+            rows, [](auto a, auto b) { return canonical_order(a, b) < 0; },
+            [](std::string_view row) { return value_of(row, "id"); });
+        const auto old = value_of(patch, "records");
+        text.append(text.empty() ? "" : ",").append(patch.substr(0, patch.size() - old.size() - 1)).append("[");
+        for (const auto row : rows)
+            text.append(row == rows.front() ? "" : ",").append(row);
+        text.append("]}");
+        REQUIRE(patch.ends_with(std::string(old).append("}")));
+    }
+    return changed(whole, {value_of(whole, "surfacePatches"), "[" + text + "]"});
+}
 
 /// One public map in both formats.
 class both_formats {
   public:
     explicit both_formats(std::string_view name)
-        : both_formats(open_map::from_folder(path("fixtures/map/maps/", name, "/tiled")),
-                       path("fixtures/map/format-10/", name, ""), name) {}
+        : both_formats(opened_at_home(name), path("fixtures/map/format-10/", name, ""), name) {}
     explicit both_formats(const wide_ground& made)
         : both_formats(open_map::from_file(made.nine()), made.ten(), "river") {}
     explicit both_formats(const moved_ground& made)
@@ -85,6 +114,12 @@ class both_formats {
     std::shared_ptr<const scene_generation> nine;
 
   private:
+    static open_map_result opened_at_home(std::string_view name) {
+        const auto whole = canonical_line(read_bytes(path("fixtures/map/maps/", name, "/whole.json")));
+        const auto at_home = with_outlines_at_home(whole);
+        return at_home == whole ? open_map::from_folder(path("fixtures/map/maps/", name, "/tiled"))
+                                : open_map::from_memory(at_home);
+    }
     static std::string path(std::string_view before, std::string_view name, std::string_view after) {
         return std::string(before).append(name).append(after);
     }
@@ -278,7 +313,7 @@ void compare_window(const both_formats& map, const ground_box& box, compared_win
 TEST_CASE("a terrain window of a map folder has the ground and the mesh of format 9" *
           doctest::test_suite("map_folder_window")) {
     compared_windows river;
-    for (const auto name : public_maps) {
+    for (const auto& name : public_maps()) {
         CAPTURE(name);
         const both_formats map(name);
         compared_windows counts;
@@ -368,7 +403,7 @@ TEST_CASE("a small window reads few squares beside its own" * doctest::test_suit
 
 TEST_CASE("a map folder answers about its floors, patches and records as format 9" *
           doctest::test_suite("map_folder_window")) {
-    for (const auto name : public_maps) {
+    for (const auto& name : public_maps()) {
         CAPTURE(name);
         const both_formats map(name);
         const auto& nine = *map.nine;
@@ -398,8 +433,7 @@ TEST_CASE("a map folder answers about its floors, patches and records as format 
             CHECK(patch->key == entry->key.view());
             const auto* row = ten->row({"Patch", id});
             REQUIRE(row != nullptr);
-            if (name != "yard" || entry->key.surface_id != "ledge")
-                CHECK(row->digest == entry->semantic_sha256);
+            CHECK(row->digest == entry->semantic_sha256);
             const auto &box = filled(row->bounds), &same = filled(nine.row({"Patch", id})->bounds);
             CHECK(box.min_x == same.min_x);
             CHECK(box.max_z == same.max_z);
@@ -409,10 +443,7 @@ TEST_CASE("a map folder answers about its floors, patches and records as format 
                 const auto fresh = map.ten();
                 const auto holder = fresh->record(record);
                 REQUIRE(holder.has_value());
-                // The outline of a part of the ledge lies in the patch of its cells, and format 9 has it in another
-                // one.
-                const bool moved = name == "yard" && record == "beside-outline";
-                CHECK((*holder == entry->key.view()) != moved);
+                CHECK(*holder == entry->key.view());
                 ++records;
             }
         }
@@ -540,7 +571,7 @@ TEST_CASE("the ground of a map folder is filtered and counted as in format 9" *
         {"nobody", [](space_scope& scope) { scope.space_ids = nobody; }},
     };
     std::set<std::string_view> narrower;
-    for (const auto name : public_maps) {
+    for (const auto& name : public_maps()) {
         CAPTURE(name);
         const both_formats map(name);
         std::size_t all = 0;
@@ -581,7 +612,7 @@ TEST_CASE("the ground of a map folder is filtered and counted as in format 9" *
 
 TEST_CASE("a slot without ground and a floor are described as in format 9" * doctest::test_suite("map_folder_window")) {
     std::size_t spans = 0;
-    for (const auto name : public_maps) {
+    for (const auto& name : public_maps()) {
         CAPTURE(name);
         const both_formats map(name);
         const auto scope = scope_of({-1, -1, 1, 1}).surfaces;

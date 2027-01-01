@@ -24,10 +24,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   and what those records name. A patch that is read for one record gives that record and its heights: its other records
   are not in the window, and the terrain there is not drawn. Neither is the ground next to it that a scene holds only
   for the fade at a common edge. A view, an editor view included, shows no ground of a patch that its window does not
-  lie over. A wall strip or an opening that takes its heights from another patch now brings that patch, where the
-  window refused before. The digest of a window (`MapReadWitness.ScopedDigest`) changes where it got smaller. The
-  engine saves it nowhere. **Breaking** for a tool that reads records or drawn terrain of patches outside of its
-  window.
+  lie over, and `MapTerrainPhysics.Compile` makes no collision there. A wall strip or an opening that takes its heights
+  from another patch now brings that patch, where the window refused before. The digest of a window
+  (`MapReadWitness.ScopedDigest`) and the dependency digest of its plants change where it got smaller. The engine saves
+  neither. **Breaking** for a tool that reads records, drawn terrain or collision of patches outside of its window.
+- A window over ground with a footprint in each patch and another floor beside it opens. It could be refused as
+  `Corrupt` with `ReferenceMissing`, although the map is right, because a scene did not ask for the neighbours of a
+  patch that it had read before for one record alone.
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object is a roof in every window of a map as soon as the map or any standing building names it. Before, a window

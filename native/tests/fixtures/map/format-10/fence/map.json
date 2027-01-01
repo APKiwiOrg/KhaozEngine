@@ -1,0 +1,56 @@
+{
+  "formatVersion": 10,
+  "id": "fence",
+  "squareMetres": 64,
+  "regionSquares": 8,
+  "tileSize": 64,
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 192,
+    "maxZ": 64
+  },
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 192,
+    "maxZ": 64
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "ground",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 8,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native"
+    }
+  ],
+  "nativeAssets": [
+    {
+      "id": "manifest",
+      "path": "assets/manifest",
+      "sha256": "6509080d3bb6019b9b2051ad4b1796db95407812790156059d544a542c513445",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "102",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  },
+  "prefabs": {
+    "payloadVersion": 1,
+    "expansionVersion": 1
+  }
+}

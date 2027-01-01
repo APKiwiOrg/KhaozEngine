@@ -1,5 +1,7 @@
 #pragma once
 
+#include "effective_source_input.hpp"
+#include "membership_coordinates.hpp"
 #include "scene_acquisition_admission.hpp"
 #include "stored_ground.hpp"
 
@@ -14,6 +16,7 @@
 namespace khaoz::worlddata::map {
 
 class scene_dependency_store;
+class scene_source;
 
 struct scene_native_limits {
     space_query_limits query;
@@ -23,6 +26,13 @@ struct scene_native_limits {
 struct scene_native_work {
     std::int32_t patch_scopes = 0;
     std::uint64_t queries_opened = 0;
+};
+
+/// The ground of a scene. A ring that reaches over it counts, also where no patch lies.
+struct scene_native_ground {
+    std::span<const membership_rect> windows{};
+    /// Holds the poses. Needed with any window.
+    const scene_source* poses = nullptr;
 };
 
 enum class scene_native_status : std::uint8_t { incomplete, missing, corrupt, capacity_exceeded, not_representable };
@@ -36,6 +46,8 @@ struct scene_native_patch {
     std::shared_ptr<const scene_acquisition_admission::retention> ownership;
     std::shared_ptr<const surface_patch> payload;
     std::string digest;
+    /// The records that count, when no window has held all of them. The names stand in the payload.
+    std::optional<held_record_ids> held{};
 };
 
 struct scene_native_input {
@@ -55,6 +67,7 @@ using scene_native_result = std::variant<scene_native_input, scene_native_failur
                                                        const scene_native_limits& limits, scene_native_work& work,
                                                        scene_acquisition_admission* shared = nullptr,
                                                        scene_acquisition_admission::workspace* workspace = nullptr,
-                                                       scene_dependency_store* dependencies = nullptr) noexcept;
+                                                       scene_dependency_store* dependencies = nullptr,
+                                                       const scene_native_ground& scene = {}) noexcept;
 
 } // namespace khaoz::worlddata::map

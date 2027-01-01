@@ -182,7 +182,9 @@ internal static class MapEffectiveGeometry
         return sign != 0;
     }
     /// <summary>The corners of the rings of a room, at the place of its record.</summary>
-    internal static IEnumerable<MapExactXz> Outline(MapEffectiveContext? context, MapPrismDomain prism)
+    internal static IEnumerable<MapExactXz> Outline(MapEffectiveContext? context, MapPrismDomain prism) =>
+        Outline(context?.Transform(MapPrefabChildKind.Record, prism.Id), prism);
+    internal static IEnumerable<MapExactXz> Outline(MapResourceTransform? kernel, MapPrismDomain prism)
     {
         var addresses = prism.Footprint.Rects.SelectMany(r => new[] { MapLatticeAddress.Corner(r.MinX, r.MinZ),
             MapLatticeAddress.Corner(r.MaxX, r.MinZ), MapLatticeAddress.Corner(r.MaxX, r.MaxZ), MapLatticeAddress.Corner(r.MinX, r.MaxZ) })
@@ -190,10 +192,10 @@ internal static class MapEffectiveGeometry
         foreach (var address in addresses)
         {
             var point = prism.Footprint.Frame.WorldXz(address);
-            if (context is null) yield return point;
+            if (kernel is null) yield return point;
             else
             {
-                var world = context.Point(MapPrefabChildKind.Record, prism.Id, new(point.X, default, point.Z));
+                var world = kernel.Point(new(point.X, default, point.Z));
                 yield return new(world.X, world.Z);
             }
         }

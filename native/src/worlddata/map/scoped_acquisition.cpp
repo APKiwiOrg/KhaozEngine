@@ -219,10 +219,8 @@ lattice_result<std::optional<effective_surface>> native_acquisition_surface(surf
 lattice_result<bool> native_patch_meets(surface_session& session, const surface_patch& patch) noexcept {
     try {
         const auto id = patch.data().key.surface_id;
-        auto found = session.surface(id);
-        if (auto* error = std::get_if<refusal>(&found))
-            return std::move(*error);
-        const auto* surface = std::get<const map_surface*>(found);
+        // The window has captured this surface, so nobody pays for it again.
+        const auto* surface = session.lease().surface(id);
         if (!surface)
             return refusal(reason::reference_missing).surface_id(id).field_path("Surface");
         membership_rect window{};

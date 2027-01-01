@@ -1,0 +1,9 @@
+{"formatVersion":10,"map":"lamp","page":"world"}
+{"settings":["f293fdac1a18360add37696add2d25b3cae6a023b3417107e3dd7306eb9e0c84",1108]}
+{"models":["26384319c4811a3c4b8d13be4c060d2438ce627136fa6b085e5c8919bc21cb77",327]}
+{"idBuckets":1}
+{"region":{"x":0,"z":-1,"digest":"2f6ff08b7d0d44ec1cdab122d000b55c7469f0bb4bcf218a0d2ff8a1e95e0e27","region":["90e92798921575ed8d988b8f3368997eeb75d5f6af6bf3507b334d4447a3c4d7",979],"reach":["2ae5a32faca9c45527a7f9e395660fd42f6b8da3e771e8a363b6fc5bc8a5f4ab",689],"places":["db028cd82235d26e29aafa8f09d3e571a68a9b17434f2ed9e3546ae2d3741b59",164]}}
+{"region":{"x":0,"z":0,"region":["ee8a48143fec865585fcf7fdcaeb168c31e0478f6e8022aaacf8608cbfdf9997",279],"reach":["dc61bd5a203da2be1f2c49b1cf64f4864f448e70f15ac1f7a29959fcf6d7e5d0",362]}}
+{"ids":{"n":0,"file":["ae5d318c0c7dba55d3149bcf5d51e28967673e0e4384ce17280d410e13ff9af4",491]}}
+{"numbers":{"n":0,"file":["ddc944250f36e294d35c1d35d5fa0871dc138b5dfc67da17ceec1df0a36cd494",210]}}
+{"end":true}

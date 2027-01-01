@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Interiors;
@@ -19,7 +20,7 @@ public sealed class NativeMapWindowGroundTests
 {
     static readonly MapFramePoint Centre = new(WorldFrame.Origin, new(96, 2, -.5f));
 
-    /// <summary>Where the outdoors touches the next patch, the window reads that patch. Where it does not, only the scene holds it, for the fade.</summary>
+    /// <summary>Where the outdoors touches the next patch, the window reads that patch. Where it does not, only the scene holds it, as it draws further than the window reads.</summary>
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
@@ -27,7 +28,7 @@ public sealed class NativeMapWindowGroundTests
     public void WindowsSideBySide_DrawTheirCommonPatchAlike(bool tiled, bool touching)
     {
         using var fixture = Row(touching);
-        using var west = Window(fixture, tiled, 32, 94);
+        using var west = Window(fixture, tiled, 32, 94, drawn: touching ? 0 : 36);
         using var east = Window(fixture, tiled, 98, 160);
         Assert.Equal(touching ? [0, 1, 2] : [0, 1], west.Read);
         Assert.Contains(2, west.Held);
@@ -38,6 +39,22 @@ public sealed class NativeMapWindowGroundTests
         foreach (var (left, right) in west.Parts(1).Zip(east.Parts(1), Tuple.Create))
             NativeMapTerrainFeatherIndexTests.AssertMeshBits(left, right);
         Assert.Equal(west.Parts(1).Count, east.Parts(1).Count);
+    }
+
+    /// <summary>A known fault: without a cell at the border nobody brings the next patch, so the western window draws the common patch without the fade into it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WindowsSideBySide_WithNoCellAtTheBorder_DoNotDrawItAlikeYet_Issue2590(bool tiled)
+    {
+        using var fixture = Row(touching: false);
+        using var west = Window(fixture, tiled, 32, 94);
+        using var east = Window(fixture, tiled, 98, 160);
+        Assert.Equal([0, 1], west.Held);
+        Assert.Equal([0, 1, 2], east.Held);
+        MapTerrainResource left = Assert.Single(west.Parts(1)), right = Assert.Single(east.Parts(1));
+        Assert.Equal(left.FaceKeys, right.FaceKeys);
+        Assert.False(MemoryMarshal.AsBytes(left.BorrowMesh.Vertices.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(right.BorrowMesh.Vertices.AsSpan())));
     }
 
     /// <summary>The wall stands in a patch that the western window only read, and its chains in one that it did not read.</summary>
@@ -96,10 +113,10 @@ public sealed class NativeMapWindowGroundTests
         };
     }
 
-    static DrawnWindow Window(NativeSceneFixture fixture, bool tiled, float west, float east)
+    static DrawnWindow Window(NativeSceneFixture fixture, bool tiled, float west, float east, float drawn = 0)
     {
         var scope = new MapSceneScope(new(WorldFrame.Origin, new(west, -.75f), new(east, -.25f), null, null, Enum.GetValues<MapSurfaceRole>(), null, new()),
-            new(west, -1, -.75f, east, 5, -.25f), MapSceneChannels.Terrain);
+            new(west, -1, -.75f, east + drawn, 5, -.25f), MapSceneChannels.Terrain);
         var acquired = NativeSceneFixtures.Open(fixture, tiled).Acquire(scope);
         Assert.True(acquired.Witness.CompleteForScope, string.Join("\n", acquired.Findings));
         var scene = Assert.IsType<MapScopedScene>(acquired.Scene);

@@ -4766,7 +4766,9 @@ charges the record depth and read allowances. [`window_expansion`](src/worlddata
 chooses the records: a patch that the window meets gives all of them and asks what touches it, and any
 other patch gives only what the window needs. Such a patch is `space_patch_read::aside`. Its payload is
 whole, `map_effective_view::holds` tells which of its records count, and the terrain mesh takes its paint
-for the fade and none of its faces. The acquisition captures the surfaces used by geometry and follows
+for the fade and none of its faces. A scene keeps the same list for each patch that no window held whole
+(`scene_native_patch::held`), and its views give only the records in it. All stored records keep their pose. A patch with
+a list is read again as a whole when it stores a ring over the scene (`scene_native_ground`). The acquisition captures the surfaces used by geometry and follows
 paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
 An unposed footprint skips cells outside the exact touching range when every corner of its slot is
@@ -7367,7 +7369,7 @@ its own and borrows the box of the building (`MapScenesBuildings`). In `lamp` a 
 the building hangs on an object in another square. In `wing` a wall of a turned and scaled
 building ends on the floor of the map, far beyond everything else in it. In `fence`
 nothing has a box: a floor without ground, a storey and a water medium. They have no rows
-in `answers.tsv`, because only the window of a map folder asks about them.
+in `answers.tsv`, because only the converter and the window of a map folder ask about them.
 
 Complete expansion counts authored and expanded work before checking ownership,
 document completeness and numeric IDs. It resolves one product against the
@@ -7768,11 +7770,11 @@ A limit of format 9 never stops a window of a folder earlier. One visit of `MaxP
 of a floor, as many as a page of an index holds.
 
 `worlddata.MapFolderDigests` holds every name against a written answer, seventeen single edits against the kinds that
-they may change, the digest of every thing in the six public maps, and all digests in the pages of these maps in
+they may change, the digest of every thing in six public maps, and all digests in the pages of every public map in
 `tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
 parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
 loads their squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files.
-Each expects the fault, the file and the line. `worlddata.MapFolderConvert` converts the six public maps, compares
+Each expects the fault, the file and the line. `worlddata.MapFolderConvert` converts every public map, compares
 every file byte for byte and checks the digest of each patch untouched by footprint relocation. It also accounts for
 every format 9 document member. `worlddata.MapFolderConvertSeeds` compares all files of 12 seeded
 maps with the independent format writer, including a number above 2^43 on its legacy number page.

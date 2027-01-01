@@ -1220,7 +1220,7 @@ if(BUILD_TESTING)
         set(path "fixtures/map/placement-cell-union/assets/${asset}")
         configure_file("${PROJECT_SOURCE_DIR}/tests/${path}" "${PROJECT_BINARY_DIR}/${path}" COPYONLY)
     endforeach()
-    foreach(map cave fence lamp river rooms shore stacked wing yard)
+    foreach(map cave fence lamp ledge river rooms shore stacked wing yard)
         file(GLOB_RECURSE map_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}"
             "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/tiled/tiles/*.json"
             "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/tiled/tiles/foliage/*.pack")
@@ -1229,7 +1229,7 @@ if(BUILD_TESTING)
                            "${PROJECT_BINARY_DIR}/fixtures/map/maps/${map}/${file}" COPYONLY)
         endforeach()
     endforeach()
-    foreach(map cave fence lamp river rooms shore stacked wing yard)
+    foreach(map cave fence lamp ledge river rooms shore stacked wing yard)
         file(GLOB assets CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}"
             "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/assets/*")
         foreach(file IN LISTS assets)
@@ -2009,7 +2009,7 @@ if(BUILD_TESTING)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapSceneAcquisition 10 --test-suite=map_scene_acquisition)
-    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 2 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_acquisition_seeds)
     khaoz_add_doctest(worlddata.MapSceneSharedByteCeilings 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_shared_byte_ceilings)
@@ -2030,7 +2030,7 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(worlddata.MapSceneAcquisition worlddata.MapSceneAcquisitionSeeds
         worlddata.MapSceneAcquisitionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture cave river rooms shore stacked yard damage foliage limits)
+    foreach(fixture cave far-record ledge river rooms shore stacked yard damage foliage limits)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-windows-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-windows-${fixture}.tsv" COPYONLY)
     endforeach()
@@ -2143,7 +2143,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderPlantPages 4 --test-suite=map_folder_plant_pages)
     khaoz_add_doctest(worlddata.MapFolderRecordBorders 6 --test-suite=map_folder_record_borders)
     set_tests_properties(worlddata.MapFolderForms worlddata.MapFolderPlantPages worlddata.MapFolderRecordBorders PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    khaoz_add_doctest(worlddata.MapFolderConvert 21 --test-suite=map_folder_convert)
+    khaoz_add_doctest(worlddata.MapFolderConvert 20 --test-suite=map_folder_convert)
     khaoz_add_doctest(worlddata.MapFolderConvertPlants 5 --test-suite=map_folder_convert_plants)
     khaoz_add_doctest(worlddata.MapFolderCheck 7 --test-suite=map_folder_check)
     khaoz_add_doctest(worlddata.MapFolderConvertScene 4 --test-suite=map_folder_convert_scene)
@@ -2159,7 +2159,7 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapFolderConvertSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/format-10-conversion-seeds.tsv"
         "${PROJECT_BINARY_DIR}/fixtures/map/format-10-conversion-seeds.tsv" COPYONLY)
-    khaoz_add_doctest(worlddata.MapFolderPages 14 --test-suite=map_folder_pages)
+    khaoz_add_doctest(worlddata.MapFolderPages 15 --test-suite=map_folder_pages)
     khaoz_add_doctest(worlddata.MapFolderBorder 11 --test-suite=map_folder_border)
     khaoz_add_doctest(worlddata.MapFolderDense 2 --test-suite=map_folder_dense)
     khaoz_add_doctest(worlddata.MapFolderNames 7 --test-suite=map_folder_names)

@@ -28,8 +28,8 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
     readonly SortedSet<Need> _pending = new();
     readonly HashSet<MapRecordRef> _scheduled = new();
     readonly SortedSet<(int Depth, MapPatchKey Key)> _heights = new();
-    // A room is of no use without its ring, so the ring waits for its room. Strips and links of placed buildings touch no patch
-    // in any list, so they wait for a chain or an opening that they name.
+    // No list names the ring of a room, or the strips and links of a placed building. So a ring waits for its room, a strip for its
+    // chains, and a link for its openings and portals.
     readonly Dictionary<MapRecordRef, List<MapRecordRef>> _waiting = new();
     MapExactRect? _window;
     int _footprints;
@@ -105,11 +105,11 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         facts.SetAside(key, false);
         if (facts.OwnedPatch(key) is { } patch)
             foreach (MapTopologyRecord record in InOrder(patch)) Give(new(record.Id, key), record, depth);
-        if (facts.Status(key) is not (MapPatchStatus.Present or MapPatchStatus.KnownEmpty)) return;
+        if (facts.Status(key) != MapPatchStatus.Present) return;
         foreach (MapRecordRef reference in reader.Incidents(key) ?? []) Schedule(reference, depth + 1);
     }
 
-    /// <summary>A patch that the window does not meet. No list names the ring of a room, so the patch gives those that touch the window or belong to a room of it.</summary>
+    /// <summary>A patch that the window does not meet. It gives the rings that touch the window, and what belongs to a record of the window without a list that says so.</summary>
     void Beside(MapPatchKey key, int depth)
     {
         if (facts.OwnedPatch(key) is not { } patch) return;
@@ -123,16 +123,22 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
             else
                 foreach (MapRecordRef named in WaitsFor(record))
                     if (facts.HasRecord(named)) Schedule(reference, depth + 1);
-                    else if (_waiting.TryGetValue(named, out var waiting)) waiting.Add(reference);
-                    else _waiting.Add(named, [reference]);
+                    else Wait(named, reference);
         }
     }
 
-    IEnumerable<MapRecordRef> WaitsFor(MapTopologyRecord record) => record switch
+    void Wait(MapRecordRef named, MapRecordRef follower)
+    {
+        Scene.MapSceneAdmission.Current?.ReserveBytes(96);
+        if (_waiting.TryGetValue(named, out var waiting)) waiting.Add(follower);
+        else _waiting.Add(named, [follower]);
+    }
+
+    static IEnumerable<MapRecordRef> WaitsFor(MapTopologyRecord record) => record switch
     {
         MapPrismDomain prism => [prism.Space],
-        MapWallStrip strip when context is not null => [strip.LowerChain, strip.UpperChain],
-        MapVerticalLink link when context is not null => link.Openings.Concat(link.Portals),
+        MapWallStrip strip => [strip.LowerChain, strip.UpperChain],
+        MapVerticalLink link => link.Openings.Concat(link.Portals),
         _ => [],
     };
 
@@ -145,12 +151,16 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
             ? new[] { space.Parent, space.AliasOf }.OfType<MapRecordRef>() : MapSurfaceReferences.Records(record))
             Schedule(named, depth + 1);
         if (((record as MapBoundaryChain)?.SourcePatch ?? (record as MapHorizontalOpening)?.Patch) is { } heights && !facts.HasRead(heights))
+        {
+            Scene.MapSceneAdmission.Current?.ReserveBytes(64);
             _heights.Add((depth, heights));
+        }
         if (_waiting.Remove(reference, out var waiting))
             foreach (MapRecordRef follower in waiting) Schedule(follower, depth + 1);
     }
 
-    static IOrderedEnumerable<MapTopologyRecord> InOrder(MapSurfacePatch patch) => patch.Records.OrderBy(r => r.Id, StringComparer.Ordinal);
+    // A scene has read only what its counting records name, so its views give no other record.
+    IOrderedEnumerable<MapTopologyRecord> InOrder(MapSurfacePatch patch) => (context?.RecordsOf(patch) ?? patch.Records).OrderBy(r => r.Id, StringComparer.Ordinal);
 
     void Schedule(MapRecordRef reference, int depth)
     {

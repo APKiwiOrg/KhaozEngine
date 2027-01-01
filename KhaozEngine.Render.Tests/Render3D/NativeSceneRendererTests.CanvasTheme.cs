@@ -112,11 +112,11 @@ public sealed partial class NativeSceneRendererTests
         rows.Box(new(0, 0, 16, 16), new(0, 0, 0, 1));
         draw.BeginScroll(new(4, 4, 8, 5));
         draw.BeginScroll(new(5, 3, 7, 6));
-        draw.Box(new(3, 3, 10, 10), glow, StyleState.Rest);
+        draw.EndBox(draw.BeginBox(new(3, 3, 10, 10), glow, ThemeBlend.At(StyleState.Rest), focus: false, window: false, opacity: 1));
         draw.EndScroll();
         draw.EndScroll();
         rows.Box(new(5, 5, 2, 2), new(0, 0, 1, 1));
-        draw.Box(new(11, 12, 3, 2), glow, StyleState.Rest, window: true);
+        draw.EndBox(draw.BeginBox(new(11, 12, 3, 2), glow, ThemeBlend.At(StyleState.Rest), focus: false, window: true, opacity: 1));
         draw.EndWindow();
         rows.EndLayer();
 
@@ -146,7 +146,8 @@ public sealed partial class NativeSceneRendererTests
         var rows = new CanvasRows();
         var draw = new ThemeDrawing(rows);
         draw.BeginFrame(theme, 0, steady: false);
-        ThemeBox box = draw.BeginBox(new(5, 5, 8, 8), theme.Styles.Style("box"), StyleState.Rest, focus: true);
+        ThemeBox box = draw.BeginBox(new(5, 5, 8, 8), theme.Styles.Style("box"), ThemeBlend.At(StyleState.Rest),
+            focus: true, window: false, opacity: 1);
         rows.Box(new(5, 5, 8, 8), new(0, 0, 1, 128f / 255));
         draw.EndBox(box);
 
@@ -196,7 +197,7 @@ public sealed partial class NativeSceneRendererTests
         {
             rows.Clear();
             draw.BeginFrame(theme, 0, steady: false);
-            draw.Box(new(0, 0, 8, 8), style, StyleState.Rest);
+            draw.EndBox(draw.BeginBox(new(0, 0, 8, 8), style, ThemeBlend.At(StyleState.Rest), focus: false, window: false, opacity: 1));
             return ReadThemeRows(device, rows);
         }
     }
@@ -229,7 +230,8 @@ public sealed partial class NativeSceneRendererTests
             draw.BeginFrame(theme, 0, steady: false);
             StyleNumber style = theme.Styles.Style("box");
             for (int row = 0; row < widths.Length; row++)
-                draw.Box(new(0, 2 + row * 4, widths[row], 2), style, StyleState.Rest);
+                draw.EndBox(draw.BeginBox(new(0, 2 + row * 4, widths[row], 2), style, ThemeBlend.At(StyleState.Rest),
+                    focus: false, window: false, opacity: 1));
 
             byte[] pixels = ReadThemeRows(device, rows, imageWidth, 32);
             int cap = (int)MathF.Floor(scale + 0.5f), period = (int)MathF.Floor(2 * scale + 0.5f);
@@ -255,7 +257,8 @@ public sealed partial class NativeSceneRendererTests
         var stretchedRows = new CanvasRows();
         var drawing = new ThemeDrawing(stretchedRows);
         drawing.BeginFrame(stretched, 0, steady: false);
-        drawing.Box(new(0, 0, 16, 1), stretched.Styles.Style("box"), StyleState.Rest);
+        drawing.EndBox(drawing.BeginBox(new(0, 0, 16, 1), stretched.Styles.Style("box"), ThemeBlend.At(StyleState.Rest),
+            focus: false, window: false, opacity: 1));
         byte[] read = ReadThemeRows(device, stretchedRows);
         ThemePixel(read, 1, 0, new(255, 0, 0, 255));
         ThemePixel(read, 2, 0, new(0, 255, 0, 255));
@@ -273,7 +276,8 @@ public sealed partial class NativeSceneRendererTests
         using var post = new ThemeAssets(device, folder.Prepare());
         stretchedRows.Clear();
         drawing.BeginFrame(post, 0, steady: false);
-        drawing.Box(new(0, 0, 1, 16), post.Styles.Style("box"), StyleState.Rest);
+        drawing.EndBox(drawing.BeginBox(new(0, 0, 1, 16), post.Styles.Style("box"), ThemeBlend.At(StyleState.Rest),
+            focus: false, window: false, opacity: 1));
         byte[] upright = ReadThemeRows(device, stretchedRows);
         ThemePixel(upright, 0, 1, new(255, 0, 0, 255));
         ThemePixel(upright, 0, 2, new(0, 255, 0, 255));

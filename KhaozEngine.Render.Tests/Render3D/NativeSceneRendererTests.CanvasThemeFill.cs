@@ -80,7 +80,7 @@ public sealed partial class NativeSceneRendererTests
             transition.Advance(StyleState.Hover, 1000, 0);
             drawing.BeginFrame(theme, time, steady: true);
             if (clipped) rows.BeginClip(clip);
-            drawing.Box(size, theme.Styles.Style(styleName), StyleState.Hover, ref transition);
+            drawing.EndBox(drawing.BeginBox(size, theme.Styles.Style(styleName), StyleState.Hover, ref transition));
             if (clipped) rows.EndClip();
             return ReadThemeRows(device, rows, 24, 24);
         }

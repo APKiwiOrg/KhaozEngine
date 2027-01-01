@@ -38,7 +38,8 @@ public sealed partial class NativeSceneRendererTests
         var drawing = new ThemeDrawing(rows);
         var icons = new ThemeIconDrawing(rows);
         drawing.BeginFrame(theme, 0, steady: true);
-        var box = drawing.BeginBox(new(0, 0, 96, 64), theme.Styles.Style("box"), StyleState.Hover);
+        var box = drawing.BeginBox(new(0, 0, 96, 64), theme.Styles.Style("box"), ThemeBlend.At(StyleState.Hover),
+            focus: false, window: false, opacity: 1);
         icons.Icon(theme, box, theme.Styles.Icon("square"), new(8.062f, 7.777f), 24);
         icons.Icon(theme, box, theme.Styles.Icon("triangle"), new(38, 8), 16);
         icons.Icon(theme, box, theme.Styles.Icon("ring"), new(64, 8), 12);

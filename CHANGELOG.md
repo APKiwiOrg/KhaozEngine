@@ -173,12 +173,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `TileWorldInteriors` with `Collect`, `LastIssues` and `CellSizeFor`. Give `TileWorldViewOptions` its `InteriorMeshes`
     and a prop layer with `CutInsideInteriors`, and read `TileWorldView.AppliedInteriorCut`. Its `Window.CellSize` is the
     cell size, and `TileWorldViewOptions.Log` gets the issues. Without a view there is no such question any more.
-  - `TileGroundMesher.CornerMaterial` and `CornerJitter`. Read a corner vertex of `TileGroundMesher.Build`. `Color` has the
-    weight 1 for one of the four slots in `Uv` and `Tangent.XY`, and `Tangent.Z` is the brightness. With
-    `IdentitySlotMap` the slot is the material id, up to id 62.
+  - `TileGroundMesher.CornerMaterial` and `CornerJitter`. Read a corner vertex of `TileGroundMesher.Build` in a
+    triangle that no overlay paints. `Color` has the weight 1 for one of the four slots in `Uv` and `Tangent.XY`, and
+    `Tangent.Z` is the brightness. With `IdentitySlotMap` the slot is the material id, up to id 62.
   - `TileGroundMesher.CornerColor`, and `Jitter`, `Blend` and `Void` of `TileColors`. For a tile's colour without the
     renderer, such as a minimap, use `KhaozEngine.TileWorld.WorldMap`, which reads the catalog colours without jitter or
-    blend. The brightness of drawn ground is `Tangent.Z`.
+    blend, paints an overlay over its whole tile and leaves an unknown underlay transparent. The brightness of drawn
+    ground is `Tangent.Z`.
   - `TileGroundHeight.TrySample`, which no release had. `TileGroundTriangles.IsDrawable` says whether the tile draws
     ground, and `TileDocumentGroundHeight.HeightAt` gives its height. It takes tile units and clamps the plane.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile

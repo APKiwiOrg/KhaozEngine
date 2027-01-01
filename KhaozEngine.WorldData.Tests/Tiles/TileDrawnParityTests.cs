@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
@@ -14,7 +15,7 @@ using static KhaozEngine.Tests.WorldData.TileProductFixture;
 
 namespace KhaozEngine.Tests.WorldData;
 
-/// <summary>Compares the native drawn ground sample with the frozen one, and replays the drawn steps.</summary>
+/// <summary>Compares the native drawn ground sample with the frozen one and with the C# triangles of the movement floor, and replays the drawn steps.</summary>
 public sealed unsafe class TileDrawnParityTests
 {
     /// <summary>A step of the drawn family that no fixture records.</summary>
@@ -36,8 +37,8 @@ public sealed unsafe class TileDrawnParityTests
         using var read = Read(document, null);
         foreach (var (x, z) in new[] { (0.5f, -0.5f), (0.25f, -0.25f), (0.75f, -0.75f) })
         {
-            Assert.NotEqual(document.HeightAt(x, z, 0), Sample(read, new(x, z), out _));
-            Assert.Equal(document.HeightAt(x + 4f, z, 0), Sample(read, new(x + 4f, z), out _));
+            Assert.NotEqual(document.HeightAt(x, z, 0), Sample(read, document, new(x, z), out _));
+            Assert.Equal(document.HeightAt(x + 4f, z, 0), Sample(read, document, new(x + 4f, z), out _));
         }
     }
 
@@ -85,7 +86,7 @@ public sealed unsafe class TileDrawnParityTests
         while (at < command.Payload.Length / sizeof(uint))
         {
             var point = ReadPoint(command, ref at);
-            float? drawn = Sample(read, point, out var outcome);
+            float? drawn = Sample(read, live, point, out var outcome);
             rows.Add(TileLatticeParityTests.Failure(outcome) ?? HeightRows(drawn));
             if (!both) continue;
             float? bilinear = TileLatticeParityTests.Compare(read, live, point.X, point.Z, point.Plane, out outcome);
@@ -106,8 +107,8 @@ public sealed unsafe class TileDrawnParityTests
         world_x = point.X, world_z = point.Z, plane = point.Plane,
     };
 
-    /// <summary>The native height or null for a miss.</summary>
-    internal static float? Sample(in TileVersionHold read, Point point, out khaoz_tiles_product_outcome outcome)
+    /// <summary>The native height or null for a miss, compared with the movement floor unless there is no document.</summary>
+    internal static float? Sample(in TileVersionHold read, TileWorldDocument? live, Point point, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
         var request = Request(point);
@@ -117,8 +118,20 @@ public sealed unsafe class TileDrawnParityTests
         int status = khaoz_tiles_sample_ground(lease, &context, &request, &height, &failure, &refusal);
         TileNativeRefusal.ThrowIfFailed(status, refusal);
         outcome = failure;
-        if (height.found != 0) return height.height_metres;
-        Assert.Equal(0u, BitConverter.SingleToUInt32Bits(height.height_metres));
-        return null;
+        float? answer = height.found != 0 ? height.height_metres : null;
+        if (live is not null) TileCellsParityTests.AssertLive(() => Assert.Equal(HeightRows(MovementFloor(live, point)), HeightRows(answer)), failure);
+        if (answer is null) Assert.Equal(0u, BitConverter.SingleToUInt32Bits(height.height_metres));
+        return answer;
+    }
+
+    private static float? MovementFloor(TileWorldDocument live, Point point)
+    {
+        float x = TileWorldSpace.TileX(point.X, live.TileSize), z = TileWorldSpace.TileZ(point.Z, live.TileSize);
+        if ((uint)point.Plane >= (uint)live.PlaneCount || !(MathF.Min(x, z) >= int.MinValue && MathF.Max(x, z) < (float)int.MaxValue)) return null;
+        int tileX = (int)MathF.Floor(x), tileZ = (int)MathF.Floor(z);
+        Span<DrawnGroundTriangle> triangles = stackalloc DrawnGroundTriangle[TileTriangulation.MaxTriangles];
+        int count = DrawnGroundTriangle.Describe(live, tileX, tileZ, point.Plane, triangles);
+        int selected = DrawnGroundTriangle.Select(triangles[..count], new Vector2(x - tileX, z - tileZ), out Vector3 weights);
+        return selected < 0 ? null : triangles[selected].Height(weights);
     }
 }

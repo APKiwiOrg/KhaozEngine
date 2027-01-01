@@ -401,12 +401,12 @@ internal static class SourceInventory
     private static readonly string[] MovedSources =
         ["KhaozEngine.TileWorld/TileWorldInteriors.cs", "KhaozEngine.TileWorld/TileInteriorRoofSamples.cs", "KhaozEngine.TileWorld/TileInteriorInputs.cs"];
 
-    /// <summary>A moved file with its first namespace line again, or null for a pin whose file still stands at its path.</summary>
-    internal static byte[]? MovedBytes(Pin pin, string root)
+    /// <summary>A moved file as it is compiled here, with its first namespace line again, or null for a pin whose file still stands at its path.</summary>
+    internal static byte[]? MovedBytes(Pin pin)
     {
         if (!MovedSources.Contains(pin.Path)) return null;
-        string[] parts = File.ReadAllText(Path.Combine(root, Path.GetDirectoryName(WitnessFile)!, Path.GetFileName(pin.Path)))
-            .ReplaceLineEndings("\n").Split(MovedNamespace);
+        using var text = new StreamReader(typeof(SourceInventory).Assembly.GetManifestResourceStream(Path.GetFileName(pin.Path))!);
+        string[] parts = text.ReadToEnd().ReplaceLineEndings("\n").Split(MovedNamespace);
         return parts.Length == 2 ? Encoding.UTF8.GetBytes(string.Join(CollectorNamespace, parts))
             : throw new InvalidDataException($"{pin.Path} moved without its one namespace line.");
     }

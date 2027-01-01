@@ -261,7 +261,7 @@ internal static class TileProductFixture
         answers.Add("cells", TileCellsParityTests.CellRows(cell, triangles), outcome);
         answers.Add("lattice positions", TileCellsParityTests.Bits(
             TileCellsParityTests.Position(read, live, new(tile, Point: (byte)TileLatticePoint.Ne), out outcome)), outcome);
-        answers.Add("drawn height", TileDrawnParityTests.HeightRows(TileDrawnParityTests.Sample(read, point, out outcome)), outcome);
+        answers.Add("drawn height", TileDrawnParityTests.HeightRows(TileDrawnParityTests.Sample(read, live, point, out outcome)), outcome);
         answers.Add("ground ray", TileGroundRayParityTests.HitRows(TileGroundRayParityTests.Cast(read, live, ray, out outcome)), outcome);
         answers.Add("water tiles", [TileWaterParityTests.IsWater(read, live, catalogs, tile, out outcome)], outcome);
         answers.Add("walk height", TileDrawnParityTests.HeightRows(

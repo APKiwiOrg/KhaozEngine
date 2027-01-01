@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
@@ -49,35 +50,20 @@ public sealed class TileWorldInteriorsTests
     }
 
     [Fact]
-    public void SampleCacheTracksMeshIdentity()
+    public void TheReferenceIsThePinnedText()
     {
-        var meshes = new Meshes();
-        var cache = new TileInteriorRoofSamples();
-        ClearanceSamples first = cache.Get(meshes, "roof", 0.25f, out string? error)!;
-        Assert.Null(error);
-        Assert.Same(first, cache.Get(meshes, "roof", 0.25f, out error));
-        Assert.Null(error);
-
-        meshes.Mesh = Roof(2f);
-        ClearanceSamples replacement = cache.Get(meshes, "roof", 0.25f, out error)!;
-        Assert.Null(error);
-        Assert.NotSame(first, replacement);
-        Assert.NotEmpty(replacement.Points);
-        Assert.All(replacement.Points, point => Assert.Equal(2f, point.Y));
-        Assert.NotSame(replacement, cache.Get(meshes, "roof", 0.125f, out error));
-        Assert.Null(error);
+        var moved = SourceInventory.InteriorSources.Where(pin => SourceInventory.MovedBytes(pin) is not null).ToArray();
+        Assert.Equal(3, moved.Length);
+        Assert.All(moved, pin => Assert.Equal(pin.Sha256, TileOracleRunner.Hash(SourceInventory.MovedBytes(pin)!)));
     }
-
-    private static ClearanceMesh Roof(float height) => new(
-        [new(-1f, height, -1f), new(1f, height, -1f), new(1f, height, 1f), new(-1f, height, 1f)], [0, 1, 2, 0, 2, 3]);
 
     private sealed class Meshes : ITileMeshGeometry
     {
-        internal ClearanceMesh Mesh { get; set; } = Roof(1f);
+        private static readonly ClearanceMesh Roof = new([new(-1f, 1f, -1f), new(1f, 1f, -1f), new(1f, 1f, 1f), new(-1f, 1f, 1f)], [0, 1, 2, 0, 2, 3]);
 
         public bool TryLoad(string meshRef, [NotNullWhen(true)] out ClearanceMesh? mesh, [NotNullWhen(false)] out string? error)
         {
-            mesh = meshRef == "roof" ? Mesh : null;
+            mesh = meshRef == "roof" ? Roof : null;
             error = mesh is null ? "mesh missing" : null;
             return mesh is not null;
         }

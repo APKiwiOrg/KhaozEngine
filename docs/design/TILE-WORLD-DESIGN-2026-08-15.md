@@ -434,7 +434,7 @@ of `ViewportWorld`.
   `PrimeAround` therefore settles the gameplay ground its arrivals change before it returns.
 - **The dirty margin is 2 tiles, unconditionally.** `MarkDirty(TileRect, plane)` expands by
   `TileWorldView.DirtyRegionMargin` before turning the rect into region marks: a corner is shared by four tiles,
-  a central-difference normal reads one corner further still, and a corner colour averages the tiles meeting
+  a central-difference normal reads one corner further still, and a corner's material comes from the tiles meeting
   there. The rect does not say which of those three an edit touched, and marking wide costs nothing.
 - **A dirty region is never streamed out.** `TileWorldSource.Unload` throws `TileWorldException` with
   `TileWorldRefusal.RegionDirty` and `Region` on unsaved edits, so the residency

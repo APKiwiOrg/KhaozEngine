@@ -836,8 +836,8 @@ catalog archetype up front, so a region load is placements alone.
   uses `CollectLoadedRegions(into)`, which fills a reused `List` or `HashSet` and allocates nothing once warm.
 - `MarkDirty(region, plane)` queues one region-plane. `MarkDirty(worldRect, plane)` is the edit-facing overload: it
   grows the rect by `DirtyRegionMargin` (2 tiles) before turning it into region marks, because a corner height is
-  shared by four tiles, a lattice normal is a central difference reading one corner further, and a corner colour
-  averages the tiles meeting there, so an edit one tile inside a border genuinely changes the NEIGHBOUR's mesh.
+  shared by four tiles, a lattice normal is a central difference reading one corner further, and a corner's
+  material and brightness come from the tiles meeting there, so an edit one tile inside a border genuinely changes the NEIGHBOUR's mesh.
   Active same-plane door clearances extend the ground-cover reach beyond that fixed mesh margin when needed.
   Marks coalesce, so a stroke that touches the same tiles a hundred times remeshes each region-plane once.
 - `Flush()` rebuilds queued region-planes oldest first, up to `MaxRebuildsPerFlush` (default 16) of them, and

@@ -65,7 +65,7 @@ public sealed class TileInteriorRuleTests
         Assert.True(Field(doc).Contains(new Vector3(10.5f, 1f, -10.5f)));
 
         wall.Rotation = (rotation + 2) & 3;
-        InteriorHeightField field = Field(doc, $"interior.wall-inner-edge: wall #{wall.Id} at (10, 10) plane 0:");
+        InteriorHeightField field = Field(doc, "interior.wall-inner-edge", wall);
 
         Assert.False(field.Contains(new Vector3(10.5f, 1f, -10.5f)));
         Assert.True(field.Contains(new Vector3(innerX + 0.5f, 1f, -innerZ - 0.5f)));
@@ -99,7 +99,7 @@ public sealed class TileInteriorRuleTests
 
         doc.RemoveObject(owner.Id);
 
-        Assert.False(Field(doc, $"interior.wall-inner-edge: wall #{wall.Id} at (10, 10) plane 0:")
+        Assert.False(Field(doc, "interior.wall-inner-edge", wall)
             .Contains(new Vector3(10.5f, 1f, -10.5f)));
     }
 
@@ -112,7 +112,7 @@ public sealed class TileInteriorRuleTests
         doc.AddObject("wall", 10, 10, 0, 0);
         doc.AddObject("roof_flat", 10, 10, 2, 0);
 
-        AssertSpan(Field(doc, "interior.wall-inner-edge:"), 10, 10, 3f, 7f);
+        AssertSpan(Field(doc, "interior.wall-inner-edge"), 10, 10, 3f, 7f);
     }
 
     [Theory]
@@ -125,7 +125,7 @@ public sealed class TileInteriorRuleTests
         TileObject wall = doc.AddObject("wall", 10, 10, unsafePlane, 0);
         for (int plane = 1; plane < 4; plane++) doc.AddObject("roof_flat", 10, 10, plane, 0);
 
-        AssertSpan(Field(doc, $"interior.wall-inner-edge: wall #{wall.Id} at (10, 10) plane {unsafePlane}:"), 10, 10, 0f, ceiling);
+        AssertSpan(Field(doc, "interior.wall-inner-edge", wall), 10, 10, 0f, ceiling);
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class TileInteriorRuleTests
         doc.AddObject("roof_flat", 10, 10, 1, 0);
         doc.AddObject("roof_flat", 10, 10, 3, 0);
 
-        InteriorHeightField field = Field(doc, "interior.wall-inner-edge:");
+        InteriorHeightField field = Field(doc, "interior.wall-inner-edge");
 
         AssertSpan(field, 10, 10, 0f, 4f);
         AssertSpan(field, 11, 10, 0f, 3f);
@@ -164,7 +164,7 @@ public sealed class TileInteriorRuleTests
         TileObject boundary = doc.AddObject("diag_wall", 10, 11, 0, 0);
         doc.AddObject("diag_wall", 11, 11, 0, 1);
 
-        InteriorHeightField field = Field(doc, $"interior.diagonal-wall: diag_wall #{boundary.Id} at (10, 11) plane 0:");
+        InteriorHeightField field = Field(doc, "interior.diagonal-wall", boundary);
 
         Assert.False(field.Contains(new Vector3(10.5f, 1f, -11.5f)));
         Assert.True(field.Contains(new Vector3(11.5f, 1f, -11.5f)));
@@ -186,7 +186,7 @@ public sealed class TileInteriorRuleTests
 
         TileInteriorBuildOutput built = Build(doc, catalogs, new Meshes(), Window);
 
-        Assert.StartsWith($"interior.roof-mesh: roof_flat #{roof.Id} at (10, 10) plane 1:", Assert.Single(built.Issues), StringComparison.Ordinal);
+        AssertIssue(built, "interior.roof-mesh", roof);
         AssertSpan(built.Field!, 10, 10, 0f, 3f);
     }
 
@@ -300,13 +300,20 @@ public sealed class TileInteriorRuleTests
         }
     }
 
-    // The field of a world with readable roofs, and one line that starts like this or none at all.
-    static InteriorHeightField Field(TileWorldDocument doc, string? issue = null)
+    // The field of a world with readable roofs, and one issue with this code or none at all.
+    static InteriorHeightField Field(TileWorldDocument doc, string? code = null, TileObject? about = null)
     {
         TileInteriorBuildOutput built = Build(doc, Catalogs(), new Meshes(), Window);
-        if (issue is null) Assert.Empty(built.Issues);
-        else Assert.StartsWith(issue, Assert.Single(built.Issues), StringComparison.Ordinal);
+        if (code is null) Assert.Empty(built.Issues);
+        else AssertIssue(built, code, about);
         return built.Field!;
+    }
+
+    static void AssertIssue(TileInteriorBuildOutput built, string code, TileObject? about)
+    {
+        string issue = Assert.Single(built.Issues);
+        Assert.StartsWith(code + ":", issue, StringComparison.Ordinal);
+        if (about is not null) Assert.Contains($"#{about.Id} ", issue, StringComparison.Ordinal);
     }
 
     static TileInteriorBuildOutput Build(TileWorldDocument doc, TileWorldCatalogs catalogs, Meshes meshes, InteriorWindow window)

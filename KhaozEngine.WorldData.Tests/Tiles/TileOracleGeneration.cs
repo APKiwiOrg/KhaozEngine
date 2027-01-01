@@ -55,7 +55,7 @@ public sealed class TileOracleGeneration
         // The interior oracle calls the collector of this checkout, so what it runs has to be the reviewed code.
         Assert.All(SourceInventory.CollectorSources, pin =>
         {
-            if (SourceInventory.MovedBytes(pin, root) is { } moved) Assert.Equal(pin.Sha256, TileOracleRunner.Hash(moved));
+            if (SourceInventory.MovedBytes(pin) is { } moved) Assert.Equal(pin.Sha256, TileOracleRunner.Hash(moved));
             else Assert.Equal(pin.Blob, Git("hash-object", Path.Combine(root, pin.Path)));
         });
         SourceInventory.VerifyCollector(source, root);

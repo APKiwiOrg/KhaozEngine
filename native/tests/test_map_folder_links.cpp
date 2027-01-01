@@ -866,9 +866,14 @@ TEST_CASE("models and buildings that are not there come with all other names wit
         CHECK(failure->fault == convert_fault::missing_target);
         REQUIRE(failure->missing != nullptr);
         std::vector<std::string> names;
-        for (const auto& name : failure->missing->names)
+        // Only these lead to the given models. A person looks there first, and for all others in the map.
+        const std::set<std::string_view> of_models{"asset", "material", "prefab", "resource"};
+        for (const auto& name : failure->missing->names) {
+            CAPTURE(name_of(name.target));
+            CHECK(from_models(name.target) == of_models.contains(name_of(name.target)));
             names.push_back(std::string(name_of(name.row)) + " " + name.name + ": " +
                             std::string(name_of(name.target)) + " " + name.target_name);
+        }
         std::ranges::sort(names);
         CHECK(names == row.names);
         CHECK(failure->missing->undecided == 0);

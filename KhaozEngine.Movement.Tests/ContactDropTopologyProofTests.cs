@@ -19,13 +19,13 @@ public class ContactDropTopologyProofTests
         var options = ContactDropFixture.Options with { CellSize = cellSize, MinZ = -1.125f, MaxZ = 1.125f };
         using var fixture = new ContactDropFixture(tuning: tuning, options: options);
         var ground = fixture.Capture.BuildProfile(tuning, default);
-        NavGrid first = ground.Space.Layers[0];
+        NavGrid first = ground.Graph.Space.Layers[0];
         int cells = first.Width * first.Height;
         var accepted = new bool[cells];
         var raw = new float[cells];
         var resting = new float[cells];
         var exits = new byte[cells];
-        for (int layer = 0; layer < ground.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < ground.Graph.Space.Layers.Count; layer++)
             for (int z = 0; z < first.Height; z++)
                 for (int x = 0; x < first.Width; x++)
                 {
@@ -33,8 +33,8 @@ public class ContactDropTopologyProofTests
                     int index = z * first.Width + x;
                     Assert.False(accepted[index]);
                     accepted[index] = true;
-                    raw[index] = ground.Space.Layers[layer].SurfaceHeightAt(x, z)!.Value;
-                    resting[index] = ground.Space.Layers[layer].RestingHeightAt(x, z)!.Value;
+                    raw[index] = ground.Graph.Space.Layers[layer].SurfaceHeightAt(x, z)!.Value;
+                    resting[index] = ground.Graph.Space.Layers[layer].RestingHeightAt(x, z)!.Value;
                     exits[index] = ground.Graph.Layers[layer].ExitMask(x, z);
                 }
         NavGrid grid = NavGrid.FromBlockedSurfaces(first.Width, first.Height, first.CellSize,
@@ -56,7 +56,7 @@ public class ContactDropTopologyProofTests
         var options = ContactDropFixture.Options with { CellSize = 0.25f, MinZ = -1.125f, MaxZ = 1.125f };
         using var fixture = new ContactDropFixture(tuning: tuning, options: options);
         var nav = fixture.Capture.BuildProfile(tuning, default, new GroundProfileOptions { MaxDropMetres = 6 });
-        Assert.Contains(nav.Space.Links, link => link.Kind == NavLinkKind.Drop);
+        Assert.Contains(nav.Graph.Space.Links, link => link.Kind == NavLinkKind.Drop);
         Assert.Equal(expected, nav.Graph.Links.Any(link => link.Kind == NavLinkKind.Drop));
     }
 }

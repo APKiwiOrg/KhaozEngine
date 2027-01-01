@@ -126,8 +126,8 @@ The commitment timeout bounds total pursuit duration.
 Ready always supplies a finite nonzero unit `Direction` and positive finite remaining length for
 `MovementCommitmentRequest.ForGroundTravel`. AlreadyInRange and OutOfRange are separate admission outcomes.
 NoPath, TooLong and UnsupportedState refuse or terminate. `GroundPursuitDetail` distinguishes partial,
-unreachable, excluded-area, non-walk, empty, invalid endpoint, invalid entry and unusable direction routes, plus unsupported
-state and profile diagnostics. Malformed parameters remain BCL exceptions.
+unreachable, excluded-area, non-walk, empty, invalid endpoint, invalid entry and unusable direction routes, a map that is
+not loaded where the route needs it, plus unsupported state and profile diagnostics. Malformed parameters remain BCL exceptions.
 
 Call `Tick(in MoveState, in MoveTuning, ReachTarget? target, float dt, GroundMoveContext)` from the authoritative
 game tick. It checks the current target's exact reach before route following. It replans on target drift, corridor
@@ -500,11 +500,58 @@ waypoints. `MoveToRange` straightens them under `RouteApproachOptions.Straighten
 half extent of zero asks for the levels of that cell alone. The places are feet positions, sorted by row, column and
 height, and a view from `ExcludingAreas` leaves out the ones its areas close. The list is cleared first, and a list
 that is kept allocates nothing once it is large enough. `GroundMapCoverage` says whether the whole map in that
-square is loaded. Every profile answers `Whole` today, and a game treats `Partial` as "ask again later".
+square is loaded. Every profile that a game can make answers `Whole` today, and a game treats `Partial` as "ask again later".
 
 `WholeSpace` is the baked topology for tools and tests. Every profile returns it today. The type allows null for a
 profile that does not hold a whole map, so a game asks `FindStands` instead. `NavWaypoint.Layer` names a level of the
 route's own map. Compare it with other waypoints of that route and do not index `WholeSpace` with it.
+
+#### A profile over loaded blocks
+
+Inside the engine a `GroundNavigation` can also stand on a [path world](../native/README.md#path-worlds), whose blocks
+a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet. A profile
+with drops (`MaxDropMetres` above zero) refuses it with `NotSupportedException` and keeps its whole map, because a
+walk over blocks would end at the edge of each drop. While every block that a mover asks about is loaded,
+`MoveToRange` and `GroundPursuit` walk as on the whole map, bit for bit, with two exceptions. A sliced plan can be
+ready on another call, because its work units differ. And where a deck lies so near above the floor that nothing
+beside the middle of a column tells the level, a mover with `CarryThroughStraightRuns` steps onto each middle, and a
+pursuit lets `AllowsSegment` decide. Under a deck 0.42 m over the floor the walks of a 0.4 m body took at most a tenth
+longer with feet up to 25 mm off the height at rest and half as long again at 50 mm. Its pursuits came one tick later.
+From about half the body's height on it can stop on a waypoint until they come nearer, and only
+`RouteApproachOptions.Stall` ends that.
+
+- `Space` and `WholeSpace` are null, and no copy of the map is kept in C#. `NavWaypoint.Layer` counts the changes of
+  level along the route. Callers that already require a whole bake read its graph's space.
+- A mover holds the blocks under its route and asks before each step whether they are still the ones it planned on. If
+  not, it plans again in the same tick, without its cooldown and without counting a stall. A square is one file, so an
+  edit in a square that the route never touches leaves the route alone. The mover keeps its route on arrival. A change
+  that finds too many old blocks held asks every held route whether it is still current, so an idle, arrived or
+  discarded mover holds no change up.
+- An answer about a route only counts on a map that still has the blocks of the route. The path world counts its changes
+  before and after each one, so a mover reads the count around its question. If a change ran or came in between, it asks
+  once more and then takes the answer as unknown: it steers on, keeps its waypoint and decides on the next tick. A body
+  that already stands on that waypoint has no direction until the change ends, and such a tick does not count for a
+  stall. A mover that something else holds counts as always. Nobody waits for the loader. The changes themselves run one
+  after the other.
+- A mover that needs a block which is not loaded waits for it with `WaitingForPath`, which is no stall, and the loader
+  gets a list of the blocks that movers wait for, each once. While it waits it still follows its target and its own
+  body. Changes to a waiting goal can start a new request after the normal replan cooldown. Ground beside a goal is not
+  waited for, only a column whose centre lies in the square of the goal. A mover made to go on without missing blocks
+  takes them for closed ground and walks as far as the loaded map allows.
+- A goal that is a function of the caller is asked again when a block of its square is replaced before the route is
+  found, also when the search has not come there yet. An answer that found no way stays, although a block that was
+  missing in the square came in the meantime, or one under the start was replaced before the search read it. The mover
+  plans again after its cooldown.
+- `GroundPursuit` plans within its call. It ends with `NoPath` and `GroundPursuitDetail.MapNotLoaded` where a block is
+  missing, and with `GroundPursuitDetail.MapChanged` when the map changed around each of its tries. After `MapChanged`
+  a game asks again on the next tick.
+- A waiting request of a planning pool keeps its workspace only while nobody else needs one. Then it gives it up and
+  rejoins at the tail when the world changes. Pool disposal cancels these requests too. Ticking a mover that needs the
+  disposed map fails the same way as a native whole-map query after its map has been released.
+- A question that needs more blocks than its limit ends without a route, and the mover tries again after its cooldown.
+- A route that has a drop all the same, because the blocks hold some, is refused with `UnsupportedTransition`.
+- `AllowsSegment` answers false where a block is missing. `FindStands` lists the places on the loaded blocks and
+  answers `Partial` when the square reaches a missing one, or when the map changed while it read the blocks one by one.
 
 `AllowsSegment` is a pure endpoint and segment guard. It rejects unknown, padded, off-grid and incompatible
 height endpoints, checks every footprint cell and directed crossed edge, and only admits an accepted cross-layer

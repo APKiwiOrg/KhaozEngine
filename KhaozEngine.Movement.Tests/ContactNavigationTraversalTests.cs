@@ -116,7 +116,7 @@ public class ContactNavigationTraversalTests
         GroundNavigation contact = capture.BuildProfile(tuning, default);
         GroundNavigation legacy = capture.BuildProfile(tuning with { Controller = MovementControllerKind.Legacy, Water = default }, default);
         Assert.NotEmpty(legacy.Graph.Links);
-        Assert.Equal(legacy.Space.Links, contact.Space.Links);
+        Assert.Equal(legacy.Graph.Space.Links, contact.Graph.Space.Links);
         Assert.Equal(legacy.Graph.Links, contact.Graph.Links);
         Assert.Equal(0.1875f, Resting(contact, new(-0.5f, 0.1875f, 0)));
         Assert.Equal(rightTop, Resting(contact, new(0.5f, rightTop, 0)));

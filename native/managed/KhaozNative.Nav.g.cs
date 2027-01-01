@@ -421,6 +421,7 @@ internal enum khaoz_nav_verdict
     KHAOZ_NAV_VERDICT_NO = 0,
     KHAOZ_NAV_VERDICT_YES = 1,
     KHAOZ_NAV_VERDICT_BLOCK = 2,
+    KHAOZ_NAV_VERDICT_UNSURE = 3,
 }
 
 internal partial struct khaoz_nav_segment
@@ -945,6 +946,31 @@ internal partial struct khaoz_nav_world_answer
     }
 }
 
+internal partial struct khaoz_nav_leg_body
+{
+    public khaoz_nav_stand from;
+
+    public float begin_x;
+
+    public float begin_z;
+
+    public khaoz_nav_waypoint_stand to;
+
+    public khaoz_nav_vector feet;
+
+    [NativeTypeName("uint8_t")]
+    public byte close_missing;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
 internal partial struct khaoz_nav_rest_point
 {
     public float x;
@@ -1104,6 +1130,14 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_nav_drop_release([NativeTypeName("khaoz_worldstore_token")] ulong drop);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_world_check_levels([NativeTypeName("khaoz_worldstore_token")] ulong view, [NativeTypeName("const khaoz_nav_leg_body *")] khaoz_nav_leg_body* bodies, [NativeTypeName("uint32_t")] uint count, khaoz_nav_world_verdict* on_level);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_world_stands_under([NativeTypeName("khaoz_worldstore_token")] ulong view, [NativeTypeName("const khaoz_nav_vector *")] khaoz_nav_vector* feet, [NativeTypeName("uint32_t")] uint count, khaoz_nav_stand* stands, khaoz_nav_world_verdict* found);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

@@ -12,6 +12,7 @@ namespace KhaozEngine.Tests.Movement;
 
 public class ContactDropRangeTests
 {
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Theory]
     [InlineData(false, false, false, 30, 1f, 1f)]
     [InlineData(false, true, true, 60, 0.5f, 4f)]
@@ -71,8 +72,8 @@ public class ContactDropRangeTests
         var nav = fixture.Capture.BuildProfile(ContactDropFixture.Tuning, default, new GroundProfileOptions { MaxDropMetres = 6 });
         NavLink drop = nav.Graph.Links.First(l => l.Kind == NavLinkKind.Drop);
         Assert.True(nav.Graph.CanTraverse(drop.FromLayer, drop.FromX, drop.FromZ, drop.ToLayer, drop.ToX, drop.ToZ));
-        Assert.False(nav.AllowsSegment(ContactDropProof.Feet(nav.Space.Layers[drop.FromLayer], drop.FromX, drop.FromZ),
-            ContactDropProof.Feet(nav.Space.Layers[drop.ToLayer], drop.ToX, drop.ToZ)));
+        Assert.False(nav.AllowsSegment(ContactDropProof.Feet(nav.Graph.Space.Layers[drop.FromLayer], drop.FromX, drop.FromZ),
+            ContactDropProof.Feet(nav.Graph.Space.Layers[drop.ToLayer], drop.ToX, drop.ToZ)));
     }
 
     [Fact]
@@ -90,6 +91,7 @@ public class ContactDropRangeTests
         Assert.Equal(RangeMoveStatus.Suspended, move.Tick(body, tuning, target, 0.01f, false, 1f / 30, fixture.Context).Status);
     }
 
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Fact]
     public void ResetDuringFlightReleasesTheTraversalAndGravityContinues()
     {

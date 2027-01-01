@@ -66,6 +66,8 @@ struct search_request {
     float snap_radius{};
     uint32_t block_limit{};
     bool close_missing{};
+    /// Whether the body does not fit on a point goal that touches a closed block.
+    bool goal_closed{};
 };
 
 struct search_result {

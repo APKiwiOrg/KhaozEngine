@@ -10558,7 +10558,7 @@ ground search, described in the
 half extent of zero asks for the levels of that cell alone. The places are feet positions, sorted by row, column and
 height, and a view from `ExcludingAreas` leaves out the ones its areas close. The list is cleared first, and a list
 that is kept allocates nothing once it is large enough. `GroundMapCoverage` says whether the whole map in that
-square is loaded. Every profile answers `Whole` today, and a game treats `Partial` as "ask again later".
+square is loaded. Every profile that a game can make answers `Whole` today, and a game treats `Partial` as "ask again later".
 
 `WholeSpace` is the baked topology for tools and tests. Every profile returns it today. The type allows null for a
 profile that does not hold a whole map, so a game asks `FindStands` instead. `NavWaypoint.Layer` names a level of the
@@ -17723,9 +17723,10 @@ Pursuit always sets `PathQueryBudget.WalkOnly`, which makes the grid planner ski
 Stair and ordinary accepted walking exits. The default is false for existing queries. The profile planner and
 its straightening preserve the option. Pursuit also refuses every non-Walk waypoint.
 Actual-to-route entry and shortcuts use the profile's supported-walk segment guard. Partial, unreachable, empty,
-non-walk and invalid endpoint or entry routes return NoPath with `GroundPursuitDetail`. Profile mismatch,
-airborne, swimming and incompatible commitment state return UnsupportedState. Malformed parameters throw BCL
-exceptions.
+non-walk and invalid endpoint or entry routes return NoPath with `GroundPursuitDetail`. `MapNotLoaded` says that the
+route needs a part of the map which is not loaded, and `MapChanged` that the map changed around each try, after which a
+game asks again on the next tick. No profile that a game can make gives either of them. Profile mismatch, airborne,
+swimming and incompatible commitment state return UnsupportedState. Malformed parameters throw BCL exceptions.
 
 An ability can refuse an area that ordinary movement permits by supplying
 `navigation.ExcludingAreas(wetSurfaceBit)`. Area bits come from the game's `NavAreaClassifier`.

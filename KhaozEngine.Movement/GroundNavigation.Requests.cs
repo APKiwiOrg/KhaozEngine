@@ -9,15 +9,7 @@ public sealed partial class GroundNavigation
     /// Whether this profile supports fixed-quota region planning. Profiles with missing layer surface heights
     /// require synchronous planning.
     /// </summary>
-    public bool SupportsPlanningRequests
-    {
-        get
-        {
-            foreach (NavGrid grid in Space.Layers)
-                if (!grid.HasSurfaceHeights) return false;
-            return true;
-        }
-    }
+    public bool SupportsPlanningRequests => Map.SupportsRequests;
 
     /// <summary>
     /// Creates a caller-owned workspace pool for this profile and every mover of it, including the movers that

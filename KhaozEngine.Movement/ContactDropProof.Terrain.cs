@@ -17,7 +17,7 @@ internal sealed partial class ContactDropProof
         OrdinaryMovementRegistration? registration, IReadOnlySet<NavLink>? sharpCandidates = null, float? slopeCos = null)
     {
         if (_terrain is not null) throw new InvalidOperationException("Terrain evidence is already installed.");
-        _sharpCandidates = sharpCandidates ?? ContactDropCandidates.Enumerate(sources.Navigation.Space.Layers,
+        _sharpCandidates = sharpCandidates ?? ContactDropCandidates.Enumerate(sources.Navigation.Graph.Space.Layers,
             sources.Navigation.Graph.Layers, _binding.Tuning, _allowance).ToHashSet();
         _terrain = new(_options, _binding, _frame, _acquire, _ground, _allowance, _reuse, evidence, sources,
             slopeCos ?? MathF.Cos(_binding.Tuning.MaxSlopeRadians), registration);

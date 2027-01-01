@@ -4,13 +4,17 @@ using KhaozEngine.Navigation;
 
 namespace KhaozEngine.Movement;
 
-/// <summary>A profile's ground planner over the native search, with or without straightening.</summary>
-internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten)
+/// <summary>A profile's ground planner over the native search, with or without straightening. The last choice only
+/// matters on a path world.</summary>
+internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten,
+    MissingBlocks missing = MissingBlocks.Close)
     : IStraighteningPlanner, IIncrementalRegionPathPlanner
 {
     private bool _fallBack;
 
     internal GroundNavigation Navigation => navigation;
+
+    internal MissingBlocks Missing => missing;
 
     public NavPath? LastStraightened { get; private set; }
 
@@ -19,7 +23,7 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
     public NavPath FindPath(Vector3 start, Vector3 goal, float agentRadius, PathQueryBudget budget)
     {
         ValidateRadius(agentRadius);
-        return Publish(navigation.Ask(navigation.ToPoint(start, goal, budget, Straightens)));
+        return Publish(navigation.Map.FindPath(new(start, goal, null, budget, Straightens), missing));
     }
 
     public NavPath FindPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget)
@@ -27,7 +31,7 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
         ArgumentNullException.ThrowIfNull(goal);
         ValidateRadius(agentRadius);
         RequireSurfaces();
-        return Publish(navigation.Ask(navigation.ToRegion(start, goal, budget, Straightens)));
+        return Publish(navigation.Map.FindPath(new(start, goal.Anchor, goal, budget, Straightens), missing));
     }
 
     /// <summary>Clears the visible straightened route and captures the one-shot fallback for this plan.</summary>
@@ -66,7 +70,9 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
 
     bool IIncrementalRegionPathPlanner.SupportsRequests => navigation.SupportsPlanningRequests;
 
-    NavSpace IIncrementalRegionPathPlanner.Space => navigation.Space;
+    bool IIncrementalRegionPathPlanner.AlwaysRequests => navigation.Map.CanWait;
+
+    NavRouteMap IIncrementalRegionPathPlanner.RouteMap => navigation.Map.Routes;
 
     PathPlanWorkspaces IIncrementalRegionPathPlanner.CreateWorkspaces(int count, PathQueryBudget largestBudget)
         => navigation.CreatePlanningWorkspaces(count, largestBudget);
@@ -79,10 +85,16 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
     }
 
     PathPlanRequest IIncrementalRegionPathPlanner.BeginPath(Vector3 start, NavGoalRegion goal, float agentRadius,
-        PathQueryBudget budget, PathPlanWorkspaces workspaces)
+        PathQueryBudget budget, PathPlanWorkspaces? workspaces)
     {
         if (!navigation.SupportsPlanningRequests)
             throw new NotSupportedException("This ground navigation profile requires synchronous planning.");
+        if (workspaces is null && navigation.Map.CanWait)
+        {
+            ArgumentNullException.ThrowIfNull(goal);
+            ValidateRadius(agentRadius);
+            return navigation.Map.Request(this, new(start, goal.Anchor, goal, budget, BeginRoute()));
+        }
         return GroundPlanningWorkspaces.Require(workspaces).Begin(this, start, goal, budget, () =>
         {
             ArgumentNullException.ThrowIfNull(goal);

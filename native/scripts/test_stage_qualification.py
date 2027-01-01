@@ -17,7 +17,8 @@ import unittest
 from unittest import mock
 
 from native_source import GROUND_CORPUS_SETS, NATIVE, pack_source_identity
-from native_build_recipe import needs_pinned_llvm
+from native_build_recipe import needs_pinned_llvm, read_recipe
+from native_macos_toolchain import MacToolchain
 from native_notices import MissingVendorNotice, render_notices
 from native_stage import LIBRARIES, StageRefusal, validate, write_inventory
 from native_sub_builds import POSE_PASSES, WORLDMATH
@@ -28,6 +29,7 @@ from test_sanitized_build import recipe_ccache
 
 MERGE = runpy.run_path(str(Path(__file__).with_name("check-stage.py")))["merge"]
 BUILD = runpy.run_path(str(Path(__file__).with_name("build-qualified.py")))["build_qualified"]
+LIST_OBJECTS = runpy.run_path(str(Path(__file__).with_name("list-shipping-objects.py")))["shipping_objects"]
 
 
 def git(root, *args):
@@ -417,9 +419,13 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             shutil.copy2(NATIVE / "scripts/preprocess-gcc-for-cache.py", native / "scripts")
             (native / "ci").mkdir()
             recipe = json.loads((NATIVE / "ci/build-recipe.json").read_text())
-            tools = recipe["shipping"][rid]["build_tools"]
-            tools["ccache"] = recipe["shipping"]["linux-arm64"]["build_tools"]["ccache"]
             (native / "ci/build-recipe.json").write_text(json.dumps(recipe))
+            if rid == "osx-arm64":
+                with (native / "CMakeLists.txt").open("a") as cmake:
+                    cmake.write("enable_language(CXX OBJC OBJCXX)\n"
+                                "target_sources(khaoz_native PRIVATE cxx.cpp objc.m objcxx.mm)\n")
+                for source in ("cxx.cpp", "objc.m", "objcxx.mm"):
+                    (native / source).write_text(f"int {Path(source).stem}_value(void) {{ return 1; }}\n")
             git(root, "add", "native")
             git(root, "commit", "-qm", "Install cache inputs")
             build = root / "build"
@@ -429,26 +435,35 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             def compile_fixture(cache, *, compile_all=False):
                 BUILD(rid, "fixture", build, [], native, objects=cache, compile_all=compile_all, ccache=ccache)
                 receipt = json.loads((build / "qualified-build.json").read_text())
+                objects = {name: hashlib.sha256(path.read_bytes()).hexdigest()
+                           for name, path in LIST_OBJECTS(build.resolve()).items()}
                 shutil.rmtree(build)
-                return receipt
+                return receipt, objects
 
-            cold = compile_fixture(objects)
+            cold, cold_objects = compile_fixture(objects)
             self.assertEqual(cold["reused_objects"], 0)
-            warm = compile_fixture(objects)
-            self.assertEqual(warm["reused_objects"], 2)
-            self.assertEqual(warm["build_library_sha256"], cold["build_library_sha256"])
-            self.assertEqual(compile_fixture(objects, compile_all=True)["reused_objects"], 0)
-            fresh = compile_fixture(filled_objects, compile_all=True)
+            warm, warm_objects = compile_fixture(objects)
+            expected = 5 if rid == "osx-arm64" else 2
+            self.assertEqual(warm["reused_objects"], expected)
+            self.assertEqual(warm_objects, cold_objects)
+            fresh, fresh_objects = compile_fixture(filled_objects, compile_all=True)
             self.assertEqual(fresh["reused_objects"], 0)
-            self.assertEqual(fresh["build_library_sha256"], cold["build_library_sha256"])
+            self.assertEqual(fresh_objects, cold_objects)
+            self.assertEqual([receipt["cache_misses"] for receipt in (cold, warm, fresh)], [expected, 0, expected])
+            if rid != "osx-arm64":
+                self.assertEqual(warm["build_library_sha256"], cold["build_library_sha256"])
+                self.assertEqual(fresh["build_library_sha256"], cold["build_library_sha256"])
+            self.assertEqual(compile_fixture(objects, compile_all=True)[0]["reused_objects"], 0)
             entry = next((path for path in filled_objects.rglob("*") if path.is_file() and
                           re.fullmatch(r"[0-9a-f]{40}", "".join(path.relative_to(filled_objects).parts))), None)
             self.assertIsNotNone(entry, "Compile-all must store a ccache object in the empty cache")
             header = subprocess.check_output([ccache, "--inspect", entry], text=True).splitlines()
             self.assertIn("Compression level: 9", header)
-            reused_after_fill = compile_fixture(filled_objects)
-            self.assertEqual(reused_after_fill["reused_objects"], warm["reused_objects"])
-            self.assertEqual(reused_after_fill["build_library_sha256"], fresh["build_library_sha256"])
+            reused_after_fill, reused_objects = compile_fixture(filled_objects)
+            self.assertEqual(reused_after_fill["reused_objects"], expected)
+            self.assertEqual(reused_objects, fresh_objects)
+            if rid != "osx-arm64":
+                self.assertEqual(reused_after_fill["build_library_sha256"], fresh["build_library_sha256"])
 
             wrapper = root / "unreadable-stats" / "ccache"
             wrapper.parent.mkdir()
@@ -457,6 +472,78 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             with self.assertRaises(subprocess.CalledProcessError):
                 BUILD(rid, "fixture", build, [], native, objects=objects, ccache=wrapper)
             self.assertFalse((build / "qualified-build.json").exists())
+
+    def test_macos_fingerprint_changes_with_the_xcode_compiler_or_sdk(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            clang, cxx, sdk = (root / name for name in ("clang", "clang++", "MacOSX.sdk"))
+            sdk.mkdir()
+            settings = sdk / "SDKSettings.json"
+            for file in (clang, cxx, settings):
+                file.write_bytes(b"baseline")
+            replies = {
+                ("--show-sdk-path",): sdk, ("--show-sdk-build-version",): "fixture-build",
+                ("--find", "clang"): clang, ("--find", "clang++"): cxx,
+            }
+
+            def probe(command, **_):
+                options = command[3:] if command[1:3] == ["--sdk", "macosx"] else command[1:]
+                return str(replies[tuple(options)]) if command[0] == "xcrun" else "Apple clang fixture"
+
+            with mock.patch("native_macos_toolchain.subprocess.check_output", side_effect=probe):
+                toolchain = MacToolchain()
+                original = toolchain.record["digest"]
+                self.assertEqual(MacToolchain().record["digest"], original)
+                for file in (clang, cxx, settings):
+                    with self.subTest(file=file.name):
+                        file.write_bytes(b"changed!")
+                        self.assertNotEqual(MacToolchain().record["digest"], original)
+                        file.write_bytes(b"baseline")
+                with mock.patch.dict(os.environ, SDKROOT=str(sdk)):
+                    self.assertEqual(MacToolchain(require_sdk=True).record["digest"], original)
+                with mock.patch.dict(os.environ, SDKROOT=str(root / "Other.sdk")), self.assertRaises(ValueError):
+                    MacToolchain(require_sdk=True)
+                with mock.patch("native_object_cache.verify_version"), mock.patch.dict(os.environ, CCC_OVERRIDE_OPTIONS="fixture"):
+                    cache_type = runpy.run_path(str(NATIVE / "scripts/build-qualified.py"))["QualifiedObjectCache"]
+                    cache = cache_type(root / "build", NATIVE, "osx-arm64", root / "objects", ccache=root / "ccache",
+                                       compile_all=False, mac_toolchain=toolchain)
+                    self.assertEqual("string:" + original, cache.environment["CCACHE_COMPILERCHECK"])
+                    self.assertNotIn("CCC_OVERRIDE_OPTIONS", cache.environment)
+                toolchain.verify_compilers(f"CMAKE_C_COMPILER:FILEPATH={clang}\nCMAKE_OBJCXX_COMPILER:FILEPATH=/usr/bin/c++")
+                with self.assertRaises(ValueError):
+                    toolchain.verify_compilers(f"CMAKE_CXX_COMPILER:FILEPATH={root / 'OtherXcode/clang++'}")
+
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
+    def test_a_mac_build_drops_driver_overrides_and_refuses_a_compiler_outside_its_cache_key(self):
+        class Toolchain(MacToolchain):
+            def __init__(self, **_):
+                self.drivers = (Path("/usr/bin/clang"), Path("/usr/bin/clang++"))
+                self.record = {"digest": "a" * 64}
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            native, rid = native_project(root)
+            (native / "ci").mkdir()
+            shutil.copy2(NATIVE / "ci/build-recipe.json", native / "ci")
+            git(root, "add", "native")
+            git(root, "commit", "-qm", "Add the recipe")
+            compiler, ccache, log = (root / name for name in ("clang", "ccache", "compiles"))
+            compiler.write_text(f'#!/bin/sh\necho "${{CCC_OVERRIDE_OPTIONS-none}} $*" >> "{log}"\n'
+                                f'exec "{shutil.which("cc") or shutil.which("gcc")}" "$@"\n')
+            version = read_recipe()["shipping"]["osx-arm64"]["build_tools"]["ccache"]["version"]
+            ccache.write_text(f'#!/bin/sh\n[ "$1" != --version ] || {{ echo "ccache version {version}"; exit; }}\nexec "$@"\n')
+            for program in (compiler, ccache):
+                program.chmod(0o755)
+            # The host's own flags and library name stand in, so Linux runs this too.
+            with (mock.patch.dict(os.environ, CC=str(compiler), CCC_OVERRIDE_OPTIONS="#", GITHUB_STEP_SUMMARY=""),
+                  mock.patch.dict(BUILD.__globals__, MacToolchain=Toolchain, audit_target_flags=lambda *_, **__: {}),
+                  mock.patch.dict(LIBRARIES, {"osx-arm64": LIBRARIES[rid]})):
+                with self.assertRaises(ValueError):
+                    BUILD("osx-arm64", "fixture", root / "cached", [], native, objects=root / "objects", ccache=ccache)
+                self.assertNotIn("vendor.c", log.read_text())
+                BUILD("osx-arm64", "fixture", root / "clean", [], native)
+            compiled = [line.split()[0] for line in log.read_text().splitlines() if "vendor.c" in line]
+            self.assertEqual(["none"], compiled)
 
     def test_qualified_receipt_requires_a_nonnegative_integer_reuse_count(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -501,19 +588,20 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             ccache = root / "ccache"
             ccache.touch()
             configure = ["cmake", "--preset", "fixture", "-B", str(build)]
-            for launcher in (ccache, root / "other" / "ccache"):
-                launcher.parent.mkdir(exist_ok=True)
-                launcher.touch()
-                subprocess.run([*configure, f"-DCMAKE_C_COMPILER_LAUNCHER={launcher}"],
+            for launcher in (ccache, root / "other" / "ccache", None):
+                if launcher:
+                    launcher.parent.mkdir(exist_ok=True)
+                    launcher.touch()
+                subprocess.run([*configure, f"-DCMAKE_C_COMPILER_LAUNCHER={launcher or ''}"],
                                cwd=native, check=True, capture_output=True)
                 if launcher == ccache:
-                    entries = shipping_compile_commands(build, launcher=ccache)
+                    entries = shipping_compile_commands(build, launcher=ccache, require_launcher=True)
                     self.assertEqual({Path(entry["file"]).name for entry in entries}, {"core.c", "vendor.c"})
                     self.assertTrue(all(str(launcher) not in entry.get("arguments", entry.get("command"))
                                         for entry in entries))
                 else:
                     with self.assertRaises(ValueError):
-                        shipping_compile_commands(build, launcher=ccache)
+                        shipping_compile_commands(build, launcher=ccache, require_launcher=True)
 
     def test_assembles_exactly_four_parts_before_copying(self):
         with tempfile.TemporaryDirectory() as temp:

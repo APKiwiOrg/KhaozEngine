@@ -29,6 +29,10 @@ set(ENABLE_INSTALL OFF)
 
 add_subdirectory("${PROJECT_SOURCE_DIR}/third_party/jolt/Build" jolt SYSTEM EXCLUDE_FROM_ALL)
 set_target_properties(Jolt PROPERTIES POSITION_INDEPENDENT_CODE ON MSVC_RUNTIME_LIBRARY MultiThreaded)
+if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+    # Git snapshots change input timestamps even when the PCH inputs have identical bytes.
+    target_compile_options(Jolt PRIVATE "SHELL:-Xclang -fno-pch-timestamp")
+endif()
 
 add_library(khaoz_native_physics_objects OBJECT)
 set_target_properties(khaoz_native_physics_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)

@@ -9,9 +9,9 @@ This is the canonical tool-neutral instruction entry point. `CLAUDE.md` imports 
 directly. Keep this root short enough to load with global guidance. Detailed repository rules live in
 [`docs/CONTRIBUTOR-RULES.md`](docs/CONTRIBUTOR-RULES.md).
 
-## Route by task
+## Routing
 
-| Task | Read first |
+| Task | Go To |
 |---|---|
 | Engine code or tests | [Contributor rules: Engine code and test contracts](docs/CONTRIBUTOR-RULES.md#engine-code-and-test-contracts) |
 | Writing, changing or deleting tests | [Contributor rules: Writing tests](docs/CONTRIBUTOR-RULES.md#writing-tests) |
@@ -20,9 +20,9 @@ directly. Keep this root short enough to load with global guidance. Detailed rep
 | Version, pack or release work | [Contributor rules: Version, package and release rules](docs/CONTRIBUTOR-RULES.md#version-package-and-release-rules) |
 | Documentation | [Contributor rules: Documentation governance](docs/CONTRIBUTOR-RULES.md#documentation-governance), [docs index](docs/INDEX.md) |
 | Discovered work or handoffs | [Contributor rules: Issues and handoffs](docs/CONTRIBUTOR-RULES.md#issues-and-handoffs) |
-| Rendering verification | [CROSS-PLATFORM.md](docs/CROSS-PLATFORM.md), relevant pipeline and design docs |
+| Rendering verification | [CROSS-PLATFORM.md](docs/CROSS-PLATFORM.md), [Render pipeline](docs/RENDER-PIPELINE.md), `docs/design/` |
 | Security-sensitive work | [SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md) |
-| Starting, continuing or finishing a long-running program | [Programs](docs/programs/README.md) and the owner's program store |
+| Starting, continuing or finishing a long-running program | [Programs](docs/programs/README.md) |
 
 ## Before changing anything
 

@@ -16,7 +16,7 @@ internal static class ThemeJson
         try
         {
             CheckDepthAndTexts(utf8.Span, place);
-            return JsonDocument.Parse(utf8, new JsonDocumentOptions { MaxDepth = ThemeLimits.JsonDepth });
+            return JsonDocument.Parse(utf8);
         }
         catch (JsonException error)
         {
@@ -26,8 +26,7 @@ internal static class ThemeJson
 
     private static void CheckDepthAndTexts(ReadOnlySpan<byte> utf8, ThemePlace place)
     {
-        // One level more than the limit, so that the reader hands over the first level that is too deep.
-        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = ThemeLimits.JsonDepth + 1 });
+        var reader = new Utf8JsonReader(utf8);
         while (reader.Read())
         {
             if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray && reader.CurrentDepth >= ThemeLimits.JsonDepth)

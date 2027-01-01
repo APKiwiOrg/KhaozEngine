@@ -131,7 +131,7 @@ public sealed partial class ChatBox
         Vector4 labelInk = paint.TextInk("text.label", 1), quietInk = paint.TextInk("text.quiet", 1);
         Rect content = _scroll.ContentBounds;
         float stride = _scroll.Stride;
-        int count = stride > 0 ? (int)Math.Clamp(MathF.Floor((content.Height + _scroll.ItemSpacing) / stride), 0, _rows.Count) : 0;
+        int count = stride > 0 ? (int)Math.Clamp((content.Height + _scroll.ItemSpacing) / stride, 0, _rows.Count) : 0;
         if (count == 0) return;
         int lastStart = _rows.Count - count;
         bool atEnd = _scroll.ScrollOffset >= _scroll.MaxScroll;

@@ -25,7 +25,7 @@ internal readonly partial struct WidgetPaint
     internal void ContentPicture(in WidgetBox box, Rect bounds, KhaozEngine.Render2D.Texture2D texture, Vector4 source, Color tint)
     {
         if (bounds.Width > 0 && bounds.Height > 0 && tint.A > 0)
-            _frame.Paint.Boxes.Content(box.Draw, texture.Handle, _frame.Units(bounds), source, linear: true, tint: tint);
+            _frame.Paint.Boxes.Content(box.Draw, texture.Handle, _frame.Units(bounds), source, tint);
     }
 
     internal Rect Key(Vector2 position, string text)

@@ -31,8 +31,6 @@ internal sealed class ThemeDrawing(CanvasRows rows)
 
     internal bool BeginFrame(ThemeStyles styles, ThemeAtlas atlas, float factor, double milliseconds, bool steady)
     {
-        if (!double.IsFinite(milliseconds) || milliseconds < 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
-        if (!float.IsFinite(factor) || factor <= 0) throw new ArgumentOutOfRangeException(nameof(factor));
         bool leftOpen = _lights.BeginFrame();
         _styles = styles;
         _atlas = atlas;
@@ -55,8 +53,8 @@ internal sealed class ThemeDrawing(CanvasRows rows)
 
     internal void AbandonRegion(SpriteBatch batch) => _lights.AbandonRegion(batch);
 
-    internal void BeginScroll(Vector4 bounds, ThemeCorners corners = default, bool applyRows = true, int scissorDepth = 0) =>
-        _lights.BeginScroll(Pixels(bounds), ThemeBoxPaint.Scaled(corners, _factor), applyRows, scissorDepth);
+    internal void BeginScroll(Vector4 bounds, bool applyRows = true, int scissorDepth = 0) =>
+        _lights.BeginScroll(Pixels(bounds), applyRows, scissorDepth);
 
     internal void EndScroll() => _lights.EndScroll();
 
@@ -113,12 +111,11 @@ internal sealed class ThemeDrawing(CanvasRows rows)
     internal void FocusBox(Vector4 bounds, StyleNumber style, float opacity) =>
         EndBox(BeginBox(bounds, style, ThemeBlend.At(StyleState.Focus), focus: false, window: false, opacity));
 
-    internal void Content(in ThemeBox draw, IGpuTexture texture, Vector4 bounds, Vector4 uv, bool linear = false,
-        Vector4? tint = null)
+    internal void Content(in ThemeBox draw, IGpuTexture texture, Vector4 bounds, Vector4 uv, Vector4? tint = null)
     {
         ThemeContent content = ContentPaint(_styles, draw);
         if (tint is { } color) content = content with { Tint = (Primitives.Color)((Vector4)content.Tint * color) };
-        _pictures.Content(texture, Pixels(bounds + new Vector4(draw.Move, 0, 0)), uv, content, linear);
+        _pictures.Content(texture, Pixels(bounds + new Vector4(draw.Move, 0, 0)), uv, content);
     }
 
     internal static ThemeContent ContentPaint(ThemeStyles styles, in ThemeBox draw)
@@ -186,7 +183,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         else
         {
             bool target = draw.Blend.Current == draw.Blend.To;
-            PictureRun(draw, target ? to : from, target ? toStrength : fromStrength, light);
+            PictureRun(draw, target ? to : from, 1, light);
         }
     }
 

@@ -7,12 +7,12 @@ namespace KhaozEngine.Gui.Styles;
 internal static class ThemeNames
 {
     /// <summary>Small letters, figures and hyphens.</summary>
-    internal static bool IsThemeName(string name) => name.Length is > 0 and <= ThemeLimits.NameLength && IsWord(name);
+    internal static bool IsThemeName(string name) => name.Length <= ThemeLimits.NameLength && IsWord(name);
 
     /// <summary>Words of small letters, figures and hyphens, joined by single points.</summary>
     internal static bool IsEntryName(string name)
     {
-        if (name.Length is 0 or > ThemeLimits.NameLength) return false;
+        if (name.Length > ThemeLimits.NameLength) return false;
         ReadOnlySpan<char> all = name;
         foreach (Range word in all.Split('.'))
             if (!IsWord(all[word])) return false;

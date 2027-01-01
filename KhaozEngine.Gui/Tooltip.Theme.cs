@@ -38,7 +38,7 @@ public sealed partial class Tooltip
             if (lines[i] != _lines[i]) return true;
         return false;
     }
-    private WidgetPart _themeBox, _themeDivider;
+    private WidgetPart _themeBox;
     private string BodyStyle => StyleName ?? "tooltip";
     private SpriteFont TitleFace => WidgetPaint.TextFont(_titleFont, _themeBatch, TitleStyleName ?? "tooltip.title")!;
     private SpriteFont BodyFace => WidgetPaint.PartFont(_bodyFont, _themeBatch, BodyStyle)!;
@@ -100,25 +100,24 @@ public sealed partial class Tooltip
         var box = paint.Begin(bounds, BodyStyle, StyleState.Rest, ref _themeBox, window: true, opacity: Opacity);
         Vector4 bodyInk = paint.Ink(box);
         Vector4 titleInk = paint.TextInk(TitleStyleName ?? "tooltip.title", Opacity);
-        var sink = new ThemeTooltipSink(paint, title, font, DividerStyleName ?? "tooltip.divider", _themeDivider, Opacity,
+        var sink = new ThemeTooltipSink(paint, title, font, DividerStyleName ?? "tooltip.divider", Opacity,
             bodyInk, titleInk);
         if (Backdrop is TooltipBackdrop backdrop)
             TooltipBackdropPainter.Draw(ref sink, new(bounds.X + 1, bounds.Y + 1, bounds.Width - 2, bounds.Height - 2), backdrop, Opacity);
         paint.BeginClip(bounds);
         DrawContents(ref sink, title, font, bounds, body, metrics);
         paint.EndClip();
-        _themeDivider = sink.Divider;
         paint.End(box);
         paint.EndWindow();
     }
 
     private struct ThemeTooltipSink(WidgetPaint paint, SpriteFont title, SpriteFont body, string divider,
-        WidgetPart part, float opacity, Vector4 bodyInk, Vector4 titleInk) : ITooltipSink
+        float opacity, Vector4 bodyInk, Vector4 titleInk) : ITooltipSink
     {
-        internal WidgetPart Divider = part;
+        private WidgetPart _part;
 
         public void Fill(in Rect bounds, Vector4 color) =>
-            paint.Box(bounds, divider, StyleState.Rest, ref Divider, opacity: opacity);
+            paint.Box(bounds, divider, StyleState.Rest, ref _part, opacity: opacity);
 
         public void Border(in Rect bounds, float thickness, Vector4 color) { }
 

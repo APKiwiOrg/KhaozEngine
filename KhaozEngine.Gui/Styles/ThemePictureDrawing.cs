@@ -10,7 +10,6 @@ internal sealed class ThemePictureDrawing(CanvasRows rows)
     internal void Draw(ThemeAtlas atlas, in PlacedPicture placed, Vector4 box, float factor, double clock,
         bool steady, float opacity, uint flags, int secondPicture = -1, float share = 0, Vector4? callerTint = null)
     {
-        if (opacity <= 0) return;
         ref readonly ThemeAtlasImage image = ref atlas.Image(placed.Picture);
         ThemePictureLayout layout = atlas.Layout(image, factor);
         Vector4 bounds = Place(box, placed, image.Picture, layout, factor);
@@ -47,13 +46,13 @@ internal sealed class ThemePictureDrawing(CanvasRows rows)
     private static bool Stretches(float size, ThemePictureAxis axis, float repeat) =>
         size < axis.CutStart + axis.CutEnd || repeat == 0 && size != axis.Pixels;
 
-    internal void Content(IGpuTexture texture, Vector4 bounds, Vector4 uv, in ThemeContent content, bool linear)
+    internal void Content(IGpuTexture texture, Vector4 bounds, Vector4 uv, in ThemeContent content)
     {
         Vector4 tint = content.Tint;
         tint.W *= content.Opacity;
         if (tint.W > 0)
         {
-            uint image = rows.Tables.Picture(texture, linear);
+            uint image = rows.Tables.Picture(texture, linear: true);
             rows.Picture(bounds, uv, tint, image, flags: CanvasRows.Snap, paint: new(content.Grey, content.Bright));
         }
     }
@@ -66,8 +65,8 @@ internal sealed class ThemePictureDrawing(CanvasRows rows)
         float width = ownWidth ? layout.Inner.X : box.Z;
         float height = ownHeight ? layout.Inner.Y : box.W;
         Vector2 move = placed.Move * factor;
-        float x = box.X + (ownWidth ? (box.Z - width) * column * 0.5f : 0) + move.X;
-        float y = box.Y + (ownHeight ? (box.W - height) * row * 0.5f : 0) + move.Y;
+        float x = box.X + (box.Z - width) * column * 0.5f + move.X;
+        float y = box.Y + (box.W - height) * row * 0.5f + move.Y;
 
         ThemeEdges layer = placed.Over, margin = picture.Margin;
         Vector4 margins = layout.Margins;

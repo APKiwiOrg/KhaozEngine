@@ -139,9 +139,6 @@ public sealed class WindowTheme : IFrameTheme
 
     internal Task? PendingPreparation => Assets.PendingPreparation;
 
-    internal void BeginFrame(Frame frame, float playerSize, double milliseconds, bool steady, ThemePassScales? passes = null) =>
-        BeginFrame(frame.Width, frame.Height, playerSize, milliseconds, steady, passes);
-
     internal void BeginFrame(int width, int height, float playerSize, double milliseconds, bool steady, ThemePassScales? passes = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

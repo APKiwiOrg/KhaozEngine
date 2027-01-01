@@ -71,7 +71,6 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
         if (bounds.Z <= 0 || bounds.W <= 0 || ink.W <= 0 || value.Length == 0 || !float.IsFinite(scale) || scale <= 0) return;
         ref readonly TextLook look = ref assets.Styles.Table.Text(row);
         layout = layout.ForDrawing(assets, row, value, bounds.Z, bounds.W, maxLines, wrap, scale, keepSpaces, endsWithDots);
-        if (layout.Lines.Count == 0) return;
 
         float factor = assets.DrawingFactor;
         Vector4 clip = ThemeTextFormat.Bounds(bounds, factor);

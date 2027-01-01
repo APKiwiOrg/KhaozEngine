@@ -13,7 +13,7 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
     private const int MaxClipDepth = 32;
 
     private readonly record struct Window(Vector4 Bounds, int Start, int Clip, bool Front, int ScissorDepth);
-    private readonly record struct Clip(Vector4 Bounds, Vector4 Radii, int Parent, int Depth, bool ApplyRows, int ScissorDepth);
+    private readonly record struct Clip(Vector4 Bounds, int Parent, int Depth, bool ApplyRows, int ScissorDepth);
     private readonly record struct Light(PlacedPicture Picture, Vector4 Bounds, float Opacity, int Second, float Share,
         int Clip, bool Window, Vector4? Scissor);
 
@@ -37,13 +37,13 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
     internal void BeginWindow(Vector4 bounds, bool front, int scissorDepth) =>
         _windows.Add(new(bounds, _pending.Count, _clip, front, scissorDepth));
 
-    internal void BeginScroll(Vector4 bounds, Vector4 radii, bool applyRows, int scissorDepth)
+    internal void BeginScroll(Vector4 bounds, bool applyRows, int scissorDepth)
     {
         int depth = _clip == NoClip ? 1 : _clips[_clip].Depth + 1;
         if (depth >= MaxClipDepth) throw new InvalidOperationException("The scroll clip limit has been reached.");
-        _clips.Add(new(bounds, radii, _clip, depth, applyRows, scissorDepth));
+        _clips.Add(new(bounds, _clip, depth, applyRows, scissorDepth));
         _clip = _clips.Count - 1;
-        if (applyRows) rows.BeginClip(bounds, radii, Snap);
+        if (applyRows) rows.BeginClip(bounds, flags: Snap);
     }
 
     private int WindowClip => _windows.Count == 0 ? NoClip : _windows[^1].Clip;
@@ -162,7 +162,7 @@ internal sealed class ThemeWindowLights(CanvasRows rows)
             for (int j = count - 1; j >= 0; j--)
             {
                 Clip clip = _clips[chain[j]];
-                rows.BeginClip(clip.Bounds, clip.Radii, Snap);
+                rows.BeginClip(clip.Bounds, flags: Snap);
             }
             pictures.Draw(atlas, light.Picture, light.Bounds, factor, clock, steady, light.Opacity, CanvasRows.Additive, light.Second, light.Share);
             for (int j = 0; j < count; j++) rows.EndClip();

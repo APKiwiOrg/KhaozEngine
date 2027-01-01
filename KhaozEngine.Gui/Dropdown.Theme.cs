@@ -24,7 +24,7 @@ public sealed partial class Dropdown
     private bool _themeFocus;
     private WidgetPointerState _themePointer;
     private SpriteBatch? _themeBatch;
-    private int _themeHoverRow = -1, _themePressRow = -1;
+    private int _themeHoverRow, _themePressRow;
 
     private void DrawThemed(WidgetPaint paint)
     {

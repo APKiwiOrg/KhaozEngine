@@ -27,8 +27,8 @@ internal readonly record struct ThemePictureAxis(int MarginStart, int CutStart, 
     {
         double nearMargin = Math.Min(sourcePixels, (double)marginStart * density);
         double farMargin = Math.Max(nearMargin, sourcePixels - (double)marginEnd * density);
-        double nearCut = Math.Clamp((double)Math.Max(cutStart, marginStart) * density, nearMargin, farMargin);
-        double farCut = Math.Clamp(sourcePixels - (double)Math.Max(cutEnd, marginEnd) * density, nearCut, farMargin);
+        double nearCut = Math.Clamp((double)cutStart * density, nearMargin, farMargin);
+        double farCut = Math.Clamp(sourcePixels - (double)cutEnd * density, nearCut, farMargin);
         Span<double> source = [0, nearMargin, nearCut, farCut, farMargin, sourcePixels];
         Span<int> target = [0, MarginStart, CutStart, CutStart + Middle, Pixels - MarginEnd, Pixels];
         var edges = new double[Pixels + 1];

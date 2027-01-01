@@ -24,10 +24,10 @@ internal struct ThemeTransition
             return ThemeBlend.At(state);
         }
 
-        if (_from != _to && _duration > 0)
+        if (_from != _to)
         {
             double elapsed = Math.Max(0, now - _lastTime) / _duration;
-            _share = Math.Clamp(_share + (_current == _to ? elapsed : -elapsed), 0, 1);
+            _share += _current == _to ? elapsed : -elapsed;
         }
         _lastTime = now;
         if (state != _current)

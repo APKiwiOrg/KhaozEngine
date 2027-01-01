@@ -31,8 +31,8 @@ internal sealed class ThemeAtlasPage(int side)
         int width = _width, height = _height;
         while (!Place(spaces, cards, placements))
         {
-            if (!grow || width == side && height == side) return false;
-            if (width <= height && width < side || height == side)
+            if (!grow || height == side) return false;
+            if (width <= height)
             {
                 int next = Math.Min(side, width * 2);
                 spaces.Add(new(width, 0, next - width, height));

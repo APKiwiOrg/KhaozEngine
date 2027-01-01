@@ -42,7 +42,7 @@ public sealed partial class ProgressBar
 
         if (_lossStart is { } start && now >= _lossTime && _lossDuration > 0)
         {
-            float share = (float)Math.Clamp((now - start) / _lossDuration, 0, 1);
+            float share = (float)Math.Min((now - start) / _lossDuration, 1);
             _followedLoss = _lossOrigin + (_previousFraction - _lossOrigin) * share;
         }
         if (_lossStart is null || duration <= 0 || Fraction >= _followedLoss)
@@ -80,7 +80,7 @@ public sealed partial class ProgressBar
         Rect inner = ownInsets ? InnerBounds : paint.HasPicture(fill) ? Bounds : track.Content;
         Rect active = FillRectFor(inner, Fraction);
         Vector4? tint = WidgetPaint.CallerColor(FillColor, _defaultFill);
-        float loss = FollowLoss ? TrailingValue(paint.Milliseconds, paint.ChangeMilliseconds("bar.loss")) : TrailingValue(0, 0);
+        float loss = TrailingValue(paint.Milliseconds, paint.ChangeMilliseconds("bar.loss"));
         if (loss > Fraction)
             paint.ClippedFill(inner, LossBounds(inner, active, loss), "bar.loss", StyleState.Rest, ref _themeLoss, Opacity);
         if (SegmentCount <= 1)

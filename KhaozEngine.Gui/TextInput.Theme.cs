@@ -35,7 +35,7 @@ public sealed partial class TextInput
         paint.FieldText(font, box, shown, prefix,
             IsFocused, IsFocused && CursorVisible, false, TextScale,
             ref _themeCaret, ref _themeSelection, CaretStyleName ?? "field.caret", "field.selection", ink, normal,
-            empty ? "" : Text, WidgetPaint.CallerColor(CursorColor, new(0.70f, 0.78f, 1, 1)));
+            Text, WidgetPaint.CallerColor(CursorColor, new(0.70f, 0.78f, 1, 1)));
         paint.End(box);
     }
 

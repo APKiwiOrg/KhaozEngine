@@ -41,7 +41,8 @@ internal static class ThemePictureResampler
     {
         double start = edges[pixel], end = edges[pixel + 1];
         if (end > start) return (start, end);
-        return (Math.Clamp((int)start, 0, extent - 1), Math.Clamp((int)start + 1, 1, extent));
+        int whole = Math.Min((int)start, extent - 1);
+        return (whole, whole + 1);
     }
 
     private static Vector4 Average(ImageRgba image, int x, int y, double left, double top, double right, double bottom)

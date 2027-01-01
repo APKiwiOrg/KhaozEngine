@@ -8,7 +8,7 @@ internal readonly record struct WidgetFrameState(WindowTheme? Theme, ulong Frame
     internal static WidgetFrameState From(WindowTheme? theme) => new(theme, theme?.FrameNumber ?? 0);
 
     internal bool Current(WindowTheme? theme) =>
-        Theme is not null && ReferenceEquals(Theme, theme) && Frame <= Theme.FrameNumber && Theme.FrameNumber - Frame <= 1;
+        Theme is not null && ReferenceEquals(Theme, theme) && Theme.FrameNumber - Frame <= 1;
 }
 
 internal readonly record struct WidgetPointerState(WidgetFrameState Frame, bool Hovered, bool Pressed)

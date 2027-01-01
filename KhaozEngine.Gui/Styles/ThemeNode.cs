@@ -90,7 +90,7 @@ internal readonly struct ThemeNode(JsonElement element, ThemePlace place)
     internal float Number(ThemeBounds bounds)
     {
         Want(JsonValueKind.Number, "a number");
-        if (!element.TryGetDouble(out double value)) value = double.NaN;
+        double value = element.GetDouble();
         bounds.Check(value, Place);
         return (float)value;
     }

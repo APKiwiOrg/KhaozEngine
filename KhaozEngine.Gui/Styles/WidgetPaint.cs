@@ -127,8 +127,8 @@ internal readonly partial struct WidgetPaint
         _frame.Paint.Boxes.EndFocusOverlay(box.Draw, _batch.CanvasClipBounds);
 
     internal void Box(Rect bounds, string style, StyleState state, ref WidgetPart part,
-        bool focus = false, float opacity = 1, Vector4? fill = null) =>
-        End(Begin(bounds, style, state, ref part, focus, opacity, fill));
+        float opacity = 1, Vector4? fill = null) =>
+        End(Begin(bounds, style, state, ref part, opacity: opacity, fill: fill));
 
     internal void Label(in WidgetBox box, string value, ref WidgetPart part,
         ThemeTextAnchor anchor = ThemeTextAnchor.Centre, float scale = 1, Color? ink = null, bool wrap = false, bool endsWithDots = false) =>

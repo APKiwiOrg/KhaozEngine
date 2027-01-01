@@ -31,7 +31,7 @@ public sealed partial class ContextMenu
     private ITextMeasurer BodyMeasure => WidgetPaint.PartFont(_bodySpriteFont, _themeBatch, RowStyle) ?? _bodyMeasure;
 
     private readonly record struct MenuLayout(Rect Bounds, Vector4 Pad, Vector4 RowPad, float TitleHeight,
-        float TitleGap, float RowHeight, float RowGap, float DetailGap)
+        float TitleGap, float RowHeight, float RowGap)
     {
         internal Rect Heading => new(Bounds.X + Pad.X, Bounds.Y + Pad.Y, Bounds.Width - Pad.X - Pad.Z, TitleHeight);
 
@@ -45,12 +45,11 @@ public sealed partial class ContextMenu
         if (!WidgetMetrics.TryGet(_bodySpriteFont, _themeBatch, MenuStyle, out var menu))
         {
             Rect bounds = ComputeBounds(titleFont, _title, bodyFont, _entries, _point, Viewport, m);
-            return new(bounds, default, new(m.PadX, m.RowPadY, m.PadX, m.RowPadY),
-                TitleBandHeight(titleFont, m), 0, RowHeight(bodyFont, m), 0, m.DetailGap);
+            return new(bounds, default, default, TitleBandHeight(titleFont, m), 0, RowHeight(bodyFont, m), 0);
         }
 
         WidgetMetrics.TryGet(_bodySpriteFont, _themeBatch, RowStyle, out var row);
-        Vector4 pad = menu.HasPad ? menu.Pad : default;
+        Vector4 pad = menu.Pad;
         Vector4 rowPad = row.HasPad ? row.Pad : new(m.PadX, m.RowPadY, m.PadX, m.RowPadY);
         if (m.PadX != 10) rowPad = rowPad with { X = m.PadX, Z = m.PadX };
         if (m.RowPadY != 4) rowPad = rowPad with { Y = m.RowPadY, W = m.RowPadY };
@@ -68,7 +67,7 @@ public sealed partial class ContextMenu
         float height = pad.Y + titleHeight + titleGap + _entries.Count * rowHeight + Math.Max(0, _entries.Count - 1) * menu.Gap + pad.W;
         Rect box = PlaceMenu(MathF.Max(menu.Minimum.X, width + pad.X + pad.Z + rowPad.X + rowPad.Z),
             MathF.Max(height, menu.Minimum.Y), _point, Viewport, m.Margin);
-        return new(box, pad, rowPad, titleHeight, titleGap, rowHeight, menu.Gap, detail);
+        return new(box, pad, rowPad, titleHeight, titleGap, rowHeight, menu.Gap);
     }
 
     private void DrawThemed(WidgetPaint paint)

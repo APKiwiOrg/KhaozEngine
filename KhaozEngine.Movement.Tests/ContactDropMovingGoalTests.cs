@@ -137,6 +137,25 @@ public sealed class ContactDropMovingGoalTests
     }
 
     [Theory]
+    [InlineData(-0.1f, 0.1f)]
+    [InlineData(-0.1f, 0.24f)]
+    [InlineData(0.05f, 0.24f)]
+    [InlineData(0.05f, 0.4f)]
+    [InlineData(-0.6f, 0f)]
+    public void ABodyThatIsPushedWhileItsRunWaitsStillArrives(float x, float z)
+    {
+        using var scene = new PiecesDrop(cut: 3);
+        using var pool = scene.Whole.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
+        PiecesWalk walk = scene.From(Above, scene.Whole, Stalls,
+            new() { GoalRetargetTolerance = 0.1f, Planning = new(new(20), pool) });
+        while (walk.Tick().Status != RangeMoveStatus.Dropping) { }
+        walk.Target = ReachTarget.Point(new(1.25f, Tuning.CapsuleHalfHeight, 0.5f));
+        while (!walk.Mover.PlanningPending) walk.Tick();
+        walk.Body = Standing(new(x, 4f, z));
+        Assert.Equal(RangeMoveStatus.InRange, walk.Go(600)[^1].Status);
+    }
+
+    [Theory]
     [InlineData(20, false)]
     [InlineData(200, false)]
     [InlineData(200, true)]

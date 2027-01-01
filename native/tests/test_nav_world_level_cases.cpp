@@ -278,9 +278,9 @@ level_map low_room(const low_floors& floors) {
 }
 
 /// The ground under the floor, or right above it, is captured, and the body does not fit there.
-level_map beside_closed_ground(float height) {
+level_map beside_closed_ground(float height, body_shape body = {0.4, 1.0}) {
     level_map map(24, 9);
-    set_body(map, {0.4, 1.0});
+    set_body(map, body);
     map.fill(0, height);
     for (int x = 0; x < map.width; ++x)
         for (int z = 0; z < map.height; ++z)
@@ -893,6 +893,12 @@ std::vector<case_field> height_cases() {
              {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, -0.124F, 1.125F, yes},
              {{node{0, 2, 4}, {0, 18, 4}}, 2.74F, -0.115F, 1.24F, yes},
          }},
+        {"just half a body over the ground, where the millimetre of room decides",
+         beside_closed_ground(0.5F, {0.1, 0.4}),
+         {
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.301F, 1.125F, yes},
+             {{node{0, 2, 4}, {0, 18, 4}}, 2.625F, 0.30025F, 1.125F, unsaid_yes},
+         }},
         {"slope over ground that leaves no room",
          slope_over_closed_ground(),
          {
@@ -1019,9 +1025,9 @@ TEST_SUITE("nav_world_levels") {
                           ((row.right & unsaid) != 0 ? nav_test::unsure : row.right));
                 }
             }
-            CHECK(asked == 270);
+            CHECK(asked == 272);
             // So many bodies are on their level and walk on towards the waypoint, which lies on a stand.
-            CHECK(on_the_level == 38);
+            CHECK(on_the_level == 39);
         }
     }
 

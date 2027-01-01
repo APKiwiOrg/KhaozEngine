@@ -9,8 +9,11 @@ internal enum NavRouteAnswer : byte
     No,
     Yes,
 
-    /// <summary>A block is missing, the map changed around the question, or nothing under the feet tells.</summary>
+    /// <summary>A block is missing, or the map changed around the question.</summary>
     Unknown,
+
+    /// <summary>Nothing under the feet tells the level. In the middle of a waypoint something always does.</summary>
+    Unsure,
 }
 
 /// <summary>What the body that follows a route asks the map it was found on.</summary>

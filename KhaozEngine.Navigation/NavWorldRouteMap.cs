@@ -32,7 +32,8 @@ internal sealed unsafe class NavWorldRouteMap(NavPathWorld world, NavNativeHandl
         return question.Verdict switch
         {
             khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES => NavRouteAnswer.Yes,
-            khaoz_nav_verdict.KHAOZ_NAV_VERDICT_BLOCK or khaoz_nav_verdict.KHAOZ_NAV_VERDICT_UNSURE => NavRouteAnswer.Unknown,
+            khaoz_nav_verdict.KHAOZ_NAV_VERDICT_BLOCK => NavRouteAnswer.Unknown,
+            khaoz_nav_verdict.KHAOZ_NAV_VERDICT_UNSURE => NavRouteAnswer.Unsure,
             _ => NavRouteAnswer.No,
         };
     }

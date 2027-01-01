@@ -59,7 +59,7 @@ public sealed partial class PathFollower
     PathFollowOutput TickCore<TPlanning>(Vector3 position, Vector3 goal, float agentRadius, float dt, NavGoalRegion? region,
         bool preparingDrop) where TPlanning : struct
     {
-        HeldByAChange = false;
+        HeldByAChange = UnsureOfLevel = false;
         if (_drop is not null && !preparingDrop)
         {
             AdvanceDropTime(dt);
@@ -253,6 +253,7 @@ public sealed partial class PathFollower
         NavRouteAnswer level = _map.OnLevel(_path, index, _planOriginXz, feet);
         // A missing block gives no answer either, but on a map that stays.
         if (level == NavRouteAnswer.Unknown && !_path.IsOnTheSameMap) HeldByAChange = true;
+        if (level == NavRouteAnswer.Unsure) UnsureOfLevel = true;
         return level == NavRouteAnswer.Yes;
     }
 }

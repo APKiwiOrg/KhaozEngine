@@ -76,6 +76,7 @@ internal sealed class GroundPursuitRoute
     // A crossed waypoint may enter the next layer through segment admission. A third layer is off-route.
     // Without crossing, proximity only advances on the active layer and a refused shortcut still permits approach.
     // Farther away the layer decides nothing, so it is asked only near the waypoint or past it.
+    // A pursuit cannot stop on a waypoint, so where nothing tells the layer the admission alone decides.
     internal bool Advance(Vector3 position, float radius, Func<Vector3, Vector3, bool> allowsSegment)
     {
         while (_index < _feet.Length - 1)
@@ -88,7 +89,8 @@ internal sealed class GroundPursuitRoute
                 if (!passed) break;
                 NavRouteAnswer next = OnLevel(_index + 1, position);
                 if (next == NavRouteAnswer.No && active == NavRouteAnswer.No) return false;
-                if (next != NavRouteAnswer.Yes) break;
+                bool unknown = active == NavRouteAnswer.Unknown || next == NavRouteAnswer.Unknown;
+                if (unknown && next != NavRouteAnswer.Yes) break;
             }
             NavRouteAnswer walks = Walks(_path, allowsSegment, position, _feet[_index + 1]);
             if (walks == NavRouteAnswer.No) return !passed;

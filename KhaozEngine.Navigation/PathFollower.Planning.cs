@@ -37,6 +37,9 @@ public sealed partial class PathFollower
     /// <summary>Whether the last tick could not tell how far the body came, because the map changed around it.</summary>
     internal bool HeldByAChange { get; private set; }
 
+    /// <summary>Whether the last tick left a waypoint active because nothing under the feet tells the level.</summary>
+    internal bool UnsureOfLevel { get; private set; }
+
     /// <summary>Releases a leased or waiting request and drops any ready result without resetting the route.</summary>
     internal void CancelPlanning()
     {

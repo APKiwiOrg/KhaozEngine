@@ -28,6 +28,10 @@ public sealed class GroundPursuitRouteTests
     [InlineData((int)No, (int)Unknown, true, 5f)]
     [InlineData((int)Unknown, (int)Unknown, true, 5f)]
     [InlineData((int)Unknown, (int)Yes, true, 10f)]
+    [InlineData((int)Unsure, (int)Unsure, true, 10f)]
+    [InlineData((int)Unsure, (int)No, true, 10f)]
+    [InlineData((int)No, (int)Unsure, true, 10f)]
+    [InlineData((int)Unsure, (int)Unknown, true, 5f)]
     public void OnlyAnotherLevelOnBothLegsLeavesTheRoute(int active, int next, bool stays, float x)
     {
         GroundPursuitRoute route = Route(index => index == 0 ? (NavRouteAnswer)active : index == 1 ? (NavRouteAnswer)next : No);
@@ -40,6 +44,7 @@ public sealed class GroundPursuitRouteTests
     [InlineData((int)Yes)]
     [InlineData((int)No)]
     [InlineData((int)Unknown)]
+    [InlineData((int)Unsure)]
     public void TheLevelDecidesNothingFarBeforeAWaypoint(int answer)
     {
         GroundPursuitRoute route = Route(_ => (NavRouteAnswer)answer);

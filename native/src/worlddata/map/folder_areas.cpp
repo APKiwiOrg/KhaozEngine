@@ -1,7 +1,9 @@
 #include "folder_areas.hpp"
 
 #include "answer_errors.hpp"
+#include "composed_source.hpp"
 #include "exact_value.hpp"
+#include "folder_paint_reach.hpp"
 #include "ground_lattice.hpp"
 #include "int128.hpp"
 #include "refusal_error.hpp"
@@ -270,6 +272,19 @@ reach_area with_borders(reach_area area) noexcept {
     area.first = {x.first, z.first};
     area.last = {x.last, z.last};
     return area;
+}
+
+reach_area search_area(const fp::FpScope& scope, const surface_patch_view& patch, const lattice_frame& frame,
+                       const std::optional<effective_transform>& pose, double painted_cell) {
+    const auto corners = points_of(patch, frame, pose);
+    const auto floor = floor_search_distance(scope, frame.cell_unit_metres, corners.points, pose);
+    return with_borders(widened_area(widen_floor_search(scope, widened_box(corners), floor, painted_cell)));
+}
+
+bool is_turned(const std::optional<effective_transform>& pose) noexcept { return pose && pose->yaw_radians != 0; }
+
+double turned_reach(const scene_box& window) noexcept {
+    return std::max(window.max_x - window.min_x, window.max_z - window.min_z) / 2;
 }
 
 } // namespace khaoz::worlddata::map

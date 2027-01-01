@@ -123,6 +123,29 @@ inline std::string changed_everywhere(std::string text, const text_change& chang
     return text;
 }
 
+/// The map with the digest that a save writes for each floor.
+inline std::string with_floor_digests(std::string text) {
+    const auto opened = open_map::from_memory(text);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto lease = std::get<std::unique_ptr<open_map>>(opened)->lease();
+    const auto& root = *lease.picture().root;
+    const khaoz::fp::FpScope scope;
+    for (const auto& surface : root.surfaces()) {
+        const auto id = surface.id.value_or("");
+        std::vector<patch_digest> patches;
+        for (const auto& patch : root.patches())
+            if (patch.data().key.surface_id == id)
+                patches.push_back({patch.data().key, std::get<digest256>(surface_patch_digest(patch))});
+        const auto digest = surface_digest(surface, patch_list_text(std::move(patches), scope), scope);
+        constexpr std::string_view member = R"("semanticSha256":")";
+        const auto row = text.find("{\"id\":\"" + id + "\",\"frame\":");
+        REQUIRE(row != std::string::npos);
+        const auto at = text.find(member, row) + member.size();
+        text.replace(at, text.find('"', at) - at, digest.value_or(""));
+    }
+    return text;
+}
+
 using written_files = std::vector<written_file>;
 
 /// The pages of the pieces as they stand in a folder now.

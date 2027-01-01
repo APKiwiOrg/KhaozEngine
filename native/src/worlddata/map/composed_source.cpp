@@ -315,6 +315,6 @@ std::span<const effective_record_pose> composed_source::record_poses() const noe
 }
 
 std::span<const space_storey> composed_source::storeys() const noexcept { return data_->generated.storeys(); }
-std::span<const effective_patch_input> composed_source::patches() const noexcept { return data_->generated.patches(); }
+effective_patch_rows composed_source::patches() const noexcept { return data_->generated.patches(); }
 
 } // namespace khaoz::worlddata::map

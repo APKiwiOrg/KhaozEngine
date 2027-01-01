@@ -216,7 +216,7 @@ internal sealed class MapEffectiveAcquisition : IMapWindowReader
         return CollectBounds();
     }
     public bool Meets(MapSurfacePatch patch) => _session is IMapPlacedSession placed ? placed.Meets(patch)
-        : MapSurfaceRanges.Rectangle(patch).Overlaps(MapSurfaceRanges.Cells(_scope.WorldRectangle(), Surface(patch.Key.SurfaceId).Frame));
+        : MapSurfaceRanges.Meets(_scope.WorldRectangle(), Surface(patch.Key.SurfaceId).Frame, patch);
     public void Read(MapPatchKey key, bool recordAnchor)
     {
         if (!_reserved.Contains(key) && DemandDiagnostics.Check(this, "MapEffectiveAcquisition.MaxCandidatePatches.3", "MaxCandidatePatches", _reserved.Count, 1, _scope.Limits.MaxCandidatePatches, _reserved.Count >= _scope.Limits.MaxCandidatePatches, CapacityDemandLifetime.Inventory, allowanceSource: _scope.Limits)) throw new MapSurfaceCapacityException(nameof(MapQueryLimits.MaxCandidatePatches), (long)_reserved.Count + 1, _scope.Limits.MaxCandidatePatches);

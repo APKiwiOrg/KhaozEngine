@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json.Nodes;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
@@ -53,18 +54,55 @@ public sealed partial class MapSceneAcquisitionTraceTests
         foreach (var (map, record) in new[]
         {
             ("shore", FarRecord.StripOfANearChain), ("yard", FarRecord.ChainOfOtherGround), ("yard", FarRecord.StripOfANearChain),
-            ("shore", FarRecord.StripOfTwoWindows), ("shore", FarRecord.RingWithAPose), ("shore", FarRecord.RingOverNoGround),
-            ("shore", FarRecord.LineBehindARow), ("shore", FarRecord.LineBesideTheWindow),
+            ("shore", FarRecord.StripOfTwoWindows), ("shore", FarRecord.WallsOfTwoWindows), ("shore", FarRecord.RingWithAPose), ("shore", FarRecord.RingOverNoGround),
+            ("shore", FarRecord.RingMovedOverNoGround), ("shore", FarRecord.LineBehindARow), ("shore", FarRecord.LineBesideTheWindow),
         })
         {
-            string json = MapScenesFarPatch.Text(map, record);
-            using var source = MapDocumentSource.FromDocument(MapDocumentFile.LoadText(json));
-            Row(trace, "M", map, json);
-            var assets = MapScenesStorage.ReadAssets(Path.Combine(MapScenesStorage.Fixtures, map), source.Manifest);
-            var result = Window(trace, map, record.ToString(), MapScenesWindow.Open(source, assets), MapScenesFarPatch.Window(record));
-            Assert.True(result.Witness.CompleteForScope);
+            var (document, _) = MapScenesFarPatch.Build(map, record);
+            Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, map, record.ToString(), document, MapScenesFarPatch.Window(record)));
         }
+        foreach (var cells in Enum.GetValues<FineCells>())
+            Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", $"Cells{cells}", MapScenesFineFloor.Build(cells).Document, MapScenesFineFloor.Window));
         Compare("scene-windows-far-record.tsv", trace);
+    }
+
+    [Fact]
+    public void Scene_windows_that_end_beside_a_patch()
+    {
+        var trace = new StringBuilder();
+        foreach (var border in Enum.GetValues<BorderCase>())
+        {
+            var (map, document, _, window) = MapScenesBorders.Build(border);
+            Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, map, border.ToString(), document, window, full: true));
+        }
+        Compare("scene-windows-border.tsv", trace);
+    }
+
+    /// <summary>The seats of plants and the window that they belong to each bring ground that the other does not find.</summary>
+    [Fact]
+    public void Scene_windows_with_seats_elsewhere()
+    {
+        var trace = new StringBuilder();
+        foreach (var (label, record, window, seats) in new[]
+        {
+            ("RingOverASeat", FarRecord.RingOverNoGround, Scope(-1, -1, 2, 2), new[] { Scope(1, 0, 1, 0).Surfaces, Scope(81, -1, 81, -1).Surfaces }),
+            ("WindowOverTheFarPatch", FarRecord.RingWithAPose, Scope(1281, -3, 1283, -1), [Scope(1, 0, 1, 0).Surfaces]),
+        })
+        {
+            Row(trace, "S", MapSceneTraceRow.Json(seats.Select(seat => seat.LocalMin)));
+            Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", label, MapScenesFarPatch.Build("shore", record).Document, window with { Channels = 0 }, seats: seats));
+        }
+        Compare("scene-windows-seats.tsv", trace);
+    }
+
+    static MapSceneStatus Beside(StringBuilder trace, string map, string label, MapDocument document, MapSceneScope scope, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null)
+    {
+        string json = JsonNode.Parse(MapDocumentFile.SaveText(document))!.ToJsonString();
+        if (scope.Surfaces.Roles.Count != Enum.GetValues<MapSurfaceRole>().Length) Row(trace, "R", string.Join(',', scope.Surfaces.Roles.Select(role => (int)role)));
+        using var source = MapDocumentSource.FromDocument(MapDocumentFile.LoadText(json));
+        Row(trace, "M", map, json);
+        var assets = MapScenesStorage.ReadAssets(Path.Combine(MapScenesStorage.Fixtures, map), source.Manifest);
+        return Window(trace, map, label, MapScenesWindow.Open(source, assets), scope, full, seats: seats).Status;
     }
 
     static MapDocumentSource Open(string folder, MapDocument doc, string storage)
@@ -106,7 +144,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
             new(x, -128, z, endX, 128, endZ), MapSceneChannels.All);
 
     static MapScopedSceneResult Window(StringBuilder text, string storage, string label, MapSceneSource scene,
-        MapSceneScope scope, bool full = false, MapSceneAdmission? admission = null)
+        MapSceneScope scope, bool full = false, MapSceneAdmission? admission = null, IReadOnlyList<MapSurfaceScope>? seats = null)
     {
         long prepared = 0;
         MapScopedSceneResult result;
@@ -117,7 +155,8 @@ public sealed partial class MapSceneAcquisitionTraceTests
                 demand.Lifetime != CapacityDemandLifetime.FinalInventory)
                 prepared = Math.Max(prepared, (long)demand.Requested);
         }))
-            result = admission is null ? scene.Acquire(scope) : MapSceneAcquisition.Run(scene, scope, admission);
+            result = seats is not null ? MapSceneAcquisition.Run(scene, scope, new(scene.Data.Limits), new([], new HashSet<MapSceneResourceKey>(), seats))
+                : admission is null ? scene.Acquire(scope) : MapSceneAcquisition.Run(scene, scope, admission);
         try
         {
             Row(text, "W", storage, label, (int)scope.Channels, MapSceneTraceRow.Json(scope.DrawBounds),

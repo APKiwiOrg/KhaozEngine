@@ -101,6 +101,8 @@ struct reach_entry {
     thing_kind kind;
     /// A patch is no kind of its own for names, so it carries its surface here.
     bool patch;
+    /// The patch of a turned floor in a square. Only such a row stands in the square of its owner too.
+    bool turned;
 };
 
 /// The square in which a name stands that a row of this square uses.

@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <ostream>
@@ -133,12 +134,16 @@ converted_folder check_public_map(std::string_view name) {
     const auto snapshot = std::get<std::unique_ptr<open_map>>(whole)->lease();
     const auto& root = *snapshot.picture().root;
     compare_untouched_patches(root, result.files);
+    CHECK(result.unnamed_files == std::vector<std::string>{});
     // A floor held a digest over the whole map in format 9, and a moved outline has a new anchor.
     const auto checked = compared(result);
     CHECK(checked.of(check_kind::surface).approved == root.surfaces().size());
     CHECK(checked.of(check_kind::record).approved == result.moved_footprints.size());
     CHECK(checked.sum().approved == root.surfaces().size() + result.moved_footprints.size());
     CHECK(checked.sum().different == 0);
+    // The one transform of ledge was written by hand with a digest of nothing.
+    CHECK(checked.transform_pins.wrong == (name == "ledge" ? 1 : 0));
+    CHECK(checked.attachment_pins.wrong == 0);
     CHECK(checked.of(check_kind::patch).equal == root.patches().size());
     return result;
 }
@@ -215,8 +220,8 @@ TEST_CASE("two lights and two supports of one object stay apart by their resourc
             .append(R"("}]},)");
     };
     const auto lamp =
-        added("Light", "a-lamp", "lamp", "Light", "bd7c2358ca02540d022b7f66a525f52f5dae09135b30e9d509276d99c25ae4bf");
-    const auto ceiling = added("Support", "a-ceiling", "ceiling", "Surface",
+        added("Light", "light", "lamp", "Light", "bd7c2358ca02540d022b7f66a525f52f5dae09135b30e9d509276d99c25ae4bf");
+    const auto ceiling = added("Support", "surface", "ceiling", "Surface",
                                "016d5db9d457f64bd4bce27c36bcea2e112e564d1f4fcde4788967d305614024");
     const auto text = changed(canonical_line(read_bytes("fixtures/map/maps/yard/whole.json")),
                               {attachments, std::string(attachments) + ceiling + lamp});
@@ -231,7 +236,7 @@ TEST_CASE("two lights and two supports of one object stay apart by their resourc
         folder.files, [](const written_file& file) { return file.name == folder_file{folder_kind::things, {0, -1}}; });
     REQUIRE(home != folder.files.end());
     std::size_t last = 0;
-    for (const std::string_view resource : {"a-lamp", "glow-light", "a-ceiling", "deck-support"}) {
+    for (const std::string_view resource : {"glow-light", "light", "deck-support", "surface"}) {
         CAPTURE(resource);
         const auto at = home->text.find(std::string(R"("placementId":"b/deck","resourceId":")").append(resource));
         REQUIRE(at != std::string::npos);
@@ -326,7 +331,7 @@ TEST_CASE("a patchless indoor floor follows its moved parent patch in either sur
     };
     for (const auto& ordering :
          {std::string(parent).append(",").append(child), std::string(child).append(",").append(parent)}) {
-        const auto result = convert(add_rows(source, {"surfaces", ordering}));
+        const auto result = convert(with_floor_digests(add_rows(source, {"surfaces", ordering})));
         if (const auto* failed = std::get_if<convert_failure>(&result)) {
             CAPTURE(static_cast<int>(failed->fault));
             CAPTURE(failed->kind.view());
@@ -342,8 +347,6 @@ TEST_CASE("a patchless indoor floor follows its moved parent patch in either sur
         REQUIRE(found != converted.files.end());
         const square_place expected{1, 0};
         CHECK(found->name.place == expected);
-        // Both floors come without a digest, so nothing about them is only agreed.
-        CHECK(compared(converted).of(check_kind::surface).equal == 2);
     }
 
     const auto corrupt_child = changed(child, {R"("slotX":"0")", R"("slotX":"1")"});
@@ -355,6 +358,47 @@ TEST_CASE("a patchless indoor floor follows its moved parent patch in either sur
     const auto missing = error->target.value_or(check_target{});
     CHECK(missing.kind.view() == "record");
     CHECK(missing.name.view() == "perch-room");
+    // What else would stop the map comes with the first answer.
+    REQUIRE(error->floors != nullptr);
+    CHECK(error->floors->size() == 2);
+}
+
+TEST_CASE("a floor that states another digest than its patches have is refused, in one file and in tiles") {
+    const auto source = std::filesystem::path("fixtures/map/maps/yard");
+    const std::string other(64, '0');
+    std::vector<changed_floor> changes;
+    const auto right = open_map::from_file((source / "whole.json").string());
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(right));
+    const auto lease = std::get<std::unique_ptr<open_map>>(right)->lease();
+    for (const auto& floor : lease.picture().root->surfaces())
+        if (floor.id == "cave-floor" || floor.id == "ledge")
+            changes.push_back({floor.id.value_or(""), other, floor.semantic_sha256.value_or("")});
+    REQUIRE(changes.size() == 2);
+
+    const map_trace::scratch_folder folder;
+    std::filesystem::copy(source, folder.path, std::filesystem::copy_options::recursive);
+    for (const std::string_view name : {"whole.json", "tiled/map.json"}) {
+        auto text = read_bytes(folder.path / name);
+        for (const auto& change : changes)
+            text = changed(std::move(text), {change.actual, other});
+        std::ofstream(folder.path / name, std::ios::binary) << text;
+    }
+    const auto models = models_of("yard");
+    for (const auto& opened : {open_map::from_file((folder.path / "whole.json").string()),
+                               open_map::from_folder((folder.path / "tiled").string())}) {
+        REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+        folder_budget budget;
+        const auto answer = convert_folder(*std::get<std::unique_ptr<open_map>>(opened), models, budget);
+        const auto* refused = std::get_if<convert_failure>(&answer);
+        REQUIRE(refused != nullptr);
+        CHECK(refused->fault == convert_fault::changed_floor);
+        CHECK(refused->kind.view() == "surface");
+        CHECK(refused->name() == changes.front().id);
+        REQUIRE(refused->floors != nullptr);
+        CHECK(std::ranges::equal(*refused->floors, changes, [](const changed_floor& a, const changed_floor& b) {
+            return a.id == b.id && a.stated == b.stated && a.actual == b.actual;
+        }));
+    }
 }
 
 TEST_SUITE_END();

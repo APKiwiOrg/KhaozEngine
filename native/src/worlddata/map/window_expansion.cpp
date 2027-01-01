@@ -126,10 +126,10 @@ bool window_expansion::need_order::operator()(const height_need& a, const height
     return a.depth != b.depth ? a.depth < b.depth : key_compare(a.key, b.key) < 0;
 }
 
-window_expansion::window_expansion(acquisition_facts& facts, const space_scope& scope, const acquisition_window& window,
-                                   window_reader& reader)
-    : facts_(facts), window_(window), reader_(reader) {
-    require(scope_rectangle(scope, rectangle_));
+window_expansion::window_expansion(acquisition_facts& facts, const acquisition_request& request,
+                                   const acquisition_window& window, window_reader& reader)
+    : facts_(facts), window_(window), reader_(reader), ground_alone_(request.ground_alone) {
+    require(scope_rectangle(request.scope, rectangle_));
 }
 
 void window_expansion::run() {
@@ -184,7 +184,7 @@ void window_expansion::read_bound(patch_key_view key) {
     reader_.read(key, false);
     const auto* read = facts_.read_at(key);
     if (read->patch && reader_.meets(*read->patch))
-        facts_.give_all(key);
+        whole(key, 0);
     else
         beside(key, 0);
 }
@@ -204,9 +204,18 @@ void window_expansion::whole(patch_key_view key, std::int64_t depth) {
     if (!read)
         return;
     facts_.set_aside(key, false);
+    if (ground_alone_)
+        return;
+    // A scene reads what its windows find before it opens them. Any other patch lacks what its records name, down to
+    // the floors.
+    if (read->status == surface_patch_status::present && !window_.holds_whole(key)) {
+        facts_.unavailable("patch", key, surface_patch_status::unloaded);
+        return;
+    }
     if (read->patch)
         for (const auto* record : in_order(*read->patch, window_.held(key)))
             give({record->id, key}, *record, depth);
+    // Nothing touches an empty slot, and what touches a patch that is not here is not known.
     if (read->status != surface_patch_status::present)
         return;
     for (const auto& record : reader_.incidents(key))

@@ -74,6 +74,8 @@ class folder_places {
         std::string_view patch;
         /// In whole centimetres: the lower and the upper corner.
         std::array<std::int64_t, 4> box;
+        /// The row has the mark of a turned floor.
+        bool turned;
     };
     struct cleared {
         std::int32_t layer;

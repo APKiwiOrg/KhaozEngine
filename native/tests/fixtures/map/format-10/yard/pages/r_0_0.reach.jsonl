@@ -1,6 +1,12 @@
 {"formatVersion":10,"map":"yard","page":"reach","x":0,"z":0}
+["in",0,0,"instance","a",null,0,-1,-1134,-1820,1675,988,"847ceb36844c46370bf7fc2ec0edc763"]
 ["in",0,0,"instance","tower",null,0,-1,2060,-1032,3191,44,"9ef7183bd5c834850db3d0614add6f7c"]
 ["in",0,0,"light","prefab/b/Light/deck%2Fglow-light%2Fglow",null,0,-1,864,-673,1586,48,"713b02cda47ed8ada1e9a393d74838db"]
+["in",0,0,"patch","b/ceiling",["b/ceiling","0","0"],0,-1,590,-1394,2133,148,"247fb769154ab3a13804e81922452ce1","turned"]
+["in",0,0,"patch","b/paint",["b/paint","0","0"],0,-1,-163,-1924,2749,988,"1477d01d0490cb347a90cda33a9321bd","turned"]
+["in",0,0,"patch","ledge",["ledge","-1","0"],-1,-1,-801,-801,401,401,"fe793d45322506c95662cf5c7c09e9d5"]
+["in",0,0,"patch","ledge",["ledge","0","0"],-1,-1,-401,-801,801,401,"bb9c09fb393aa8814927b41d077de621"]
+["in",0,0,"patch","prefab/b/Surface/deck%2Fdeck-support%2Ffloor",["prefab/b/Surface/deck%2Fdeck-support%2Ffloor","0","0"],0,-1,590,-1394,2133,148,"7c05e873e75d4f34253dcee215c79181","turned"]
 ["in",0,0,"placement","b/doorway",null,0,-1,993,-855,1904,56,"d0f5495352e5d41c050d0db7cad53f08"]
 ["in",0,0,"placement","b/roof",null,0,-1,885,-653,1565,28,"5de381ccfc24d4816ddf4293c966c176"]
 ["in",0,0,"record","exterior-domain",["exterior","0","0"],0,-4,0,-3200,4000,0,"6b93128e3528b970aaa220fab72773c2"]

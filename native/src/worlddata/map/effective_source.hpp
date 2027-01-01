@@ -30,7 +30,7 @@ class effective_source {
     [[nodiscard]] std::span<const effective_record_pose> record_poses() const noexcept;
     [[nodiscard]] std::span<const space_storey> storeys() const noexcept;
     /// Every patch of the context in key order, also one whose surface this source does not own.
-    [[nodiscard]] std::span<const effective_patch_input> patches() const noexcept;
+    [[nodiscard]] effective_patch_rows patches() const noexcept;
 
   private:
     explicit effective_source(std::shared_ptr<const effective_source_data> data) noexcept : data_(std::move(data)) {}

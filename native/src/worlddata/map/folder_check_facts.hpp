@@ -158,6 +158,10 @@ void add_old_rows(fact_list& facts, const map_expansion_input& input);
 void add_old_squares(fact_list& facts, const map_expansion_input& input, const map_links& links,
                      const outline_moves& moves, const fp::FpScope& scope, conversion::conversion_memory& memory,
                      folder_places& places);
+/// Compares the digests in the transforms of a map of format 9 with what stands under their names.
+[[nodiscard]] pin_count count_transform_pins(const map_expansion_input& input, folder_budget& budget);
+/// Compares the digests of the model files that its attachments in use name.
+[[nodiscard]] pin_count count_attachment_pins(const map_root& root, const verified_assets& models);
 /// What the whole map resolves to: every effective object, where it stands, on what, and under which roof.
 void add_products(fact_list& facts, const complete_map_expansion& expanded, const fact_side& side,
                   const fp::FpScope& scope);

@@ -40,6 +40,10 @@ bool membership_rect::contains(exact_xz point) const noexcept {
     return minimum.x <= point.x && point.x <= maximum.x && minimum.z <= point.z && point.z <= maximum.z;
 }
 
+bool membership_rect::covers(const membership_rect& other) const noexcept {
+    return contains(other.minimum) && contains(other.maximum);
+}
+
 bool membership_rect::touches(const membership_rect& other) const noexcept {
     return minimum.x <= other.maximum.x && other.minimum.x <= maximum.x && minimum.z <= other.maximum.z &&
            other.minimum.z <= maximum.z;

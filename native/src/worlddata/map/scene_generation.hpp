@@ -38,6 +38,9 @@ struct scene_native_rows {
     std::map<std::string_view, patch_key_view, ordinal_less> records;
     std::map<std::string_view, std::vector<const surface_index_entry*>, ordinal_less> by_surface;
     std::map<scene_dependency_key, const standalone_transform*, scene_key_less> poses;
+    /// The widest reach of a floor.
+    double search_reach = 0;
+    bool posed_floors = false;
 };
 
 class scene_generation;
@@ -72,6 +75,8 @@ class scene_generation final : public scene_source {
     [[nodiscard]] std::optional<std::span<const prefab_storey>> storeys() const noexcept override;
     [[nodiscard]] const prefab_storey* storey(std::string_view id) const override;
     [[nodiscard]] bool is_global(scene_dependency_key key) const override;
+    [[nodiscard]] std::vector<scene_dependency_key> found_by(const scene_ground_search& window, std::size_t maximum,
+                                                             std::uint64_t& visits) const override;
     [[nodiscard]] std::vector<scene_dependency_key> touching(scene_box box, scene_channels channels,
                                                              scene_row_filter filter, std::size_t maximum,
                                                              std::uint64_t& visits) const override;

@@ -290,11 +290,15 @@ namespace {
 /// Finds the things of a map by their kind and by their name, both as the exact bytes of a page.
 class map_things {
   public:
-    explicit map_things(const map_files& files) {
+    map_things(const map_files& files, std::string_view fixture) : fixture_(fixture) {
+        for (const auto floor : files.surfaces)
+            declarations_.emplace(value_of(floor, "id"), floor);
         constexpr std::array lists{std::pair{"placement", thing_list::placement},
                                    std::pair{"instance", thing_list::instance}, std::pair{"light", thing_list::light},
                                    std::pair{"water", thing_list::water}};
         for (const auto& [at, square] : files.squares) {
+            for (const auto floor : square.of(thing_list::surface))
+                declarations_.emplace(value_of(floor, "id"), floor);
             for (const auto row : square.of(thing_list::transform))
                 if (value_of(row, "kind") == R"("Surface")")
                     floors_.emplace(value_of(row, "ownerId"), value_of(row, "transform"));
@@ -323,14 +327,25 @@ class map_things {
         const thing_digests things(scope, *square);
         if (kind == "placement")
             return things.placement(row);
-        if (kind == "instance")
-            return things.instance(row);
+        if (kind == "instance") {
+            outside_things outside;
+            if (fixture_ == "yard" && name == R"("a")")
+                outside.paint.push_back(painted(R"("exterior")"));
+            return things.instance(row, outside);
+        }
         if (kind == "light")
             return things.light(row);
         if (kind == "water")
             return things.water(row);
-        if (kind == "patch")
+        if (kind == "patch") {
+            const auto floor = declarations_.find(value_of(value_of(row, "key"), "surfaceId"));
+            if (floor != declarations_.end()) {
+                const canonical_object authored(floor->second);
+                if (const auto target = authored.find("paintTargetSurfaceId"); target && *target != "null")
+                    return things.patch(row, painted(*target));
+            }
             return things.patch(row);
+        }
         return record_digest(scope, found->second);
     }
 
@@ -339,6 +354,14 @@ class map_things {
         const square_rows* square;
         std::string_view row;
     };
+
+    [[nodiscard]] paint_dependency painted(std::string_view name) const {
+        REQUIRE_FALSE(floors_.contains(name));
+        const auto cell = value_of(value_of(declarations_.at(name), "frame"), "cellUnitMetres");
+        return {canonical_inside(name),
+                {number(value_of(cell, "numerator")), number(value_of(cell, "denominator"))},
+                std::nullopt};
+    }
 
     [[nodiscard]] std::string record_digest(const khaoz::fp::FpScope& scope, const thing& record) const {
         const thing_sources sources{
@@ -352,6 +375,8 @@ class map_things {
         return thing_digests(scope, *record.square).record(record.row, sources);
     }
 
+    std::string_view fixture_;
+    std::map<std::string_view, std::string_view> declarations_;
     std::map<std::pair<std::string, std::string>, thing> things_;
     std::map<std::string_view, std::string_view> floors_;
     std::map<std::pair<std::string_view, std::string_view>, thing> records_;
@@ -372,7 +397,9 @@ std::string check_region(const khaoz::fp::FpScope& scope, map_files& files, cons
             CAPTURE(line);
             const auto kind = std::string(canonical_inside(row.kind));
             CHECK(things.digest(scope, kind, kind == "patch" ? row.anchor : row.id) == canonical_inside(row.digest));
-            reaching[{number(cells[1]), number(cells[2])}].push_back(row);
+            // A turned floor has a row in its own square too, and its ground has it in a digest already.
+            if (const place at{number(cells[1]), number(cells[2])}; at != owner)
+                reaching[at].push_back(row);
         }
 
     std::deque<std::string> digests;
@@ -425,7 +452,7 @@ TEST_CASE("the pages of the public maps hold the digests of their pieces" * doct
         CHECK(settings_digest(scope, settings) == columns[2]);
         CHECK(walk_settings_digest(scope, settings) == columns[3]);
 
-        const map_things things(files);
+        const map_things things(files, columns[0]);
         std::vector<placed_digest> regions;
         for (const auto row : files.rows(files.folder / "world.jsonl")) {
             const auto found = canonical_object(row).find("region");
@@ -441,6 +468,32 @@ TEST_CASE("the pages of the public maps hold the digests of their pieces" * doct
         }
         CHECK(world_digest(scope, columns[2], regions) == columns[4]);
     }
+}
+
+TEST_CASE("the format text states the answers that the tests hold" * doctest::test_suite("map_folder_digests")) {
+    const auto text = read_bytes("docs/MAP-FOLDER-FORMAT.md");
+    for (const auto& [name, answer] : written_answers()) {
+        CAPTURE(name);
+        CHECK(text.find(std::string("`").append(answer).append("`")) != std::string::npos);
+    }
+    const auto heading = text.find("| Map | Revision | World digest |");
+    REQUIRE(heading != std::string::npos);
+    std::set<std::string, std::less<>> stated, written;
+    for (const auto line : split(std::string_view(text).substr(heading), '\n'))
+        if (line.find("` | `") != std::string_view::npos)
+            stated.emplace(line.substr(0, line.rfind('|') + 1));
+    const auto table = read_bytes("fixtures/map/format-10/worlds.tsv");
+    for (const auto line : split(table, '\n')) {
+        const auto columns = split(line, '\t');
+        written.insert(std::string("| ")
+                           .append(columns[0])
+                           .append(" | `")
+                           .append(columns[1])
+                           .append("` | `")
+                           .append(columns[4])
+                           .append("` |"));
+    }
+    CHECK(stated == written);
 }
 
 TEST_CASE("the models page holds the digests of the models in use" * doctest::test_suite("map_folder_digests")) {
@@ -521,7 +574,7 @@ TEST_CASE("every thing of the public maps gives its written digest" * doctest::t
     std::map<std::string, std::string, std::less<>> made, written;
     for (const std::string_view name : {"cave", "river", "rooms", "shore", "stacked", "yard"}) {
         const map_files files(name);
-        const map_things things(files);
+        const map_things things(files, name);
         for (const auto line : split(table, '\n')) {
             const auto columns = split(line, '\t');
             REQUIRE(columns.size() == 4);

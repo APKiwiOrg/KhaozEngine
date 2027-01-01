@@ -4769,9 +4769,19 @@ chooses the records: a patch that the window meets gives all of them and asks wh
 other patch gives only what the window needs. Such a patch is `space_patch_read::aside`. Its payload is
 whole, `map_effective_view::holds` tells which of its records count, and the terrain mesh takes its paint
 for the fade and none of its faces. A scene keeps the same list for each patch that no window held whole
-(`scene_native_patch::held`), and its views give only the records in it. All stored records keep their pose. A patch with
-a list is read again as a whole when it stores a ring over the scene (`scene_native_ground`). The acquisition captures the surfaces used by geometry and follows
-paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
+(`scene_native_patch::held`), and its views give only the records in it. All stored records keep their pose.
+
+Before a scene reads anything, [`scene_ground_search`](src/worlddata/map/scene_ground_search.hpp) asks the index of the
+scene for every patch that one of its windows will find, by the rule of the search that finds it: the main window, the
+two metres around each seat on the ground, and the windows of plants. `search_reach` says for one floor how far beside a
+window its search can find a patch, and the scene asks as far as its widest floor needs. So each patch that a view meets
+is whole. A patch with a list is read again when it stores a ring over the scene (`scene_native_ground`). A view that
+meets a patch which its scene did not read whole is incomplete with `unloaded` (`acquisition_window::holds_whole`) and
+takes nothing from it. `window_expansion::whole` is the only way by which a patch becomes one that the window meets. The
+window over painted buildings asks for cells and heights alone (`acquisition_request::ground_alone`). A list of names is
+charged before it is made and stays charged in the inventory of the product that keeps it (`held_bytes`).
+
+The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
 An unposed footprint skips cells outside the exact touching range when every corner of its slot is
 representable. The remaining cells still pass the exact interior overlap test.
@@ -7699,6 +7709,9 @@ the indented settings before allocating their output text. Refusals return no ou
 restore the caller's used-byte count.
 A successful conversion reports every footprint that changed patches, with its id and both patch
 keys. The length of the list is the number of relocated footprints.
+`unnamed_files` has the path of every file under `tiles` that the old `map.json` does not name. It is empty when there is
+none, and not set for a map in one file or when the folder does not give its list. What such a tile holds is not in the
+new map.
 
 A caller opens the map in C# first. Its `MapDocumentValidator` refuses maps that the native reader accepts, for example
 one with an indoor floor in a room that nobody has.
@@ -7731,6 +7744,8 @@ member that a file leaves out has the value that C# gives it.
 Agreed are the digest over the whole map that a floor held in format 9, and the new anchor and digest of a moved
 outline. Any other difference is `self_check` with the kind, the name and the square of the first one. An old map that
 format 9 does not open as a whole is `unreadable_source` with its `refusal_reason`.
+`check_report::transform_pins` and `attachment_pins` count the digests of the old map that format 9 never compares: right,
+wrong, and unknown when the map has no such owner. A wrong one stops nothing.
 
 The names and boxes of the `reach` pages are compared too, in both directions: a row that is missing and a row that
 nothing in the map asks for are both a difference. Every thing that has a name of its own has to stand in both maps, so
@@ -7749,6 +7764,17 @@ What no transform moves has its exact corners, and everything else has the widen
 whole centimetres it has to be the box of the row, and each square that it touches needs one row. The page and the
 capture add the same numbers, so there is no margin. The `plant` rows are held against the rectangles of the capture, bit
 by bit.
+
+The patch of a floor that stands in a square is the exception. Nobody knows that floor before one of its rows was read, so
+the row carries a box that every window touches from which a search finds the patch. `search_area` makes it for the page
+writer. The check calculates the same box a second time from the frame, the transform and the cells of the floor in the
+map, and never takes it from the page. The row of a floor with a turn has the mark `reach_entry::turned`, and it stands in
+the square of the floor too when its box touches that square. `turned_reach` says how much further a window has to look
+for these rows alone. `folder_squares` does not do that yet.
+
+The paint margin takes the larger world cell size of the painter and the painted floor. The converter pads only the
+paint extents of a building or model before uniting the children's boxes. A paint target with a square of its own
+carries a back row to its painter's square when they differ. The reach digest identifies the target cell unit and pose.
 
 What the model of an object brings stands on no page. For these things the owner of the capture has to be the one that
 the page writer finds. The first corners of a plant chunk give its exact square, and the names of its layer have to lead
@@ -7776,9 +7802,11 @@ refused there too. Four kinds of rows may outlive what they name and do nothing 
 of its owner, a retired attachment, a transfer without its building and a roof whose object is gone while something
 keeps its name. They are carried over, and `converted_folder::resting` counts all but the attachments.
 
-A model, a material or the file of a building that is not there is a name without a target too, and so is the floor of
-a patch. Format 9 stops at some of them, and then the names come from the rows of the map alone. A name that the model of an object could bring is
-undecided in that case and only counted. `convert_failure::cause` says why format 9 stopped.
+A model, one of its files, a material or the file of a building that is not there is a name without a target too, and so
+is the floor of a patch. `from_models` tells the first four from a thing of the map. The set of models that the caller
+gives may then be incomplete, and the map may be good. Format 9 stops at some of them, and then the names come from the
+rows of the map alone. A name that the model of an object could bring is undecided in that case and only counted.
+`convert_failure::cause` says why format 9 stopped.
 
 Without a set of models nobody can say which of them are missing, so that is `unreadable_source` at `models`.
 
@@ -7803,6 +7831,10 @@ of a floor of `map.json`. No product uses a folder yet, and `compare_manifest` d
 that are missing. `folder_scene_loads::settled` loads them and asks again, so a reader sees only complete answers. The
 squares of a window come in one go with the first question about a box. Every other square comes when somebody asks for
 it, and no ring of squares is read in advance: on three made-up maps every fifth square of such a ring was for nothing.
+`found_by` answers what a window finds by the rule of the last search, before the scene reads anything. Format 9 asks its
+index, in the window made wider by the longest search of any floor. A folder has no such number. It takes the squares
+of the window with everything whose row reaches there, the slots that the search looks at on each floor of `map.json`,
+and further out only the rows of turned floors, which have a mark. The rule itself is the same class for both.
 Every file goes through that class, and it ends a window in one place: a damaged file is `corrupt`, a save that ran is
 `stale`, too little room is `capacity_exceeded` with `MaxFolderBytes`, and no memory is `out_of_memory`. From then on
 every question gets the same end, because something can have been kept in part. After `end_reading` every load is
@@ -7865,12 +7897,15 @@ of a floor, as many as a page of an index holds.
 
 `worlddata.MapFolderDigests` holds every name against a written answer, seventeen single edits against the kinds that
 they may change, the digest of every thing in six public maps, and all digests in the pages of every public map in
-`tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
+`tests/fixtures/map/format-10/`. The answers and the revisions in `docs/design/MAP-FOLDER-FORMAT.md` have to be
+the same. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
 parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
 loads their squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files.
 Each expects the fault, the file and the line. `worlddata.MapFolderConvert` converts every public map, compares
 every file byte for byte and checks the digest of each patch untouched by footprint relocation. It also accounts for
-every format 9 document member. `worlddata.MapFolderConvertSeeds` compares all files of 12 seeded
+every format 9 document member, and refuses floors that state another digest than their patches have.
+`worlddata.MapFolderConvertFiles` damages a tiled map: a tile that C# refuses is refused with the same reason, and files
+that nobody names and digests that nobody compares are counted. `worlddata.MapFolderConvertSeeds` compares all files of 12 seeded
 maps with the independent format writer, including a number above 2^43 on its legacy number page.
 `worlddata.MapFolderConvertPlants` checks settings-surface masks, the authored product grid,
 empty reached regions, and the named plant fan-out refusal.
@@ -7892,6 +7927,10 @@ and the ground of a moved floor are found at the same distance in both formats.
 the optional product grid, and the plant owner bindings stored in settings.
 `worlddata.MapFolderPlantPages` verifies reverse owner edges, the separate external-roof rows from standing
 buildings, the limit of rule checks of a square and the end of the world.
+`worlddata.MapFolderSearchBoxes` reads the numbers of the margin from the format text and holds `search_reach` and
+`search_area` against them, for small and large cells, turned floors and floors far away. An edge that lies one step of a
+float beside a border reaches the square behind it, and the step before does not. 7,200 windows with binary32 edges around
+turned and scaled floors show that whoever finds the cells of a patch also meets its box.
 `worlddata.MapFolderRecordBorders` ends, begins and turns walls on the borders and in the corners of squares and a hair
 beside them, also on a moved and a turned floor. Made-up maps with random walls, strips, openings and links hold the
 rows against `incident_rows`: whatever format 9 finds at a patch stands in the square of the patch or has a row there.

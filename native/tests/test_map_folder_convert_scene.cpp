@@ -331,8 +331,13 @@ std::string with_owners(std::string map) {
                     R"("id":"post","kind":"item","x":-2,"z":-2,"y":0,"yaw":1.25,"scale":2.5,"tags":["first"])"});
 }
 
+struct paint_fixture {
+    std::string_view target = "tower/floor";
+    bool cells = true;
+};
+
 /// Yard with two buildings in other squares, and with links between them and the rest.
-std::string with_links() {
+std::string with_links(const paint_fixture& fixture = {}) {
     auto map = yard();
     map = changed(std::move(map),
                   {R"("position":{"x":2.25,"y":0.25,"z":-3.125})", R"("position":{"x":200,"y":0.25,"z":130})"});
@@ -352,19 +357,27 @@ std::string with_links() {
         if (value_of(child, "key") == R"({"kind":"Surface","key":"paint"})") {
             std::string paint(child);
             constexpr std::string_view old_floor = R"("exterior")";
-            for (auto at = paint.find(old_floor); at != std::string::npos; at = paint.find(old_floor, at))
-                paint.replace(at, old_floor.size(), R"("tower/floor")");
-            paint = changed(
-                std::move(paint),
-                {R"("indoorSpan":null)",
-                 R"("indoorSpan":{"id":"cellar","parentSpace":{"id":"tower/room","anchor":{"surfaceId":"tower/floor",)"
-                 R"("slotX":"0","slotZ":"0"}},"lowerOffsetUnits":1,"upperOffsetUnits":2,"domainTags":["cellar"]})"});
-            std::string named = R"({"path":"/surface/indoorSpan/parentSpace/anchor/surfaceId","target":)" +
-                                world("Surface", "tower/floor") +
-                                R"(},{"path":"/surface/indoorSpan/parentSpace/id","target":)" +
-                                world("Record", "tower/room") + "},";
-            constexpr std::string_view last = R"({"path":"/surface/paintTargetSurfaceId")";
-            paint = changed(std::move(paint), {last, named.append(last)});
+            paint = changed_everywhere(std::move(paint), {old_floor, "\"" + std::string(fixture.target) + "\""});
+            if (!fixture.cells) {
+                const std::string patches(value_of(paint, "patches"));
+                paint = changed(std::move(paint), {patches, "[]"});
+                paint = changed(
+                    std::move(paint),
+                    {R"({"path":"/patches/0/key/surfaceId","target":{"scope":"Local","kind":"Surface","id":"paint"}},)",
+                     ""});
+            } else if (fixture.target == "tower/floor") {
+                paint = changed(
+                    std::move(paint),
+                    {R"("indoorSpan":null)",
+                     R"("indoorSpan":{"id":"cellar","parentSpace":{"id":"tower/room","anchor":{"surfaceId":"tower/floor",)"
+                     R"("slotX":"0","slotZ":"0"}},"lowerOffsetUnits":1,"upperOffsetUnits":2,"domainTags":["cellar"]})"});
+                std::string named = R"({"path":"/surface/indoorSpan/parentSpace/anchor/surfaceId","target":)" +
+                                    world("Surface", "tower/floor") +
+                                    R"(},{"path":"/surface/indoorSpan/parentSpace/id","target":)" +
+                                    world("Record", "tower/room") + "},";
+                constexpr std::string_view last = R"({"path":"/surface/paintTargetSurfaceId")";
+                paint = changed(std::move(paint), {last, named.append(last)});
+            }
             return with_rows(
                 std::move(map),
                 {"overrides", R"({"type":"Replace","child":{"kind":"Surface","key":"paint"},"value":)" + paint + "}"});
@@ -401,6 +414,130 @@ TEST_CASE("links back between squares are those that format 9 follows") {
         CHECK(std::ranges::any_of(made.backs,
                                   [&](const std::string& row) { return row.find(link) != std::string::npos; }));
     }
+}
+
+TEST_CASE("paint enlarges the building row and follows the frame and pose of its target floor") {
+    const auto original =
+        changed(with_links(), {R"("position":{"x":-150,"y":0.25,"z":90},"yawRadians":0.371,"scale":1.2)",
+                               R"("position":{"x":-150,"y":0.25,"z":90},"yawRadians":0.371,"scale":8)"});
+    const auto moved =
+        changed(original, {R"("position":{"x":-150,"y":0.25,"z":90})", R"("position":{"x":-145,"y":0.25,"z":90})"});
+    struct paint_row {
+        square_place square;
+        std::array<std::int64_t, 4> box;
+        short_digest digest;
+    };
+    struct evidence {
+        std::vector<paint_row> rows;
+        bool back = false;
+    };
+    const auto check = [](const std::string& text) {
+        const auto opened = open_map::from_memory(text);
+        REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+        const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+        const auto models = models_of("yard");
+        folder_budget budget;
+        const auto result = convert_folder(map, models, budget, convert_work::write_only);
+        if (const auto* failure = std::get_if<convert_failure>(&result))
+            INFO(failure->name());
+        REQUIRE(std::holds_alternative<converted_folder>(result));
+        const auto& files = std::get<converted_folder>(result).files;
+        CHECK(std::holds_alternative<check_report>(check_folder_links(map, files, models, budget)));
+        const auto capture = scene_generation::capture(map, models);
+        REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(capture));
+        const auto& scene = *std::get<std::shared_ptr<const scene_generation>>(capture);
+        const auto paint = scene.contents().rows.find({"Surface", "a/paint"});
+        REQUIRE(paint != scene.contents().rows.end());
+        REQUIRE(paint->second.bounds.has_value());
+        const auto box = paint->second.bounds.value_or(scene_box{});
+        evidence found;
+        for (const auto& file : files) {
+            if (file.name.kind != folder_kind::reach)
+                continue;
+            const auto page = read_reach_page(folder_bytes_of(file.text), file.name.place, R"("yard")", budget);
+            for (const auto& row : page.things)
+                if (row.kind == thing_kind::instance && row.id == R"("a")") {
+                    CHECK(static_cast<double>(row.box[0]) / 100 < box.min_x - 7.0);
+                    CHECK(static_cast<double>(row.box[2]) / 100 > box.max_x + 7.0);
+                    found.rows.push_back({row.square, row.box, row.digest});
+                }
+            for (const auto& back : page.backs)
+                found.back =
+                    found.back || (back.target_kind == thing_kind::surface && back.target_id == R"("tower/floor")" &&
+                                   back.source_kind == thing_kind::instance && back.source_id == R"("a")");
+        }
+        CHECK(found.back);
+        REQUIRE_FALSE(found.rows.empty());
+        return found;
+    };
+    const auto before = check(original);
+    const auto after = check(moved);
+    const auto other = std::ranges::find(after.rows, before.rows.front().square, &paint_row::square);
+    REQUIRE(other != after.rows.end());
+    CHECK(other->box == before.rows.front().box);
+    CHECK(other->digest != before.rows.front().digest);
+}
+
+namespace {
+
+struct building_paint_rows {
+    std::optional<short_digest> digest;
+    bool back = false;
+    bool checked = false;
+};
+
+building_paint_rows building_paint_of(const std::string& text, std::string_view target) {
+    const auto opened = open_map::from_memory(text);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    const auto models = models_of("yard");
+    folder_budget budget;
+    const auto converted = convert_folder(map, models, budget, convert_work::write_only);
+    if (const auto* failure = std::get_if<convert_failure>(&converted))
+        FAIL(static_cast<int>(failure->fault)
+             << " " << static_cast<int>(failure->reason.value_or(refusal_reason{})) << " " << failure->kind.view()
+             << " " << failure->name() << (failure->writer ? describe(*failure->writer) : ""));
+    REQUIRE(std::holds_alternative<converted_folder>(converted));
+    const auto& files = std::get<converted_folder>(converted).files;
+    building_paint_rows result;
+    result.checked = std::holds_alternative<check_report>(check_folder_links(map, files, models, budget));
+    for (const auto& file : files) {
+        if (file.name.kind != folder_kind::reach)
+            continue;
+        const auto page = read_reach_page(folder_bytes_of(file.text), file.name.place, R"("yard")", budget);
+        for (const auto& row : page.things)
+            if (row.kind == thing_kind::instance && row.id == R"("a")")
+                result.digest = row.digest;
+        for (const auto& back : page.backs)
+            if (back.target_kind == thing_kind::surface && canonical_inside(back.target_id) == target &&
+                back.source_kind == thing_kind::instance && back.source_id == R"("a")")
+                result.back = true;
+    }
+    return result;
+}
+
+} // namespace
+
+TEST_CASE("a paint child without cells retains the painted floor dependency") {
+    const auto original = with_links({.cells = false});
+    const auto moved =
+        changed(original, {R"("position":{"x":-150,"y":0.25,"z":90})", R"("position":{"x":-145,"y":0.25,"z":90})"});
+    const auto before = building_paint_of(original, "tower/floor");
+    const auto after = building_paint_of(moved, "tower/floor");
+    REQUIRE(before.digest.has_value());
+    REQUIRE(after.digest.has_value());
+    CHECK(before.back);
+    CHECK(after.back);
+    CHECK(before.checked);
+    CHECK(after.checked);
+    CHECK(before.digest != after.digest);
+}
+
+TEST_CASE("the link check allows a building paint target that no longer lives") {
+    constexpr std::string_view missing = "missing-painted-floor";
+    const auto result = building_paint_of(with_links({.target = missing}), missing);
+    CHECK_FALSE(result.back);
+    CHECK(result.checked);
 }
 
 TEST_CASE("a roof group that only format 9 shows is named by nobody, and the new map keeps it") {
@@ -448,6 +585,37 @@ TEST_CASE("a roof group that only format 9 shows is named by nobody, and the new
         CHECK(stands(folder_kind::things, group));
         CHECK(stands(folder_kind::ids, named));
     }
+}
+
+TEST_CASE("a wall whose chains stand over a window reaches it from the square of its moved floor") {
+    const auto text = canonical_line(read_bytes("fixtures/map/scene-through-line-wall-beside.json"));
+    const auto opened = open_map::from_memory(text);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    const auto verified = verify_assets(map_prefab_inventory_trace::source(*map.lease().picture().root, "rooms"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+    const auto& models = std::get<std::shared_ptr<const verified_assets>>(verified);
+    folder_budget budget;
+    const auto answer = convert_folder(map, models, budget);
+    REQUIRE(std::holds_alternative<converted_folder>(answer));
+
+    constexpr square_place window{0, 0};
+    const auto& files = std::get<converted_folder>(answer).files;
+    const auto found = std::ranges::find_if(files, [&](const written_file& file) {
+        return file.name.kind == folder_kind::reach && file.name.place == region_of(window);
+    });
+    REQUIRE(found != files.end());
+    const auto page = read_reach_page(folder_bytes_of(found->text), found->name.place, value_of(text, "id"), budget);
+    const auto wall = std::ranges::find_if(page.things, [&](const reach_entry& row) {
+        return row.square == window && row.kind == thing_kind::record && row.id == R"("wall-two")";
+    });
+    REQUIRE(wall != page.things.end());
+    CHECK(wall->owner == square_place{3, 0});
+    const auto [min_x, min_z, max_x, max_z] = wall->box;
+    CHECK(min_x <= 150);
+    CHECK(min_z <= 150);
+    CHECK(max_x >= 50);
+    CHECK(max_z >= 50);
 }
 
 TEST_CASE("the walls of a building meet the ground of a moved floor at the same distance in both formats") {

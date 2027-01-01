@@ -4,6 +4,7 @@
 #include <array>
 #include <initializer_list>
 #include <string_view>
+#include <variant>
 
 namespace map_random {
 namespace {
@@ -48,6 +49,23 @@ void count_records(const row& document, counters& counts) {
 }
 
 } // namespace
+
+counters nothing_shown() {
+    return {{"rows", 0},  {"rooms", 0},  {"walls", 0}, {"links", 0},    {"plants", 0},
+            {"seats", 0}, {"lights", 0}, {"water", 0}, {"buildings", 0}};
+}
+
+void count_shown(const khaoz::worlddata::map::topology_record& record, counters& shown) {
+    using namespace khaoz::worlddata::map;
+    const auto& value = record.value;
+    if (std::holds_alternative<space_record>(value) || std::holds_alternative<prism_domain>(value) ||
+        std::holds_alternative<space_footprint>(value))
+        ++shown["rooms"];
+    else if (std::holds_alternative<boundary_chain>(value) || std::holds_alternative<wall_strip>(value))
+        ++shown["walls"];
+    else if (std::holds_alternative<vertical_link>(value) || std::holds_alternative<cave_portal>(value))
+        ++shown["links"];
+}
 
 void count_rows(const row& document, counters& counts) {
     lists(document, {"surfaces", "surfacePatches", "placements", "spawns", "playerSpawns", "regions"}, counts);

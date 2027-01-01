@@ -31,6 +31,8 @@ class folder_back_links {
     /// Called while enumerating a building or the resources attached to a placement.
     void add_grouped(const prefab_child& child, square_place home);
     void add_roofs(std::string_view id, square_place home, std::span<const prefab_reference> roofs);
+    void add_paint(thing_kind kind, std::string_view owner, square_place home, std::string_view target);
+
     [[nodiscard]] std::span<const back_entry> finish(const name_table& names);
     [[nodiscard]] std::uint64_t held() const noexcept { return memory_.held(); }
 
@@ -45,6 +47,7 @@ class folder_back_links {
         resource_key target;
         resource_key source;
         square_place home;
+        bool paint = false;
     };
 
     [[nodiscard]] std::string_view keep(std::string_view text);

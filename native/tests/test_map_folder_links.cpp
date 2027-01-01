@@ -378,18 +378,24 @@ TEST_CASE("each member of a row in a reach page counts, and each row once") {
     }
 }
 
-TEST_CASE("a record without one of its rows behind a border is refused") {
+TEST_CASE("a record or a floor of a square without one of its rows is refused") {
     const auto map = map_in(yard());
     const auto models = models_of("yard");
     folder_budget budget;
     const auto files = written(*map, models, budget);
-    std::size_t taken = 0;
+    std::size_t taken = 0, floors = 0, own = 0;
     for (std::size_t at = 0; at < files.size(); ++at) {
         if (files[at].name.kind != folder_kind::reach)
             continue;
         for (const auto line : split(files[at].text, '\n')) {
-            if (!line.starts_with(R"(["in",)") || canonical_items(line)[3] != R"("record")")
+            if (!line.starts_with(R"(["in",)"))
                 continue;
+            const auto cells = canonical_items(line);
+            const bool floor = cells[3] == R"("patch")" && cells[4] != R"("exterior")";
+            if (!floor && cells[3] != R"("record")")
+                continue;
+            floors += floor ? 1 : 0;
+            own += cells[1] == cells[6] && cells[2] == cells[7] ? 1 : 0;
             CAPTURE(line);
             ++taken;
             auto fewer = files;
@@ -400,15 +406,65 @@ TEST_CASE("a record without one of its rows behind a border is refused") {
             const auto answer = check_folder_links(*map, fewer, models, budget);
             const auto* failure = std::get_if<check_failure>(&answer);
             REQUIRE(failure != nullptr);
-            const auto cells = canonical_items(line);
             const auto gap = failure->gap.value_or(link_gap{});
             CHECK(failure->kind.view() == "box");
-            CHECK(failure->name.view() == "record " + canonical_decoded(cells[4]));
+            auto name = "record " + canonical_decoded(cells[4]);
+            if (floor) {
+                const auto slot = canonical_items(cells[5]);
+                name = "patch " + canonical_decoded(slot[0]) + "/" + std::string(canonical_inside(slot[1])) + "/" +
+                       std::string(canonical_inside(slot[2]));
+            }
+            CHECK(failure->name.view() == name);
             CHECK(gap.fault == row_fault::missing);
             CHECK(gap.square == square_place{number(cells[1]), number(cells[2])});
         }
     }
-    CHECK(taken == 5);
+    CHECK(taken == 5 + floors);
+    CHECK(floors == 18);
+    CHECK(own == 5);
+}
+
+TEST_CASE("a row of a floor with another mark or another box is refused") {
+    const auto map = map_in(yard());
+    const auto models = models_of("yard");
+    folder_budget budget;
+    const auto files = written(*map, models, budget);
+    const folder_file name{folder_kind::reach, {0, 0}};
+    const auto page = std::ranges::find(files, name, &written_file::name);
+    REQUIRE(page != files.end());
+    struct wrong_row {
+        std::string_view row;
+        std::string_view floor;
+        row_fault fault;
+    };
+    for (const auto& [row, floor, fault] :
+         {wrong_row{R"(["in",0,0,"patch","b/ceiling",)", "patch b/ceiling/0/0", row_fault::spare},
+          wrong_row{R"(["in",0,0,"patch","ledge",)", "patch ledge/-1/0", row_fault::spare},
+          wrong_row{R"(["in",0,0,"patch","b/ceiling",)", "patch b/ceiling/0/0", row_fault::other_box},
+          wrong_row{R"(["in",0,0,"patch","ledge",)", "patch ledge/-1/0", row_fault::other_box}}) {
+        CAPTURE(floor);
+        CAPTURE(static_cast<int>(fault));
+        const auto from = page->text.find(row);
+        REQUIRE(from != std::string::npos);
+        const auto line = page->text.substr(from, page->text.find('\n', from) - from);
+        constexpr std::string_view mark = R"(,"turned"])";
+        auto other = line.ends_with(mark) ? line.substr(0, line.size() - mark.size()) + "]"
+                                          : line.substr(0, line.size() - 1) + std::string(mark);
+        if (fault == row_fault::other_box) {
+            const std::string upper(canonical_items(line).at(11));
+            other = changed(line, {"," + upper + ",\"", "," + std::to_string(number(upper) + 1) + ",\""});
+        }
+        auto wrong = files;
+        auto& text = wrong[static_cast<std::size_t>(page - files.begin())].text;
+        text = changed(page->text, {line, other});
+        auto& start = wrong.back().text;
+        start = changed(start, {reference(page->text), reference(text)});
+        const auto answer = check_folder_links(*map, wrong, models, budget);
+        const auto* failure = std::get_if<check_failure>(&answer);
+        REQUIRE(failure != nullptr);
+        CHECK(failure->name.view() == floor);
+        CHECK(failure->gap.value_or(link_gap{}).fault == fault);
+    }
 }
 
 TEST_CASE("the floors of a plant layer and the room of a storey count behind a border") {
@@ -425,7 +481,7 @@ TEST_CASE("the floors of a plant layer and the room of a storey count behind a b
                      R"(["in",1,-1,"record","b/room-domain",)"},
          }) {
         CAPTURE(far.row);
-        const auto map = map_in(changed(yard(), far.change));
+        const auto map = map_in(with_floor_digests(changed(yard(), far.change)));
         const auto models = models_of("yard");
         folder_budget budget;
         const auto files = written(*map, models, budget);
@@ -507,7 +563,7 @@ std::string far_links() {
 }
 
 TEST_CASE("a link stands beside everything that it names") {
-    const auto map = map_in(far_links());
+    const auto map = map_in(with_floor_digests(far_links()));
     const auto lease = map->lease();
     std::vector<ground_surface> surfaces;
     for (const auto& surface : lease.picture().surfaces)
@@ -659,7 +715,7 @@ TEST_CASE("a page that does not lead to a name, or a name that is new, makes the
               "placement b/roof",
               {},
               [](linked_map& map) {
-                  for (auto& [row, area, borders] : map.links().boxes)
+                  for (auto& [row, area, borders, turned] : map.links().boxes)
                       if (row == link_name{placement, "b/roof"})
                           std::get<scene_box>(area).max_x += 0.01;
               },
@@ -820,8 +876,9 @@ TEST_CASE("models and buildings that are not there come with all other names wit
     constexpr std::string_view ground = R"({"key":{"surfaceId":"b/ceiling",)";
     for (const auto& row : {
              scenario{true,
-                      {"instance a: asset no-chair", "instance a: asset no-door", "instance a: asset no-roof",
-                       "instance a: asset no-sofa", "instance tower: prefab no-tower", "marker lost: record nowhere",
+                      {"attachment left Light no-lamp: resource no-lamp", "instance a: asset no-chair",
+                       "instance a: asset no-door", "instance a: asset no-roof", "instance a: asset no-sofa",
+                       "instance tower: prefab no-tower", "marker lost: record nowhere",
                        "patch no-floor/0/0: surface no-floor", "placement left: asset no-model",
                        "placement right: asset no-other", "plantLayer moss: asset no-tree",
                        "plantLayer moss: material no-soil", "storey low: instance nobody",
@@ -850,6 +907,9 @@ TEST_CASE("models and buildings that are not there come with all other names wit
                                              R"("clearanceRules":[{"id":"rule","assetId":"no-tree","kind":"Door",)"
                                              R"("footprint":{"minX":0,"minZ":0,"maxX":1,"maxZ":1}}])"});
             text = with_rows(std::move(text), {"materials", R"({"id":2,"resourceId":"no-soil","kind":"Ordinary"})"});
+            text = with_rows(std::move(text),
+                             {"attachments", R"({"placementId":"left","resourceId":"no-lamp","resourceSha256":")" +
+                                                 std::string(64, '0') + R"(","kind":"Light","children":[]})"});
             const auto patch = canonical_items(canonical_object(text).at("surfacePatches")).front();
             REQUIRE(patch.starts_with(ground));
             text = with_rows(std::move(text), {"surfacePatches", R"({"key":{"surfaceId":"no-floor",)" +
@@ -862,9 +922,14 @@ TEST_CASE("models and buildings that are not there come with all other names wit
         CHECK(failure->fault == convert_fault::missing_target);
         REQUIRE(failure->missing != nullptr);
         std::vector<std::string> names;
-        for (const auto& name : failure->missing->names)
+        // Only these lead to the given models. A person looks there first, and for all others in the map.
+        const std::set<std::string_view> of_models{"asset", "material", "prefab", "resource"};
+        for (const auto& name : failure->missing->names) {
+            CAPTURE(name_of(name.target));
+            CHECK(from_models(name.target) == of_models.contains(name_of(name.target)));
             names.push_back(std::string(name_of(name.row)) + " " + name.name + ": " +
                             std::string(name_of(name.target)) + " " + name.target_name);
+        }
         std::ranges::sort(names);
         CHECK(names == row.names);
         CHECK(failure->missing->undecided == 0);
@@ -932,9 +997,10 @@ class text_members {
 };
 
 TEST_CASE("each text in a map is known to be a name of something else or to be none") {
-    // What a page has to lead to, or a model, a material or the file of a building.
+    // What a page has to lead to, or a model, one of its files, a material or the file of a building.
     const std::set<std::string> names{"anchor.surfaceId",
                                       "attachments.placementId",
+                                      "attachments.resourceId",
                                       "bandBottom.id",
                                       "bandTop.id",
                                       "bodies.medium",
@@ -990,7 +1056,6 @@ TEST_CASE("each text in a map is known to be a name of something else or to be n
                                       "vertex.surfaceId"};
     // Own names, names of layers inside of the settings, kinds, words for people, digests and packed numbers.
     const std::set<std::string> others{"attachments.kind",
-                                       "attachments.resourceId",
                                        "attachments.resourceSha256",
                                        "binding.worldId",
                                        "bodies.id",

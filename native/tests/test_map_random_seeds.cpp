@@ -46,9 +46,39 @@ namespace {
 
 using namespace khaoz::worlddata::map;
 
-constexpr std::uint64_t first_seed = 0;
 constexpr std::uint64_t seeds_per_shard = 20;
 constexpr std::uint64_t shard_count = 4;
+
+/// The seeds of one part.
+struct seed_part {
+    std::uint64_t first;
+    std::uint64_t step;
+    std::uint64_t count;
+};
+
+/// The last two parts are the maps whose outdoor room stands far away, and the ones with ground in every square.
+constexpr std::array<seed_part, 6> parts{{{0, shard_count, seeds_per_shard},
+                                          {1, shard_count, seeds_per_shard},
+                                          {2, shard_count, seeds_per_shard},
+                                          {3, shard_count, seeds_per_shard},
+                                          {map_random::first_far_seed, 1, 8},
+                                          {map_random::first_full_seed, 1, 8}}};
+constexpr std::uint64_t far_part = 4;
+constexpr std::uint64_t full_part = 5;
+
+/// A window of format 9 over a patch in each square needs more page reads than it may make by default.
+constexpr khaoz::worlddata::map::space_query_limits limits_of(std::uint64_t seed) {
+    khaoz::worlddata::map::space_query_limits limits;
+    if (map_random::has_full_ground(seed))
+        limits.page_reads *= 4;
+    return limits;
+}
+
+constexpr std::uint64_t part_of(std::uint64_t seed) {
+    return map_random::has_full_ground(seed)    ? full_part
+           : map_random::has_far_outdoors(seed) ? far_part
+                                                : seed % shard_count;
+}
 
 struct replay_case {
     std::uint64_t seed;
@@ -129,6 +159,7 @@ struct shard_report {
     std::map<std::string, std::size_t> damaged;
     std::map<std::string_view, std::size_t> edits;
     map_random::counters authored;
+    map_random::counters shown = map_random::nothing_shown();
     std::map<std::string_view, window_counts> completed;
     std::map<std::string_view, required_edit_counts> required_edits;
     std::set<std::uint64_t> failed_seeds;
@@ -330,7 +361,7 @@ struct window_state {
 window_result old_window(const map_random::old_map& old, map_random::square square, shard_report& report) {
     ++report.checked_windows;
     window_result result;
-    result.witness = old.window(square, &result.ground_chain, &result.roof_expansion);
+    result.witness = old.window(square, &result.ground_chain, &result.roof_expansion, &report.shown);
     return result;
 }
 
@@ -339,7 +370,7 @@ std::optional<map_random::square>
 compare_windows(const map_random::old_map& old, const map_random::pages& pages,
                 std::span<const map_random::square> squares, std::vector<window_state>& previous,
                 const map_random::shape_index& before_shapes, const map_random::shape_index& after_shapes,
-                std::span<const scene_box> occupied, test_position position, bool compare, bool plant_seed,
+                std::span<const scene_box> occupied, test_position position, bool compare,
                 const map_random::map_edit& edit, shard_report& report) {
     std::optional<map_random::square> touched;
     for (std::size_t index = 0; index < squares.size(); ++index) {
@@ -351,10 +382,8 @@ compare_windows(const map_random::old_map& old, const map_random::pages& pages,
                              pages.reach_digest(place),
                              {},
                              {}};
-        if (plant_seed) {
-            current.old_plants = old.plant_window(position.square);
-            current.new_plants = pages.plant_window(place);
-        }
+        current.old_plants = old.plant_window(position.square, &report.shown);
+        current.new_plants = pages.plant_window(place);
         if (compare) {
             if (edit.plant_edit && !edit.moves_plant_owner &&
                 (previous[index].incoming != current.incoming || previous[index].reach != current.reach))
@@ -430,7 +459,7 @@ void check_damage(const map_random::world& world, std::span<const map_random::as
     const auto damaged = map_random::damage(world.rows(), position.seed);
     position.operation = damaged.edit;
     record_document(destination, position, damaged.document, report);
-    const map_random::old_map old(damaged.document, files);
+    const map_random::old_map old(damaged.document, files, {}, limits_of(position.seed));
     auto old_failure = old.refusal();
     auto places = world.squares();
     if (damaged.probe)
@@ -561,7 +590,7 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
         auto text = map.document();
         record_document(destination, position, text, report);
         try {
-            const map_random::old_map old(text, files, verified);
+            const map_random::old_map old(text, files, verified, limits_of(seed));
             verified = old.models();
             if (const auto& refusal = old.refusal())
                 throw seed_failure{position, format_old_refusal(*refusal)};
@@ -583,9 +612,8 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
             const auto changed_before = applied.plant_edit ? report.observed_plant_changes : report.old_changes;
             const auto occupied =
                 previous_scene ? map_random::edit_bounds(*previous_scene, *scene, applied) : std::vector<scene_box>{};
-            const auto touched =
-                compare_windows(old, pages, squares, previous, previous_shapes, shapes, occupied, position,
-                                position.edit != 0 && target, map.plant_edits(), applied, report);
+            const auto touched = compare_windows(old, pages, squares, previous, previous_shapes, shapes, occupied,
+                                                 position, position.edit != 0 && target, applied, report);
             auto digests = pages.edit_digests();
             if (position.edit != 0 && target && text != previous_document)
                 if (const auto failure = map_random::check_edit_digests(applied, previous_digests, digests)) {
@@ -648,9 +676,12 @@ void print_report(const shard_report& report, std::uint64_t first, std::uint64_t
               << " roofExpansionWithoutPageChange=" << report.roof_expansion_stale
               << " followedNames=" << report.followed_names << " failedSeeds=" << report.failed_seeds.size();
     for (std::size_t index = 0; index < check_kind_names.size(); ++index)
-        std::cout << ' ' << check_kind_names[index] << '=' << report.facts[index].equal << '/' << report.links[index];
+        std::cout << ' ' << check_kind_names[index] << '=' << report.facts[index].equal << '+'
+                  << report.facts[index].approved << '/' << report.links[index];
     for (const auto& [kind, count] : report.authored)
         std::cout << " authored(" << kind << ")=" << count;
+    for (const auto& [kind, count] : report.shown)
+        std::cout << " shown(" << kind << ")=" << count;
     for (const auto& [reason, count] : report.refusals)
         std::cout << " refused(" << reason << ")=" << count;
     for (const auto& [reason, count] : report.damaged)
@@ -684,15 +715,16 @@ TEST_CASE("a window over a strip of touching ground patches stops at their neigh
 void run_shard(std::uint64_t shard) {
     const auto only = replay();
     if (only)
-        REQUIRE_MESSAGE(only->seed % shard_count == shard, "select the part for the replay seed");
+        REQUIRE_MESSAGE(part_of(only->seed) == shard, "select the part for the replay seed");
     const auto sample = map_random::row::read(map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json"));
     const map_random::linked_prefabs prefabs;
     const auto destination = map_trace::environment("KE_RANDOM_MAP_DUMP");
-    const auto first = only ? only->seed : first_seed + shard;
-    const auto last = only ? first : first + shard_count * (seeds_per_shard - 1);
+    const auto& part = parts.at(shard);
+    const auto first = only ? only->seed : part.first;
+    const auto last = only ? first : first + part.step * (part.count - 1);
     shard_report report;
     const auto start = std::chrono::steady_clock::now();
-    for (auto seed = first; seed <= last; seed += shard_count) {
+    for (auto seed = first; seed <= last; seed += part.step) {
         try {
             run_seed(sample, prefabs, seed, only, destination, report);
         } catch (seed_failure& failure) {
@@ -706,6 +738,16 @@ void run_shard(std::uint64_t shard) {
     CHECK((report.checked_windows > 0 || (only && !report.damaged.empty())));
     if (!only) {
         CHECK(hex_text(report.documents.digest()) == map_random::document_hashes.at(shard));
+        for (const auto& [kind, count] : report.shown)
+            CHECK_MESSAGE(count > 0, "no window of format 9 showed any " << kind);
+        for (std::size_t index = 0; index < check_kind_names.size(); ++index) {
+            // Only the models hold these files, so the check follows their names and compares nothing of the map.
+            const auto kind = static_cast<check_kind>(index);
+            if (kind == check_kind::material || kind == check_kind::resource)
+                continue;
+            const auto& compared = report.facts[index];
+            CHECK_MESSAGE(compared.equal + compared.approved > 0, "the check compared no " << name_of(kind));
+        }
     }
     CHECK(report.extra_reach == 0);
     for (const auto& [edit, count] : report.required_edits)
@@ -721,3 +763,5 @@ TEST_CASE("map edits shard 0" * doctest::test_suite("map_random_seeds")) { run_s
 TEST_CASE("map edits shard 1" * doctest::test_suite("map_random_seeds")) { run_shard(1); }
 TEST_CASE("map edits shard 2" * doctest::test_suite("map_random_seeds")) { run_shard(2); }
 TEST_CASE("map edits shard 3" * doctest::test_suite("map_random_seeds")) { run_shard(3); }
+TEST_CASE("map edits far outdoors" * doctest::test_suite("map_random_seeds")) { run_shard(far_part); }
+TEST_CASE("map edits on ground in every square" * doctest::test_suite("map_random_seeds")) { run_shard(full_part); }

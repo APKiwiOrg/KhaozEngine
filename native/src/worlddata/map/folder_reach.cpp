@@ -57,11 +57,12 @@ class reach_finder {
         std::string_view id;
         std::string_view anchor = "null";
         bool patch = false;
+        bool turned = false;
     };
 
     template <typename Digest> void add(const named_row& row, const reach_area& area, const Digest& digest) {
         const auto home = square_->place;
-        if (!area.leaves(home))
+        if (!area.leaves(home) && !row.turned)
             return;
         const auto squares = area.squares();
         // Room for the row and for the older half of the list while it grows.
@@ -74,10 +75,11 @@ class reach_finder {
         entry.anchor = row.anchor;
         entry.kind = row.kind;
         entry.patch = row.patch;
+        entry.turned = row.turned;
         entry.digest = digest_bytes<short_digest>(digest());
         for (auto z = area.first.z; z <= area.last.z; ++z)
             for (auto x = area.first.x; x <= area.last.x; ++x)
-                if (entry.square = {x, z}; entry.square != home)
+                if (entry.square = {x, z}; entry.square != home || row.turned)
                     found_.rows.push_back(entry);
     }
 
@@ -99,8 +101,10 @@ class reach_finder {
                 extra_->placement(object, row, pose, square_->place);
             const auto* parts = sources_.object(index_, at);
             std::optional<scene_box> box;
-            if (parts != nullptr)
-                box = whole_box(scope_, *parts, places_);
+            if (parts != nullptr) {
+                box = searched_box(scope_, *parts, places_);
+                add_paint_links(*parts, thing_kind::placement, object.id);
+            }
             add({thing_kind::placement, canonical_object(row).at("id")},
                 widened_area(box ? *box
                                  : buildings_.object({object.value, pose, own}, budget_, {extra_, square_->place, {}})),
@@ -124,14 +128,31 @@ class reach_finder {
                 outside.chains.push_back(chain_digest(*chain));
             }
         outside.floors.assign(floors.begin(), floors.end());
+        for (const auto& paint : parts.paints)
+            if (const auto target = sources_.paint_frame(paint.target))
+                outside.paint.push_back(*target);
+        std::ranges::sort(outside.paint, ordinal_less{}, &paint_dependency::id);
+        const auto repeated = std::ranges::unique(outside.paint, {}, &paint_dependency::id);
+        outside.paint.erase(repeated.begin(), repeated.end());
         return outside;
+    }
+
+    void add_paint_links(const standing_parts& parts, thing_kind kind, std::string_view owner) {
+        if (extra_ == nullptr)
+            return;
+        for (const auto& paint : parts.paints)
+            extra_->paint(kind, owner, square_->place, paint.target);
     }
 
     void add_buildings(std::span<const standing_parts> buildings) {
         each(thing_list::instance, [&](std::size_t at, std::string_view row) {
-            if (const auto box = whole_box(scope_, buildings[at], places_))
-                add({thing_kind::instance, canonical_object(row).at("id")}, widened_area(*box),
-                    [&] { return digests_->instance(row, followed_by(buildings[at])); });
+            const auto id = canonical_object(row).at("id");
+            const auto& parts = buildings[at];
+            if (!parts.paints.empty())
+                add_paint_links(parts, thing_kind::instance, canonical_decoded(id));
+            if (const auto box = searched_box(scope_, parts, places_))
+                add({thing_kind::instance, id}, widened_area(*box),
+                    [&] { return digests_->instance(row, followed_by(parts)); });
         });
     }
 
@@ -176,11 +197,19 @@ class reach_finder {
                                                            .append(",")
                                                            .append(key.at("slotZ"))
                                                            .append("]"));
-        const auto points =
-            points_of(patch, sources_.frame(patch.key.surface_id), sources_.pose("Surface", patch.key.surface_id));
+        const auto& frame = sources_.frame(patch.key.surface_id);
+        const auto pose = sources_.pose("Surface", patch.key.surface_id);
         const auto count = found_.rows.size();
-        add({thing_kind::surface, key.at("surfaceId"), anchor, true}, area_of(std::span(&points, 1)),
-            [&] { return digests_->patch(row); });
+        const auto target = sources_.paint_target(patch.key.surface_id);
+        const auto digest = [&] { return digests_->patch(row, target); };
+        if (const auto floor = key.at("surfaceId"); !target && pieces_.settings.surface_digest(floor) != nullptr) {
+            const auto points = points_of(patch, frame, pose);
+            add({thing_kind::surface, floor, anchor, true}, area_of(std::span(&points, 1)), digest);
+        } else {
+            const auto cell = target ? painted_cell_metres(scope_, *target) : 0.0;
+            add({thing_kind::surface, floor, anchor, true, is_turned(pose)},
+                search_area(scope_, patch, frame, pose, cell), digest);
+        }
         const auto records = canonical_items(text.at("records"));
         for (std::size_t record = 0; record < records.size(); ++record)
             add_record(anchor, patch.records[record], records[record]);

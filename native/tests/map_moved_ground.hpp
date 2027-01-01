@@ -284,6 +284,10 @@ class scene_on_ground : public scene_source {
                                                std::size_t maximum, std::uint64_t& visits) const override {
         return scene_->touching(box, channels, filter, maximum, visits);
     }
+    std::vector<scene_dependency_key> found_by(const scene_ground_search& window, std::size_t maximum,
+                                               std::uint64_t& visits) const override {
+        return scene_->found_by(window, maximum, visits);
+    }
     std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const override {
         return scene_->roofs_of(key);
     }

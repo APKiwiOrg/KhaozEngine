@@ -344,8 +344,12 @@ folder_scene_owners::place_answer folder_scene_owners::whole_place(square_owners
         return known->second;
     const auto kind = owner.instance != nullptr ? thing_kind::instance : thing_kind::placement;
     const auto id = owner.instance != nullptr ? owner.instance->id : filled(owner.placement).id;
+    // The row of something with a painted floor is as wide as a window searches that floor.
+    const bool paints = std::ranges::any_of(owner.resources, [&](scene_dependency_key key) {
+        return key.kind == "Surface" && !part.made.rows.find(key)->second.dependencies.empty();
+    });
     std::optional<scene_box> box;
-    if (const auto* row = reading_.reaching_from(part.place, kind, page_text(id))) {
+    if (const auto* row = paints ? nullptr : reading_.reaching_from(part.place, kind, page_text(id))) {
         box = box_of(row->box);
     } else {
         const auto answer = measured(part, owner);

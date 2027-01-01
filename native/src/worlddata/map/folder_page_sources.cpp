@@ -139,6 +139,11 @@ void page_sources::keep(std::uint64_t bytes) {
 void page_sources::read_floor(std::string_view floor) {
     const canonical_object row(floor);
     const canonical_object frame(row.at("frame"));
+    if (const auto target = row.find("paintTargetSurfaceId");
+        row.find("role") == R"("PaintOverride")" && target && *target != "null") {
+        keep(node_bytes + row.at("id").size() + target->size());
+        paint_targets_.emplace(canonical_decoded(row.at("id")), canonical_decoded(*target));
+    }
     keep(node_bytes + row.at("id").size());
     frames_.emplace(canonical_decoded(row.at("id")),
                     lattice_frame{unit_of(frame.at("cellUnitMetres")), unit_of(frame.at("heightUnitMetres")),
@@ -197,12 +202,12 @@ void page_sources::with_object(const reading& from, const square_pieces& square,
 void page_sources::read_objects(const reading& from, std::size_t at) {
     const auto& square = from.pieces.squares[at];
     const auto rows =
-        from.buildings.any_names_outside() ? square.of(thing_list::placement) : std::span<const std::string_view>();
+        from.buildings.any_model_needs_parts() ? square.of(thing_list::placement) : std::span<const std::string_view>();
     std::optional<typed_rows<prefab_set_block>> attachments;
     for (std::size_t row = 0; row < rows.size(); ++row)
         at_row(square.row_of(thing_list::placement, row), [&] {
             const auto model = canonical_object(rows[row]).find("assetId");
-            if (!model || !from.buildings.names_outside(canonical_decoded(*model)))
+            if (!model || !from.buildings.model_needs_parts(canonical_decoded(*model)))
                 return;
             if (!attachments)
                 attachments.emplace(form_, square, thing_list::attachment, budget_);
@@ -359,13 +364,20 @@ void page_sources::follow_chains(const reading& from) {
 
 void page_sources::read_outside_floors(const reading& from) {
     asked_names asked{.room = growing_room(budget_)};
+    const auto want_floor = [&](const std::string& floor) {
+        if (!frames_.contains(floor))
+            if (const auto* home = from.names.living(thing_kind::surface, floor))
+                ask(from, asked, *home, floor);
+    };
     const auto want = [&](const floor_points& points_by_floor) {
         for (const auto& [floor, points] : points_by_floor)
-            if (!frames_.contains(floor))
-                if (const auto* home = from.names.living(thing_kind::surface, floor))
-                    ask(from, asked, *home, floor);
+            want_floor(floor);
     };
+    for (const auto& [floor, target] : paint_targets_)
+        want_floor(target);
     each_standing([&](const standing_parts& parts) {
+        for (const auto& paint : parts.paints)
+            want_floor(paint.target);
         want(parts.outside);
         for (const auto& name : parts.names)
             if (const auto* followed = chain(name))
@@ -438,6 +450,18 @@ const lattice_frame& page_sources::frame(std::string_view floor) const {
     if (found == frames_.end())
         reject(refusal(refusal_reason::reference_missing).surface_id(floor));
     return found->second;
+}
+
+std::optional<paint_dependency> page_sources::paint_target(std::string_view floor) const {
+    const auto target = paint_targets_.find(floor);
+    return target == paint_targets_.end() ? std::nullopt : paint_frame(target->second);
+}
+
+std::optional<paint_dependency> page_sources::paint_frame(std::string_view target) const {
+    const auto found = frames_.find(target);
+    if (found == frames_.end())
+        return std::nullopt;
+    return paint_dependency{found->first, found->second.cell_unit_metres, pose("Surface", target)};
 }
 
 const chain_row& page_sources::chain(std::string_view reference) const {

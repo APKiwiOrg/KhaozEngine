@@ -48,6 +48,21 @@ public class MapTerrainPhysicsTests
         Assert.All(terrain.Chunks, chunk => Assert.Contains(mine, prefix => chunk.ChunkId.StartsWith(prefix, StringComparison.Ordinal)));
     }
 
+    /// <summary>A window finds ground up to one cell beside it, and that patch is solid with its wall or not at all.</summary>
+    [Theory]
+    [InlineData(94, false)]
+    [InlineData(126.5f, false)]
+    [InlineData(127.5f, true)]
+    [InlineData(128.5f, true)]
+    public void APatchAtTheEndOfAWindow_IsSolidWithItsWallOrNotAtAll(float end, bool solid)
+    {
+        using var fixture = GroundRowFixtures.WithWall();
+        using var terrain = MapTerrainPhysics.Compile(GroundRowFixtures.Window(fixture, false, 32, end).SurfaceView, new());
+        bool Has(string prefix) => terrain.Chunks.Any(chunk => chunk.ChunkId.StartsWith(prefix, StringComparison.Ordinal));
+        Assert.Equal(solid, Has(MapTerrainPhysics.PatchChunkPrefix(new(GroundRowFixtures.Floor, 2, 0))));
+        Assert.Equal(solid, Has(MapTerrainPhysics.StripChunkPrefix(GroundRowFixtures.Wall)));
+    }
+
     [Fact]
     public void StackedCaveFloorsAndCeilings_PhysicalHalf()
     {

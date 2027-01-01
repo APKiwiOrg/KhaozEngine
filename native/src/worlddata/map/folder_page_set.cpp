@@ -311,6 +311,9 @@ class page_writer {
         std::vector<reach_row> texts;
         std::deque<std::string> kept;
         for (const auto& row : rows) {
+            // The ground of this square has the patch in a digest of its own.
+            if (row.owner == row.square)
+                continue;
             const auto kind =
                 row.patch ? std::string_view("patch") : thing_kind_names[static_cast<std::size_t>(row.kind)];
             const auto& name = kept.emplace_back(std::string("\"").append(kind).append("\""));

@@ -27,10 +27,12 @@ class world {
     [[nodiscard]] std::string permuted_document(std::uint64_t seed) const;
     [[nodiscard]] std::size_t edit_count() const { return edit_count_; }
     [[nodiscard]] const std::vector<square>& squares() const { return squares_; }
+    /// Makes the next edit. Rows that it adds name the outdoor room where it stands.
     [[nodiscard]] map_edit edit();
     [[nodiscard]] bool plant_edits() const noexcept { return seed_ % 8 == 3; }
 
   private:
+    [[nodiscard]] map_edit next_edit();
     void add_buildings();
     void spread_roof_group();
     void use_models(const prefab_variant& models);

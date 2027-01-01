@@ -104,10 +104,10 @@ internal static class WindowGroundFixtures
     internal static MapSpaceDoc Space(string id) => new(id, MapSpaceKind.Exterior, null, null, [], [], [], []);
 
     /// <summary>A room of the patch far away, with its ring from the cell <paramref name="x"/>, <paramref name="z"/> on. The ground is one cell deep.</summary>
-    internal static MapTopologyRecord[] Room(string id, long x, long z = 0) =>
+    internal static MapTopologyRecord[] Room(string id, long x, long z = 0, MapRecordRef? parent = null) =>
     [
-        Space(id) with { Kind = MapSpaceKind.Room, Parent = new("outside", Near) },
-        new MapPrismDomain(id + "-ring", 1, new(id, Far), new("outside", Near), "", "storey", new(Frame, [new(x, z, x + 2, z + 1)], []), 0, 3),
+        Space(id) with { Kind = MapSpaceKind.Room, Parent = parent ?? new("outside", Near) },
+        new MapPrismDomain(id + "-ring", 1, new(id, Far), parent ?? new("outside", Near), "", "storey", new(Frame, [new(x, z, x + 2, z + 1)], []), 0, 3),
     ];
 
     /// <summary>Two cells along the northern edge of a patch, with its heights.</summary>

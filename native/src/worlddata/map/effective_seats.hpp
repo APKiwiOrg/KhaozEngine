@@ -56,6 +56,9 @@ using effective_seat_result = std::variant<effective_seats, refusal>;
 [[nodiscard]] prefab_placement_binding world_support_request(const fp::FpScope& scope, prefab_placement_binding binding,
                                                              const effective_transform& pose);
 
+/// The window in which a seat looks for its ground.
+[[nodiscard]] space_scope support_seat_scope(exact_point point, const space_query_limits& limits);
+
 struct effective_support_query {
     const effective_product_source& source;
     std::span<const std::string_view> asset_hashes;

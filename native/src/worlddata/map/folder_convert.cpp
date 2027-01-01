@@ -1,6 +1,7 @@
 #include "folder_convert.hpp"
 
 #include "content_digest.hpp"
+#include "folder_convert_files.hpp"
 #include "folder_convert_rows.hpp"
 #include "folder_links.hpp"
 #include "folder_pieces.hpp"
@@ -36,6 +37,7 @@ namespace {
 
 using conversion::charge;
 using conversion::failure;
+using conversion::named_files;
 using conversion::refuse;
 using conversion::rows;
 using conversion::unreadable;
@@ -80,12 +82,13 @@ void read_patch(const patch_readers& readers, const surface_folder_source& files
     readers.add(std::get<surface_patch>(parsed), &row);
 }
 
-void read_surface_pages(const patch_readers& readers, std::string_view folder) {
+void read_surface_pages(const patch_readers& readers, std::string_view folder, named_files& names) {
     auto& result = readers.gathered;
     const budget_room paths(result.budget, 8 * folder.size() + 1024);
     const surface_folder_source files(folder);
     for (const auto& reference : result.root.directory()) {
         const budget_room snapshot(result.budget, max_surface_page_bytes);
+        names.add(surface_file_kind::directory, reference.sha256);
         const auto file = files.read(surface_file_kind::directory, reference.sha256);
         const auto bytes = source_bytes(file, "directory", reference.surface_id);
         const budget_room typed(result.budget, row_form::typed_bytes(bytes.size()));
@@ -94,16 +97,31 @@ void read_surface_pages(const patch_readers& readers, std::string_view folder) {
             unreadable(*refused, "directory", reference.surface_id);
         for (const auto& page : std::get<decoded_directory_page>(directory)) {
             const budget_room index_snapshot(result.budget, max_surface_page_bytes);
+            names.add(surface_file_kind::index, page.sha256);
             const auto index_file = files.read(surface_file_kind::index, page.sha256);
             const auto index_bytes = source_bytes(index_file, "index", reference.surface_id);
             const budget_room index_typed(result.budget, row_form::typed_bytes(index_bytes.size()));
             const auto index = decode_surface_index(index_bytes, page, reference.surface_id);
             if (const auto* refused = std::get_if<refusal>(&index))
                 unreadable(*refused, "index", reference.surface_id);
-            for (const auto& row : std::get<decoded_index_page>(index))
+            for (const auto& row : std::get<decoded_index_page>(index)) {
+                names.add(surface_file_kind::patch, row.payload_sha256);
                 read_patch(readers, files, row);
+            }
         }
     }
+}
+
+/// Reads the patches of a tiled map, and gives the files of its folder that it does not name.
+std::optional<std::vector<std::string>> read_folder(const patch_readers& readers, const map_picture& picture) {
+    named_files names(readers.gathered.budget);
+    read_surface_pages(readers, picture.folder, names);
+    for (const auto& tile : picture.root->tiles())
+        names.add(tile);
+    if (const auto* plants = picture.root->foliage())
+        for (const auto& pack : plants->packs)
+            names.add(pack);
+    return names.others(picture.folder);
 }
 
 void read_tiles(rows& result, const map_picture& picture) {
@@ -431,6 +449,9 @@ std::uint64_t kept_bytes(const converted_folder& result) noexcept {
                 result.missing.capacity() * sizeof(missing_count);
     for (const auto& file : result.files)
         kept += file.text.capacity() + 1;
+    if (const auto& unnamed = result.unnamed_files)
+        for (const auto& name : *unnamed)
+            kept += sizeof(std::string) + name.capacity() + 1;
     for (const auto& moved : result.moved_footprints)
         kept += moved.id.capacity() + moved.from.surface_id.capacity() + moved.to.surface_id.capacity() + 3;
     return kept;
@@ -444,27 +465,36 @@ std::shared_ptr<const missing_names> missing_in(map_links* links, const rows& ga
     return std::make_shared<const missing_names>(std::move(links->missing));
 }
 
-/// Gives every row its square. A map in which rows name nothing is refused with all of them.
+/// Gives every row its square. A map in which rows name nothing or floors were changed is refused with all of them.
 void place_rows(rows& gathered, map_links* links) {
     gathered.know(links);
+    gathered.order_patches();
+    const auto floors = gathered.changed_floors();
     try {
         gathered.route_patches();
         gathered.route_things();
     } catch (conversion::conversion_refused& error) {
         if (error.detail.fault == convert_fault::missing_target) {
             error.detail.missing = missing_in(links, gathered);
+            error.detail.floors = floors;
             if (links != nullptr)
                 error.detail.cause = links->refused;
         }
         throw;
     }
     const auto missing = missing_in(links, gathered);
+    if (!missing && floors) {
+        auto answer = failure(convert_fault::changed_floor, "surface", floors->front().id);
+        answer.floors = floors;
+        throw conversion::conversion_refused(std::move(answer));
+    }
     if (!missing)
         return;
     const auto& first = missing->names.front();
     auto answer = failure(convert_fault::missing_target, name_of(first.row), first.name, first.square);
     answer.target = check_target{name_of(first.target), std::string_view(first.target_name)};
     answer.missing = missing;
+    answer.floors = floors;
     answer.cause = links->refused;
     throw conversion::conversion_refused(std::move(answer));
 }
@@ -505,13 +535,14 @@ written_map write_folder(const open_map& source, std::shared_ptr<const map_lease
     read_tiles(gathered, picture);
     std::unique_ptr<map_links> links;
     std::optional<refusal> not_captured;
+    std::optional<std::vector<std::string>> unnamed;
     {
         link_reader reader(budget, link_memory, source);
         const patch_readers readers{gathered, reader};
         for (const auto& patch : picture.root->patches())
             readers.add(patch);
         if (picture.form == root_form::manifest)
-            read_surface_pages(readers, picture.folder);
+            unnamed = read_folder(readers, picture);
         try {
             links = reader.finish(models, [&] { add_objects(reader, gathered); });
         } catch (const refusal_error& error) {
@@ -527,7 +558,7 @@ written_map write_folder(const open_map& source, std::shared_ptr<const map_lease
     if (not_captured)
         unreadable(*not_captured, "map", check_subject(*not_captured).view());
     converted_folder result{std::move(made.files), std::move(gathered.moved_footprints),
-                            gathered.stale_pins(), std::move(links->missing.kinds),
+                            std::move(unnamed),    std::move(links->missing.kinds),
                             links->resting,        made.largest_fanout,
                             made.largest_rule_work};
     charge_scope.keep(kept_bytes(result) + link_memory.held());

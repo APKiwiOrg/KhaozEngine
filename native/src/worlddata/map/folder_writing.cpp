@@ -282,7 +282,10 @@ std::string write_reach(square_place region, std::string_view map_id, std::span<
             row.raw(thing.anchor).place(thing.owner);
             for (const auto edge : thing.box)
                 row.whole(edge);
-            file.add({row.hash(thing.digest).close(']')});
+            row.hash(thing.digest);
+            if (thing.turned)
+                row.quoted("turned");
+            file.add({row.close(']')});
         });
         write_square(names, [&](const name_entry& name) {
             file.add({row_text(file, {name.id})

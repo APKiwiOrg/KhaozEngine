@@ -146,7 +146,9 @@ resident-only scan finds no incidents. Unknown metadata remains incomplete.
    the session. This does not permit 256 seed patches plus 64 extra anchor patches outside the cap.
 7. Preserve M4's checked bound-slot count before enumeration, known-key overlap subtraction and zero
    visits for an already-acquired range. Overflowing the range count is capacity, exact arithmetic
-   overflow is NotRepresentable. Bound reads do not trigger further record expansion.
+   overflow is NotRepresentable. A bound patch that the window meets is expanded like any other patch of
+   the window, whoever has asked for it. So a window for some roles gives a record in the same form as a
+   window for all of them. A bound patch beside the window gives only what a record of the window needs.
 8. Before publication, copy payloads, records, needed surface refs and every consumer witness/identity collection. Validate
    returned keys, snapshot and scope coherence and recompute patch semantic digests as planned.
    Capacity or exact overflow publishes no facts. Incomplete storage/incident data cannot become a

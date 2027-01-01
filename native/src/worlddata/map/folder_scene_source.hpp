@@ -60,6 +60,8 @@ class folder_scene_source final : public scene_source {
     [[nodiscard]] std::vector<scene_dependency_key> touching(scene_box box, scene_channels channels,
                                                              scene_row_filter filter, std::size_t maximum,
                                                              std::uint64_t& visits) const override;
+    [[nodiscard]] std::vector<scene_dependency_key> found_by(const scene_ground_search& window, std::size_t maximum,
+                                                             std::uint64_t& visits) const override;
     [[nodiscard]] std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const override;
     [[nodiscard]] const scene_roofs& map_roofs() const override;
     [[nodiscard]] const scene_plants& foliage_metadata() const override { return plants_; }

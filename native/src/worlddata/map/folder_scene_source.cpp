@@ -5,6 +5,8 @@
 #include "map_json.hpp"
 #include "refusal_error.hpp"
 #include "scene_demand.hpp"
+#include "scene_ground_search.hpp"
+#include "surface_ranges.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -26,6 +28,29 @@ std::optional<patch_key_view> key_of_patch(std::string_view id) {
         return std::nullopt;
     return patch_key_view{id.substr(0, x), *slot_x, *slot_z};
 }
+
+/// The keys of an answer, up to the number that the window may select.
+class key_list {
+  public:
+    explicit key_list(std::size_t maximum) : maximum_(maximum) {}
+
+    void add(const scene_resource& row) {
+        if (keys_.size() >= maximum_)
+            throw limit_reached(refusal(refusal_reason::work_capacity_exceeded)
+                                    .budget("MaxSelectedResources")
+                                    .actual_count(static_cast<std::int64_t>(keys_.size()) + 1)
+                                    .limit(static_cast<std::int64_t>(maximum_)));
+        keys_.push_back(row.key);
+    }
+    [[nodiscard]] std::vector<scene_dependency_key> sorted() && {
+        std::ranges::sort(keys_, scene_key_less{});
+        return std::move(keys_);
+    }
+
+  private:
+    std::size_t maximum_;
+    std::vector<scene_dependency_key> keys_;
+};
 
 } // namespace
 
@@ -69,7 +94,11 @@ const scene_owner* folder_scene_source::owner(std::string_view id) const {
 std::optional<scene_patch> folder_scene_source::patch(std::string_view id) const {
     const auto key = key_of_patch(id);
     const auto* found = key ? loads_->settled([&](folder_scene_rows& rows) { return rows.patch(*key); }) : nullptr;
-    return found != nullptr ? std::optional(scene_patch{found->id, found->key()}) : std::nullopt;
+    if (found == nullptr)
+        return std::nullopt;
+    surface_slot_rect cells{};
+    require(patch_cells(found->patch.data(), cells));
+    return scene_patch{found->id, found->key(), cells};
 }
 
 std::vector<patch_key_view> folder_scene_source::patches_of(std::string_view surface) const {
@@ -114,25 +143,38 @@ std::vector<scene_dependency_key> folder_scene_source::touching(scene_box box, s
     if ((static_cast<unsigned>(channels) & static_cast<unsigned>(scene_channels::foliage)) != 0)
         chunks = loads_->settled([&](folder_scene_rows&) { return loads_->chunks().touching(box); });
     visits += patches.size() + owned.size() + chunks.size();
-    std::vector<scene_dependency_key> matches;
-    const auto add = [&](const scene_resource& row) {
-        if (matches.size() >= maximum)
-            throw limit_reached(refusal(refusal_reason::work_capacity_exceeded)
-                                    .budget("MaxSelectedResources")
-                                    .actual_count(static_cast<std::int64_t>(matches.size()) + 1)
-                                    .limit(static_cast<std::int64_t>(maximum)));
-        matches.push_back(row.key);
-    };
+    key_list matches(maximum);
     for (const auto* patch : patches)
         if (filter.accepts(filter.context, patch->resource))
-            add(patch->resource);
+            matches.add(patch->resource);
     for (const auto* row : owned)
-        add(*row);
+        matches.add(*row);
     for (const auto* chunk : chunks)
         if (filter.accepts(filter.context, chunk->resource))
-            add(chunk->resource);
-    std::ranges::sort(matches, scene_key_less{});
-    return matches;
+            matches.add(chunk->resource);
+    return std::move(matches).sorted();
+}
+
+std::vector<scene_dependency_key> folder_scene_source::found_by(const scene_ground_search& window, std::size_t maximum,
+                                                                std::uint64_t& visits) const {
+    const auto& box = window.own_box();
+    loads_->prepare_once(box);
+    const auto patches = loads_->settled([&](folder_scene_rows& rows) { return rows.searched(window); });
+    // What belongs to a building or an object is found by its box alone.
+    const scene_row_filter ground{nullptr, [](const void*, const scene_resource& row) {
+                                      return row.key.kind == "Surface" || row.key.kind == "Record" ||
+                                             row.key.kind == "Patch";
+                                  }};
+    const auto owned = loads_->settled(
+        [&](folder_scene_rows&) { return loads_->owners().touching(box, scene_channels::terrain, ground); });
+    visits += patches.size() + owned.size();
+    key_list matches(maximum);
+    for (const auto* patch : patches)
+        if (window.finds(patch->resource))
+            matches.add(patch->resource);
+    for (const auto* row : owned)
+        matches.add(*row);
+    return std::move(matches).sorted();
 }
 
 std::span<const prefab_reference* const> folder_scene_source::roofs_of(scene_dependency_key key) const {

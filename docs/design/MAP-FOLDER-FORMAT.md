@@ -122,7 +122,7 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 - **Any other transform rests.** Nobody has its owner, the owner is removed, or it comes out of a building or a model, which place it themselves. Format 9 keeps such a row and moves nothing with it in a scene, though a full resolution moves the floor, the record or the light of a model with it and refuses it for the child of a standing building. Here it stays in its file, moves nothing and leads nowhere. The building of a removed child still keeps the name, so the row stays in the square of that building, and whoever puts the child back finds it there. It counts only in the digests of its square (section 7), like every other transform. A medium of `map.json` may have a transform too, which also moves nothing.
 - **A transfer whose building nobody has rests too.** Format 9 takes it everywhere. It leads nowhere, and its name and its number stay kept. A name that only a transfer keeps is no home for a transform.
 - **A roof rests when its object is gone** and a removed building, a removed child or a retired transfer keeps the name. Format 9 leaves it in the list and passes over it.
-- **The conversion carries rows that rest over as they are** and counts them. A map in which any other row names something that nobody has is refused, with all these names at once.
+- **The conversion carries rows that rest over as they are** and counts them. A map in which any other row names something that nobody has is refused, with all these names at once. A name of a model, of one of its files (`resource`, which an attachment names), of a building file or of a material is looked for in the models that the conversion gets. When one is missing, look first whether those models are complete.
 - **An attachment needs its object beside it,** alive and in the same square, else it is `missing_target`. With `retired` it names nothing, and its object and its children may be gone.
 - **A water row takes a medium of `map.json`.** The medium of a building belongs to that building alone.
 - **The id of an object, a spawn and a player spawn and the name of an area are not blank.** An area has its name alone in the whole map, because people and scripts find it by that name.
@@ -153,6 +153,7 @@ A line is `{"patch":<patch>}`. The patch is exactly the bytes of `MapSurfacePatc
 - A patch of a floor in `map.json` belongs to the square that holds the lower corner of its **slot**, not of its window. So a patch never moves when its window grows. For cells of 1 m and `PositiveZ`, slot z is square z. For `NegativeZ`, slot z is square `-z - 1`.
 - **A footprint stands in the patch of its own lattice slot.** So no patch grows with the world, because an outline almost always lies over ground. The patch is always there: an outline whose slot has no patch is refused (`MapTopologyReferenceValidator.Slots`). Every other record stays where it is anchored, the outdoors too.
 - **The conversion moves an outline of format 9 that stands elsewhere.** An attachment that captured it then names the new anchor. The `sourceDigest` in the attachment and in the transform of the record covers the anchor, so both are made again. An attachment whose digest did not fit before the move is refused with its name.
+- **The conversion refuses a floor whose digest in format 9 is not the one of its patches** (`changed_floor`). It gives every such floor at once, with the digest that the map states and the real one. Its rows were changed without a save then. Format 10 does not keep this digest, so this is the last moment in which the change shows. To accept it, let C# save the map, which writes the digest anew. A map in one file opens there as always. A tiled one does not open as a whole, so open one window of it and save that into the same folder. Such a save also deletes every file under `tiles` that `map.json` does not name, so run the check of section 6 before it.
 - **Heights at a corner that belongs to a neighbour:** both patches store the height. `cornerDependencies` names the owner, and the owner decides. The other one must be equal, or `MapSeamValidator` refuses it. An edit there writes both files and changes both ground digests.
 
 ### Plant file, limit 32 MiB
@@ -167,7 +168,23 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 
 `rebuild` and a save write the same bytes for the same pieces, settings and models. Rows with a square are sorted by z, then x.
 
-**How a position is computed.** A number that format 9 keeps in binary32 is that binary32 value, widened, before a pose is computed with it. These are the numbers of a `MapTransform`, a placement, a light, a marker, and the unit and the boxes of a model. A `MapEffectiveTransform` is binary64 already. The calculation itself is in binary64, as `MapEffectiveTransform.Compose` does it, with the correctly rounded sine and cosine. A result is written as the shortest text of that binary64 value. So packing or unpacking a building changes no row while nothing moves.
+**How a position is computed.** A number that format 9 keeps in binary32 is that binary32 value, widened, before a pose is computed with it. These are the numbers of a `MapTransform`, a placement, a light, a marker, and the unit and the boxes of a model. A `MapEffectiveTransform` is binary64 already. The calculation itself is in binary64, with the correctly rounded sine and cosine, and no multiplication is fused with the addition after it. A result is written as the shortest text of that binary64 value. So packing or unpacking a building changes no row while nothing moves. **The order of the steps counts,** because another order gives other last digits, and that can be another centimetre and another square:
+
+- **A pose on a pose,** such as a child in its building: scale, then turn, then move, as `MapEffectiveTransform.Compose` does it.
+- **A point on a pose,** such as a corner of a floor: turn, then scale, then move. `x' = tx + (cos * x + sin * z) * scale` and `z' = tz + (-sin * x + cos * z) * scale`. For a corner of a model its unit comes before the scale.
+
+**From the corners of a patch to the box of its row, for a floor in `things`:**
+
+1. The corner in cells of the floor: `slotX * 64 + cellMinX`, and `width` more for the other side, the same with `slotZ`, `cellMinZ` and `depth`. With `NegativeZ` z gets the other sign.
+2. In metres: times the numerator and divided by the denominator of `cellUnitMetres`, exactly, and then the nearest binary64.
+3. Turn, scale and move, as above. Without a transform nothing changes.
+4. The box around the four points. Each side goes out by 2^-20 m, and then by one step of binary64.
+5. Each side goes out by `margin`, and then by one step more. See "How far a search finds a floor".
+6. Times 100, exactly, and outward to a whole number.
+
+Everything else that a transform moves takes the same steps without the fifth. What nothing moves has an exact box: the steps 1, 2 and 6, and no rounding before the last one. The floors of `map.json` belong to it.
+
+An example: cells of 1 m in `PositiveZ`, a patch in slot 0, 0 with `cellMinX` 4, `cellMinZ` 8, `width` 1 and `depth` 1, and a transform with x -69.57233669541195, z 0, `yawRadians` 0.7853981633974483 and scale 1.2. Its `minX` is -6399, and its first square is -1. Who scales before the turn gets -6400 and the square -2.
 
 **`world`**, limit 16 MiB. Rows in this order:
 1. `{"settings":[hash,bytes]}` for `map.json`.
@@ -191,14 +208,15 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 
 ```
 ["in",x,z,kind,id,anchor,ownerX,ownerZ,minX,minZ,maxX,maxZ,digest]
+["in",x,z,"patch",id,anchor,ownerX,ownerZ,minX,minZ,maxX,maxZ,digest,"turned"]
 ["ref",x,z,kind,id,ownerX,ownerZ]
 ["plant",x,z,layer,kind,id,homeX,homeZ,minX,minZ,maxX,maxZ,maskId]
 ["back",x,z,targetKind,targetId,sourceKind,sourceId,sourceX,sourceZ]
 ```
 
-- `in` is a thing of another square whose box touches this one. Kinds are `placement`, `instance`, `light`, `water`, `patch`, `record`. `anchor` is `[surface,slotX,slotZ]` for a patch and a record, else null. For a patch, `id` is its surface.
+- `in` is a thing of another square whose box touches this one. Only the patch of a turned floor has such a row in its own square too, see "How far a search finds a floor". Kinds are `placement`, `instance`, `light`, `water`, `patch`, `record`. `anchor` is `[surface,slotX,slotZ]` for a patch and a record, else null. For a patch, `id` is its surface.
 - The box is in whole centimetres, rounded outward on all four sides: the lower sides down, the upper sides up, below 0 too. So nothing stands beyond its box. Only squares inside the world range get reach rows. A box wholly outside it reaches no square, even when its slot lies billions of squares away.
-- **A `record` counts both borders.** Its row stands in every square that the box in the row touches, and the borders on all four sides belong to a square for this. In these centimetres they lie at 6,400 x and 6,400 x + 6,400, the same for z. A wall that ends at x = 64 m has a row in the square that begins there, a wall that begins there has one in the square that ends there, and a wall that ends in a corner has one in all three others. Every other kind ends where the table says.
+- **A `record` counts both borders.** Its row stands in every square that the box in the row touches, and the borders on all four sides belong to a square for this. In these centimetres they lie at 6,400 x and 6,400 x + 6,400, the same for z. The `patch` of a floor in `things` counts them too. A wall that ends at x = 64 m has a row in the square that begins there, a wall that begins there has one in the square that ends there, and a wall that ends in a corner has one in all three others. Every other kind ends where the table says.
 - **Two kinds of records have no shape at a patch, and so no border brings them there.** A room has no row at all. A prism, the ring of a room, ends before its upper border, because format 9 never names it at a patch. With both borders a room that fills its square would name eight squares for nothing, and its row does not say that it is a prism.
 - **So a record of the map that touches a patch stands in a square that the patch touches, or has an `in` row there.** A reader needs no ring of squares around a patch to find a wall. What stands in a building or comes with an object is found through the box of the whole, as in format 9. **The box of a building or an object is also the box of each of its records,** because a record has none of its own. It holds the points of all of them and each light where it really stands.
 - **A window still opens squares beside its own, for two reasons that have nothing to do with records.** The search for ground goes one cell beyond the slot of each patch under the window, as in format 9, and so it also finds the patches behind the border. And the paint at the edge of a patch fades into the patch beside it, which is there only when that search or a name has brought it. Nothing opens a square for its paint alone.
@@ -211,7 +229,8 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 | placement | `MapSceneResourceBounds`, with its widening. **Also the floors and lights that its model brings** (`supportResourceIds`, `lightResourceIds`), unless an attachment took them over, and the points of a support on a floor outside of the model |
 | building | **all children after its own changes** (`MapPrefabMaterializationOverrides.Reconcile`): added, replaced, moved, given another model, without the removed ones. Each with the pose it really has, also a captured one. For placements their models with floors and lights. Also surfaces, water, lights, markers, prisms and the points of all other records, **also those on a floor outside of the building**, where the transform of that floor puts them, and those of the chains outside that its strips and portals name. A removed building has no row |
 | light | its radius, around the pose of its transform, else of its owner |
-| water, prism, patch | the exact area. The upper border is outside, so a lake that ends on a border is not listed behind it |
+| water, prism, the patch of a floor in `map.json` | the exact area. The upper border is outside, so a lake that ends on a border is not listed behind it |
+| the patch of a floor in `things` | its search box, see "How far a search finds a floor" |
 | footprint, opening | the exact area |
 | chain, strip, portal, seam | the exact box of the points, for a strip and a portal with their chains |
 | link | one box around the openings, portals and geometry owners that it names, a strip and a portal with their chains. A prism among them gives nothing, as in format 9, and a link that names nothing else has no row |
@@ -230,7 +249,31 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 | roofs | by names alone |
 | plants | 0.001 m and more, by rows of their own, see plant reach |
 
-- The second distance grows with the scale of a moved floor. Up to a scale of 600 it stays below 1 cm. A reader that asks about a patch with a bigger scale has to widen the box of that patch.
+The distance in the second row grows with the scale of a moved floor. Up to a scale of 600 it stays below 1 cm. A reader that asks about a patch with a bigger scale has to widen the box of that patch.
+
+#### How far a search finds a floor
+
+The search of a window looks at the cells beside the window too. So it finds a patch that ends before the window begins. A reader knows all floors of `map.json` and works out for each of them how far it has to look. **A floor in `things` is known only by its rows, so its `patch` rows say it themselves:** a window that finds the patch always touches their box. The box is a safe one and not the exact reach, so a window can touch it and find nothing.
+
+```
+ownCell = cellUnitMetres * scale        without a transform: cellUnitMetres
+paintedCell = the painted floor's cellUnitMetres * scale, or 0 when there is no paint target
+cell   = max(ownCell, paintedCell)
+far    = the largest cell number of this patch, without its sign, at its four corners
+                                         without a transform: 0
+margin = max(1, 4 * far * cell / 8388608) + 3 * cell
+```
+
+- Each step is a binary64 number, in the order that stands there. `cellUnitMetres` is the numerator divided by the denominator.
+- The patch gets the box of a moved thing, also without a transform, and each side goes out by `margin`. All steps stand above under "How a position is computed", and none of them rounds inward.
+- **What the numbers stand for:** a search looks up to two cells beside its window, which is less than three to the side of a turned floor. It takes the window into the binary32 numbers of a floor with a transform, and the rounding of that is less than four of their steps, each at most 2^-23 of the number. The metre covers the rounding of the transform.
+- **These numbers belong to the format.** Old maps hold boxes that were made with them. A search that reached further would miss a floor in such a map without a word. So a test holds the search against them, and a longer reach needs a new format number.
+- **The box of a row depends on its own patch, its floor and that floor's transform.** For paint it also takes the cell size and transform of the painted floor. A new patch far away does not change the boxes of the others, although it makes the search of the whole floor longer. The square in `ownerX` and `ownerZ` can change with another patch: a floor without a transform stands in the square of its first patch. When a patch comes before that one, the floor moves to another square, and all its rows name the new one.
+- **A turned floor has a mark.** On such a floor the search takes the box of the turned window, which reaches at most half of the longer side of the window further on each side. When `yawRadians` is not 0, the row ends with one more element, `"turned"`. A window looks that much further out for the marked rows alone, so one turned floor makes no other window larger.
+- **A marked row stands in its own square too,** when its box touches it. Otherwise a turned floor that lies inside one square would have no row at all, and a window beside that square would never hear of it.
+- **Paint can affect soft ground that the window sees through a cell of the painted floor.** A paint patch uses the search box even when its declaration stands in `map.json`. Its own corners set `far`. The size of the painted cell sets the margin when it is larger.
+- The floors of a building or of a model have no patch rows of their own. The writer widens each effective paint floor's box by its paint search margin, then includes it in the box of the building or placement. A paint floor without cells contributes no extent. The other children keep their usual extents.
+
 - **No row has a height.** An object without `y` stands on what is under it, and that can be ground, a floor or another object. An edit there would otherwise change rows in other squares.
 - **A room is in no `in` row,** because it has no place of its own. A name can still give it a `ref` row. A reader follows the anchor to the square of the room.
 - **A link has no place of its own either, and has a row,** with the box of what it names. Nothing else leads from an opening, a portal or a wall to its link, and a window can see one of them without either room of the link.
@@ -253,7 +296,7 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 - **Plant chunks are not listed.** A reader widens its window by one chunk and the largest plant. It reads the plant files of the regions that this wider window touches, and the things of all squares that it touches, because a mask that stays inside one square has no row in another one.
 - **A window has a roof link when it has the roof, and a roof group when a link or a building of one of its rooms brings it in, and never otherwise.** A group of other rooms, or without any room, stands in the map and in `ids` like every other one, but in no window. Only a link gives a group a meaning.
 - A placement, light, marker, roof link, roof group or water body standing on its own owns its resource. A standing building owns its effective children in its own square. The children of an attachment are rows of their own, not effective children of its placement. A native surface in `map.json` or `things` has no owner, also when an attachment names it. Its native patches and records have none either.
-- **A `back` row follows a dependency from its target's owner to its source's owner.** Both resources must have owners in different squares. The row stands in the target's square and names the target and source resources, then the source square. A dependency with an anchor can have a `back` row without a `ref` row. The reader checks the allowed source and target kinds and requires the source square to differ from the row's square.
+- **A `back` row follows a dependency from its target's owner to its source's owner.** Both resources must have addressable squares, and those squares must differ. The row stands in the target's square and names the target and source resources, then the source square. A dependency with an anchor can have a `back` row without a `ref` row. The reader checks the allowed source and target kinds and requires the source square to differ from the row's square.
 
 | Source kind | Target kind and dependency |
 |---|---|
@@ -261,9 +304,11 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 | `roofGroup` | `record` for a room |
 | `light` | `placement` for its light owner |
 | `surface` of a standing building | `surface` for its paint target or a referenced patch surface, `record` for the parent room of its indoor span |
-| `instance` | `placement` for a World roof in the building's effective roof list |
+| `surface` in `things` | `surface` for the floor it paints |
+| `instance` | `placement` for a World roof in the building's effective roof list, `surface` for a floor painted by an effective child |
+| `placement` | `surface` for a floor painted by its attached model |
 
-A standing building also writes a `back` row for each placement it names as a World roof in another square, after applying its changes. A reader can classify the placement as a roof from this row without loading the building. Removed buildings contribute no roof rows.
+A standing building also writes a `back` row for each placement it names as a World roof in another square, after applying its changes. A reader can classify the placement as a roof from this row without loading the building. Removed buildings contribute no roof rows. A paint dependency also leads back to the building or placement when its paint has no cells or its paint box stays inside its home square. The painted floor needs a square of its own for this row. A change to the target can make the paint box reach other squares.
 
 #### Plant reach
 
@@ -317,6 +362,16 @@ A save or conversion refuses a rectangle touching more than 256 squares after cl
 | `foliage.layers[].exceptionMasks` | `things`, `plantMask`. A mask of a surface in `map.json` stands at the lower corner of its footprint |
 | `foliage.layers[].chunks`, `foliage.packs` | the plant file holds key and density. The hash follows from the density. `ownerRegion` and `regions` follow from the key. `dataOffset` and `chunkCount` have no use in a text file |
 
+**Run the check of format 9 over the old map before the conversion** (`MapDocumentFile.VerifyTiled` for a folder). It compares `incidentRecords` and `spaceIds` with the patches, which the converter does not, and it names every file that `map.json` does not name.
+
+**The conversion counts three things in its report and refuses none of them,** because format 9 opens a map with them:
+
+| Count | What it means |
+|---|---|
+| `sourceDigest` of a transform | right, wrong, or unknown when the map itself has nothing under the name. Format 9 compares it only for what an attachment holds. The new map keeps the digest as it is |
+| `resourceSha256` of an attachment in use | right or wrong. The new map keeps it too |
+| files under `tiles` that `map.json` does not name | their paths. A tile that fell out of the list is such a file, and **what stands on it is not in the new map**. Nothing else says so |
+
 ## 7. Digests
 
 **Input** is one JSON array on one line, written as in section 2, whose first element is the name. **The answer** is SHA-256 in lower hex. The digests marked 16 keep the first 16 bytes, so 32 hex digits. They only say whether something changed, and every file is still held by its full hash. Short digests keep the region pages small.
@@ -337,7 +392,7 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | `kemap/lights/1` (16) | lights, light attachments, transforms of lights | drawing | all else |
 | `kemap/game/1` (16) | `[id,kind,tags,numericId]` of placements, `[id,removed,unpacked,bindings]` of all buildings, transfers, markers, spawns, player spawns, areas, `[id,name]` of storeys, transforms of markers | servers | shapes and looks |
 | `kemap/thing/1` (16) | the kind of the row, then the parts in the table below | reach page | looks, numbers |
-| `kemap/reach/1` (16) | `[kind,id,anchor,ownerX,ownerZ,digest]` of the `in` rows, without lights | path files | the box, lights, `ref`, `plant` and `back` rows |
+| `kemap/reach/1` (16) | `[kind,id,anchor,ownerX,ownerZ,digest]` of the `in` rows, without lights and without the rows of the square's own floors | path files | the box, lights, `ref`, `plant` and `back` rows, and the square's own floors, which are in its ground and its rooms |
 | `kemap/walk-settings/1` | `supportRecipe`, `resolverIdentity` or null | path files | floors, water media, bounds, plant layers, models |
 | `kemap/surface-settings/1` | one surface row of `map.json` | path files, for each floor that their squares name | every other floor |
 | `kemap/water-medium/1`, **as in format 9** | one medium: the name, a zero byte, then the object | path files, for each medium that their water names | every other medium |
@@ -377,13 +432,15 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | record | its row without `materialId`, its transform, a list with the `kemap/thing/1` of each chain that a strip or a portal names, in the order `lowerChain`, `upperChain`, `bandBottom`, `bandTop`, then a list with `[floor,transform]` of each moved floor under its own points, in the ordinal order of the floors. Both lists stand there also when they are empty, as for a link: what it names has rows of its own |
 | light | its row, its transform |
 
+A paint patch, building or placement appends `["paint-targets",[floor,numerator,denominator,transform],...]` after its usual parts. The transform is null when the painted floor has no pose. Each live target appears once, in ordinal order, including when its paint child has no cells. The array is absent when there are no live paint targets.
+
 **The id of a support or light file belongs to both digests of a model.** It is a part of the names of the floors, rooms and lights in the file, and an attachment row takes a file away by its id. So a file with the same bytes and a new id is another model.
 
 A **transfer** is in `kemap/game/1` and in no thing. It holds names and numbers and brings no shape. An unpacked building has one for each child that it has handed over, and that building is removed and has no reach row.
 
 **A chain** has a digest of its own, with its row, its transform and the moved floors under its points. So a strip changes when only its chain moves. Many strips can name one chain, and a save makes the digest of a chain once. A chain of a building or of a model counts with the row that it would have if it stood alone, under its names in the world. It has no transform, and the floors that the building or the model places count as moved.
 
-**The size of the cells of a floor outside is not in `kemap/thing/1`,** although the box depends on it. It is in `kemap/surface-settings/1`, in `kemap/rooms/1` of the square with the floor, or in the building or the model that brings the floor. A reader that keeps the digests of what it has read keeps one of these.
+**The size of the cells of an outside floor used by points is omitted from `kemap/thing/1`.** A painted outside floor carries its cell size and pose in the paint-target array. It is in `kemap/surface-settings/1`, in `kemap/rooms/1` of the square with the floor, or in the building or the model that brings the floor. A reader that keeps the digests of what it has read keeps one of these.
 
 **Who makes the settings digests.** The reader makes `walk-settings`, `surface-settings` and `water-medium` from `map.json` when it opens the map. It gives them out by surface id and by medium key. None stands in a file. A floor in `things` is in `kemap/rooms/1` of its square.
 
@@ -427,6 +484,8 @@ For every file, in this order:
 **Names from a page cannot leave the folder, because pages hold no names.** A number outside its range is `out_of_range` before a name is built.
 
 **The spelling on the disk counts.** A file whose name differs from the built one only in capital letters is `missing`, also on a system that would open it. Otherwise a map could work on one system and be damaged on another.
+
+**A window lies inside the world range of the squares.** One that goes beyond it reads only the squares inside, and what lies wholly beyond has no row, so it is not shown.
 
 **Memory is counted before it is taken.** What goes over the bytes that the caller allows is `over_budget`, and nothing stays taken. When the system has no memory, the answer is `out_of_memory` at every step. Both say something about this moment and nothing about the file. Opening reads `world.jsonl` and `map.json` and no other file. So its memory grows with the number of regions and of name pages, and never with the content of a square.
 
@@ -512,8 +571,19 @@ Counted by making all files of the map before and after the edit, in a map whose
 | a footprint at the border of two regions | 6 | 1 | 2 | 2 | 1 |
 | a wall that ends in the corner of four regions | 9 | 1 | 4 | 3 | 1 |
 | a footprint that fills its square in the corner of four regions | 10 | 1 | 4 | 4 | 1 |
+| a floor in `things` whose search box stays inside its square | 3 | 1 | 1 | 0 | 1 |
+| the same floor with a turn, which has a row in its own square | 4 | 1 | 1 | 1 | 1 |
+| a floor in `things` whose search box reaches the corner of four regions | 9 | 1 | 4 | 3 | 1 |
+| the same floor with a turn | 10 | 1 | 4 | 4 | 1 |
 
-None of these edits changes a page of names or numbers. A new or a removed thing also changes its page of names, and a numbered one its page of numbers. The size of the map plays no part, the start page alone grows with it.
+**These numbers hold while the thing keeps its home square and its box touches at most four regions.** A box that is shorter than 512 m on both sides never touches more. Two edits of a ceiling of 4 by 4 m that do not keep to it:
+
+- It had a turn and the scale 128 and got the scale 129. Its search box is more than a kilometre long, and the edit changed 34 files: 1 piece, 16 region pages, 16 reach pages and the start page.
+- It has a turn and moved from one corner of four regions to another. Both places count then, so the edit changed 22 files: 4 pieces, 8 region pages, 8 reach pages, a page of names and the start page. More change when other things name the floor.
+
+A cell size or pose edit on a painted floor rebuilds every dependent paint row, with the file count set by the distinct reach and region pages that those rows change.
+
+None of the edits in the table changes a page of names or numbers. A new or a removed thing also changes its page of names, and a numbered one its page of numbers. The size of the map plays no part, the start page alone grows with it.
 
 ### `rebuild`
 
@@ -730,4 +800,4 @@ A chain on the ground, a chain that its transform raises by 1 m, and the strip `
 | shore | `ba3c8e5be91a37f50f6e0f663c6644e9e44320be59fe965e11b5a61e302674aa` | `2f97d5972853c51a27294def1462d2f94b77638182c075fdc178149c452631be` |
 | stacked | `460918e68aa856b250d67da6ea3bf9c9f3af38c98df4efb940e393a10fe48e1a` | `12d8ec6d776614cbaa0f5fd90d7edbe162a008646551c4562d66450f0f36d341` |
 | wing | `004d8380193766e1559c500c52a61ebf437f734eabe79a67cdb28ccc6209073f` | `92ef6b02b78d53054159ec1ff7e1edbf478ad961ac6049126b2b1584a50b4a68` |
-| yard | `5def6e49e4024193e0c37cfca0b0e93dc75dd490088a25ac58412799e648b7e4` | `c69312698cf306897b7151b354a3331a5a4871eeb2adedc80facf29a053243e4` |
+| yard | `187a56317df6565b45a61ed6813871d70edb8574873c675d8ea74844cb0cd549` | `c69312698cf306897b7151b354a3331a5a4871eeb2adedc80facf29a053243e4` |

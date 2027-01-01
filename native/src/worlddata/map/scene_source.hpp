@@ -24,11 +24,13 @@ class map_root;
 class open_map;
 enum class scene_channels : std::uint8_t;
 struct scene_refused;
+class scene_ground_search;
 
 /// A patch of the map under the name that a scene gives it.
 struct scene_patch {
     std::string_view id;
     patch_key_view key;
+    surface_slot_rect cells;
 };
 
 struct scene_chunk {
@@ -88,6 +90,9 @@ class scene_source {
     [[nodiscard]] virtual std::vector<scene_dependency_key> touching(scene_box box, scene_channels channels,
                                                                      scene_row_filter filter, std::size_t maximum,
                                                                      std::uint64_t& visits) const = 0;
+    /// The floors, patches and records that a window finds by the rule of the last search, in the order of their keys.
+    [[nodiscard]] virtual std::vector<scene_dependency_key>
+    found_by(const scene_ground_search& window, std::size_t maximum, std::uint64_t& visits) const = 0;
 
     /// The rows by which the map itself says that this is a roof.
     [[nodiscard]] virtual std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const = 0;

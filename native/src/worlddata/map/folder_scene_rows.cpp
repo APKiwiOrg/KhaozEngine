@@ -3,11 +3,13 @@
 #include "answer_errors.hpp"
 #include "building_intent.hpp"
 #include "filled.hpp"
+#include "folder_areas.hpp"
 #include "folder_refusal.hpp"
 #include "refusal_error.hpp"
 #include "root_surfaces.hpp"
 #include "scene_capture_checks.hpp"
 #include "scene_demand.hpp"
+#include "scene_ground_search.hpp"
 #include "square_store.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
@@ -113,11 +115,6 @@ const folder_patch* find_in(const square_ground& ground, patch_key_view key) noe
 }
 
 } // namespace
-
-bool touches(const scene_box& left, const scene_box& right) noexcept {
-    return left.min_x <= right.max_x && left.max_x >= right.min_x && left.min_z <= right.max_z &&
-           left.max_z >= right.min_z;
-}
 
 void not_loaded::add(const not_loaded& other) {
     squares.insert(squares.end(), other.squares.begin(), other.squares.end());
@@ -462,15 +459,14 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::patches_of(std::
     return found;
 }
 
-row_answer<std::vector<square_place>> folder_scene_rows::present(const square_window& window, square_parts parts) {
+template <typename Visit>
+void folder_scene_rows::each_row(const square_window& window, square_parts parts, not_loaded& missing,
+                                 const Visit& visit) {
     reading_.look(window, parts);
     const auto inside = [&](square_place square) {
         return square.x >= window.first.x && square.x <= window.last.x && square.z >= window.first.z &&
                square.z <= window.last.z;
     };
-    not_loaded missing;
-    std::vector<square_place> found;
-    std::size_t rows = 0;
     const auto low = region_of(window.first), high = region_of(window.last);
     const auto& regions = map_.start().regions;
     for (auto entry = std::ranges::lower_bound(regions, low, before, &region_entry::place);
@@ -481,16 +477,24 @@ row_answer<std::vector<square_place>> folder_scene_rows::present(const square_wi
         const auto* region = reading_.region(at);
         if (region != nullptr && region->damage)
             throw folder_refused(*region->damage);
-        rows += region != nullptr ? region->page->squares.size() : 1;
-        list_room(square_lists_, list_bytes<square_place>(rows));
         if (region == nullptr) {
+            list_room(square_lists_, list_bytes<square_place>(missing.places() + 1));
             missing.reach.push_back({at.x * region_squares, at.z * region_squares});
             continue;
         }
         for (const auto& row : region->page->squares)
             if (inside(row.place))
-                (reading_.state(row.place) == square_state::not_loaded ? missing.squares : found).push_back(row.place);
+                visit(row.place);
     }
+}
+
+row_answer<std::vector<square_place>> folder_scene_rows::present(const square_window& window, square_parts parts) {
+    not_loaded missing;
+    std::vector<square_place> found;
+    each_row(window, parts, missing, [&](square_place square) {
+        list_room(square_lists_, list_bytes<square_place>(missing.places() + found.size() + 1));
+        (reading_.state(square) == square_state::not_loaded ? missing.squares : found).push_back(square);
+    });
     return settled(std::move(found), std::move(missing));
 }
 
@@ -541,6 +545,66 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::touching(const s
             if (touches(box, filled(patch->resource.bounds)))
                 found.push_back(patch.get());
     }
+    return found;
+}
+
+row_answer<std::vector<square_place>> folder_scene_rows::turned_beside(const scene_box& box) {
+    const auto further = turned_reach(box);
+    const scene_box wide{box.min_x - further, box.min_y, box.min_z - further,
+                         box.max_x + further, box.max_y, box.max_z + further};
+    not_loaded missing;
+    std::vector<square_place> wanted;
+    std::size_t rows = 0;
+    each_row(squares_touched(wide), square_part::reach, missing, [&](square_place square) {
+        const auto things = reading_.reaching(square);
+        rows += things.size() + 1;
+        list_room(square_lists_, list_bytes<square_place>(rows));
+        if (!reading_.reach_read(square)) {
+            missing.reach.push_back(square);
+            return;
+        }
+        for (const auto& thing : things)
+            if (thing.turned && reaches(thing.box, wide))
+                (reading_.state(thing.owner) == square_state::not_loaded ? missing.squares : wanted)
+                    .push_back(thing.owner);
+    });
+    return settled(std::move(wanted), std::move(missing));
+}
+
+row_answer<std::vector<const folder_patch*>> folder_scene_rows::searched(const scene_ground_search& window) {
+    not_loaded missing;
+    std::vector<square_place> squares;
+    const auto add = [&](const row_answer<std::vector<square_place>>& more) {
+        if (const auto* unread = std::get_if<not_loaded>(&more)) {
+            list_room(square_lists_, list_bytes<square_place>(squares.size() + missing.places() + unread->places()));
+            missing.add(*unread);
+            return;
+        }
+        const auto& found = std::get<std::vector<square_place>>(more);
+        list_room(square_lists_, list_bytes<square_place>(squares.size() + missing.places() + found.size()));
+        squares.insert(squares.end(), found.begin(), found.end());
+    };
+    add(reached(window.own_box(), scene_channels::terrain));
+    if (!window.placed()) {
+        for (const auto& floor : settings_floors_) {
+            surface_slot_rect cells{};
+            require(window_cells(window.extent(), floor.ground.frame, cells));
+            add(present(homes_of(floor, slots_of(cells)), patch_parts));
+        }
+        add(turned_beside(window.own_box()));
+    }
+    if (missing.any())
+        return missing;
+    each_once(squares);
+    std::vector<const folder_patch*> found;
+    std::size_t patches = 0;
+    for (const auto square : squares)
+        if (const auto* here = ground(square)) {
+            patches += here->patches.size();
+            list_room(patch_lists_, list_bytes<const folder_patch*>(patches));
+            for (const auto& patch : here->patches)
+                found.push_back(patch.get());
+        }
     return found;
 }
 

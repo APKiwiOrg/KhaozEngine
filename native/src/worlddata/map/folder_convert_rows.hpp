@@ -16,6 +16,7 @@
 #include <deque>
 #include <exception>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -89,6 +90,7 @@ struct thing_row {
 struct patch_row {
     surface_page_key key;
     std::string_view text;
+    digest256 sha256;
 };
 
 struct plant_chunk {
@@ -134,6 +136,10 @@ class rows {
     void know(const map_links* links) noexcept { links_ = links; }
     void check_settings();
     void add_patch(const surface_patch& patch, const surface_index_entry* index = nullptr);
+    /// Comes after the last patch, and before the next two.
+    void order_patches();
+    /// Compares the digest of every floor with its patches. Nothing when all of them fit.
+    [[nodiscard]] std::shared_ptr<const std::vector<changed_floor>> changed_floors() const;
     void route_patches();
     void route_things();
     void route_tiles(const map_tile_lists& lists);
@@ -143,7 +149,6 @@ class rows {
     const fp::FpScope& scope;
     folder_budget& budget;
     const map_root& root;
-    [[nodiscard]] std::uint64_t stale_pins() const noexcept { return outlines_.stale_pins(); }
     std::vector<footprint_move> moved_footprints;
     conversion_memory memory;
     std::pmr::vector<thing_row> things{&memory};

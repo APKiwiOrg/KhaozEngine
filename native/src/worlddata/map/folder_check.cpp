@@ -230,6 +230,7 @@ check_answer check_folder(std::shared_ptr<const map_lease> source, const map_lin
         check::add_products(facts, expanded(expand_map_input(input, models, options)), {moves, converted}, scope);
     };
 
+    check_report report;
     // The old map is gone before the new one is opened, so the two never take their memory at the same time.
     if (auto failure = opened(true, [&] {
             const budget_room room(budget, sizes.typed() + sizes.reading());
@@ -240,10 +241,11 @@ check_answer check_folder(std::shared_ptr<const map_lease> source, const map_lin
             check::add_old_squares(old_facts, *input, links, moves, scope, memory, places);
             add_products(old_facts, input, false);
             old_facts.sort();
+            report.transform_pins = check::count_transform_pins(*input, budget);
+            report.attachment_pins = check::count_attachment_pins(*input->lease.picture().root, *models);
         }))
         return *failure;
 
-    check_report report;
     const auto first_different = [&](bool products) {
         return failure_of(compare(part_of(old_facts.rows(), products), part_of(new_facts.rows(), products), report),
                           files, report);

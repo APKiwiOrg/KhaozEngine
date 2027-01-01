@@ -5,6 +5,7 @@
 #include "folder_areas.hpp"
 #include "folder_budget.hpp"
 #include "folder_pages.hpp"
+#include "folder_paint_reach.hpp"
 #include "resource_transforms.hpp"
 #include "scene_bounds.hpp"
 #include "scene_metadata.hpp"
@@ -75,10 +76,16 @@ struct standing_parts {
         bool chain;
     };
 
-    /// Everything but the hanging lights and the points on floors outside. whole_box has these too.
+    struct paint {
+        std::string target;
+        std::optional<paint_search> search;
+    };
+
+    /// The box before adding hanging lights, outside points and the margin of paint.
     std::optional<scene_box> box;
     std::vector<marker> markers;
     std::vector<hanging_light> lights;
+    std::vector<paint> paints;
     /// Points of records on floors of the world or of other buildings.
     floor_points outside;
     /// Each once, in the ordinal order of the ids for each kind.
@@ -127,6 +134,9 @@ struct outside_places {
 /// The box of a building or of an object with all that it follows outside. Nothing when nothing of it has a box.
 [[nodiscard]] std::optional<scene_box> whole_box(const fp::FpScope& scope, const standing_parts& parts,
                                                  const outside_places& places);
+/// The box of its row in other squares, which also has the margin in which a window searches its painted floors.
+[[nodiscard]] std::optional<scene_box> searched_box(const fp::FpScope& scope, const standing_parts& parts,
+                                                    const outside_places& places);
 
 /// Lets the code of format 9 say what a building or a model with floors and lights brings. The budget is charged for
 /// the text of every prefab and attachment that is read, and keeps the charge for what stays.
@@ -152,8 +162,8 @@ class folder_buildings {
                                               folder_reach_observation reach = {});
     void look_inside(const standing_object& object, folder_budget& budget, const inner_work& work);
     /// Whether any model has a support that names something in the world, and whether this one has.
-    [[nodiscard]] bool any_names_outside() const noexcept { return any_outside_; }
-    [[nodiscard]] bool names_outside(std::string_view asset) const noexcept;
+    [[nodiscard]] bool any_model_needs_parts() const noexcept { return any_parts_; }
+    [[nodiscard]] bool model_needs_parts(std::string_view asset) const noexcept;
     [[nodiscard]] const verified_assets& assets() const noexcept { return *assets_; }
     /// The charge while the parts of an object are read.
     [[nodiscard]] std::uint64_t model_room(const prefab_placement& object) const;
@@ -171,7 +181,7 @@ class folder_buildings {
     [[nodiscard]] const asset_descriptor* model_of(const prefab_placement& object) const;
     /// The support and the lights of a model. Nothing without one.
     [[nodiscard]] std::size_t files_of(const asset_descriptor* model) const noexcept;
-    [[nodiscard]] bool support_names_outside(const asset_descriptor& model) const noexcept;
+    [[nodiscard]] bool support_needs_parts(const asset_descriptor& model) const noexcept;
     [[nodiscard]] std::size_t text_of(std::string_view resource) const noexcept;
 
     std::shared_ptr<const verified_assets> assets_;
@@ -181,7 +191,7 @@ class folder_buildings {
     /// The prefabs whose layout the cache holds.
     std::set<std::string, std::less<>> known_;
     /// Whether any model names something in the world.
-    bool any_outside_;
+    bool any_parts_;
 };
 
 } // namespace khaoz::worlddata::map

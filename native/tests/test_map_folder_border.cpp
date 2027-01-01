@@ -58,6 +58,8 @@ template <typename Work> void each_reaching(const map_folder& map, const Work& w
     }
 }
 
+constexpr std::string_view raft_patch = R"(Patch:["raft","0","0"])";
+
 } // namespace
 
 REGISTER_EXCEPTION_TRANSLATOR(const folder_refused& refused) {
@@ -79,8 +81,10 @@ TEST_CASE("what reaches over the border of two regions stands on the page of the
         for (const auto& square : all.squares(name.starts_with("Record:")))
             wanted.emplace(square, name);
     }
-    // A square names nothing of its own, and a marker is a point.
+    // A square names nothing of its own but the raft, which is turned. A marker is a point.
     std::erase_if(wanted, [&](const auto& row) {
+        if (row.second == raft_patch)
+            return false;
         const auto home = border.homes.find(row.second);
         return home == border.homes.end() ? row.second.starts_with("Marker:") : row.first == home->second;
     });
@@ -382,7 +386,7 @@ TEST_CASE("a thing changes with the floor or the chain that it stands on, and wi
                 found.insert(name);
         CHECK(found == changing);
     };
-    check({R"("yawRadians":0.3,)", R"("yawRadians":0.25,)"}, {"Prefab:wall-raft"});
+    check({R"("yawRadians":0.3,)", R"("yawRadians":0.25,)"}, {std::string(raft_patch), "Prefab:wall-raft"});
     constexpr std::string_view raft = R"({"transform":{"kind":"Surface","ownerId":"raft")";
     const auto door_top = std::string(R"({"transform":{"kind":"Record","ownerId":"door-top","transform":)")
                               .append(R"({"x":0,"y":1,"z":0,"yawRadians":0,"scale":1},"sourceDigest":")")

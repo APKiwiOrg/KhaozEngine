@@ -7,6 +7,7 @@
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/folder_areas.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_ground_search.hpp"
 #include "worlddata/map/scene_observer.hpp"
 #include "worlddata/map/scoped_scene.hpp"
 
@@ -35,7 +36,8 @@ enum class box_cause : std::uint8_t { hanging_light, far_points, no_box, lone_gr
 class scene_with_whole_boxes final : public scene_on_ground {
   public:
     explicit scene_with_whole_boxes(const both_formats& map)
-        : scene_on_ground(map.nine, std::make_shared<const corrected_ground>(*map.nine)), plants_(map) {
+        : scene_on_ground(map.nine, std::make_shared<const corrected_ground>(*map.nine)), native_(map.nine->native()),
+          plants_(map) {
         seen_things seen;
         const scene_observer observer{.context = &seen, .thing = see};
         const auto captured = scene_generation::capture(*map.map, map.assets, {}, observer);
@@ -98,6 +100,12 @@ class scene_with_whole_boxes final : public scene_on_ground {
                 found.push_back(row.key);
             }
         return found;
+    }
+
+    std::vector<scene_dependency_key> found_by(const scene_ground_search& window, std::size_t maximum,
+                                               std::uint64_t& visits) const override {
+        const auto box = window.box(native_.search_reach, native_.posed_floors);
+        return touching(box, scene_channels::terrain, window.filter(), maximum, visits);
     }
 
     const scene_plants& foliage_metadata() const override { return plants_; }
@@ -222,6 +230,7 @@ class scene_with_whole_boxes final : public scene_on_ground {
         });
     }
 
+    const scene_native_rows& native_;
     plants_with_lone_masks plants_;
     scene_owners::row_map rows_;
     std::map<scene_dependency_key, box_cause, scene_key_less> changed_;

@@ -52,8 +52,6 @@ struct not_loaded {
 
 template <typename Value> using row_answer = std::variant<Value, not_loaded>;
 
-[[nodiscard]] bool touches(const scene_box& left, const scene_box& right) noexcept;
-
 /// The squares of everything that a scene can find in a box. Every question about a box takes them from here.
 [[nodiscard]] square_window squares_touched(const scene_box& box) noexcept;
 /// The squares that a patch covers, from its box and the scale of its floor. A record that touches the patch stands in
@@ -83,6 +81,8 @@ class folder_scene_rows {
     [[nodiscard]] row_answer<std::vector<square_place>> reached(const scene_box& box, scene_channels channels);
     /// The patches that touch a box.
     [[nodiscard]] row_answer<std::vector<const folder_patch*>> touching(const scene_box& box, scene_channels channels);
+    /// The patches of every square in which the last search of a window can find one.
+    [[nodiscard]] row_answer<std::vector<const folder_patch*>> searched(const scene_ground_search& window);
     /// The patches whose records can touch one of these, with those that the shape of such a record names.
     [[nodiscard]] row_answer<std::vector<const folder_patch*>> around(std::span<const folder_patch* const> asked);
 
@@ -117,6 +117,11 @@ class folder_scene_rows {
     };
 
     [[nodiscard]] const known_name* known(std::string_view name) const noexcept;
+    /// Visits the squares of a window that have a row on the page of their region, and notes that somebody has looked.
+    template <typename Visit>
+    void each_row(const square_window& window, square_parts parts, not_loaded& missing, const Visit& visit);
+    /// The squares of the turned floors that a window finds only because it is turned on them.
+    [[nodiscard]] row_answer<std::vector<square_place>> turned_beside(const scene_box& box);
     [[nodiscard]] row_answer<const square_ground*> ground_named(thing_kind kind, std::string_view id);
     [[nodiscard]] loaded_folder_piece<square_ground> decode(const loaded_square& square);
     /// Charges the lists of one kind that an answer builds. They die before the next one, so the longest ones count.

@@ -13,6 +13,8 @@
 
 #include "../json/json_writer.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
 #include <array>
 #include <exception>
@@ -166,8 +168,16 @@ class folder_buildings::observer {
             for (const auto& row : record->envelope.data().records)
                 add_record(row);
         }
-        if (const auto box = scene_value(scene_child_bounds(world, pose, owner_.shapes_, owner_.scan_)))
+        const auto box = scene_value(scene_child_bounds(world, pose, owner_.shapes_, owner_.scan_));
+        if (box)
             add_box(*box);
+        if (const auto* surface = std::get_if<prefab_surface_child>(&world.value))
+            if (const auto target = painted_floor_of(surface->surface); !target.empty()) {
+                const fp::FpScope scope;
+                parts.paints.push_back(
+                    {std::string(target),
+                     box ? std::optional(paint_search_of(scope, *surface, pose, *box)) : std::nullopt});
+            }
     }
 
     void add_record(const topology_record& row) {
@@ -200,7 +210,8 @@ std::uint64_t standing_parts::retained_bytes() const noexcept {
     // A node of the points, one more in some libraries, and what a growing list leaves behind.
     constexpr std::uint64_t node = 128;
     std::uint64_t bytes = 2 * (markers.size() * sizeof(marker) + lights.size() * sizeof(hanging_light) +
-                               models.size() * sizeof(std::string) + names.size() * sizeof(outside_name)) +
+                               models.size() * sizeof(std::string) + names.size() * sizeof(outside_name) +
+                               paints.size() * sizeof(paint)) +
                           (outside.size() + 1) * node;
     const auto add = [&](const std::string& text) { bytes += text.capacity() + 1; };
     for (const auto& name : names) {
@@ -216,6 +227,8 @@ std::uint64_t standing_parts::retained_bytes() const noexcept {
         add(model);
     for (const auto& light : lights)
         add(light.owner);
+    for (const auto& area : paints)
+        add(area.target);
     for (const auto& row : markers) {
         for (const auto* text : {&row.id, &row.name, &row.role})
             add(*text);
@@ -252,11 +265,26 @@ std::optional<scene_box> whole_box(const fp::FpScope& scope, const standing_part
     return box;
 }
 
+std::optional<scene_box> searched_box(const fp::FpScope& scope, const standing_parts& parts,
+                                      const outside_places& places) {
+    auto box = whole_box(scope, parts, places);
+    for (const auto& paint : parts.paints) {
+        if (!paint.search)
+            continue;
+        const auto target = places.floor(paint.target);
+        const auto cell =
+            target ? painted_cell_metres(scope, {paint.target, target->frame.cell_unit_metres, target->pose}) : 0.0;
+        const auto wide = widen_floor_search(scope, paint.search->box, paint.search->distance, cell);
+        box = box ? scene_union(*box, wide) : wide;
+    }
+    return box;
+}
+
 folder_buildings::folder_buildings(std::shared_ptr<const verified_assets> assets)
     : assets_(std::move(assets)), layouts_(scene_value(make_effective_layout_cache(assets_))),
       shapes_(std::shared_ptr<const asset_graph>(assets_, &assets_->graph())), scan_(every_model),
-      any_outside_(std::ranges::any_of(assets_->graph().assets(),
-                                       [&](const asset_descriptor* model) { return support_names_outside(*model); })) {}
+      any_parts_(std::ranges::any_of(assets_->graph().assets(),
+                                     [&](const asset_descriptor* model) { return support_needs_parts(*model); })) {}
 
 void folder_buildings::collect(effective_authored_rows rows, observer& seen) {
     if (!rows.placements)
@@ -400,17 +428,19 @@ void folder_buildings::look_inside(const standing_object& object, folder_budget&
     work(seen.inner);
 }
 
-bool folder_buildings::names_outside(std::string_view asset) const noexcept {
+bool folder_buildings::model_needs_parts(std::string_view asset) const noexcept {
     const auto* model = assets_->graph().find_asset(asset);
-    return model != nullptr && support_names_outside(*model);
+    return model != nullptr && support_needs_parts(*model);
 }
 
-bool folder_buildings::support_names_outside(const asset_descriptor& model) const noexcept {
+bool folder_buildings::support_needs_parts(const asset_descriptor& model) const noexcept {
     return std::ranges::any_of(model.support_resource_ids, [&](const std::string& resource) {
         const auto* support = assets_->find_support(resource);
-        return support != nullptr && std::ranges::any_of(support->references, [](const prefab_reference_slot& slot) {
-                   return slot.target.scope == "World";
-               });
+        return support != nullptr &&
+               (std::ranges::any_of(support->references,
+                                    [](const prefab_reference_slot& slot) { return slot.target.scope == "World"; }) ||
+                std::ranges::any_of(support->surfaces,
+                                    [](const prefab_surface& surface) { return !painted_floor_of(surface).empty(); }));
     });
 }
 

@@ -40,7 +40,8 @@ class full_footprints {
                     {},
                     {}},
                    true);
-        facts.give_all(lattice);
+        for (const auto& row : rows)
+            facts.give({row.id, lattice});
     }
 
     acquisition_facts facts;

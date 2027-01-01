@@ -1,4 +1,8 @@
 {"formatVersion":10,"map":"yard","page":"reach","x":-1,"z":0}
+["in",-1,0,"instance","a",null,0,-1,-1134,-1820,1675,988,"847ceb36844c46370bf7fc2ec0edc763"]
+["in",-1,0,"patch","b/paint",["b/paint","0","0"],0,-1,-163,-1924,2749,988,"1477d01d0490cb347a90cda33a9321bd","turned"]
+["in",-1,0,"patch","ledge",["ledge","-1","0"],-1,-1,-801,-801,401,401,"fe793d45322506c95662cf5c7c09e9d5"]
+["in",-1,0,"patch","ledge",["ledge","0","0"],-1,-1,-401,-801,801,401,"bb9c09fb393aa8814927b41d077de621"]
 ["in",-1,0,"record","beside-outline",["ledge","-1","0"],-1,-1,-400,-200,-200,0,"a7b0073fe5491067f6ac53ad343c64f9"]
 ["in",-1,0,"record","exterior-domain",["exterior","0","0"],0,-4,0,-3200,4000,0,"6b93128e3528b970aaa220fab72773c2"]
 {"end":true}

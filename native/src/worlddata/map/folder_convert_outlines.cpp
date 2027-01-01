@@ -34,7 +34,6 @@ void moved_outlines::add(const topology_record& record, patch_key_view from, con
             unreadable(error.detail, "footprint", record.id);
         }
         row.intact = transform->source_digest == *row.old_pin;
-        stale_pins_ += row.intact ? 0 : 1;
     }
     if (!rows_.try_emplace(std::pmr::string(record.id, rows_.get_allocator()), std::move(row)).second)
         refuse(convert_fault::duplicate_name, "Record", record.id);

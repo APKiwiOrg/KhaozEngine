@@ -9,6 +9,7 @@
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <limits>
 #include <utility>
@@ -96,8 +97,15 @@ void check_anchor(const folder_cells& cells, std::string_view anchor) {
 }
 
 reach_entry read_reach_entry(const folder_cells& cells, std::string_view value) {
-    const auto row = cells.list<13>(value);
+    constexpr std::string_view mark = "\"turned\"";
+    const bool turned = value.ends_with(std::string(",").append(mark).append("]"));
+    std::array<std::string_view, 14> row{};
+    if (turned)
+        row = cells.list<14>(value);
+    else
+        std::ranges::copy(cells.list<13>(value), row.begin());
     reach_entry entry{};
+    entry.turned = turned;
     entry.square = place_of(cells, row[1], row[2]);
     entry.owner = place_of(cells, row[6], row[7]);
     cells.require(row[0] == "\"in\"");
@@ -115,7 +123,8 @@ reach_entry read_reach_entry(const folder_cells& cells, std::string_view value) 
     for (std::size_t at = 0; at < entry.box.size(); ++at)
         entry.box[at] = cells.whole(row[8 + at], std::numeric_limits<std::int64_t>::min(),
                                     std::numeric_limits<std::int64_t>::max());
-    cells.require(entry.box[0] <= entry.box[2] && entry.box[1] <= entry.box[3] && entry.owner != entry.square);
+    cells.require(entry.box[0] <= entry.box[2] && entry.box[1] <= entry.box[3] && (!turned || entry.patch) &&
+                  (turned || entry.owner != entry.square));
     entry.digest = cells.hash<16>(row[12]);
     return entry;
 }

@@ -72,17 +72,25 @@ enum class check_kind : std::uint8_t {
     /// The entry of a square on the page of its region.
     region,
     /// The file of a material, for a layer of plants that asks for one that is not there.
-    material
+    material,
+    /// The file that gives a model its lights or its floors, for an attachment that asks for one that is not there.
+    resource
 };
-inline constexpr std::array<std::string_view, 41> check_kind_names{
+inline constexpr std::array<std::string_view, 42> check_kind_names{
     "settings",   "medium",     "plantLayer", "area",     "placement", "instance",    "transfer",
     "attachment", "transform",  "light",      "marker",   "spawn",     "playerSpawn", "roof",
     "roofLink",   "roofGroup",  "storey",     "surface",  "water",     "plantOwner",  "plantMask",
     "plantChunk", "patch",      "record",     "number",   "square",    "id",          "place",
     "object",     "seat",       "floor",      "roofPlan", "paint",     "link",        "backLink",
-    "box",        "plantReach", "asset",      "prefab",   "region",    "material"};
+    "box",        "plantReach", "asset",      "prefab",   "region",    "material",    "resource"};
 [[nodiscard]] constexpr std::string_view name_of(check_kind kind) noexcept {
     return check_kind_names[static_cast<std::size_t>(kind)];
+}
+/// Whether the models that the caller gives have things of this kind, and not the map. When one of them is missing, the
+/// set of models may be incomplete.
+[[nodiscard]] constexpr bool from_models(check_kind kind) noexcept {
+    return kind == check_kind::asset || kind == check_kind::prefab || kind == check_kind::material ||
+           kind == check_kind::resource;
 }
 
 struct check_count {
@@ -158,6 +166,16 @@ struct name_ways {
     }
 };
 
+/// Digests that format 9 states and never compares, so a wrong one stops nothing.
+struct pin_count {
+    std::uint64_t right = 0;
+    std::uint64_t wrong = 0;
+    /// The map itself has nothing under that name, so nobody can tell.
+    std::uint64_t unknown = 0;
+
+    bool operator==(const pin_count&) const = default;
+};
+
 /// How many facts of each kind both formats give.
 struct check_report {
     std::array<check_count, check_kind_names.size()> kinds{};
@@ -167,6 +185,11 @@ struct check_report {
     /// follow and has a reason for.
     check_count names{};
     name_ways ways{};
+    /// The digests in the transforms of the old map, each of the thing that it moves.
+    pin_count transform_pins{};
+    /// The digests of model files in the attachments of the old map that are in use. A file that is not there is a
+    /// missing name.
+    pin_count attachment_pins{};
 
     [[nodiscard]] const check_count& of(check_kind kind) const noexcept {
         return kinds[static_cast<std::size_t>(kind)];
@@ -179,7 +202,8 @@ enum class row_fault : std::uint8_t {
     lost_thing,
     new_thing,
     missing,
-    /// Nothing in the map asks for the row, or it leads to another square or patch than the thing has.
+    /// Nothing in the map asks for the row, or it leads to another square or patch than the thing has, or it has the
+    /// mark of a turned floor in the wrong place.
     spare,
     /// The right row with another box than the format text gives the thing, by whole centimetres.
     other_box

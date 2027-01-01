@@ -460,7 +460,7 @@ TEST_CASE("every page has one form, and another one is refused at its line") {
     constexpr std::string_view ids = "pages/ids_0.jsonl";
     constexpr std::string_view numbers = "pages/numbers_0.jsonl";
     constexpr std::string_view models = "pages/models.jsonl";
-    constexpr std::array<change_row, 62> rows{{
+    constexpr std::array<change_row, 65> rows{{
         // The head names the format, the map and the place.
         {"yard", region, {"Version\":10", "Version\":11"}, other_version, 1},
         {"yard", region, {"\"yard\"", "\"farm\""}, other_map, 1},
@@ -504,28 +504,32 @@ TEST_CASE("every page has one form, and another one is refused at its line") {
         {"yard", "pages/r_-1_-1.region.jsonl", {"\"layer\":1", "\"layer\":0"}, out_of_range, 3},
         {"yard", "pages/r_-1_-1.region.jsonl", {"\"layer\":1", "\"layer\":65536"}, out_of_range, 3},
         // What reaches in stands before the names, each in order and from another square.
-        {"yard", reach, {"\"tower\",null,0,-1", "\"tower\",null,0,0"}, malformed, 2},
-        {"yard", reach, {"\"tower\",null", "\"tower\",[\"a\",\"0\",\"0\"]"}, malformed, 2},
-        {"yard", reach, {"2060,-1032,3191", "2060,-1032,2059"}, malformed, 2},
-        {"yard", reach, {"[\"in\",0,0,\"light\"", "[\"in\",0,0,\"lamp\""}, malformed, 3},
-        {"yard", reach, {"[\"in\",0,0,\"light\"", "[\"in\",0,0,\"marker\""}, malformed, 3},
-        {"yard", reach, {"[\"in\",0,0,\"light\"", "[\"on\",0,0,\"light\""}, malformed, 3},
-        {"yard", reach, {"\"b/roof\"", "\"b/doorway\""}, malformed, 5},
-        {"yard", reach, {"\"b/roof\"", "\"b/barn\""}, malformed, 5},
+        {"yard", reach, {"\"tower\",null,0,-1", "\"tower\",null,0,0"}, malformed, 3},
+        {"yard", reach, {"\"tower\",null", "\"tower\",[\"a\",\"0\",\"0\"]"}, malformed, 3},
+        {"yard", reach, {"2060,-1032,3191", "2060,-1032,2059"}, malformed, 3},
+        {"yard", reach, {"[\"in\",0,0,\"light\"", "[\"in\",0,0,\"lamp\""}, malformed, 4},
+        {"yard", reach, {"[\"in\",0,0,\"light\"", "[\"in\",0,0,\"marker\""}, malformed, 4},
+        {"yard", reach, {"[\"in\",0,0,\"light\"", "[\"on\",0,0,\"light\""}, malformed, 4},
+        {"yard", reach, {"\"b/roof\"", "\"b/doorway\""}, malformed, 11},
+        {"yard", reach, {"\"b/roof\"", "\"b/barn\""}, malformed, 11},
+        // Only the patch of a turned floor has the mark, and only with it a row in its own square.
+        {"yard", reach, {"\"turned\"", "\"twisted\""}, malformed, 5},
+        {"yard", reach, {"614add6f7c\"", "614add6f7c\",\"turned\""}, malformed, 3},
+        {"yard", "pages/r_0_-1.reach.jsonl", {"452ce1\",\"turned\"", "452ce1\""}, malformed, 2},
         {"yard", reach, {"[\"in\",0,0,\"instance\"", "[\"in\",8,0,\"instance\""}, other_owner, 2},
         {"yard",
          reach,
          {"[\"in\",0,0,\"light\"", "[\"ref\",0,0,\"light\",\"a\",0,-1]\n[\"in\",0,0,\"light\""},
          malformed,
-         4},
-        {"yard", reach, {"{\"end\"", "[\"ref\",0,0,\"storey\",\"a\",0,0]\n{\"end\""}, malformed, 7},
+         5},
+        {"yard", reach, {"{\"end\"", "[\"ref\",0,0,\"storey\",\"a\",0,0]\n{\"end\""}, malformed, 13},
         {"yard",
          reach,
          {"{\"end\"", "[\"ref\",0,0,\"storey\",\"b\",0,1]\n[\"ref\",0,0,\"storey\",\"a\",0,1]\n{\"end\""},
          malformed,
-         8},
-        {"yard", "pages/r_0_-1.reach.jsonl", {"[\"ledge\",\"0\",\"0\"]", "null"}, malformed, 3},
-        {"yard", "pages/r_0_-1.reach.jsonl", {"[\"ledge\",\"0\",\"0\"]", "[\"ledge\",\"0\",\"-0\"]"}, malformed, 3},
+         14},
+        {"yard", "pages/r_0_-1.reach.jsonl", {"[\"ledge\",\"0\",\"0\"]", "null"}, malformed, 8},
+        {"yard", "pages/r_0_-1.reach.jsonl", {"[\"ledge\",\"0\",\"0\"]", "[\"ledge\",\"0\",\"-0\"]"}, malformed, 8},
         // Places stand by kind and name, and each kind says only what it has.
         {"yard", places, {"\"hearth\"", "\"altar\""}, malformed, 6},
         {"yard", places, {"[\"area\",\"\"", "[\"area\",\"x\""}, malformed, 2},

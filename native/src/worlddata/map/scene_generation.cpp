@@ -2,6 +2,7 @@
 
 #include "answer_errors.hpp"
 #include "building_intent.hpp"
+#include "composed_source.hpp"
 #include "foliage_pack_source.hpp"
 #include "map_tile_buckets.hpp"
 #include "map_write.hpp"
@@ -10,6 +11,7 @@
 #include "root_surfaces.hpp"
 #include "scene_capture_checks.hpp"
 #include "scene_foliage_capture.hpp"
+#include "scene_ground_search.hpp"
 #include "scene_owner_capture.hpp"
 #include "typed_value.hpp"
 
@@ -215,6 +217,24 @@ class scene_capture {
         if (const auto* poses = root_.resource_transforms())
             for (const auto& row : poses->rows())
                 native.poses.try_emplace(scene_dependency_key{row.kind, row.owner_id}, &row);
+        const fp::FpScope fp;
+        for (const auto& surface : picture_.surfaces) {
+            const std::string_view id = surface.ground.id;
+            const auto size = surface.ground.frame.lattice.cell_unit_metres;
+            exact_value cell;
+            require(exact_value::make(size.numerator, size.denominator, cell));
+            double scale = 1;
+            double farthest = 0;
+            if (const auto pose = native.poses.find({"Surface", id}); pose != native.poses.end()) {
+                native.posed_floors = true;
+                scale = pose->second->pose.scale;
+                if (const auto patches = native.by_surface.find(id); patches != native.by_surface.end())
+                    for (const auto* entry : patches->second)
+                        farthest = std::max(farthest, farthest_cell(entry->cells));
+            }
+            native.search_reach =
+                std::max(native.search_reach, search_reach(fp, {cell.to_double(fp), scale, farthest}));
+        }
     }
 
     scene_generation& output_;
@@ -250,7 +270,7 @@ std::optional<scene_patch> scene_generation::patch(std::string_view id) const {
     const auto found = native_.patches.find(id);
     if (found == native_.patches.end())
         return {};
-    return scene_patch{found->first, found->second->key.view()};
+    return scene_patch{found->first, found->second->key.view(), found->second->cells};
 }
 
 std::vector<patch_key_view> scene_generation::patches_of(std::string_view surface) const {
@@ -290,6 +310,11 @@ bool scene_generation::is_global(scene_dependency_key key) const { return conten
 std::vector<scene_dependency_key> scene_generation::touching(scene_box box, scene_channels, scene_row_filter filter,
                                                              std::size_t maximum, std::uint64_t& visits) const {
     return spatial_.query(box, filter, maximum, visits);
+}
+
+std::vector<scene_dependency_key> scene_generation::found_by(const scene_ground_search& window, std::size_t maximum,
+                                                             std::uint64_t& visits) const {
+    return spatial_.query(window.box(native_.search_reach, native_.posed_floors), window.filter(), maximum, visits);
 }
 
 std::span<const prefab_reference* const> scene_generation::roofs_of(scene_dependency_key key) const {

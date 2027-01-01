@@ -5,6 +5,7 @@
 #include "patch_limits.hpp"
 #include "patch_write.hpp"
 #include "resident_pages.hpp"
+#include "root_surfaces.hpp"
 
 #include "../common/sha256.hpp"
 #include "../tiles/byte_codec.hpp"
@@ -13,8 +14,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <ranges>
 #include <span>
+#include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -91,13 +95,14 @@ void rows::add_patch(const surface_patch& patch, const surface_index_entry* inde
             refuse(convert_fault::over_limit, "patch", key.surface_id);
         unreadable(*reason, "patch", key.surface_id);
     }
+    constexpr char domain[] = "kemap/surface-patch/1";
+    sha256_stream hash;
+    hash.append(std::as_bytes(std::span(domain)));
+    hash.append(std::as_bytes(std::span(std::get<std::string>(encoded))));
+    const auto sha256 = hash.digest();
     if (index != nullptr) {
-        constexpr char domain[] = "kemap/surface-patch/1";
-        sha256_stream digest;
-        digest.append(std::as_bytes(std::span(domain)));
-        digest.append(std::as_bytes(std::span(std::get<std::string>(encoded))));
         const auto actual = index_entry_of(patch.data());
-        if (tiles::digest_hex(digest.digest()) != index->semantic_sha256 || actual.cells != index->cells ||
+        if (tiles::digest_hex(sha256) != index->semantic_sha256 || actual.cells != index->cells ||
             actual.min_height_units != index->min_height_units || actual.max_height_units != index->max_height_units ||
             actual.dependencies != index->dependencies || actual.record_ids != index->record_ids)
             refuse(convert_fault::unreadable_source, "patch", key.surface_id);
@@ -106,8 +111,9 @@ void rows::add_patch(const surface_patch& patch, const surface_index_entry* inde
         if (const auto* outline = std::get_if<space_footprint>(&record.value); outline && outline->lattice != key)
             outlines_.add(record, key, transform_of("Record", record.id));
     charge(budget, key.surface_id.size() + 1);
-    patches_.push_back(
-        {{std::string(key.surface_id), key.slot_x, key.slot_z}, keep(std::get<std::string>(std::move(encoded)))});
+    patches_.push_back({{std::string(key.surface_id), key.slot_x, key.slot_z},
+                        keep(std::get<std::string>(std::move(encoded))),
+                        sha256});
 }
 
 void rows::classify_surfaces() {
@@ -240,7 +246,7 @@ void rows::add_patch_rows() {
     });
 }
 
-void rows::route_patches() {
+void rows::order_patches() {
     const auto key_of = [](const patch_row& patch) { return patch.key.view(); };
     const surface_detail::key_less before;
     std::ranges::sort(patches_, before, key_of);
@@ -248,6 +254,33 @@ void rows::route_patches() {
         patches_, [&](const patch_row& a, const patch_row& b) { return !before(a.key.view(), b.key.view()); });
     if (duplicate != patches_.end())
         refuse(convert_fault::duplicate_name, "patch", duplicate->key.surface_id);
+}
+
+std::shared_ptr<const std::vector<changed_floor>> rows::changed_floors() const {
+    std::vector<changed_floor> changed;
+    for (const auto& surface : root.surfaces()) {
+        const auto& id = surface.id;
+        const auto named = id ? std::string_view(*id) : std::string_view();
+        const auto mine = std::ranges::equal_range(patches_, named, ordinal_less{}, [](const patch_row& patch) {
+            return std::string_view(patch.key.surface_id);
+        });
+        // The list and its text, which writes an odd name with six bytes for each of its own.
+        const budget_room room(budget, 1024 + 6 * mine.size() * (sizeof(patch_digest) + 192 + 6 * named.size()));
+        std::vector<patch_digest> patches;
+        patches.reserve(mine.size());
+        for (const auto& patch : mine)
+            patches.push_back({patch.key.view(), patch.sha256});
+        const auto actual = surface_digest(surface, patch_list_text(std::move(patches), scope), scope);
+        const auto& stated = surface.semantic_sha256;
+        if (actual && stated == actual)
+            continue;
+        charge(budget, 3 * (sizeof(changed_floor) + named.size() + 128));
+        changed.push_back({std::string(named), stated.value_or(""), actual.value_or("")});
+    }
+    return changed.empty() ? nullptr : std::make_shared<const std::vector<changed_floor>>(std::move(changed));
+}
+
+void rows::route_patches() {
     classify_surfaces();
     add_patch_rows();
 }

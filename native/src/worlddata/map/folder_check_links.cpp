@@ -192,7 +192,7 @@ void folder_places::add_reach(const reach_page& page) {
         return link_name{kind_of(kind), text(canonical_decoded(id))};
     };
     for (const auto& row : page.things) {
-        reached entry{name(row.kind, row.id), row.square, row.owner, {}, row.box};
+        reached entry{name(row.kind, row.id), row.square, row.owner, {}, row.box, row.turned};
         if (row.anchor != "null") {
             std::array<std::string_view, 3> slot{};
             static_cast<void>(canonical_cells(row.anchor, slot));
@@ -460,7 +460,10 @@ std::optional<check_failure> folder_places::compare_boxes(const map_links& links
     // A page has one box for a thing with all its parts. Only a thing without parts has an exact one.
     std::pmr::map<link_name, scene_box, link_name_less> whole(reached_.get_allocator());
     std::pmr::map<link_name, page_area, link_name_less> areas(reached_.get_allocator());
-    for (const auto& [thing, area, borders] : links.boxes) {
+    std::pmr::set<link_name, link_name_less> turned(reached_.get_allocator());
+    for (const auto& [thing, area, borders, marked] : links.boxes) {
+        if (marked)
+            turned.insert(thing);
         if (std::ranges::find(with_row, thing.kind) == with_row.end() || find(thing) == nullptr)
             continue;
         if (const auto* exact = std::get_if<exact_area>(&area))
@@ -480,7 +483,8 @@ std::optional<check_failure> folder_places::compare_boxes(const map_links& links
         const auto area = areas.find(row.thing);
         const bool twice = !right.empty() && right.back().thing == row.thing && right.back().square == row.square;
         if (stands == nullptr || area == areas.end() || twice || row.home != stands->square ||
-            row.square == stands->square || row.patch != stands->patch || !area->second.has(row.square)) {
+            (row.square == stands->square && !turned.contains(row.thing)) || row.patch != stands->patch ||
+            row.turned != turned.contains(row.thing) || !area->second.has(row.square)) {
             differs(row_fault::spare, row.thing, row.square, row.home);
             continue;
         }
@@ -492,15 +496,16 @@ std::optional<check_failure> folder_places::compare_boxes(const map_links& links
     }
     for (const auto& [thing, area] : areas) {
         const auto home = find(thing)->square;
+        const bool at_home = turned.contains(thing);
         const auto rows = std::ranges::equal_range(right, thing, link_name_less{}, &reached::thing);
-        const auto asked = area.squares() - (area.has(home) ? 1 : 0);
+        const auto asked = area.squares() - (area.has(home) && !at_home ? 1 : 0);
         if (rows.size() == asked)
             continue;
         // The rows are in the order of their squares, so the first gap among them is the first one that is missing.
         auto next = rows.begin();
         auto square = area.first;
-        while (square == home || (next != rows.end() && next->square == square)) {
-            next += square == home ? 0 : 1;
+        while ((square == home && !at_home) || (next != rows.end() && next->square == square)) {
+            next += square == home && !at_home ? 0 : 1;
             square = square.x == area.last.x ? square_place{area.first.x, square.z + 1}
                                              : square_place{square.x + 1, square.z};
         }

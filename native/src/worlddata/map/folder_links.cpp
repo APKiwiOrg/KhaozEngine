@@ -1,7 +1,10 @@
 #include "folder_links.hpp"
 
+#include "folder_paint_reach.hpp"
+
 #include "answer_errors.hpp"
 #include "building_intent.hpp"
+#include "composed_source.hpp"
 #include "effective_roofs.hpp"
 #include "folder_link_texts.hpp"
 #include "foliage.hpp"
@@ -189,7 +192,9 @@ class link_reader::work {
             for (const auto& row : transforms->rows())
                 poses_.emplace(link_name{kind_of(row.kind), row.owner_id}, row.pose);
         for (const auto& surface : lease_.picture().surfaces)
-            add_cells_of(name({check_kind::surface, surface.ground.id}), surface.ground.frame.lattice);
+            add_cells_of(name({check_kind::surface, surface.ground.id}), surface.ground.frame.lattice,
+                         surface.row == nullptr ? std::string_view{}
+                                                : surface.row->paint_target_surface_id.value_or(""));
     }
 
     void add_patch(const surface_patch& patch) {
@@ -290,7 +295,12 @@ class link_reader::work {
         const auto& generation = *std::get<std::shared_ptr<const scene_generation>>(captured);
         const budget_room room(budget_, real_bytes * static_cast<std::uint64_t>(generation.work().retained_bytes));
         add_lights(generation.contents());
+        // A floor without a square of its own is a row of the map, without a transform and without a room.
+        for (const auto& row : root_.surfaces())
+            if (row.id && !row.indoor_span && !poses_.contains(link_name{check_kind::surface, *row.id}))
+                in_settings_.insert(name({check_kind::surface, *row.id}));
         add_areas();
+        add_paint_areas();
         add_plants(generation.foliage_metadata());
         return std::move(result_);
     }
@@ -327,6 +337,12 @@ class link_reader::work {
     struct floor {
         lattice_frame frame;
         std::optional<effective_transform> pose;
+        std::string_view painted;
+    };
+    struct observed_paint {
+        link_name owner;
+        std::string_view target;
+        std::optional<paint_search> search;
     };
     /// Format 9 takes no chain that stands in another patch than its anchor says.
     struct named_chain {
@@ -526,7 +542,14 @@ class link_reader::work {
             floors_.emplace(
                 own, floor{{from.cell_unit, from.height_unit,
                             from.row_direction == "NegativeZ" ? row_direction::negative_z : row_direction::positive_z},
-                           thing.pose});
+                           thing.pose,
+                           keep_painted(painted_floor_of(surface->surface))});
+            if (const auto target = painted_floor_of(surface->surface); !target.empty()) {
+                const fp::FpScope scope;
+                paint_.push_back({row, text(target),
+                                  thing.box ? std::optional(paint_search_of(scope, *surface, thing.pose, *thing.box))
+                                            : std::nullopt});
+            }
         }
         if (const auto* object = std::get_if<prefab_placement>(&child.value))
             use_model(*object);
@@ -668,14 +691,11 @@ class link_reader::work {
             for (const auto& layer : plants->layers)
                 add_layer(layer);
     }
-    static bool of_files(check_kind kind) noexcept {
-        return kind == check_kind::asset || kind == check_kind::prefab || kind == check_kind::material;
-    }
     /// Compares the names of these rows with those that their text has.
     void compare_texts(std::size_t from) {
         std::pmr::set<std::pair<link_name, link_name>, pair_less> listed(&memory_);
         for (const auto& link : std::span(result_->links).subspan(from))
-            if (!of_files(link.target.kind))
+            if (!from_models(link.target.kind))
                 listed.insert({link.holder, link.target});
         const auto count = listed.size();
         const auto unknown = [&](link_name holder, link_name target, std::string_view where) {
@@ -747,6 +767,8 @@ class link_reader::work {
             const auto own =
                 name(check_kind::attachment, {attachment.placement_id, attachment.kind, attachment.resource_id});
             add_link(own, {check_kind::placement, attachment.placement_id});
+            if (models_->graph().find_resource(attachment.resource_id) == nullptr)
+                add_link(own, {check_kind::resource, attachment.resource_id});
             for (const auto& child : attachment.children) {
                 add_link(own, {kind_of(child.local_child.kind), child.world_id});
                 if (child.anchor)
@@ -826,7 +848,7 @@ class link_reader::work {
                 ++result_->resting.roofs_without_object;
                 continue;
             }
-            const bool of_assets = of_files(link.target.kind);
+            const bool of_assets = from_models(link.target.kind);
             // Format 9 builds no scene around a light without its object, even in a building.
             const bool inside = (link.row.kind == check_kind::instance || link.row != link.holder) &&
                                 !(link.holder.kind == check_kind::light && link.target.kind == check_kind::placement) &&
@@ -849,9 +871,12 @@ class link_reader::work {
             result_->missing.kinds.push_back({std::get<0>(kinds), std::get<1>(kinds), std::get<2>(kinds), number});
     }
 
-    void add_cells_of(link_name thing, const lattice_frame& frame) {
+    std::string_view keep_painted(std::string_view id) { return id.empty() ? id : text(id); }
+
+    void add_cells_of(link_name thing, const lattice_frame& frame, std::string_view painted = {}) {
         const auto moved = poses_.find(thing);
-        floors_.emplace(thing, floor{frame, moved == poses_.end() ? std::nullopt : std::optional(moved->second)});
+        floors_.emplace(thing, floor{frame, moved == poses_.end() ? std::nullopt : std::optional(moved->second),
+                                     keep_painted(painted)});
     }
     void add_point(link_name floor, lattice_address address) {
         if (parts_.empty() || parts_.back().floor != floor)
@@ -943,7 +968,7 @@ class link_reader::work {
             const auto floor = floors_.find(part.floor);
             if (floor == floors_.end())
                 continue;
-            const auto& [frame, pose] = floor->second;
+            const auto& [frame, pose, painted] = floor->second;
             const water_ring points = shape.points.subspan(part.first, part.count);
             extent next{
                 scene_value(scene_domain({frame, {}, {&points, 1}}, pose.value_or(still))), {}, pose.has_value()};
@@ -987,12 +1012,57 @@ class link_reader::work {
             for (const auto& named : shape.linked)
                 if (const auto* found = shape_of(named); found != nullptr && !found->prism)
                     add_all(area, *found);
+            if (thing.kind == check_kind::patch && area.wide) {
+                const auto floor_name = shape.parts.front().floor;
+                const auto& floor = floors_.find(floor_name)->second;
+                if (!floor.painted.empty() || !in_settings_.contains(floor_name)) {
+                    add_searched(shape, *area.wide, floor);
+                    continue;
+                }
+            }
             const bool alone = thing == shape.row;
             const bool borders = alone && thing.kind == check_kind::record && !shape.prism;
             if (alone && !area.moved && area.exact)
                 result_->boxes.push_back({shape.row, *area.exact, borders});
             else if (area.wide)
                 result_->boxes.push_back({shape.row, *area.wide, borders});
+        }
+    }
+
+    double painted_cell(const fp::FpScope& scope, std::string_view name) const {
+        const auto target = floors_.find({check_kind::surface, name});
+        return target == floors_.end()
+                   ? 0.0
+                   : painted_cell_metres(scope, {name, target->second.frame.cell_unit_metres, target->second.pose});
+    }
+
+    void add_searched(const shape& patch, const scene_box& box, const floor& origin) {
+        const fp::FpScope scope;
+        const auto distance = floor_search_distance(scope, origin.frame.cell_unit_metres, patch.points, origin.pose);
+        result_->boxes.push_back({patch.row,
+                                  widen_floor_search(scope, box, distance, painted_cell(scope, origin.painted)), true,
+                                  is_turned(origin.pose)});
+    }
+
+    void add_paint_areas() {
+        const fp::FpScope scope;
+        const auto has_square = [&](link_name floor) {
+            return result_->homes.contains(floor) && !in_settings_.contains(floor);
+        };
+        for (const auto& paint : paint_) {
+            const link_name target{check_kind::surface, paint.target};
+            if (const auto& search = paint.search)
+                result_->boxes.push_back({paint.owner, widen_floor_search(scope, search->box, search->distance,
+                                                                          painted_cell(scope, paint.target))});
+            if (has_square(target))
+                result_->backs.push_back({paint.owner, target});
+        }
+        for (const auto& [source, floor] : floors_) {
+            const link_name target{check_kind::surface, floor.painted};
+            const auto owner = result_->homes.find(source);
+            if (!floor.painted.empty() && owner != result_->homes.end() && owner->second == source &&
+                !in_settings_.contains(source) && has_square(target))
+                result_->backs.push_back({source, target});
         }
     }
 
@@ -1008,10 +1078,6 @@ class link_reader::work {
         const auto* plants = root_.foliage();
         if (plants == nullptr)
             return;
-        // A floor without a square of its own is a row of the map, without a transform and without a room.
-        for (const auto& row : root_.surfaces())
-            if (row.id && !row.indoor_span && !poses_.contains(link_name{check_kind::surface, *row.id}))
-                in_settings_.insert(name({check_kind::surface, *row.id}));
         add(0, metadata.placement_bounds());
         const fp::FpScope scope;
         std::int32_t number = 0;
@@ -1057,6 +1123,7 @@ class link_reader::work {
     std::pmr::map<std::string_view, patch_key_view, ordinal_less> patches_{&memory_};
     std::pmr::map<link_name, effective_transform, link_name_less> poses_{&memory_};
     std::pmr::map<link_name, floor, link_name_less> floors_{&memory_};
+    std::pmr::vector<observed_paint> paint_{&memory_};
     std::pmr::monotonic_buffer_resource shape_memory_{&memory_};
     std::pmr::map<link_name, shape, link_name_less> shapes_{&memory_};
     std::pmr::vector<shape_part> parts_{&memory_};

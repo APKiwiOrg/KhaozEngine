@@ -19,6 +19,8 @@ class acquisition_window {
     [[nodiscard]] virtual std::optional<space_pose> record_pose(std::string_view) const noexcept { return {}; }
     /// The records of a patch that count, or nothing when all of them do.
     [[nodiscard]] virtual const held_record_ids* held(patch_key_view) const noexcept { return nullptr; }
+    /// False for a patch that a scene has not read, or has read for some of its records alone.
+    [[nodiscard]] virtual bool holds_whole(patch_key_view) const noexcept { return true; }
 };
 
 } // namespace khaoz::worlddata::map

@@ -36,7 +36,17 @@ enum class convert_fault : std::uint8_t {
     plant_fanout,
     plant_rule_work,
     /// The finished map does not open as a whole, or it is not the map that went in.
-    self_check
+    self_check,
+    /// A floor states another digest than its patches have, so its rows were changed without a save. A save of C#
+    /// writes the digest anew.
+    changed_floor
+};
+
+struct changed_floor {
+    std::string id;
+    std::string stated;
+    /// The digest of the floor with its patches, empty when none can be made.
+    std::string actual;
 };
 
 struct convert_failure {
@@ -54,6 +64,8 @@ struct convert_failure {
     std::optional<link_gap> gap{};
     /// Every name in the map that nobody has, when one of them is the reason.
     std::shared_ptr<const missing_names> missing{};
+    /// Every floor with another digest than its patches have, also when a missing name is the reason.
+    std::shared_ptr<const std::vector<changed_floor>> floors{};
 
     [[nodiscard]] std::string_view name() const noexcept { return subject.view(); }
 };
@@ -67,8 +79,9 @@ struct footprint_move {
 struct converted_folder {
     std::vector<written_file> files;
     std::vector<footprint_move> moved_footprints;
-    /// The moved outlines whose transform held a pin that did not fit before. They keep it.
-    std::uint64_t stale_pins = 0;
+    /// The files in the folder `tiles` of the old map that it does not name, by their paths. What stands in them is not
+    /// in the new map. Nothing for a map in one file, or when the folder does not give its list.
+    std::optional<std::vector<std::string>> unnamed_files{};
     /// The names inside buildings and objects that nobody has. Format 9 allows them.
     std::vector<missing_count> missing;
     resting_rows resting;

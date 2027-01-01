@@ -7645,6 +7645,9 @@ can be reused after a save when its name, length, hash and settings hash still m
   `superseded`, which reads `world.jsonl` once more. `newer_revision` means that a save ran meanwhile and the window has
   to begin again. The caller finishes with `end_reading` after its last question and checks `ended()` before using
   the finished window. What is finished stays right for its own revision while it holds the squares.
+- **A confirmed save takes precedence over a load refusal.** Each open window reserves its start-page byte count
+  for a revision check. The check runs before storing a terminal load refusal, even when the ordinary budget is
+  full, and a changed revision always names `world.jsonl`. The window releases the reservation at its end.
 - **Whether a finished window is still right for a newer revision is a question of file hashes.** It is, when every file
   that it has read stands there with the same hash. The digests of the squares do not answer that, because they leave out
   what pictures and paths do not need, such as the boxes on a reach page.

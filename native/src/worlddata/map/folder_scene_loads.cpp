@@ -29,6 +29,7 @@ folder_scene_loads::folder_scene_loads(std::string_view directory, std::shared_p
 
 folder_scene_loads::folder_scene_loads(std::shared_ptr<const folder_library> library, std::uint64_t limit)
     : budget_(limit), library_(std::move(library)), opened_(open_window(library_, budget_)), map_(opened_->map()),
+      revision_room_(std::in_place, budget_, map_.start().revision.bytes),
       squares_(*opened_, library_->squares(), budget_), reading_(squares_, budget_),
       rows_(map_, *opened_->root(), reading_, budget_),
       owners_(rows_, reading_, opened_->root(), opened_->models(), opened_->world_digest(), budget_) {}
@@ -36,8 +37,10 @@ folder_scene_loads::folder_scene_loads(std::shared_ptr<const folder_library> lib
 void folder_scene_loads::end() noexcept {
     if (std::exchange(ended_, true) || end_)
         return;
+    const auto changed = recheck_revision();
+    revision_room_.reset();
     const auto finished = folder_guarded({folder_kind::world}, [&]() -> folder_answer<bool> {
-        if (const auto changed = opened_->superseded(budget_))
+        if (changed)
             return *changed;
         reading_.keep_reach();
         return true;
@@ -51,16 +54,31 @@ void folder_scene_loads::end() noexcept {
     }
 }
 
+std::optional<folder_failure> folder_scene_loads::recheck_revision() const noexcept {
+    folder_budget reserved(map_.start().revision.bytes);
+    return opened_->superseded(reserved);
+}
+
+scene_refused folder_scene_loads::end_load(const folder_failure& failure) {
+    if (end_)
+        return *end_;
+    if (!ended_)
+        if (const auto changed = recheck_revision(); changed && changed->fault == folder_fault::newer_revision)
+            return end_with(window_end(*changed));
+    return end_with(window_end(failure));
+}
+
 scene_refused folder_scene_loads::end_with(scene_refused reason) {
-    if (!end_)
+    if (!end_) {
         end_ = std::move(reason);
+        revision_room_.reset();
+    }
     return *end_;
 }
 
 refusal folder_scene_loads::no_room() {
-    auto detail = refusal(reason::work_capacity_exceeded).budget("MaxFolderBytes");
-    static_cast<void>(end_with({scene_status::capacity_exceeded, detail}));
-    return detail;
+    const auto stopped = end_load({folder_fault::over_budget, {folder_kind::world}});
+    return stopped.detail.value_or(refusal(reason::work_capacity_exceeded).budget("MaxFolderBytes"));
 }
 
 scene_refused folder_scene_loads::window_end(const folder_failure& failure) {
@@ -71,7 +89,7 @@ scene_refused folder_scene_loads::window_end(const folder_failure& failure) {
     };
     switch (failure.fault) {
     case folder_fault::newer_revision:
-        return {scene_status::stale, named(refusal(reason::document_stale_window))};
+        return {scene_status::stale, refusal(reason::document_stale_window).path(std::string_view("world.jsonl"))};
     case folder_fault::over_budget:
         return {scene_status::capacity_exceeded,
                 named(refusal(reason::work_capacity_exceeded).budget("MaxFolderBytes"))};

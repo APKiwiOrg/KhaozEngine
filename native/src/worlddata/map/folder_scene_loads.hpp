@@ -82,20 +82,22 @@ class folder_scene_loads {
         try {
             return work();
         } catch (const folder_refused& failure) {
-            throw end_with(window_end(failure.detail));
+            throw end_load(failure.detail);
         } catch (const budget_exceeded&) {
-            throw end_with(window_end({folder_fault::over_budget, {folder_kind::world}}));
+            throw end_load({folder_fault::over_budget, {folder_kind::world}});
         } catch (const refusal_error& failure) {
             if (failure.detail.reason != refusal_reason::out_of_memory)
                 throw;
-            throw end_with(window_end({folder_fault::out_of_memory, {folder_kind::world}}));
+            throw end_load({folder_fault::out_of_memory, {folder_kind::world}});
         } catch (const std::bad_alloc&) {
-            throw end_with(window_end({folder_fault::out_of_memory, {folder_kind::world}}));
+            throw end_load({folder_fault::out_of_memory, {folder_kind::world}});
         } catch (const std::length_error&) {
-            throw end_with(window_end({folder_fault::out_of_memory, {folder_kind::world}}));
+            throw end_load({folder_fault::out_of_memory, {folder_kind::world}});
         }
     }
     [[nodiscard]] static scene_refused window_end(const folder_failure& failure);
+    [[nodiscard]] std::optional<folder_failure> recheck_revision() const noexcept;
+    [[nodiscard]] scene_refused end_load(const folder_failure& failure);
     /// Remembers the first end of the window.
     [[nodiscard]] scene_refused end_with(scene_refused reason);
     /// Every load of a window goes through here.
@@ -106,6 +108,7 @@ class folder_scene_loads {
     std::shared_ptr<const folder_library> library_;
     held_piece<opened_folder> opened_;
     const map_folder& map_;
+    std::optional<budget_room> revision_room_;
     folder_squares squares_;
     folder_reading reading_;
     folder_scene_rows rows_;

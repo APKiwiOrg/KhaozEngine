@@ -182,4 +182,48 @@ TEST_CASE("ending a superseded window keeps its refusal private to that window")
     CHECK(older->ended() == ending);
 }
 
+TEST_CASE("a saved revision takes precedence over a load refusal with or without a cached page") {
+    constexpr square_place square{0, -1};
+    constexpr std::uint64_t little = 8'192;
+    for (const bool tight : {false, true}) {
+        CAPTURE(tight);
+        const map_copy copy("yard");
+        const auto models = models_of("yard");
+        const auto shared = std::make_shared<const folder_library>(copy.place(), models);
+        const auto alone = std::make_shared<const folder_library>(copy.place(), models);
+        folder_scene_loads warm(shared, plenty), cold(alone, plenty);
+
+        folder_budget neighbour_budget;
+        const auto neighbour = shared->open(neighbour_budget);
+        REQUIRE(std::holds_alternative<held_piece<opened_folder>>(neighbour));
+        const auto& old = *std::get<held_piece<opened_folder>>(neighbour);
+        const auto region = shared->squares().region(old, region_of(square), neighbour_budget);
+        REQUIRE(std::holds_alternative<held_piece<region_page>>(region));
+        REQUIRE(std::get<held_piece<region_page>>(region));
+
+        copy.edit("pieces/s_0_-1.things.jsonl", {R"("tower")", R"("spire")"});
+        for (auto* window : {&cold, &warm}) {
+            CAPTURE(window == &warm);
+            auto& budget = window->budget();
+            REQUIRE(budget.left() > little);
+            const budget_room withheld(budget, tight ? budget.left() - little : 0);
+            const auto read = [&] {
+                static_cast<void>(window->settled([&](folder_scene_rows&) -> row_answer<bool> {
+                    if (window->reading().state(square) == square_state::not_loaded)
+                        return not_loaded{{square}};
+                    return true;
+                }));
+            };
+            CHECK_THROWS_AS(read(), scene_refused);
+            const auto* ending = window->ended();
+            REQUIRE(ending != nullptr);
+            CHECK(ending->status == scene_status::stale);
+            REQUIRE(ending->detail.has_value());
+            const auto detail = ending->detail.value_or(refusal(refusal_reason::out_of_memory));
+            CHECK(detail.reason == refusal_reason::document_stale_window);
+            CHECK(detail.path().view() == "world.jsonl");
+        }
+    }
+}
+
 TEST_SUITE_END();

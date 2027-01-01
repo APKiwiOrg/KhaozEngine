@@ -49,7 +49,10 @@ std::vector<std::string> product(const finished_window& value, const scene_scope
 enum class failed_window : std::uint8_t { damage, budget, memory };
 
 scoped_scene_status request_that_ends(folder_scene_loads& loads, failed_window stop, square_place damaged) {
-    if (stop == failed_window::damage) {
+    if (stop != failed_window::memory) {
+        std::optional<budget_room> fill;
+        if (stop == failed_window::budget)
+            fill.emplace(loads.budget(), loads.budget().left());
         try {
             static_cast<void>(loads.settled([&](folder_scene_rows&) -> row_answer<bool> {
                 if (loads.reading().state(damaged) == square_state::not_loaded)
@@ -61,16 +64,11 @@ scoped_scene_status request_that_ends(folder_scene_loads& loads, failed_window s
         }
         return scoped_scene_status::invalid;
     }
-    if (stop == failed_window::budget) {
-        const budget_room fill(loads.budget(), loads.budget().left());
-        loads.end();
-    } else {
-        counted::fail_allocation_after(0);
-        loads.end();
-        const auto failed = !counted::allocation_failure_pending();
-        counted::cancel_allocation_failure();
-        CHECK(failed);
-    }
+    counted::fail_allocation_after(0);
+    loads.end();
+    const auto failed = !counted::allocation_failure_pending();
+    counted::cancel_allocation_failure();
+    CHECK(failed);
     const auto* ending = loads.ended();
     return ending != nullptr ? scoped_status(ending->status) : scoped_scene_status::invalid;
 }

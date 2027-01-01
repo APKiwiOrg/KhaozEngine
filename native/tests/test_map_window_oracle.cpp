@@ -365,6 +365,33 @@ void compare_solid_cases(std::string_view group) {
 
 } // namespace
 
+TEST_CASE("a slanted soft outline agrees across patch joins" * doctest::test_suite("map_window_oracle_soft_outline")) {
+    for (const bool turned : {false, true}) {
+        const auto document = make_slanted_soft_map(turned);
+        const std::string_view name = turned ? "seed-soft-outline-turned.json" : "seed-soft-outline-straight.json";
+        save_sample(name, document);
+        if (export_only())
+            continue;
+        const auto map = map_trace::opened(open_map::from_memory(document));
+        const auto generation = capture(*map, "");
+        constexpr std::array windows{std::array{7.5F, 24.5F}, std::array{7.75F, 8.25F}, std::array{15.75F, 16.25F},
+                                     std::array{23.75F, 24.25F}};
+        for (std::size_t i = 0; i < windows.size(); ++i) {
+            CAPTURE(turned);
+            CAPTURE(windows[i][0]);
+            const window_case window{name, 0, slanted_outline_window(windows[i], turned)};
+            const auto answer =
+                compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});
+            const std::size_t min_patches = i == 0 ? 3 : 1;
+            MESSAGE(name << " soft patches narrow=" << answer.cut.narrow_soft_patches
+                         << " whole=" << answer.cut.whole_soft_patches);
+            CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+            CHECK(answer.cut.narrow_soft_patches >= min_patches);
+            CHECK(answer.cut.whole_soft_patches >= min_patches);
+        }
+    }
+}
+
 TEST_CASE("a translated chain brings a wall stored in a read patch" *
           doctest::test_suite("map_window_oracle_moved_walls")) {
     compare_solid_cases("read-chain");

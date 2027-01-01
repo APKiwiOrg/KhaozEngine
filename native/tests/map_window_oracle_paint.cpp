@@ -260,7 +260,7 @@ std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped
     const auto scope = narrow.surface_view().scope;
     const auto narrow_cut = measure_terrain_cut({narrow_mesh.input, narrow_mesh.model}, scope);
     const auto whole_cut = measure_terrain_cut({whole_mesh.input, whole_mesh.model}, scope);
-    cut = {true, narrow_cut.triangles, whole_cut.triangles};
+    cut = {true, narrow_cut.triangles, whole_cut.triangles, narrow_cut.soft_patches, whole_cut.soft_patches};
     const auto missing_draw = [](const terrain_cut_area& area) {
         return area.expects_triangles && area.triangles == 0;
     };

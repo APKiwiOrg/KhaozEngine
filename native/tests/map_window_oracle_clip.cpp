@@ -12,6 +12,7 @@
 #include <iomanip>
 #include <map>
 #include <memory_resource>
+#include <set>
 #include <sstream>
 #include <tuple>
 #include <vector>
@@ -194,6 +195,7 @@ terrain_cut_area measure_terrain_cut(rendered_window answer, const space_scope& 
     const auto drawn_box = exact_square(storage, requested);
     wide_rational drawn;
     std::size_t triangles = 0;
+    std::set<patch_key_view, surface_detail::key_less> soft_patches;
     for (const auto& face : scene_faces(answer, requested)) {
         std::array<wide_xz, 3> polygon;
         for (std::size_t corner = 0; corner < polygon.size(); ++corner) {
@@ -202,10 +204,20 @@ terrain_cut_area measure_terrain_cut(rendered_window answer, const space_scope& 
         }
         const auto area = area_in(polygon, drawn_box);
         triangles += area.sign() > 0;
+        const auto is_fractional = [&](const world_vertex& point) {
+            return point.blend > 0 && point.blend < 1 && requested.west <= point.x && point.x <= requested.east &&
+                   requested.north <= point.z && point.z <= requested.south;
+        };
+        if (area.sign() > 0 && std::ranges::any_of(face.vertices, is_fractional)) {
+            const auto patch = face.material.sheet.patch;
+            if (patch)
+                soft_patches.insert(*patch);
+        }
         drawn = math.add(drawn, area);
     }
     const khaoz::fp::FpScope fp;
-    return {visible.to_double(fp), hidden.to_double(fp), drawn.to_double(fp), triangles, visible.sign() > 0};
+    return {visible.to_double(fp), hidden.to_double(fp), drawn.to_double(fp), triangles,
+            visible.sign() > 0,    soft_patches.size()};
 }
 
 bool has_ground_area(const terrain_window_input& input, patch_key_view patch) {

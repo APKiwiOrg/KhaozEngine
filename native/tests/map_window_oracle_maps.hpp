@@ -42,5 +42,6 @@ struct generated_map {
 
 [[nodiscard]] std::string_view kind_name(map_kind kind) noexcept;
 [[nodiscard]] generated_map make_map(std::uint32_t seed);
+[[nodiscard]] std::string make_slanted_soft_map(bool turned);
 
 } // namespace map_window_oracle

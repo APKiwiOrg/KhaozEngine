@@ -24,6 +24,7 @@ struct terrain_cut_area {
     double drawn{};
     std::size_t triangles{};
     bool expects_triangles{};
+    std::size_t soft_patches{};
 };
 
 [[nodiscard]] terrain_cut_area measure_terrain_cut(rendered_window answer,

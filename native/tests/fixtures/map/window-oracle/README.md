@@ -77,6 +77,10 @@ exact floor slope. The corresponding allowances of the two pieces are added. Mat
 allowances use the local endpoint half-steps and the length of the edge. Feathered pieces,
 unchanged cuts and floor faces unrelated to the removed paint stay exact.
 
+The slanted soft-outline case crosses three patch joins on a diagonal, with an unturned and a
+posed floor. The broad window and each join window must contain actual fractional blend values
+from multiple patches. The comparison checks the bits of those values.
+
 The test measures the box of the painted thing from its posed parts. An unpacked paint surface
 and the topology records it names or that name it form one thing. Remove only the eligible
 omitted paint from the whole answer and require an exact mesh match. The report keeps counts

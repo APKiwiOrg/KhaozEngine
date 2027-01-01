@@ -3,6 +3,7 @@
 #include "map_window_oracle.hpp"
 #include "map_window_oracle_maps.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -139,6 +140,22 @@ void probe_windows(std::uint32_t seed, map_kind kind, std::span<const map_border
         check(scope_for(border.x - width / 2, z - depth, border.x + width / 2, z, channel));
         check(scope_for(x - width, z - depth, x, z, channel));
     }
+}
+
+inline scene_scope slanted_outline_window(std::array<float, 2> interval, bool turned) {
+    if (!turned)
+        return scope_for(interval.front(), interval.front(), interval.back(), interval.back(), scene_channels::terrain);
+    std::array<float, 4> xs, zs;
+    std::size_t i = 0;
+    for (const float x : interval)
+        for (const float z : interval) {
+            xs[i] = 2.125F + std::cos(.375F) * x + std::sin(.375F) * z;
+            zs[i] = -.875F - std::sin(.375F) * x + std::cos(.375F) * z;
+            ++i;
+        }
+    const auto x = std::ranges::minmax(xs);
+    const auto z = std::ranges::minmax(zs);
+    return scope_for(x.min, z.min, x.max, z.max, scene_channels::terrain);
 }
 
 } // namespace map_window_oracle

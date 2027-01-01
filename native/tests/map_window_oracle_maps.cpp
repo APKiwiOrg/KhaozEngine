@@ -71,20 +71,13 @@ class floor_rows {
             presence.back() = (std::uint64_t{1} << (total % 64)) - 1;
         if (opening_at_start)
             presence.front() &= ~std::uint64_t{1};
-        const auto payload =
-            patch_storage::retain_view({key, {x, z, side, side}, heights, cells, presence, {}, {}, records});
-        const auto digest = surface_patch_digest(payload);
-        if (const auto* error = std::get_if<refusal>(&digest))
-            FAIL("Generated patch refused " << key.surface_id << '/' << key.slot_x << '/' << key.slot_z
-                                            << " field=" << error->field_path().view()
-                                            << " reason=" << static_cast<unsigned>(error->reason));
-        REQUIRE(std::holds_alternative<digest256>(digest));
-        digests_.push_back({key, std::get<digest256>(digest)});
-        const auto encoded = encode_surface_patch(payload);
-        REQUIRE(std::holds_alternative<std::string>(encoded));
-        if (!std::exchange(map_.first_patch, false))
-            map_.patches << ',';
-        map_.patches << std::get<std::string>(encoded);
+        append_patch(key, {x, z, side, side}, heights, cells, presence, records);
+    }
+
+    void band_patch(patch_key_view key, std::span<const surface_cell> cells, std::span<const std::uint64_t> presence) {
+        constexpr auto side = static_cast<std::int32_t>(slot_cells_per_side);
+        const std::vector<std::int32_t> heights(static_cast<std::size_t>((side + 1) * (side + 1)), floor_.height);
+        append_patch(key, {0, 0, side, side}, heights, cells, presence, {});
     }
 
     void border(patch_key_view key) {
@@ -114,6 +107,24 @@ class floor_rows {
     }
 
   private:
+    void append_patch(patch_key_view key, patch_rectangle rectangle, std::span<const std::int32_t> heights,
+                      std::span<const surface_cell> cells, std::span<const std::uint64_t> presence,
+                      std::span<const topology_record> records) {
+        const auto payload = patch_storage::retain_view({key, rectangle, heights, cells, presence, {}, {}, records});
+        const auto digest = surface_patch_digest(payload);
+        if (const auto* error = std::get_if<refusal>(&digest))
+            FAIL("Generated patch refused " << key.surface_id << '/' << key.slot_x << '/' << key.slot_z
+                                            << " field=" << error->field_path().view()
+                                            << " reason=" << static_cast<unsigned>(error->reason));
+        REQUIRE(std::holds_alternative<digest256>(digest));
+        digests_.push_back({key, std::get<digest256>(digest)});
+        const auto encoded = encode_surface_patch(payload);
+        REQUIRE(std::holds_alternative<std::string>(encoded));
+        if (!std::exchange(map_.first_patch, false))
+            map_.patches << ',';
+        map_.patches << std::get<std::string>(encoded);
+    }
+
     map_rows& map_;
     floor_spec floor_;
     std::vector<patch_digest> digests_;
@@ -520,6 +531,26 @@ std::string shore_assets() {
     return text.str();
 }
 
+std::string encode_map(const map_rows& map, bool uses_storeys) {
+    std::ostringstream document;
+    document
+        << R"({"formatVersion":9,"id":"oracle","displayName":"","bounds":{"minX":-16384,"minZ":-16384,"maxX":16384,"maxZ":16384},)"
+        << R"("tileSize":512,"terrain":{"seed":1,"waterLevel":0,"biomeBlend":24,"gentleFrequency":0.02,)"
+        << R"("gentleAmplitude":1.5,"detailFrequency":0.03,"detailOctaves":4,"biomes":[],"features":[]},)"
+        << R"("scatterLayers":[],"companionLayers":[],"exclusions":[],"scatterOverrides":[],"placements":[)"
+        << map.placements.str()
+        << R"(],"spawns":[],"playerSpawns":[],"regions":[],"supportRecipe":"AuthoredBindingsV2",)"
+        << (uses_storeys
+                ? R"("buildingIntent":{"payloadVersion":1,"roofLinks":[],"roofGroups":[],"lights":[],"markers":[],"storeys":[{"payloadVersion":1,"id":"storey","name":"Storey","instanceId":null}]},)"
+                : "")
+        << (map.poses.str().empty() ? std::string{} : "\"nativeResourceTransforms\":[" + map.poses.str() + "],")
+        << "\"surfaces\":[" << map.surfaces.str() << "],\"surfacePatches\":[" << map.patches.str() << "],"
+        << "\"nativeAssets\":[" << (map.numeric_ids == 0 ? std::string{} : shore_assets())
+        << "],\"numericIdHighWaterMark\":\"" << map.numeric_ids
+        << R"(","resolverIdentity":{"payloadVersion":1,"resolverVersion":2}})";
+    return document.str();
+}
+
 } // namespace
 
 std::string_view kind_name(map_kind kind) noexcept {
@@ -609,23 +640,39 @@ generated_map make_map(std::uint32_t seed) {
     case map_kind::count:
         FAIL("Invalid window map kind");
     }
-    std::ostringstream document;
-    document
-        << R"({"formatVersion":9,"id":"oracle","displayName":"","bounds":{"minX":-16384,"minZ":-16384,"maxX":16384,"maxZ":16384},)"
-        << R"("tileSize":512,"terrain":{"seed":1,"waterLevel":0,"biomeBlend":24,"gentleFrequency":0.02,)"
-        << R"("gentleAmplitude":1.5,"detailFrequency":0.03,"detailOctaves":4,"biomes":[],"features":[]},)"
-        << R"("scatterLayers":[],"companionLayers":[],"exclusions":[],"scatterOverrides":[],"placements":[)"
-        << map.placements.str()
-        << R"(],"spawns":[],"playerSpawns":[],"regions":[],"supportRecipe":"AuthoredBindingsV2",)"
-        << (kind == map_kind::far_ring || kind == map_kind::split_ceiling
-                ? R"("buildingIntent":{"payloadVersion":1,"roofLinks":[],"roofGroups":[],"lights":[],"markers":[],"storeys":[{"payloadVersion":1,"id":"storey","name":"Storey","instanceId":null}]},)"
-                : "")
-        << (map.poses.str().empty() ? std::string{} : "\"nativeResourceTransforms\":[" + map.poses.str() + "],")
-        << "\"surfaces\":[" << map.surfaces.str() << "],\"surfacePatches\":[" << map.patches.str() << "],"
-        << "\"nativeAssets\":[" << (map.numeric_ids == 0 ? std::string{} : shore_assets())
-        << "],\"numericIdHighWaterMark\":\"" << map.numeric_ids
-        << R"(","resolverIdentity":{"payloadVersion":1,"resolverVersion":2}})";
-    return {document.str(), std::move(map.borders), kind, map.numeric_ids == 0 ? "" : "shore"};
+    const auto uses_storeys = kind == map_kind::far_ring || kind == map_kind::split_ceiling;
+    return {encode_map(map, uses_storeys), std::move(map.borders), kind, map.numeric_ids == 0 ? "" : "shore"};
+}
+
+std::string make_slanted_soft_map(bool turned) {
+    map_rows map;
+    floor_rows ground(map, {"slope-band", 1, 8, 25});
+    constexpr auto side = static_cast<std::size_t>(slot_cells_per_side);
+    for (std::int64_t slot_x = 0; slot_x < 4; ++slot_x)
+        for (std::int64_t slot_z = std::max<std::int64_t>(0, slot_x - 1);
+             slot_z <= std::min<std::int64_t>(3, slot_x + 1); ++slot_z) {
+            std::vector<surface_cell> cells(side * side);
+            std::vector<std::uint64_t> presence(side * side / 64);
+            for (std::size_t z = 0; z < side; ++z)
+                for (std::size_t x = 0; x < side; ++x) {
+                    const auto difference = (slot_x - slot_z) * slot_cells_per_side + static_cast<std::int64_t>(x) -
+                                            static_cast<std::int64_t>(z);
+                    if (std::abs(difference) > 3)
+                        continue;
+                    const auto at = z * side + x;
+                    cells[at] = difference > 0    ? surface_cell{1, 2, 0, 0, cell_feather_overlay, 0}
+                                : difference == 0 ? surface_cell{1, 2, 1, 2, cell_feather_overlay, 0}
+                                                  : surface_cell{1, 0, 0, 0, 0, 0};
+                    presence[at / 64] |= std::uint64_t{1} << (at % 64);
+                }
+            ground.band_patch({"slope-band", slot_x, slot_z}, cells, presence);
+        }
+    ground.finish();
+    if (turned) {
+        map.poses << std::setprecision(17);
+        surface_pose(map, "slope-band", 2.125, -.875, .375, 1);
+    }
+    return encode_map(map, false);
 }
 
 } // namespace map_window_oracle

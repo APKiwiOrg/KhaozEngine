@@ -57,6 +57,8 @@ struct terrain_cut_count {
     bool measured{};
     std::size_t narrow_triangles{};
     std::size_t whole_triangles{};
+    std::size_t narrow_soft_patches{};
+    std::size_t whole_soft_patches{};
 };
 
 enum class compared_kind : std::uint8_t { rooms, walls, links, plants, seats, lights, water_bodies, triangles, count };

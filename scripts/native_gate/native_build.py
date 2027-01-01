@@ -131,3 +131,10 @@ class NativeBuild:
         """The sources of the lint database that include a file, the one with the fewest files first."""
         found = [unit for unit in self.units.values() if path in self.records.get(unit.output, ())]
         return [unit.source for unit in sorted(found, key=lambda unit: (len(self.records[unit.output]), unit.source))]
+
+    def readers_by_definitions(self, path):
+        """One reader for each set of macros on the command line, because a line of the file can depend on any of them."""
+        sets = {}
+        for source in self.readers(path):
+            sets.setdefault(frozenset(word for word in self.units[source].arguments if word.startswith("-D")), source)
+        return list(sets.values())

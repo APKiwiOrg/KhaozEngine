@@ -979,6 +979,7 @@
         "KhaozEngine.Tests.WorldData.MapScenes.MapScenesTests.MemoryWholeFileAndPagedDirectoryGiveTheSameAnswers",
         "KhaozEngine.Tests.WorldData.MapScenes.MapScenesTests.PublicFilesMatchTheBuilderByteForByte",
         "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
+        "KhaozEngine.Tests.WorldData.NativeImportLinkTests.A_native_function_that_the_runtime_links_inside_a_window_allocates_nothing",
         "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
         "KhaozEngine.Tests.WorldData.TileCellsParityTests.ANoDrawTileIsDescribedOnlyWhenAsked",
         "KhaozEngine.Tests.WorldData.TileCellsParityTests.AnAbortedQuestionCannotReplaceThePublishedWorld",

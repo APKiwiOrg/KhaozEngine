@@ -517,7 +517,7 @@ ready on another call, because its work units differ. And where a deck lies so n
 beside the middle of a column tells the level, a mover with `CarryThroughStraightRuns` steps onto each middle, and a
 pursuit lets `AllowsSegment` decide. Under a deck 0.42 m over the floor the walks of a 0.4 m body took at most a tenth
 longer with feet up to 25 mm off the height at rest and half as long again at 50 mm. Its pursuits came one tick later.
-From about half the body's height on the map can deny the level on every waypoint, and the mover gives up there as
+From about half the body's height on nothing may tell the level on a waypoint either, and the mover gives up there as
 described below.
 
 - `Space` and `WholeSpace` are null, and no copy of the map is kept in C#. `NavWaypoint.Layer` counts the changes of

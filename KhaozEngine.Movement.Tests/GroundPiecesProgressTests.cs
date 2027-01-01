@@ -23,7 +23,7 @@ public sealed class GroundPiecesProgressTests
     private static readonly GroundNavigation Whole = SegmentAdmissionFixture.Flat(128, 64, Tuning.CapsuleRadius);
 
     [Fact]
-    public void AMoverThatHearsNoUnderALowDeckPlansOnceMoreAndThenGivesUp()
+    public void AMoverOnAWaypointUnderALowDeckPlansOnceMoreAndThenGivesUp()
     {
         var tight = TightFloor.Of(underDeck: true) with { FeetAbove = 0.25f };
         using PathWorldLoader pieces = Cut(tight);
@@ -45,7 +45,7 @@ public sealed class GroundPiecesProgressTests
         Assert.Equal([(RangeMoveStatus.Following, Patience), (RangeMoveStatus.Blocked, Patience)], ends);
         Assert.Equal(Vector2.Zero, steering.WorldDirection);
         NavStuckWaypoint last = pieces.World.Stuck.Read().Last.GetValueOrDefault();
-        Assert.Equal(NavRouteAnswer.No, last.Level);
+        Assert.Equal(NavRouteAnswer.Unsure, last.Level);
         Assert.Equal(pieces.World.Frame.ColumnOf(body.Position.X, body.Position.Z), (last.Stand.x, last.Stand.z));
         Assert.Equal(RangeMoveStatus.Blocked, Tick().Status);
         mover.Reset();
@@ -200,17 +200,15 @@ public sealed class GroundPiecesProgressTests
     [InlineData(true, WaypointProgress.TicksOffLevel)]
     public void AWaypointWithoutAYesForThirtyTicksIsCountedOnce(bool unsure, int ticks)
     {
-        TightFloor tight = TightFloor.Of(underDeck: true), wrong = unsure ? tight : tight with { FeetAbove = 0.25f };
+        // Above the floor the deck could carry the body too. Below it nothing does.
+        TightFloor tight = TightFloor.Of(underDeck: true), wrong = tight with { FeetAbove = unsure ? 0.25f : -0.4f };
         using PathWorldLoader pieces = Cut(tight);
         using GroundMoveContext context = tight.Ground();
-        var mover = new MoveToRange(pieces.Navigation, null, new RouteApproachOptions { CarryThroughStraightRuns = unsure });
+        var mover = new MoveToRange(pieces.Navigation);
         Tick(tight.At(TightFloor.Start));
-        if (unsure) Tick(tight.At(Waypoint()));
-        Vector2 at = Waypoint();
-        // Right over the middle something always tells the level.
-        if (unsure) at += new Vector2(0.08f);
 
-        for (int tick = 0; tick < ticks; tick++) Assert.Equal(RangeMoveStatus.Following, Tick(wrong.At(at)).Status);
+        for (int tick = 0; tick < ticks; tick++)
+            Assert.Equal(RangeMoveStatus.Following, Tick(wrong.At(Waypoint())).Status);
         MoveState body = tight.At(Waypoint());
         RangeMoveStatus status = default;
         for (int tick = 0; tick < 2 * TenSeconds && status != RangeMoveStatus.InRange; tick++)

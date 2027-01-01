@@ -181,6 +181,11 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+      - name: Setup Node for agent instruction checks
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
       # These run on every event, also after a change of documents alone, and catch a commit that went past the hook.
       # The file size check stays beside the compile-time analyzer, which sees only the projects that a run builds.
       - name: Repo convention checks and their tests

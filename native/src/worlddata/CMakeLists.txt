@@ -753,6 +753,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_session_folder.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_generation_identity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_session.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_cell_blocks.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_bound_slots.cpp"
 
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_world_hash.cpp"
@@ -1093,6 +1094,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFoliage 2 --test-suite=map_foliage)
     khaoz_add_doctest(worlddata.MapTiles 21 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapOpen 13 --test-suite=map_open)
+    khaoz_add_doctest(worlddata.MapCellBlocks 3 --test-suite=map_cell_blocks)
     khaoz_add_doctest(worlddata.MapAbi 7 --test-suite=map_abi)
     khaoz_add_doctest(worlddata.MapNumbers 7 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)

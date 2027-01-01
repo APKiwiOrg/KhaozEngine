@@ -257,26 +257,52 @@ class incidence {
         }
     }
 
-    void cells(patch_key_view lattice, std::span<const std::int32_t> slots) {
-        for (const auto slot : slots) {
+    membership_rect rect_of(patch_key_view lattice, const cell_block& block) const {
+        const auto cell = [&](std::int32_t slot) -> membership_rect {
             const auto rect = cell_rect(records_.frame(lattice.surface_id), lattice, slot);
             if (const auto* refused = std::get_if<refusal>(&rect))
                 reject(*refused);
             if (const auto* status = std::get_if<exact_status>(&rect))
                 throw not_exact(*status);
             const auto& corners = *std::get_if<std::array<exact_xz, 2>>(&rect);
-            const auto own = places_.of(lattice.surface_id);
+            return {corners[0], corners[1]};
+        };
+        auto bounds = cell(block.first);
+        if (block.last != block.first)
+            widen(bounds, cell(block.last));
+        return bounds;
+    }
+
+    /// Looks for the patches under a rectangle of another place.
+    void visit_moved(const membership_rect& rect, std::uint32_t own) {
+        auto moved = corners_of(rect);
+        for (auto& corner : moved)
+            corner = places_.point(corner, {own, place_});
+        rounded_ = true;
+        for (const auto& half : halves_of(moved))
+            visit({bounds_of(half), half});
+    }
+
+    void cells(patch_key_view lattice, std::span<const std::int32_t> slots) {
+        const auto own = places_.of(lattice.surface_id);
+        each_block(lattice, slots, [&](const cell_block& block) {
+            const auto rect = rect_of(lattice, block);
             if (own == place_) {
-                visit({{corners[0], corners[1]}, {}});
-                continue;
+                visit({rect, {}});
+                return;
             }
-            auto moved = corners_of({corners[0], corners[1]});
-            for (auto& corner : moved)
-                corner = places_.point(corner, {own, place_});
-            rounded_ = true;
-            for (const auto& half : halves_of(moved))
-                visit({bounds_of(half), half});
-        }
+            try {
+                visit_moved(rect, own);
+            } catch (const not_exact&) {
+                // In the metres of a small floor a large rectangle can overflow where its cells do not.
+                if (block.first == block.last)
+                    throw;
+                constexpr std::int32_t side = slot_cells_per_side;
+                for (auto row = block.first; row <= block.last; row += side)
+                    for (auto slot = row; slot <= row + (block.last - block.first) % side; ++slot)
+                        visit_moved(rect_of(lattice, {slot, slot}), own);
+            }
+        });
     }
 
     /// A vertex in the metres of the place that is looked at. Out of another place it is rounded.

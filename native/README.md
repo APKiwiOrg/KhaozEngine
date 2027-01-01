@@ -4747,6 +4747,8 @@ patch, in exact numbers. It follows a link to each record once, where C# follows
 patches. Native code also stops at 2^26 units of work, about a second, and at 2^20 rows, with `MaxIncidenceWork`
 and `MaxIncidentRows`. C# has no such limit. A coordinate that leaves the exact numbers is
 `GeometryNotRepresentable` here and an overflow exception in C#.
+Cells of a room or an opening that lie side by side are looked at as one rectangle. In the metres of a floor with a
+small scale such a rectangle can be too large for the exact numbers, and then its cells are looked at one by one.
 
 One difference from C# is wanted. When two rows of a damaged directory name the same page file, the page fits at
 most one of them and is corrupt for the other. C# keeps a page by its hash and checks it for the row that asks

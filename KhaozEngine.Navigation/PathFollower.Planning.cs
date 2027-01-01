@@ -43,6 +43,9 @@ public sealed partial class PathFollower
     /// <summary>What the map said about the level at the active waypoint, or null when the body is not there.</summary>
     internal NavRouteAnswer? Level { get; private set; }
 
+    /// <summary>Counts the waypoints that the body passed, over all its routes.</summary>
+    internal int WaypointsPassed { get; private set; }
+
     /// <summary>Releases a leased or waiting request and drops any ready result without resetting the route.</summary>
     internal void CancelPlanning()
     {

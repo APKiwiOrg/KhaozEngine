@@ -220,6 +220,25 @@ public sealed class GroundPiecesProgressTests
         Assert.Equal(givesUp ? RangeMoveStatus.Blocked : RangeMoveStatus.InRange, walk.Go(200)[^1].Status);
     }
 
+    [Fact]
+    public void AMoverThatPassesAWaypointWhileItsRouteChangesHasAllItsTimeAgain()
+    {
+        using PathWorldLoader pieces = Field();
+        using GroundMoveContext context = Ground();
+        PiecesWalk walk = Walk(pieces.Navigation, context, target: 15.5f);
+        walk.Body = At(5.9f, 5.5f);
+        Hold(walk, 2 * Patience - 3);
+
+        // One long tick leads to the waypoint, and on the next one the target is elsewhere.
+        RangeSteering steering = walk.Mover.Tick(walk.Body, Tuning, walk.Target, 0.5f, false, 0.1f, context);
+        walk.Body = context.Step(walk.Body, steering.WorldDirection, false, 0.1f, Tuning);
+        Assert.Equal(6.5f, walk.Feet.X);
+        walk.Target = Target(25.5f, 5.5f);
+
+        Hold(walk, 2 * Patience - 5);
+        Assert.Equal(RangeMoveStatus.InRange, walk.Go(200)[^1].Status);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

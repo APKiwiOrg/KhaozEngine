@@ -36,6 +36,7 @@ public sealed partial class MoveToRange
         if (_progress is null || _follower.HeldByAChange || _follower.Level == NavRouteAnswer.Unknown ||
             _follower.ActivePath is not { Stands: { } stands } path) return WaypointAdvice.GoOn;
         var at = new Vector2(body.Position.X, body.Position.Z);
-        return _progress.Observe(path, stands, _follower.ActiveWaypointIndex, at, _follower.Level, dt, step);
+        return _progress.Observe(path, stands, _follower.ActiveWaypointIndex, _follower.WaypointsPassed, at,
+            _follower.Level, dt, step);
     }
 }

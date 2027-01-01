@@ -238,6 +238,7 @@ public sealed partial class PathFollower
             if (retainCompleteTerminal && _path.Status == NavPathStatus.Complete && _index == waypoints.Count - 1)
                 return true;
             _index++;
+            WaypointsPassed++;
         }
 
         return retainCompleteTerminal && _path.Status == NavPathStatus.Complete

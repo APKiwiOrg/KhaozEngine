@@ -28,9 +28,8 @@ internal sealed class WaypointProgress
     // Less than the way to the next column, so a new plan that leads one on has led to another place.
     private const float SamePlaceInCells = 0.75f;
 
-    // The waypoints of the route at the last look, or null before the first one.
-    private khaoz_nav_waypoint_stand[]? _route;
-    private int _waypoint;
+    private bool _looked;
+    private int _passed;
     private khaoz_nav_stand _stand;
     private Vector2 _at, _step, _idleFrom;
     private float _dt;
@@ -41,34 +40,35 @@ internal sealed class WaypointProgress
 
     internal void Clear()
     {
-        _route = null;
+        _looked = false;
         _plannedAgain = null;
     }
 
-    /// <summary>Takes the place of a body that can move, before this tick moves it by <paramref name="step"/>.</summary>
-    internal WaypointAdvice Observe(NavPath path, NavPathStands stands, int waypoint, Vector2 at, NavRouteAnswer? level,
-        float dt, Vector2 step)
+    /// <summary>Takes the place of a body that can move and has passed so many waypoints, before this tick moves it by
+    /// <paramref name="step"/>.</summary>
+    internal WaypointAdvice Observe(NavPath path, NavPathStands stands, int waypoint, int passed, Vector2 at,
+        NavRouteAnswer? level, float dt, Vector2 step)
     {
         khaoz_nav_stand stand = stands.Rows[waypoint].stand;
         Vector2 to = path.Waypoints[waypoint].Position;
         double distance = Distance(to, at);
         float samePlace = SamePlaceInCells * stands.World.Frame.CellSize;
-        bool first = _route is null;
+        bool first = !_looked;
         bool another = first || stand.x != _stand.x || stand.z != _stand.z || stand.rank != _stand.rank;
         // Too far beside its own step, so something else moved it there.
         bool thrown = !first && BesideTheStep(at - _at) > samePlace;
-        bool passed = _route == stands.Rows && waypoint > _waypoint;
-        if (thrown || passed) _plannedAgain = null;
+        bool passes = !first && passed != _passed;
+        if (thrown || passes) _plannedAgain = null;
+        if (another || thrown) _nearest = distance;
         if (another)
         {
-            _nearest = distance;
             _offLevel = 0;
             _reported = false;
         }
         _sincePlan += _dt;
         // A new plan can begin with another waypoint each time, and gives a body that stays where it is no time back.
         bool elsewhere = another && Vector2.Distance(at, _idleFrom) > samePlace;
-        if (first || thrown || passed || elsewhere || distance <= _nearest - LeastGain)
+        if (first || thrown || passes || elsewhere || distance <= _nearest - LeastGain)
         {
             _nearest = distance;
             _idleFrom = at;
@@ -81,7 +81,7 @@ internal sealed class WaypointProgress
         {
             _idle += _dt;
         }
-        (_route, _waypoint, _stand, _at, _step, _dt) = (stands.Rows, waypoint, stand, at, step, dt);
+        (_looked, _passed, _stand, _at, _step, _dt) = (true, passed, stand, at, step, dt);
 
         bool refused = level is NavRouteAnswer.No or NavRouteAnswer.Unsure;
         if (refused && ++_offLevel >= TicksOffLevel) Report(stands, level);

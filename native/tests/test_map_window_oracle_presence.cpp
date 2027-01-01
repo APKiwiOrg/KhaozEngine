@@ -3,6 +3,7 @@
 #include "map_window_oracle_windows.hpp"
 
 #include "map_open_folder.hpp"
+#include "worlddata/map/space_geometry.hpp"
 
 #include <doctest/doctest.h>
 
@@ -80,4 +81,51 @@ TEST_CASE("raw foliage support generates the plants in the window" *
     CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
     if (!export_only())
         CHECK(answer.compared[compared_kind::plants] > 0);
+}
+
+TEST_CASE("saved model and building geometry stays at its authored world position" *
+          doctest::test_suite("map_window_oracle_placed_geometry")) {
+    struct placed_vertex {
+        std::string_view surface;
+        std::int64_t x;
+        std::int64_t z;
+    };
+    constexpr std::array points{placed_vertex{"a/ceiling", 2836958, -4362716},
+                                placed_vertex{"prefab/a/Surface/deck%2Fdeck-support%2Ffloor", 2836958, -4362716},
+                                placed_vertex{"b/ceiling", 13561549, -4905674}};
+    constexpr std::int64_t coordinate_grid = 1'048'576;
+    const auto map = map_trace::opened(open_map::from_file("fixtures/map/maps/yard/whole.json"));
+    const auto generation = capture_fixture(*map, "yard");
+    const khaoz::fp::FpScope fp;
+    for (const auto& point : points) {
+        CAPTURE(point.surface);
+        exact_xz expected;
+        REQUIRE(exact_value::make(point.x, coordinate_grid, expected.x) == exact_status::ok);
+        REQUIRE(exact_value::make(point.z, coordinate_grid, expected.z) == exact_status::ok);
+        const auto x = expected.x.to_single(), z = expected.z.to_single();
+        const auto scope = scope_for(x - .25F, z - .25F, x + .25F, z + .25F, scene_channels::terrain);
+        const auto check = [&](const scene_acquisition_result& acquired) {
+            REQUIRE(acquired.status == scoped_scene_status::complete_for_scope);
+            REQUIRE(acquired.scene);
+            const auto view = acquired.scene->surface_view();
+            const auto* floor = view.surface(point.surface);
+            if (!floor) {
+                FAIL("Missing authored building surface " << point.surface);
+                return;
+            }
+            REQUIRE(view.patch({point.surface, 0, 0}).payload);
+            const auto placement = pose_for(floor->pose);
+            const auto vertex = surface_vertex(fp, floor->ground.frame, pose_ptr(placement), {1, 1, 1});
+            if (const auto* actual = std::get_if<exact_xz>(&vertex)) {
+                CHECK(actual->x == expected.x);
+                CHECK(actual->z == expected.z);
+            } else {
+                FAIL("Authored building vertex could not be placed");
+            }
+        };
+        CAPTURE("narrow");
+        check(narrow_scene(*map, generation, scope));
+        CAPTURE("whole");
+        check(whole_scene(*map, generation, scope));
+    }
 }

@@ -106,6 +106,10 @@ The slanted soft-outline case crosses three patch joins on a diagonal, with an u
 posed floor. The broad window and each join window must contain actual fractional blend values
 from multiple patches. The comparison checks the bits of those values.
 
+The placed-geometry cases require the exact world points from the saved transforms for a
+turned and scaled building, a model's attached support floor and an unpacked building.
+These coordinates are fixed independently of prefab expansion.
+
 The test measures the box of the painted thing from its posed parts. An unpacked paint surface
 and the topology records it names or that name it form one thing. Remove only the eligible
 omitted paint from the whole answer and require an exact mesh match. The report counts affected faces that are cut, touching, held with no emitted triangle, or

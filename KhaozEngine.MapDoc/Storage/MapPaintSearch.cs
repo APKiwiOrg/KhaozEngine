@@ -19,13 +19,18 @@ internal readonly record struct MapPaintSearch(MapSurfaceScope Window, MapEffect
     internal static string? TargetId(MapSurfaceRef surface) =>
         surface.Role == MapSurfaceRole.PaintOverride ? surface.PaintTargetSurfaceId : null;
 
+    internal static double WorldCell(MapSurfaceRef target, MapEffectiveTransform? pose) =>
+        target.Frame.CellUnitMetres.Exact().ToDouble() * (pose?.Scale ?? 1);
+
+    internal static long Margin(double worldCell) =>
+        checked((long)Math.Max(1, Math.Ceiling(MapPartialPaintCompiler.OutlineSearchReachMetres / worldCell)));
+
     internal static MapCellRect Cells(MapExactRect window, MapSurfaceRef paint, MapSurfaceRef target,
         MapEffectiveTransform? paintPose = null, MapEffectiveTransform? targetPose = null)
     {
         var local = targetPose is { } targetPlaced
             ? MapComposedSurfaceSource.LocalRectangle(window.Corners(), targetPlaced) : window;
-        double cell = target.Frame.CellUnitMetres.Exact().ToDouble() * (targetPose?.Scale ?? 1);
-        long margin = checked((long)Math.Max(1, Math.Ceiling(MapPartialPaintCompiler.OutlineSearchReachMetres / cell)));
+        long margin = Margin(WorldCell(target, targetPose));
         var halo = MapSurfaceRanges.World(MapSurfaceRanges.Cells(local, target.Frame, margin), target.Frame);
         if (paintPose is not { } paintPlaced || paintPose == targetPose)
             return MapSurfaceRanges.CoveringCells(halo, paint.Frame);

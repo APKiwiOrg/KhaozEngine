@@ -151,7 +151,8 @@ class scene_capture {
         foliage.finish();
         if (root_.foliage())
             output_.foliage_source_ = scene_value(foliage::foliage_pack_source::open(output_.lease_));
-        output_.spatial_.build(output_.ordered_);
+        output_.paint_.finish(output_, scan_);
+        output_.spatial_.build(output_.ordered_, output_.paint_.bounds());
     }
 
   private:

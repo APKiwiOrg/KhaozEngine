@@ -10,6 +10,7 @@ namespace {
 
 struct scene_geometry_backing {
     std::shared_ptr<const scene_generation> source;
+    std::vector<scene_paint_descriptor> paint_descriptors;
     std::vector<scene_native_patch> payloads;
     std::vector<effective_authored_patch> patches;
 };
@@ -71,8 +72,12 @@ scene_effective_input make_scene_effective_input(const std::shared_ptr<const sce
             append_surface(*surface);
         else
             reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Surfaces"));
+    // The sealed context borrows these surface IDs alongside the patch data.
+    backing->geometry->paint_descriptors = std::move(paint.descriptors);
     backing->geometry->payloads.reserve(backing->geometry->payloads.size() + paint.patches.size());
-    for (const auto* surface : paint.descriptors) {
+    for (const auto& descriptor : backing->geometry->paint_descriptors) {
+        const auto* generated = std::get_if<root_surface>(&descriptor);
+        const auto* surface = generated ? generated : std::get<const root_surface*>(descriptor);
         if (!surface->id)
             reject(refusal(refusal_reason::schema_value_required).field_path("Surface.Id"));
         if (seen_surfaces.insert(*surface->id).second)

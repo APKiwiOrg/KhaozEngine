@@ -127,6 +127,7 @@ public sealed class MapSceneSource
                     (input.BuildingIntent?.RoofLinks.Count ?? 0) + (input.BuildingIntent?.RoofGroups.Count ?? 0) + (prepaidWater ? 0 : input.Water?.Bodies.Count ?? 0);
                 if (DemandDiagnostics.Check(scan, "MapSceneSource.OwnerRows", "MaxMetadataRows", scan.MetadataRows, prospective, scan.Limits.MaxMetadataRows, prospective > scan.Limits.MaxMetadataRows - scan.MetadataRows, CapacityDemandLifetime.Inventory, allowanceSource: scan.Limits)) throw new MapSceneCapacityException(nameof(MapSceneLimits.MaxMetadataRows), scan.MetadataRows + prospective, scan.Limits.MaxMetadataRows);
                 var expanded = MapEffectiveResolutionKernel.Enumerate(input, assets, metadataOnly: true);
+                MapScenePaintOrigin? paintOrigin = null;
                 var ownerRows = new List<MapSceneResourceKey>();
                 MapBox3? groupBounds = null;
                 foreach (var child in expanded.Children)
@@ -141,7 +142,12 @@ public sealed class MapSceneSource
                     var key = Key(child.Key);
                     var pose = expanded.Transforms.GetValueOrDefault(MapEffectiveContext.Key(child.Key.Kind, child.Key.Key), new(0, 0, 0, 0, 1));
                     poses.TryAdd(MapEffectiveContext.Key(child.Key.Kind, child.Key.Key), pose);
-                    if (child is MapPrefabSurfaceChild surfaceChild) paint.Add(id, surfaceChild, pose, scan);
+                    if (child is MapPrefabSurfaceChild surfaceChild)
+                    {
+                        var original = surfaceChild.Surface.Role == MapSurfaceRole.PaintOverride
+                            ? (paintOrigin ??= new(input, assets)).Patches(surfaceChild) : null;
+                        paint.Add(id, surfaceChild, pose, original, scan);
+                    }
                     var bounds = MapSceneResourceBounds.Child(child, pose, assets, shapes);
                     if (bounds is { } b) groupBounds = groupBounds?.Union(b) ?? b;
                     AddRow(key, bounds, child, pose);
@@ -283,9 +289,10 @@ public sealed class MapSceneSource
             });
             foliageMetadata.Finish();
             scan.RetainBytes(checked(40L * (root.Foliage?.Layers.Sum(l => (long)l.Chunks.Count) ?? 0)));
+            paint.Finish(nativeRefs, nativeEntries, transformsByKey, scan);
             var data = new MapSceneData(generation, manifestDigest, source.SceneDirectory, assets, scan.Limits, native, source.Tiles.TileSize,
                 root.Bounds.MinX, root.Bounds.MinZ, root.Bounds.MaxX, root.Bounds.MaxZ, rootDigest, owners, producing,
-                dependenciesByOwner, metadata, new(metadata), Array.AsReadOnly(requiredAssets.Order(StringComparer.Ordinal).ToArray()),
+                dependenciesByOwner, metadata, new(metadata, paint.Envelope), Array.AsReadOnly(requiredAssets.Order(StringComparer.Ordinal).ToArray()),
                 foliage, foliageStorage, root.Foliage, scan.Work(true), root.BuildingIntent?.Roofs ?? [], roofs, root.BuildingIntent?.Storeys ?? [],
                 nativeEntries, Array.AsReadOnly(nativeTransforms), dependencyEdges, foliageMetadata, paint);
             return new(MapSceneSourceStatus.Ready, new(data), scan.Work(true));

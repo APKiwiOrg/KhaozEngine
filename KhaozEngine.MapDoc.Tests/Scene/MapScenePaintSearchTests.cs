@@ -5,6 +5,7 @@ using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Foliage;
+using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Storage;
@@ -38,13 +39,27 @@ public sealed class MapScenePaintSearchTests
         Assert.Equal(found, acquired.Surfaces.Patches.Keys.Any(key => key.SurfaceId == paint));
     }
 
-    [Fact]
-    public void AnOutsideBuilding_ContributesItsPaintWithNoRoomWallOrFloor()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOutsideBuilding_ContributesItsPaintWithNoRoomWallOrFloor(bool replaced)
     {
         var fixture = PrefabFixtures.WithOutsidePaint();
+        if (replaced)
+        {
+            var definition = (MapPrefabSurfaceChild)fixture.Assets.GetPrefab("hut").Children.Single(child => child.Key.Key == "paint");
+            var patch = definition.Patches.Single();
+            Array.Fill(patch.Cells, patch.Cells[0] with { Underlay = 9 });
+            var instance = fixture.Document.Prefabs!.Instances.Single() with
+            {
+                Overrides = [new MapPrefabReplaceOverride(definition.Key, definition)],
+            };
+            fixture.Document.Prefabs = new(1, 1, [instance], []);
+        }
         var window = Open(fixture.Document, fixture.Assets, 0, -2, 1.2f, -.5f);
         var whole = Open(fixture.Document, fixture.Assets, 0, -16, 16, 0);
-        Assert.Contains(window.Surfaces.Patches.Keys, key => key.SurfaceId == "a/paint");
+        var paint = window.Surfaces.Patches[new("a/paint", 0, 0)];
+        Assert.Equal((ushort)(replaced ? 9 : 7), paint.Cells[0].Underlay);
         Assert.DoesNotContain(window.Surfaces.Patches.Keys, key => key.SurfaceId is "a/floor" or "a/ceiling");
         Assert.DoesNotContain(window.SurfaceView.Witness.Records, record => record.Id.StartsWith("a/", StringComparison.Ordinal));
         Assert.Contains(whole.SurfaceView.Witness.Records, record => record.Id == "a/room");
@@ -102,6 +117,61 @@ public sealed class MapScenePaintSearchTests
         var refusal = Assert.Throws<MapSceneCapacityException>(() => source.Data.Paint.Bring(source.Data, input, windows, scope,
             new HashSet<string>(), new HashSet<string> { "ground" }, admission));
         Assert.Equal(new MapSceneCapacity("MaxSelectedResources", 1, 0), refusal.Capacity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IndexedPaint_MatchesAnExhaustiveWindowSearch(bool turned)
+    {
+        var random = new Random(2601);
+        var painter = PrefabFixtures.Surface("painter", MapSurfaceRole.PaintOverride);
+        var floor = PrefabFixtures.Surface("ground", MapSurfaceRole.SupportFloor);
+        var units = new MapRational[] { new(1, 8), new(1, 4), new(1, 2), new(1, 1), new(2, 1), new(4, 1) };
+        var patches = new List<(MapSceneResourceKey Key, MapCellRect Cells, MapSurfaceRef Painter, MapSurfaceRef Target,
+            MapEffectiveTransform? PaintPose, MapEffectiveTransform? TargetPose, MapScenePaintBounds Bounds)>();
+        Add(new(0, 0, 8, 8), painter with { Frame = painter.Frame with { CellUnitMetres = units[0] } },
+            floor with { Frame = floor.Frame with { CellUnitMetres = units[0] } }, new(1.15, 0, 0, 0, 1), null);
+        for (int i = 0; i < 48; i++)
+        {
+            int x = random.Next(-6, 6), z = random.Next(-6, 6);
+            Add(new(x, z, x + random.Next(1, 5), z + random.Next(1, 5)),
+                painter with { Frame = painter.Frame with { CellUnitMetres = units[i % units.Length] } },
+                floor with { Frame = floor.Frame with { CellUnitMetres = units[(i + 3) % units.Length] } },
+                i % 3 == 0 ? null : Pose(), i % 4 == 0 ? null : Pose());
+        }
+        var rows = patches.ToDictionary(row => row.Key);
+        MapBox3? Bounds(MapSceneResourceKey key) => rows[key].Bounds.Box;
+        var index = new MapSceneSpatialIndex(patches.Select(row => new MapSceneResourceMetadata(row.Key, default,
+            MapSceneResourceBounds.Rectangle(row.Cells, row.Painter.Frame, row.PaintPose ?? new(0, 0, 0, 0, 1)), "")).ToArray(), Bounds);
+        int hitCount = Compare(.75f, -.75f, 1, -.25f);
+        Assert.True(hitCount > 0);
+        for (int i = 0; i < 24; i++)
+        {
+            float x = random.Next(-30, 30) + .25f, z = random.Next(-30, 30) + .125f;
+            hitCount += Compare(x, z, x + random.Next(1, 35), z + random.Next(1, 35));
+        }
+        Assert.True(hitCount > 5);
+
+        MapEffectiveTransform Pose() => new(random.Next(-32, 32) + .125, 0, random.Next(-32, 32) + .25,
+            turned ? random.Next(-4, 5) * .2375 : 0, Math.ScaleB(1, random.Next(-2, 3)));
+        void Add(MapCellRect cells, MapSurfaceRef paint, MapSurfaceRef target, MapEffectiveTransform? paintPose, MapEffectiveTransform? targetPose) =>
+            patches.Add((new("Patch", $"{patches.Count:D3}"), cells, paint, target, paintPose, targetPose,
+                MapScenePaintBounds.Around(cells, paint, target, paintPose, targetPose)));
+        int Compare(float minX, float minZ, float maxX, float maxZ)
+        {
+            MapExactRect window = new(MapExactValue.FromSingle(minX), MapExactValue.FromSingle(minZ),
+                MapExactValue.FromSingle(maxX), MapExactValue.FromSingle(maxZ));
+            bool Matches(MapSceneResourceKey key)
+            {
+                var row = rows[key];
+                return MapPaintSearch.Cells(window, row.Painter, row.Target, row.PaintPose, row.TargetPose).Overlaps(row.Cells);
+            }
+            var expected = patches.Select(p => p.Key).Where(Matches).ToArray();
+            var search = MapScenePaintBounds.Query(window, turned);
+            Assert.Equal(expected, index.Query(search, out _, candidateBounds: Bounds).Where(Matches));
+            return expected.Length;
+        }
     }
 
     static MapScopedScene Open(MapDocument document, MapAssetClosure assets, float minX, float minZ, float maxX, float maxZ)

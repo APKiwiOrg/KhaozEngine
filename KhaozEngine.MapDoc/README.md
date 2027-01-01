@@ -3096,9 +3096,11 @@ faces and 67,108,864 prepared bytes before work. Point-query limits remain 256 p
 64 intersections, 32 page reads, 64 record reads and depth 8. Explicit `MapQueryLimits` propagate through
 nested native acquisition, dependency closure and retained foliage, water, cluster and membership scopes.
 
-Scene windows also search for standalone and generated paint in the lattice of the painted floor. The margin is at least
-one target cell and covers 0.3125 m after scaling. The search supplements paint for floors already held by the scene.
-The same search serves the main window and foliage seats. It adds no owner closure, topology records or other patches.
+Scene windows use the spatial index to find nearby standalone and generated paint. Capture widens each paint patch's
+world box by the reach of its target floor. A turned search also widens the query for its two enclosing rectangles.
+The exact test uses at least one target cell and covers 0.3125 m after scaling. It supplements paint for held floors.
+Selected generated paint uses geometry from the original prefab or instance override. A model support resource can
+supply the target floor. The pass adds paint geometry alone for the main window and foliage seats.
 
 The prepared-byte allowance bounds live workspace, unique retained inventory and applicable borrowed inputs.
 It models owned storage, not cumulative allocation, CLR heap or RSS. Temporaries end at their last consumer.

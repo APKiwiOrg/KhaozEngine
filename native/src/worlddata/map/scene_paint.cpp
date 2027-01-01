@@ -1,101 +1,93 @@
 #include "scene_paint.hpp"
 
 #include "answer_errors.hpp"
-#include "paint_window_search.hpp"
+#include "effective_children.hpp"
 #include "patch_storage.hpp"
+#include "prefab_asset.hpp"
 #include "scene_capture_checks.hpp"
 #include "scene_demand.hpp"
 #include "scene_metadata_bytes.hpp"
 #include "scene_surface_admission.hpp"
+#include "support_payload.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <set>
 
 namespace khaoz::worlddata::map {
-
-void scene_paint_catalog::add(std::string_view owner, const prefab_surface_child& child,
-                              const effective_transform& pose, scene_scan& scan) {
-    const auto& surface = child.surface;
-    require(scan.retain_bytes(192 + owner.size() + surface.id.size() +
-                              surface.paint_target_surface_id.value_or("").size()));
-    if (!storage_)
-        storage_.emplace();
-    auto& memory = *storage_;
-    root_surface row{};
-    row.id = surface.id;
-    const auto& frame = surface.frame;
-    row.frame = root_frame{{frame.cell_unit.numerator, frame.cell_unit.denominator},
-                           {frame.height_unit.numerator, frame.height_unit.denominator},
-                           static_cast<std::int64_t>(frame.row_direction == "NegativeZ" ? row_direction::negative_z
-                                                                                        : row_direction::positive_z),
-                           0};
-    row.role = static_cast<std::uint8_t>(surface.role == "PaintOverride" ? surface_role::paint_override
-                                         : surface.role == "Ceiling"     ? surface_role::ceiling
-                                                                         : surface_role::support_floor);
-    row.presence_policy = static_cast<std::uint8_t>(
-        surface.presence_policy == "Native" ? presence_policy::native : presence_policy::legacy_tile_world);
-    row.paint_priority = surface.paint_priority;
-    if (surface.paint_target_surface_id)
-        row.paint_target_surface_id = *surface.paint_target_surface_id;
-    const auto id = memory.own(surface.id);
-    floor added{std::move(row), {"Surface", id, pose, {}}, memory.own(owner), {}, !child.patches.empty()};
-    if (surface.role == "PaintOverride") {
-        added.patches.reserve(child.patches.size());
-        for (const auto& patch : child.patches) {
-            auto view = patch.data();
-            require(scan.retain_bytes(256 + view.heights.size_bytes() + view.cells.size_bytes() +
-                                      view.presence.size_bytes() + view.edge_subdivisions.size_bytes()));
-            view.key.surface_id = id;
-            view.heights = memory.copy(view.heights);
-            view.cells = memory.copy(view.cells);
-            view.presence = memory.copy(view.presence);
-            view.edge_subdivisions = memory.copy(view.edge_subdivisions);
-            view.records = {};
-            view.corner_dependencies = {};
-            added.patches.push_back(patch_storage::retain_view(view));
-        }
-    }
-    floors_.emplace(id, std::move(added));
-}
-
 namespace {
 
-struct floor_ref {
-    const root_surface* surface;
-    std::string_view id;
-    ground_frame frame;
-    const standalone_transform* pose;
+constexpr auto paint_role = static_cast<std::uint8_t>(surface_role::paint_override);
 
-    [[nodiscard]] paint_search_frame search() const noexcept {
-        if (!pose)
-            return {frame, {}};
-        const auto& p = pose->pose;
-        return {frame, space_pose{p.x, p.y, p.z, p.yaw_radians, p.scale}};
-    }
+bool is_paint(const prefab_surface_child& child) noexcept { return child.surface.role == "PaintOverride"; }
+
+const prefab_surface_child* surface_value(const prefab_child* child) noexcept {
+    return child ? std::get_if<prefab_surface_child>(&child->value) : nullptr;
+}
+
+struct floor_ref {
+    const root_surface* native_row;
+    const scene_paint_catalog::floor* generated;
+    std::string_view id;
+    paint_search_frame search;
 };
 
-floor_ref generated_ref(const scene_paint_catalog::floor& floor) {
-    if (!floor.surface.frame)
-        reject(refusal(refusal_reason::schema_value_required).surface_id(floor.transform.owner_id).field_path("Frame"));
-    const auto& row = *floor.surface.frame;
-    return {&floor.surface,
-            floor.transform.owner_id,
-            {{{row.cell_unit.numerator, row.cell_unit.denominator},
-              {row.height_unit.numerator, row.height_unit.denominator},
-              static_cast<row_direction>(row.row_direction)},
-             0},
-            &floor.transform};
+floor_ref generated_ref(const scene_generation& source, const scene_paint_catalog::floor& floor) {
+    const auto& frame = floor.original->frame;
+    const ground_frame lattice{
+        {{frame.cell_unit.numerator, frame.cell_unit.denominator},
+         {frame.height_unit.numerator, frame.height_unit.denominator},
+         frame.row_direction == "NegativeZ" ? row_direction::negative_z : row_direction::positive_z},
+        0};
+    const auto id = floor.row->key.id;
+    const auto pose = source.contents().poses.find({"Surface", id});
+    if (pose == source.contents().poses.end())
+        reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Transform"));
+    const auto& p = pose->second;
+    return {nullptr, &floor, id, {lattice, space_pose{p.x, p.y, p.z, p.yaw_radians, p.scale}}};
 }
 
 floor_ref native_ref(const scene_generation& source, const map_surface& floor) noexcept {
     const auto at = source.native().poses.find({"Surface", floor.ground.id});
-    return {floor.row, floor.ground.id, floor.ground.frame, at != source.native().poses.end() ? at->second : nullptr};
+    std::optional<space_pose> pose;
+    if (at != source.native().poses.end()) {
+        const auto& p = at->second->pose;
+        pose = space_pose{p.x, p.y, p.z, p.yaw_radians, p.scale};
+    }
+    return {floor.row, nullptr, floor.ground.id, {floor.ground.frame, pose}};
 }
 
-struct paint_patch {
-    floor_ref paint;
-    floor_ref target;
-    const surface_patch* payload;
+std::optional<floor_ref> target_ref(const scene_generation& source, std::string_view id) {
+    if (const auto* native = source.lease().surface(id))
+        return native_ref(source, *native);
+    const auto& floors = source.paint().floors();
+    const auto floor = floors.find(id);
+    if (floor != floors.end())
+        return generated_ref(source, floor->second);
+    return std::nullopt;
+}
+
+root_surface describe_generated(const floor_ref& row) {
+    root_surface surface{};
+    surface.id = row.id;
+    const auto& frame = row.search.frame.lattice;
+    surface.frame = root_frame{{frame.cell_unit_metres.numerator, frame.cell_unit_metres.denominator},
+                               {frame.height_unit_metres.numerator, frame.height_unit_metres.denominator},
+                               static_cast<std::int64_t>(frame.rows),
+                               0};
+    surface.role = paint_role;
+    surface.presence_policy = static_cast<std::uint8_t>(row.generated->original->presence_policy == "Native"
+                                                            ? presence_policy::native
+                                                            : presence_policy::legacy_tile_world);
+    surface.paint_priority = row.generated->original->paint_priority;
+    surface.paint_target_surface_id = row.generated->target;
+    return surface;
+}
+
+struct wanted_patch {
+    floor_ref painter;
+    std::string_view target;
+    const surface_patch* original;
 };
 
 struct bare_paint {
@@ -104,94 +96,267 @@ struct bare_paint {
     surface_patch geometry;
 };
 
+std::shared_ptr<const surface_patch> paint_geometry(std::shared_ptr<const surface_patch> original, patch_key_view key,
+                                                    scene_acquisition_admission::workspace* workspace,
+                                                    std::uint64_t& retained_bytes) {
+    constexpr std::uint64_t retained = 768;
+    std::shared_ptr<const scene_acquisition_admission::retention> ownership;
+    if (workspace) {
+        auto construction = workspace->subscope();
+        construction.reserve(retained);
+        ownership = construction.publish(retained);
+        retained_bytes += retained;
+    }
+    auto geometry = original->data();
+    geometry.key = key;
+    geometry.records = {};
+    geometry.corner_dependencies = {};
+    const auto backing = std::make_shared<const bare_paint>(
+        bare_paint{std::move(ownership), std::move(original), patch_storage::retain_view(geometry)});
+    return {backing, &backing->geometry};
+}
+
 } // namespace
+
+const prefab_surface_child* scene_paint_catalog::local_surface(const effective_child& child, const scene_owner& owner,
+                                                               const verified_assets& assets) {
+    if (!owner.instance || !child.definition)
+        return nullptr;
+    const auto& instance = *owner.instance;
+    if (!instance.overrides.empty()) {
+        auto [row, fresh] = overrides_.try_emplace(&instance);
+        if (fresh)
+            for (const auto& value : instance.overrides) {
+                const auto* replacement = std::get_if<prefab_replace_override>(&value.value);
+                const auto* addition = std::get_if<prefab_add_override>(&value.value);
+                if (replacement || addition)
+                    if (const auto* surface =
+                            surface_value(replacement ? replacement->value.get() : addition->value.get()))
+                        row->second.insert_or_assign(value.child.key, surface);
+            }
+        if (const auto changed = row->second.find(child.definition->key.key); changed != row->second.end())
+            return changed->second;
+    }
+    const auto* prefab = assets.find_prefab(instance.resource_id);
+    if (!prefab)
+        return nullptr;
+    auto [row, fresh] = base_sources_.try_emplace(prefab);
+    if (fresh)
+        for (const auto& definition : prefab->children)
+            if (const auto* surface = surface_value(&definition))
+                row->second.emplace(definition.key.key, surface);
+    const auto original = row->second.find(child.definition->key.key);
+    return original == row->second.end() ? nullptr : original->second;
+}
+
+void scene_paint_catalog::add(const scene_resource& row, const prefab_surface_child& world,
+                              const effective_child& child, const scene_owner& owner, const verified_assets& assets,
+                              scene_owners& names, scene_scan& scan) {
+    if (world.patches.empty())
+        return;
+    const auto bad = [&] {
+        reject(refusal(refusal_reason::reference_missing).surface_id(row.key.id).field_path("PaintSource"));
+    };
+    const auto painting = is_paint(world);
+    require(scan.retain_bytes(96 + (painting ? 48 * world.patches.size() : 0)));
+    const prefab_surface* original_ref = nullptr;
+    std::vector<patch> patches;
+    if (const auto* support = child.support) {
+        auto [at, fresh] = supports_.try_emplace(support);
+        auto& origins = at->second;
+        if (fresh) {
+            require(scan.scratch(64 * (support->patches.size() + support->surfaces.size())));
+            for (const auto& patch : support->patches)
+                origins.patches.emplace(patch.data().heights.data(), &patch);
+            for (const auto& floor : support->surfaces)
+                origins.surfaces.emplace(floor.id, &floor);
+        }
+        for (const auto& patch : world.patches) {
+            const auto found = origins.patches.find(patch.data().heights.data());
+            if (found == origins.patches.end())
+                bad();
+            const auto surface = origins.surfaces.find(found->second->data().key.surface_id);
+            if (surface == origins.surfaces.end())
+                bad();
+            original_ref = surface->second;
+            if (painting)
+                patches.push_back({found->second, {}});
+        }
+    } else {
+        const auto* local = local_surface(child, owner, assets);
+        if (!local)
+            bad();
+        original_ref = &local->surface;
+        if (painting) {
+            auto [at, fresh] = local_patches_.try_emplace(local);
+            if (fresh) {
+                require(scan.scratch(64 * local->patches.size()));
+                for (const auto& original : local->patches) {
+                    const auto key = original.data().key;
+                    at->second.emplace(std::pair(key.slot_x, key.slot_z), &original);
+                }
+            }
+            for (const auto& patch : world.patches) {
+                const auto key = patch.data().key;
+                const auto found = at->second.find({key.slot_x, key.slot_z});
+                if (found == at->second.end())
+                    bad();
+                patches.push_back({found->second, {}});
+            }
+        }
+    }
+    const auto target =
+        world.surface.paint_target_surface_id ? names.text(*world.surface.paint_target_surface_id) : std::string_view{};
+    floors_.emplace(row.key.id, floor{&row, original_ref, target, std::move(patches)});
+}
+
+void scene_paint_catalog::finish(const scene_generation& source, scene_scan& scan) {
+    base_sources_.clear();
+    overrides_.clear();
+    local_patches_.clear();
+    supports_.clear();
+    for (auto& [id, floor] : floors_) {
+        if (floor.patches.empty() || floor.target.empty())
+            continue;
+        const auto target = target_ref(source, floor.target);
+        if (!target) {
+            floor.patches.clear();
+            continue;
+        }
+        const auto paint = generated_ref(source, floor);
+        for (auto& patch : floor.patches) {
+            surface_slot_rect cells{};
+            require(patch_cells(patch.geometry->data(), cells));
+            patch.bounds = painted_patch_box(cells, paint.search, target->search);
+        }
+        has_paint_ = true;
+        turned_ |= turned_paint_search(paint.search, target->search);
+    }
+    for (const auto& [id, entry] : source.native().patches) {
+        const auto* surface = source.lease().surface(entry->key.surface_id);
+        if (!surface || surface->ground.role != paint_role || !surface->row->paint_target_surface_id)
+            continue;
+        const auto target = target_ref(source, *surface->row->paint_target_surface_id);
+        if (!target)
+            continue;
+        require(scan.retain_bytes(48));
+        const auto paint = native_ref(source, *surface);
+        native_.emplace(scene_dependency_key{"Patch", id},
+                        native_patch{surface, entry, painted_patch_box(entry->cells, paint.search, target->search)});
+        has_paint_ = true;
+        turned_ |= turned_paint_search(paint.search, target->search);
+    }
+}
+
+scene_row_bounds scene_paint_catalog::bounds() const noexcept {
+    return {this, [](const void* opaque, const scene_resource& row) -> std::optional<scene_box> {
+                const auto& index = *static_cast<const scene_paint_catalog*>(opaque);
+                if (row.key.kind == "Patch") {
+                    const auto at = index.native_.find(row.key);
+                    if (at != index.native_.end())
+                        return at->second.bounds.extent();
+                } else if (row.key.kind == "Surface") {
+                    const auto at = index.floors_.find(row.key.id);
+                    if (at == index.floors_.end() || at->second.patches.empty() || at->second.target.empty())
+                        return std::nullopt;
+                    const auto& patches = at->second.patches;
+                    auto box = patches.front().bounds.extent();
+                    for (const auto& patch : std::span(patches).subspan(1))
+                        box = scene_union(box, patch.bounds.extent());
+                    return box;
+                }
+                return std::nullopt;
+            }};
+}
 
 scene_paint_input find_scene_paint(const std::shared_ptr<const scene_generation>& source,
                                    const scene_demand_result& demand, const scene_scope& scope,
                                    const scene_native_input& native, scene_surface_admission& admission,
                                    scene_acquisition_admission::workspace* workspace) {
     scene_paint_input output;
-    auto* shared = admission.shared();
-    if (std::ranges::find(scope.surfaces.roles, surface_role::paint_override) == scope.surfaces.roles.end())
+    const auto& catalog = source->paint();
+    if (catalog.empty() ||
+        std::ranges::find(scope.surfaces.roles, surface_role::paint_override) == scope.surfaces.roles.end())
         return output;
-    const auto& generated = source->paint().floors();
-    const auto selected_owner = [&](std::string_view owner) {
+    auto* shared = admission.shared();
+    const auto owner_selected = [&](std::string_view owner) {
         return std::ranges::binary_search(demand.owners, owner, ordinal_less{});
     };
-    const auto target_of = [&](const root_surface& paint) -> std::optional<floor_ref> {
-        if (!paint.paint_target_surface_id)
-            return std::nullopt;
-        if (const auto* target = source->lease().surface(*paint.paint_target_surface_id)) {
-            const auto id = target->ground.id;
-            const auto held = std::ranges::lower_bound(native.patches, id, ordinal_less{}, [](const auto& patch) {
-                return patch.payload->data().key.surface_id;
-            });
-            if (held != native.patches.end() && held->payload->data().key.surface_id == id)
-                return native_ref(*source, *target);
-        }
-        const auto found = generated.find(*paint.paint_target_surface_id);
-        if (found != generated.end() && found->second.has_patches && selected_owner(found->second.owner))
-            return generated_ref(found->second);
-        return std::nullopt;
+    const auto target_held = [&](const floor_ref& target) {
+        if (target.generated)
+            return target.generated->row->owner && owner_selected(*target.generated->row->owner);
+        const auto found = std::ranges::lower_bound(native.patches, target.id, ordinal_less{}, [](const auto& patch) {
+            return patch.payload->data().key.surface_id;
+        });
+        return found != native.patches.end() && found->payload->data().key.surface_id == target.id;
     };
-    std::map<patch_key_view, paint_patch, surface_detail::key_less> requested;
-    const auto want = [&](patch_key_view key, floor_ref paint, floor_ref target, const surface_patch* payload) {
-        const auto at = std::ranges::lower_bound(native.patches, key, surface_detail::key_less{},
-                                                 [](const scene_native_patch& row) { return row.payload->data().key; });
-        if ((at != native.patches.end() && at->payload->data().key == key) || requested.contains(key))
+    std::map<patch_key_view, wanted_patch, surface_detail::key_less> wanted;
+    const auto want = [&](patch_key_view key, floor_ref painter, std::string_view target,
+                          const surface_patch* payload) {
+        const auto held =
+            std::ranges::lower_bound(native.patches, key, surface_detail::key_less{},
+                                     [](const scene_native_patch& row) { return row.payload->data().key; });
+        if ((held != native.patches.end() && held->payload->data().key == key) || wanted.contains(key))
             return;
         if (shared)
             shared->before_resource("Patch", scene_patch_id(key));
         if (workspace)
             workspace->reserve(256);
-        requested.emplace(key, paint_patch{paint, target, payload});
+        wanted.emplace(key, wanted_patch{painter, target, payload});
     };
-    for (const auto& floor : source->lease().picture().surfaces) {
-        if (floor.ground.role != static_cast<std::uint8_t>(surface_role::paint_override))
-            continue;
-        const auto target = target_of(*floor.row);
-        const auto entries = source->native().by_surface.find(floor.ground.id);
-        if (!target || entries == source->native().by_surface.end())
-            continue;
-        const auto paint = native_ref(*source, floor);
-        for (const auto& window : demand.windows) {
-            const auto cells = paint_search_cells(window, paint.search(), target->search());
-            for (const auto* entry : entries->second)
-                if (entry->cells.overlaps(cells))
-                    want(entry->key.view(), paint, *target, nullptr);
-        }
-    }
-    for (const auto& [id, floor] : generated) {
-        if (floor.patches.empty() || selected_owner(floor.owner))
-            continue;
-        const auto target = target_of(floor.surface);
-        if (!target)
-            continue;
-        const auto paint = generated_ref(floor);
-        for (const auto& window : demand.windows) {
-            const auto cells = paint_search_cells(window, paint.search(), target->search());
-            for (const auto& patch : floor.patches) {
-                surface_slot_rect patch_range;
-                require(patch_cells(patch.data(), patch_range));
+    for (const auto& window : demand.windows) {
+        const auto search = paint_index_window(window, catalog.turned());
+        std::uint64_t visits = 0;
+        const auto hits =
+            source->spatial().query(search, {nullptr, [](const void*, const scene_resource&) { return true; }},
+                                    std::numeric_limits<std::size_t>::max(), visits, catalog.bounds());
+        for (const auto key : hits) {
+            if (key.kind == "Patch") {
+                const auto& row = catalog.native().find(key)->second;
+                const auto target = target_ref(*source, row.surface->row->paint_target_surface_id.value_or(""));
+                if (!target || !target_held(*target))
+                    continue;
+                const auto paint = native_ref(*source, *row.surface);
+                if (row.entry->cells.overlaps(paint_search_cells(window, paint.search, target->search)))
+                    want(row.entry->key.view(), paint, target->id, nullptr);
+                continue;
+            }
+            const auto& row = catalog.floors().find(key.id)->second;
+            if (row.row->owner && owner_selected(*row.row->owner))
+                continue;
+            const auto target = target_ref(*source, row.target);
+            if (!target || !target_held(*target))
+                continue;
+            const auto paint = generated_ref(*source, row);
+            const auto cells = paint_search_cells(window, paint.search, target->search);
+            for (const auto& patch : row.patches) {
+                if (!touches(search, patch.bounds.extent()))
+                    continue;
+                const auto& data = patch.geometry->data();
+                surface_slot_rect patch_range{};
+                require(patch_cells(data, patch_range));
                 if (patch_range.overlaps(cells))
-                    want(patch.data().key, paint, *target, &patch);
+                    want({paint.id, data.key.slot_x, data.key.slot_z}, paint, target->id, patch.geometry);
             }
         }
     }
-    std::set<std::string_view, ordinal_less> declared;
-    const auto describe = [&](floor_ref row) {
-        if (!declared.insert(row.id).second)
-            return;
-        output.descriptors.push_back(row.surface);
-        if (row.pose)
-            output.transforms.push_back(*row.pose);
-    };
+
+    std::set<std::string_view, ordinal_less> described;
     std::unique_ptr<surface_session> reader;
-    for (const auto& [key, row] : requested) {
-        admission.before_paint_target(row.target.id);
-        describe(row.paint);
-        if (row.payload) {
-            output.patches.push_back({{}, {source, row.payload}, {}});
+    for (const auto& [key, row] : wanted) {
+        admission.before_paint_target(row.target);
+        if (described.insert(row.painter.id).second) {
+            if (row.painter.native_row)
+                output.descriptors.push_back(row.painter.native_row);
+            else
+                output.descriptors.emplace_back(describe_generated(row.painter));
+            if (const auto& p = row.painter.search.pose)
+                output.transforms.push_back(
+                    {"Surface", row.painter.id, {p->x, p->y, p->z, p->yaw_radians, p->scale}, {}});
+        }
+        if (row.original) {
+            auto patch = paint_geometry({source, row.original}, key, workspace, output.retained_payload_bytes);
+            output.patches.push_back({{}, std::move(patch), {}});
             continue;
         }
         if (!reader) {
@@ -206,21 +371,9 @@ scene_paint_input find_scene_paint(const std::shared_ptr<const scene_generation>
         auto hold = shared ? shared->retain_patch(*source->lease().picture().root, *read.patch)
                            : scene_acquisition_admission::patch_hold{};
         output.retained_payload_bytes += hold.charged_bytes;
-        auto geometry = read.patch->data();
-        if (!geometry.records.empty() || !geometry.corner_dependencies.empty()) {
-            constexpr std::uint64_t retained = 768;
-            std::shared_ptr<const scene_acquisition_admission::retention> ownership;
-            if (workspace) {
-                auto construction = workspace->subscope();
-                construction.reserve(retained);
-                ownership = construction.publish(retained);
-                output.retained_payload_bytes += retained;
-            }
-            geometry.records = {};
-            geometry.corner_dependencies = {};
-            const auto backing = std::make_shared<const bare_paint>(
-                bare_paint{std::move(ownership), std::move(read.patch), patch_storage::retain_view(geometry)});
-            read.patch = {backing, &backing->geometry};
+        const auto& data = read.patch->data();
+        if (!data.records.empty() || !data.corner_dependencies.empty()) {
+            read.patch = paint_geometry(std::move(read.patch), key, workspace, output.retained_payload_bytes);
             read.semantic_sha256.clear();
         }
         output.patches.push_back({std::move(hold.ownership), std::move(read.patch), std::move(read.semantic_sha256)});

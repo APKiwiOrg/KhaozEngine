@@ -1,3 +1,4 @@
+#include "map_ground_trace.hpp"
 #include "map_open_folder.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "map_scene_window_trace.hpp"
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <iterator>
 #include <memory>
@@ -389,4 +391,88 @@ TEST_CASE("a supplemental painter admits its patch before its paint target" *
     CHECK(detail.budget().view() == "MaxSelectedResources");
     CHECK(detail.actual_count() == 1);
     CHECK(detail.limit() == 0);
+}
+
+TEST_CASE("the paint index matches an exhaustive search of varied lattices and poses" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    struct geometry {
+        surface_slot_rect cells;
+        paint_search_frame painter;
+        paint_search_frame target;
+        paint_search_box bounds;
+    };
+    constexpr std::array<lattice_unit, 6> units{{{1, 8}, {1, 4}, {1, 2}, {1, 1}, {2, 1}, {4, 1}}};
+    for (const bool turned : {false, true}) {
+        CAPTURE(turned);
+        map_ground_tests::random_source random(2601, 0);
+        const auto number = [&](int begin, int end) { return begin + random.below(end - begin + 1); };
+        const auto frame = [&](std::size_t i) {
+            return ground_frame{{units[i % units.size()], {1, 100}, row_direction::negative_z}, 0};
+        };
+        const auto pose = [&]() -> space_pose {
+            return {number(-32, 31) + .125, 0, number(-32, 31) + .25, turned ? number(-4, 4) * .2375 : 0,
+                    std::ldexp(1.0, number(-2, 2))};
+        };
+        std::vector<geometry> patches;
+        const auto add = [&](surface_slot_rect cells, paint_search_frame paint, paint_search_frame target) {
+            patches.push_back({cells, paint, target, painted_patch_box(cells, paint, target)});
+        };
+        add({0, 0, 8, 8}, {frame(0), space_pose{1.15, 0, 0, 0, 1}}, {frame(0), {}});
+        for (std::size_t i = 0; i < 48; ++i) {
+            const auto x = number(-6, 5), z = number(-6, 5);
+            add({x, z, x + number(1, 4), z + number(1, 4)},
+                {frame(i), i % 3 == 0 ? std::nullopt : std::optional(pose())},
+                {frame(i + 3), i % 4 == 0 ? std::nullopt : std::optional(pose())});
+        }
+        std::vector<std::string> names;
+        std::vector<scene_resource> rows;
+        std::vector<const scene_resource*> indexed;
+        names.reserve(patches.size());
+        rows.reserve(patches.size());
+        indexed.reserve(patches.size());
+        for (std::size_t i = 0; i < patches.size(); ++i) {
+            names.push_back(std::to_string(i));
+            rows.push_back({{"Patch", names.back()}, {}, patches[i].bounds.extent(), {}, {}, {}});
+            indexed.push_back(&rows.back());
+        }
+        const auto shape = [](const void* context, const scene_resource& row) -> std::optional<scene_box> {
+            return static_cast<const std::vector<geometry>*>(context)
+                ->at(std::stoul(std::string(row.key.id)))
+                .bounds.extent();
+        };
+        const scene_row_bounds envelopes{&patches, shape};
+        scene_spatial_index index;
+        index.build(indexed, envelopes);
+        const auto compare = [&](float_xz low, float_xz high) {
+            membership_rect window{};
+            REQUIRE(scope_rectangle(paint_scope(low, high).surfaces, window) == exact_status::ok);
+            const auto matches = [&](scene_dependency_key key) {
+                const auto& patch = patches.at(std::stoul(std::string(key.id)));
+                return patch.cells.overlaps(paint_search_cells(window, patch.painter, patch.target));
+            };
+            std::vector<std::string_view> expected;
+            for (const auto& row : rows)
+                if (matches(row.key))
+                    expected.push_back(row.key.id);
+            std::ranges::sort(expected, ordinal_less{});
+            std::uint64_t visits = 0;
+            const auto candidates = index.query(paint_index_window(window, turned),
+                                                {nullptr, [](const void*, const scene_resource&) { return true; }},
+                                                rows.size(), visits, envelopes);
+            std::vector<std::string_view> actual;
+            for (const auto key : candidates)
+                if (matches(key))
+                    actual.push_back(key.id);
+            CHECK(actual == expected);
+            return expected.size();
+        };
+        auto hits = compare({.75F, -.75F}, {1, -.25F});
+        REQUIRE(hits > 0);
+        for (int i = 0; i < 24; ++i) {
+            const auto x = static_cast<float>(number(-30, 29)) + .25F;
+            const auto z = static_cast<float>(number(-30, 29)) + .125F;
+            hits += compare({x, z}, {x + static_cast<float>(number(1, 34)), z + static_cast<float>(number(1, 34))});
+        }
+        CHECK(hits > 5);
+    }
 }

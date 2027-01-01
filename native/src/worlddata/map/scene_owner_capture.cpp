@@ -103,7 +103,8 @@ class scene_owner_capture::owner_rows {
         add(world, bounds, false, effective.pose);
         if (capture_.paint_)
             if (const auto* surface = std::get_if<prefab_surface_child>(&world.value))
-                capture_.paint_->add(id_, *surface, effective.pose, capture_.scan_);
+                capture_.paint_->add(capture_.output_.rows.find(key)->second, *surface, effective, owner_,
+                                     *capture_.assets_, capture_.output_, capture_.scan_);
         if (const auto* marker = std::get_if<prefab_marker>(&world.value); marker && marker->height_mode == "Support")
             owner_.marker_seats.push_back({key.id, marker->position, effective.pose});
     }

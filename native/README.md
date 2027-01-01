@@ -4779,10 +4779,11 @@ takes nothing from it. `window_expansion::whole` is the only way by which a patc
 window over painted buildings asks for cells and heights alone (`acquisition_request::ground_alone`). A list of names is
 charged before it is made and stays charged in the inventory of the product that keeps it (`held_bytes`).
 
-[`scene_paint`](src/worlddata/map/scene_paint.hpp) supplements these windows with standalone, prefab and model paint.
-It searches in the painted floor's lattice, widening by enough whole cells to cover 0.3125 m in world space and at
-least one cell. The search supplements paint for floors already held by the scene. No owner, topology
-record or other patch is selected by this search.
+[`scene_paint`](src/worlddata/map/scene_paint.hpp) supplements these windows with paint for floors already held by the
+scene. Capture adds widened per-patch world boxes to the scene spatial index. The window uses the index and then the
+exact painted-floor lattice test, which looks at least one cell and 0.3125 m farther in world space. Turned windows
+account for the extra area of their enclosing rectangles. Generated paint borrows geometry from the prefab or
+instance override when selected. A model support resource can supply the target floor.
 
 The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.

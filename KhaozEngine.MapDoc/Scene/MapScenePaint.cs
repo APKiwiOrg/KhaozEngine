@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
@@ -9,64 +10,124 @@ namespace KhaozEngine.MapDoc.Scene;
 
 internal sealed class MapScenePaint
 {
-    sealed record Surface(MapSurfaceRef Ref, MapEffectiveTransform? Pose, string? Owner,
-        IReadOnlyList<MapSurfacePatch>? Generated, IReadOnlyList<MapSurfaceIndexEntry>? Native, bool HasPatches);
-    readonly Dictionary<string, Surface> _surfaces = new(StringComparer.Ordinal);
-
-    internal void Add(string owner, MapPrefabSurfaceChild child, MapEffectiveTransform pose, MapSceneScan scan)
+    sealed record Floor(MapSurfaceRef Ref, MapEffectiveTransform? Pose, string? Owner, bool HasPatches);
+    readonly record struct Patch(MapScenePaintBounds Bounds, object Original)
     {
-        var patches = MapPaintSearch.TargetId(child.Surface) is null ? null : child.Patches;
-        scan.RetainBytes(checked(192L + (patches?.Sum(p => MapSceneAdmission.PatchBytes(p)) ?? 0)));
-        _surfaces.Add(child.Surface.Id, new(child.Surface, pose, owner, patches, null, child.Patches.Count != 0));
+        internal MapCellRect Cells => Original is MapSurfaceIndexEntry native ? native.Cells : MapSurfaceRanges.Rectangle((MapSurfacePatch)Original);
+        internal MapPatchKey Key(string surface) => Original is MapSurfaceIndexEntry native ? native.Key : ((MapSurfacePatch)Original).Key with { SurfaceId = surface };
     }
+    readonly record struct Row(Floor Painter, Floor Target, Patch[] Patches)
+    {
+        internal MapBox3 Envelope()
+        {
+            var envelope = Patches[0].Bounds.Box;
+            foreach (var patch in Patches.AsSpan(1)) envelope = envelope.Union(patch.Bounds.Box);
+            return envelope;
+        }
+    }
+    readonly Dictionary<string, (Floor Floor, IReadOnlyList<MapSurfacePatch> Patches)> _generated = new(StringComparer.Ordinal);
+    readonly Dictionary<MapSceneResourceKey, Row> _rows = new();
+    bool _turned;
+
+    internal void Add(string owner, MapPrefabSurfaceChild child, MapEffectiveTransform pose,
+        IReadOnlyList<MapSurfacePatch>? original, MapSceneScan scan)
+    {
+        scan.RetainBytes(96);
+        _generated.Add(child.Surface.Id, (new(child.Surface, pose, owner, child.Patches.Count != 0), original ?? []));
+    }
+
+    internal void Finish(IReadOnlyDictionary<string, MapSurfaceRef> native, IReadOnlyList<MapSurfaceIndexEntry> entries,
+        ILookup<(MapPrefabChildKind Kind, string Id), MapStandaloneResourceTransform> poses, MapSceneScan scan)
+    {
+        var nativeFloors = new Dictionary<string, Floor>(StringComparer.Ordinal);
+        Floor Native(MapSurfaceRef surface)
+        {
+            if (!nativeFloors.TryGetValue(surface.Id, out var floor))
+                nativeFloors.Add(surface.Id, floor = new(surface,
+                    poses[(MapPrefabChildKind.Surface, surface.Id)].FirstOrDefault()?.Transform, null, true));
+            return floor;
+        }
+        Floor? Target(Floor painter) => MapPaintSearch.TargetId(painter.Ref) is { } id
+            ? native.TryGetValue(id, out var target) ? Native(target) : _generated.GetValueOrDefault(id).Floor
+            : null;
+
+        foreach (var entry in entries)
+        {
+            var surface = native[entry.Key.SurfaceId];
+            if (surface.Role != MapSurfaceRole.PaintOverride) continue;
+            var paint = Native(surface);
+            if (Target(paint) is { } target)
+            {
+                scan.RetainBytes(56);
+                AddRow(MapSceneAcquisition.PatchKey(entry.Key), paint, target, [Cover(entry.Cells, entry, paint, target)]);
+            }
+        }
+        foreach (var (surface, data) in _generated)
+        {
+            if (data.Patches.Count == 0 || Target(data.Floor) is not { } target) continue;
+            scan.RetainBytes(checked(56L * data.Patches.Count));
+            AddRow(new("Surface", surface), data.Floor, target,
+                data.Patches.Select(patch => Cover(MapSurfaceRanges.Rectangle(patch), patch, data.Floor, target)).ToArray());
+        }
+        _generated.Clear();
+        _generated.TrimExcess();
+
+        static Patch Cover(MapCellRect cells, object payload, Floor painter, Floor target) => new(
+            MapScenePaintBounds.Around(cells, painter.Ref, target.Ref, painter.Pose, target.Pose), payload);
+    }
+
+    void AddRow(MapSceneResourceKey key, Floor paint, Floor target, Patch[] patches)
+    {
+        _rows.Add(key, new(paint, target, patches));
+        _turned |= MapScenePaintBounds.Turned(paint.Pose, target.Pose);
+    }
+
+    internal MapBox3? Envelope(MapSceneResourceKey key) => _rows.TryGetValue(key, out var row) ? row.Envelope() : null;
 
     internal MapEffectiveResolutionInput Bring(MapSceneData data, MapEffectiveResolutionInput input, MapSceneWindows windows,
         MapSurfaceScope scope, IReadOnlySet<string> owners, IReadOnlySet<string> native, MapSceneAdmission admission)
     {
-        if (!scope.Roles.Contains(MapSurfaceRole.PaintOverride)) return input;
+        if (_rows.Count == 0 || !scope.Roles.Contains(MapSurfaceRole.PaintOverride)) return input;
 
         HashSet<string>? heldFloors = null;
-        SortedDictionary<MapPatchKey, (Surface Painter, Surface Target, MapSurfacePatch? Payload)>? wanted = null;
-        foreach (var paint in data.NativeRefs.Values)
-            if (paint.Role == MapSurfaceRole.PaintOverride && data.NativeBySurface.TryGetValue(paint.Id, out var entries))
-                Search(Native(paint, entries));
-        foreach (var paint in _surfaces.Values)
-            if (paint.Generated is { Count: > 0 } && !owners.Contains(paint.Owner!)) Search(paint);
-        if (wanted is null) return input;
-
-        Surface Native(MapSurfaceRef surface, IReadOnlyList<MapSurfaceIndexEntry>? rows = null) => new(surface,
-            data.NativePoseByKey.GetValueOrDefault((MapPrefabChildKind.Surface, surface.Id))?.Transform, null, null, rows, false);
-
-        void Search(Surface paint)
+        SortedDictionary<MapPatchKey, (Row Row, MapSurfacePatch? Original)>? wanted = null;
+        foreach (var window in windows.Rectangles)
         {
-            if (MapPaintSearch.TargetId(paint.Ref) is not { } targetId) return;
-            var target = data.NativeRefs.TryGetValue(targetId, out var targetRef) ? Native(targetRef) : _surfaces.GetValueOrDefault(targetId);
-            if (target is null || (target.Owner is { } owner
-                ? !target.HasPatches || !owners.Contains(owner)
-                : !(heldFloors ??= input.Surfaces.Patches.Keys.Select(key => key.SurfaceId).ToHashSet(StringComparer.Ordinal)).Contains(targetId)))
-                return;
-            foreach (var window in windows.Rectangles)
+            var search = MapScenePaintBounds.Query(window, _turned);
+            foreach (var key in data.Index.Query(search, out _, candidateBounds: Envelope))
             {
-                var cells = MapPaintSearch.Cells(window, paint.Ref, target.Ref, paint.Pose, target.Pose);
-                if (paint.Generated is { } generated)
-                    foreach (var patch in generated)
-                        if (cells.Overlaps(MapSurfaceRanges.Rectangle(patch))) Want(patch.Key, paint, target, patch);
-                if (paint.Native is { } entries)
-                    foreach (var entry in entries)
-                        if (cells.Overlaps(entry.Cells)) Want(entry.Key, paint, target, null);
+                var row = _rows[key];
+                if (row.Painter.Owner is { } owner && owners.Contains(owner)) continue;
+                if (row.Target.Owner is { } targetOwner
+                    ? !row.Target.HasPatches || !owners.Contains(targetOwner)
+                    : !(heldFloors ??= input.Surfaces.Patches.Keys.Select(k => k.SurfaceId).ToHashSet(StringComparer.Ordinal)).Contains(row.Target.Ref.Id))
+                    continue;
+                var cells = MapPaintSearch.Cells(window, row.Painter.Ref, row.Target.Ref, row.Painter.Pose, row.Target.Pose);
+                foreach (var patch in row.Patches)
+                {
+                    if (!MapSceneSpatialIndex.Touches(search, patch.Bounds.Box) || !cells.Overlaps(patch.Cells)) continue;
+                    var patchKey = patch.Key(row.Painter.Ref.Id);
+                    if (input.Surfaces.Patches.ContainsKey(patchKey) || wanted?.ContainsKey(patchKey) == true) continue;
+                    admission.BeforeResource(MapSceneAcquisition.PatchKey(patchKey));
+                    admission.ReserveBytes(192);
+                    (wanted ??= new()).Add(patchKey, (row, patch.Original as MapSurfacePatch));
+                }
             }
         }
+        if (wanted is null) return input;
+
         var extra = new MapSurfaceSet();
         var transforms = new Dictionary<string, MapStandaloneResourceTransform>(StringComparer.Ordinal);
         var declared = new HashSet<string>(StringComparer.Ordinal);
         IMapSurfaceAcquisitionSession? session = null;
         try
         {
-            foreach (var (key, row) in wanted)
+            foreach (var (key, request) in wanted)
             {
+                var row = request.Row;
                 admission.BeforePaintTarget(row.Target.Ref.Id);
                 Describe(row.Painter);
-                var patch = row.Payload;
+                var patch = request.Original;
                 if (patch is null)
                 {
                     if (session is null)
@@ -92,6 +153,7 @@ internal sealed class MapScenePaint
                 {
                     admission.ReserveBytes(MapSceneAdmission.PatchBytes(patch, forClone: true));
                     patch = patch.Clone();
+                    patch.Key = key;
                 }
                 patch.Records.Clear();
                 patch.CornerDependencies.Clear();
@@ -106,22 +168,14 @@ internal sealed class MapScenePaint
                 .DistinctBy(t => (t.Kind, t.OwnerId)).ToArray(),
         };
 
-        void Want(MapPatchKey key, Surface paint, Surface target, MapSurfacePatch? payload)
+        void Describe(Floor floor)
         {
-            if (input.Surfaces.Patches.ContainsKey(key) || wanted?.ContainsKey(key) == true) return;
-            admission.BeforeResource(MapSceneAcquisition.PatchKey(key));
-            admission.ReserveBytes(192);
-            (wanted ??= new()).Add(key, (paint, target, payload));
-        }
-
-        void Describe(Surface row)
-        {
-            string id = row.Ref.Id;
-            if (native.Contains(id) || row.Owner is { } owner && owners.Contains(owner) || !declared.Add(id)) return;
+            string id = floor.Ref.Id;
+            if (native.Contains(id) || !declared.Add(id)) return;
             admission.ReserveBytes(256);
-            extra.Refs.Add(row.Ref with { IndoorSpan = null });
-            if (row.Pose is { } pose)
-                transforms.Add(id, new(MapPrefabChildKind.Surface, id, pose, row.Ref.SemanticSha256!));
+            extra.Refs.Add(floor.Ref with { IndoorSpan = null });
+            if (floor.Pose is { } pose)
+                transforms.Add(id, new(MapPrefabChildKind.Surface, id, pose, floor.Ref.SemanticSha256!));
         }
     }
 }

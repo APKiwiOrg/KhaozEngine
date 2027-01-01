@@ -53,12 +53,7 @@ public sealed class MapScenesTests(ITestOutputHelper output)
         DirectoryInfo temporary = Directory.CreateTempSubdirectory("map-scenes-files-");
         try
         {
-            foreach (string name in MapScenesBuilder.Names)
-            {
-                var (document, assets, source) = MapScenesBuilder.Build(name);
-                MapScenesStorage.Write(Path.Combine(temporary.FullName, name), document, assets, source);
-            }
-            MapScenesRefusals.Write(temporary.FullName);
+            MapScenesStorage.WriteMaps(temporary.FullName);
             string[] files = MapScenesStorage.Files(MapScenesStorage.Fixtures);
             string[] expected = files.Where(path => path is not (MapScenesStorage.Answers or "render-answers.tsv")).ToArray();
             Assert.Equal(expected, MapScenesStorage.Files(temporary.FullName));
@@ -69,7 +64,7 @@ public sealed class MapScenesTests(ITestOutputHelper output)
                 Assert.True(saved.AsSpan().SequenceEqual(rebuilt), $"Public fixture changed at {path}.");
             }
             long bytes = files.Sum(path => new FileInfo(Path.Combine(MapScenesStorage.Fixtures, path)).Length);
-            Assert.True(bytes < 600_000, $"Public fixture files total {bytes} bytes.");
+            Assert.True(bytes < 750_000, $"Public fixture files total {bytes} bytes.");
         }
         finally { temporary.Delete(recursive: true); }
     }

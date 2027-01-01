@@ -476,6 +476,13 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         return {outcome::difference, describe(window) + authored.missing};
     terrain_cut_count cut;
     compared_content compared;
+    std::vector<std::string> matching_refusals;
+    const auto keep_matching_refusal = [&](const comparison& answer) {
+        if (answer.result != outcome::whole_refusal)
+            return false;
+        matching_refusals.push_back(answer.whole_problem);
+        return true;
+    };
     const auto with_cut = [&](comparison answer) {
         answer.cut = cut;
         answer.compared = compared;
@@ -485,6 +492,13 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
             add_patch(text, authored.unread_wall->anchor);
             answer.unread_wall = text.str();
         }
+        if (answer.result == outcome::equal || answer.result == outcome::paint_outside ||
+            answer.result == outcome::whole_refusal)
+            for (const auto& reason : matching_refusals) {
+                if (!answer.whole_problem.empty())
+                    answer.whole_problem += '\n';
+                answer.whole_problem += reason;
+            }
         return answer;
     };
     std::ostringstream missing;
@@ -503,7 +517,10 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     std::optional<comparison> outside_paint;
     std::vector<std::string_view> narrow_hidden_walls;
     std::vector<std::string_view> whole_hidden_walls;
-    if ((static_cast<unsigned>(window.scope.channels) & static_cast<unsigned>(scene_channels::terrain)) != 0) {
+    const auto asks = [&](scene_channels channel) {
+        return (static_cast<unsigned>(window.scope.channels) & static_cast<unsigned>(channel)) != 0;
+    };
+    if (asks(scene_channels::terrain)) {
         const auto narrow_terrain = terrain(*actual.scene);
         const auto whole_terrain = terrain(*expected.scene);
         const auto* narrow_error = std::get_if<refusal>(&narrow_terrain);
@@ -511,53 +528,58 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
             const auto reason = std::to_string(static_cast<unsigned>(error->reason));
             const auto same =
                 narrow_error && narrow_error->reason == error->reason && valid_window_refusal(error->reason);
-            return {same ? outcome::whole_refusal : outcome::difference,
-                    describe(window) + " whole terrain refused reason=" + reason,
-                    {},
-                    "terrain " + reason};
-        }
-        if (narrow_error) {
+            if (!same)
+                return with_cut({outcome::difference,
+                                 describe(window) + " whole terrain refused reason=" + reason,
+                                 {},
+                                 "terrain " + reason});
+            matching_refusals.push_back("terrain " + reason);
+            compared[compared_kind::walls] = authored.walls.size();
+        } else if (narrow_error) {
             const auto state = narrow_error->reason == refusal_reason::work_capacity_exceeded ? outcome::narrow_limit
                                                                                               : outcome::difference;
             return {state, describe(window) + " narrow terrain refused reason=" +
                                std::to_string(static_cast<unsigned>(narrow_error->reason)) +
                                " budget=" + std::string(narrow_error->budget().view())};
-        }
-        const auto& narrow_faces = std::get<terrain_canonical>(narrow_terrain);
-        const auto& whole_faces = std::get<terrain_canonical>(whole_terrain);
-        if (const auto missing_face = missing_ground_faces(authored.ground, narrow_faces))
-            return with_cut({outcome::difference, describe(window) + " narrow " + *missing_face});
-        if (const auto missing_face = missing_ground_faces(authored.ground, whole_faces))
-            return with_cut({outcome::difference, describe(window) + " whole " + *missing_face});
+        } else {
+            const auto& narrow_faces = std::get<terrain_canonical>(narrow_terrain);
+            const auto& whole_faces = std::get<terrain_canonical>(whole_terrain);
+            if (const auto missing_face = missing_ground_faces(authored.ground, narrow_faces))
+                return with_cut({outcome::difference, describe(window) + " narrow " + *missing_face});
+            if (const auto missing_face = missing_ground_faces(authored.ground, whole_faces))
+                return with_cut({outcome::difference, describe(window) + " whole " + *missing_face});
 
-        const auto raw_walls = authored_wall_faces(*expected.scene, authored.walls);
-        if (const auto* failure = std::get_if<refusal>(&raw_walls))
-            return with_cut({outcome::difference, describe(window) + " authored wall refused reason=" +
-                                                      std::to_string(static_cast<unsigned>(failure->reason))});
-        const auto& faces = std::get<std::pmr::vector<terrain_canonical_face>>(raw_walls);
-        if (const auto missing_face = missing_wall_face(faces, narrow_faces))
-            return with_cut({outcome::difference, describe(window) + " narrow lacks " + *missing_face});
-        if (const auto missing_face = missing_wall_face(faces, whole_faces))
-            return with_cut({outcome::difference, describe(window) + " whole lacks " + *missing_face});
+            const auto raw_walls = authored_wall_faces(*expected.scene, authored.walls);
+            if (const auto* failure = std::get_if<refusal>(&raw_walls))
+                return with_cut({outcome::difference, describe(window) + " authored wall refused reason=" +
+                                                          std::to_string(static_cast<unsigned>(failure->reason))});
+            const auto& faces = std::get<std::pmr::vector<terrain_canonical_face>>(raw_walls);
+            if (const auto missing_face = missing_wall_face(faces, narrow_faces))
+                return with_cut({outcome::difference, describe(window) + " narrow lacks " + *missing_face});
+            if (const auto missing_face = missing_wall_face(faces, whole_faces))
+                return with_cut({outcome::difference, describe(window) + " whole lacks " + *missing_face});
 
-        const auto footprint = window_with_rim(whole_view_snapshot);
-        const auto displayed_narrow = visible_faces(narrow_faces, narrow_view, footprint);
-        const auto displayed_whole = visible_faces(whole_faces, whole_view_snapshot, footprint, outside);
-        if (const auto delta = first_difference("terrain face", displayed_narrow, displayed_whole, same_face, add_face))
-            return {outcome::difference, describe(window) + ' ' + *delta};
-        compared[compared_kind::walls] = compared_walls(displayed_narrow, window.scope.surfaces);
-        if (auto link = compare_visible_links({narrow_view, whole_view_snapshot}, window.scope.surfaces, compared))
-            return with_cut({outcome::difference, describe(window) + ' ' + *link});
-        narrow_hidden_walls = off_window_walls(narrow_faces, displayed_narrow);
-        whole_hidden_walls = off_window_walls(whole_faces, displayed_whole);
-        if (auto paint_delta = compare_paint(*actual.scene, *expected.scene, footprint, outside, cut, faces)) {
-            paint_delta->description = describe(window) + ' ' + paint_delta->description;
-            if (paint_delta->result != outcome::paint_outside)
-                return with_cut(std::move(*paint_delta));
-            outside_paint = std::move(paint_delta);
+            const auto footprint = window_with_rim(whole_view_snapshot);
+            const auto displayed_narrow = visible_faces(narrow_faces, narrow_view, footprint);
+            const auto displayed_whole = visible_faces(whole_faces, whole_view_snapshot, footprint, outside);
+            if (const auto delta =
+                    first_difference("terrain face", displayed_narrow, displayed_whole, same_face, add_face))
+                return {outcome::difference, describe(window) + ' ' + *delta};
+            compared[compared_kind::walls] = compared_walls(displayed_narrow, window.scope.surfaces);
+            narrow_hidden_walls = off_window_walls(narrow_faces, displayed_narrow);
+            whole_hidden_walls = off_window_walls(whole_faces, displayed_whole);
+            if (auto paint_delta = compare_paint(*actual.scene, *expected.scene, footprint, outside, cut, faces)) {
+                paint_delta->description = describe(window) + ' ' + paint_delta->description;
+                if (!keep_matching_refusal(*paint_delta)) {
+                    if (paint_delta->result != outcome::paint_outside)
+                        return with_cut(std::move(*paint_delta));
+                    outside_paint = std::move(paint_delta);
+                }
+            }
+            compared[compared_kind::triangles] = cut.narrow_triangles;
         }
-        compared[compared_kind::triangles] = cut.narrow_triangles;
-    } else if ((static_cast<unsigned>(window.scope.channels) & static_cast<unsigned>(scene_channels::rooms)) != 0) {
+    }
+    if (asks(scene_channels::terrain) || asks(scene_channels::rooms)) {
         if (auto link = compare_visible_links({narrow_view, whole_view_snapshot}, window.scope.surfaces, compared))
             return with_cut({outcome::difference, describe(window) + ' ' + *link});
     }
@@ -572,11 +594,13 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         observation->description = describe(window) + ' ' + observation->description;
         return with_cut(std::move(*observation));
     }
-    if (auto water_delta = compare_water(map, actual, expected, window.scope, compared)) {
+    if (auto water_delta = compare_water(map, actual, expected, window.scope, compared);
+        water_delta && !keep_matching_refusal(*water_delta)) {
         water_delta->description = describe(window) + ' ' + water_delta->description;
         return with_cut(std::move(*water_delta));
     }
-    if (auto plant_delta = compare_plants(map, source, window, compared)) {
+    if (auto plant_delta = compare_plants(map, source, window, compared);
+        plant_delta && !keep_matching_refusal(*plant_delta)) {
         plant_delta->description = describe(window) + ' ' + plant_delta->description;
         return with_cut(std::move(*plant_delta));
     }
@@ -591,6 +615,8 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         }
         return with_cut({outcome::rim_only, text.str()});
     }
+    if (!matching_refusals.empty() && std::ranges::none_of(compared.rows, [](auto count) { return count != 0; }))
+        return with_cut({outcome::whole_refusal, describe(window) + ' ' + matching_refusals.front()});
     return with_cut({outcome::equal, {}});
 }
 

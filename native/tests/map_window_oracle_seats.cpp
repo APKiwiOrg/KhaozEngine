@@ -16,8 +16,9 @@
 #include <string>
 
 namespace map_window_oracle {
+namespace {
 
-bool same_seat(const support_result& left, const support_result& right) {
+bool same_seat_geometry(const support_result& left, const support_result& right) {
     const auto normal = [](const std::optional<float3>& value) {
         using bits = std::array<std::uint32_t, 3>;
         return value
@@ -29,17 +30,31 @@ bool same_seat(const support_result& left, const support_result& right) {
         left.legacy.has_value() == right.legacy.has_value() &&
         (!left.legacy || (left.legacy->patch == right.legacy->patch && left.legacy->slot == right.legacy->slot &&
                           left.legacy->policy == right.legacy->policy));
+    return left.status() == right.status() && left.face == right.face &&
+           std::bit_cast<std::uint32_t>(left.world_y) == std::bit_cast<std::uint32_t>(right.world_y) &&
+           normal(left.normal) == normal(right.normal) && same_legacy;
+}
+
+} // namespace
+
+bool same_seat(const support_result& left, const support_result& right) {
     const bool same_route =
         left.via.has_value() == right.via.has_value() && (!left.via || compare_record_ref(*left.via, *right.via) == 0);
-    return left.status() == right.status() && left.face == right.face && left.space == right.space &&
-           std::bit_cast<std::uint32_t>(left.world_y) == std::bit_cast<std::uint32_t>(right.world_y) &&
-           normal(left.normal) == normal(right.normal) && same_legacy && same_route &&
+    return same_seat_geometry(left, right) && left.space == right.space && same_route &&
            left.overlap_owners == right.overlap_owners;
 }
 
 namespace {
 
-enum class seat_check : std::uint8_t { match, missing_placement, missing_binding, missing_support, different_support };
+enum class seat_check : std::uint8_t {
+    match,
+    missing_placement,
+    missing_binding,
+    missing_support,
+    no_raw_answer,
+    narrow_differs,
+    whole_differs
+};
 
 const effective_placement_support* support_for(const scoped_scene& scene, std::string_view id) {
     const auto& rows = scene.product().seating().supports;
@@ -93,8 +108,14 @@ seat_check compare_one_seat(const khaoz::fp::FpScope& fp, const scoped_scene& na
     const auto binding =
         standalone ? *placement->support_binding : world_support_request(fp, *placement->support_binding, row.pose);
     const auto expected = raw_support(whole, position, binding);
-    if (!expected || !same_seat(*expected, left->answer.result) || !same_seat(*expected, right->answer.result))
-        return seat_check::different_support;
+    if (!expected)
+        return seat_check::no_raw_answer;
+    // Raw membership can name a space on another floor while a named-floor seat only asks for its own floor.
+    const auto agrees = binding.kind == "Surface" ? same_seat_geometry : same_seat;
+    if (!agrees(*expected, left->answer.result))
+        return seat_check::narrow_differs;
+    if (!agrees(*expected, right->answer.result))
+        return seat_check::whole_differs;
     return seat_check::match;
 }
 
@@ -126,8 +147,12 @@ std::optional<std::string> compare_authored_seats(const scoped_scene& narrow, co
             return "missing authored seat binding " + id;
         case seat_check::missing_support:
             return "missing authored seat answer " + id;
-        case seat_check::different_support:
-            return "different independent support for authored seat " + id;
+        case seat_check::no_raw_answer:
+            return "no raw answer for authored seat " + id;
+        case seat_check::narrow_differs:
+            return "narrow differs from raw answer for authored seat " + id;
+        case seat_check::whole_differs:
+            return "whole differs from raw answer for authored seat " + id;
         }
     }
     return std::nullopt;

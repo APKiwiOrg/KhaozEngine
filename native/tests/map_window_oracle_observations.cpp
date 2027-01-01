@@ -173,7 +173,8 @@ auto roof_rows(const roof_observation& answer, const std::vector<const effective
 }
 
 std::optional<comparison> compare_rooms_and_roofs(const scoped_scene& narrow, const scoped_scene& whole,
-                                                  const scene_scope& scope, compared_content& compared) {
+                                                  const scene_scope& scope, bool includes_placements,
+                                                  compared_content& compared) {
     const auto narrow_view = narrow.surface_view();
     const auto whole_view = whole.surface_view();
     const auto actual =
@@ -192,8 +193,10 @@ std::optional<comparison> compare_rooms_and_roofs(const scoped_scene& narrow, co
     }
     roof_evaluation_scratch narrow_scratch(*actual.buffer);
     roof_evaluation_scratch whole_scratch(*expected.buffer);
-    const auto narrow_placements = visible_placements(narrow, scope.draw);
-    const auto whole_placements = visible_placements(whole, scope.draw);
+    const auto narrow_placements = includes_placements ? visible_placements(narrow, scope.draw)
+                                                       : std::vector<const effective_resolved_placement*>{};
+    const auto whole_placements = includes_placements ? visible_placements(whole, scope.draw)
+                                                      : std::vector<const effective_resolved_placement*>{};
     std::vector<std::string_view> required_roofs;
     for (const auto roof : whole.product().roofs().intent.roofs)
         if (std::ranges::find(whole_placements, roof.id, [](const auto* placement) { return placement->id; }) !=
@@ -256,7 +259,7 @@ std::optional<comparison> compare_observations(const scoped_scene& narrow, const
             return comparison{outcome::difference, std::move(*difference)};
     }
     if (asks(scene_channels::rooms) || asks(scene_channels::water))
-        return compare_rooms_and_roofs(narrow, whole, scope, compared);
+        return compare_rooms_and_roofs(narrow, whole, scope, asks(scene_channels::placements), compared);
     return std::nullopt;
 }
 

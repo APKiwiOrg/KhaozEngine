@@ -22,6 +22,8 @@ struct sweep_counts {
     std::size_t windows{};
     std::size_t equal{};
     std::size_t compared_windows{};
+    std::size_t refused_windows{};
+    std::size_t partly_compared_windows{};
     std::size_t wall_or_stair_windows{};
     std::size_t corrupt_references{};
     std::size_t limited{};

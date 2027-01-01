@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <iomanip>
+#include <ranges>
+#include <sstream>
 
 namespace map_window_oracle {
 
@@ -22,7 +24,14 @@ void count_window(const comparison& answer, sweep_counts& counts, std::chrono::s
     counts.maximum_roundoff.position =
         std::max({counts.maximum_roundoff.position, answer.cut.area_roundoff, answer.paint.used.position});
     counts.maximum_roundoff.height = std::max(counts.maximum_roundoff.height, answer.paint.used.height);
-    if ((answer.result == outcome::equal || answer.result == outcome::paint_outside) && answer.whole_problem.empty()) {
+    const bool compared = answer.result == outcome::equal || answer.result == outcome::paint_outside;
+    const bool refused = answer.result == outcome::whole_refusal || (compared && !answer.whole_problem.empty());
+    if (refused) {
+        ++counts.refused_windows;
+        if (compared)
+            ++counts.partly_compared_windows;
+    }
+    if (compared) {
         ++counts.compared_windows;
         if (answer.compared[compared_kind::walls] != 0 || answer.compared[compared_kind::links] != 0)
             ++counts.wall_or_stair_windows;
@@ -33,17 +42,20 @@ void count_window(const comparison& answer, sweep_counts& counts, std::chrono::s
         if (answer.cut.narrow_triangles != 0 && answer.cut.whole_triangles != 0)
             ++counts.nonempty_cuts;
     }
-    if (!answer.whole_problem.empty()) {
-        auto& problem = counts.whole_problems[answer.whole_problem];
+    const auto record_refusal = [&](const std::string& reason, bool matched) {
+        auto& problem = counts.whole_problems[reason];
         ++problem.windows;
-        if (answer.result == outcome::whole_refusal)
+        if (matched)
             ++problem.matching_windows;
         if (problem.last_map != counts.maps) {
             problem.last_map = counts.maps;
             ++problem.maps;
-            MESSAGE("whole answer " << answer.whole_problem << " at map " << counts.maps << ' ' << answer.description);
+            MESSAGE("whole answer " << reason << " at map " << counts.maps << " " << answer.description);
         }
-    }
+    };
+    if (!answer.whole_problem.empty())
+        for (const auto reason : std::views::split(std::string_view(answer.whole_problem), '\n'))
+            record_refusal(std::string(reason.begin(), reason.end()), refused);
     switch (answer.result) {
     case outcome::equal:
         if (answer.unread_wall.empty())
@@ -82,20 +94,20 @@ void count_window(const comparison& answer, sweep_counts& counts, std::chrono::s
 }
 
 void report_sweep_refusals(std::string_view family, const sweep_counts& counts) {
-    std::size_t matching = 0;
     for (const auto& [reason, seen] : counts.whole_problems) {
         if (seen.matching_windows != 0) {
-            matching += seen.matching_windows;
             const auto share = 100.0 * static_cast<double>(seen.matching_windows) / static_cast<double>(counts.windows);
-            MESSAGE(family << " matching refusal " << reason << " windows=" << seen.matching_windows << '/'
-                           << counts.windows << " share=" << std::fixed << std::setprecision(1) << share << '%');
+            std::ostringstream report;
+            report << family << " matching refusal " << reason << " windows=" << seen.matching_windows << '/'
+                   << counts.windows << " share=" << std::fixed << std::setprecision(1) << share << '%';
+            MESSAGE(report.str());
         }
         if (seen.matching_windows != seen.windows)
             MESSAGE(family << " whole refusal " << reason
                            << " differing windows=" << seen.windows - seen.matching_windows);
     }
-    if (matching > counts.windows / 10)
-        MESSAGE(family << " matching refusals exceed 10%: " << matching << '/' << counts.windows);
+    if (counts.refused_windows > counts.windows / 10)
+        MESSAGE(family << " matching refusals exceed 10%: " << counts.refused_windows << "/" << counts.windows);
 }
 
 } // namespace map_window_oracle

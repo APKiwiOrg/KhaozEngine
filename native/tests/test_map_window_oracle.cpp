@@ -249,7 +249,8 @@ TEST_CASE("a translated wall crosses a window whose patches hold neither chain" 
     compare_solid_cases("unread-chains");
 }
 
-TEST_CASE("a translated wall crosses a window that reads no patch of its strip" *
+// The third fixture holds a wall over no ground.
+TEST_CASE("a wall crosses a window that reads no patch of its strip" *
           doctest::test_suite("map_window_oracle_unread_walls")) {
     compare_solid_cases("unread-wall");
 }
@@ -482,13 +483,14 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
             report_family(kind, counts.compared, full_sweep || kind == map_kind::crossed_floors);
         MESSAGE(kind_name(static_cast<map_kind>(i))
                 << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
-                << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only
-                << " unread-walls=" << counts.unread_walls << " paint-outside=" << counts.paint_outside
-                << " paint-cut=" << counts.paint_pieces.cut << " paint-touched=" << counts.paint_pieces.touch
-                << " paint-held-without-triangles=" << counts.paint_pieces.held_without_triangles << " paint-unpacked="
-                << counts.paint_pieces.unpacked << " paint-disjoint=" << counts.paint_pieces.separated
-                << " paint-rounded-plain-windows=" << counts.paint_pieces.rounded_plain
-                << " known=" << counts.calibration_differences);
+                << " compared=" << counts.compared_windows << " refused=" << counts.refused_windows
+                << " partly-compared=" << counts.partly_compared_windows << " narrow-limit=" << counts.limited
+                << " rim-only=" << counts.rim_only << " unread-walls=" << counts.unread_walls
+                << " paint-outside=" << counts.paint_outside << " paint-cut=" << counts.paint_pieces.cut
+                << " paint-touched=" << counts.paint_pieces.touch << " paint-held-without-triangles="
+                << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
+                << " paint-disjoint=" << counts.paint_pieces.separated << " paint-rounded-plain-windows="
+                << counts.paint_pieces.rounded_plain << " known=" << counts.calibration_differences);
         if (kind == map_kind::crossed_floors)
             MESSAGE("crossed floor windows compared="
                     << counts.compared_windows << " with walls or stairs=" << counts.wall_or_stair_windows
@@ -592,7 +594,8 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
             const auto answer =
                 compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});
             count_window(answer, counts, start);
-            return answer.result != outcome::narrow_limit && answer.whole_problem.empty();
+            return answer.result == outcome::equal || answer.result == outcome::paint_outside ||
+                   (answer.result != outcome::narrow_limit && answer.whole_problem.empty());
         };
         for (const auto& ingredient : generated.ingredients) {
             ++results[static_cast<std::size_t>(ingredient.kind)].maps;
@@ -667,11 +670,12 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
         if (counts.maps == 0)
             missing_ingredients.append(" ").append(a);
         MESSAGE(a << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
-                  << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only
-                  << " unread-walls=" << counts.unread_walls << " paint-outside=" << counts.paint_outside
-                  << " paint-cut=" << counts.paint_pieces.cut << " paint-touched=" << counts.paint_pieces.touch
-                  << " paint-held-without-triangles=" << counts.paint_pieces.held_without_triangles
-                  << " paint-unpacked=" << counts.paint_pieces.unpacked
+                  << " compared=" << counts.compared_windows << " refused=" << counts.refused_windows
+                  << " partly-compared=" << counts.partly_compared_windows << " narrow-limit=" << counts.limited
+                  << " rim-only=" << counts.rim_only << " unread-walls=" << counts.unread_walls
+                  << " paint-outside=" << counts.paint_outside << " paint-cut=" << counts.paint_pieces.cut
+                  << " paint-touched=" << counts.paint_pieces.touch << " paint-held-without-triangles="
+                  << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
                   << " paint-disjoint=" << counts.paint_pieces.separated
                   << " paint-rounded-plain-windows=" << counts.paint_pieces.rounded_plain);
         if (counts.maximum_roundoff.position > 0 || counts.maximum_roundoff.height > 0)

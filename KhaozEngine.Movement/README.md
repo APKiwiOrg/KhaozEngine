@@ -537,6 +537,9 @@ From about half the body's height on it can stop on a waypoint until they come n
   body. Changes to a waiting goal can start a new request after the normal replan cooldown. Ground beside a goal is not
   waited for, only a column whose centre lies in the square of the goal. A mover made to go on without missing blocks
   takes them for closed ground and walks as far as the loaded map allows.
+- The list can name a block that is loaded. Its file then does not fit that of a loaded neighbour, and the loader has to
+  bring the current file of its square again. A loader that skips loaded blocks lets the body wait for good. An edit in
+  one block can change the files of the squares around it as well, and all of them have to be replaced.
 - A goal that is a function of the caller is asked again when a block of its square is replaced before the route is
   found, also when the search has not come there yet. An answer that found no way stays, although a block that was
   missing in the square came in the meantime, or one under the start was replaced before the search read it. The mover

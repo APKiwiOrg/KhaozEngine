@@ -847,10 +847,11 @@ index in pre-commit and the working tree with `--tree` in CI. It checks the 16 K
 under `docs/` reachable within two links from the root instructions. Add living references to
 [the docs index](INDEX.md).
 
-Run by hand, the checks of the managed renderer tests and of the Mac tests see tracked files only, so add a new file with
-`git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
-file by its content in the index, or by its working copy when `git diff` lists it, because opening every file takes
-minutes on a machine that scans each open. They skip an untracked file until it is added.
+Run by hand, the checks of the managed renderer tests, of the required test names and of the Mac tests see tracked files
+only, so add a new file with `git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch,
+home-path and floating point control checks judge a tracked file by its content in the index, or by its working copy when
+it differs, because opening every file or folder takes minutes on a machine that scans each open. They skip an untracked
+file until it is added.
 `scripts/check-doc-versions.sh` reads projects from disk, so an untracked project already needs its documentation. A
 file marked `assume-unchanged` or `skip-worktree` is judged by the index alone, and a file behind a clean filter such
 as Git LFS by the pointer the index holds.

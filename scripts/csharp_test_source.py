@@ -19,12 +19,13 @@ ATTRIBUTE = re.compile(r"\s*(?:\w+\s*:(?!:)\s*)?(?:\w+\s*(?:\.|::)\s*)*(\w+)\s*(
 
 
 def tracked(root, *paths, accept=lambda _: True, working=False):
-    """Read Git blobs in bulk and optionally include working changes."""
+    """Read Git blobs in bulk and optionally take the working copy of a changed file."""
     git = ["git", "-C", str(root)]
     def names(*args):
         return subprocess.check_output([*git, "ls-files", "-z", *args, "--", *paths]).decode("utf-8").split("\0")
 
-    changes = {path for path in names("-m", "-d", "-o", "--exclude-standard") if path and accept(path)} if working else set()
+    # A search for untracked files opens every folder, which takes a minute where a virus scanner looks at each of them.
+    changes = {path for path in names("-m", "-d") if path and accept(path)} if working else set()
     blobs = []
     for entry in filter(None, names("-s")):
         details, path = entry.split("\t", 1)

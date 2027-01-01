@@ -65,6 +65,15 @@ stage() { git add -A; }
 fresh; run --tree; check tree_clean 0
 run; check staged_clean 0
 
+# --tree reads what the work tree changed, the default reads the index, and neither stages anything.
+fresh; put KhaozEngine.Game.Tests/Physics/Reader.cs "$(import "$set_round")"
+run --tree; said 'Reader.cs: declares a native floating point control setter'; check unstaged_setter_tree 1
+run; check unstaged_setter_staged 0
+rc=$(git diff --cached --name-only); check index_untouched ''
+stage; git checkout -q HEAD -- KhaozEngine.Game.Tests/Physics/Reader.cs; rm "$POKE"
+run --tree; said "$POKE: allow-list entry declares no control setter"; check unstaged_removal_tree 1
+run; check unstaged_removal_staged 0
+
 # Rule 1: a setter outside the allow-list, by entry point, by method name, by LibraryImport and by export lookup.
 fresh; put KhaozEngine.Game.Tests/Poke.cs "$(import "$set_round")"; stage
 run --tree; said 'KhaozEngine.Game.Tests/Poke.cs: declares a native floating point control setter'; check entry_point 1

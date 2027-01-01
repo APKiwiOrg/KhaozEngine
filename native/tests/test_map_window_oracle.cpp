@@ -162,7 +162,7 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
         window_case window{kind_name(generated.kind), seed, scope};
         window.allow_unread_wall = generated.kind == map_kind::crossed_floors;
         const auto answer = compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});
-        hosted.observe(answer);
+        hosted.observe(answer, scope);
         if (known_base_difference(kind_name(generated.kind), answer)) {
             ++counts.windows;
             if (counts.calibration_differences++ == 0)
@@ -629,7 +629,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
             window.allow_unread_wall = crossed;
             const auto answer =
                 compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});
-            hosted.observe(answer);
+            hosted.observe(answer, scope);
             count_window(answer, scope, counts, start);
             groups.observe(seed, answer, scope);
             return answer.result == outcome::equal || answer.result == outcome::paint_outside ||

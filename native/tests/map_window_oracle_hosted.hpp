@@ -1,7 +1,7 @@
 #pragma once
 
 #include "map_trace_environment.hpp"
-#include "map_window_oracle.hpp"
+#include "map_window_oracle_findings.hpp"
 
 #include <doctest/doctest.h>
 
@@ -15,9 +15,9 @@ inline bool hosted_sweep() { return map_trace::environment("KE_MAP_WINDOW_ORACLE
 
 class hosted_seed_report {
   public:
-    void observe(const comparison& answer) {
-        if (enabled_ && !first_mismatch_ && answer.result != outcome::equal &&
-            answer.result != outcome::paint_outside && answer.result != outcome::whole_refusal)
+    void observe(const comparison& answer, const scene_scope& scope) {
+        const auto kind = finding_of(answer, scope);
+        if (enabled_ && !first_mismatch_ && kind && !accepted(*kind))
             first_mismatch_ = answer.description;
     }
 

@@ -1,14 +1,18 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using KhaozEngine.Tests.WorldData.MapReading;
 
 internal static class Program
 {
     const string Prefix = "KE_MAP_WINDOW_ORACLE_";
     const int CrossedWindows = 4000;
+    static readonly Regex GroupLine = new(@"finding group (?<name>.+) windows=(?<windows>\d+) seeds=(?<seeds>\d+) (?<verdict>accepted|red)");
+    static readonly List<(string Phase, string Name, string Verdict, int Windows, int Seeds)> Groups = [];
 
     public static int Main(string[] args)
     {
@@ -56,12 +60,24 @@ internal static class Program
             bool mixed = Run(program, "map_window_oracle_mixed", first, count, receipt: receipt);
             bool dedicated = crossed == 0 || RunCrossed(program, crossed, repeat, jobs);
             Console.WriteLine(FormattableString.Invariant($"Replay time {total.Elapsed.TotalSeconds:F2} seconds"));
-            return families && accepted && mixed && dedicated ? 0 : 1;
+            return PrintGroups(crossed == 0 ? 2 : 3) && families && accepted && mixed && dedicated ? 0 : 1;
         }
         finally
         {
             scratch.Delete(recursive: true);
         }
+    }
+
+    static bool PrintGroups(int phases)
+    {
+        foreach (var group in Groups.GroupBy(row => (row.Name, row.Verdict)))
+            Console.WriteLine($"{group.Key.Verdict,-8} {group.Key.Name}: windows={group.Sum(row => row.Windows)} seeds={group.Sum(row => row.Seeds)} ("
+                + string.Join(", ", group.Select(row => $"{row.Phase} {row.Windows}/{row.Seeds}")) + ")");
+        int reported = Groups.Select(row => row.Phase).Distinct().Count();
+        if (reported == phases)
+            return Groups.TrueForAll(row => row.Verdict == "accepted" || row.Windows == 0);
+        Console.WriteLine($"Only {reported} of {phases} comparisons reported their groups");
+        return false;
     }
 
     static bool RunCrossed(string program, int maps, int repeat, int jobs)
@@ -110,6 +126,7 @@ internal static class Program
         {
             WorkingDirectory = AppContext.BaseDirectory,
             UseShellExecute = false,
+            RedirectStandardOutput = true,
         };
         start.ArgumentList.Add("--test-suite=" + suite);
         start.ArgumentList.Add("--khaoz-expect-cases=" + (suite == "map_window_oracle_mixed" ? "2" : "1"));
@@ -137,6 +154,13 @@ internal static class Program
         Console.WriteLine($"Running {phase}");
         var clock = Stopwatch.StartNew();
         using var child = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {program}.");
+        while (child.StandardOutput.ReadLine() is { } line)
+        {
+            Console.WriteLine(line);
+            if (GroupLine.Match(line) is { Success: true } found)
+                Groups.Add((phase, found.Groups["name"].Value, found.Groups["verdict"].Value, Number("windows"), Number("seeds")));
+            int Number(string name) => int.Parse(found.Groups[name].ValueSpan, CultureInfo.InvariantCulture);
+        }
         child.WaitForExit();
         Console.WriteLine(FormattableString.Invariant($"{phase} exit {child.ExitCode}, {clock.Elapsed.TotalSeconds:F2} seconds"));
         return child.ExitCode == 0;

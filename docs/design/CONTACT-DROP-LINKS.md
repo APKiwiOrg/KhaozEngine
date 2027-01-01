@@ -161,7 +161,11 @@ untraversed preparation without calling `CompleteDrop()`. An unchanged Drop reta
 A refreshed Drop keeps the ordinary cooldown and locks normally. A body in the run of a sharp Drop keeps its preview
 and goes on when the same Drop comes first on the refreshed route, because a goal that moves all the time would
 otherwise call it back from every run. It stands still while that question is open, and its run is then proved anew from
-where it stands. A question in slices comes before the step that leaves the ground. A refresh from a place near the
+where it stands. A question in slices would stop the body with every step, so there a goal that moved is only asked about
+before the departure, when the route does not lead to it any more. That check comes behind the proof and directly before
+the command, for an edge and for the descent of a slope alike, because an answer can be older than the goal of the tick
+that adopts it. Where one straight walk leads from the end of the route as far as the goal has moved, the route is as good
+an answer as before, also when it ends short of its goal. So a target that walks on below costs nothing. A refresh from a place near the
 edge that no stand admits begins with the [way back from the edge](../../KhaozEngine.Movement/README.md#back-from-an-edge). Without one it returns Unreachable and
 cancels preparation. It never borrows the old source node as a substitute query origin. Each tick queries at most once. The first command
 whose proved step enters certified descent, including steep sliding or a same-tick fall and landing, commits the

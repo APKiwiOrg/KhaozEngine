@@ -622,19 +622,32 @@ overload without this input retains NPC world-space execution. Body, run mode, t
 remain exact. Camera yaw may change between ticks when the same input value is used for preview and submission.
 The follower cooldown advances once per active Drop tick, including suspended flight and supported completion.
 After acknowledgement the latest goal can replan in that landing tick before the old route's next transition.
-A target that moves past retarget tolerance refreshes at the Drop source and throughout supported alignment,
-rooted holds and the supported launch prefix, even inside the cooldown. Current range membership cancels preparation
-without acknowledging an untraversed Drop. Refresh uses the follower's single query site and retains the fresh
-result's ordinary cooldown. A replacement without that Drop releases its preparation. A body that already runs for an
-edge goes on with its run when the same Drop comes first on the new route. Otherwise a goal that moves all the time would
-call it back from every run. While the question about the new goal is open the body stands still, and when the answer
-leads over the same edge the run is proved anew from where it stands. With fixed-quota planning that question comes
-before the step that leaves the ground, because the body can go back from every earlier one. So a goal that moves all the
-time costs a run one question, and nobody leaves the ground for a goal that is no longer its own. The first command that
-enters certified descent commits the transition, including steep sliding. Its source and landing remain fixed
-through the supported lower fringe until terminal Hold. Refresh still requires ordinary raw admission at the
-actual supported pose or a way [back from an edge](#back-from-an-edge). A prefix with neither can return Unreachable and
-cancel preparation. It never borrows the old source node as a substitute query origin.
+Without a quota, a target that moves past retarget tolerance refreshes at the Drop source and throughout supported
+alignment, rooted holds and the supported launch prefix, even inside the cooldown. Current range membership cancels
+preparation without acknowledging an untraversed Drop. Refresh uses the follower's single query site and retains the
+fresh result's ordinary cooldown. A replacement without that Drop releases its preparation. A body that already runs for
+an edge goes on with its run when the same Drop comes first on the new route. Otherwise a goal that moves all the time
+would call it back from every run. While the question about the new goal is open the body stands still, and when the
+answer leads over the same edge the run is proved anew from where it stands.
+
+Directly before the command from which nobody can turn back, off an edge or onto a slope that a body only comes down, the
+mover checks in every planning mode that the route leads to the goal as it is now. One of these is enough:
+
+- The goal lies within the retarget tolerances of the one that the route was found for.
+- The route is complete and its end lies in the region of the goal.
+- One straight walk on the map leads from the end of the route as far as the goal has moved. The route is then as good an
+  answer as it was for the old goal, also where it ends short of it. A block that is missing there counts as no.
+
+Otherwise the body stands still and asks for a new plan. So nobody leaves for a goal that is no longer its own, and a
+target that walks on below the edge costs no plan. With fixed-quota planning a moved goal calls for no plan at the source
+or in the run before that command, unless the cooldown is over at the source. The question would stop the body, and it can
+go back from every earlier step. Without a quota the answer is there on the same tick, and the mover asks as before. A body whose route ends short of its
+goal at a wall can wait at the edge while the target walks towards that wall, until the target stops or turns.
+
+The first command that enters certified descent commits the transition, including steep sliding. Its source and landing
+remain fixed through the supported lower fringe until terminal Hold. Refresh still requires ordinary raw admission at
+the actual supported pose or a way [back from an edge](#back-from-an-edge). A prefix with neither can return Unreachable
+and cancel preparation. It never borrows the old source node as a substitute query origin.
 See [Contact Drop links](../docs/design/CONTACT-DROP-LINKS.md) for costs, follower acknowledgement and storage reasons.
 
 ### Parallel contact bake

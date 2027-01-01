@@ -28,7 +28,9 @@ internal sealed class EdgeScene : IDisposable
     /// <param name="drops">Whether the map has ways down.</param>
     /// <param name="cell">The size of a column.</param>
     /// <param name="within">How much of a column lies before the edge, from zero to one.</param>
-    internal EdgeScene(LedgeShape shape, bool legacy = false, bool drops = false, float cell = 0.25f, float within = 0f)
+    /// <param name="fenced">Whether a fence over Z 0 to 0.25 parts the ledge, and the floor from X 0.75 on.</param>
+    internal EdgeScene(LedgeShape shape, bool legacy = false, bool drops = false, float cell = 0.25f, float within = 0f,
+        bool fenced = false)
     {
         Tuning = legacy
             ? ContactDropFixture.Tuning with { Controller = MovementControllerKind.Legacy, Water = default }
@@ -49,6 +51,9 @@ internal sealed class EdgeScene : IDisposable
                         new(ledges[i].Max.X, Top, ledges[i].Max.Y));
                 if (shape == LedgeShape.BesideAWall)
                     ContactNavigationFixture.Box(world, builder, "wall", new(-8, 0, Wall), new(8, 6, 8));
+                if (!fenced) return;
+                ContactNavigationFixture.Box(world, builder, "fence-above", new(-8, Top, 0), new(0, 6, 0.25f));
+                ContactNavigationFixture.Box(world, builder, "fence-below", new(0.75f, 0, 0), new(8, 6, 0.25f));
             });
         Context = ContactNavigationFixture.Context(_scene);
         float half = cell * MathF.Max(3f, MathF.Round(1.5f / cell)), x = -half - within * cell;

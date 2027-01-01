@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
@@ -14,6 +15,10 @@ public sealed class ContactDropMovingGoalTests
 {
     private static readonly RouteApproachOptions Stalls = new() { Stall = new(8, 0.01f) };
     private static readonly PathFollowConfig Strict = new() { GoalRetargetTolerance = 0.1f };
+
+    private static PathFollowConfig Sliced(int quota, PathPlanWorkspaces pool, PathQueryBudget? budget = null,
+        float tolerance = 0.1f)
+        => new() { GoalRetargetTolerance = tolerance, Planning = new(new(quota), pool), Budget = budget ?? PathQueryBudget.Default };
 
     [Theory]
     [InlineData(1, false)]
@@ -86,97 +91,240 @@ public sealed class ContactDropMovingGoalTests
         Assert.InRange(turned, 1, 59);
     }
 
-    [Theory]
-    [InlineData(20, false, false)]
-    [InlineData(20, true, false)]
-    [InlineData(200, false, false)]
-    [InlineData(200, false, true)]
-    [InlineData(200, true, true)]
-    public void NobodyLeavesTheGroundWhileTheQuestionAboutANewGoalIsOpen(int quota, bool overPieces, bool sharesItsPool)
+    private static void TickUntil(PiecesWalk walk, Func<WalkTick, bool> reached)
     {
-        using var scene = new PiecesDrop(cut: 3);
+        for (int tick = 0; tick < 300; tick++)
+            if (reached(walk.Tick())) return;
+        Assert.Fail($"Not reached in 300 ticks, the body is at {walk.Feet}.");
+    }
+
+    private static Vector3 BesideTheFence => new(1.125f, 0f, -0.375f);
+
+    private static Vector3 BehindTheFence => new(1.125f, 0f, 0.625f);
+
+    private static Vector3 OnTheLedge => new(-0.875f, EdgeScene.Top, -0.875f);
+
+    [Theory]
+    [InlineData(100, false, false, 0)]
+    [InlineData(100, true, false, 0)]
+    [InlineData(100, false, false, 5)]
+    [InlineData(400, false, true, 0)]
+    [InlineData(400, true, true, 5)]
+    public void NobodyFallsForAGoalThatIsOnItsWayBackUp(int quota, bool overPieces, bool sharesItsPool, int stairs)
+    {
+        using var scene = new EdgeScene(LedgeShape.Straight, drops: true, fenced: true);
         GroundNavigation map = overPieces ? scene.Pieces.Navigation : scene.Whole;
         using var pool = map.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
-        var follow = new PathFollowConfig { GoalRetargetTolerance = 0.1f, Planning = new(new(quota), pool) };
-        ReachTarget besideIt = ReachTarget.Point(new(1.25f, Tuning.CapsuleHalfHeight, 0.5f));
-        int steps = 0;
-        for (bool inTheAir = false; !inTheAir; steps++)
-            foreach (bool back in new[] { true, false })
+        PathFollowConfig follow = Sliced(quota, pool);
+        MoveState body = Assert.NotNull(scene.Settled(-0.375f, -0.375f));
+        bool left = false, waited = false;
+        int turns = 0;
+        // Once it runs its goal goes behind the fence, which costs a question before the step off the ledge. The goal
+        // turns back on each tick until that step, also on the one that brings the answer.
+        for (; !left; turns++)
+        {
+            Assert.InRange(turns, 0, 200);
+            PiecesWalk walk = scene.Walk(map, body, BesideTheFence, Stalls, follow);
+            PiecesWalk other = scene.Walk(map, body, BehindTheFence, Stalls, follow);
+            bool runs = false;
+            WalkTick last = default;
+            for (int tick = 0; tick < 700 && !left && last.Status != RangeMoveStatus.InRange; tick++)
             {
-                PiecesWalk walk = scene.From(Above, map, Stalls, follow), other = scene.Walk(map, Stalls, follow);
-                while (walk.Tick().Status != RangeMoveStatus.Dropping) Share();
-                for (int step = 0; step < steps; step++) walk.Tick();
-                if (inTheAir = !walk.Body.Grounded) break;
-                walk.Target = back ? Ledge : besideIt;
-                bool asked = false;
-                var ticks = new List<WalkTick>();
-                while (ticks.Count < 600 && (ticks.Count == 0 || ticks[^1].Status != RangeMoveStatus.InRange))
-                {
-                    Vector3 before = walk.Feet;
-                    ticks.Add(walk.Tick());
-                    Share();
-                    if (walk.Mover.PlanningPending)
-                    {
-                        asked = true;
-                        Assert.Equal(before, walk.Feet);
-                    }
-                    Assert.True(asked || walk.Body.Grounded, $"Left without an answer after {steps} steps.");
-                    Assert.True(walk.Feet.Y > 3.5f || !back, $"Fell after {steps} steps.");
-                    Assert.True(walk.Feet.X >= before.X - 0.001f || back, $"Turned round after {steps} steps.");
-                }
-                Assert.Equal(RangeMoveStatus.InRange, ticks[^1].Status);
-                walk.Mover.Reset();
-                other.Mover.Reset();
-
-                void Share()
-                {
-                    if (sharesItsPool) other.Tick();
-                }
+                float up = tick < turns ? 0f : stairs == 0 ? 1f : Math.Min(1f, (tick - turns + 1f) / stairs);
+                walk.Target = At(Vector3.Lerp(runs ? BehindTheFence : BesideTheFence, OnTheLedge, up));
+                last = walk.Tick();
+                if (sharesItsPool) other.Tick();
+                runs |= last.Status == RangeMoveStatus.Dropping;
+                waited |= runs && walk.Mover.PlanningPending && tick == turns;
+                left = !walk.Body.Grounded;
+                Assert.False(left && tick >= turns, $"Fell on tick {tick} for a goal that turned back on tick {turns}.");
             }
-        Assert.InRange(steps, 4, 20);
+            Assert.True(left || last.Status == RangeMoveStatus.InRange, $"Ended with {last} after turn {turns}.");
+            walk.Mover.Reset();
+            other.Mover.Reset();
+        }
+        Assert.True(waited);
+
+        ReachTarget At(Vector3 feet) => ReachTarget.Point(feet + Vector3.UnitY * scene.Tuning.CapsuleHalfHeight);
     }
 
     [Theory]
-    [InlineData(-0.1f, 0.1f)]
-    [InlineData(-0.1f, 0.24f)]
-    [InlineData(0.05f, 0.24f)]
-    [InlineData(0.05f, 0.4f)]
+    [InlineData(-0.1f, -0.1f)]
+    [InlineData(-0.1f, -0.24f)]
+    [InlineData(0.05f, -0.24f)]
+    [InlineData(0.05f, -0.4f)]
     [InlineData(-0.6f, 0f)]
-    public void ABodyThatIsPushedWhileItsRunWaitsStillArrives(float x, float z)
+    public void ABodyThatIsPushedWhileItsRunWaitsStillArrives(float x, float aside)
     {
-        using var scene = new PiecesDrop(cut: 3);
+        using var scene = new EdgeScene(LedgeShape.Straight, drops: true, fenced: true);
         using var pool = scene.Whole.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
-        PiecesWalk walk = scene.From(Above, scene.Whole, Stalls,
-            new() { GoalRetargetTolerance = 0.1f, Planning = new(new(20), pool) });
-        while (walk.Tick().Status != RangeMoveStatus.Dropping) { }
-        walk.Target = ReachTarget.Point(new(1.25f, Tuning.CapsuleHalfHeight, 0.5f));
-        while (!walk.Mover.PlanningPending) walk.Tick();
-        walk.Body = Standing(new(x, 4f, z));
+        PiecesWalk walk = scene.Walk(scene.Whole, Assert.NotNull(scene.Settled(-0.375f, -0.375f)), BesideTheFence, Stalls,
+            Sliced(20, pool));
+        TickUntil(walk, tick => tick.Status == RangeMoveStatus.Dropping);
+        walk.Target = ReachTarget.Point(BehindTheFence + Vector3.UnitY * scene.Tuning.CapsuleHalfHeight);
+        TickUntil(walk, _ => walk.Mover.PlanningPending);
+        walk.Body = Assert.NotNull(scene.Settled(x, walk.Feet.Z + aside));
         Assert.Equal(RangeMoveStatus.InRange, walk.Go(600)[^1].Status);
     }
 
     [Theory]
-    [InlineData(20, false)]
-    [InlineData(200, false)]
-    [InlineData(200, true)]
-    public void AGoalThatMovesAllTheTimeCostsARunOneQuestion(int quota, bool overPieces)
+    [InlineData(20, false, -0.25f, NavPathStatus.Complete)]
+    [InlineData(20, true, -0.25f, NavPathStatus.Complete)]
+    [InlineData(20, false, -1.25f, NavPathStatus.Complete)]
+    [InlineData(200, true, -1.25f, NavPathStatus.Complete)]
+    [InlineData(20, false, -0.25f, NavPathStatus.Partial)]
+    [InlineData(20, true, -0.25f, NavPathStatus.Partial)]
+    public void AGoalThatWalksOnBelowTheEdgeCostsNoQuestion(int quota, bool overPieces, float from, NavPathStatus route)
     {
         using var scene = new PiecesDrop(cut: 3);
         GroundNavigation map = overPieces ? scene.Pieces.Navigation : scene.Whole;
         using var pool = map.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
-        PiecesWalk walk = scene.From(Above, map, Stalls,
-            new() { GoalRetargetTolerance = 0.1f, Planning = new(new(quota), pool) });
-        while (walk.Tick().Status != RangeMoveStatus.Dropping) { }
+        PiecesWalk walk = scene.From(new(from, 4f, 0f), map, Stalls, Sliced(quota, pool, Finds(route)));
+        bool planned = false;
+        for (int tick = 0; walk.Feet.Y > 1f; tick++)
+        {
+            walk.Target = ReachTarget.Point(new(1.25f, Tuning.CapsuleHalfHeight, 0.5f - Math.Abs(tick % 20 - 10) * 0.1f));
+            walk.Tick();
+            Assert.False(planned && walk.Mover.PlanningPending, $"Asked again on tick {tick}.");
+            Assert.InRange(tick, 0, 200);
+            if (planned || walk.Mover.PlanningPending) continue;
+            Assert.Equal(route, walk.Mover.ActivePathForTests!.Status);
+            planned = true;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NobodyFallsOnARouteThatEndsShortOfAGoalThatWentBackUp(bool overPieces)
+    {
+        using var scene = new PiecesDrop(cut: 3);
+        GroundNavigation map = overPieces ? scene.Pieces.Navigation : scene.Whole;
+        using var pool = map.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
+        int leaves = Falls(int.MaxValue);
+        Assert.InRange(leaves, 1, 200);
+        for (int turn = 0; turn <= leaves; turn++) Assert.Equal(-1, Falls(turn));
+
+        int Falls(int turn)
+        {
+            PiecesWalk walk = scene.From(Above, map, Stalls, Sliced(20, pool, Finds(NavPathStatus.Partial)));
+            for (int tick = 0; tick < Math.Min(turn, 200) + 200; tick++)
+            {
+                walk.Target = tick < turn ? Floor : Ledge;
+                walk.Tick();
+                if (!walk.Body.Grounded) return tick;
+            }
+            walk.Mover.Reset();
+            return -1;
+        }
+    }
+
+    /// <summary>What a search may cost that finds such a route from the ledge to the floor.</summary>
+    private static PathQueryBudget Finds(NavPathStatus route)
+        => route == NavPathStatus.Partial ? PathQueryBudget.Default with { MaxExpandedNodes = 10 } : PathQueryBudget.Default;
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AGoalThatNoStraightWalkReachesCostsARunOneQuestion(bool overPieces, bool pushed)
+    {
+        using var scene = new EdgeScene(LedgeShape.Straight, drops: true, fenced: true);
+        GroundNavigation map = overPieces ? scene.Pieces.Navigation : scene.Whole;
+        using var pool = map.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
+        PiecesWalk walk = scene.Walk(map, Assert.NotNull(scene.Settled(-0.375f, -0.375f)), BesideTheFence, Stalls,
+            Sliced(20, pool));
+        TickUntil(walk, tick => tick.Status == RangeMoveStatus.Dropping);
         int questions = 0;
         bool pending = false;
-        for (int tick = 0; walk.Body.Grounded; tick++)
+        for (int tick = 0; walk.Feet.Y > 1f; tick++)
         {
-            walk.Target = ReachTarget.Point(new(1.25f, Tuning.CapsuleHalfHeight, tick % 2 == 0 ? 0.5f : 0f));
+            walk.Target = ReachTarget.Point(BehindTheFence + new Vector3(0f, scene.Tuning.CapsuleHalfHeight, tick % 2 * 0.25f));
             walk.Tick();
-            if (walk.Mover.PlanningPending && !pending) questions++;
+            if (walk.Mover.PlanningPending && !pending)
+            {
+                questions++;
+                if (pushed) walk.Body = Assert.NotNull(scene.Settled(-0.1f, walk.Feet.Z));
+            }
             pending = walk.Mover.PlanningPending;
-            Assert.InRange(tick, 0, 200);
+            Assert.InRange(tick, 0, 300);
         }
         Assert.Equal(1, questions);
+        Assert.Equal(RangeMoveStatus.InRange, walk.Go(300)[^1].Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGoalThatTheEndOfTheRouteStillReachesCostsNoQuestion(bool overPieces)
+    {
+        using var scene = new EdgeScene(LedgeShape.Straight, drops: true, fenced: true);
+        GroundNavigation map = overPieces ? scene.Pieces.Navigation : scene.Whole;
+        using var pool = map.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
+        var goal = BesideTheFence + Vector3.UnitY * scene.Tuning.CapsuleHalfHeight;
+        var mover = new MoveToRange(map, Sliced(20, pool), Stalls);
+        var walk = new PiecesWalk(mover, Assert.NotNull(scene.Settled(-0.375f, -0.375f)), scene.Tuning,
+            ReachTarget.Point(goal), 0.6f, run: false, scene.Context);
+        TickUntil(walk, tick => tick.Status == RangeMoveStatus.Dropping);
+        // As far towards the cliff as no body could follow from the end of the route.
+        walk.Target = ReachTarget.Point(goal - 0.3f * Vector3.UnitX);
+        TickUntil(walk, _ =>
+        {
+            Assert.False(mover.PlanningPending);
+            return !walk.Body.Grounded;
+        });
+    }
+
+    [Fact]
+    public void AGoalThatComesBackBeforeTheEdgeCostsNoQuestion()
+    {
+        using var scene = new EdgeScene(LedgeShape.Straight, drops: true, fenced: true);
+        using var pool = scene.Whole.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
+        PiecesWalk walk = scene.Walk(scene.Whole, Assert.NotNull(scene.Settled(-0.375f, -0.375f)), BesideTheFence, Stalls,
+            Sliced(20, pool));
+        ReachTarget beside = walk.Target, behind = ReachTarget.Point(BehindTheFence + Vector3.UnitY * scene.Tuning.CapsuleHalfHeight);
+        TickUntil(walk, tick => tick.Status == RangeMoveStatus.Dropping);
+        Assert.True(walk.Feet.X < -0.1f);
+        TickUntil(walk, _ =>
+        {
+            Assert.False(walk.Mover.PlanningPending);
+            walk.Target = walk.Feet.X < -0.1f ? behind : beside;
+            return !walk.Body.Grounded;
+        });
+    }
+
+    [Fact]
+    public void AGoalThatStaysWithinTheToleranceCostsNoQuestion()
+    {
+        using var scene = new EdgeScene(LedgeShape.Straight, drops: true, fenced: true);
+        using var pool = scene.Whole.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
+        PiecesWalk walk = scene.Walk(scene.Whole, Assert.NotNull(scene.Settled(-0.375f, -0.375f)), BesideTheFence, Stalls,
+            Sliced(20, pool, tolerance: 1.5f));
+        TickUntil(walk, tick => tick.Status == RangeMoveStatus.Dropping);
+        // No straight walk leads there from the end of the route.
+        walk.Target = ReachTarget.Point(BehindTheFence + Vector3.UnitY * scene.Tuning.CapsuleHalfHeight);
+        TickUntil(walk, _ =>
+        {
+            Assert.False(walk.Mover.PlanningPending);
+            return !walk.Body.Grounded;
+        });
+    }
+
+    [Fact]
+    public void AFollowerWhoseOwnerDoesNotCheckAsksInFrontOfTheDrop()
+    {
+        using var scene = new PiecesDrop(cut: 3);
+        using var pool = scene.Whole.CreatePlanningWorkspaces(1, PathQueryBudget.Default);
+        var follower = new PathFollower(scene.Whole.Planner, Sliced(20, pool));
+        PathFollowOutput route = follower.Tick(new(-1.25f, 4f, 0f), Around(0f), Tuning.CapsuleRadius, PiecesWalk.Dt);
+        for (int tick = 0; tick < 200 && follower.PlanningPending; tick++)
+            route = follower.Tick(new(-1.25f, 4f, 0f), Around(0f), Tuning.CapsuleRadius, PiecesWalk.Dt);
+        Assert.Equal(PathFollowState.Following, route.State);
+        route = follower.Tick(Above, Around(0.5f), Tuning.CapsuleRadius, PiecesWalk.Dt);
+        Assert.Equal(PathFollowState.WaitingForPath, route.State);
+        Assert.True(follower.PlanningPending);
+
+        static NavGoalRegion Around(float z) => new(new(1.25f, 0f, z), 0.01f, at => Vector3.Distance(at, new(1.25f, 0f, z)) < 0.01f);
     }
 }

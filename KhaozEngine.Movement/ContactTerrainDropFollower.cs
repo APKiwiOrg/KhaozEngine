@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Navigation;
@@ -16,10 +17,16 @@ internal sealed class ContactTerrainDropFollower(GroundNavigation navigation, Na
     internal bool Preparing => Refusal == ContactDropRuntimeRefusal.None &&
         (_attempt is null || _attempt.Policy.Phase == ContactTerrainDropPhase.LaunchPrefix);
 
+    /// <inheritdoc cref="ContactDropFollower.LeadsToGoal"/>
+    internal Func<bool>? LeadsToGoal { get; set; }
+
+    /// <inheritdoc cref="ContactDropFollower.MustAsk"/>
+    internal bool MustAsk { get; private set; }
+
     internal RangeSteering Tick(in MoveState body, in MoveTuning tuning, bool run, float dt,
         GroundMoveContext context, PlayerPathInput? input, out bool complete, out bool replan)
     {
-        complete = replan = false;
+        complete = replan = MustAsk = false;
         if (Refusal != ContactDropRuntimeRefusal.None) return Blocked();
         try { return TickCore(body, tuning, run, dt, context, input, out complete, out replan); }
         catch (PhysicsNavDescentEvidenceException failure) when (failure.Reason == PhysicsNavDescentEvidenceReason.DependencyMissing)
@@ -72,6 +79,7 @@ internal sealed class ContactTerrainDropFollower(GroundNavigation navigation, Na
         bool witnessedHold = _attempt.Policy.Complete;
         Vector2 command = hold ? Vector2.Zero : ContactDropControl.Input(body, traversal.LandingFeet, tuning, run, scale, dt);
         var stepBasis = new ContactDropPredictionBasis();
+        bool prepares = Preparing;
         if (!_attempt.Predict(body, command, run, dt, tuning, context, stepBasis, input,
                 initial: false, hold, out var next))
         {
@@ -89,6 +97,14 @@ internal sealed class ContactTerrainDropFollower(GroundNavigation navigation, Na
             // The supplied body now authenticates the previously issued terminal Hold, not just its prediction.
             complete = body.Grounded && GroundTraversalProbe.Near(feet, traversal.LandingFeet);
             return Hold(complete ? RangeMoveStatus.Following : RangeMoveStatus.Blocked);
+        }
+        if (prepares && !Preparing && LeadsToGoal?.Invoke() == false)
+        {
+            // The policy has taken the step already, so the next try begins at the start of the drop.
+            _attempt = null;
+            _execution = null;
+            MustAsk = true;
+            return Hold(RangeMoveStatus.WaitingForPath);
         }
         _execution.Expect(next);
         _attempt.Policy.ReadyToHold(AbsoluteFeet(next, tuning));

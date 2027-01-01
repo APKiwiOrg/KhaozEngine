@@ -10,13 +10,39 @@ public sealed partial class PathFollower
     // would otherwise call it back from every run.
     bool _runs;
 
-    /// <summary>Whether a question can take more than one tick although the map has every block.</summary>
-    internal bool AsksInSlices => _config.Planning is not null;
+    /// <summary>Whether the owner asks <see cref="LeadsTo"/> before its body leaves the ground.</summary>
+    internal bool OwnerChecksDepartures { get; init; }
 
-    /// <summary>Whether a goal is farther from the one of the route than the tolerance allows.</summary>
-    internal bool HasMoved(Vector3 goal)
+    /// <summary>Whether only the step that leaves the ground asks about a goal that moved. A question in slices stops the
+    /// body, and each step before that one can be taken back.</summary>
+    internal bool AsksAtDeparture => OwnerChecksDepartures && _config.Planning is not null;
+
+    bool HasMoved(Vector3 goal)
         => Vector2.Distance(new(goal.X, goal.Z), _plannedGoalXz) > _config.GoalRetargetTolerance
             || MathF.Abs(goal.Y - _plannedGoalY) > _config.GoalRetargetVerticalTolerance;
+
+    /// <summary>Whether the route leads to a goal as it is now: it was found for a place within the tolerances, or its end
+    /// lies in the region, or one straight walk leads on from there as far as the goal has moved.</summary>
+    internal bool LeadsTo(NavGoalRegion goal, Func<Vector3, Vector3, bool> walks)
+    {
+        if (!HasMoved(goal.Anchor)) return true;
+        Vector3 end = default;
+        if (_path is not { } path ||
+            _map!.FindRest(path, new(ref end), path.Waypoints.Count - 1) != NavRouteAnswer.Yes) return false;
+        if (path.Status == NavPathStatus.Complete && goal.Contains(end)) return true;
+        // Moved as far as the goal, the end lies as near to it as it lay to the old one. So the route is as good an answer
+        // as it was, also where it ends short of its goal.
+        Vector3 moved = end + goal.Anchor - new Vector3(_plannedGoalXz.X, _plannedGoalY, _plannedGoalXz.Y);
+        var walk = new WalkQuestion(walks, end, moved);
+        return path.TryAsk(ref walk) && walk.Allowed;
+    }
+
+    struct WalkQuestion(Func<Vector3, Vector3, bool> walks, Vector3 from, Vector3 to) : INavRouteQuestion
+    {
+        internal bool Allowed { get; private set; }
+
+        public void Ask() => Allowed = walks(from, to);
+    }
 
     /// <summary>The active Drop without a look at the route.</summary>
     internal PathFollowOutput GoOnWithDrop() => DropOutput();

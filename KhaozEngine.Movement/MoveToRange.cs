@@ -16,6 +16,7 @@ public sealed partial class MoveToRange
     private readonly IStraighteningPlanner? _straightener;
     private readonly Func<Vector3, Vector3, bool> _allowsSegment;
     private readonly StepAdmission _admits;
+    private readonly Func<bool> _leadsToGoal;
     private readonly RouteApproachOptions _options;
 
     /// <summary>Uses the navigation profile's guarded planner and segment admission with default approach options.</summary>
@@ -77,9 +78,10 @@ public sealed partial class MoveToRange
         _straightener = options.StraightenRoutes ? planner as IStraighteningPlanner : null;
         // The follower validates the planning pairing. Nothing sized by the options is allocated before it accepts.
         _follower = new PathFollower(planner,
-            StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), map);
+            StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), map) { OwnerChecksDepartures = true };
         if (options.Stall is { } stall) _stallRing = new RangeProgressRing(stall.WindowTicks);
         _admits = AllowsStep;
+        _leadsToGoal = () => _follower.LeadsTo(_goal!, _allowsSegment);
     }
 
     /// <summary>Returns bounded requested input without writing the supplied state or stepping the world.
@@ -143,17 +145,21 @@ public sealed partial class MoveToRange
         if (_stalled) return Hold(RangeMoveStatus.Blocked);
         Vector3 feet = Feet(body, tuning);
         PathFollowOutput route = preparingDrop
-            ? PrepareDrop<TPlanning>(body, tuning, run, dt, context, playerInput, feet, goal)
+            ? PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius)
             : _follower.TickRegion<TPlanning>(feet, goal, tuning.CapsuleRadius, followerDt);
-        if (route.State == PathFollowState.Dropping)
+        // A body that may not leave for its goal asks once, and a tick can bring the answer as well.
+        for (bool asked = false; route.State == PathFollowState.Dropping; asked = true)
         {
             if (_navigation is null || _navigation.MaxDropMetres == 0 || route.DropTraversal is not { } traversal)
                 return Hold(RangeMoveStatus.UnsupportedTransition);
             NavWorldDrop? pieces = _follower.WorldDrop;
             if (_drop is { Runs: true } && _drop.Traversal == traversal) _drop.GoOnOver(pieces);
-            else if (_drop is null || _drop.Traversal != traversal || _drop.Pieces != pieces) _drop = new(_navigation, traversal, pieces);
+            else if (_drop is null || _drop.Traversal != traversal || _drop.Pieces != pieces)
+                _drop = new(_navigation, traversal, pieces) { LeadsToGoal = _leadsToGoal };
             if (TickDrop<TPlanning>(body, tuning, run, dt, context, playerInput, out dropping)) return dropping;
-            return Counted(body, Hold(RangeMoveStatus.Following));
+            if (asked || _drop is not { MustAsk: true }) return Counted(body, Hold(RangeMoveStatus.Following));
+            preparingDrop = true;
+            route = PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius, mustAsk: true);
         }
         if (preparingDrop)
         {

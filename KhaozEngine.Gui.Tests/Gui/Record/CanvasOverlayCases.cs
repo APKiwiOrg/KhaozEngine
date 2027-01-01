@@ -61,8 +61,10 @@ internal static partial class CanvasWidgetCases
     {
         var c = s.Case;
         var chat = new ChatHistory(4);
-        chat.Add(new(DateTimeOffset.UnixEpoch, "a", Text("A"), c.Text, "a", ChatEntryKind.Ordinary, false));
-        chat.Add(new(DateTimeOffset.UnixEpoch.AddMinutes(1), "b", null, Text("System"), "b", ChatEntryKind.System, false));
+        var localNoon = new DateTime(2001, 1, 15, 12, 0, 0);
+        var noon = new DateTimeOffset(localNoon, TimeZoneInfo.Local.GetUtcOffset(localNoon));
+        chat.Add(new(noon, "a", Text("A"), c.Text, "a", ChatEntryKind.Ordinary, false));
+        chat.Add(new(noon.AddMinutes(1), "b", null, Text("System"), "b", ChatEntryKind.System, false));
         var view = new ChatBox(chat, c.Box with { Height = 118 }, s.Font)
         { ShowTimestamps = c.Icon, HistoryAlignment = ChatHistoryAlignment.Bottom };
         view.Composer.PlaceholderContent = Text("Type a message");

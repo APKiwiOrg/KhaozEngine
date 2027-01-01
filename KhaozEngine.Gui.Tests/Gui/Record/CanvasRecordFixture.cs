@@ -41,7 +41,13 @@ internal sealed class CanvasRecordFixture : IDisposable
             rgba[at + 2] = (byte)(25 + ((x + y) * 11 + seed * 61) % 210);
             rgba[at + 3] = (byte)((x + 2 * y + seed) % 4 * 85);
         }
-        Theme.WriteFile(name + ".png", PngWriter.Encode(rgba, width, height));
+        byte[] picture = PngWriter.Encode(rgba, width, height);
+        Theme.WriteFile(name + ".png", picture);
+        if (Environment.GetEnvironmentVariable(RecordGolden.Renew) is { Length: > 0 } folder)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, name + ".png"), picture);
+        }
     }
 
     public void Dispose() => Theme.Dispose();

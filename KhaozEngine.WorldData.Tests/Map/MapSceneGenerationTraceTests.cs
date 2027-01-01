@@ -39,6 +39,24 @@ public sealed class MapSceneGenerationTraceTests
             var assets = MapAssetClosure.Load(source.Manifest.NativeAssets, scene == "roof-thrice" ? new MapScenesUnionAssets(Fixture) : new MapDirectoryAssetSource(folder));
             var result = MapSceneSource.Capture(source, assets);
             Append(output, scene, form, "default", 0, result);
+            if (scene == "rooms" && form == "whole")
+            {
+                Assert.Equal(MapSceneSourceStatus.Ready, result.Status);
+                long retained = result.Work.RetainedBytes;
+                const long catalogueBytes = 192;
+                long belowPeak = retained + catalogueBytes - 1;
+                var tight = MapSceneSource.Capture(source, assets, new(MaxMetadataBytes: belowPeak));
+                Assert.Equal(MapSceneSourceStatus.CapacityExceeded, tight.Status);
+                var capacity = Assert.IsType<MapSceneCapacity>(tight.Capacity);
+                Assert.Equal(nameof(MapSceneLimits.MaxMetadataBytes), capacity.LimitName);
+                Assert.Equal((decimal)(retained + catalogueBytes), capacity.Requested);
+                Assert.Equal(belowPeak, capacity.Allowance);
+                Assert.Equal(0, tight.Work.RetainedBytes);
+                var admitted = MapSceneSource.Capture(source, assets, new(MaxMetadataBytes: retained + catalogueBytes));
+                Assert.Equal(MapSceneSourceStatus.Ready, admitted.Status);
+                Assert.Equal(retained, admitted.Work.RetainedBytes);
+                Append(output, scene, form, "bytes", retained + catalogueBytes, admitted);
+            }
             if (result.Status != MapSceneSourceStatus.Ready || scene is not ("shore" or "roof-thrice"))
                 continue;
             var limits = new MapSceneLimits();

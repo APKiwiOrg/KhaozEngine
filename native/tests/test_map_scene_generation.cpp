@@ -91,8 +91,8 @@ std::shared_ptr<const scene_generation> capture(std::span<const std::string_view
         verify_assets(united ? placement_union_graph(*lease.picture().root) : source(*lease.picture().root, place));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
     const auto limits = limits_from(row[3], integer(row[4]));
-    const auto result =
-        scene_generation::capture(map, std::get<std::shared_ptr<const verified_assets>>(verified), limits);
+    const auto& assets = std::get<std::shared_ptr<const verified_assets>>(verified);
+    const auto result = scene_generation::capture(map, assets, limits);
     const auto* error = std::get_if<scene_capture_failure>(&result);
     const auto status = error ? error->status : scene_status::ready;
     CAPTURE(row[3]);
@@ -116,6 +116,20 @@ std::shared_ptr<const scene_generation> capture(std::span<const std::string_view
         CHECK(detail.budget().view() == row[12]);
         CHECK(detail.actual_count() == integer(row[13]));
         CHECK(detail.limit() == integer(row[14]));
+    }
+    if (scene == "rooms" && form == "whole" && row[3] == "bytes") {
+        REQUIRE(generation != nullptr);
+        auto tight_limits = limits;
+        --tight_limits.metadata_bytes;
+        const auto tight = scene_generation::capture(map, assets, tight_limits);
+        const auto* denied = std::get_if<scene_capture_failure>(&tight);
+        REQUIRE(denied != nullptr);
+        REQUIRE(denied->status == scene_status::capacity_exceeded);
+        REQUIRE(denied->detail.has_value());
+        CHECK(denied->detail->budget().view() == "MaxMetadataBytes");
+        CHECK(denied->detail->actual_count() == limits.metadata_bytes);
+        CHECK(denied->detail->limit() == tight_limits.metadata_bytes);
+        CHECK(denied->work.retained_bytes == 0);
     }
     return generation;
 }

@@ -13,11 +13,14 @@
 #include <algorithm>
 #include <limits>
 #include <set>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
 
 constexpr auto paint_role = static_cast<std::uint8_t>(surface_role::paint_override);
+constexpr std::uint64_t floor_bytes = 96;
+constexpr std::uint64_t patch_bytes = 48;
 
 bool is_paint(const prefab_surface_child& child) noexcept { return child.surface.role == "PaintOverride"; }
 
@@ -158,9 +161,13 @@ void scene_paint_catalog::add(const scene_resource& row, const prefab_surface_ch
         reject(refusal(refusal_reason::reference_missing).surface_id(row.key.id).field_path("PaintSource"));
     };
     const auto painting = is_paint(world);
-    require(scan.retain_bytes(96 + (painting ? 48 * world.patches.size() : 0)));
+    const auto bytes = floor_bytes + (painting ? patch_bytes * world.patches.size() : 0);
+    require(scan.reserve_working_bytes(bytes));
+    working_bytes_ += bytes;
     const prefab_surface* original_ref = nullptr;
     std::vector<patch> patches;
+    if (painting)
+        patches.reserve(world.patches.size());
     if (const auto* support = child.support) {
         auto [at, fresh] = supports_.try_emplace(support);
         auto& origins = at->second;
@@ -215,14 +222,20 @@ void scene_paint_catalog::finish(const scene_generation& source, scene_scan& sca
     overrides_.clear();
     local_patches_.clear();
     supports_.clear();
+    const auto keep = [&](const floor_ref& target) {
+        if (target.generated)
+            floors_.find(target.id)->second.retained = true;
+    };
     for (auto& [id, floor] : floors_) {
         if (floor.patches.empty() || floor.target.empty())
             continue;
         const auto target = target_ref(source, floor.target);
         if (!target) {
-            floor.patches.clear();
+            std::vector<patch>().swap(floor.patches);
             continue;
         }
+        floor.retained = true;
+        keep(*target);
         const auto paint = generated_ref(source, floor);
         for (auto& patch : floor.patches) {
             surface_slot_rect cells{};
@@ -239,13 +252,21 @@ void scene_paint_catalog::finish(const scene_generation& source, scene_scan& sca
         const auto target = target_ref(source, *surface->row->paint_target_surface_id);
         if (!target)
             continue;
-        require(scan.retain_bytes(48));
+        keep(*target);
+        require(scan.retain_bytes(patch_bytes));
         const auto paint = native_ref(source, *surface);
         native_.emplace(scene_dependency_key{"Patch", id},
                         native_patch{surface, entry, painted_patch_box(entry->cells, paint.search, target->search)});
         has_paint_ = true;
         turned_ |= turned_paint_search(paint.search, target->search);
     }
+    std::erase_if(floors_, [](const auto& entry) { return !entry.second.retained; });
+    std::uint64_t retained_bytes = 0;
+    for (const auto& [id, floor] : floors_)
+        retained_bytes += floor_bytes + patch_bytes * floor.patches.size();
+    scan.release_working_bytes(std::exchange(working_bytes_, 0));
+    if (retained_bytes != 0)
+        require(scan.retain_bytes(retained_bytes));
 }
 
 scene_row_bounds scene_paint_catalog::bounds() const noexcept {

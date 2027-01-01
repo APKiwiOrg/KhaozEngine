@@ -33,6 +33,8 @@ class scene_scan {
     [[nodiscard]] std::optional<refusal> admit_tiles(std::uint64_t count) const noexcept;
     [[nodiscard]] std::optional<refusal> scan(std::uint64_t bytes) noexcept;
     [[nodiscard]] std::optional<refusal> scratch(std::uint64_t bytes) const noexcept;
+    [[nodiscard]] std::optional<refusal> reserve_working_bytes(std::uint64_t bytes) noexcept;
+    void release_working_bytes(std::uint64_t bytes) noexcept { working_bytes_ -= bytes; }
     [[nodiscard]] std::optional<refusal> retain_bytes(std::uint64_t bytes) noexcept;
     [[nodiscard]] std::optional<refusal> retain(std::uint64_t bytes, std::uint64_t memberships = 1) noexcept;
     void read_tile() noexcept { ++work_.tile_reads; }
@@ -43,6 +45,7 @@ class scene_scan {
   private:
     scene_scan_limits limits_;
     scene_scan_work work_;
+    std::uint64_t working_bytes_ = 0;
 };
 
 enum class scene_metadata_status : std::uint8_t { incomplete, missing, corrupt, capacity_exceeded, out_of_memory };

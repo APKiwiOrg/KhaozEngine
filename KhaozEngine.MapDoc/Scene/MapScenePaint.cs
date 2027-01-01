@@ -10,7 +10,11 @@ namespace KhaozEngine.MapDoc.Scene;
 
 internal sealed class MapScenePaint
 {
-    sealed record Floor(MapSurfaceRef Ref, MapEffectiveTransform? Pose, string? Owner, bool HasPatches);
+    const long FloorBytes = 96;
+    sealed record Floor(MapSurfaceRef Ref, MapEffectiveTransform? Pose, string? Owner, bool HasPatches)
+    {
+        internal bool Retained { get; set; }
+    }
     readonly record struct Patch(MapScenePaintBounds Bounds, object Original)
     {
         internal MapCellRect Cells => Original is MapSurfaceIndexEntry native ? native.Cells : MapSurfaceRanges.Rectangle((MapSurfacePatch)Original);
@@ -32,7 +36,7 @@ internal sealed class MapScenePaint
     internal void Add(string owner, MapPrefabSurfaceChild child, MapEffectiveTransform pose,
         IReadOnlyList<MapSurfacePatch>? original, MapSceneScan scan)
     {
-        scan.RetainBytes(96);
+        scan.ReserveWorkingBytes(FloorBytes);
         _generated.Add(child.Surface.Id, (new(child.Surface, pose, owner, child.Patches.Count != 0), original ?? []));
     }
 
@@ -40,6 +44,7 @@ internal sealed class MapScenePaint
         ILookup<(MapPrefabChildKind Kind, string Id), MapStandaloneResourceTransform> poses, MapSceneScan scan)
     {
         var nativeFloors = new Dictionary<string, Floor>(StringComparer.Ordinal);
+        long retainedFloors = 0;
         Floor Native(MapSurfaceRef surface)
         {
             if (!nativeFloors.TryGetValue(surface.Id, out var floor))
@@ -59,6 +64,7 @@ internal sealed class MapScenePaint
             if (Target(paint) is { } target)
             {
                 scan.RetainBytes(56);
+                Keep(target);
                 AddRow(MapSceneAcquisition.PatchKey(entry.Key), paint, target, [Cover(entry.Cells, entry, paint, target)]);
             }
         }
@@ -66,11 +72,23 @@ internal sealed class MapScenePaint
         {
             if (data.Patches.Count == 0 || Target(data.Floor) is not { } target) continue;
             scan.RetainBytes(checked(56L * data.Patches.Count));
+            Keep(data.Floor);
+            Keep(target);
             AddRow(new("Surface", surface), data.Floor, target,
                 data.Patches.Select(patch => Cover(MapSurfaceRanges.Rectangle(patch), patch, data.Floor, target)).ToArray());
         }
+        long workingFloors = checked(FloorBytes * _generated.Count);
         _generated.Clear();
         _generated.TrimExcess();
+        scan.ReleaseWorkingBytes(workingFloors);
+        if (retainedFloors != 0) scan.RetainBytes(retainedFloors);
+
+        void Keep(Floor floor)
+        {
+            if (floor.Owner is null || floor.Retained) return;
+            floor.Retained = true;
+            retainedFloors = checked(retainedFloors + FloorBytes);
+        }
 
         static Patch Cover(MapCellRect cells, object payload, Floor painter, Floor target) => new(
             MapScenePaintBounds.Around(cells, painter.Ref, target.Ref, painter.Pose, target.Pose), payload);

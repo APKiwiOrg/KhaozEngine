@@ -4786,6 +4786,8 @@ account for the extra area of their enclosing rectangles. Generated paint borrow
 instance override when selected. A model support resource can supply the target floor. A patch found only by the
 wider paint search contributes paint without bringing its records or searching for incident records. Each window
 uses its own roles. An object, marker or plant seat may request paint inside a main window scoped to floors.
+Capture counts staged generated floor rows against the metadata limit. The published catalogue keeps only floors and
+patch rows used by paint.
 
 The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.

@@ -3106,7 +3106,9 @@ The wider index envelopes can increase `IndexNodesVisited`, as recorded in the v
 The exact test uses at least one target cell and covers 0.3125 m after scaling. It supplements paint for held floors.
 Selected generated paint uses geometry from the original prefab or instance override. A model support resource can
 supply the target floor. The pass adds paint geometry for the windows that request it, including seats
-for objects, markers and plants. A seat can request paint inside a main window scoped to floors.
+for objects, markers and plants. A seat can request paint inside a main window scoped to floors. The generated
+floor catalogue counts against the capture limit while it is built. Only entries used by paint remain charged
+after capture.
 
 The prepared-byte allowance bounds live workspace, unique retained inventory and applicable borrowed inputs.
 It models owned storage, not cumulative allocation, CLR heap or RSS. Temporaries end at their last consumer.

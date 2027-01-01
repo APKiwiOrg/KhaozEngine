@@ -29,6 +29,7 @@ class scene_paint_catalog {
         const prefab_surface* original;
         std::string_view target;
         std::vector<patch> patches;
+        bool retained = false;
     };
     struct native_patch {
         const map_surface* surface;
@@ -61,6 +62,7 @@ class scene_paint_catalog {
     std::map<const support_payload*, support_origin> supports_;
     std::map<std::string_view, floor, ordinal_less> floors_;
     std::map<scene_dependency_key, native_patch, scene_key_less> native_;
+    std::uint64_t working_bytes_ = 0;
     bool turned_ = false;
     bool has_paint_ = false;
 };

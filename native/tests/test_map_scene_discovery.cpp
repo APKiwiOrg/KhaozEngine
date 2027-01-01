@@ -271,6 +271,10 @@ void account(const std::vector<std::string>& row) {
             error = scan.scan(amount);
         else if (command[0] == "b")
             error = scan.retain_bytes(amount);
+        else if (command[0] == "w")
+            error = scan.reserve_working_bytes(amount);
+        else if (command[0] == "f")
+            scan.release_working_bytes(amount);
         else
             error = scan.scratch(amount);
         if (error)

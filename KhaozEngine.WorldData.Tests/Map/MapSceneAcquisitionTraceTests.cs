@@ -160,6 +160,28 @@ public sealed partial class MapSceneAcquisitionTraceTests
             Row(trace, "S", MapSceneTraceRow.Json(seats.Select(seat => seat.LocalMin)));
             Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", label, MapScenesFarPatch.Build("shore", record).Document, window with { Channels = 0 }, seats: seats));
         }
+        var movedPaint = MapDocumentFile.Load(MapPageTrace.Fixture("paint-search/paint-on-moved-floor.json"));
+        var (_, assets, _) = MapScenesBuilder.Build("yard");
+        movedPaint.NativeAssets = assets.Roots.ToList();
+        var floorOnly = Scope(138.125f, 10.375f, 138.625f, 10.875f);
+        floorOnly = floorOnly with { Surfaces = floorOnly.Surfaces with { Roles = [MapSurfaceRole.SupportFloor] } };
+        var plantSeat = Scope(138.375f, 10.625f, 138.375f, 10.625f).Surfaces;
+        Row(trace, "S", MapSceneTraceRow.Json(new[] { plantSeat.LocalMin }));
+        Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "yard", "PaintedFoliageSeat", movedPaint,
+            floorOnly with { Channels = 0 }, seats: [plantSeat]));
+        movedPaint.Placements.Add(new MapPlacement
+        {
+            Id = "paint-seat", Kind = "item", AssetId = "item", X = 138.375f, Z = 10.625f,
+            Y = null, Scale = 1, NumericId = ++movedPaint.NumericIdHighWaterMark,
+            SupportBinding = new(MapSupportBindingKind.Surface, "translated-floor", null, null, null, null),
+        });
+        var placementWindow = Scope(136.375f, 8.625f, 140.375f, 12.625f);
+        Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "yard", "PaintedPlacementSeat", movedPaint,
+            placementWindow with
+            {
+                Surfaces = placementWindow.Surfaces with { Roles = [MapSurfaceRole.SupportFloor] },
+                Channels = MapSceneChannels.Placements,
+            }));
         Compare("scene-windows-seats.tsv", trace);
     }
 

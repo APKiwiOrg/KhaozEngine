@@ -4784,7 +4784,8 @@ scene. Capture adds widened per-patch world boxes to the scene spatial index. Th
 exact painted-floor lattice test, which looks at least one cell and 0.3125 m farther in world space. Turned windows
 account for the extra area of their enclosing rectangles. Generated paint borrows geometry from the prefab or
 instance override when selected. A model support resource can supply the target floor. A patch found only by the
-wider paint search contributes paint without bringing its records or searching for incident records.
+wider paint search contributes paint without bringing its records or searching for incident records. Each window
+uses its own roles. An object, marker or plant seat may request paint inside a main window scoped to floors.
 
 The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.

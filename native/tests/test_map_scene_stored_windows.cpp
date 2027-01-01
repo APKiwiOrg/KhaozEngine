@@ -251,7 +251,7 @@ TEST_CASE("a window that reads a room without its ring or the ring alone is refu
 
 TEST_CASE("seats and the window that they belong to hold the ground that each of them alone finds" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
-    compare_stored_scenes("fixtures/map/scene-windows-seats.tsv", 2);
+    compare_stored_scenes("fixtures/map/scene-windows-seats.tsv", 4);
 }
 
 TEST_CASE("a view beyond its scene names the patch that the scene did not read whole" *
@@ -397,6 +397,7 @@ TEST_CASE("a supplemental painter admits its patch before its paint target" *
     REQUIRE(scope_rectangle(window.surfaces, rectangle) == exact_status::ok);
     scene_demand_result demand;
     demand.windows.push_back(rectangle);
+    demand.main_paint = true;
     scene_acquisition_limits limits;
     limits.demand.selected_resources = 0;
     limits.paint_targets = 0;

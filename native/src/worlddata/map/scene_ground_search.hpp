@@ -18,6 +18,7 @@ class scene_ground_search {
     scene_ground_search(const scene_generation& source, const space_scope& window, bool placed);
 
     [[nodiscard]] const membership_rect& extent() const noexcept { return extent_; }
+    [[nodiscard]] bool includes_paint() const noexcept;
     /// The box in which the index of the scene knows all that the window finds.
     [[nodiscard]] scene_box box() const noexcept;
     [[nodiscard]] bool finds(const scene_resource& row);

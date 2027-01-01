@@ -296,6 +296,13 @@ class scene_discovery {
     }
 
     void discover_ground(scene_ground_search& window, bool asked = true) {
+        if (result_.windows.empty())
+            result_.main_paint = window.includes_paint();
+        else if (!window.includes_paint()) {
+            if (workspace_)
+                workspace_->reserve(2 * sizeof(std::size_t));
+            result_.windows_without_paint.push_back(result_.windows.size());
+        }
         result_.windows.push_back(window.extent());
         if (asked)
             discover(window.box(), [&](const scene_resource& row) { return window.finds(row); });
@@ -306,14 +313,14 @@ class scene_discovery {
         if (auto error = check_scope(scope))
             reject(*error);
         scene_ground_search seat(capture_, scope, placed_);
-        // The main window finds all that a seat inside of it finds.
-        if (main_searched_ && result_.windows.front().covers(seat.extent()))
+        const auto covered = main_searched_ && result_.windows.front().covers(seat.extent());
+        if (covered && (result_.main_paint || !seat.includes_paint()))
             return;
         constexpr std::uint64_t seat_row = 128;
         static_assert(2 * sizeof(membership_rect) <= seat_row);
         if (workspace_)
             workspace_->reserve(seat_row);
-        discover_ground(seat);
+        discover_ground(seat, !covered);
     }
 
     void visit(const fp::FpScope& scope, const scene_owner& owner) {

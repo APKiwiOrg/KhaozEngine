@@ -312,8 +312,8 @@ ground of the map itself counts none, also when it has a pose. The records that 
 `Witness.Records`, and `TryRecord` answers `Unloaded` for them. `NativeMapTerrain.Prepare` uses the paint of the patch
 at a common edge and draws none of its ground. The same goes for the neighbours that the window did not read and only
 the scene holds for that fade. A paint patch found only by the wider paint search gives paint without adding
-its own records or searching for incident records. `MapTerrainPhysics.Compile` makes no ground there. A wall strip that the window holds is
-drawn and solid, also where the ground beside it is neither.
+its own records or searching for incident records. `MapTerrainPhysics.Compile` makes no ground there. A wall strip
+that the window holds is drawn and solid, also where the ground beside it is neither.
 
 A scene opens more windows than its own: one of two metres to each side around every object and marker that takes its
 height from the ground, and those of its plants. Before it resolves anything it reads whole what any of them finds, on
@@ -3105,7 +3105,8 @@ world box by the reach of its target floor. A turned search also widens the quer
 The wider index envelopes can increase `IndexNodesVisited`, as recorded in the village and yard traces.
 The exact test uses at least one target cell and covers 0.3125 m after scaling. It supplements paint for held floors.
 Selected generated paint uses geometry from the original prefab or instance override. A model support resource can
-supply the target floor. The pass adds paint geometry alone for the main window and foliage seats.
+supply the target floor. The pass adds paint geometry for the windows that request it, including seats
+for objects, markers and plants. A seat can request paint inside a main window scoped to floors.
 
 The prepared-byte allowance bounds live workspace, unique retained inventory and applicable borrowed inputs.
 It models owned storage, not cumulative allocation, CLR heap or RSS. Temporaries end at their last consumer.

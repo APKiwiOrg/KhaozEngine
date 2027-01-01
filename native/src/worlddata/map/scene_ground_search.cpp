@@ -24,6 +24,10 @@ scene_ground_search::scene_ground_search(const scene_generation& source, const s
             extent_.maximum.x.to_double(fp), infinity,  extent_.maximum.z.to_double(fp)};
 }
 
+bool scene_ground_search::includes_paint() const noexcept {
+    return std::ranges::find(window_.roles, surface_role::paint_override) != window_.roles.end();
+}
+
 scene_box scene_ground_search::box() const noexcept {
     if (placed_)
         return own_;

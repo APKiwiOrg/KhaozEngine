@@ -275,8 +275,7 @@ scene_paint_input find_scene_paint(const std::shared_ptr<const scene_generation>
                                    scene_acquisition_admission::workspace* workspace) {
     scene_paint_input output;
     const auto& catalog = source->paint();
-    if (catalog.empty() ||
-        std::ranges::find(scope.surfaces.roles, surface_role::paint_override) == scope.surfaces.roles.end())
+    if (catalog.empty())
         return output;
     auto* shared = admission.shared();
     const auto owner_selected = [&](std::string_view owner) {
@@ -304,7 +303,10 @@ scene_paint_input find_scene_paint(const std::shared_ptr<const scene_generation>
             workspace->reserve(256);
         wanted.emplace(key, wanted_patch{painter, target, payload});
     };
-    for (const auto& window : demand.windows) {
+    for (std::size_t index = demand.main_paint ? 0 : 1; index < demand.windows.size(); ++index) {
+        if (std::ranges::binary_search(demand.windows_without_paint, index))
+            continue;
+        const auto& window = demand.windows[index];
         const auto search = paint_index_window(window, catalog.turned());
         std::uint64_t visits = 0;
         const auto hits =

@@ -155,9 +155,10 @@ internal static class MapSceneAcquisition
             void DiscoverSeat(MapExactPoint point)
             {
                 var seat = MapResolverV2.SeatScope(point, scope.Surfaces.Limits);
-                if (main && windows.InMain(seat)) return;
+                bool covered = main && windows.InMain(seat);
+                if (covered && windows.MainIncludesPaint) return;
                 preparation.Reserve(128);
-                DiscoverGround(seat);
+                DiscoverGround(seat, asked: !covered);
             }
             var selectedFoliage = required.Where(k => k.Kind == "Foliage").ToArray();
             var foliage = AcquireFoliage(data, selectedFoliage, admission, required, present, empty, unavailable, foliageRequest);

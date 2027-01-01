@@ -87,11 +87,11 @@ internal sealed class MapScenePaint
     internal MapEffectiveResolutionInput Bring(MapSceneData data, MapEffectiveResolutionInput input, MapSceneWindows windows,
         MapSurfaceScope scope, IReadOnlySet<string> owners, IReadOnlySet<string> native, MapSceneAdmission admission)
     {
-        if (_rows.Count == 0 || !scope.Roles.Contains(MapSurfaceRole.PaintOverride)) return input;
+        if (_rows.Count == 0) return input;
 
         HashSet<string>? heldFloors = null;
         SortedDictionary<MapPatchKey, (Row Row, MapSurfacePatch? Original)>? wanted = null;
-        foreach (var window in windows.Rectangles)
+        foreach (var window in windows.PaintRectangles)
         {
             var search = MapScenePaintBounds.Query(window, _turned);
             foreach (var key in data.Index.Query(search, out _, candidateBounds: Envelope))

@@ -9,8 +9,10 @@ using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Storage;
+using KhaozEngine.MapDoc.Support;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Primitives;
+using KhaozEngine.Tests.MapDoc.Foliage;
 using KhaozEngine.Tests.MapDoc.Prefabs;
 using Xunit;
 
@@ -90,6 +92,65 @@ public sealed class MapScenePaintSearchTests
         var window = Open(document, fixture.Assets, .5f, -.75f, 1.2f, -.25f);
         Assert.Contains(window.Surfaces.Patches.Keys, key => key.SurfaceId == PrefabFixtures.SupportFloorId);
         Assert.Contains(paint.Key, window.Surfaces.Patches.Keys);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FloorOnlyScene_UsesThePaintRequestedByItsSeat(bool foliage)
+    {
+        const string movedId = "translated-floor";
+        const string painter = "translated-paint";
+        var point = new MapExactPoint(new(1107, 8), default, new(85, 8));
+        float x = point.X.ToSingle(), z = point.Z.ToSingle();
+        string rootPath = Path.Combine(AppContext.BaseDirectory, "Fixtures", "paint-search");
+        var document = MapDocumentFile.Load(Path.Combine(rootPath, "paint-on-moved-floor.json"));
+        var assets = foliage ? MapAssetClosure.Load([], new MapDirectoryAssetSource(rootPath)) : PrefabFixtures.Create().Assets;
+        document.NativeAssets = assets.Roots.ToList();
+        if (!foliage)
+            document.Placements.Add(new MapPlacement
+            {
+                Id = "paint-seat", Kind = "item", AssetId = "item", X = x, Z = z,
+                Y = null, Scale = 1, NumericId = ++document.NumericIdHighWaterMark,
+                SupportBinding = new(MapSupportBindingKind.Surface, movedId, null, null, null, null),
+            });
+
+        using var stored = MapDocumentSource.FromDocument(document);
+        var capture = MapSceneSource.Capture(stored, assets);
+        var source = Assert.IsType<MapSceneSource>(capture.Source);
+        var limits = new MapQueryLimits(MaxPageReads: 128);
+        var seat = foliage ? MapFoliageOwners.SeatScope(point, limits) : MapResolverV2.SeatScope(point, limits);
+        var mainWindow = foliage
+            ? new MapSurfaceScope(WorldFrame.Origin, new(x - .25f, z - .25f), new(x + .25f, z + .25f),
+                null, null, seat.Roles, null, limits)
+            : seat;
+        var main = new MapSceneScope(mainWindow with { Roles = [MapSurfaceRole.SupportFloor] },
+            new(x - 2, -32, z - 2, x + 2, 32, z + 2), foliage ? 0 : MapSceneChannels.Placements);
+        var result = foliage
+            ? MapSceneAcquisition.Run(source, main, new(source.Data.Limits),
+                new([], new HashSet<MapSceneResourceKey>(), [seat]))
+            : source.Acquire(main);
+        Assert.True(result.Status == MapSceneStatus.CompleteForScope, $"{result.Status}: {string.Join('|', result.Findings)}");
+        var scene = Assert.IsType<MapScopedScene>(result.Scene);
+        Assert.DoesNotContain(scene.SurfaceView.Witness.Present, row => row.Key.SurfaceId == painter);
+        var view = scene.Product.Acquire(seat);
+        Assert.Equal(MapAcquireStatus.Complete, view.Status);
+        Assert.Contains(view.Witness.Present, row => row.Key.SurfaceId == painter);
+        if (!foliage) return;
+
+        var face = new MapSupportQuery(view).SampleSurfaceExact(point, movedId).Face!.Value;
+        var floor = view.Surfaces.Single(surface => surface.Id == movedId);
+        var ground = view.Patch(new(movedId, 0, 0)).Patch!;
+        var patch = MapSurfaceCompiler.Compile(floor, ground);
+        patch = MapFoliageMaterials.ApplyWorldPaint(view, patch, MapFoliageMaterials.WorldPaint(view, movedId));
+        var coverage = patch.Paint.Single(paint => paint.Face == face);
+        var layer = FoliageFixtures.Layer("paint-seat", new(MapSupportBindingKind.Surface, movedId, null, null, null, null),
+            x - .125f, z - .125f, .25f, 1, 1, [255], [3]);
+        var material = new MapFoliageMaterials(layer, scene.PaintRegions);
+        coverage = material.Coverage(face, coverage, new(point.X, point.Z));
+        var reason = material.Reason(coverage, MapCellFlags.None, out ushort visible);
+        Assert.Equal(MapFoliageReason.Accepted, reason);
+        Assert.Equal((ushort)3, visible);
     }
 
     [Fact]

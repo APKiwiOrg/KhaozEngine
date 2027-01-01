@@ -27,7 +27,7 @@ zero-based line numbers in answer order, and `12-40` stands for a run of
 lines. The `.br` files are packed with Brotli, the others with gzip. Both
 hold the same kind of text.
 
-## Three themes
+## Themes
 
 - `theme.json` is the theme of the first cases. Their rows do not change.
 - `detail.json` extends it. Every number, side, colour and state in it
@@ -44,7 +44,9 @@ first 16 digits of the SHA-256 of their corners.
 files, places on the pages of an atlas, steps of motions, the log and the
 frames of a window theme, and its end. Its cases named `shared code` hold
 what the drawing code outside the styles answers for many boxes, counts and
-texts.
+texts. `DetailShared` shows the widgets where this code meets its limits, such
+as words that fill the centre of a ring or a chat that is resized at its last
+line.
 
 ## Sprites and uploads
 

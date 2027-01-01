@@ -28,16 +28,16 @@ internal static class SharedDrawingCases
     }
 
     private static readonly Vector2[] Turns = [new(1, 0), new(.875f, .5f), new(.5f, .875f), new(0, 1), new(-.5f, .875f), new(-.875f, .5f), new(-1, 0), new(-.875f, -.5f), new(-.5f, -.875f), new(0, -1), new(.5f, -.875f), new(.875f, -.5f)];
-    private static readonly Ruler Small = new(10, 12), Large = new(14, 21);
+    internal static readonly ITextMeasurer Small = new Ruler(10, 12), Large = new Ruler(14, 21);
 
-    private static void Row(StringBuilder output, string name, params float[] values)
+    internal static void Row(StringBuilder output, string name, params float[] values)
     {
         output.Append(name).Append('=');
         RecordBits.Fields(output, values);
         output.Append('\n');
     }
 
-    private static void Row(StringBuilder output, string name, Rect box) => Row(output, name, box.X, box.Y, box.Width, box.Height);
+    internal static void Row(StringBuilder output, string name, Rect box) => Row(output, name, box.X, box.Y, box.Width, box.Height);
 
     private static void Sweeps(StringBuilder output)
     {

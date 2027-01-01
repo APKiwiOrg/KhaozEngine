@@ -37,6 +37,7 @@
     "slot.count": { "parent": "text.number", "size": 13 },
     "slot.key": { "parent": "plain.line", "size": 10, "color": "#c0a0e0" },
     "card.title": { "parent": "plain.line", "font": "alternate", "size": 22 },
+    "still.text": { "parent": "plain.line", "size": 11 },
     "card.text": { "parent": "plain.line", "size": 12 }
   },
   "styles": {
@@ -181,6 +182,8 @@
     "tooltip.divider": { "parent": "odd.mark", "rest": { "fill": "#4b8f1f", "light": "walk" } },
     "card": { "parent": "odd", "gap": 7, "steps": { "come": 100, "from": [0, -9], "go": 80, "stay": 150, "flare": 120 }, "rest": { "light": "walk" } },
     "card.crest": { "parent": "odd.part" },
+    "still": { "parent": "odd" },
+    "still.crest": { "parent": "odd.part" },
     "brief": { "parent": "odd", "steps": { "come": 50 } },
     "list": { "parent": "odd", "pad": [4, 6, 2, 3], "gap": 5 },
     "list.row": { "parent": "odd.part", "text": "deep.line", "pad": [1, 2, 6, 3], "min": [57, 21] },

@@ -14,7 +14,7 @@ public sealed class CanvasDetailRecordTests
     private static readonly DetailCase[] Cases =
     [
         .. DetailPaintCases.All, .. DetailTimeCases.All, .. DetailPlaceCases.All, .. DetailSpriteCases.All,
-        .. DetailControlCases.All, .. DetailOverlayCases.All, .. DetailHolderCases.All, .. DetailProbeCases.All, .. DetailBorderCases.All, .. DetailRareCases.All, .. DetailCornerCases.All, .. DetailChangeCases.All, .. Naked(), .. Tiny(), .. WithoutTheme(),
+        .. DetailControlCases.All, .. DetailOverlayCases.All, .. DetailHolderCases.All, .. DetailProbeCases.All, .. DetailBorderCases.All, .. DetailRareCases.All, .. DetailCornerCases.All, .. DetailChangeCases.All, .. DetailSharedCases.All, .. Naked(), .. Tiny(), .. WithoutTheme(),
     ];
 
     /// <summary>The first frames of the widgets under a theme that gives no pad, no smallest size and no icons.</summary>

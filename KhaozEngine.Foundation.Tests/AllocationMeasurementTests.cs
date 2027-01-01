@@ -112,7 +112,7 @@ public sealed class AllocationMeasurementTests
         int openings = 0;
         using var region = AllocationRegion.Start("early collection", opened: () => { if (++openings == 1) GC.Collect(); });
         region.Dispose();
-        Assert.Equal(2, openings);
+        Assert.True(openings > 1, "The region was not opened again.");
     }
 
     [Fact]

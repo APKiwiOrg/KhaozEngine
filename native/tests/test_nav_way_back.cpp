@@ -141,6 +141,12 @@ TEST_SUITE("nav_way_back") {
         const edge_world outer(baked(ledge_where([](int x, int z) { return x >= 6 && z >= 4; })));
         CHECK(outer.place(outer.at(1.38F, 0.88F)) == node{1, 7, 5});
         come_back(outer, outer.at(1.38F, 0.88F));
+        // The real edges can lie half a column beyond the last column, along both axes at once.
+        for (const auto& [x, z] : {std::pair{1.24F, 0.74F}, std::pair{1.18F, 0.87F}, std::pair{1.37F, 0.68F}}) {
+            CHECK(outer.place(outer.at(x, z)) == node{1, 7, 5});
+            come_back(outer, outer.at(x, z));
+        }
+        CHECK(outer.ask(outer.at(1.23F, 0.73F)).verdict == no);
         // The hole is a corner that reaches into the floor, and both sides of it lead back.
         const edge_world inner(baked(ledge_where([](int x, int z) { return x >= 6 || z >= 4; })));
         CHECK(inner.place(inner.at(1.4F, 0.95F)) == node{1, 5, 5});

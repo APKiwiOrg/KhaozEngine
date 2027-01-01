@@ -20,17 +20,17 @@ internal sealed class EdgeScene : IDisposable
 
     private readonly OrdinaryContactScene _scene;
     private readonly PhysicsNavBake _capture;
-    private readonly float _half;
     private PathWorldLoader? _pieces;
 
     /// <param name="shape">What lies beside the edge.</param>
     /// <param name="legacy">Whether the legacy controller moves the bodies.</param>
     /// <param name="drops">Whether the map has ways down.</param>
     /// <param name="cell">The size of a column.</param>
-    /// <param name="within">How much of a column lies before the edge, from zero to one.</param>
+    /// <param name="within">How much of a column lies before the edge at X zero, from zero to one.</param>
+    /// <param name="aside">The same for the edge at Z zero.</param>
     /// <param name="fenced">Whether a fence over Z 0 to 0.25 parts the ledge, and the floor from X 0.75 on.</param>
     internal EdgeScene(LedgeShape shape, bool legacy = false, bool drops = false, float cell = 0.25f, float within = 0f,
-        bool fenced = false)
+        float aside = 0f, bool fenced = false)
     {
         Tuning = legacy
             ? ContactDropFixture.Tuning with { Controller = MovementControllerKind.Legacy, Water = default }
@@ -56,10 +56,10 @@ internal sealed class EdgeScene : IDisposable
                 ContactNavigationFixture.Box(world, builder, "fence-below", new(0.75f, 0, 0), new(8, 6, 0.25f));
             });
         Context = ContactNavigationFixture.Context(_scene);
-        float half = cell * MathF.Max(3f, MathF.Round(1.5f / cell)), x = -half - within * cell;
-        _half = half;
-        _capture = PhysicsNavBake.Capture(Context, new(x, -half, x + 2f * half, half, cell, 9, 12, Tuning.MaxSlopeRadians,
-            256, 512), _ => 0);
+        float half = cell * MathF.Max(3f, MathF.Round(1.5f / cell));
+        float x = -half - within * cell, z = -half - aside * cell;
+        _capture = PhysicsNavBake.Capture(Context, new(x, z, x + 2f * half, z + 2f * half, cell, 9, 12,
+            Tuning.MaxSlopeRadians, 256, 512), _ => 0);
         Whole = _capture.BuildProfile(Tuning, default, new GroundProfileOptions { MaxDropMetres = drops ? 4 : 0 });
     }
 
@@ -95,8 +95,9 @@ internal sealed class EdgeScene : IDisposable
 
     private PathWorldLoader Cut()
     {
-        float cell = Whole.Footprint.Options.CellSize, before = (64 - 5) * cell;
-        return new PathWorldLoader(Whole, new(64 - 5, 64 - 5, Whole.Footprint.Options.MinX - before, -_half - before)).LoadAll();
+        PhysicsNavBakeOptions options = Whole.Footprint.Options;
+        float before = (64 - 5) * options.CellSize;
+        return new PathWorldLoader(Whole, new(64 - 5, 64 - 5, options.MinX - before, options.MinZ - before)).LoadAll();
     }
 
     private static bool Holds((Vector2 Min, Vector2 Max) box, float x, float z)

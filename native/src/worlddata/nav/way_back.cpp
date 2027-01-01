@@ -290,10 +290,11 @@ template <class Ground> bool way_back_request<Ground>::take_floor(const column& 
     if (*floor > floor_ + most)
         return false;
     // The body can only go back to ground that it touches now, and not across a gap. A column is floor by its middle,
-    // so the real edge can lie half a column beyond its border.
+    // so along each axis the real edge can lie half a column beyond its border.
     const auto size = static_cast<double>(axes_.x.size);
-    if (!on_floor_ && !touches({feet_, feet_}, {axes_.x.origin + at_.x * size, axes_.z.origin + at_.z * size, size},
-                               body.radius + size / 2.0))
+    const column_square reached{axes_.x.origin + (at_.x - 0.5) * size, axes_.z.origin + (at_.z - 0.5) * size,
+                                2.0 * size};
+    if (!on_floor_ && !touches({feet_, feet_}, reached, body.radius))
         return false;
     on_floor_ = true;
     floor_ = *floor;

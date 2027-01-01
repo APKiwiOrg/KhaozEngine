@@ -124,6 +124,35 @@ public sealed class GroundWayBackTests
 
     private static float Away(Vector3 feet, Vector3 place) => Vector2.Distance(new(feet.X, feet.Z), new(place.X, place.Z));
 
+    [Theory]
+    [InlineData(0.25f, false)]
+    [InlineData(0.25f, true)]
+    [InlineData(0.5f, false)]
+    [InlineData(0.5f, true)]
+    [InlineData(1f, false)]
+    [InlineData(1f, true)]
+    public void WhereverTheEdgesOfACornerLieWithinTheirColumnsEachBodyComesBack(float cell, bool legacy)
+    {
+        // Right before the middle of a column is the worst place, along one axis or both.
+        foreach ((float within, float aside) in new[] { (0.46875f, 0.46875f), (0.46875f, 0.125f), (0.875f, 0.375f) })
+        {
+            using var scene = new EdgeScene(LedgeShape.OuterCorner, legacy, cell: cell, within: within, aside: aside);
+            PhysicsNavBakeOptions options = scene.Whole.Footprint.Options;
+            Vector3 goal = new(options.MinX + 1.5f * cell, EdgeScene.Top, options.MinZ + 1.5f * cell);
+            int held = 0;
+            for (int x = -2; x <= 9; x++)
+                for (int z = -2; z <= 9; z++)
+                {
+                    if (scene.Settled(x / 50f, z / 50f) is not { } body) continue;
+                    held++;
+                    if (scene.Whole.AllowsSegment(scene.Feet(body), scene.Feet(body))) continue;
+                    List<WalkTick> whole = ComesBack(scene, scene.Whole, body, goal, Stalls, onlyBack: true);
+                    if (x == z) PiecesWalk.Same(whole, ComesBack(scene, scene.Pieces.Navigation, body, goal, Stalls, onlyBack: true));
+                }
+            Assert.InRange(held, 40, 144);
+        }
+    }
+
     [Fact]
     public void OnALedgeThatIsNarrowerThanTheBodyNoRouteBegins()
     {

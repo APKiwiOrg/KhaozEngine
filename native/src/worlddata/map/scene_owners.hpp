@@ -53,6 +53,12 @@ struct scene_owner {
     std::vector<std::string_view> owner_edges;
     std::vector<std::pair<double, double>> placement_seats;
     std::vector<scene_marker_seat> marker_seats;
+    /// The storeys that its rooms name, when only a part of the map was there.
+    std::vector<std::string_view> storeys;
+    /// The floors without cells, when only a part of the map was there, and the box of everything in the owner that has
+    /// one of its own. Such a floor looks there for the floor that it paints, as in a scene of the whole map.
+    std::vector<std::string_view> bare_floors;
+    std::optional<scene_box> bare_area;
 
     [[nodiscard]] effective_authored_rows input() const noexcept;
 };

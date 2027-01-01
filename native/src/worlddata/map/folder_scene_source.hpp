@@ -2,6 +2,7 @@
 
 #include "folder_answers.hpp"
 #include "folder_ground.hpp"
+#include "folder_read_files.hpp"
 #include "scene_source.hpp"
 
 #include <cstdint>
@@ -54,7 +55,7 @@ class folder_scene_source final : public scene_source {
                                                              scene_row_filter filter, std::size_t maximum,
                                                              std::uint64_t& visits) const override;
     [[nodiscard]] std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const override;
-    [[nodiscard]] const scene_roofs& map_roofs() const override { return no_roofs_; }
+    [[nodiscard]] const scene_roofs& map_roofs() const override;
     [[nodiscard]] const scene_foliage_metadata& foliage_metadata() const override;
     [[nodiscard]] std::optional<scene_chunk> chunk(std::string_view id) const override;
     [[nodiscard]] const foliage::foliage_pack_source* foliage_source() const noexcept override { return nullptr; }
@@ -65,14 +66,15 @@ class folder_scene_source final : public scene_source {
     [[nodiscard]] std::span<const square_read> read_squares() const noexcept { return loads_->reading().read(); }
     /// Every rectangle in which the window has looked for squares, those without anything included.
     [[nodiscard]] std::span<const asked_squares> searched() const noexcept { return loads_->reading().searched(); }
+    /// Every file out of which the window was made. Another opening of the map gives the same window when it names the
+    /// same content for each of them and has nothing new where the window has searched.
+    [[nodiscard]] read_files files() const { return loads_->files(); }
     [[nodiscard]] const folder_load_counts& loads() const noexcept { return loads_->counts(); }
     [[nodiscard]] std::uint64_t held_bytes() const noexcept { return loads_->held_bytes(); }
 
   private:
     std::shared_ptr<folder_scene_loads> loads_;
     std::shared_ptr<const stored_ground> ground_;
-    /// Nobody asks it in this step, because no object can come in.
-    scene_roofs no_roofs_;
 };
 
 } // namespace khaoz::worlddata::map

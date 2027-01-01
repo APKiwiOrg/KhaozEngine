@@ -33,23 +33,35 @@ class scene_owner_capture {
     struct owned_light {
         scene_dependency_key key;
         std::string_view placement;
-        effective_transform local;
         prefab_light light;
-        bool authored;
+        /// How a building hangs it on the object. Nothing for a light that stands right there.
+        std::optional<effective_transform> local;
+        /// The transform of its own, which goes before its object.
+        std::optional<effective_transform> moved;
+    };
+    /// What only the rest of the map can answer.
+    struct loose_ends {
+        /// Lights whose object stands elsewhere. Their rows have no box yet.
+        std::vector<owned_light> lights;
+        /// The names by which the map and its buildings say what is a roof.
+        std::vector<std::string_view> roofs;
     };
 
+    /// Without a world the output keeps every row without a box that has none of its own. Somebody else can share the
+    /// layouts.
     scene_owner_capture(std::shared_ptr<const map_root> root, const scene_owner_lists& lists,
-                        std::shared_ptr<const verified_assets> assets, std::string_view digest, scene_box world,
-                        scene_owners& output, scene_scan& scan, scene_foliage_capture& foliage,
-                        const scene_observer& observer);
+                        std::shared_ptr<const verified_assets> assets, std::string_view digest,
+                        std::optional<scene_box> world, scene_owners& output, scene_scan& scan,
+                        scene_foliage_capture& foliage, const scene_observer& observer,
+                        std::shared_ptr<effective_layout_cache> layouts = {});
     void add_placement(prefab_placement value, map_tile_coord storage);
     /// Checks the whole document and adds everything but the objects, for a whole map.
     void add_globals(const scene_owners::record_places& records);
-    /// The same for a part of a map that is checked already. It gives the lights whose object stands in another part.
-    [[nodiscard]] std::vector<owned_light> add_part();
+    /// The same for a part of a map that is checked already.
+    [[nodiscard]] loose_ends add_part();
     [[nodiscard]] effective_transform native_pose(scene_dependency_key name) const noexcept;
     /// The box of a light whose object stands here.
-    [[nodiscard]] scene_box light_bounds(const owned_light& light, const effective_transform& object) const;
+    [[nodiscard]] static scene_box light_bounds(const owned_light& light, const effective_transform& object);
 
   private:
     class owner_rows;
@@ -57,6 +69,7 @@ class scene_owner_capture {
     void add_rows();
     void add_instance(const prefab_instance& instance);
     void capture_rows(std::string_view id, scene_owner& owner);
+    void add_light(const owned_light& light);
     /// Gives each light that it cannot place to the work.
     template <typename Missing> void patch_lights(const Missing& missing);
     [[nodiscard]] prefab_placement own_placement(prefab_placement value);
@@ -65,7 +78,7 @@ class scene_owner_capture {
     scene_owner_lists lists_;
     std::shared_ptr<const verified_assets> assets_;
     std::string_view digest_;
-    scene_box world_;
+    std::optional<scene_box> world_;
     scene_owners& output_;
     scene_scan& scan_;
     scene_foliage_capture& foliage_;

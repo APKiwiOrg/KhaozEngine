@@ -8,12 +8,15 @@
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <tuple>
 
 namespace khaoz::worlddata::map {
 namespace {
 
-bool stand_alike(const effective_transform& a, const effective_transform& b) noexcept {
-    return a.x == b.x && a.z == b.z && a.yaw_radians == b.yaw_radians && a.scale == b.scale;
+/// Everything by which two floors can stand in different places.
+auto stand_of(const effective_transform& pose) noexcept {
+    return std::tuple(pose.x, pose.z, pose.yaw_radians, pose.scale);
 }
 
 } // namespace
@@ -21,13 +24,22 @@ bool stand_alike(const effective_transform& a, const effective_transform& b) noe
 floor_places::floor_places(std::vector<moved_floor> moved) : floor_places() {
     std::ranges::sort(moved, ordinal_less{}, &moved_floor::surface);
     moved_.reserve(moved.size());
-    for (const auto& floor : moved) {
-        const auto same = [&](const effective_transform& pose) { return stand_alike(pose, floor.pose); };
-        const auto at = std::ranges::find_if(poses_, same);
-        moved_.push_back({floor.surface, static_cast<std::uint32_t>(at - poses_.begin())});
-        if (at == poses_.end())
-            poses_.push_back(floor.pose);
+    for (const auto& floor : moved)
+        add(floor);
+}
+
+void floor_places::add(const moved_floor& floor) {
+    const auto stand = [&](std::uint32_t place) { return stand_of(poses_[place]); };
+    const auto at = std::ranges::lower_bound(ordered_, stand_of(floor.pose), std::less{}, stand);
+    auto place = static_cast<std::uint32_t>(poses_.size());
+    if (at != ordered_.end() && stand(*at) == stand_of(floor.pose)) {
+        place = *at;
+    } else {
+        ordered_.insert(at, place);
+        poses_.push_back(floor.pose);
     }
+    moved_.insert(std::ranges::upper_bound(moved_, floor.surface, ordinal_less{}, &standing_floor::surface),
+                  {floor.surface, place});
 }
 
 std::uint32_t floor_places::of(std::string_view surface) const noexcept {

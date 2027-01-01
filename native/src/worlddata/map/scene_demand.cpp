@@ -1,7 +1,6 @@
 #include "scene_demand.hpp"
 
 #include "answer_errors.hpp"
-#include "filled.hpp"
 #include "membership_coordinates.hpp"
 #include "root_surfaces.hpp"
 #include "scene_capture_checks.hpp"
@@ -82,6 +81,13 @@ std::pair<double, double> support_marker_position(const fp::FpScope& scope, cons
 }
 
 bool physical(std::string_view kind) noexcept { return kind == "Surface" || kind == "Record" || kind == "Patch"; }
+
+/// The floor in the name of a patch, which is surface/x/z. A filter of rows may not ask the source.
+std::string_view floor_of_patch(std::string_view id) noexcept {
+    id.remove_suffix(id.size() - id.rfind('/'));
+    id.remove_suffix(id.size() - id.rfind('/'));
+    return id;
+}
 
 bool draw_kind(std::string_view kind, scene_channels channels) noexcept {
     const auto bits = static_cast<unsigned>(channels);
@@ -326,13 +332,16 @@ class scene_discovery {
             const auto native_surface = [&](scene_dependency_key dependency) {
                 return dependency.kind == "Surface" && capture_.surface(dependency.id) != nullptr;
             };
-            if (!std::ranges::any_of(row.dependencies, native_surface))
+            const auto is_bare = std::ranges::find(owner.bare_floors, key.id) != owner.bare_floors.end();
+            const auto& area = is_bare ? owner.bare_area : row.bounds;
+            // Nothing in a building without any point has a box.
+            if (!area || !std::ranges::any_of(row.dependencies, native_surface))
                 continue;
             std::set<std::string_view, ordinal_less> target_ids;
             for (const auto dependency : row.dependencies)
                 target_ids.insert(dependency.id);
-            discover(filled(row.bounds), scene_channels::terrain, [&](const scene_resource& found) {
-                return found.key.kind == "Patch" && target_ids.contains(capture_.patch(found.key.id)->key.surface_id);
+            discover(*area, scene_channels::terrain, [&](const scene_resource& found) {
+                return found.key.kind == "Patch" && target_ids.contains(floor_of_patch(found.key.id));
             });
         }
         const auto discover_seat = [&](double x, double z) {

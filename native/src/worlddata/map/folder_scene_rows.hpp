@@ -21,6 +21,10 @@ namespace khaoz::worlddata::map {
 constexpr auto patch_parts =
     square_parts(square_part::ground) | square_part::rooms | square_part::looks | square_part::paint;
 
+/// Everything that stands in a square, without its ground. A building takes all of it.
+constexpr auto thing_parts = square_parts(square_part::solid) | square_part::water | square_part::rooms |
+                             square_part::looks | square_part::lights | square_part::game;
+
 /// What has to be read before a question has an answer. It is never the answer "nothing there".
 struct not_loaded {
     std::vector<square_place> squares{};
@@ -36,6 +40,8 @@ struct not_loaded {
 };
 
 template <typename Value> using row_answer = std::variant<Value, not_loaded>;
+
+[[nodiscard]] bool touches(const scene_box& left, const scene_box& right) noexcept;
 
 /// A patch of a square in the types of format 9.
 struct folder_patch {
@@ -71,13 +77,12 @@ struct square_ground {
     std::uint64_t bytes = 0;
 };
 
-/// The answers of a map folder to the questions of a scene, out of the squares that are loaded. It loads nothing. In
-/// this step it knows the ground of the map, and it refuses every question about anything else.
+/// The answers of a map folder to the questions of a scene about the ground of the map, out of the squares that are
+/// loaded. It loads nothing.
 class folder_scene_rows {
   public:
     /// All of them outlive this. The budget keeps the charge for what is decoded.
-    folder_scene_rows(const map_folder& map, const map_root& root, const verified_assets& assets,
-                      folder_reading& reading, folder_budget& budget);
+    folder_scene_rows(const map_folder& map, const map_root& root, folder_reading& reading, folder_budget& budget);
     folder_scene_rows(const folder_scene_rows&) = delete;
     folder_scene_rows& operator=(const folder_scene_rows&) = delete;
     ~folder_scene_rows() { budget_.release(charged_); }
@@ -91,8 +96,10 @@ class folder_scene_rows {
     [[nodiscard]] row_answer<std::vector<const folder_patch*>> patches_of(std::string_view surface);
     /// The squares of a window that have a row on the page of their region, damaged ones too.
     [[nodiscard]] row_answer<std::vector<square_place>> present(const square_window& window, square_parts parts);
+    /// The squares that a box touches, and those of everything that reaches into one of them and touches the box too.
+    [[nodiscard]] row_answer<std::vector<square_place>> reached(const scene_box& box, scene_channels channels);
     /// The patches that touch a box.
-    [[nodiscard]] row_answer<std::vector<const folder_patch*>> touching(scene_box box, scene_channels channels);
+    [[nodiscard]] row_answer<std::vector<const folder_patch*>> touching(const scene_box& box, scene_channels channels);
     /// The patches whose records can touch one of these, with those that the shape of such a record names.
     [[nodiscard]] row_answer<std::vector<const folder_patch*>> around(std::span<const folder_patch* const> asked);
 
@@ -101,6 +108,7 @@ class folder_scene_rows {
     /// The square in which a patch of this floor stands. Nothing for a slot outside of the world.
     [[nodiscard]] std::optional<square_place> home_of(patch_key_view key, const map_surface& surface) const;
     [[nodiscard]] std::span<const map_surface> settings_floors() const noexcept { return settings_floors_; }
+    [[nodiscard]] const row_form& form() const noexcept { return form_; }
     /// The floors of map.json and those of every square that is decoded, in the ordinal order of their names.
     [[nodiscard]] std::vector<ground_surface> known_floors() const;
     [[nodiscard]] std::size_t floor_count() const noexcept;
@@ -110,6 +118,12 @@ class folder_scene_rows {
     [[nodiscard]] std::optional<square_place> own_square(const map_surface& surface) const noexcept;
     /// The ground of a loaded square. Nothing when it has none.
     [[nodiscard]] const square_ground* ground(square_place square);
+    /// The square in which something living of this kind has the name.
+    [[nodiscard]] row_answer<std::optional<square_place>> home_named(thing_kind kind, std::string_view id) const;
+    /// Whether nothing living has a name, and the map keeps it for something that is gone. Somebody has looked it up.
+    [[nodiscard]] bool is_kept(thing_kind kind, std::string_view id) const noexcept;
+    /// Every name that was looked up, those that nobody has included.
+    [[nodiscard]] std::vector<std::string_view> names() const;
     /// Remembers where a name stands.
     void add_name(std::string name, std::vector<name_home> homes);
 
@@ -120,20 +134,14 @@ class folder_scene_rows {
     };
 
     [[nodiscard]] const known_name* known(std::string_view name) const noexcept;
-    /// The ground of the square in which something living of this kind has the name.
     [[nodiscard]] row_answer<const square_ground*> ground_named(thing_kind kind, std::string_view id);
     /// Charges what it takes, bytes of the answer included.
     [[nodiscard]] std::unique_ptr<square_ground> decoded(const loaded_square& square);
     void place_patches(square_ground& ground) const;
-    /// Takes in the transforms of every floor that is decoded.
-    void place_floors();
-    /// Charges the lists that an answer builds. They die before the next one, so the longest ones count.
-    void list_room(std::uint64_t bytes);
-    /// Refuses a square in which something stands that this step does not know.
-    void require_bare(const loaded_square& square) const;
+    /// Charges the lists of one kind that an answer builds. They die before the next one, so the longest ones count.
+    void list_room(std::uint64_t& longest, std::uint64_t bytes);
 
     const map_folder& map_;
-    const verified_assets& assets_;
     folder_reading& reading_;
     folder_budget& budget_;
     row_form form_;
@@ -142,7 +150,8 @@ class folder_scene_rows {
     floor_places places_;
     std::vector<known_name> names_;
     std::uint64_t charged_ = 0;
-    std::uint64_t lists_ = 0;
+    std::uint64_t square_lists_ = 0;
+    std::uint64_t patch_lists_ = 0;
 };
 
 /// Ends a window with a question that a map folder does not answer yet.

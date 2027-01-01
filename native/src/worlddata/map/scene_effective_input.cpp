@@ -23,16 +23,19 @@ struct scene_input_backing {
     std::vector<prefab_storey> storeys;
 };
 
-/// The storeys that these records name, each once.
-std::vector<prefab_storey> storeys_of(const scene_source& source, std::span<const effective_authored_patch> patches) {
+/// These storeys and those that the records name, each once.
+std::vector<prefab_storey> storeys_of(const scene_source& source, std::span<const prefab_storey> known,
+                                      std::span<const effective_authored_patch> patches) {
+    std::vector<prefab_storey> storeys(known.begin(), known.end());
     std::set<std::string_view, ordinal_less> names;
     for (const auto& patch : patches)
         for (const auto& record : patch.patch->data().records)
             if (const auto* prism = std::get_if<prism_domain>(&record.value); prism && prism->storey_id)
                 names.insert(*prism->storey_id);
-    std::vector<prefab_storey> storeys;
     for (const auto name : names)
-        if (const auto* storey = name.empty() ? nullptr : source.storey(name))
+        if (const auto* storey = name.empty() || std::ranges::find(known, name, &prefab_storey::id) != known.end()
+                                     ? nullptr
+                                     : source.storey(name))
             storeys.push_back(*storey);
     return storeys;
 }
@@ -89,7 +92,8 @@ scene_effective_input make_scene_effective_input(const std::shared_ptr<const sce
     options.authored.geometry.patches = backing->geometry->patches;
     options.authored.transforms = backing->transforms;
     if (!source->storeys()) {
-        backing->storeys = storeys_of(*source, backing->geometry->patches);
+        backing->storeys =
+            storeys_of(*source, effective_rows_or_empty(options.authored.storeys), backing->geometry->patches);
         options.authored.storeys = backing->storeys;
     }
     if (compose_native) {

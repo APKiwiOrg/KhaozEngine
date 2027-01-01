@@ -1,9 +1,11 @@
 #include "placement_cell_scene.hpp"
 
+#include "answer_errors.hpp"
 #include "common/fp_scope.hpp"
 #include "membership_prism_piece.hpp"
 #include "membership_record_index.hpp"
 #include "paint_clip.hpp"
+#include "scene_capture_checks.hpp"
 #include "scene_generation.hpp"
 #include "space_geometry.hpp"
 
@@ -192,6 +194,15 @@ placement_cell_scene_result acquire_placement_cell(scene_manifest manifest, cons
         } else {
             fail(acquired, status::invalid, error.detail);
         }
+    } catch (const scene_refused& error) {
+        fail(acquired, scoped_status(error.status), error.detail);
+        if (acquired.status == status::capacity_exceeded)
+            acquired.capacity = error.detail;
+    } catch (const limit_reached& error) {
+        fail(acquired, status::capacity_exceeded, error.detail);
+        acquired.capacity = error.detail;
+    } catch (const not_exact&) {
+        fail(acquired, status::not_representable, refusal(reason::geometry_not_representable));
     } catch (const paint::precision_error&) {
         fail(acquired, status::not_representable, refusal(reason::geometry_not_representable));
     } catch (const std::length_error&) {

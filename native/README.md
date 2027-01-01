@@ -7593,7 +7593,8 @@ logging to print a specific underlying render stream.
 | `folder_digests`, `thing_digests`, `model_digests` | every digest of the format, from rows that are already checked |
 | `folder_scene_source`, `folder_scene_loads` | a map folder as the source of one window, and the one place that reads for it |
 | `folder_scene_rows`, `folder_ground` | the answers out of the squares that are loaded, and the ground of a window |
-| `folder_reading` | the only way of a window to a square, with the list of all that it has read |
+| `folder_scene_owners`, `folder_square_capture` | the answers about objects, buildings, lights, markers, water and roofs, and the part that is captured out of each square |
+| `folder_reading`, `folder_read_files` | the only way of a window to a square, with the list of all that it has read, and every file behind it with its hash |
 
 `map_folder::open` reads `world.jsonl` and `map.json` and nothing else. Every call takes a `folder_budget`. It is charged
 before memory is taken, for the bytes of a file, for the rows that are kept and for the room that a check needs in
@@ -7779,10 +7780,9 @@ The digests copy the exact bytes of the rows and never write a value again. A pl
 format and gets `kemap/foliage-batch/3`.
 
 A window asks a `scene_source`, and its readers do not know the format. `scene_generation` answers for format 9 and
-`folder_scene_source` for a map folder. **So far a folder answers only about ground:** floors, patches, records, their
-poses, the storeys that they name and which patches touch a box. A building, an object whose model brings floors,
-plants, water and everything else is refused with the operation `FolderScene`, never answered as if nothing was there.
-No product uses a folder yet, and `compare_manifest` does not look whether a save ran.
+`folder_scene_source` for a map folder. **So far a folder answers about everything but plants:** a question about them is
+refused with the operation `FolderScene`, never answered as if nothing was there. No product uses a folder yet, and
+`compare_manifest` does not look whether a save ran.
 
 `folder_scene_rows` never loads. What nobody has read is the answer `not_loaded`, with the squares, reach pages or names
 that are missing. `folder_scene_loads::settled` loads them and asks again, so a reader sees only complete answers. The
@@ -7790,6 +7790,11 @@ squares of a window come in one go with the first question about a box. Every ot
 it, and no ring of squares is read in advance: on three made-up maps every fifth square of such a ring was for nothing.
 Every file goes through that class, and it ends a window in one place: a damaged file is `corrupt`, a save that ran is
 `stale`, too little room is `capacity_exceeded` with `MaxFolderBytes`. After `end_reading` every load is refused.
+Every question can be the first one that has to read, also the one for the roofs when the owners are merged. So nothing
+between a question and the end of its window is `noexcept`, and the window ends with the reason of its source.
+
+An empty answer means that the map has nothing there, whatever was read before. A name out of a model stands in no page,
+so `row` and `owner` also look for the object at the front of such a name and read it.
 
 A name leads to its square through the `ref` row of a square that has been read, and only without one through the pages
 of the names. A window of format 9 gives every storey of the map, and one of a folder only those that its records name.
@@ -7800,9 +7805,23 @@ record, and what touches it is looked up only when somebody asks. `folder_scene_
 the patch covers and the squares whose records have a row there. That finds every wall at the border, because the row of
 a record reaches a centimetre over it. Only a floor with a scale above 600 needs a wider box.
 
+`folder_scene_owners` gives each square to the code that captures a whole map, `scene_owner_capture`, as a part of one.
+What a part leaves open is answered when somebody asks: an edge into another square through the `ref` and `back` rows, a
+light that hangs on an object outside, and the box of a thing without one of its own. A wall, a room, a storey or a floor
+without cells has the box of its whole building or object, with every point and every light where it really stands. In
+the squares around the building that is the box of its `in` row. In the home square no row has it, so `whole_box` makes
+it, which also makes the rows. Format 9 leaves far points and lights outside out of that box. Nothing of a building
+without any point is found by a place, only by a name. A roof link stands at its roof, and a roof group comes with its
+link or with a room of a building.
+
 `read_squares` lists each square that a window took something from, with the parts in the order of the digests, and
 `searched` the rectangles in which it looked. A square that is not there is in no list of squares but in such a
 rectangle, because somebody can build there later. Both are filled where a square is handed out and not by the readers.
+`files` names every file that the window was made from, with its hash. Only these hashes tell whether a whole window is
+still right, because the digests of the squares leave out which building far away gives a house its roof.
+
+A window of a map folder never says that it holds the whole world. Its status is `complete_for_scope` also in a small
+map, where a window of format 9 says `whole_world_complete`, because nobody counts the things of a folder.
 
 A limit of format 9 never stops a window of a folder earlier. One visit of `MaxPageReads` stands for up to 256 patches
 of a floor, as many as a page of an index holds.
@@ -7847,6 +7866,12 @@ border of two regions: walls on floors outside, things on the floor that a model
 `worlddata.MapFolderWindow` opens the same ground in both formats, in the public maps and in a made-up one with many
 squares, and compares the floors, patches, records and meshes of every window. Floors without any cell stand only in the
 window of format 9.
+`worlddata.MapFolderOwners` and `worlddata.MapFolderOwnerSeeds` compare whole windows at every thing of the public maps
+and of made-up ones, in their order: objects, records, seats, lights, roofs, the room at points, the triangles of the
+ground and the water. Refusals are compared with all their values, and a folder has to open with the limits with which
+format 9 just opens. Format 9 has the boxes and the places of a folder there, and each window that it fills otherwise
+without them needs one of the known reasons. A run counts what it met of each kind and fails when one was never there.
+`worlddata.MapFolderEnds` ends a source at its first, middle and last question of each kind and asks a folder cold.
 `MapFolderBorderTraceTests` writes its rows, the points of its things and what format 9 finds in each square.
 `MapFolderNameTraceTests` writes more than sixty small maps with a good or a bad name: whether format 9 saves, captures,
 shows and resolves each, and what format 10 answers. `worlddata.MapFolderNames` makes the pages of all of them, and of

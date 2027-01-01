@@ -2,6 +2,8 @@
 
 #include "folder_refusal.hpp"
 
+#include "../json/js_escape.hpp"
+
 #include <algorithm>
 
 namespace khaoz::worlddata::map {
@@ -60,6 +62,12 @@ bool folder_reading::reach_read(square_place square) const noexcept {
     return region != nullptr ? region->reach_read : squares_.state(square) != square_state::not_loaded;
 }
 
+std::string page_text(std::string_view name) {
+    std::string text("\"");
+    json::append_escaped(text, name);
+    return text.append("\"");
+}
+
 std::optional<square_place> folder_reading::led_to(thing_kind kind, std::string_view id) const noexcept {
     for (const auto& row : read_) {
         const auto* region = row.parts.has(square_part::reach) ? squares_.region(region_of(row.place)) : nullptr;
@@ -72,6 +80,25 @@ std::optional<square_place> folder_reading::led_to(thing_kind kind, std::string_
             return at->owner;
     }
     return std::nullopt;
+}
+
+const reach_entry* folder_reading::reaching_from(square_place owner, thing_kind kind,
+                                                 std::string_view id) const noexcept {
+    for (const auto& row : read_) {
+        const auto* region = row.parts.has(square_part::reach) ? squares_.region(region_of(row.place)) : nullptr;
+        if (region == nullptr || !region->reach)
+            continue;
+        for (const auto& thing : region->reach->things_of(row.place))
+            if (thing.kind == kind && !thing.patch && thing.owner == owner && thing.id == id)
+                return &thing;
+    }
+    return nullptr;
+}
+
+std::span<const back_entry> folder_reading::backs_of(square_place square) {
+    note(square, square_part::reach);
+    const auto* region = squares_.region(region_of(square));
+    return region != nullptr && region->reach ? region->reach->backs_of(square) : std::span<const back_entry>();
 }
 
 std::span<const reach_entry> folder_reading::reaching(square_place square) {

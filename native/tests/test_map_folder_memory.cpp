@@ -1,4 +1,5 @@
 #include "failing_allocations.hpp"
+#include "map_both_formats.hpp"
 #include "map_dense_world.hpp"
 #include "map_folder_border.hpp"
 #include "map_folder_charge_watch.hpp"
@@ -43,6 +44,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -100,6 +102,23 @@ loaded load_window(const map_folder& map, const square_window& window, folder_bu
     if (all.failure)
         all.squares.reset();
     return all;
+}
+
+/// The deck of the yard with so many pieces of floor. Each piece is small, and each becomes a child of its building.
+std::string deck_of_patches(int count) {
+    const auto deck = read_bytes("fixtures/map/maps/yard/assets/deck-support");
+    std::string patches("["), slots("[");
+    for (int n = 0; n < count; ++n) {
+        const auto number = std::to_string(n);
+        patches.append(n == 0 ? "" : ",").append(R"({"key":{"surfaceId":"floor","slotX":")").append(number);
+        patches.append(R"(","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":")");
+        patches.append(R"(AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=",)");
+        patches.append(R"("cornerDependencies":[],"edgeSubdivisions":[],"records":[]})");
+        slots.append(n == 0 ? "" : ",").append(R"({"path":"/patches/)").append(number);
+        slots.append(R"(/key/surfaceId","target":{"scope":"Local","kind":"Surface","id":"floor"}})");
+    }
+    const auto broad = changed(deck, {value_of(deck, "patches"), patches.append("]")});
+    return changed(broad, {value_of(deck, "references"), slots.append("]")});
 }
 
 /// Checks that a piece of work takes no more at any time than it charges, and keeps what it says.
@@ -507,6 +526,199 @@ TEST_CASE("the tables that say what touches a patch charge what they take") {
     const auto* full = std::get_if<refusal>(&answer.value);
     REQUIRE(full != nullptr);
     CHECK(full->budget().view() == "MaxFolderBytes");
+}
+
+TEST_CASE("the buildings and objects of a window charge what they take") {
+    const map_trace::scratch_folder made;
+    const dense_world world(made.path, {2, 2, 600});
+    const auto many = made.path.u8string();
+    const auto models = models_of("yard");
+    struct window {
+        std::string folder;
+        scene_box box;
+        std::shared_ptr<const verified_assets> models;
+    };
+    const scene_row_filter all{nullptr, [](const void*, const scene_resource&) noexcept { return true; }};
+    constexpr auto channels = static_cast<scene_channels>(47);
+    // Many objects whose model brings a floor, and markers, in a square without a building, whose charge is large. One
+    // such object stands nearly alone in another square.
+    const auto yard_map = canonical_line(read_bytes("fixtures/map/maps/yard/whole.json"));
+    std::string decks, markers;
+    for (int n = 1000; n < 1150; ++n) {
+        const auto id = std::to_string(n);
+        decks.append(n == 1000 ? "" : ",").append(R"({"id":"deck-)").append(id).append(R"(","kind":"deck","x":)");
+        decks.append(std::to_string(n == 1000 ? -30 : -5 - n % 50)).append(n == 1000 ? R"(,"z":-30)" : R"(,"z":50)");
+        decks.append(R"(,"y":9,"yaw":0,"scale":1,"tags":[],)");
+        decks.append(R"("assetId":"deck"})");
+        markers.append(n == 1000 ? "" : ",").append(R"({"payloadVersion":1,"id":"marker-)").append(id);
+        markers.append(R"(","name":"Marker )")
+            .append(id)
+            .append(R"(","position":{"x":)")
+            .append(std::to_string(-5 - n % 50));
+        markers.append(R"(,"y":1,"z":40},"yawRadians":0,"role":"entrance","enabled":true,"tags":[]})");
+    }
+    const map_trace::scratch_folder crowded;
+    const auto crowd = both_formats::converted(
+        with_rows(with_rows(yard_map, {"placements", decks}), {"markers", markers}), crowded.path, models);
+    // A link that leads to many groups in other squares. Then two maps with nothing but an object that has a large
+    // model, or two buildings of which one has such an object.
+    std::string groups, names;
+    for (int n = 1'000; n < 1'600; ++n) {
+        const auto id = "group-" + std::to_string(n);
+        groups.append(n == 1'000 ? "" : ",").append(R"({"id":")").append(id).append(R"(","rooms":[]})");
+        names.append(n == 1'000 ? "" : ",").append(R"({"scope":"World","kind":"RoofGroup","id":")").append(id);
+        names.append("\"}");
+    }
+    constexpr std::string_view deck_row =
+        R"({"id":"broad","kind":"deck","x":-30,"z":-30,"y":0,"yaw":0,"scale":1,"tags":[],"assetId":"deck"})";
+    constexpr std::string_view roof_row =
+        R"({"id":"far-roof","kind":"roof","x":-40,"z":-40,"y":3,"yaw":0,"scale":1,"tags":[],"assetId":"roof"})";
+    constexpr std::string_view far_roof = R"({"scope":"World","kind":"Placement","id":"far-roof"})";
+    std::string intent(R"("buildingIntent":{"payloadVersion":1,"roofLinks":[{"id":"far-link","roof":)");
+    intent.append(far_roof)
+        .append(R"(,"rooms":[],"groups":[)")
+        .append(names)
+        .append(R"(],"aboveY":3}],"roofGroups":[)");
+    intent.append(groups).append(R"(],"lights":[],"markers":[],"roofs":[)").append(far_roof);
+    intent.append(R"(],"storeys":[]},"supportRecipe":)");
+    // The yard keeps the hash of its deck, so this is another map.
+    const auto river = canonical_line(read_bytes("fixtures/map/maps/river/whole.json"));
+    const auto broad_models = yard_models_with({{"assets/deck-support", deck_of_patches(300)}});
+    const auto& root = *broad_models->graph().roots().front();
+    const auto root_row = std::string(R"([{"id":")").append(root.id).append(R"(","path":")").append(root.path);
+    const auto own_river = changed(river, {value_of(river, "nativeAssets"),
+                                           root_row + R"(","payloadVersion":1,"sha256":")" + root.sha256 + "\"}]"});
+    const auto yard_prefabs = value_of(yard_map, "prefabs");
+    // A canopy needs nothing around it. The second one has a deck in the place of its table, so its layout is not the
+    // one of the first.
+    const auto hash = value_of(canonical_items(value_of(yard_prefabs, "instances"))[3], "resourceSha256");
+    std::string canopies;
+    for (const std::string_view name : {"plain", "with-deck"}) {
+        const auto has_deck = name == "with-deck";
+        canopies.append(has_deck ? "," : "").append(R"({"id":")").append(name).append(R"(","resourceId":"canopy",)");
+        canopies.append(R"("resourceSha256":)").append(hash).append(R"(,"transform":{"position":{"x":)");
+        canopies.append(has_deck ? "9" : "2").append(R"(,"y":0,"z":-3},"yawRadians":0,"scale":1},)");
+        canopies.append(R"("bindings":{"entries":[)");
+        struct bound {
+            std::string_view kind;
+            std::string_view key;
+            bool of_deck;
+        };
+        for (const auto& [kind, key, of_deck] : {bound{"Light", "item/glow-light/glow", true},
+                                                 {"Light", "lamp", false},
+                                                 {"Marker", "entry", false},
+                                                 {"Placement", "item", false},
+                                                 {"Placement", "roof", false},
+                                                 {"Surface", "item/deck-support/floor", true}}) {
+            if (of_deck && !has_deck)
+                continue;
+            canopies.append(canopies.ends_with('[') ? "" : ",").append(R"({"child":{"kind":")").append(kind);
+            canopies.append(R"(","key":")").append(key).append(R"("},"worldId":")").append(name).append("/");
+            // Two markers of a map may not have one name.
+            canopies.append(key)
+                .append(R"(","numericId":null,"removed":)")
+                .append(kind == "Marker" ? "true}" : "false}");
+        }
+        canopies.append(R"(]},"overrides":[{"type":"Remove","child":{"kind":"Marker","key":"entry"}})");
+        if (has_deck)
+            canopies.append(R"(,{"type":"Placement","child":{"kind":"Placement","key":"item"},"assetId":"deck"})");
+        canopies.append("]}");
+    }
+    const auto prefabs = std::string(R"("prefabs":{"payloadVersion":1,"expansionVersion":)")
+                             .append(value_of(yard_prefabs, "expansionVersion"))
+                             .append(R"(,"instances":[)")
+                             .append(canopies)
+                             .append(R"(],"transfers":[],"attachments":[]},"supportRecipe":)");
+    const map_trace::scratch_folder linked, broad, built;
+    const auto linked_map = both_formats::converted(
+        changed(with_rows(own_river, {"placements", roof_row}), {R"("supportRecipe":)", intent}), linked.path,
+        broad_models);
+    const auto broad_map =
+        both_formats::converted(with_rows(own_river, {"placements", deck_row}), broad.path, broad_models);
+    const auto built_map =
+        both_formats::converted(changed(own_river, {R"("supportRecipe":)", prefabs}), built.path, broad_models);
+    for (const auto& asked : {window{"fixtures/map/format-10/yard", {-64, -64, -64, 64, 64, 64}, models},
+                              window{{many.begin(), many.end()}, {1, -64, 1, 127, 64, 127}, models},
+                              window{crowd, {-64, -64, -64, 64, 64, 64}, models},
+                              window{linked_map, {-63, -64, -63, -1, 64, -1}, broad_models},
+                              window{broad_map, {-63, -64, -63, -1, 64, -1}, broad_models},
+                              window{built_map, {-16, -64, -16, 32, 64, 16}, broad_models}}) {
+        CAPTURE(asked.folder);
+        const auto before = counted::live_bytes();
+        std::uint64_t most = 0, owners = 0, uncharged = 0;
+        const auto ask = [&](folder_scene_loads& loads) {
+            loads.prepare_once(asked.box);
+            const auto rows =
+                loads.settled([&](folder_scene_rows&) { return loads.owners().touching(asked.box, channels, all); });
+            REQUIRE_FALSE(rows.empty());
+            std::set<std::string_view> owned;
+            for (const auto* row : rows)
+                owned.insert(*row->owner);
+            // A check keeps what its expression throws, and the limit has to get out of here.
+            for (const auto name : owned) {
+                const auto* owner = loads.settled([&](folder_scene_rows&) { return loads.owners().owner(name); });
+                CHECK(owner != nullptr);
+            }
+            const auto* roofs = loads.settled([&](folder_scene_rows&) { return loads.owners().roofs(); });
+            CHECK(roofs != nullptr);
+        };
+        {
+            folder_scene_loads loads(asked.folder, asked.models, 1ULL << 40U);
+            loads.prepare_once(asked.box);
+            static_cast<void>(loads.settled(
+                [&](folder_scene_rows& rows) { return rows.touching(asked.box, scene_channels::terrain); }));
+            // The ground is charged by now, so nothing else pays for the owners.
+            const charge_watch watch(loads.budget());
+            ask(loads);
+            owners = loads.budget().used();
+            uncharged = watch.uncharged();
+            CHECK(uncharged <= small_change);
+        }
+        CHECK(counted::live_bytes() == before);
+        {
+            folder_scene_loads loads(asked.folder, asked.models, 1ULL << 40U);
+            ask(loads);
+            most = loads.budget().peak();
+        }
+        for (const std::uint64_t less : {std::uint64_t{0}, std::uint64_t{1}}) {
+            std::optional<scene_status> refused;
+            try {
+                folder_scene_loads loads(asked.folder, asked.models, most - less);
+                ask(loads);
+            } catch (const scene_refused& ended) {
+                refused = ended.status;
+            }
+            CHECK(refused == (less == 0 ? std::nullopt : std::optional(scene_status::capacity_exceeded)));
+        }
+        CHECK(counted::live_bytes() == before);
+        MESSAGE("uncharged at most " << uncharged << " bytes beside " << owners);
+    }
+    // The edges of the link stand in two lists for a moment, and a budget with room for one and a half is not enough.
+    for (const std::uint64_t halves : {3, 6}) {
+        CAPTURE(halves);
+        folder_scene_loads loads(linked_map, broad_models, 1ULL << 40U);
+        const auto row = [&](scene_dependency_key key) {
+            return loads.settled([&](folder_scene_rows&) { return loads.owners().row(key); });
+        };
+        REQUIRE(row({"RoofLink", "far-link"}) != nullptr);
+        REQUIRE(row({"RoofGroup", "group-1000"}) != nullptr);
+        // This question reads the pages that the edges need too.
+        REQUIRE(loads.settled([&](folder_scene_rows&) { return loads.owners().roofs(); }) != nullptr);
+        constexpr auto list = std::uint64_t{3} * 600 * sizeof(std::string_view);
+        const budget_room taken(loads.budget(), loads.budget().left() - halves * list / 2);
+        std::optional<scene_status> refused;
+        try {
+            const auto* owner =
+                loads.settled([&](folder_scene_rows&) { return loads.owners().owner("RoofLink:far-link"); });
+            CHECK(owner != nullptr);
+        } catch (const scene_refused& ended) {
+            refused = ended.status;
+            REQUIRE(ended.detail);
+            // No file was the one without room.
+            CHECK(ended.detail->path().view() == "world.jsonl");
+        }
+        CHECK(refused == (halves == 6 ? std::nullopt : std::optional(scene_status::capacity_exceeded)));
+    }
 }
 
 TEST_CASE("a window of a map folder reports every failed allocation") {
@@ -945,21 +1157,7 @@ TEST_CASE("large files of a model charge what they take") {
 }
 
 TEST_CASE("a building charges the files of its models") {
-    // Each patch is small, and each becomes a child of the building.
-    const auto deck = read_bytes("fixtures/map/maps/yard/assets/deck-support");
-    std::string patches("["), slots("[");
-    for (int n = 0; n < 4'000; ++n) {
-        const auto number = std::to_string(n);
-        patches.append(n == 0 ? "" : ",").append(R"({"key":{"surfaceId":"floor","slotX":")").append(number);
-        patches.append(R"(","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":")");
-        patches.append(R"(AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=",)");
-        patches.append(R"("cornerDependencies":[],"edgeSubdivisions":[],"records":[]})");
-        slots.append(n == 0 ? "" : ",").append(R"({"path":"/patches/)").append(number);
-        slots.append(R"(/key/surfaceId","target":{"scope":"Local","kind":"Surface","id":"floor"}})");
-    }
-    auto broad = changed(deck, {value_of(deck, "patches"), patches.append("]")});
-    broad = changed(std::move(broad), {value_of(deck, "references"), slots.append("]")});
-    const auto models = yard_models_with({{"assets/deck-support", broad}});
+    const auto models = yard_models_with({{"assets/deck-support", deck_of_patches(4'000)}});
 
     const loose_pieces pieces("fixtures/map/format-10/yard");
     const auto yard_pieces = pieces.pieces();

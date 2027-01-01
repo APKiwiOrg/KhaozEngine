@@ -4,6 +4,7 @@
 #include "folder_refusal.hpp"
 #include "map_json.hpp"
 #include "refusal_error.hpp"
+#include "scene_demand.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -47,13 +48,14 @@ const scene_resource* folder_scene_source::row(scene_dependency_key key) const {
             patch ? loads_->settled([&](folder_scene_rows& rows) { return rows.patch(*patch); }) : nullptr;
         return found != nullptr ? &found->resource : nullptr;
     }
-    // The floors and the records of the map itself have no row of their own.
-    if ((key.kind == "Surface" && surface(key.id) != nullptr) || (key.kind == "Record" && record(key.id)))
-        return nullptr;
-    not_in_this_step("Row");
+    if (key.kind == "Foliage")
+        not_in_this_step("Row");
+    return loads_->settled([&](folder_scene_rows&) { return loads_->owners().row(key); });
 }
 
-const scene_owner* folder_scene_source::owner(std::string_view) const { not_in_this_step("Owner"); }
+const scene_owner* folder_scene_source::owner(std::string_view id) const {
+    return loads_->settled([&](folder_scene_rows&) { return loads_->owners().owner(id); });
+}
 
 std::optional<scene_patch> folder_scene_source::patch(std::string_view id) const {
     const auto key = key_of_patch(id);
@@ -69,6 +71,9 @@ std::vector<patch_key_view> folder_scene_source::patches_of(std::string_view sur
 }
 
 const map_surface* folder_scene_source::surface(std::string_view id) const {
+    // No row names the home of a floor for the building that it stands in.
+    if (loads_->owners().has({"Surface", id}))
+        return nullptr;
     return loads_->settled([&](folder_scene_rows& rows) { return rows.surface(id); });
 }
 
@@ -85,31 +90,45 @@ const prefab_storey* folder_scene_source::storey(std::string_view id) const {
     return loads_->settled([&](folder_scene_rows& rows) { return rows.storey(id); });
 }
 
-bool folder_scene_source::is_global(scene_dependency_key) const { not_in_this_step("IsGlobal"); }
+bool folder_scene_source::is_global(scene_dependency_key key) const {
+    return loads_->settled([&](folder_scene_rows&) { return loads_->owners().is_global(key); });
+}
 
 std::vector<scene_dependency_key> folder_scene_source::touching(scene_box box, scene_channels channels,
                                                                 scene_row_filter filter, std::size_t maximum,
                                                                 std::uint64_t& visits) const {
+    if ((static_cast<unsigned>(channels) & static_cast<unsigned>(scene_channels::foliage)) != 0 &&
+        root()->foliage() != nullptr)
+        not_in_this_step("Touching");
     loads_->prepare_once(box);
     const auto patches = loads_->settled([&](folder_scene_rows& rows) { return rows.touching(box, channels); });
-    visits += patches.size();
+    const auto owned =
+        loads_->settled([&](folder_scene_rows&) { return loads_->owners().touching(box, channels, filter); });
+    visits += patches.size() + owned.size();
     std::vector<scene_dependency_key> matches;
-    for (const auto* patch : patches) {
-        if (!filter.accepts(filter.context, patch->resource))
-            continue;
+    const auto add = [&](const scene_resource& row) {
         if (matches.size() >= maximum)
             throw limit_reached(refusal(refusal_reason::work_capacity_exceeded)
                                     .budget("MaxSelectedResources")
                                     .actual_count(static_cast<std::int64_t>(matches.size()) + 1)
                                     .limit(static_cast<std::int64_t>(maximum)));
-        matches.push_back(patch->resource.key);
-    }
+        matches.push_back(row.key);
+    };
+    for (const auto* patch : patches)
+        if (filter.accepts(filter.context, patch->resource))
+            add(patch->resource);
+    for (const auto* row : owned)
+        add(*row);
     std::ranges::sort(matches, scene_key_less{});
     return matches;
 }
 
-std::span<const prefab_reference* const> folder_scene_source::roofs_of(scene_dependency_key) const {
-    not_in_this_step("RoofsOf");
+std::span<const prefab_reference* const> folder_scene_source::roofs_of(scene_dependency_key key) const {
+    return loads_->owners().roofs_of(key);
+}
+
+const scene_roofs& folder_scene_source::map_roofs() const {
+    return *loads_->settled([&](folder_scene_rows&) { return loads_->owners().roofs(); });
 }
 
 const scene_foliage_metadata& folder_scene_source::foliage_metadata() const { not_in_this_step("FoliageMetadata"); }

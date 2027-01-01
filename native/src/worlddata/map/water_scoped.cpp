@@ -59,10 +59,10 @@ status project_scope_refusal(const refusal& detail) noexcept {
 
 class scoped_compiler {
   public:
-    scoped_compiler(const open_map& map, const scoped_scene& scene, std::shared_ptr<const scene_witness> witness,
+    scoped_compiler(scene_manifest manifest, const scoped_scene& scene, std::shared_ptr<const scene_witness> witness,
                     const water_scoped_request& request, scene_acquisition_admission& admission, const fp::FpScope& fp)
-        : map_(map), scene_(scene), parent_witness_(std::move(witness)), request_(request), admission_(admission),
-          preparation_(admission.begin()), witness_work_(admission.begin()),
+        : manifest_(manifest), scene_(scene), parent_witness_(std::move(witness)), request_(request),
+          admission_(admission), preparation_(admission.begin()), witness_work_(admission.begin()),
           dependencies_(scene.generation(), admission), fp_(fp),
           pairs_(request.limits.pair_checks, water_budget_mode::compile),
           grid_{request.cell_size, scene.generation().root()->tile_size()}, policy_(water_cell_geometry_policy(grid_)) {
@@ -155,7 +155,7 @@ class scoped_compiler {
         const std::span remaining(addresses);
         for (std::size_t start = 0; start < remaining.size();) {
             const auto size = std::min(request_.slice_size, remaining.size() - start);
-            if (!run_water_cell_leaves(fp_, map_, scene_, schedule, grid_, remaining.subspan(start, size),
+            if (!run_water_cell_leaves(fp_, manifest_, scene_, schedule, grid_, remaining.subspan(start, size),
                                        request_.limits, pairs_, admission_, dispatch, &dependencies_))
                 return false;
             start += size;
@@ -262,7 +262,7 @@ class scoped_compiler {
         return std::move(result_);
     }
 
-    const open_map& map_;
+    scene_manifest manifest_;
     const scoped_scene& scene_;
     std::shared_ptr<const scene_witness> parent_witness_;
     const water_scoped_request& request_;
@@ -293,7 +293,7 @@ std::uint64_t water_scoped_inventory(const water_scoped_result& result) noexcept
     return bytes;
 }
 
-water_scoped_result compile_water_scoped(const open_map& map, const scoped_scene& scene,
+water_scoped_result compile_water_scoped(scene_manifest manifest, const scoped_scene& scene,
                                          std::shared_ptr<const scene_witness> parent,
                                          const water_scoped_request& request) try {
     const fp::FpScope fp;
@@ -313,9 +313,9 @@ water_scoped_result compile_water_scoped(const open_map& map, const scoped_scene
         return result;
     }
     if (request.admission)
-        return scoped_compiler(map, scene, std::move(parent), request, *request.admission, fp).run();
+        return scoped_compiler(manifest, scene, std::move(parent), request, *request.admission, fp).run();
     scene_acquisition_admission admission(scene.limits());
-    return scoped_compiler(map, scene, std::move(parent), request, admission, fp).run();
+    return scoped_compiler(manifest, scene, std::move(parent), request, admission, fp).run();
 } catch (const std::bad_alloc&) {
     water_scoped_result result;
     result.status = scoped_scene_status::out_of_memory;

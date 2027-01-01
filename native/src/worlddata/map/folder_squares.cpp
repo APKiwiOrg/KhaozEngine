@@ -281,6 +281,21 @@ std::optional<folder_failure> folder_squares::load(const square_window& window) 
     });
 }
 
+std::optional<folder_failure> folder_squares::load_touched(const square_window& window) noexcept {
+    return failure_of([&]() -> std::optional<folder_failure> {
+        require_window(window);
+        place_list squares(budget_);
+        each_square(window, [&](square_place square) { squares.add(square); });
+        for (const auto square : squares.sorted()) {
+            if (auto failure = add_square(square))
+                return failure;
+            static_cast<void>(reach_of(square));
+        }
+        check_numbers();
+        return std::nullopt;
+    });
+}
+
 void folder_squares::read_plants(loaded_region& region, const settings_layer& layer, const file_ref& file) {
     using layer_plants = loaded_region::layer_plants;
     const auto at = std::ranges::lower_bound(region.plants, layer.number, {}, &layer_plants::layer);

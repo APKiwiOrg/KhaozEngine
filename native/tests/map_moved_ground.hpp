@@ -44,6 +44,13 @@ struct ground_strip {
     std::vector<std::string> records{};
 };
 
+/// The shortest text that reads back equal, as both formats write a number.
+inline std::string json_number(double value) {
+    std::array<char, 64> text{};
+    const auto end = std::to_chars(text.data(), text.data() + text.size(), value, std::chars_format::fixed).ptr;
+    return {text.data(), end};
+}
+
 /// How many cells of a floor lie on a metre of its lattice.
 struct cells_in_a_metre {
     std::int32_t floor = 1;
@@ -134,13 +141,6 @@ class moved_ground {
     [[nodiscard]] std::string ten() const { return copy_.place(); }
 
   private:
-    static std::string json_number(double value) {
-        // A row takes the shortest number that reads back as the same one.
-        std::array<char, 64> text{};
-        const auto end = std::to_chars(text.data(), text.data() + text.size(), value, std::chars_format::fixed).ptr;
-        return {text.data(), end};
-    }
-
     map_copy copy_{"river"};
 };
 
@@ -200,6 +200,9 @@ class corrected_ground final : public stored_ground {
         lattice_result<std::optional<std::span<const surface_incident_record>>>
         incidents(patch_key_view key) noexcept override {
             const auto patches = ground_.records_.patches();
+            // A map in tiles has its patches in files, and none of these floors has moved.
+            if (patches.empty())
+                return inner_->incidents(key);
             for (std::size_t at = 0; at < patches.size(); ++at)
                 if (key_compare(patches[at]->data().key, key) == 0)
                     return std::optional(std::span<const surface_incident_record>(ground_.lists_[at]));
@@ -237,7 +240,7 @@ class corrected_ground final : public stored_ground {
 };
 
 /// Format 9 with another ground.
-class scene_on_ground final : public scene_source {
+class scene_on_ground : public scene_source {
   public:
     scene_on_ground(std::shared_ptr<const scene_source> scene, std::shared_ptr<const stored_ground> ground)
         : scene_(std::move(scene)), ground_(std::move(ground)) {}

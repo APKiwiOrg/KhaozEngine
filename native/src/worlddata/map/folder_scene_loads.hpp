@@ -1,6 +1,7 @@
 #pragma once
 
-#include "folder_scene_rows.hpp"
+#include "folder_read_files.hpp"
+#include "folder_scene_owners.hpp"
 #include "scene_capture_checks.hpp"
 
 #include <cstdint>
@@ -30,7 +31,8 @@ class folder_scene_loads {
     folder_scene_loads(const folder_scene_loads&) = delete;
     folder_scene_loads& operator=(const folder_scene_loads&) = delete;
 
-    /// Asks until nothing is missing any more. Throws scene_refused when something cannot be read.
+    /// Asks the rows of the ground, or whatever the question knows itself, until nothing is missing any more. Throws
+    /// scene_refused when something cannot be read.
     template <typename Ask> auto settled(const Ask& ask) {
         return guarded([&] {
             for (;;) {
@@ -51,7 +53,10 @@ class folder_scene_loads {
     [[nodiscard]] const std::shared_ptr<const map_root>& root() const noexcept { return root_; }
     [[nodiscard]] const std::shared_ptr<const verified_assets>& assets() const noexcept { return assets_; }
     [[nodiscard]] folder_scene_rows& rows() noexcept { return rows_; }
+    [[nodiscard]] folder_scene_owners& owners() noexcept { return owners_; }
     [[nodiscard]] const folder_reading& reading() const noexcept { return reading_; }
+    /// The files out of which everything here comes.
+    [[nodiscard]] read_files files() const { return files_of(map_, squares_, rows_.names()); }
     [[nodiscard]] const folder_load_counts& counts() const noexcept { return counts_; }
     [[nodiscard]] std::uint64_t held_bytes() const noexcept { return budget_.used(); }
     /// For what a reader of this window builds beside it. It lives shorter than this.
@@ -89,6 +94,7 @@ class folder_scene_loads {
     folder_squares squares_;
     folder_reading reading_;
     folder_scene_rows rows_;
+    folder_scene_owners owners_;
     folder_load_counts counts_;
     std::optional<scene_refused> end_;
     bool ended_ = false;

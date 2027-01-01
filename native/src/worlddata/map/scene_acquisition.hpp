@@ -20,6 +20,9 @@ enum class scoped_scene_status : std::uint8_t {
     out_of_memory
 };
 
+/// How a window ends when its source ends with this.
+[[nodiscard]] scoped_scene_status scoped_status(scene_status source) noexcept;
+
 struct scene_acquisition_work {
     std::uint64_t metadata_rows = 0;
     std::uint64_t memberships = 0;

@@ -22,7 +22,8 @@ folder_scene_loads::folder_scene_loads(std::string_view directory, std::shared_p
                                        std::uint64_t limit)
     : budget_(limit), assets_(std::move(assets)), map_(opened(directory, budget_)),
       root_(root_of_settings(map_.settings(), budget_)), world_digest_(map_.world_digest()), squares_(map_, budget_),
-      reading_(squares_, budget_), rows_(map_, *root_, *assets_, reading_, budget_) {}
+      reading_(squares_, budget_), rows_(map_, *root_, reading_, budget_),
+      owners_(rows_, reading_, root_, assets_, world_digest_, budget_) {}
 
 scene_refused folder_scene_loads::end_with(scene_refused reason) {
     if (!end_)
@@ -69,7 +70,7 @@ void folder_scene_loads::prepare_once(const scene_box& box) {
     guarded([&] {
         before_load();
         ++counts_.windows;
-        if (const auto failure = squares_.load(squares_touched(box)))
+        if (const auto failure = squares_.load_touched(squares_touched(box)))
             throw folder_refused(*failure);
         return true;
     });

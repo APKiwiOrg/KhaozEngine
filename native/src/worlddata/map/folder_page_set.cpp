@@ -2,6 +2,7 @@
 
 #include "building_intent.hpp"
 #include "folder_digests.hpp"
+#include "folder_hash.hpp"
 #include "folder_homes.hpp"
 #include "folder_numbers.hpp"
 #include "folder_reach.hpp"
@@ -23,12 +24,16 @@
 #include <cmath>
 #include <deque>
 #include <map>
+#include <ranges>
 #include <set>
 #include <span>
 #include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
+
+/// A node of a map or of a set with a small value.
+constexpr std::uint64_t node_bytes = 128;
 
 struct by_place {
     bool operator()(square_place a, square_place b) const noexcept { return place_order(a, b) < 0; }
@@ -44,8 +49,9 @@ class page_writer {
     page_writer(const fp::FpScope& scope, const map_pieces& pieces, std::shared_ptr<const verified_assets> models,
                 folder_budget& budget)
         : scope_(scope), pieces_(pieces), budget_(budget), map_id_(pieces.settings.members().at("id")),
-          buildings_(std::move(models)), sources_(scope, pieces, buildings_, budget),
-          names_(find_names(pieces, budget)), references_(find_references(pieces, names_, budget)),
+          buildings_(std::move(models)), names_(find_names(pieces, buildings_.assets(), budget)),
+          sources_(scope, pieces, names_, buildings_, budget),
+          references_(find_references(pieces, names_, sources_, budget)),
           reach_(find_reach(scope, pieces, sources_, buildings_, budget)) {}
 
     std::vector<written_file> write() {
@@ -76,10 +82,12 @@ class page_writer {
     }
     /// The canonical text of a name that no row holds.
     std::string_view quoted(std::string_view plain) {
-        charge(sizeof(std::string) + 2 * plain.size() + 2);
-        auto& text = texts_.emplace_back();
+        // A letter has up to six bytes as an escape, and the text grows by doubling beside the old one.
+        const budget_room room(budget_, 18 * plain.size() + 64);
+        std::string text;
         form_writer(scope_, text, member_order::written).text(plain);
-        return text;
+        charge(listed_text + text.capacity() + 1);
+        return texts_.emplace_back(std::move(text));
     }
 
     void read_plants() {
@@ -89,8 +97,12 @@ class page_writer {
             if (layer == layers.end())
                 throw folder_refused({folder_fault::other_owner, {folder_kind::plants, plants.region, plants.layer}});
             charge(3 * sizeof(square_plant_chunk) * plants.piece.chunks.size());
-            for (const auto& chunk : plants.piece.chunks)
-                chunks_[square_of_chunk(*layer, chunk)].push_back({plants.layer, chunk.x, chunk.z, chunk.sha256});
+            for (const auto& chunk : plants.piece.chunks) {
+                const auto square = square_of_chunk(*layer, chunk);
+                if (!chunks_.contains(square))
+                    charge(node_bytes);
+                chunks_[square].push_back({plants.layer, chunk.x, chunk.z, chunk.sha256});
+            }
         }
         for (auto& [square, chunks] : chunks_)
             std::ranges::sort(
@@ -108,12 +120,13 @@ class page_writer {
     }
 
     void write_models_in_use() {
+        growing_room names_room(budget_);
         std::set<std::string, ordinal_less> assets, prefabs;
-        const auto use = [&](std::set<std::string, ordinal_less>& names, std::string name) {
-            // A name with its node of the set.
-            constexpr std::uint64_t node = 96;
-            if (const auto [at, added] = names.insert(std::move(name)); added)
-                charge(node + at->capacity());
+        const auto use = [&](std::set<std::string, ordinal_less>& names, std::string_view name) {
+            if (names.contains(name))
+                return;
+            names_room.charge(node_bytes + name.size());
+            names.emplace(name);
         };
         for (std::size_t at = 0; at < pieces_.squares.size(); ++at) {
             const auto& square = pieces_.squares[at];
@@ -127,11 +140,10 @@ class page_writer {
                 for (const auto& model : building.models)
                     use(assets, model);
         }
-        model_digests digests(scope_, buildings_.assets());
+        model_digests digests(scope_, buildings_.assets(), budget_);
         for (const auto& prefab : prefabs)
             if (const auto* definition = buildings_.assets().find_prefab(prefab))
-                for (const auto asset : digests.assets_in(*definition))
-                    use(assets, std::string(asset));
+                each_model(*definition, [&](std::string_view asset) { use(assets, asset); });
         const auto count = assets.size() + prefabs.size();
         const budget_room room(budget_, count * sizeof(model_entry));
         std::vector<model_entry> models;
@@ -152,6 +164,7 @@ class page_writer {
                 return {folder_kind::region_numbers, region_of(given->square)};
             return {folder_kind::numbers, {}, number / page_numbers};
         };
+        const budget_room room(budget_, names_.numbers.size() * (3 * sizeof(number_entry) + node_bytes));
         // Two squares of one region give numbers that do not stand together.
         std::map<square_place, std::vector<number_entry>, by_place> regions;
         std::map<std::int64_t, std::vector<number_entry>> pages;
@@ -173,20 +186,35 @@ class page_writer {
     }
 
     void write_regions() {
+        // The digests of the squares and of their regions run one after the other.
+        const budget_room hashing(budget_, hash_room);
+        growing_room room(budget_);
         std::map<square_place, std::vector<square_place>, by_place> squares;
+        const auto add_region = [&](square_place region) -> std::vector<square_place>& {
+            // The region stays in two lists of its own.
+            if (!squares.contains(region))
+                charge(2 * node_bytes + 4 * sizeof(region_entry));
+            return squares[region];
+        };
         {
             std::set<square_place, by_place> all;
-            for (const auto& square : pieces_.squares)
-                all.insert(square.place);
-            for (const auto& [square, chunks] : chunks_)
+            const auto add_square = [&](square_place square) {
+                if (all.contains(square))
+                    return;
+                room.charge(node_bytes + 3 * sizeof(square_place));
                 all.insert(square);
+            };
+            for (const auto& square : pieces_.squares)
+                add_square(square.place);
+            for (const auto& [square, chunks] : chunks_)
+                add_square(square);
             for (const auto& row : reach_.rows)
-                all.insert(row.square);
+                add_square(row.square);
             for (const auto square : all)
-                squares[region_of(square)].push_back(square);
+                add_region(region_of(square)).push_back(square);
         }
         for (const auto& plants : pieces_.plants)
-            squares.try_emplace(plants.region);
+            add_region(plants.region);
         for (const auto& [region, inside] : squares)
             write_region_pages(region, inside);
         for (auto& [region, entry] : regions_) {
@@ -202,21 +230,33 @@ class page_writer {
         std::vector<place_entry> places;
         std::deque<std::string> digests;
         std::vector<placed_digest> placed;
+        std::size_t reach_count = 0, name_count = 0;
         for (const auto square : squares) {
+            reach_count += of_square(reach_.rows, square).size();
+            name_count += of_square(references_, square).size();
+        }
+        growing_room room(budget_);
+        room.charge(reach_count * sizeof(reach_entry) + name_count * sizeof(name_entry));
+        things.reserve(reach_count);
+        names.reserve(name_count);
+        for (const auto square : squares) {
+            const auto reached = of_square(reach_.rows, square);
+            const auto named = of_square(references_, square);
+            // A digest is a text in a list of nodes, and the two lists grow beside their older half.
+            room.charge(2 * node_bytes + 3 * (sizeof(placed_digest) + sizeof(square_entry)));
             square_entry entry{};
             entry.place = square;
             if (const auto own = own_digests(square, entry, places)) {
                 digests.push_back(*own);
                 placed.push_back({square, digests.back()});
             }
-            const auto reached = of_square(reach_.rows, square);
             things.insert(things.end(), reached.begin(), reached.end());
-            const auto named = of_square(references_, square);
             names.insert(names.end(), named.begin(), named.end());
             entry.reach = digest_of_reach(reached);
             page.squares.push_back(entry);
         }
         const auto layers = std::ranges::equal_range(pieces_.plants, region, by_place{}, &region_plants::region);
+        room.charge(3 * layers.size() * sizeof(page.plants.front()));
         for (const auto& plants : layers)
             page.plants.push_back({plants.layer, file_ref_of(plants.piece.file.text())});
         auto& row = regions_[region];
@@ -246,8 +286,11 @@ class page_writer {
                 entry.ground = file_ref_of(found->ground->file.text());
             add_places(*found, sources_.buildings(static_cast<std::size_t>(found - pieces_.squares.begin())), places);
         }
-        if (const auto plants = chunks_.find(square); plants != chunks_.end())
+        std::optional<budget_room> chunks_room;
+        if (const auto plants = chunks_.find(square); plants != chunks_.end()) {
+            chunks_room.emplace(budget_, plants->second.size() * sizeof(square_plant_chunk));
             rows.chunks = plants->second;
+        }
         const auto kinds = digest_square_kinds(scope_, rows, paint_);
         bool any = false;
         for (std::size_t kind = 0; kind < kinds.size(); ++kind)
@@ -258,7 +301,8 @@ class page_writer {
         return any ? std::optional(square_digest(scope_, square, kinds)) : std::nullopt;
     }
 
-    std::optional<short_digest> digest_of_reach(std::span<const reach_entry> rows) const {
+    std::optional<short_digest> digest_of_reach(std::span<const reach_entry> rows) {
+        const budget_room room(budget_, rows.size() * (3 * sizeof(reach_row) + 2 * node_bytes));
         std::vector<reach_row> texts;
         std::deque<std::string> kept;
         for (const auto& row : rows) {
@@ -335,10 +379,18 @@ class page_writer {
     void write_names() {
         // The smallest power of two with at most this many names for each page on average.
         constexpr std::size_t names_a_page = 2048;
-        const auto pages = (names_.ids.size() + names_a_page - 1) / names_a_page;
+        const auto in_rows = [](const home_row& home) { return home.object.empty(); };
+        const auto count = static_cast<std::size_t>(std::ranges::count_if(names_.ids, in_rows));
+        const auto pages = (count + names_a_page - 1) / names_a_page;
         start_.id_buckets = static_cast<std::int32_t>(std::bit_ceil(std::max<std::size_t>(pages, 1)));
-        std::map<std::int32_t, std::vector<id_entry>> buckets;
+        std::size_t longest = 0;
         for (const auto& home : names_.ids)
+            longest = std::max(longest, home.group.size());
+        const auto buckets_used = std::min(count, static_cast<std::size_t>(start_.id_buckets));
+        charge(3 * buckets_used * sizeof(start_.ids.front()));
+        const budget_room room(budget_, 3 * count * sizeof(id_entry) + buckets_used * node_bytes + 4 * longest);
+        std::map<std::int32_t, std::vector<id_entry>> buckets;
+        for (const auto& home : names_.ids | std::views::filter(in_rows))
             buckets[id_bucket_of(canonical_decoded(std::string("\"").append(home.group).append("\"")),
                                  start_.id_buckets)]
                 .push_back(home.entry);
@@ -351,8 +403,8 @@ class page_writer {
     folder_budget& budget_;
     std::string_view map_id_;
     folder_buildings buildings_;
-    page_sources sources_;
     name_table names_;
+    page_sources sources_;
     std::vector<name_entry> references_;
     reach_rows reach_;
     std::map<square_place, std::vector<square_plant_chunk>, by_place> chunks_;
@@ -368,12 +420,14 @@ class page_writer {
 folder_answer<std::vector<written_file>>
 write_pages(const map_pieces& pieces, std::shared_ptr<const verified_assets> models, folder_budget& budget) noexcept {
     return folder_guarded({folder_kind::world}, [&]() -> folder_answer<std::vector<written_file>> {
+        if (models == nullptr)
+            return folder_failure{folder_fault::missing_target, {folder_kind::models}};
         budget_scope charged(budget);
         const fp::FpScope scope;
         auto files = page_writer(scope, pieces, std::move(models), budget).write();
-        std::uint64_t kept = 0;
+        std::uint64_t kept = files.capacity() * sizeof(written_file);
         for (const auto& file : files)
-            kept += file.text.capacity() + sizeof(written_file);
+            kept += file.text.capacity() + 1;
         charged.keep(kept);
         return files;
     });

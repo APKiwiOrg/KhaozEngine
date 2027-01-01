@@ -9,13 +9,15 @@
 #include <cstdint>
 #include <exception>
 #include <optional>
+#include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 
 /// Carries an answer out of the reading of one file.
 struct folder_refused final : std::exception {
-    explicit folder_refused(folder_failure answer) noexcept : detail(answer) {}
+    explicit folder_refused(folder_failure answer) noexcept : detail(std::move(answer)) {}
     folder_failure detail;
 };
 
@@ -43,8 +45,14 @@ struct row_place {
 
 [[noreturn]] void refuse_row(const row_place& place, folder_fault fault,
                              std::optional<std::int64_t> number = std::nullopt);
+/// Refuses a row that names something which does not exist.
+[[noreturn]] void refuse_missing(const row_place& place, failure_names names);
 /// Throws the answer about a row for the exception that is being handled.
 [[noreturn]] void refuse_caught(const row_place& place);
+
+/// The same for the row of an object or of a building, and it names the model that the row wants in vain. A name that
+/// is too long for a refusal stays out.
+[[noreturn]] void refuse_caught(const row_place& place, std::string_view list, std::string_view row);
 
 /// Runs the work on one row, so that every answer about its content names the row.
 template <typename Work> decltype(auto) at_row(const row_place& place, const Work& work) {
@@ -52,6 +60,16 @@ template <typename Work> decltype(auto) at_row(const row_place& place, const Wor
         return work();
     } catch (...) {
         refuse_caught(place);
+    }
+}
+
+/// The same for work that takes the models of an object or of a building.
+template <typename Work>
+decltype(auto) with_models(const row_place& place, std::string_view list, std::string_view row, const Work& work) {
+    try {
+        return work();
+    } catch (...) {
+        refuse_caught(place, list, row);
     }
 }
 

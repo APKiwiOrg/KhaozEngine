@@ -34,6 +34,8 @@ thread_local std::ptrdiff_t bytes_peak = 0;
 thread_local std::optional<std::size_t> left_before_failure;
 thread_local void (*allocation_callback)(void*) = nullptr;
 thread_local void* allocation_context = nullptr;
+thread_local void (*watch_callback)(void*) = nullptr;
+thread_local void* watch_context = nullptr;
 
 // The size asked for stands before its block, in a space that keeps the alignment that operator new promises.
 constexpr std::size_t size_space = 16;
@@ -71,6 +73,11 @@ void khaoz::test::on_next_allocation(void (*callback)(void*), void* context) noe
     allocation_context = context;
 }
 
+void khaoz::test::after_each_allocation(void (*callback)(void*), void* context) noexcept {
+    watch_callback = callback;
+    watch_context = context;
+}
+
 void* operator new(std::size_t bytes) {
     if (const auto callback = std::exchange(allocation_callback, nullptr))
         callback(allocation_context);
@@ -89,6 +96,8 @@ void* operator new(std::size_t bytes) {
         ++live;
         bytes_live += counted_bytes(bytes);
         bytes_peak = std::max(bytes_peak, bytes_live);
+        if (watch_callback != nullptr)
+            watch_callback(watch_context);
         return static_cast<std::byte*>(memory) + size_space;
     }
     throw std::bad_alloc();

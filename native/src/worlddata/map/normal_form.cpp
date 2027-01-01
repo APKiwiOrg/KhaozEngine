@@ -22,6 +22,15 @@ std::string readable(const raw_text& text) {
     return *std::move(decoded);
 }
 
+std::string_view first_letters(std::string_view utf8, std::size_t most) noexcept {
+    if (utf8.size() <= most)
+        return utf8;
+    auto end = most;
+    while (end > 0 && (static_cast<unsigned char>(utf8[end]) & 0xC0U) == 0x80U)
+        --end;
+    return {utf8.data(), end == 0 ? utf8.size() : end};
+}
+
 } // namespace
 
 void form_writer::flush() {
@@ -35,7 +44,6 @@ void form_writer::flush() {
 }
 
 void form_writer::begin_value() {
-    constexpr std::size_t flush_at = 65536;
     if ((hash_ != nullptr || byte_count_ != nullptr) && output_.size() >= flush_at)
         flush();
     if (places_.empty() || places_.back() == place::member)
@@ -53,7 +61,14 @@ void form_writer::quoted(std::string_view utf8) {
         return;
     }
     output_.push_back('"');
-    json::append_escaped(output_, utf8);
+    // A hash takes a long text in pieces that end between two letters, so that it never stands in memory as a whole.
+    for (auto rest = utf8; !rest.empty();) {
+        const auto piece = hash_ == nullptr ? rest : first_letters(rest, hash_piece);
+        json::append_escaped(output_, piece);
+        rest.remove_prefix(piece.size());
+        if (hash_ != nullptr && output_.size() >= flush_at)
+            flush();
+    }
     output_.push_back('"');
 }
 

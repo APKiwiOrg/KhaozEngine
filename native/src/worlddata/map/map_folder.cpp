@@ -3,13 +3,17 @@
 #include "folder_digests.hpp"
 #include "folder_numbers.hpp"
 #include "folder_refusal.hpp"
+#include "model_digests.hpp"
+#include "refusal_error.hpp"
 #include "root_surfaces.hpp"
+#include "verified_assets.hpp"
 
 #include "../json/js_escape.hpp"
 
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <variant>
 
 namespace khaoz::worlddata::map {
@@ -67,6 +71,17 @@ folder_answer<folder_bytes> read_named(const folder_source& source, const file_r
     if (const auto* newer = std::get_if<bool>(&changed); newer != nullptr && *newer)
         failure->fault = folder_fault::newer_revision;
     return found;
+}
+
+/// The boxes of a model as a page writes them, and nothing for a model whose shape cannot be read.
+std::optional<short_digest> boxes_of(model_digests& digests, const model_entry& row, std::string_view id) {
+    try {
+        return digest_bytes<short_digest>(row.prefab ? digests.prefab_boxes(id) : digests.asset_boxes(id));
+    } catch (const refusal_error& refused) {
+        if (refused.detail.reason == refusal_reason::out_of_memory)
+            throw;
+        return std::nullopt;
+    }
 }
 
 } // namespace
@@ -150,6 +165,44 @@ folder_answer<std::optional<models_page>> map_folder::models(folder_budget& budg
     return page<models_page>({folder_kind::models}, start_.models, budget, [&](folder_bytes&& file) {
         return read_models_page(std::move(file), start_.map_id, budget);
     });
+}
+
+std::optional<folder_failure> map_folder::check_models(const verified_assets& assets, folder_budget& budget) noexcept {
+    const folder_file name{folder_kind::models};
+    const auto answer = folder_guarded(name, [&]() -> folder_answer<bool> {
+        const budget_scope charged(budget);
+        const auto read = models(budget);
+        if (const auto* failure = std::get_if<folder_failure>(&read))
+            return *failure;
+        const auto& page = std::get<std::optional<models_page>>(read);
+        if (!page)
+            return true;
+        const fp::FpScope scope;
+        model_digests digests(scope, assets, budget);
+        for (std::size_t at = 0; at < page->models.size(); ++at) {
+            const auto& row = page->models[at];
+            const budget_room room(budget, 256 + 2 * row.id.size());
+            const auto id = canonical_decoded(row.id);
+            const auto refuse = [&](folder_fault fault) {
+                folder_failure failure{fault, name};
+                // The head of the page stands on the first line.
+                failure.line = at + 2;
+                failure.names =
+                    std::make_shared<const failure_names>(failure_names{{row.prefab ? "prefab" : "asset", id}});
+                return failure;
+            };
+            const auto* prefab = row.prefab ? assets.find_prefab(id) : nullptr;
+            const auto* asset = row.prefab ? nullptr : assets.graph().find_asset(id);
+            if (prefab == nullptr && asset == nullptr)
+                return refuse(folder_fault::missing_target);
+            if (boxes_of(digests, row, id) != row.boxes)
+                return refuse(folder_fault::models_changed);
+        }
+        return true;
+    });
+    const auto* failure = std::get_if<folder_failure>(&answer);
+    models_unchecked_ = failure != nullptr;
+    return failure == nullptr ? std::nullopt : std::optional(*failure);
 }
 
 folder_answer<std::optional<places_page>> map_folder::places(square_place region,

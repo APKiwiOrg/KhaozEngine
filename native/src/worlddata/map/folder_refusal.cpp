@@ -1,12 +1,15 @@
 #include "folder_refusal.hpp"
 
 #include "answer_errors.hpp"
+#include "canonical_text.hpp"
 #include "refusal_error.hpp"
 #include "root_digest.hpp"
 #include "scene_capture_checks.hpp"
 
+#include <memory>
 #include <new>
 #include <stdexcept>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 
@@ -67,7 +70,14 @@ void refuse_row(const row_place& place, folder_fault fault, std::optional<std::i
     folder_failure failure{fault, place.file};
     failure.line = place.line();
     failure.number = number;
-    throw folder_refused(failure);
+    throw folder_refused(std::move(failure));
+}
+
+void refuse_missing(const row_place& place, failure_names names) {
+    folder_failure failure{folder_fault::missing_target, place.file};
+    failure.line = place.line();
+    failure.names = std::make_shared<const failure_names>(std::move(names));
+    throw folder_refused(std::move(failure));
 }
 
 void refuse_caught(const row_place& place) {
@@ -76,7 +86,27 @@ void refuse_caught(const row_place& place) {
                             failure.fault == folder_fault::missing_target;
     if (of_the_row && !failure.line)
         failure.line = place.line();
-    throw folder_refused(failure);
+    throw folder_refused(std::move(failure));
+}
+
+void refuse_caught(const row_place& place, std::string_view list, std::string_view row) {
+    try {
+        throw;
+    } catch (const refusal_error& refused) {
+        const auto& detail = refused.detail;
+        const auto kind = detail.subject_kind().view();
+        const bool prefab = kind == "prefab";
+        if (detail.reason == refusal_reason::reference_missing && (prefab || kind == "asset")) {
+            failure_names names{{list, canonical_decoded(canonical_object(row).at("id"))}};
+            // A refusal cuts a long name, and its first part would be another name.
+            if (const auto& model = prefab ? detail.resource_id() : detail.asset_id(); !model.truncated())
+                names.target = named_thing{prefab ? "prefab" : "asset", std::string(model.view())};
+            refuse_missing(place, std::move(names));
+        }
+    } catch (...) {
+        refuse_caught(place);
+    }
+    refuse_caught(place);
 }
 
 } // namespace khaoz::worlddata::map

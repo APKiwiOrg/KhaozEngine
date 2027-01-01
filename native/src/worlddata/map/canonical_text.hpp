@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -57,6 +58,37 @@ class canonical_walk {
 
     std::string_view rest_;
     std::optional<canonical_member> next_;
+};
+
+/// Steps through the exact bytes of the elements of a canonical list, and takes no memory for them.
+class canonical_elements {
+  public:
+    class iterator {
+      public:
+        explicit iterator(std::string_view list) : list_(list) { find_end(); }
+
+        [[nodiscard]] std::string_view operator*() const { return list_.substr(at_, end_ - at_); }
+        iterator& operator++() {
+            at_ = end_ + 1;
+            find_end();
+            return *this;
+        }
+        [[nodiscard]] bool operator==(std::default_sentinel_t) const noexcept { return at_ + 1 >= list_.size(); }
+
+      private:
+        void find_end();
+
+        std::string_view list_;
+        std::size_t at_ = 1;
+        std::size_t end_ = 1;
+    };
+
+    explicit canonical_elements(std::string_view list) : list_(list) {}
+    [[nodiscard]] iterator begin() const { return iterator(list_); }
+    [[nodiscard]] static std::default_sentinel_t end() noexcept { return std::default_sentinel; }
+
+  private:
+    std::string_view list_;
 };
 
 /// The exact bytes of each element of a canonical list. A caller that has counted them gives the room.

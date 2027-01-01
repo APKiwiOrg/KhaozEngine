@@ -89,7 +89,6 @@ if("render" IN_LIST KHAOZ_NATIVE_DOMAINS OR "worlddata" IN_LIST KHAOZ_NATIVE_DOM
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Json.cmake")
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/MatrixInverse.cmake")
     include(src/worlddata/math/core-math.cmake)
-    target_sources(khaoz_native_core_objects PRIVATE src/worlddata/math/portable_math.cpp)
 endif()
 
 foreach(domain IN LISTS KHAOZ_NATIVE_DOMAINS)
@@ -98,6 +97,13 @@ foreach(domain IN LISTS KHAOZ_NATIVE_DOMAINS)
     endif()
     add_subdirectory("src/${domain}")
 endforeach()
+
+# The standalone physics probes link core objects without the portable math library.
+if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
+    target_sources(khaoz_native_worlddata_objects PRIVATE src/worlddata/math/portable_math.cpp)
+elseif("render" IN_LIST KHAOZ_NATIVE_DOMAINS)
+    target_sources(khaoz_render_objects PRIVATE src/worlddata/math/portable_math.cpp)
+endif()
 
 if(KHAOZ_NATIVE_PRECOMPILED_HEADERS)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PrecompiledHeaders.cmake")

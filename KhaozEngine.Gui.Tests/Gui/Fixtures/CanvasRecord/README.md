@@ -42,7 +42,9 @@ first 16 digits of the SHA-256 of their corners.
 
 `ThemeParts` holds what no row shows: answers of the reader for changed
 files, places on the pages of an atlas, steps of motions, the log and the
-frames of a window theme, and its end.
+frames of a window theme, and its end. Its cases named `shared code` hold
+what the drawing code outside the styles answers for many boxes, counts and
+texts.
 
 ## Sprites and uploads
 

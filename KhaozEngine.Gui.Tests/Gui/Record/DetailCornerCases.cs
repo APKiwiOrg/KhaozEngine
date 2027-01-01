@@ -172,6 +172,8 @@ internal static class DetailCornerCases
         foreach (string style in (string[])["bare", "odd", "last.place", "edge.over"])
         foreach (float at in (float[])[120.499999f, 180.25f, 240.5f])
             paint.Box(new(at, at - 100, 41, 37), style, style == "odd" ? StyleState.Hover : StyleState.Rest, ref part);
+        ThemeAssets assets = s.Theme.Assets;
+        new ThemeIconDrawing(s.Batch.OpenCanvas(out _)!).Icon(assets, paint.Begin(new(300, 20, 30, 30), "bare", StyleState.Rest, ref part).Draw, assets.Styles.Icon("nobody"), new(300, 20), 12);
     });
 
     private static void Strips(CanvasRecordScene s)
@@ -353,6 +355,6 @@ internal static class DetailCornerCases
         new(Family, "chats with typed words, lines said twice and no room", Chats), new(Family, "widgets with a font of another maker", Foreigners), new(Family, "open dropdowns cut at their ends", Lists),
         new(Family, "tabs whose words just fit at another scale", Tabs), new(Family, "a sheet drawn down by its body, and one after a swipe on its handle", Sheets), new(Family, "a strip that grows in the middle of a slider", Strips),
         new(Family, "notes whose measures change one by one", Notes), new(Family, "slots with one side set and a pointer that is gone", Sizes), new(Family, "words in another pass and another size", Words), new(Family, "a menu that only measures", Measured), new(Family, "a ring in which one thing changes at a time", Turning), new(Family, "a button that comes late, a ring with nothing to choose and a bar without room", Late), new(Family, "narrow high buttons and a light behind a scissor", Narrow),
-        new(Family, "a line in pieces of one letter or none, and pictures just below half a pixel", Pieces),
+        new(Family, "a line in pieces of one letter or none, pictures just below half a pixel and an icon that nobody knows", Pieces),
     ];
 }

@@ -3363,7 +3363,9 @@ file has them once for each block of the source, in the order of the links, so a
 
 The reader refuses a drop down a slope without a record and a record without such a drop as
 `KHAOZ_NAV_PIECE_REASON_DESCENT`. It also refuses a face, point or owner that nothing uses, two faces of one name, a
-set of a drop that is empty or does not fit its others, and a rectangle without both ends. A block holds at most 4,096
+set of a drop that is empty or does not fit its others, and a rectangle without both ends. Of every solid that a record
+has, a face lies on the way, and of one with flat sides it has all that the block has. Of a mesh of loose triangles it
+has those over its way alone. A block holds at most 4,096
 faces for a body, and a drop 1,024. The writer checks the same and refuses two faces of one name that differ. The
 records are in no digest, because no other square reads them. So an edit of the shapes that leaves every column as it is
 shows in no digest either. Until the file says what a bake read, whoever bakes has to write such a square again.

@@ -436,6 +436,8 @@ TEST_SUITE("nav_descents") {
         const auto landing = use_of(way | KHAOZ_NAV_FACE_LANDING | KHAOZ_NAV_FACE_TARGET);
         const auto above = use_of(way | KHAOZ_NAV_FACE_UPPER);
         const auto beside = use_of(0);
+        const auto round = facts.uses_of(facts.ways[0]).size() - 1;
+        REQUIRE(facts.faces[facts.uses_of(facts.ways[0])[round].face].corners == 0);
 
         constexpr auto value = KHAOZ_NAV_PIECE_REASON_VALUE;
         constexpr auto order = KHAOZ_NAV_PIECE_REASON_ORDER;
@@ -507,6 +509,15 @@ TEST_SUITE("nav_descents") {
         refuses(value, "ground beside the way", sets(above, 0), source);
         refuses(value, "above without the way", sets(above, KHAOZ_NAV_FACE_UPPER), source);
         refuses(value, "a side of a solid to stand on", sets(beside, way | KHAOZ_NAV_FACE_UPPER), source);
+        refuses(value, "a solid with no side on the way", sets(beside - 1, 0), source);
+        refuses(value, "a round solid beside the way", sets(round, 0), source);
+        refuses(
+            value, "a solid without one of its sides",
+            [&](auto& own, auto&) {
+                own.uses.erase(own.uses.begin() + static_cast<std::ptrdiff_t>(own.ways[0].first_use + beside));
+                --own.ways[0].use_count;
+            },
+            source);
         refuses(
             value, "a face that is not there",
             [&](auto& own, auto&) { own.uses[own.ways[0].use_count - 1].face = 4096; }, source);
@@ -576,6 +587,36 @@ TEST_SUITE("nav_descents") {
         const auto by_count = own.uses.size() * 3 + own.fringe.size();
         CHECK(read_refusal(with_section(file, section.first(section.size() - by_count)), expected).reason ==
               KHAOZ_NAV_PIECE_REASON_COUNT);
+    }
+
+    TEST_CASE("each of two drops under a mesh has the triangles over its own way alone") {
+        const std::function<slope_records(const nav::map&)> meshed = [](const nav::map& owner) {
+            auto records = nav_test::make_up_records(owner, false);
+            for (std::size_t which = 0; which < 2; ++which) {
+                auto& drop = records.drops[which];
+                const auto own = records.faces_of(drop);
+                std::vector<khaoz_nav_descent_face> faces(own.begin(), own.end());
+                auto triangle = *std::ranges::find(records.faces, uint8_t{1}, &khaoz_nav_descent_face::ground);
+                triangle.address = 77'000'000;
+                triangle.ground = 0;
+                triangle.sets = KHAOZ_NAV_FACE_ON_WAY;
+                for (const int32_t part : {0, 1}) {
+                    triangle.part = static_cast<int32_t>(which) + part;
+                    faces.push_back(triangle);
+                }
+                drop.first_face = static_cast<uint32_t>(records.faces.size());
+                drop.face_count = static_cast<uint32_t>(faces.size());
+                records.faces.insert(records.faces.end(), faces.begin(), faces.end());
+            }
+            return records;
+        };
+        const given_map given(hillside(), {0, 0}, meshed);
+        REQUIRE(given.refusal().present == 0);
+        const auto facts = given.facts();
+        CHECK(std::ranges::count_if(facts.blocks[0].bodies[0].descents.faces, [](const auto& face) {
+                  return !face.ground && face.kind == KHAOZ_NAV_FACE_TRIANGLE;
+              }) == 3);
+        CHECK(read_refusal(nav::write_square(facts), nav_test::expected_of(facts)).present == 0);
     }
 
     TEST_CASE("a drop takes as many faces as the limit says and a block as well, and not one more") {

@@ -128,8 +128,37 @@ class record_check {
             used[index] = 1;
             found |= sets;
         }
-        if (found != every_set)
+        if (found != every_set || !has_whole_solids(way))
             refuse_piece(KHAOZ_NAV_PIECE_REASON_VALUE, source);
+    }
+    // A body looks for a solid by a face on its way, and then for every side of it. The uses go up by now.
+    [[nodiscard]] bool has_whole_solids(const descent_way& way) const {
+        const auto sides = [](const descent_face& face) {
+            return static_cast<std::ptrdiff_t>(face.kind == KHAOZ_NAV_FACE_POLYGON);
+        };
+        const auto uses = facts_.uses_of(way);
+        for (auto use = uses.begin(); use != uses.end();) {
+            const auto& solid = facts_.faces[use->face];
+            if (solid.ground) {
+                ++use;
+                continue;
+            }
+            std::ptrdiff_t left = 0;
+            for (const auto& face : std::ranges::equal_range(facts_.faces, name_of(solid), {}, name_of))
+                left += sides(face);
+            bool on_way = false;
+            for (; use != uses.end() && name_of(facts_.faces[use->face]) == name_of(solid); ++use) {
+                left -= sides(facts_.faces[use->face]);
+                on_way = on_way || (use->sets & KHAOZ_NAV_FACE_ON_WAY) != 0;
+            }
+            if (!on_way || left != 0)
+                return false;
+        }
+        return true;
+    }
+    /// Solids stand behind all ground, each under its number.
+    [[nodiscard]] static std::pair<bool, int64_t> name_of(const descent_face& face) noexcept {
+        return {!face.ground, face.address};
     }
     [[nodiscard]] static bool possible(const descent_face& face, unsigned sets) noexcept {
         const auto in = [&](unsigned set) { return (sets & set) != 0; };

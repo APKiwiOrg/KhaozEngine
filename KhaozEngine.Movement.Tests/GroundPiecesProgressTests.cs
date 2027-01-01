@@ -333,11 +333,33 @@ public sealed class GroundPiecesProgressTests
         {
             walk.Body = At(5.5f, 5.5f + 0.05f * tick);
             Assert.NotEqual(RangeMoveStatus.Blocked, walk.Tick().Status);
+            // The time that it stood before is over, so it does not plan by itself yet.
+            Assert.NotNull(walk.Mover.ActivePathForTests);
         }
         walk.Body = At(5.5f, 7.5f);
 
         Hold(walk, 150);
         walk.Mover.Reset();
+    }
+
+    [Fact]
+    public void AMoverThatABeltCarriedAwayEndsSixSecondsAfterItsNewPlan()
+    {
+        using PathWorldLoader pieces = Field();
+        using GroundMoveContext context = Ground();
+        PiecesWalk walk = Walk(pieces.Navigation, context, straighten: true);
+        walk.Go(40);
+        float from = walk.Feet.X;
+        for (int tick = 1; tick <= 50; tick++)
+        {
+            walk.Body = At(from - 0.03f * tick, 5.5f);
+            Assert.Equal(RangeMoveStatus.Following, walk.Tick().Status);
+        }
+        walk.Body = At(from - 1.5f, 5.5f);
+
+        // The belt took 50 of the 90 ticks before the new plan.
+        Hold(walk, 40 + 2 * Patience - 5);
+        Assert.True(IsBlockedWhileHeld(walk, 10));
     }
 
     [Fact]

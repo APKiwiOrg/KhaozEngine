@@ -547,9 +547,14 @@ described below.
   with another waypoint, as it can each time while the target circles, the time goes on, unless the body is more than
   three quarters of a cell from where the time began.
 - The second time only ends the walk within three quarters of a cell of the place of the new plan, or where the map said
-  no or unsure to the level at both times. Anywhere else it is a first time again. The mover also forgets the first time
-  once it passes a waypoint, or when it still gains a centimetre three seconds after the new plan. A body that
-  something moved more than three quarters of a cell away from its own step begins anew with everything.
+  no or unsure to the level at both times. Anywhere else it is a first time again. The first time only counts if the
+  body is still that near to where its time began, give or take its own step, or if the map refused the level. So a walk
+  only ends for a body that stood at one place for six seconds in all, not counting the time in which it came nearer. Time
+  in which something slowly carried it off counts as well, once it is back near that place. A body that is pushed back and
+  forth over more than that distance can go on for ever, at the cost of a new plan now and then.
+- The mover also forgets the first time once it passes a waypoint, or when it still gains a centimetre three seconds
+  after the new plan. A body that something moved more than three quarters of a cell away from its own step begins anew
+  with everything.
 - This time passes only while the body could move, refused steps included. `Suspended`, `WaitingForPath`, a drop, a zero
   travel bound, a missing block and a change that keeps back the answer about the level cost none. Neither does a step
   that the map refuses while it changes, but one that the live ground refuses always does. A stricter `Stall` still ends

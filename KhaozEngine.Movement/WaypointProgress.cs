@@ -91,7 +91,9 @@ internal sealed class WaypointProgress
             Report(stands, level);
             return WaypointAdvice.GiveUp;
         }
-        _plannedAgain = (at, refused);
+        // One that was carried here in that time has not stood here for it yet.
+        bool stood = refused || Vector2.Distance(at, _idleFrom) <= samePlace + step.Length();
+        _plannedAgain = stood ? (at, refused) : null;
         _idleFrom = at;
         _nearest = distance;
         _idle = _sincePlan = 0d;

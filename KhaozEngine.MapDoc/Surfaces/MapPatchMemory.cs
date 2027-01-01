@@ -19,14 +19,14 @@ internal sealed class MapPatchMemory
         internal int Edit;
     }
 
-    /// <summary>Forgets the patches that neither this edit nor the one before it asked for.</summary>
-    internal void BeginEdit()
+    /// <summary>Forgets the patches that are not in the map and that the last two published edits did not ask for.</summary>
+    internal void Published(MapSurfaceSet map)
     {
         lock (_known)
         {
             _edit++;
             foreach (var (key, known) in _known)
-                if (known.Edit < _edit - 1) _known.Remove(key);
+                if (known.Edit < _edit - 2 && !map.Patches.ContainsKey(key)) _known.Remove(key);
         }
     }
 

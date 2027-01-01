@@ -45,6 +45,7 @@ public sealed partial class MapEditSession
     void ResetNativeHistory()
     {
         _nativeHistory = new() { Registry = _registry };
+        if (_doc is { ResolverIdentity: not null }) _doc.Surfaces.Remember();
         _nativeHistory.RebindNativeAssets(_nativeAssets, NativePlacementBoundsProvider.Instance);
         LastNativeEffects = null;
         LastNativeStamp = null;

@@ -50,9 +50,9 @@ public sealed class MapPatchMemoryTests
         var memory = new MapPatchMemory();
         MapSurfacePatch patch = Patch();
         MapPatchPrint before = memory.Of(patch);
-        Assert.Equal(MapSurfaceSemantics.Print(patch), before);
+        Assert.Equal(Fresh(patch), before);
         Changes[change](patch);
-        MapPatchPrint after = MapSurfaceSemantics.Print(patch);
+        MapPatchPrint after = Fresh(patch);
         Assert.NotEqual(before, after);
         Assert.Equal(after, memory.Of(patch));
     }
@@ -72,23 +72,29 @@ public sealed class MapPatchMemoryTests
         Assert.Equal(0, work.Encodings);
     }
 
-    /// <summary>What neither an edit nor the one before it asked for is gone, so a long session does not collect patches that it removed.</summary>
-    [Fact]
-    public void APatchThatTwoEditsDidNotAskFor_IsForgotten()
+    static MapPatchPrint Fresh(MapSurfacePatch patch) => new(MapSurfaceSemantics.PatchDigest(patch), MapSurfaceStorageLayout.Digest(MapSurfacePatchCodec.Encode(patch)));
+
+    /// <summary>A long session does not collect the patches that it removed. What is in the map stays, even when no edit asks for it.</summary>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public void ARemovedPatch_IsForgottenAfterTwoMoreEdits(bool inTheMap, int encodings)
     {
         var memory = new MapPatchMemory();
         MapSurfacePatch patch = Patch();
         memory.Of(patch);
+        var map = new MapSurfaceSet();
+        if (inTheMap) map.Patches.Add(patch.Key, patch);
         var work = new MapPatchDigestWork();
         using (work.ObserveForTests())
         {
-            memory.BeginEdit();
+            memory.Published(map);
+            memory.Published(map);
             memory.Of(patch);
             Assert.Equal(0, work.Encodings);
-            memory.BeginEdit();
-            memory.BeginEdit();
+            for (int i = 0; i < 3; i++) memory.Published(map);
             memory.Of(patch);
-            Assert.Equal(1, work.Encodings);
+            Assert.Equal(encodings, work.Encodings);
         }
     }
 

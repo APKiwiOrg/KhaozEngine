@@ -77,11 +77,11 @@ public sealed partial class PathFollower
     /// <summary>Ticks the supported preparation of a caller that already selected its planning mode.
     /// The host must have advanced the Drop cooldown once.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal PathFollowOutput TickDropPreparation<TPlanning>(Vector3 feet, NavGoalRegion goal, float radius)
-        where TPlanning : struct
+    internal PathFollowOutput TickDropPreparation<TPlanning>(Vector3 feet, NavGoalRegion goal, float radius,
+        bool runs = false) where TPlanning : struct
     {
         if (_drop is null) throw new InvalidOperationException("No active Drop to prepare.");
-        return TickCore<TPlanning>(feet, goal.Anchor, radius, 0f, goal, preparingDrop: true);
+        return TickCore<TPlanning>(feet, goal.Anchor, radius, 0f, goal, preparingDrop: true, runs);
     }
 
     NavRouteMap? ResolvePlanningMap(NavRouteMap? map)
@@ -104,8 +104,7 @@ public sealed partial class PathFollower
         _request = request;
         _requestOrigin = position;
         _requestGoal = region;
-        LeaveRoute();
-        EndDrop();
+        if (!_runs) TurnBack();
         _freshRegionTerminal = false;
         request.Advance(Quota);
         if (request.Result is not { } path) return false;
@@ -137,7 +136,17 @@ public sealed partial class PathFollower
             // Even its final slice holds. The next owner call decides whether to adopt.
             if (_config.Planning is not null || request.Result is null) return false;
         }
-        if (request.Result is { } path)
+        // The body of a run has left the start of its question, which a route over the same edge does not need.
+        if (_runs && request.Result is { IsCurrent: true } next)
+        {
+            if (StaysOnDrop(next, out _, out _))
+            {
+                Adopt(next);
+                return true;
+            }
+            _runs = false;
+        }
+        if (!_runs && request.Result is { } path)
         {
             NavRouteAnswer serves = Serves(request, path, position);
             if (serves == NavRouteAnswer.Yes)
@@ -193,9 +202,8 @@ public sealed partial class PathFollower
         Vector3 anchor = _requestGoal!.Anchor;
         _request = null;
         _requestGoal = null;
-        _path = path;
+        Take(path);
         _freshRegionTerminal = false;
-        _index = 0;
         _plannedGoalXz = new(anchor.X, anchor.Z);
         _plannedGoalY = anchor.Y;
         _planOriginXz = new(_requestOrigin.X, _requestOrigin.Z);

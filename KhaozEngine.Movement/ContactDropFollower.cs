@@ -19,11 +19,17 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
     bool _interrupted;
     float _highest = traversal.StartFeet.Y;
 
+    /// <summary>Whether the body runs for the edge and is still on the ground. A new route that leads over the same edge
+    /// first does not turn it round.</summary>
+    internal bool Runs => _terrain is null && _phase == Phase.Launch && _execution is not null && !_interrupted;
     internal bool Preparing => _terrain?.Preparing ?? _phase is Phase.Align or Phase.Launch;
     internal ContactDropRuntimeRefusal Refusal => _terrain?.Refusal ?? ContactDropRuntimeRefusal.None;
     internal NavDropTraversal Traversal => traversal;
     /// <summary>The blocks of a path world that this body runs and falls on, which belong to one route.</summary>
     internal NavWorldDrop? Pieces => pieces;
+
+    /// <summary>Goes on with the run on the blocks of a new route over the same edge.</summary>
+    internal void GoOnOver(NavWorldDrop? same) => pieces = same;
 
     internal RangeSteering Tick(in MoveState body, in MoveTuning tuning, bool run, float dt,
         GroundMoveContext context, PlayerPathInput? playerInput, out bool complete, out bool replan)

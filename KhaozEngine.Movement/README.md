@@ -561,7 +561,9 @@ From about half the body's height on it can stop on a waypoint until they come n
   swims. On the ground it also ends with every tick that does not go on in the run: the body stalls, jumps or commits
   to another movement, the water gives no answer, or the tick throws. When that leaves the body as it was, the run takes
   a new hold and goes on while the route is still current. Otherwise it is given up, and the mover plans from where the
-  body stands, near the edge with the way [back from it](#back-from-an-edge) first. The loader waits for what falling bodies
+  body stands, near the edge with the way [back from it](#back-from-an-edge) first. A goal that moves during the run
+  brings a new route. When that one leads over the same edge first, the run goes on with a hold on the blocks of the
+  new route. The loader waits for what falling bodies
   hold once their old blocks fill the budget. So a host that stops ticking a mover on its way down calls `Reset` or lets
   go of the mover.
 - A route down a slope, which the blocks can hold all the same, is refused with `UnsupportedTransition`.
@@ -623,7 +625,9 @@ After acknowledgement the latest goal can replan in that landing tick before the
 A target that moves past retarget tolerance refreshes at the Drop source and throughout supported alignment,
 rooted holds and the supported launch prefix, even inside the cooldown. Current range membership cancels preparation
 without acknowledging an untraversed Drop. Refresh uses the follower's single query site and retains the fresh
-result's ordinary cooldown. A replacement without that Drop releases its preparation. The first command that
+result's ordinary cooldown. A replacement without that Drop releases its preparation. A body that already runs for an
+edge goes on with its run when the same Drop comes first on the new route, and while a fixed-quota question about the
+new goal is pending. Otherwise a goal that moves all the time would call it back from every run. The first command that
 enters certified descent commits the transition, including steep sliding. Its source and landing remain fixed
 through the supported lower fringe until terminal Hold. Refresh still requires ordinary raw admission at the
 actual supported pose or a way [back from an edge](#back-from-an-edge). A prefix with neither can return Unreachable and

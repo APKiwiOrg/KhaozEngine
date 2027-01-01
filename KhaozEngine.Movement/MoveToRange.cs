@@ -150,7 +150,8 @@ public sealed partial class MoveToRange
             if (_navigation is null || _navigation.MaxDropMetres == 0 || route.DropTraversal is not { } traversal)
                 return Hold(RangeMoveStatus.UnsupportedTransition);
             NavWorldDrop? pieces = _follower.WorldDrop;
-            if (_drop is null || _drop.Traversal != traversal || _drop.Pieces != pieces) _drop = new(_navigation, traversal, pieces);
+            if (_drop is { Runs: true } && _drop.Traversal == traversal) _drop.GoOnOver(pieces);
+            else if (_drop is null || _drop.Traversal != traversal || _drop.Pieces != pieces) _drop = new(_navigation, traversal, pieces);
             if (TickDrop<TPlanning>(body, tuning, run, dt, context, playerInput, out dropping)) return dropping;
             return Counted(body, Hold(RangeMoveStatus.Following));
         }

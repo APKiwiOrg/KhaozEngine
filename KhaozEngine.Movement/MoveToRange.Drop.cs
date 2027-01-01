@@ -11,7 +11,7 @@ public sealed partial class MoveToRange
     {
         try
         {
-            return _follower.TickDropPreparation<TPlanning>(feet, goal, radius);
+            return _follower.TickDropPreparation<TPlanning>(feet, goal, radius, _drop!.Runs);
         }
         finally
         {

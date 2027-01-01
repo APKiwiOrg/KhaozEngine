@@ -10664,8 +10664,8 @@ introduced. Ordinary `AllowsSegment` still refuses a fall.
 
 Supported alignment, roots and the supported launch prefix remain cancelable. Current range membership arrives
 there, and due goal drift refreshes through the follower's single query site before departure, even during cooldown.
-A replacement without that Drop releases preparation without a landing acknowledgement. From the edge it
-leads back to the nearest stand first. A refreshed
+A replacement without that Drop releases preparation without a landing acknowledgement. A body that runs for the edge
+goes on when the same Drop comes first on the new route. Otherwise it goes back to the nearest stand first. A refreshed
 Drop keeps its ordinary cooldown. The first command that leaves support commits the flight. Its endpoints remain fixed through
 airborne ticks until actual supported completion, with no airborne query.
 

@@ -535,6 +535,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     still refuses a charge from there, now with `GroundPursuitDetail.InvalidEntry`.
   - A ledge that is narrower than the body still answers `Unreachable`.
   - `KHAOZ_NAV_VERDICT_BACK` names such a start and `KHAOZ_NAV_SEGMENT_BACK` is the rule for its steps.
+- A body that runs for an edge goes on with its run when its goal moves and the new route leads over the same edge
+  first. A goal that moved on every tick called it back from each run, so it never left the ledge.
 - `PathFollower` gives no direction where it gave one that is not a number: when the point that it follows lies exactly
   above or below the feet, as a waypoint on the next floor or a partial route that ends right below its goal.
 - `GroundPursuitDetail` has two new members at its end, `MapNotLoaded` and `MapChanged`, for maps that are loaded in

@@ -6,6 +6,8 @@
 
 namespace khaoz::worlddata::map {
 
+struct acquisition_request;
+
 /// What the expansion of a window asks of its acquisition.
 class window_reader {
   public:
@@ -30,7 +32,7 @@ class window_reader {
 /// Any other patch is read for a record, for heights or for a bound, and brings only what the window needs of it.
 class window_expansion {
   public:
-    window_expansion(acquisition_facts& facts, const space_scope& scope, const acquisition_window& window,
+    window_expansion(acquisition_facts& facts, const acquisition_request& request, const acquisition_window& window,
                      window_reader& reader);
 
     /// Takes in a patch that the search has found, or an empty slot that it has covered.
@@ -64,6 +66,7 @@ class window_expansion {
     acquisition_facts& facts_;
     const acquisition_window& window_;
     window_reader& reader_;
+    bool ground_alone_;
     membership_rect rectangle_{};
     std::set<record_need, need_order> pending_;
     std::set<record_ref, acquisition_record_order> scheduled_;

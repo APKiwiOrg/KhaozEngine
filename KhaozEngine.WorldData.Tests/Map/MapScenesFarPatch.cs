@@ -10,7 +10,10 @@ using KhaozEngine.Tests.MapDoc.Water;
 
 namespace KhaozEngine.Tests.WorldData.MapScenes;
 
-public enum FarRecord { ChainOfOtherGround, StripOfANearChain, StripOfTwoWindows, RingWithAPose, RingOverNoGround, RingMovedOverNoGround, LineBehindARow, LineBesideTheWindow }
+public enum FarRecord
+{
+    ChainOfOtherGround, StripOfANearChain, StripOfTwoWindows, WallsOfTwoWindows, RingWithAPose, RingOverNoGround, RingMovedOverNoGround, LineBehindARow, LineBesideTheWindow,
+}
 
 /// <summary>Puts a patch 1280 metres to the east of a map. It stores the space around the outdoor space of the map, so every window over the map reads it for that record alone.</summary>
 internal sealed class MapScenesFarPatch
@@ -51,11 +54,13 @@ internal sealed class MapScenesFarPatch
         {
             case FarRecord.ChainOfOtherGround: Far.Records.Add(Edge("far-edge", _ledge)); break;
             case FarRecord.StripOfANearChain: Wall(Near); break;
-            case FarRecord.StripOfTwoWindows:
-                // The near ground brings the far patch, and the ground beside it brings the lower chain of the wall in there.
-                Wall(_ledge);
-                _ledge.Records.Add(Edge("far-rail", _ledge));
-                Add("floor", MapSurfaceRole.SupportFloor, 64, 100).Records.Add(Strip("rail", new("far-low", _ledge.Key), new("far-rail", _ledge.Key)));
+            case FarRecord.StripOfTwoWindows: StoreWallBehind("floor", 64); break;
+            case FarRecord.WallsOfTwoWindows:
+                MapSurfacePatch next = Add("floor", MapSurfaceRole.SupportFloor, 64, 100);
+                Far.Records.Add(Exterior("far-yard"));
+                next.Records.Add(Exterior("yard") with { Parent = new("far-yard", Far.Key) });
+                Wall(Near);
+                Wall(next, "next");
                 break;
             case FarRecord.RingWithAPose:
                 Room(new("world", Far.Key));
@@ -91,12 +96,20 @@ internal sealed class MapScenesFarPatch
         _ => 100,
     }, 4);
 
-    void Wall(MapSurfacePatch low)
+    /// <summary>The near ground brings the far patch, and this other ground brings the lower chain of the wall in there.</summary>
+    internal void StoreWallBehind(string ground, int x)
     {
-        MapSurfacePatch vault = Add("far-vault", MapSurfaceRole.Ceiling, 1280, 700);
-        low.Records.Add(Edge("far-low", _ledge));
-        vault.Records.Add(Edge("far-high", vault));
-        Far.Records.Add(Strip("far-wall", new("far-low", low.Key), new("far-high", vault.Key)));
+        Wall(_ledge);
+        _ledge.Records.Add(Edge("far-rail", _ledge));
+        Add(ground, MapSurfaceRole.SupportFloor, x, 100).Records.Add(Strip("rail", new("far-low", _ledge.Key), new("far-rail", _ledge.Key)));
+    }
+
+    void Wall(MapSurfacePatch low, string name = "far")
+    {
+        MapSurfacePatch vault = Add(name + "-vault", MapSurfaceRole.Ceiling, 1280, 700);
+        low.Records.Add(Edge(name + "-low", _ledge));
+        vault.Records.Add(Edge(name + "-high", vault));
+        Far.Records.Add(Strip(name + "-wall", new(name + "-low", low.Key), new(name + "-high", vault.Key)));
     }
 
     MapWallStrip Strip(string id, MapRecordRef lower, MapRecordRef upper) => new(id, lower, upper, MapStripFacing.TwoSided, Near.Cells[0].Underlay);

@@ -20,7 +20,7 @@ class composed_source {
     [[nodiscard]] std::string_view root_sha256() const noexcept;
     [[nodiscard]] std::span<const effective_record_pose> record_poses() const noexcept;
     [[nodiscard]] std::span<const space_storey> storeys() const noexcept;
-    [[nodiscard]] std::span<const effective_patch_input> patches() const noexcept;
+    [[nodiscard]] effective_patch_rows patches() const noexcept;
 
   private:
     explicit composed_source(std::shared_ptr<const composed_source_data> data) noexcept : data_(std::move(data)) {}

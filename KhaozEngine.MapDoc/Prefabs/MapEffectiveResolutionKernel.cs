@@ -449,10 +449,10 @@ internal sealed class MapEffectiveResolutionProduct
             var productPreparation = Scene.MapSceneAdmission.Current?.PreparationScope;
             using var paintPreparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
             var paints = context.Surfaces.Refs.Where(context.IsPartialPaint).Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
-            // Paint changes nothing beside its own patches. A window over everything would meet ground that the scene read for one record.
+            // Paint changes nothing beside its own patches, and takes cells and heights alone from the ground under them.
             var scope = MapScopedSurfaces.Over(context, context.Surfaces.Patches.Values.Where(p => paints.Contains(p.Key.SurfaceId)),
                 new(Primitives.WorldFrame.Origin, default, default, null, null, Enum.GetValues<MapSurfaceRole>(), null, _queryLimits))
-                with { DiscoverySurfaces = paints.Concat(paintTargets).ToHashSet(StringComparer.Ordinal) };
+                with { DiscoverySurfaces = paints.Concat(paintTargets).ToHashSet(StringComparer.Ordinal), GroundAlone = true };
             var view = SurfaceSource is MapComposedSurfaceSource ? Acquire(scope) : MapScopedSurfaces.CompleteEffective(context, _queryLimits);
             foreach (string target in paintTargets)
             {

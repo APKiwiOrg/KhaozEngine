@@ -28,9 +28,11 @@ struct scene_native_work {
     std::uint64_t queries_opened = 0;
 };
 
-/// The ground of a scene. A ring that reaches over it counts, also where no patch lies.
+/// The ground that the windows of a scene lie over.
 struct scene_native_ground {
     std::span<const membership_rect> windows{};
+    /// Windows of plants find patches by their place. All others know the patches that they find before.
+    bool placed = false;
     /// Holds the poses. Needed with any window.
     const scene_native_rows* rows = nullptr;
 };

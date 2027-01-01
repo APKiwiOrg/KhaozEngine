@@ -1881,9 +1881,9 @@ endif()
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/scene_capture_checks.cpp map/scene_demand.cpp map/scene_foliage_capture.cpp map/scene_generation.cpp
     map/scene_foliage_index.cpp map/scene_foliage_metadata.cpp map/scene_foliage_window.cpp
-    map/scene_merge.cpp map/scene_owner_capture.cpp map/scene_owners.cpp map/scene_roofs.cpp
-    map/scene_spatial_index.cpp)
-foreach(source map/scene_demand.cpp map/scene_foliage_capture.cpp map/scene_generation.cpp
+    map/scene_ground_search.cpp map/scene_merge.cpp map/scene_owner_capture.cpp map/scene_owners.cpp
+    map/scene_roofs.cpp map/scene_spatial_index.cpp)
+foreach(source map/scene_demand.cpp map/scene_foliage_capture.cpp map/scene_generation.cpp map/scene_ground_search.cpp
                map/scene_owner_capture.cpp map/scene_spatial_index.cpp map/scene_foliage_window.cpp)
     set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 endforeach()
@@ -1972,11 +1972,14 @@ target_sources(khaoz_native_worlddata_objects PRIVATE map/placement_cell_scene.c
 set_property(SOURCE map/scene_acquisition.cpp map/placement_cell_scene.cpp APPEND PROPERTY COMPILE_OPTIONS
     ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
-    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition.cpp")
+    target_sources(khaoz_native_worlddata_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/map_scene_window_trace.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_scene_stored_windows.cpp")
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_growth.cpp")
-    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition.cpp"
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/map_scene_window_trace.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     target_sources(khaoz_native_map_seed_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle.cpp"
@@ -2022,7 +2025,7 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/${asset}" COPYONLY)
     endforeach()
     khaoz_add_doctest(worlddata.MapSceneAcquisition 10 --test-suite=map_scene_acquisition)
-    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 2 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 5 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_acquisition_seeds)
     khaoz_add_doctest(worlddata.MapSceneSharedByteCeilings 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_shared_byte_ceilings)
@@ -2043,13 +2046,13 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(worlddata.MapSceneAcquisition worlddata.MapSceneAcquisitionSeeds
         worlddata.MapSceneAcquisitionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture cave far-record ledge river rooms shore stacked yard damage foliage limits)
+    foreach(fixture border cave far-record ledge river rooms seats shore stacked yard damage foliage limits)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-windows-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-windows-${fixture}.tsv" COPYONLY)
     endforeach()
     target_sources(khaoz_native_worlddata_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_shared_admission.cpp")
-    khaoz_add_doctest(worlddata.MapSceneSharedAdmission 4 --test-suite=map_scene_shared_admission)
+    khaoz_add_doctest(worlddata.MapSceneSharedAdmission 5 --test-suite=map_scene_shared_admission)
     set_tests_properties(worlddata.MapSceneSharedAdmission PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-shared-admission.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/scene-shared-admission.tsv" COPYONLY)

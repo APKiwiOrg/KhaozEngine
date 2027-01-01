@@ -15,6 +15,6 @@ namespace khaoz::worlddata::map {
 [[nodiscard]] scoped_acquisition_result
 acquire_effective(acquisition_source& session, const acquisition_request& request, acquisition_identity expected,
                   std::span<const effective_record_pose> poses, std::span<const space_storey> storeys = {},
-                  std::span<const effective_patch_input> patches = {}) noexcept;
+                  effective_patch_rows patches = {}) noexcept;
 
 } // namespace khaoz::worlddata::map

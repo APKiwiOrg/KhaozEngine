@@ -302,6 +302,8 @@ std::span<const effective_record_pose> effective_source::record_poses() const no
 }
 
 std::span<const space_storey> effective_source::storeys() const noexcept { return data_->input.storeys; }
-std::span<const effective_patch_input> effective_source::patches() const noexcept { return data_->input.patches; }
+effective_patch_rows effective_source::patches() const noexcept {
+    return {data_->input.patches, data_->input.of_scene};
+}
 
 } // namespace khaoz::worlddata::map

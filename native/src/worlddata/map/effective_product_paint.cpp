@@ -46,8 +46,7 @@ bool partial_paint(const effective_surface& row) {
     return row.pose && row.ground.role == static_cast<std::uint8_t>(surface_role::paint_override);
 }
 
-/// The rectangle of all patches, or of the partial paint alone. Paint changes nothing beside its own patches, and a
-/// window over everything would meet ground that the scene read for one record.
+/// The rectangle of all patches, or of the partial paint alone. Paint changes nothing beside its own patches.
 space_scope complete_scope(const fp::FpScope& scope, const map_effective_view& view, const space_query_limits& limits,
                            bool paint_only) {
     space_scope result{{}, {}, {}, {}, {}, paint_roles, {}, limits};
@@ -204,7 +203,13 @@ effective_product_paint_result compile_effective_paint(const sealed_effective_co
             const std::vector<std::string_view> selected(discovery.begin(), discovery.end());
             const std::array lens{input.digest};
             const auto window =
-                acquire_effective(*composed, {complete.scope, lens, 2, 2, workspace ? &*workspace : nullptr},
+                acquire_effective(*composed,
+                                  {.scope = complete.scope,
+                                   .asset_sha256 = lens,
+                                   .query_policy_version = 2,
+                                   .build_policy_version = 2,
+                                   .scene_workspace = workspace ? &*workspace : nullptr,
+                                   .ground_alone = true},
                                   {.discovery_surfaces = std::span(selected),
                                    .scene_admission = admission ? admission->shared() : nullptr,
                                    .payloads = admission ? admission->payloads() : surface_payload_observer{}});

@@ -1563,7 +1563,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_native.cpp")
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_native_memory.cpp")
     khaoz_add_doctest(worlddata.MapSceneNative 2 --test-suite=map_scene_native)
-    khaoz_add_doctest(worlddata.MapSceneNativeAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSceneNativeAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_native_allocations)
     set_tests_properties(worlddata.MapSceneNative worlddata.MapSceneNativeAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

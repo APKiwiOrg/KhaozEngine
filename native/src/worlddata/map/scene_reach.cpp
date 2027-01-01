@@ -57,7 +57,11 @@ bool scene_reach::touches(const membership_rect& extent) const {
 
 bool scene_reach::counts(const surface_patch_view& patch) {
     const fp::FpScope scope;
-    const auto known = [&](const open_record& row) { return std::ranges::any_of(row.elsewhere, places_.read); };
+    const auto known = [&](const open_record& row) {
+        return std::ranges::any_of(row.elsewhere, [&](const far_patch& at) {
+            return places_.read({at.surface->ground.id, at.slot_x, at.slot_z});
+        });
+    };
     std::vector<const topology_record*> records;
     auto at = open_.find(patch.key);
     if (at == open_.end()) {
@@ -74,18 +78,20 @@ bool scene_reach::counts(const surface_patch_view& patch) {
                 records.push_back(row.record);
         std::erase_if(at->second, known);
     }
+    std::vector<far_patch> elsewhere;
     for (const auto* record : records) {
         if (record_lies_over(scope, *record, places_, [&](const auto& extent) { return touches(extent); }))
             return true;
-        std::vector<patch_key_view> elsewhere;
+        elsewhere.clear();
         visit_elsewhere(*record, places_, [&](patch_key_view key) {
-            elsewhere.push_back(key);
+            elsewhere.push_back({lease_->surface(key.surface_id), key.slot_x, key.slot_z});
             if (touches(slots_around(scope, key, places_)) && near_.insert(key).second)
                 reserve(64);
         });
         if (!elsewhere.empty()) {
-            reserve(sizeof(open_record) + sizeof(patch_key_view) * elsewhere.size());
-            at->second.push_back({record, std::move(elsewhere)});
+            // A full list of rows grows to twice its size. The copy of the patches has no room to spare.
+            reserve(2 * sizeof(open_record) + sizeof(far_patch) * elsewhere.size());
+            at->second.push_back({record, elsewhere});
         }
     }
     return false;

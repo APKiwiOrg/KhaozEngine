@@ -4929,11 +4929,11 @@ meets is whole. A view also asks for patches by their slots alone, on each moved
 ceiling of each footprint under it (`effective_bound_slots`). Their ground may lie beside the window, so
 [`scene_slots`](src/worlddata/map/scene_slots.hpp) asks for the same slots, also for the footprints of placed buildings
 that end at ground of the map (`scene_built_footprint`), and the scene reads the patches in them that it does not have
-yet. A patch with a list is read again when it stores a ring over the scene (`scene_native_ground`). A view that meets
-a patch which its scene did not read whole is incomplete with `unloaded` (`acquisition_window::holds_whole`) and takes
-nothing from it. `window_expansion::whole` is the only way by which a patch becomes one that the window meets. The
-window over painted buildings asks for cells and heights alone (`acquisition_request::ground_alone`). A list of names
-is charged before it is made and stays charged in the inventory of the product that keeps it (`held_bytes`).
+yet. A patch with a list is read again, as a whole, when any of its records lies over the scene (`scene_reach`). A view
+that meets a patch which its scene did not read whole is incomplete with `unloaded` (`acquisition_window::holds_whole`)
+and takes nothing from it. `window_expansion::whole` is the only way by which a patch becomes one that the window
+meets. The window over painted buildings asks for cells and heights alone (`acquisition_request::ground_alone`). A list
+of names is charged before it is made and stays charged in the inventory of the product that keeps it (`held_bytes`).
 
 The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
@@ -4954,13 +4954,14 @@ windows across six maps in both forms, including 108 membership queries through 
 **Effective windows**
 
 An [effective context](src/worlddata/map/effective_source_input.hpp) supplies authored surfaces,
-borrowed local patches, digests, record poses and storey owners. The generated source pins that
-context, indexes transformed patch and incident bounds, and refuses a present cell that collapses
-after freezing its turned corners. A generated payload consumes its authored record count only on
-its first read in a session. Incident lookup charges the same metadata inspections as a full
-traversal before querying the index. The index holds a wall by the box around both of its chains, and a
-link by the box around its owners, openings and portals. Without one of them the record has no place
-there, and only a window over its own patch says what is missing.
+borrowed local patches, digests, record poses and storey owners. The generated source pins that context,
+indexes transformed patch and incident bounds, and refuses a present cell that collapses after freezing
+its turned corners. A generated payload consumes its authored record count only on its first read in a
+session. Incident lookup charges the same metadata inspections as a full traversal before querying the
+index. The index holds a wall by the box around both of its chains, and a link by the box around its
+owners, openings and portals. Without one of them the record is not in the index and comes only when its
+patch is read for another record. A wall that still has one chain stands where that one lies, and only a
+window there says what is missing.
 
 A composed source groups native descriptors by pose in encounter order and visits the generated
 source last. Each posed group uses an inverse-turned discovery rectangle with a freeze-quantum

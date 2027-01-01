@@ -16,9 +16,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   span and the patch when a patch that was not read refused the question.
 - A window of a map no longer takes in buildings that it does not touch because of a roof link or a roof group. A link
   in the map itself that names a group, as unpacking a building leaves it, reached over the whole map, and a group over
-  all ground between its rooms. A link stands at its roof now, and a group comes with its links and buildings. A tool that
-  counts what a window holds, such as its objects, reads or bytes, finds fewer there. A roof that such a building names
-  stays a roof in every window. **Breaking.** `MapSceneResourceMetadata.Bounds` can be null.
+  all ground between its rooms. A link stands at its roof now, and a group comes with its links and buildings. A point
+  beside all ground, near an unpacked building with a roof, now answers that nothing is there. Before, such a window
+  could answer that geometry is missing, because it held a room of that building without the ground around it. A tool
+  that counts what a window holds, such as its objects, reads or bytes, finds fewer there. A roof that such a building
+  names stays a roof in every window. **Breaking.** `MapSceneResourceMetadata.Bounds` can be null.
 - A window of a map no longer follows connected ground from patch to patch. It read every patch of a long row, and more
   than eight in a row refused it with `MaxRecordDepth`. It takes in the patches that it lies over, what touches them and
   what those records name. A patch that is read for one record gives that record, its heights and those of its other
@@ -27,10 +29,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   editor view included, shows no ground of a patch that its window does not lie over, and `MapTerrainPhysics.Compile`
   makes no collision there. A wall strip or an opening that takes its heights from another patch now brings that patch,
   where the window refused before. Where only the lines of other walls lead to a wall on a moved floor, it comes as long
-  as that floor lies within one slot of 64 cells of the window. What a window reads for such a wall counts toward its
-  limits, so one that just kept a limit before can be refused now. The digest of a window
-  (`MapReadWitness.ScopedDigest`) and the dependency digest of its plants change where it got smaller. The engine saves
-  neither. **Breaking** for a tool that reads records, drawn terrain or collision of patches outside of its window.
+  as that floor lies within one slot of 64 cells of the window. A wall or stairs that stand over the window but
+  over no ground at all come only when something else brings the patch that stores them. The release before showed such a
+  wall by luck, because it read more patches. What a window reads to find a wall counts toward its limits, so one that
+  just kept a limit before can be refused now. The digest of a window (`MapReadWitness.ScopedDigest`) and the dependency
+  digest of its plants change where it got smaller. The engine saves neither. **Breaking** for a tool that reads
+  records, drawn terrain or collision of patches outside of its window.
 - `MapQueryLimits.MaxPageReads` is 128 by default. It was 32. A window holds the ground just beside its border whole, so
   it reads more, and over ground with a patch in every square the old default refused nearly every window. The checks
   that follow from this limit, `MaxPageMetadataChecks` and `MaxPageRangeOperations`, grow with it. The digest of a window

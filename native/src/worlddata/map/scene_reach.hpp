@@ -35,9 +35,14 @@ class scene_reach {
     [[nodiscard]] std::optional<patch_key_view> next_near();
 
   private:
+    struct far_patch {
+        const map_surface* surface;
+        std::int64_t slot_x;
+        std::int64_t slot_z;
+    };
     struct open_record {
         const topology_record* record;
-        std::vector<patch_key_view> elsewhere;
+        std::vector<far_patch> elsewhere;
     };
 
     void reserve(std::uint64_t bytes);

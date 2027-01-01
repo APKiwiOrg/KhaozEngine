@@ -95,6 +95,14 @@ namespace KhaozEngine.Gui
             return new Rect(inner.X, top, inner.Width, MathF.Max(0f, bottom - top));
         }
 
+        /// <summary>The usable area below the title, including any footer.</summary>
+        public static Rect UnderTitleRect(in Rect bounds, float stripHeight, PanelFrameMetrics? metrics = null) =>
+            ContentRect(bounds, stripHeight, 0, metrics);
+
+        /// <summary>The body above the footer sized by the supplied frame metrics.</summary>
+        public static Rect BodyRect(in Rect bounds, float stripHeight, PanelFrameMetrics? metrics = null) =>
+            ContentRect(bounds, stripHeight, metrics?.FooterHeight ?? 0, metrics);
+
         /// <summary>The footer rect: the bottom band of the inner rect. Zero height when the panel has no
         /// footer.</summary>
         /// <param name="bounds">The panel's outer bounds.</param>

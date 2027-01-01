@@ -123,6 +123,9 @@ internal readonly partial struct WidgetPaint
 
     internal void End(in WidgetBox box) => _frame.Paint.Boxes.EndBox(box.Draw, _batch.CanvasClipBounds);
 
+    internal void FocusOverlay(in WidgetBox box) =>
+        _frame.Paint.Boxes.EndFocusOverlay(box.Draw, _batch.CanvasClipBounds);
+
     internal void Box(Rect bounds, string style, StyleState state, ref WidgetPart part,
         bool focus = false, float opacity = 1, Vector4? fill = null) =>
         End(Begin(bounds, style, state, ref part, focus, opacity, fill));

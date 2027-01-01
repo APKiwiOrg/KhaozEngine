@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Globalization;
 using System.Numerics;
 using KhaozEngine.Render2D;
 
@@ -19,9 +18,7 @@ public sealed partial class ChatBox
             Theme.InlineStyles ?? InlineTextStyles.Empty,
             baseColor);
         for (int i = 0; i < content.Length; i++) AddRun(source, content[i].Text, content[i].Color);
-        AddRun(source, entry.RepeatCount > 1
-            ? $" ({entry.RepeatCount.ToString(CultureInfo.InvariantCulture)})"
-            : "", baseColor);
+        AddRun(source, RepeatSuffix(entry), baseColor);
 
         List<ColoredTextLine> lines = ColoredTextLayout.Wrap(measurer, source.ToArray(), wrapWidth, hardBreak: true);
         for (int i = 0; i < lines.Count; i++)

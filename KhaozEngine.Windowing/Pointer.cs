@@ -30,6 +30,8 @@ namespace KhaozEngine.Windowing
 
         /// <summary>Current pointer position (pixels).</summary>
         public Vector2 Position => _pos;
+        /// <summary>The sequence number of the current pointer snapshot.</summary>
+        public ulong FrameNumber { get; private set; }
         /// <summary>This frame's immutable mapping for positions and pointer gesture vectors.</summary>
         public PointerCoordinates Coordinates { get; private set; } = new(Vector2.One);
         /// <summary>Where the current press began (valid while down and on the release frame).</summary>
@@ -95,6 +97,7 @@ namespace KhaozEngine.Windowing
         /// </summary>
         public void Update(InputState input, IDesignViewport? viewport)
         {
+            FrameNumber++;
             _blocked.Clear();
             _occluders.Clear();
             _occludeAll = false;

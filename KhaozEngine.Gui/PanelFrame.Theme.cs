@@ -13,14 +13,15 @@ public static partial class PanelFrame
     {
         WidgetPart part = default;
         var band = paint.Begin(row, "window.title", StyleState.Rest, ref part, padX: padding);
-        float right = showClose ? close.X - padding : band.Content.Right;
+        float gap = paint.Gap("window.title");
+        float right = showClose ? MathF.Min(band.Content.Right, close.X - gap) : band.Content.Right;
         Rect text = band.Content with { Width = MathF.Max(0, right - band.Content.X) };
         string detail = readout.Resolve();
         if (detail.Length != 0)
         {
             float width = MathF.Min(text.Width / 2, paint.TextWidth("text.quiet", detail));
             paint.Text(new(text.Right - width, text.Y, width, text.Height), "text.quiet", detail, ThemeTextAnchor.Right);
-            text = text with { Width = MathF.Max(0, text.Width - width - padding) };
+            text = text with { Width = MathF.Max(0, text.Width - width - gap) };
         }
         paint.Text(text, "text.title", title.Resolve(), WidgetPaint.Anchor(align));
         if (showClose) DrawThemedClose(paint, close, closeHovered);

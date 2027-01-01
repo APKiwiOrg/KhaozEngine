@@ -29,6 +29,7 @@ public sealed partial class ChatBox
     readonly ScrollablePanel _scroll;
     readonly List<CachedRow> _rows = new();
     readonly List<string> _cachedLines = new();
+    bool _composerVisible;
 
     ChatBoxTheme _theme = ChatBoxTheme.Default;
     ITextMeasurer? _cachedMeasurer;
@@ -145,6 +146,7 @@ public sealed partial class ChatBox
         _themeHover = WidgetPointerState.Read(WidgetPaint.FindTheme(Font, _themeBatch), pointer, Bounds);
         pointer.BlockRegion(Bounds);
         _scroll.Update(pointer, input, dt);
+        if (!_composerVisible) return;
 
         bool openedThisFrame = false;
         if (!Composer.IsFocused && input.WasPressed(Key.Enter))
@@ -286,17 +288,22 @@ public sealed partial class ChatBox
 
     void SyncGeometry()
     {
-        _frame.Bounds = Bounds;
+        var (padding, composerHeight, spacing, themed) = ThemeLayout();
+        _timeGap = padding.X;
+        _scroll.ItemSpacing = spacing;
 
-        var (padding, composerHeight, composerGap, _) = ThemeLayout();
+        _composerVisible = !themed || (Bounds.Height >= composerHeight && Bounds.Width > 0);
+        if (!_composerVisible) Composer.Unfocus();
+        float historyFrameHeight = _composerVisible ? MathF.Max(0, Bounds.Height - composerHeight - ComposerGap) : Bounds.Height;
+        _frame.Bounds = themed ? Bounds with { Height = historyFrameHeight } : Bounds;
         float innerWidth = MathF.Max(0f, Bounds.Width - padding.X - padding.Z);
-        float historyHeight = MathF.Max(0f, Bounds.Height - padding.Y - padding.W - composerHeight - composerGap);
+        float historyHeight = themed
+            ? MathF.Max(0f, historyFrameHeight - padding.Y - padding.W)
+            : MathF.Max(0f, Bounds.Height - padding.Y - padding.W - composerHeight - ComposerGap);
         _scroll.Bounds = new Rect(Bounds.X + padding.X, Bounds.Y + padding.Y, innerWidth, historyHeight);
-        Composer.Bounds = new Rect(
-            Bounds.X + padding.X,
-            Bounds.Bottom - padding.W - composerHeight,
-            innerWidth,
-            composerHeight);
+        Composer.Bounds = !_composerVisible ? new Rect(Bounds.X, Bounds.Y, 0, 0) : themed
+            ? new Rect(Bounds.X, Bounds.Bottom - composerHeight, Bounds.Width, composerHeight)
+            : new Rect(Bounds.X + padding.X, Bounds.Bottom - padding.W - composerHeight, innerWidth, composerHeight);
         Composer.Font = Font;
     }
 
@@ -334,6 +341,9 @@ public sealed partial class ChatBox
             && _cachedTimestampText == Theme.TimestampText)
             return;
 
+        _columns = measurer is SpriteFont font && WidgetPaint.FindTheme(font, _themeBatch) is not null
+            ? ReadColumns(font, timeZone, wrapWidth)
+            : default;
         float previousMaxScroll = _scroll.MaxScroll;
         bool wasAtBottom = CachedHistoryVersion < 0 || _scroll.ScrollOffset >= previousMaxScroll - 0.5f;
         _rows.Clear();
@@ -341,6 +351,11 @@ public sealed partial class ChatBox
 
         foreach (ChatEntry entry in _history.Entries)
         {
+            if (_columns.Author is not null)
+            {
+                AddThemedRows(entry, measurer, timeZone, wrapWidth);
+                continue;
+            }
             if (entry.MarkupContent.HasValue)
             {
                 AddRichRows(entry, measurer, timeZone, wrapWidth);
@@ -369,8 +384,7 @@ public sealed partial class ChatBox
         }
 
         _scroll.ItemCount = _rows.Count;
-        _scroll.ItemHeight = measurer.LineHeight;
-        _scroll.ItemSpacing = RowSpacing;
+        _scroll.ItemHeight = MathF.Max(measurer.LineHeight, _columns.LineHeight);
         _scroll.ScrollTo(wasAtBottom ? _scroll.MaxScroll : _scroll.ScrollOffset);
 
         CachedHistoryVersion = _history.Version;
@@ -392,22 +406,21 @@ public sealed partial class ChatBox
     {
         ArgumentNullException.ThrowIfNull(timeZone);
         if (!showTimestamps) return "";
-        DateTimeOffset local = TimeZoneInfo.ConvertTime(entry.TimestampUtc, timeZone);
-        return $"[{local.ToString("HH:mm", CultureInfo.InvariantCulture)}] ";
+        return $"[{TimeText(entry, timeZone)}] ";
     }
 
     internal static string FormatText(ChatEntry entry, bool showTimestamps, TimeZoneInfo timeZone)
     {
         string author = entry.Author is { } value ? value.Resolve() : "";
         string authorPrefix = author.Length > 0 ? author + ": " : "";
-        string repeatSuffix = entry.RepeatCount > 1
-            ? $" ({entry.RepeatCount.ToString(CultureInfo.InvariantCulture)})"
-            : "";
         return FormatPrefix(entry, showTimestamps, timeZone)
             + authorPrefix
             + entry.Content.Resolve()
-            + repeatSuffix;
+            + RepeatSuffix(entry);
     }
+
+    private static string RepeatSuffix(ChatEntry entry) =>
+        entry.RepeatCount > 1 ? $" ({entry.RepeatCount.ToString(CultureInfo.InvariantCulture)})" : "";
 
     internal static Vector4 SelectColor(ChatEntry entry, ChatBoxTheme theme)
     {
@@ -419,5 +432,5 @@ public sealed partial class ChatBox
     // One wrapped line, split and measured at layout time: the stamp run (empty when the line carries none), the
     // message run (empty when the line is only the stamp), and where the message run starts after the stamp.
     readonly record struct CachedRow(ChatEntry Entry, string TimestampText, string MessageText, float MessageX,
-        bool IsRich = false, ReadOnlyMemory<ColoredTextRun> Runs = default);
+        bool IsRich = false, ReadOnlyMemory<ColoredTextRun> Runs = default, string? Author = null);
 }

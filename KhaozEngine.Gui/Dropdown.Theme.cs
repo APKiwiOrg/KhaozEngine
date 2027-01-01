@@ -68,15 +68,19 @@ public sealed partial class Dropdown
         if (PopupViewport is Rect viewport) paint.BeginClip(viewport);
         var menu = paint.Begin(list, MenuStyleName ?? "menu", StyleState.Rest, ref _themeMenu, opacity: Opacity);
         paint.BeginClip(list);
+        WidgetBox? focus = null;
         int first = FirstVisibleIndex, end = first + VisibleOptionCount;
         bool current = paint.Current(_themePointer.Frame);
         for (int i = first; i < end; i++)
         {
             Rect row = PopupViewport.HasValue ? _popup.RowBounds(i) : OptionBounds(i);
             bool selected = i == SelectedIndex;
+            bool highlighted = i == HighlightedIndex;
+            bool whole = row.Y >= list.Y && row.Bottom <= list.Bottom;
             var entry = paint.Begin(row, RowStyleName ?? "menu.row",
                 WidgetPaint.State(pressed: current && i == _themePressRow, selected: selected, hovered: current && i == _themeHoverRow),
-                ref _themeOptions[i], focus: i == HighlightedIndex, opacity: Opacity, padX: 6);
+                ref _themeOptions[i], focus: highlighted && !whole, opacity: Opacity, padX: 6);
+            if (highlighted && whole) focus = entry;
             Vector4? ink = selected ? WidgetPaint.CallerColor(SelectedTextColor, _defaultSelectedInk) :
                 WidgetPaint.CallerColor(TextColor, _defaultInk);
             paint.Label(entry, _options[i].Content.Resolve(), ref _themeOptions[i], ThemeTextAnchor.Left,
@@ -88,6 +92,7 @@ public sealed partial class Dropdown
             paint.Box(indicator, "scrollbar.knob", StyleState.Rest, ref _themeScrollbar, opacity: Opacity);
         paint.EndClip();
         paint.End(menu);
+        if (focus is { } entryFocus) paint.FocusOverlay(entryFocus);
         if (PopupViewport.HasValue) paint.EndClip();
     }
 }

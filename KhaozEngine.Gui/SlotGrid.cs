@@ -25,6 +25,8 @@ namespace KhaozEngine.Gui
         public Vector4 Tint { get; }
         /// <summary>Remaining-cooldown fraction in [0,1]: 0 = no sweep, 1 = fully covered. Clamped on construction.</summary>
         public float Cooldown { get; }
+        /// <summary>The remaining seconds to display in a themed slot.</summary>
+        public float CooldownSeconds { get; init; }
         /// <summary>Stack / charge count drawn bottom-right (0 or less draws no number, unless
         /// <see cref="SlotGrid.CountFormatter"/> overrides the rendered text). The count only renders when a font
         /// is passed to <see cref="SlotGrid.Draw"/>.</summary>
@@ -541,7 +543,17 @@ namespace KhaozEngine.Gui
             }
 
             if (content.Cooldown > 0f)
+            {
                 GuiDraw.CooldownSweep(batch, white, iconRect, content.Cooldown, GuiDraw.WithOpacity(CooldownTint, Opacity));
+                if (font is not null && float.IsFinite(content.CooldownSeconds) && content.CooldownSeconds > 0)
+                {
+                    _themeSlots.TryGetValue(index, out SlotPaint drawn);
+                    string seconds = ResolveSeconds(content.CooldownSeconds, ref drawn);
+                    _themeSlots[index] = drawn;
+                    batch.DrawString(font, seconds, GuiDraw.AlignedTextPos(iconRect, font.Measure(seconds),
+                        font.LineHeight, GuiAlign.Center, 1), (Color)GuiDraw.WithOpacity(CountColor, Opacity));
+                }
+            }
 
             // The stack count text comes from ResolveCountText, already normalized to null for "draw nothing": the
             // built-in greater-than-zero gate when CountFormatter is null, or the game's own formatter otherwise.

@@ -92,6 +92,13 @@ public sealed partial class NativeSceneRendererTests
         input.Update(OverlayInput(default, false));
         sheet.Update(input, new(415, 314, 150, 100), default, 180, 0);
 
+        Rect art = new(455, 10, 30, 24);
+        var cooldown = new SlotGrid(new(490, 183, 60, 52), 1, 1)
+        {
+            Theme = theme, SlotSize = 44, CellStyle = _ => "cell.special", CooldownTextStyleName = "text.cooldown",
+        };
+        cooldown.SetContent(0, new SlotContent(null, Vector4.One, cooldown: .5f) { CooldownSeconds = 8 });
+        Rect key = default;
         SpriteBatch batch = surface.Batch;
         surface.Record(() =>
         {
@@ -106,6 +113,10 @@ public sealed partial class NativeSceneRendererTests
             modal.Draw(batch, surface.White, new Pointer());
             menu.Draw(batch, surface.White);
             sheet.Draw(batch, static (_, _) => { });
+            cooldown.Draw(batch, surface.White);
+            key = ThemeDraw.Key(batch, new(487, 8), LocalizedText.Raw("Shift"));
+            Assert.True(ThemeDraw.Picture(batch, art, "picture.probe", WidgetState.Rest,
+                surface.White, new(0, 0, 1, 1), new Color(.5f, 1, 1)));
             batch.End();
         });
         byte[] first = surface.Read();
@@ -117,6 +128,10 @@ public sealed partial class NativeSceneRendererTests
         AssertOverlayColor(surface, first, "PopupPanel", modal.FooterButtonBounds()[0], new Color(0, 1, 1));
         AssertOverlayColor(surface, first, "ContextMenu", menu.Bounds, new Color(0, 0, 1));
         AssertOverlayColor(surface, first, "DraggableBottomSheet", sheet.Bounds, Color.White);
+        Assert.True(key.Width > theme.Font("text").Measure("Shift").X, "Key cap reserves padding around its caption.");
+        AssertCanvasRgb(surface, first, 465, 20, 128, 0, 0);
+        AssertOverlayColor(surface, first, "SlotGrid cell style", cooldown.ContentBounds, new Color(1, 0, 0));
+        AssertOverlayColor(surface, first, "SlotGrid cooldown seconds", cooldown.ContentBounds, new Color(0, 1, 1));
     }
 
     private static void OverlayWidgetsRefreshOnReload(IGpuDevice device)
@@ -184,10 +199,13 @@ public sealed partial class NativeSceneRendererTests
     private static void WriteOverlayTheme(ThemeCanvasFolder folder, int size) =>
         File.WriteAllText(folder.File("theme.json"), $$$$"""
             {"format":1,"extends":"plain","texts":{"text":{"font":"plain","size":{{{{size}}}},"line":1.25,"color":"#ffffff"},
-                "text.title":{"size":{{{{size}}}}}},"styles":{
+                "text.title":{"size":{{{{size}}}}},"text.quiet":{"size":{{{{size}}}}},"text.cooldown":{"size":21,"color":"#00ffff"}},"styles":{
               "box":{"radius":0,"rest":{"fill":"none","border":"none"}},
               "slot":{"min":[28,32]},
               "slots":{"gap":5},
+              "cell.special":{"radius":0,"rest":{"fill":"#ff0000","border":"none"}},
+              "picture.probe":{"radius":0,"rest":{"content":{"tint":"#ff0000"}}},
+              "keycap":{"text":"text","pad":[5,2,5,2]},
               "slot.drop":{"rest":{"fill":"#008050"},"disabled":{"fill":"#ffff00"}},
               "drag":{"rest":{"fill":"#804080"},"disabled":{"fill":"#804080"}},
               "list":{"gap":0},

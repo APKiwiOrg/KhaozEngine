@@ -193,6 +193,9 @@ namespace KhaozEngine.Gui
                 GuiDraw.WithOpacity(TrackColor, Opacity), GuiDraw.WithOpacity(BorderColor, Opacity));
 
             Vector4 fillColor = GuiDraw.WithOpacity(FillColor, Opacity);
+            if (float.IsFinite(LossFraction) && LossFraction > Fraction)
+                DrawFill(batch, white, LossBounds(InnerBounds, FillRect, Math.Clamp(LossFraction, 0, 1)),
+                    GuiDraw.WithOpacity(fillColor, .4f));
 
             if (SegmentCount > 1)
             {

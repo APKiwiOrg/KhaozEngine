@@ -487,6 +487,9 @@
     "tooltip.divider": {
       "parent": "window.divider"
     },
+    "ribbon": {
+      "parent": "toast"
+    },
     "toast": {
       "parent": "box"
     },

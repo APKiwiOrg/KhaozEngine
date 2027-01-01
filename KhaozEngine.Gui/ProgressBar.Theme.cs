@@ -20,7 +20,55 @@ public sealed partial class ProgressBar
     public string? MarkStyleName { get; set; }
 
     private readonly Vector4 _defaultFill = GuiTheme.Default.Accent, _defaultInk = GuiTheme.Default.Text;
-    private WidgetPart _themeTrack, _themeFill, _themeFront, _themeMark;
+    private WidgetPart _themeTrack, _themeFill, _themeFront, _themeMark, _themeLoss;
+
+    /// <summary>The trailing value to draw with bar.loss when it is above Fraction.</summary>
+    public float LossFraction { get; set; }
+
+    /// <summary>Moves the trailing value toward Fraction using the bar.loss transition duration.</summary>
+    public bool FollowLoss { get; set; }
+
+    private float _followedLoss, _previousFraction, _lossOrigin, _lossDuration;
+    private double _lossTime;
+    private double? _lossStart;
+
+    internal float TrailingValue(double now, float duration)
+    {
+        if (!FollowLoss)
+        {
+            _lossStart = null;
+            return float.IsFinite(LossFraction) ? Math.Clamp(LossFraction, 0, 1) : Fraction;
+        }
+
+        if (_lossStart is { } start && now >= _lossTime && _lossDuration > 0)
+        {
+            float share = (float)Math.Clamp((now - start) / _lossDuration, 0, 1);
+            _followedLoss = _lossOrigin + (_previousFraction - _lossOrigin) * share;
+        }
+        if (_lossStart is null || duration <= 0 || Fraction >= _followedLoss)
+            _followedLoss = Fraction;
+        if (_lossStart is null || now < _lossTime || _previousFraction != Fraction || _lossDuration != duration)
+        {
+            _lossStart = now;
+            _lossOrigin = _followedLoss;
+        }
+        _previousFraction = Fraction;
+        _lossTime = now;
+        _lossDuration = duration;
+        return _followedLoss;
+    }
+
+    internal Rect LossBounds(Rect inner, Rect active, float loss)
+    {
+        Rect trailing = FillRectFor(inner, loss);
+        return FillDirection switch
+        {
+            FillDirection.LeftToRight => new(active.Right, active.Y, trailing.Right - active.Right, active.Height),
+            FillDirection.RightToLeft => new(trailing.X, active.Y, active.X - trailing.X, active.Height),
+            FillDirection.TopToBottom => new(active.X, active.Bottom, active.Width, trailing.Bottom - active.Bottom),
+            _ => new(active.X, trailing.Y, active.Width, active.Y - trailing.Y),
+        };
+    }
 
     private void DrawThemed(WidgetPaint paint)
     {
@@ -32,6 +80,9 @@ public sealed partial class ProgressBar
         Rect inner = ownInsets ? InnerBounds : paint.HasPicture(fill) ? Bounds : track.Content;
         Rect active = FillRectFor(inner, Fraction);
         Vector4? tint = WidgetPaint.CallerColor(FillColor, _defaultFill);
+        float loss = FollowLoss ? TrailingValue(paint.Milliseconds, paint.ChangeMilliseconds("bar.loss")) : TrailingValue(0, 0);
+        if (loss > Fraction)
+            paint.ClippedFill(inner, LossBounds(inner, active, loss), "bar.loss", StyleState.Rest, ref _themeLoss, Opacity);
         if (SegmentCount <= 1)
         {
             paint.ClippedFill(inner, active, fill, StyleState.Rest, ref _themeFill, Opacity, tint);

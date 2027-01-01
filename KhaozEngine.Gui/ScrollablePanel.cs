@@ -236,6 +236,7 @@ namespace KhaozEngine.Gui
                 }
             }
 
+            if (LayoutTheme is not null || _scrollPointer is not null) ReadScrollGesture(pointer);
             AdvanceHeightGlide(dt);
 
             Rect content = ContentBounds;
@@ -249,7 +250,9 @@ namespace KhaozEngine.Gui
             // guard is load-bearing: a header drag that grows the panel moves ContentBounds up past the fixed
             // press-origin, so GetDragDelta's press-origin test would start returning the drag delta and pan the
             // list while the user is only resizing. Latching on _resizing keeps resize and scroll mutually exclusive.
-            float dragY = _resizing || !DragScrollingEnabled ? 0f : pointer.GetDragDelta(content).Y;
+            bool scrollbarOwnsPointer = UpdateScrollbar(pointer);
+            float dragY = scrollbarOwnsPointer || _resizing || !DragScrollingEnabled ? 0f : pointer.GetDragDelta(
+                LayoutTheme is null ? content : RowsBounds).Y;
             if (dragY != 0f)
                 ScrollOffset -= dragY;
 
@@ -300,12 +303,19 @@ namespace KhaozEngine.Gui
         {
             Rect c = RowsBounds;
             if (!pointer.IsTapIn(c)) return -1;
-            float rel = pointer.Position.Y - c.Y + ScrollOffset;
-            int idx = (int)(rel / Stride);
-            if (idx < 0 || idx >= ItemCount) return -1;
-            float top = idx * Stride;
-            if (rel < top || rel > top + RowMetrics().Height) return -1;   // in the spacing gap
-            return idx;
+            int item = ItemAt(pointer);
+            return LayoutTheme is null || (ReferenceEquals(_scrollPointer, pointer) &&
+                _scrollFrame == pointer.FrameNumber && _pressedItem == item) ? item : -1;
+        }
+
+        private int ItemAt(Pointer pointer)
+        {
+            Rect rows = RowsBounds;
+            if (!pointer.IsPointerIn(rows) || Stride <= 0) return -1;
+            float rel = pointer.Position.Y - rows.Y + ScrollOffset;
+            int index = (int)(rel / Stride);
+            return index >= 0 && index < ItemCount && rel >= index * Stride &&
+                rel <= index * Stride + RowMetrics().Height ? index : -1;
         }
 
         /// <summary>Draw the dimmed scrim (if <see cref="Scrim"/> is set); fades with <see cref="TransitionAlpha"/>. Call before <see cref="DrawBackground"/>.</summary>

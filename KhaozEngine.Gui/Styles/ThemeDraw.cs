@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using KhaozEngine.App;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
@@ -58,9 +59,39 @@ public static class ThemeDraw
         return true;
     }
 
+    /// <summary>Draws a label using the box style's text and ink for the given state.</summary>
+    public static bool Label(SpriteBatch batch, Rect bounds, string style, WidgetState state, LocalizedText text,
+        GuiAlign align = GuiAlign.Center)
+    {
+        if (!WidgetPaint.TryOpen(batch, out var paint)) return false;
+        paint.DirectLabel(bounds, style, State(state), text.Resolve(), WidgetPaint.Anchor(align));
+        return true;
+    }
+
     /// <summary>Draws a themed icon and reports whether it was available.</summary>
     public static bool Icon(SpriteBatch batch, Rect bounds, string name, GuiAlign align = GuiAlign.Center, Color? color = null) =>
         WidgetPaint.TryOpen(batch, out var paint) && paint.DirectIcon(bounds, name, align, color);
+
+    /// <summary>Draws a themed key sign and returns its bounds, or an empty rectangle without a theme.</summary>
+    public static Rect Key(SpriteBatch batch, Vector2 position, LocalizedText text) =>
+        WidgetPaint.TryOpen(batch, out var paint) ? paint.Key(position, text.Resolve()) : default;
+
+    /// <summary>Draws a themed box with an image affected by the style's content colours.</summary>
+    public static bool Picture(SpriteBatch batch, Rect bounds, string style, WidgetState state,
+        Texture2D texture, Vector4 source, Color tint) =>
+        Picture(batch, bounds, style, state, texture, source, tint, null);
+
+    /// <summary>Draws a themed box with an image placed at the supplied bounds or the style's content bounds.</summary>
+    public static bool Picture(SpriteBatch batch, Rect bounds, string style, WidgetState state,
+        Texture2D texture, Vector4 source, Color tint, Rect? pictureBounds)
+    {
+        if (!WidgetPaint.TryOpen(batch, out var paint)) return false;
+        WidgetPart part = default;
+        var box = paint.Begin(bounds, style, State(state), ref part);
+        paint.ContentPicture(box, pictureBounds ?? box.Content, texture, source, tint);
+        paint.End(box);
+        return true;
+    }
 
     internal static StyleState State(WidgetState state) => state switch
     {

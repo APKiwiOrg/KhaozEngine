@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Movement;
+using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
@@ -35,11 +36,12 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
     };
 
     public static IEnumerable<object[]> Matrix => Targets.Keys.SelectMany(fixture =>
-        new[] { 1, 2, 3, 8, (fixture == "wide-lip-576" ? 48 : fixture == "single-flat" ? 1 :
-            ContactNavigationProofReuseBaselineTests.Rows(fixture)) + 1 }.Distinct().Select(degree => new object[] { fixture, degree }));
+        ContactNavigationProofReuseBaselineTests.Degrees(fixture).Select(degree => new object[] { fixture, degree }));
+
+    public static IEnumerable<object[]> Workers => Matrix.Where(row => (int)row[1] > 1);
 
     [Theory]
-    [MemberData(nameof(Matrix))]
+    [MemberData(nameof(Workers))]
     public void EveryModePreservesSerialWorkAcrossWorkerAssignments(string fixture, int degree)
     {
         var serial = measurements.Get(fixture, 1);
@@ -71,6 +73,7 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
         var reference = measured[0];
         var combined = measured[1];
         Assert.Equal(reference.File, combined.File);
+        Assert.Equal(ContactNavigationProofReuseBaselineTests.Phases(fixture), reference.Phases);
         if (fixture != "single-flat") Assert.True(combined.Counts.InitialHoldReuseHits > 0);
         Assert.Equal(reference.Counts.EdgeSteps - combined.Counts.InitialHoldReuseHits, combined.Counts.EdgeSteps);
         Assert.Equal(combined.Counts.Find, combined.Counts.FindMemoHits + combined.Counts.Volumes + combined.Counts.FootprintReuseHits);
@@ -109,7 +112,7 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
     }
 
     internal sealed record Result(byte[] File, SupportQueryCounts Counts, SupportProofReuseRetention Retention,
-        int ObservedFinds, string FindTrace, string OrderedFindTrace, SupportRouteCounts Routes);
+        int ObservedFinds, string FindTrace, SupportRouteCounts Routes, (int Captured, int Layers, int Links) Phases);
 
     // Share observations, never physics state or mutable reuse sessions. Each named configuration builds once.
     public sealed class Measurements
@@ -132,9 +135,11 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
                     var bake = ContactNavigationReuseFixture.Build(fixture, mode, degree);
                     SupportQueryCounts counts = SupportQueryDiagnostics.Snapshot();
                     Assert.Equal(counts.Find, finds.Count);
+                    NavSpace space = bake.Bake.GetProfile(bake.Expectation.Profiles[^1].Name).Graph.Space;
                     results.Add(new(GroundNavigationBakeRoundTripTests.Write(bake.Bake), counts,
-                        SupportQueryDiagnostics.Retention, finds.Count, Digest(finds.Order(StringComparer.Ordinal)), Digest(finds),
-                        SupportQueryDiagnostics.Routes));
+                        SupportQueryDiagnostics.Retention, finds.Count, Digest(finds.Order(StringComparer.Ordinal)),
+                        SupportQueryDiagnostics.Routes,
+                        (space.Layers[0].Height, space.Layers.Sum(layer => layer.Height), space.Links.Count)));
                 }
                 finally
                 {

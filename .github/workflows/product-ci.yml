@@ -580,6 +580,7 @@ jobs:
           segments: ${{ needs.scope.outputs.segments }}
           test-part: ${{ matrix.part }}/${{ strategy.job-total }}
           stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+          native-covered: ${{ needs.native-build-linux-x64.result == 'success' }}
           output: ${{ needs.scope.outputs.ready-build == 'true' && 'take' || '' }}
       - name: 'Test: product'
         run: bash scripts/ci-product-test.sh product
@@ -900,13 +901,16 @@ jobs:
         env:
           FULL: ${{ needs.scope.outputs.full }}
           SEGMENTS: ${{ needs.scope.outputs.segments }}
+          NATIVE_COVERED: ${{ needs.native-build-linux-arm64.result == 'success' }}
         run: |
           echo "Runner architecture $RUNNER_ARCH, machine architecture $(uname -m)"
           test "$RUNNER_ARCH" = ARM64
           test "$(uname -m)" = aarch64
           mkdir -p local-feed obj/ci-product
+          args=()
+          if [[ "$NATIVE_COVERED" == true ]]; then args+=(--native-covered); fi
           python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" \
-            --solutions obj/ci-product > obj/ci-product/selection.json
+            --solutions obj/ci-product "${args[@]}" > obj/ci-product/selection.json
           dotnet restore obj/ci-product/arm64-build.slnx
           dotnet build obj/ci-product/arm64-build.slnx -c Release --no-restore -p:ShouldUnsetParentConfigurationAndPlatform=false
           debug_outputs=$(find . -type d -path '*/bin/Debug' -prune -print)
@@ -2453,7 +2457,7 @@ jobs:
           printf 'scripts/%s.py\n' test_native_ci test_native_handoff test_native_abi test_native_abi_bump test_native_build_flags \
             test_native_fp_scope test_physics_trace_hashes test_vendored_includes test_sanitized_build \
             test_floor_audit test_native_pose_object test_stage_qualification test_native_dev_sources \
-            test_native_build_tools test_checkpoint_identity test_tidy_rules |
+            test_native_build_tools test_checkpoint_identity test_tidy_rules test_lint_header |
             xargs -n 1 -P 4 python3 -B
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             wayland-scanner --version

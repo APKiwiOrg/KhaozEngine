@@ -25,7 +25,7 @@ namespace KhaozEngine.Gui
         public Vector4 Tint { get; }
         /// <summary>Remaining-cooldown fraction in [0,1]: 0 = no sweep, 1 = fully covered. Clamped on construction.</summary>
         public float Cooldown { get; }
-        /// <summary>The remaining seconds to display over an active sweep.</summary>
+        /// <summary>The remaining seconds to display in a themed slot.</summary>
         public float CooldownSeconds { get; init; }
         /// <summary>Stack / charge count drawn bottom-right (0 or less draws no number, unless
         /// <see cref="SlotGrid.CountFormatter"/> overrides the rendered text). The count only renders when a font

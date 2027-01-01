@@ -286,17 +286,20 @@ public sealed partial class ChatBox
 
     void SyncGeometry()
     {
-        _frame.Bounds = Bounds;
+        var (padding, composerHeight, spacing, themed) = ThemeLayout();
+        _timeGap = padding.X;
+        _scroll.ItemSpacing = spacing;
 
-        var (padding, composerHeight, composerGap, _) = ThemeLayout();
+        float historyFrameHeight = MathF.Max(0, Bounds.Height - composerHeight - ComposerGap);
+        _frame.Bounds = themed ? Bounds with { Height = historyFrameHeight } : Bounds;
         float innerWidth = MathF.Max(0f, Bounds.Width - padding.X - padding.Z);
-        float historyHeight = MathF.Max(0f, Bounds.Height - padding.Y - padding.W - composerHeight - composerGap);
+        float historyHeight = themed
+            ? MathF.Max(0f, historyFrameHeight - padding.Y - padding.W)
+            : MathF.Max(0f, Bounds.Height - padding.Y - padding.W - composerHeight - ComposerGap);
         _scroll.Bounds = new Rect(Bounds.X + padding.X, Bounds.Y + padding.Y, innerWidth, historyHeight);
-        Composer.Bounds = new Rect(
-            Bounds.X + padding.X,
-            Bounds.Bottom - padding.W - composerHeight,
-            innerWidth,
-            composerHeight);
+        Composer.Bounds = themed
+            ? new Rect(Bounds.X, Bounds.Bottom - composerHeight, Bounds.Width, composerHeight)
+            : new Rect(Bounds.X + padding.X, Bounds.Bottom - padding.W - composerHeight, innerWidth, composerHeight);
         Composer.Font = Font;
     }
 
@@ -378,7 +381,6 @@ public sealed partial class ChatBox
 
         _scroll.ItemCount = _rows.Count;
         _scroll.ItemHeight = MathF.Max(measurer.LineHeight, _columns.LineHeight);
-        _scroll.ItemSpacing = RowSpacing;
         _scroll.ScrollTo(wasAtBottom ? _scroll.MaxScroll : _scroll.ScrollOffset);
 
         CachedHistoryVersion = _history.Version;

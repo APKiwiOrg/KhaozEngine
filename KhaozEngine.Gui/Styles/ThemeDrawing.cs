@@ -88,14 +88,23 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         ref readonly StyleLook from = ref _styles.Look(draw.Style, draw.Blend.From);
         ref readonly StyleLook to = ref _styles.Look(draw.Style, draw.Blend.To);
         Front(draw with { Scissor = scissor }, from, to);
-        if (draw.Focus)
-        {
-            ref readonly StyleLook focus = ref _styles.Look(draw.Style, StyleState.Focus);
-            var overlay = draw with { Radii = ThemeBoxPaint.Scaled(focus.Radius, _factor), Blend = ThemeBlend.At(StyleState.Focus), Fill = null, Border = null, Scissor = scissor };
-            Back(overlay, focus, focus);
-            Front(overlay, focus, focus);
-        }
+        if (draw.Focus) PaintFocus(draw, scissor);
         _lights.EndBox(_atlas, _pictures, _factor, _clock, _steady);
+    }
+
+    internal void EndFocusOverlay(in ThemeBox draw, Vector4? scissor)
+    {
+        PaintFocus(draw, scissor);
+        _lights.EndBox(_atlas, _pictures, _factor, _clock, _steady);
+    }
+
+    private void PaintFocus(in ThemeBox draw, Vector4? scissor)
+    {
+        ref readonly StyleLook focus = ref _styles.Look(draw.Style, StyleState.Focus);
+        var overlay = draw with { Radii = ThemeBoxPaint.Scaled(focus.Radius, _factor), Blend = ThemeBlend.At(StyleState.Focus),
+            Fill = null, Border = null, Scissor = scissor };
+        Back(overlay, focus, focus);
+        Front(overlay, focus, focus);
     }
 
     internal void FocusBox(Vector4 bounds, StyleNumber style, float opacity) =>

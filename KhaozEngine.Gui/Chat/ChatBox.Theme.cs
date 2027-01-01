@@ -21,15 +21,17 @@ public sealed partial class ChatBox
 
     private SpriteFont? HistoryFont => Font is null ? null : WidgetPaint.PartFont(Font, _themeBatch, ChatStyle);
 
-    private (Vector4 Padding, float ComposerHeight, float ComposerGap, float RowSpacing) ThemeLayout()
+    private (Vector4 Padding, float Height, float Spacing, bool Themed) ThemeLayout()
     {
-        if (!WidgetMetrics.TryGet(Font, _themeBatch, ChatStyle, out var chat)) return (new Vector4(Padding), ComposerHeight, ComposerGap, RowSpacing);
+        if (!WidgetMetrics.TryGet(Font, _themeBatch, ChatStyle, out var chat))
+            return (new Vector4(Padding), ComposerHeight, RowSpacing, false);
         string field = Composer.StyleName ?? "chat.input";
         WidgetMetrics.TryGet(Font, _themeBatch, field, out var composer);
         float height = WidgetPaint.PartFont(Font, _themeBatch, field)!.LineHeight + composer.Vertical;
-        return (chat.HasPad ? chat.Pad : new Vector4(Padding), MathF.Max(height, composer.Minimum.Y),
-            chat.Gap > 0 ? chat.Gap : ComposerGap, RowSpacing);
+        return (chat.HasPad ? chat.Pad : new Vector4(Padding), MathF.Max(height, composer.Minimum.Y), chat.Gap, true);
     }
+
+    private float _timeGap;
 
     private ChatColumns _columns;
 
@@ -50,7 +52,7 @@ public sealed partial class ChatBox
             foreach (ChatEntry entry in _history.Entries)
                 width = MathF.Max(width, time.Measure(TimeText(entry, zone)).X);
         }
-        return new(time, author, quiet, width > 0 ? width + gap : 0, gap);
+        return new(time, author, quiet, width > 0 ? width + _timeGap : 0, gap);
     }
 
     private static string TimeText(ChatEntry entry, TimeZoneInfo zone) =>
@@ -93,10 +95,10 @@ public sealed partial class ChatBox
 
     private void DrawThemed(SpriteBatch batch, Texture2D white, WidgetPaint paint)
     {
-        paint.BeginWindow(Bounds);
+        paint.BeginWindow(_frame.Bounds);
         try
         {
-            var box = paint.Begin(Bounds, ChatStyle, WidgetPaint.State(selected: OwnsKeyboard, hovered: paint.Hovered(_themeHover)), ref _themeFrame, window: true);
+            var box = paint.Begin(_frame.Bounds, ChatStyle, WidgetPaint.State(selected: OwnsKeyboard, hovered: paint.Hovered(_themeHover)), ref _themeFrame, window: true);
             if (HistoryFont is { } font)
             {
                 RefreshLayout(font, TimeZoneInfo.Local);
@@ -105,36 +107,51 @@ public sealed partial class ChatBox
                 catch { paint.AbandonRegion(); throw; }
                 paint.EndRegion();
             }
-            Composer.Draw(batch, white);
             paint.End(box);
         }
         catch { paint.AbandonWindow(); throw; }
         paint.EndWindow();
+        Composer.Draw(batch, white);
     }
 
     private void DrawThemedRows(WidgetPaint paint, in WidgetBox box, SpriteFont body)
     {
         Vector4 timeInk = Theme.TimestampText == _initialTheme.TextMuted ? paint.TextInk("chat.time", 1) : Theme.TimestampText;
         Vector4 labelInk = paint.TextInk("text.label", 1), quietInk = paint.TextInk("text.quiet", 1);
-        VisibleRows(out int first, out int end);
-        for (int i = first; i < end; i++)
+        Rect content = _scroll.ContentBounds;
+        float stride = _scroll.Stride;
+        int count = stride > 0 ? (int)Math.Clamp(MathF.Floor((content.Height + _scroll.ItemSpacing) / stride), 0, _rows.Count) : 0;
+        if (count == 0) return;
+        int lastStart = _rows.Count - count;
+        int first = _scroll.ScrollOffset >= _scroll.MaxScroll
+            ? lastStart : Math.Min((int)(_scroll.ScrollOffset / stride), lastStart);
+        float top = content.Y + MathF.Max(0, SparseSpace());
+        for (int i = first; i < first + count; i++)
         {
             CachedRow row = _rows[i];
-            Rect bounds = RowBounds(i);
-            Vector2 origin = new(MathF.Floor(bounds.X), MathF.Floor(bounds.Y));
-            if (row.TimestampText.Length > 0)
-                paint.Line(_columns.Time, row.TimestampText, origin, timeInk, 1);
+            Vector2 origin = new(MathF.Floor(content.X), MathF.Floor(top + (i - first) * stride));
             bool hasAuthor = row.Author is { Length: > 0 };
+            SpriteFont font = hasAuthor ? body : _columns.Quiet;
+            float baseline = Baseline(font);
+            if (row.TimestampText.Length > 0)
+                paint.Line(_columns.Time, row.TimestampText, origin + new Vector2(0, baseline - Baseline(_columns.Time)), timeInk, 1);
             Vector4 selected = SelectColor(row.Entry, Theme);
             bool custom = selected != (row.Entry.Kind == ChatEntryKind.System ? _initialTheme.TextMuted :
                 row.Entry.IsOwn ? _initialTheme.AccentBright : _initialTheme.Text);
             if (hasAuthor && row.FirstLine)
-                paint.Line(_columns.Author, row.Author, origin + new Vector2(_columns.TimeWidth, 0), custom ? selected : labelInk, 1);
+                paint.Line(_columns.Author, row.Author, origin + new Vector2(_columns.TimeWidth, baseline - Baseline(_columns.Author)),
+                    custom ? selected : labelInk, 1);
             Vector4 ink = custom ? selected : hasAuthor ? paint.Ink(box) : quietInk;
-            SpriteFont font = hasAuthor ? body : _columns.Quiet;
             origin.X += row.MessageX;
             if (row.IsRich) paint.Lines(font, row.MessageText, row.Runs.Span, origin, 1, 1, selected, replacement: ink);
             else paint.Line(font, row.MessageText, origin, ink, 1);
         }
+    }
+
+    private static float Baseline(SpriteFont font)
+    {
+        if (font.CanvasSource is not ThemeFontSource source) return font.Ascent;
+        _ = source.Get();
+        return source.Baseline;
     }
 }

@@ -12,6 +12,12 @@ public sealed partial class SlotGrid
     /// <summary>The occupied slot style name in the canvas theme, defaulting to slot.</summary>
     public string? StyleName { get; set; }
 
+    /// <summary>The grid background style, defaulting to slots.</summary>
+    public string? GroundStyleName { get; set; }
+
+    /// <summary>The optional box style behind the count.</summary>
+    public string? AmountStyleName { get; set; }
+
     /// <summary>The empty slot style name in the canvas theme, defaulting to slot.empty.</summary>
     public string? EmptyStyleName { get; set; }
 
@@ -39,7 +45,7 @@ public sealed partial class SlotGrid
 
     private struct SlotPaint
     {
-        internal WidgetPart Part;
+        internal WidgetPart Part, Amount;
         internal int Count;
         internal string? CountText;
         internal float Seconds;
@@ -53,11 +59,12 @@ public sealed partial class SlotGrid
     public Func<int, string?>? CellStyle { get; set; }
 
     private string SlotStyle => StyleName ?? "slot";
+    private string GroundStyle => GroundStyleName ?? "slots";
 
     internal (float Width, float Height, float Gap) LayoutCells()
     {
         if (!WidgetMetrics.TryGet(LayoutTheme, SlotStyle, out var cell)) return (SlotWidth, SlotHeight, Spacing);
-        WidgetMetrics.TryGet(LayoutTheme, "slots", out var grid);
+        WidgetMetrics.TryGet(LayoutTheme, GroundStyle, out var grid);
         return (_setSlotWidth ?? (cell.Minimum.X > 0 ? cell.Minimum.X : SlotWidth),
             _setSlotHeight ?? (cell.Minimum.Y > 0 ? cell.Minimum.Y : SlotHeight), _setSpacing ?? grid.Gap);
     }
@@ -68,7 +75,7 @@ public sealed partial class SlotGrid
         if (clip is { } viewport) paint.BeginRegion(viewport);
         try
         {
-            paint.Box(ContentBounds, "slots", StyleState.Rest, ref _themeGrid, opacity: Opacity);
+            paint.Box(ContentBounds, GroundStyle, StyleState.Rest, ref _themeGrid, opacity: Opacity);
             foreach (SlotGridCandidate candidate in VisibleSlotCandidates())
                 DrawThemedSlot(batch, paint, candidate);
         }
@@ -93,6 +100,20 @@ public sealed partial class SlotGrid
             hovered: current && index == HoveredSlot || drop);
         _themeSlots.TryGetValue(index, out SlotPaint drawn);
         var box = paint.Begin(bounds, style, state, ref drawn.Part, opacity: Opacity, padX: IconInset, padY: IconInset);
+        Rect icon = IconInset == 4 ? box.Content : Inset(box.Bounds, IconInset);
+        if (occupied) DrawThemedContent(paint, box, icon, content);
+        if (DrawSlotContent is { } draw)
+        {
+            draw(index, bounds, batch);
+            paint.ResumeAfterSprites();
+        }
+        paint.End(box);
+        if (KeybindLabels is { } keys && index < keys.Length && keys[index] is { Length: > 0 } keyText)
+        {
+            Rect key = Inset(bounds, KeybindLabelPad);
+            paint.Label(box, key, KeyStyleName ?? "slot.key", keyText, ThemeTextAnchor.TopLeft,
+                KeybindLabelScale, KeybindLabelColor == _initialTheme.TextMuted ? null : (Color)KeybindLabelColor);
+        }
         if (occupied)
         {
             if (drawn.Count != content.Count)
@@ -101,26 +122,17 @@ public sealed partial class SlotGrid
                 drawn.CountText = content.Count > 0 ? content.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
             }
             string? count = CountFormatter is null ? drawn.CountText : CountFormatter(index, content);
-            DrawThemedContent(paint, box, content, count, ref drawn);
+            if (!string.IsNullOrEmpty(count)) DrawThemedCount(paint, box, count, ref drawn.Amount);
+            float seconds = MathF.Ceiling(content.CooldownSeconds);
+            if (float.IsFinite(seconds) && seconds > 0)
+                paint.Label(box, icon, CooldownTextStyleName ?? "slot.count",
+                    ResolveSeconds(seconds, ref drawn), ThemeTextAnchor.Centre, 1);
         }
-        if (DrawSlotContent is { } draw)
-        {
-            draw(index, bounds, batch);
-            paint.ResumeAfterSprites();
-        }
-        if (KeybindLabels is { } keys && index < keys.Length && keys[index] is { Length: > 0 } keyText)
-        {
-            Rect key = Inset(bounds, KeybindLabelPad);
-            paint.Label(box, key, KeyStyleName ?? "slot.key", keyText, ThemeTextAnchor.TopLeft,
-                KeybindLabelScale, KeybindLabelColor == _initialTheme.TextMuted ? null : (Color)KeybindLabelColor);
-        }
-        paint.End(box);
         _themeSlots[index] = drawn;
     }
 
-    private void DrawThemedContent(WidgetPaint paint, WidgetBox box, in SlotContent content, string? count, ref SlotPaint drawn)
+    private void DrawThemedContent(WidgetPaint paint, WidgetBox box, Rect icon, in SlotContent content)
     {
-        Rect icon = IconInset == 4 ? box.Content : Inset(box.Bounds, IconInset);
         if (TryResolveIcon(content, out Texture2D texture, out Vector4 uv))
         {
             Vector4 tint = content.Disabled ? DimRgb(content.Tint, DisabledIconDim) : content.Tint;
@@ -130,19 +142,28 @@ public sealed partial class SlotGrid
             paint.Icon(box, name, icon, content.Tint);
 
         if (content.Cooldown > 0)
-        {
             paint.Cooldown(icon, content.Cooldown, WidgetPaint.CallerColor(CooldownTint, GuiSurface.DefaultCooldownTint),
                 CooldownStyleName ?? "slot.cooldown", Opacity);
-            float seconds = MathF.Ceiling(content.CooldownSeconds);
-            if (float.IsFinite(seconds) && seconds > 0)
-            {
-                paint.Label(box, icon, CooldownTextStyleName ?? "slot.count",
-                    ResolveSeconds(seconds, ref drawn), ThemeTextAnchor.Centre, 1);
-            }
+    }
+
+    private void DrawThemedCount(WidgetPaint paint, WidgetBox box, string count, ref WidgetPart amount)
+    {
+        Rect bounds = Inset(box.Bounds, CountPad);
+        string textStyle = CountStyleName ?? "slot.count";
+        Vector2 size = paint.TextSize(textStyle, count);
+        if (AmountStyleName is { Length: > 0 } style)
+        {
+            WidgetMetrics metrics = paint.Metrics(style);
+            float width = MathF.Min(bounds.Width, MathF.Max(metrics.Minimum.X, size.X * CountScale + metrics.Horizontal));
+            float height = MathF.Min(bounds.Height, MathF.Max(metrics.Minimum.Y, size.Y * CountScale + metrics.Vertical));
+            Rect badge = new(bounds.Right - width, bounds.Bottom - height, width, height);
+            paint.Box(badge, style, StyleState.Rest, ref amount, opacity: Opacity);
+            Rect inner = metrics.Content(badge);
+            if (inner.Width > 0 && inner.Height > 0) bounds = inner;
         }
-        if (!string.IsNullOrEmpty(count))
-            paint.Label(box, Inset(box.Bounds, CountPad), CountStyleName ?? "slot.count", count, ThemeTextAnchor.BottomRight,
-                CountScale, CountColor == _initialTheme.Text ? null : (Color)CountColor);
+        float scale = MathF.Min(CountScale, bounds.Width / size.X);
+        paint.Label(box, bounds, textStyle, count, ThemeTextAnchor.BottomRight, scale,
+            CountColor == _initialTheme.Text ? null : (Color)CountColor);
     }
 
     private static string ResolveSeconds(float seconds, ref SlotPaint drawn)

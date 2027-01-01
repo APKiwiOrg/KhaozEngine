@@ -2216,7 +2216,9 @@ row.Draw(batch, white, font);
 ```
 
 Supply a trailing value yourself or let the style's bar.loss duration drive it. A grid can choose a
-style per cell and display the remaining cooldown seconds over the sweep.
+style per cell and display the remaining cooldown seconds with or without a sweep. Set `GroundStyleName`
+to style the background and cell spacing. Counts shrink to fit the cell. Set `AmountStyleName` to draw a
+themed badge under the count.
 
 ```csharp
 bar.LossFraction = previousValue;
@@ -2240,7 +2242,8 @@ ThemeDraw.Label(batch, captionBounds, "portrait", WidgetState.Selected, Strings.
 
 A themed title uses the `window.title` gap between the readout and close button. Themed chat puts bare timestamps
 in a `chat.time` column and aligns continuation lines under their message. Authors use `text.label` and entries
-without an author use `text.quiet`. Explicit message and timestamp colours override the theme ink.
+without an author use `text.quiet`. The history frame uses the chat style's gap between whole rows.
+The composer spans the chat width below the history. Explicit message and timestamp colours override the theme ink.
 
 ### Non-modal titled windows (`PanelFrame` / `PanelFrameMetrics` / `WindowDrag`, 19.6.0)
 

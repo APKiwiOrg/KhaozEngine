@@ -54,9 +54,13 @@ internal readonly partial struct WidgetPaint
     internal Vector4 TextInk(string style, float opacity) =>
         ThemeBoxPaint.WithAlpha(_frame.Assets.Styles.Look(_frame.Assets.Styles.Text(style)).Color, opacity);
 
-    internal float TextWidth(string style, string value) =>
+    internal float TextWidth(string style, string value) => TextSize(style, value).X;
+
+    internal Vector2 TextSize(string style, string value) =>
         _frame.Paint.Text.Measure(_frame.Assets, _frame.Assets.Styles.Text(style), value, float.PositiveInfinity,
-            _frame.Paint.DirectText, maxLines: 1).X * PassUnits.X;
+            _frame.Paint.DirectText, maxLines: 1) * PassUnits;
+
+    internal WidgetMetrics Metrics(string style) => WidgetMetrics.Read(_frame.Assets.Styles, style, PassUnits);
 
     internal void Text(Rect bounds, string style, string value, ThemeTextAnchor anchor, Color? color = null) =>
         _frame.Paint.Text.Text(_frame.Assets, _frame.Assets.Styles.Text(style), value, _frame.Units(bounds),

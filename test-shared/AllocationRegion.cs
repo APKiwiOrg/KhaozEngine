@@ -20,13 +20,17 @@ internal sealed class AllocationRegion : IDisposable
     int gen0, gen1, gen2;
     bool active;
 
+    /// <summary>Runs between the last counter and the end of the region, for the tests of this class.</summary>
+    internal Action? Closing { get; set; }
+
     AllocationRegion(string description, long budget)
     {
         this.description = description;
         this.budget = budget;
     }
 
-    internal static AllocationRegion Start(string description, long totalSize = DefaultBudget, bool enabled = true)
+    internal static AllocationRegion Start(string description, long totalSize = DefaultBudget, bool enabled = true,
+        Action? opened = null)
     {
         var region = new AllocationRegion(description, totalSize);
         if (!enabled) return region;
@@ -38,6 +42,7 @@ internal sealed class AllocationRegion : IDisposable
         for (int openings = 1; ; openings++)
         {
             Open(description, totalSize);
+            opened?.Invoke();
             // The collection above can queue pool trimming and finish unloading collectible types.
             GC.WaitForPendingFinalizers();
             RefillRuntimeCaches();
@@ -115,18 +120,19 @@ internal sealed class AllocationRegion : IDisposable
     {
         if (!active) return;
         active = false;
-        int collections0 = GC.CollectionCount(0) - gen0;
-        int collections1 = GC.CollectionCount(1) - gen1;
-        int collections2 = GC.CollectionCount(2) - gen2;
-        bool intact = GCSettings.LatencyMode == GCLatencyMode.NoGCRegion;
         long processBytes = GC.GetTotalAllocatedBytes(precise: true) - processBefore;
         long threadBytes = GC.GetAllocatedBytesForCurrentThread() - threadBefore;
         long reported = ReportedMessages() - reportedBefore;
+        int collections0 = GC.CollectionCount(0) - gen0;
+        int collections1 = GC.CollectionCount(1) - gen1;
+        int collections2 = GC.CollectionCount(2) - gen2;
+        // Read last, a region that still stands proves every counter above, whatever collects before its end.
+        bool intact = GCSettings.LatencyMode == GCLatencyMode.NoGCRegion;
+        Closing?.Invoke();
         string? runtimeReason = null;
         try { GC.EndNoGCRegion(); }
         catch (InvalidOperationException error) { runtimeReason = error.Message; }
-        if (runtimeReason is null && intact && collections0 == 0 && collections1 == 0 && collections2 == 0 &&
-            processBytes <= budget) return;
+        if (intact && collections0 == 0 && collections1 == 0 && collections2 == 0 && processBytes <= budget) return;
         AllocationMeasurementRefusal reason = processBytes >= budget ? AllocationMeasurementRefusal.BudgetExhausted :
             collections0 != 0 || collections1 != 0 || collections2 != 0 ? AllocationMeasurementRefusal.CollectionInterrupted :
             AllocationMeasurementRefusal.RegionEnded;

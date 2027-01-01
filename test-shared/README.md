@@ -28,9 +28,10 @@ The collection that opens a region can queue pool trimming on the finalizer thre
 unloading collectible types. An unload drops the runtime's tables for casts and for generic virtual
 calls, so the next cast or call on any thread allocates its table again. The largest cast table takes
 98,352 bytes. `AllocationRegion.Start` waits for the finalizers and refills both tables before it reads
-the counters, so a window does not pay for the unload. A finalizer or another thread can also
-collect in that time, which ends the region before its window. `AllocationRegion.Start` then opens it again, at most
-four times, because nothing is measured yet. A table that grows inside a window is still
+the counters, so a window does not pay for the unload. A finalizer or another thread can also collect in that time,
+which ends the region before its window. Nothing is measured yet, so `AllocationRegion.Start` opens the region again
+and refuses with `RegionEnded` after four lost openings. At the end it reads the counters first and then checks the
+region, so a collection after the window does not count against it. A table that grows inside a window is still
 charged to it. That takes many distinct casts or calls, and the warmed overload avoids it.
 Before its first region, each loaded copy of the helpers links the functions of the native library through `NativeImports`,
 as far as the loaded library has them. Each time the runtime links one, it hands the library name to our import resolver

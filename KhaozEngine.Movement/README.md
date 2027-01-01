@@ -509,9 +509,12 @@ route's own map. Compare it with other waypoints of that route and do not index 
 #### A profile over loaded blocks
 
 Inside the engine a `GroundNavigation` can also stand on a [path world](../native/README.md#path-worlds), whose blocks
-a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet. While every
-block that a mover asks about is loaded, `MoveToRange` and `GroundPursuit` walk as on the whole map, bit for bit. A
-sliced plan can be ready on another call, because its work units differ.
+a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet. A profile with
+drops (`MaxDropMetres` above zero) refuses it with `NotSupportedException` and keeps its whole map, because a walk over
+blocks would end at the edge of each drop. While every block that a mover asks about is loaded, `MoveToRange` and
+`GroundPursuit` walk as on the whole map, bit for bit, with two exceptions. A sliced plan can be ready on another call,
+because its work units differ. And where floors lie so near above each other that nothing beside the middle of a column
+tells the level, a mover goes to that middle first and can lose a few ticks.
 
 - `Space` and `WholeSpace` are null, and no copy of the map is kept in C#. `NavWaypoint.Layer` counts the changes of
   level along the route. Callers that already require a whole bake read its graph's space.
@@ -542,7 +545,7 @@ sliced plan can be ready on another call, because its work units differ.
   rejoins at the tail when the world changes. Pool disposal cancels these requests too. Ticking a mover that needs the
   disposed map fails the same way as a native whole-map query after its map has been released.
 - A question that needs more blocks than its limit ends without a route, and the mover tries again after its cooldown.
-- A route with a drop is refused with `UnsupportedTransition`.
+- A route that has a drop all the same, because the blocks hold some, is refused with `UnsupportedTransition`.
 - `AllowsSegment` answers false where a block is missing. `FindStands` lists the places on the loaded blocks and
   answers `Partial` when the square reaches a missing one, or when the map changed while it read the blocks one by one.
 

@@ -32,7 +32,12 @@ public sealed partial class GroundNavigation
     internal GroundNavigation(NavPathWorld world, uint body, in MoveTuning tuning, NavAreaFilter areas,
         GroundProfileOptions options)
         : this(tuning, areas, options.Aquatic, options.MaxDropMetres, options.AllowTerrainDescents)
-        => Map = new GroundPathMap(world, body, 0, tuning.CapsuleRadius);
+    {
+        // Nothing over pieces answers for a fall yet, so the walk of such a body would end at the edge.
+        if (MaxDropMetres > 0)
+            throw new NotSupportedException("A profile with drops needs a whole map, a path world cannot take it yet.");
+        Map = new GroundPathMap(world, body, 0, tuning.CapsuleRadius);
+    }
 
     private GroundNavigation(in MoveTuning tuning, NavAreaFilter areas, bool aquatic, float maxDropMetres,
         bool allowTerrainDescents)

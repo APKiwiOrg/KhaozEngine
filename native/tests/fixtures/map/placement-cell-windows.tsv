@@ -106,3 +106,7 @@ roof-linked	1005,1015	ordinary	262144,256,-,-	28741	1	0	2	-	CompleteForScope	-	-
 roof-linked	1005,1015	cluster-two	262144,256,-,-	356944	10	88	9	-	CompleteForScope	-	landscape/0/0/0/1:door;props/0/0/0/0:tree-1011	door,tree-1011	door	0,1,0,0,0,1149239296,1149239296;0,1,0,0,0,1149239296,1149239296	0,-	-	-
 roof-linked	895,1015	ordinary	262144,256,-,-	273007	3	32	9	-	CompleteForScope	-	-	door,leaf,tree-1011	door,leaf	-	0,1,-	-	-
 roof-linked	895,1015	cluster-two	262144,256,-,-	470278	18	176	9	-	CompleteForScope	-	landscape/0/0/0/1:door;props/0/0/0/1:leaf;props/0/0/0/0:tree-1011	door,leaf,tree-1011	door,leaf	0,1,0,0,0,1149239296,1149239296;0,0,0,0,0,1149239296,1149239296;0,1,0,0,0,1149239296,1149239296	0,1,-	-	-
+roof-later	895,901	ordinary	262144,256,-,-	16456	2	0	1	-	CompleteForScope	-	-	-	-	-	-	-	-
+roof-later	895,901	cluster-two	262144,256,-,-	16456	2	0	1	-	CompleteForScope	-	-	-	-	-	-	-	-
+roof-later	895,1015	ordinary	262144,256,-,-	270823	2	32	6	-	CompleteForScope	-	-	door,tree-1011	door	-	0,-	-	-
+roof-later	895,1015	cluster-two	262144,256,-,-	279579	8	40	6	-	CompleteForScope	-	landscape/0/0/0/1:door;props/0/0/0/0:tree-1011	door,tree-1011	door	0,1,0,0,0,1149239296,1149239296;0,1,0,0,0,1149239296,1149239296	0,-	-	-

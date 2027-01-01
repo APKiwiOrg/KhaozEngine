@@ -100,7 +100,7 @@ agree on its height. Missing halo geometry or disagreeing neighbours refuse the 
 `MapReassignCornerOwner`, `MapReanchorRecords` and `MapReplaceTopology` make ownership and anchor changes
 explicit. Upserts retain current shared-corner owners. Removing an owner or anchor requires reassignment
 of its dependants or re-anchoring of its records, respectively. Re-anchoring updates every `MapRecordRef`,
-including surface span metadata. `MapCompositeEdit` prepares its ordered edits as one candidate.
+including surface span metadata, and a Room takes its prism domain along. `MapCompositeEdit` prepares its ordered edits as one candidate.
 `MapConvertFinePatch` reuses `MapFinePatchConversion`, including its authored-difference policy.
 Preparation validates references, seams and owners and refreshes affected surface semantic digests.
 The effects name patches with changed payloads, patches with changes to their surface frame, role or

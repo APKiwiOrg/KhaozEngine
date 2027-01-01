@@ -25,11 +25,13 @@ internal static class ThemeAssetCases
 
         internal Stage() => _rig.TextureUpload = (texture, _, bytes) =>
         {
+            if (Exhausted) throw new OutOfMemoryException("The test device has no room for this texture.");
             _textures.Add(texture);
             Picture = Convert.ToHexString(SHA256.HashData(bytes))[..16];
         };
 
         internal string Picture { get; private set; } = "";
+        internal bool Exhausted { private get; set; }
 
         internal ThemeAssets Open(string theme = CanvasRecordFixture.Detail, bool notices = true, bool keep = true, List<ThemeFileStamp>? stamps = null) =>
             new(_rig.Batch.Device, PreparedTheme.Read(Files.Theme.Library, theme, 1, notices, stamps ?? [], null, keep), notices ? Note : null);
@@ -157,6 +159,13 @@ internal static class ThemeAssetCases
         output.Append("refused=").Append(Wait(assets.Resize(3))).Append("\tapplied=").Append(ThemeFileCases.Refused(() => assets.ApplyReady())).Append('\n');
         stage.RefuseUpload = false;
         State("refused");
+        stage.Exhausted = true;
+        output.Append("no room=").Append(Wait(assets.Resize(3))).Append("\tapplied=").Append(ThemeFileCases.Refused(() => assets.ApplyReady())).Append('\n');
+        stage.Exhausted = false;
+        State("no room");
+        ThemeAssets plain = stage.Open(ThemeLibrary.Plain);
+        output.Append("files to look at=").Append(plain.CheckForChanges(library) is not null).Append('\n');
+        plain.Dispose();
         string elsewhere = "";
         var thread = new Thread(() => elsewhere = string.Join(',', ThemeFileCases.Refused(() => assets.ApplyReady()), ThemeFileCases.Refused(() => assets.Resize(1)),
             ThemeFileCases.Refused(() => assets.CheckForChanges(library)), ThemeFileCases.Refused(assets.Dispose)));
@@ -193,6 +202,26 @@ internal static class ThemeAssetCases
         var closed = stage.Files.Theme.Prepare();
         closed.Dispose();
         output.Append("taken twice=").Append(ThemeFileCases.Refused(() => closed.TakeFonts())).Append("\tassets=").Append(ThemeFileCases.Refused(() => stage.OpenFrom(closed))).Append("\ttextures=").Append(stage.Textures).Append('\n');
+    }
+
+    private static void Broken(StringBuilder output)
+    {
+        foreach (var (name, change) in new (string, Action<CanvasRecordFixture>)[]
+        {
+            ("whole", _ => { }), ("a font that is no font", files => files.Theme.WriteFile("primary.ttf", "no font"u8)), ("a picture that is no picture", files => files.Theme.WriteFile("iron.png", ThemeFixture.PngStart(16, 16))),
+            ("an icon without an outline", files => Change(files, "\"0057\"", "\"0020\"")), ("an icon that the font lacks", files => Change(files, "\"0057\"", "\"e123\"")),
+        })
+        {
+            using var stage = new Stage();
+            change(stage.Files);
+            output.Append(name).Append('=').Append(ThemeFileCases.Refused(() => stage.Open(ThemeFixture.Main).Dispose())).Append("\ttextures=").Append(stage.Textures).Append('\n');
+        }
+
+        static void Change(CanvasRecordFixture files, string from, string to)
+        {
+            string path = Path.Combine(files.Theme.Folder(), "theme.json");
+            File.WriteAllText(path, File.ReadAllText(path).Replace(from, to, StringComparison.Ordinal));
+        }
     }
 
     private static void Faces(StringBuilder output)
@@ -247,6 +276,6 @@ internal static class ThemeAssetCases
 
     internal static IEnumerable<(string, Action<StringBuilder>)> All =>
     [
-        ("names, notices and both sizes", Names), ("no notices when nobody asks", Quiet), ("requests and refusals", Requests), ("the end of a theme", Ends), ("faces that files share", Faces),
+        ("names, notices and both sizes", Names), ("no notices when nobody asks", Quiet), ("requests and refusals", Requests), ("the end of a theme", Ends), ("faces that files share", Faces), ("files that cannot be used", Broken),
     ];
 }

@@ -30,6 +30,7 @@ internal sealed class CanvasRecordFixture : IDisposable
     {
         Theme.Offer(Detail);
         CopyTheme("detail.json", Detail);
+        Picture("tile", 12, 8, 1, Detail);
         Picture("walk", 10, 12, 5, Detail);
         Picture("stroll", 10, 12, 6, Detail);
         Picture("plate", 21, 15, 7, Detail);

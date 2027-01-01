@@ -62,6 +62,14 @@ internal sealed class ThemeFixture : IDisposable
         WriteTheme(json, theme);
     }
 
+    /// <summary>Reads the small theme with a change straight from memory, which spares a file for each of many themes.</summary>
+    internal Theme ReadSmall(Action<JsonObject> change, bool findHiddenStates = false)
+    {
+        JsonObject json = SmallNode();
+        change(json);
+        return ThemeReader.Build(ThemeDocumentReader.Read(Encoding.UTF8.GetBytes(json.ToJsonString()), new ThemeFolder(Main, Folder())), Main, findHiddenStates);
+    }
+
     internal void WriteRenderableFont(string theme = Main) =>
         WriteFile("plain.ttf", KhaozEngine.Render2D.DefaultFont.Bytes, theme);
 

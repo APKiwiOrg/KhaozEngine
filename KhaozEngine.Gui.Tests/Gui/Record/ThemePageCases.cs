@@ -80,6 +80,9 @@ internal static class ThemePageCases
             string small = Add(21, 5), smaller = Add(21, 5);
             ThemeFixture.Set(json, "styles/small/rest/cover", $$"""{"name":"{{small}}","over":["$one",0,0,0]}""");
             ThemeFixture.Set(json, "styles/small/hover/cover", $$"""{"name":"{{smaller}}","over":[2,0,0,0]}""");
+            string large = Add(23, 5), larger = Add(23, 5);
+            ThemeFixture.Set(json, "styles/large/rest/cover", $$"""{"name":"{{large}}","over":["$one",0,0,0]}""");
+            ThemeFixture.Set(json, "styles/large/hover/cover", $$"""{"name":"{{larger}}","over":[1,0,0,0]}""");
             string first = Add(9, 24, 3), second = Add(9, 24, 3), third = Add(9, 24, 3), fourth = Add(9, 24, 3);
             ThemeFixture.Set(json, "styles/chain.a/rest/picture", $$"""["{{first}}","{{second}}"]""");
             ThemeFixture.Set(json, "styles/chain.a/hover/picture", $$"""["{{second}}","{{third}}"]""");
@@ -96,8 +99,24 @@ internal static class ThemePageCases
     {
         using var fixture = Joined();
         Theme theme = fixture.Read();
-        foreach (var group in new ThemeAtlasGroups(theme).Groups())
-            output.Append("group=").AppendJoin(',', group.Select(index => theme.Pictures[index].Name)).Append('\n');
+        Show(theme);
+        using var small = new ThemeFixture();
+        small.WriteSmall(ThemeFixture.Main, _ => { });
+        small.WritePicture("a.png", 5, 6);
+        Show(small.ReadSmall(json =>
+        {
+            foreach (var (name, state) in new[] { ("a", "rest"), ("b", "hover") })
+            {
+                ThemeFixture.Set(json, "pictures/" + name, """{"file":"a.png"}""");
+                ThemeFixture.Set(json, $"styles/box/{state}/picture", $"\"{name}\"");
+            }
+        }));
+
+        void Show(Theme theme)
+        {
+            foreach (var group in new ThemeAtlasGroups(theme).Groups())
+                output.Append("group=").AppendJoin(',', group.Select(index => theme.Pictures[index].Name)).Append('\n');
+        }
     }
 
     private static void Pages(StringBuilder output)
@@ -164,16 +183,43 @@ internal static class ThemePageCases
             if (parts != "1" && Next(3) == 0) picture += ",\"middle\":\"repeat\"";
             if (columns * rows > 1) picture += FormattableString.Invariant($$$""","frames":{"count":{{{columns * rows}}},"columns":{{{columns}}},"per.second":3}""");
             picture += "}";
-            fixture.WriteSmall(ThemeFixture.Main, json => ThemeFixture.Set(json, "pictures/a", picture));
+            if (i == 0) fixture.WriteSmall(ThemeFixture.Main, _ => { });
             output.Append("form=").Append(picture).Append(CultureInfo.InvariantCulture, $"\t{width}x{height}\n");
             try
             {
-                Theme theme = ThemeReader.Read(fixture.Library, ThemeFixture.Main);
+                Theme theme = fixture.ReadSmall(json => ThemeFixture.Set(json, "pictures/a", picture));
                 ThemePicture read = theme.Pictures[0];
                 output.Append("size=").Append(RecordBits.Float(read.Size.X)).Append(',').Append(RecordBits.Float(read.Size.Y)).Append('\t').Append(read.Direction).Append('\n');
                 foreach (var (factor, side) in new[] { (1f, 8192), (.4f + Next(20) * .1f, 8192), (6f, 40) }) Build(output, theme, factor, side);
             }
             catch (ThemeRefusedException error) { ThemeReaderRecordTests.WriteRefusal(output, error); }
+        }
+    }
+
+    private static void Shared(StringBuilder output)
+    {
+        using var fixture = new ThemeFixture();
+        var rgba = new byte[24 * 8 * 4];
+        for (int at = 0; at < rgba.Length; at++) rgba[at] = (byte)(at * 37 + at / 96 * 11);
+        fixture.WriteFile("a.png", PngWriter.Encode(rgba, 24, 8));
+        fixture.WriteFile("b.png", PngWriter.Encode(rgba.AsSpan(0, 4 * 4 * 4), 4, 4));
+        fixture.WriteFile("c.png", PngWriter.Encode(rgba.AsSpan(0, 20 * 6 * 4), 20, 6));
+        fixture.WriteFile("d.png", PngWriter.Encode(rgba.AsSpan(0, 8 * 11 * 4), 8, 11));
+        fixture.WriteFile("e.png", PngWriter.Encode(rgba.AsSpan(0, 3 * 4 * 4), 3, 4));
+        fixture.WriteSmall(ThemeFixture.Main, json =>
+        {
+            foreach (string name in (string[])["one", "two", "three", "four"]) ThemeFixture.Set(json, "pictures/" + name, """{"file":"a.png","density":1,"frames":{"count":3,"columns":3,"per.second":2}}""");
+            foreach (var (name, cut) in new[] { ("near", "[2,2,0,0]"), ("far", "[0,0,2,2]"), ("between", "[1,1,1,1]") }) ThemeFixture.Set(json, "pictures/" + name, $$"""{"file":"b.png","density":2,"parts":9,"cut":{{cut}}}""");
+            ThemeFixture.Set(json, "pictures/wide", """{"file":"c.png","density":1}""");
+            ThemeFixture.Set(json, "pictures/gone", """{"file":"d.png","density":1,"parts":9,"cut":[5,7,0,0],"over":[0,0,4,6],"middle":"repeat"}""");
+            ThemeFixture.Set(json, "pictures/lapped", """{"file":"c.png","density":1,"parts":9,"cut":[8.0009,2.0009,12,4]}""");
+            ThemeFixture.Set(json, "pictures/shut", """{"file":"e.png","density":0.25,"parts":9,"cut":[12,16,0,0],"over":[10.2,13.6,0,0]}""");
+        });
+        Theme theme = ThemeReader.Read(fixture.Library, ThemeFixture.Main);
+        foreach (var (factor, side) in new[] { (1f, 8192), (.2f, 8192), (.1f, 8192), (1f, 44) })
+        {
+            output.Append(CultureInfo.InvariantCulture, $"pages={factor},{side}\n");
+            Build(output, theme, factor, side);
         }
     }
 
@@ -197,7 +243,8 @@ internal static class ThemePageCases
             try { ThemeAtlasData.Build(fixture.Read(), 2); }
             catch (ThemeRefusedException error) { ThemeReaderRecordTests.WriteRefusal(output, error); }
         }
-        void Sides(string name, float factor, int side, params (int Width, int Height, double Density)[] pictures)
+        void Sides(string name, float factor, int side, params (int Width, int Height, double Density)[] pictures) => Moving(name, factor, side, "", pictures);
+        void Moving(string name, float factor, int side, string frames, (int Width, int Height, double Density)[] pictures)
         {
             fixture.WriteSmall(ThemeFixture.Main, json =>
             {
@@ -205,7 +252,7 @@ internal static class ThemePageCases
                 {
                     string picture = FormattableString.Invariant($"p{i}");
                     fixture.WritePicture(picture + ".png", pictures[i].Width, pictures[i].Height);
-                    ThemeFixture.Set(json, "pictures/" + picture, FormattableString.Invariant($$"""{"file":"{{picture}}.png","density":{{pictures[i].Density}}{{(Math.Min(pictures[i].Width, pictures[i].Height) < 5 ? "" : ",\"over\":[1,1,1,1]")}}}"""));
+                    ThemeFixture.Set(json, "pictures/" + picture, FormattableString.Invariant($$"""{"file":"{{picture}}.png","density":{{pictures[i].Density}}{{(Math.Min(pictures[i].Width, pictures[i].Height) < 5 ? "" : ",\"over\":[1,1,1,1]")}}{{frames}}}"""));
                 }
             });
             output.Append("limit=").Append(name).Append('\n').Append(ThemeFileCases.Refused(() => ThemeAtlasData.Build(fixture.Read(), factor, side))).Append('\t');
@@ -217,8 +264,23 @@ internal static class ThemePageCases
         (int, int, double)[] seven = [.. Enumerable.Repeat((1999, 1999, .5), 7)];
         Sides("the sum just at the limit", 1, 4000, [.. seven, (1999, 1999, .5), (4000, 1, 1)]);
         Sides("the sum one past the limit", 1, 4000, [.. seven, (3997, 3998, 1), (1, 1, 1), (6, 497, 1)]);
-        Sides("one picture as high as the page and one higher", 1, 62, (5, 60, 1), (5, 62, 1));
+        Sides("a small picture before the large ones", 1, 4000, [(1, 1, 1), .. seven, (1999, 1999, .5)]);
+        Sides("a small picture before the large ones, one past the limit", 1, 4000, [(1, 1, 1), .. seven, (3997, 3998, 1), (6, 497, 1)]);
+        Sides("a picture that is too high before a wide one", 1, 62, (5, 61, 1), (62, 9, 1));
+        Sides("a picture that is too wide before a high one", 1, 62, (61, 5, 1), (9, 62, 1));
         Sides("the sum of wide pictures", 2, 8192, (4000, 2000, 1), (4000, 2000, 1), (4000, 2000, 1), (4000, 2000, 1));
+        Sides("the sum one past the limit and the smallest last", 1, 4000, [.. seven, (3997, 3998, 1), (6, 497, 1), (1, 1, 1)]);
+        Sides("a page with a hole that passes the limit by one", 2, 8000, (3999, 3999, 1), (3988, 3999, 1), (355, 398, 2), (198, 91, 2));
+        foreach (var (width, height) in new[] { (3000, 750), (2250, 1000) })
+            Moving(FormattableString.Invariant($"pages with holes, pictures of {width}x{height}"), 1, 8192, ""","frames":{"count":3,"columns":3,"per.second":2}""", [(width, height, .25), (width, height, .25), (width, height, .25)]);
+        foreach (int side in (int[])[39, 40, 41, 42])
+        {
+            Sides(FormattableString.Invariant($"a picture {side} high that may fall back to its own density"), 1.5f, 62, (9, side, 1));
+            Sides(FormattableString.Invariant($"a picture {side} wide that may fall back to its own density"), 1.5f, 62, (side, 9, 1));
+        }
+        Moving("the sum of moving pictures, the largest last", 2, 8192, ""","frames":{"count":4,"columns":2,"per.second":2}""", [(3998, 3998, 1), (4000, 4000, 1)]);
+        Sides("two pictures that are too high, the larger one last", 1, 62, (5, 61, 1), (9, 61, 1));
+        Sides("two pictures that are too wide, the larger one last", 1, 62, (61, 5, 1), (61, 9, 1));
         foreach (var (width, height) in new[] { (60, 5), (61, 5), (5, 60), (5, 61), (58, 5), (5, 58), (59, 59) }) Sides(FormattableString.Invariant($"{width}x{height} on a page of 62"), 1, 62, (width, height, 1));
         Try("sum of the pictures", 4, 2998, joined: false);
         Try("sum of the pages", 15, 1349, joined: true);
@@ -229,6 +291,6 @@ internal static class ThemePageCases
     internal static IEnumerable<(string, Action<StringBuilder>)> All =>
     [
         ("cards on a page that grows", Placing), ("a page that may grow only so far", Budget), ("pictures that mix share a group", Groups),
-        ("pages of joined pictures", Pages), ("pages and frames of the detail theme", Detail), ("kept pictures are not read again", Kept), ("pictures of many forms", Forms), ("atlas limits", Limits),
+        ("pages of joined pictures", Pages), ("pages and frames of the detail theme", Detail), ("kept pictures are not read again", Kept), ("pictures of many forms", Forms), ("atlas limits", Limits), ("moving pictures that share a page and parts without a middle", Shared),
     ];
 }

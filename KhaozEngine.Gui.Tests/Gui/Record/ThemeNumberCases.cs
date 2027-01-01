@@ -66,10 +66,16 @@ internal static class ThemeNumberCases
         foreach (int parts in (int[])[1, 3, 9])
         foreach (bool repeat in (bool[])[false, true])
         {
-            var picture = new ThemePicture("a", null!, 9, 9, 1, new(6, 7), default, new(3, 4, 3, 3), parts, direction, repeat, PictureFrames.One);
-            ThemePictureLayout layout = ThemePictureLayout.Create(picture, .01f);
+            var picture = new ThemePicture("a", null!, 9, 9, 1, new(6, 7), default, new(3, 4, 3, 3), parts, direction, repeat, new(1, 1, 0));
+            ThemePictureLayout layout = ThemePictureLayout.Create(picture, 1);
             output.Append(CultureInfo.InvariantCulture, $"picture={direction},{parts},{repeat}\t{layout.X.Pixels},{layout.Y.Pixels}\t{layout.RepeatX},{layout.RepeatY}\t{layout.Period.X},{layout.Period.Y}\n");
         }
+    }
+
+    private static void Fits(StringBuilder output)
+    {
+        foreach (float more in (float[])[-1, 0, 1f / 128, 1f / 64, 1f / 32])
+            output.Append(CultureInfo.InvariantCulture, $"label={more}\t{WidgetMetrics.LabelFits(16 + more, 16)}\n");
     }
 
     private static void Reopened(StringBuilder output)
@@ -84,5 +90,5 @@ internal static class ThemeNumberCases
     }
 
     internal static IEnumerable<(string, Action<StringBuilder>)> All =>
-        [("inks between two states", Inks), ("letters up to the limits", Letters), ("sides of pictures in pixels", Sides), ("a motion that turns round without time", Reopened)];
+        [("inks between two states", Inks), ("letters up to the limits", Letters), ("sides of pictures in pixels", Sides), ("a motion that turns round without time", Reopened), ("labels that just fit", Fits)];
 }

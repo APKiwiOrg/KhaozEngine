@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.App;
 using KhaozEngine.Gui;
 using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render2D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gui;
@@ -43,7 +45,7 @@ internal static class DetailRareCases
         WidgetPaint paint = Open(s);
         WidgetPart part = default;
         float x = 20;
-        foreach (var (width, height) in new[] { (12f, 8f), (12, 20), (20, 8), (20, 20), (12, 0), (0, 8), (11, 8), (12, 7) })
+        foreach (var (width, height) in new[] { (6f, 4f), (6, 20), (20, 4), (20, 20), (6, 0), (0, 4), (5, 4), (6, 3) })
         {
             paint.Box(new(x, 20, width, height), "badge.box", StyleState.Rest, ref part);
             x += 30;
@@ -53,7 +55,7 @@ internal static class DetailRareCases
     private static void Letters(CanvasRecordScene s)
     {
         var parts = new WidgetPart[2];
-        foreach (var (time, state) in new[] { (0, StyleState.Rest), (20, StyleState.Hover), (50, StyleState.Hover), (80, StyleState.Hover), (120, StyleState.Pressed), (180, StyleState.Pressed), (240, StyleState.Pressed), (300, StyleState.Pressed) })
+        foreach (var (time, state) in new[] { (0, StyleState.Rest), (20, StyleState.Hover), (50, StyleState.Hover), (60, StyleState.Rest), (70, StyleState.Rest), (85, StyleState.Hover), (110, StyleState.Hover), (120, StyleState.Pressed), (180, StyleState.Pressed), (240, StyleState.Pressed), (300, StyleState.Pressed) })
             s.At(time, () =>
             {
                 WidgetPaint paint = Open(s);
@@ -100,13 +102,13 @@ internal static class DetailRareCases
         void Draw()
         {
             float x = 20;
-            foreach (string style in (string[])["paint", "badge.box", "long.box", "glow.part"])
+            foreach (string style in (string[])["paint", "badge.box", "long.box", "glow.part", "thin.box"])
             {
                 ThemeDraw.Box(s.Batch, new(x, 20, 60, 40), style);
                 x += 80;
             }
         }
-        foreach (float size in (float[])[1.5f, .75f, 1])
+        foreach (float size in (float[])[1.5f, .25f, .75f, 1])
         {
             s.Theme.PlayerSize = size;
             s.At(330, Draw);
@@ -114,6 +116,28 @@ internal static class DetailRareCases
             s.At(330, Draw);
         }
     }
+
+    private static void Comes(CanvasRecordScene s)
+    {
+        var parts = new WidgetPart[3];
+        StyleState[] states = [StyleState.Rest, StyleState.Hover, StyleState.Hover, StyleState.Rest, StyleState.Rest, StyleState.Hover, StyleState.Hover, StyleState.Selected, StyleState.Selected, StyleState.Selected, StyleState.Rest, StyleState.Rest, StyleState.Rest];
+        for (int i = 0; i < states.Length; i++)
+            s.At(i * 30, () =>
+            {
+                WidgetPaint paint = Open(s);
+                paint.Box(new(20, 20, 50, 30), "come.go", states[i], ref parts[0], opacity: .7f);
+                paint.Box(new(90, 20, 50, 30), "come.go", states[i], ref parts[1], opacity: .7f, fill: new Vector4(.9f, .2f, .1f, .8f));
+                var box = paint.Begin(new(160, 20, 50, 30), "come.go", states[i], ref parts[2]);
+                paint.ContentPicture(box, new(165, 25, 24, 16), s.Gear, new(0, 0, 1, 1), Color.White);
+                paint.Icon(box, "tail", new(190, 25, 16, 16));
+                paint.End(box);
+            });
+    }
+
+    private static void Long(CanvasRecordScene s) => s.At(330, () =>
+    {
+        foreach (float width in (float[])[90, 4096, 5000, 8192]) ThemeDraw.Box(s.Batch, new(20, 20 + width / 50, width, width == 8192 ? 2 : 12), "long.box");
+    });
 
     private static void Tight(CanvasRecordScene s) => s.At(330, () =>
     {
@@ -138,6 +162,82 @@ internal static class DetailRareCases
         }
     });
 
+    private static void Dialogs(CanvasRecordScene s)
+    {
+        PopupRow[] rows = [PopupRow.Header(LocalizedText.Raw("Trade")), PopupRow.Stat(LocalizedText.Raw("A line without a value that runs on over the width"), default, Vector4.One), PopupRow.Spacer(), PopupRow.Stat(LocalizedText.Raw("Iron"), LocalizedText.Raw("14"), Vector4.One)];
+        foreach (var (body, title, share) in new[] { (s.Font, null, .7f), (null, s.Font, .7f), (s.Font, s.Font, .7f), (s.Font, s.Font, .01f) })
+        {
+            var panel = new PopupPanel { Viewport = new(460, 330), BodyFont = body!, TitleFont = title!, TitleContent = LocalizedText.Raw("Market"), WrapLongLabels = true, WidthFraction = share };
+            panel.SetRows(rows);
+            s.Note("before", panel.PanelRect());
+            s.Note("before", panel.ContentRect());
+            s.At(0, () => panel.Draw(s.Batch, s.White, new DetailHand(s).Pointer));
+            s.Note("after", panel.PanelRect());
+            s.Note("after", panel.ContentRect());
+        }
+    }
+
+    private static void Menus(CanvasRecordScene s)
+    {
+        SpriteFont large = SpriteFont.Build(s.Batch.Device, DefaultFont.Bytes, 23);
+        ContextMenuEntry[] entries = [ContextMenuEntry.Of(LocalizedText.Raw("Open"), LocalizedText.Raw("12")), ContextMenuEntry.Of(LocalizedText.Raw("Lock the gate"))];
+        foreach (var (title, body) in new[] { (large, s.Font), (s.Font, large) })
+        {
+            var menu = new ContextMenu(title, body) { Viewport = new(700, 500) };
+            menu.Open(LocalizedText.Raw("Gate"), entries, new(60, 70));
+            s.Note("menu", menu.Bounds);
+            s.Note("entry", menu.EntryBounds(1));
+            s.At(0, () => menu.Draw(s.Batch, s.White));
+            s.Note("menu", menu.Bounds);
+        }
+    }
+
+    private static void Settings(CanvasRecordScene s)
+    {
+        DraggableBottomSheet[] sheets = [.. ((string[])["slot.wide", "slot.high"]).Select(handle => new DraggableBottomSheet([BottomSheetDetent.Fixed("low", 90)], "low") { StyleName = "odd", HandleStyleName = handle })];
+        ScrollablePanel[] lists =
+        [
+            new(new(20, 300, 120, 110)) { Theme = s.Theme, ItemCount = 500, ScrollbarStyleName = "bare" }, new(new(160, 300, 120, 110)) { Theme = s.Theme, ItemCount = 12, ScrollbarStyleName = null }, new(new(300, 300, 120, 110)) { Theme = s.Theme, ItemCount = 12 },
+        ];
+        var bar = new ProgressBar(new(20, 420, 120, 20), .9f);
+        var number = new NumberField(new(160, 420, 90, 34), 12);
+        var hand = new DetailHand(s);
+        void Draw()
+        {
+            for (int i = 0; i < sheets.Length; i++)
+            {
+                sheets[i].Update(hand.Input, new Rect(20 + 260 * i, 20, 240, 260), default, 300, .03f);
+                sheets[i].Draw(s.Batch, (box, _) => ThemeDraw.Box(s.Batch, box with { Height = 30 }, "bare"));
+            }
+            foreach (ScrollablePanel list in lists)
+            {
+                list.DrawBackground(s.Batch, s.White);
+                list.BeginClip(s.Batch);
+                list.EndClip(s.Batch);
+            }
+            bar.Draw(s.Batch, s.White, s.Font);
+            number.Update(hand.Input, .2f);
+            number.Draw(s.Batch, s.White, s.Font);
+            PanelFrame.DrawClose(s.Batch, s.White, new(300, 420, 20, 20), false);
+        }
+        Vector2 inside = new(200, 436);
+        foreach (var (time, step) in ((double, Action)[])
+            [(0, () => hand.Move(inside)), (20, () => hand.Press(inside)), (40, () => hand.Release(inside)), (60, () => bar.Fraction = .4f), (80, () => { }), (100, () => { }), (120, () => { }), (140, () => { }), (160, () => { }), (180, () => { })])
+            s.At(time, () => { step(); Draw(); });
+        foreach (float unit in (float[])[1.5f, .75f]) s.Through(new SkewedViewport(1.25f, 1.25f, 4, 6), 200, Draw, unit);
+    }
+
+    private static void Ends(CanvasRecordScene s) => s.At(330, () =>
+    {
+        int at = 0;
+        foreach (string style in (string[])["paint", "one.cut", "last.place", "ring"])
+        foreach (float share in (float[])[0, .25f, 1, 2])
+        {
+            ThemeDraw.Box(s.Batch, new(20 + 60 * (at % 8), 20 + 50 * (at / 8), 41, 33), style, new WidgetBlend(WidgetState.Rest, WidgetState.Hover, share), false, .6f);
+            at++;
+        }
+    });
+
     private static void Lines(CanvasRecordScene s) => s.At(330, () =>
     {
         WidgetPaint paint = Open(s);
@@ -158,7 +258,7 @@ internal static class DetailRareCases
 
     internal static IEnumerable<DetailCase> All =>
     [
-        new(Family, "what the direct calls answer", Answers), new(Family, "pictures in the frame in which the size changes", Resized), new(Family, "buttons that just fit and sliders beyond their ends", Tight), new(Family, "words on one line and on many", Lines),
+        new(Family, "what the direct calls answer", Answers), new(Family, "pictures in the frame in which the size changes", Resized), new(Family, "buttons that just fit and sliders beyond their ends", Tight), new(Family, "sliders with a focus light held still", Tight, Steady: true), new(Family, "pictures, borders and contents that come and go", Comes), new(Family, "a picture too wide for a page", Long, 2), new(Family, "words on one line and on many", Lines), new(Family, "changes that the caller leads to their end", Ends), new(Family, "menus with two fonts", Menus), new(Family, "widgets with settings that are seldom used", Settings), new(Family, "dialogs before and after their first frame", Dialogs),
         new(Family, "a window in a window and lights that do not shine", Windows), new(Family, "pictures of which one side fits", Pictures), new(Family, "pictures of which one side fits in a larger window", Pictures, 1),
         new(Family, "letters that change half way", Letters), new(Family, "words without room or scale", Words),
     ];

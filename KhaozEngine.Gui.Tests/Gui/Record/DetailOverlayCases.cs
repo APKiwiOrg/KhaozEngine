@@ -164,7 +164,7 @@ internal static class DetailOverlayCases
             new() { Corner = OverlayCorner.TopLeft }, new() { Corner = OverlayCorner.BottomRight, Width = 150, MinHeight = 30, PaddingX = 9, PaddingY = 7, Gap = 11, TimerBarHeight = 4, MarginX = 12, MarginY = 17 },
         ];
         foreach (ToastTheme theme in themes)
-        foreach (string? style in (string?[])[null, "odd"])
+        foreach (string? style in (string?[])[null, "odd", "bare"])
         {
             var stack = new ToastStack();
             var view = new ToastView(stack, s.Font, theme) { Bounds = new(20, 20, 420, 330), StyleName = style, TimerStyleName = style is null ? null : "odd.line" };
@@ -214,9 +214,15 @@ internal static class DetailOverlayCases
         tips[2].Show(Text("No lines"), [], new(700, 140));
         tips[3].Show(Text("x"), [lines[1]], new(150, 400));
         tips[4].Show(Text("Unseen"), lines, new(150, 400));
-        void Draw(double time) => s.At(time, () => { foreach (Tooltip tip in tips) tip.Draw(s.Batch, s.White); });
+        Tooltip changing = new(s.Font, s.Font) { Viewport = new(900, 600) };
+        changing.Show(Text("Hammer"), [lines[1]], new(150, 440));
+        void Draw(double time) => s.At(time, () => { foreach (Tooltip tip in (Tooltip[])[.. tips, changing]) tip.Draw(s.Batch, s.White); });
         Draw(0);
         Draw(40);
+        changing.Show(Text("Hammer"), [lines[1] with { Color = Blue }], new(150, 440));
+        Draw(60);
+        changing.Show(Text("Hammer"), [lines[1] with { Color = Blue }], new(160, 440));
+        Draw(70);
         Draw(90);
         Draw(140);
         tips[0].Show(Text("Hammer"), Text("rare"), lines, new(160, 150));

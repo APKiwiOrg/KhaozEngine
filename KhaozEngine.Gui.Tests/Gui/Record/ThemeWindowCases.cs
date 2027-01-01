@@ -44,7 +44,7 @@ internal static class ThemeWindowCases
 
         internal void Show(StringBuilder output, string name, WindowTheme theme) => output.Append(CultureInfo.InvariantCulture,
             $"{name}\tframe={theme.FrameNumber}\tstarted={theme.Started}\tclock={theme.Clock}\tfactor={theme.Factor},{theme.Assets.Factor}\tsmall={theme.Assets.Styles.Compact}\tsteady={theme.Steady}\tpending={theme.PendingPreparation is not null}\tpasses=")
-            .AppendJoin(',', Enum.GetValues<ThemePass>().Select(pass => theme.PassScales.PixelsPerUnit(pass).ToString(CultureInfo.InvariantCulture))).Append("\tlog=").Append(TakeLog()).Append('\n');
+            .AppendJoin(',', Enum.GetValues<ThemePass>().Select(pass => theme.PassScales.PixelsPerUnit(pass).ToString(CultureInfo.InvariantCulture))).Append("\tline=").Append(theme.Started ? RecordBits.Float(theme.Font("text").LineHeight) : "none").Append("\tfooter=").Append(theme.Started ? RecordBits.Float(theme.Frame().FooterHeight) : "none").Append("\tlog=").Append(TakeLog()).Append('\n');
 
         void IDisposable.Dispose() { }
 
@@ -90,6 +90,8 @@ internal static class ThemeWindowCases
         window.Show(output, "small window", theme);
         ((IFrameTheme)theme).Prepare(1400, 1900, 30, 1.25f, 2, 3);
         window.Show(output, "three scales", theme);
+        ((IFrameTheme)theme).Prepare(3000, 1080, 35, 1.25f, 2, 3);
+        window.Show(output, "a wide and low window", theme);
         theme.BeginFrame(1920, 1080, 1, 40, steady: true, new(1, 2));
         window.Show(output, "less motion", theme);
         foreach (string style in (string[])["window", "box", "toast", "steps.bare"])
@@ -100,6 +102,14 @@ internal static class ThemeWindowCases
             ThemeMotion motion = default;
             motion.Advance(true, 0, steps);
             output.Append(CultureInfo.InvariantCulture, $"steps={style},{steady}\t{steps.Enabled},{steps.Come},{steps.From.X},{steps.From.Y},{steps.Go},{steps.Stay},{steps.Flare}\t{theme.MotionOffset(motion).X},{theme.MotionOffset(motion).Y}\n");
+        }
+        theme.BeginFrame(1920, 1080, 1, 50, steady: false);
+        ThemeMotion open = default;
+        open.Advance(true, 50, theme.Steps("window"));
+        foreach (bool steady in (bool[])[false, true])
+        {
+            theme.BeginFrame(1920, 1080, 1, 50, steady);
+            output.Append(CultureInfo.InvariantCulture, $"half open={theme.MotionOffset(open).X},{theme.MotionOffset(open).Y}\n");
         }
         theme.SteadyGlow = true;
         theme.ReduceMotion = true;

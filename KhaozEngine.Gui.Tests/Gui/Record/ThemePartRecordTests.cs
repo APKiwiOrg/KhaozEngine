@@ -11,7 +11,7 @@ public sealed class ThemePartRecordTests
 {
     private static readonly RecordLines Lines = new("theme-part-record-v1", "theme-part-dictionary-v1");
 
-    private static readonly (string Name, Action<StringBuilder> Write)[] Cases = [.. ThemePageCases.All, .. ThemeFileCases.All, .. ThemeAssetCases.All, .. ThemeMotionCases.All, .. ThemeEditCases.All, .. ThemeWindowCases.All, .. ThemeNumberCases.All];
+    private static readonly (string Name, Action<StringBuilder> Write)[] Cases = [.. ThemePageCases.All, .. ThemeFileCases.All, .. ThemeAssetCases.All, .. ThemeMotionCases.All, .. ThemeEditCases.All, .. ThemeWindowCases.All, .. ThemeNumberCases.All, .. ThemeLimitCases.All, .. ThemeWordCases.All, .. SharedDrawingCases.All];
 
     [Fact]
     public void Theme_parts_match_the_record()

@@ -69,7 +69,7 @@ internal static class DetailProbeCases
     private static void Fronts(CanvasRecordScene s, in WidgetPaint paint)
     {
         int at = 0;
-        foreach (string style in (string[])["front.odd", "front.tall", "front.picture", "bare", "odd.mark"])
+        foreach (string style in (string[])["front.odd", "front.tall", "front.picture", "bare", "odd.mark", "come.go"])
         foreach (FillDirection direction in Enum.GetValues<FillDirection>())
         {
             WidgetPart part = default;
@@ -168,7 +168,7 @@ internal static class DetailProbeCases
     {
         int at = 0;
         foreach (Rect size in (Rect[])[new(0, 0, 30, 20), new(0, 0, 2, 20), new(0, 0, 20, 2), new(0, 0, 3, 3), new(0, 0, 20, 5), new(0, 0, 5, 20)])
-        for (int n = 1; n < 17; n++)
+        for (int n = 1; n < 18; n++)
         {
             Rect place = size with { X = 10 + 45 * (at % 15), Y = 10 + 35 * (at++ / 15) };
             paint.Box(place, "edge." + n.ToString(CultureInfo.InvariantCulture), (at % 4) switch
@@ -311,6 +311,12 @@ internal static class DetailProbeCases
 
     private static void Units(CanvasRecordScene s)
     {
+        s.Through(new SkewedViewport(.8f, .8f, 4, 6), 300, () =>
+        {
+            Assert.True(WidgetPaint.TryOpen(s.Batch, out var paint));
+            paint.Line(s.Theme.Font("deep.line", ThemePass.Points), "Ag 42", new(20, 20), Red, 1);
+            paint.Line(s.Theme.Font("deep.line", ThemePass.Design), "Ag 42", new(120, 20), Red, 1);
+        });
         foreach (float unit in (float[])[1.5f, .75f])
             s.Through(new SkewedViewport(1.25f, 1.25f, 4, 6), 330, () =>
             {

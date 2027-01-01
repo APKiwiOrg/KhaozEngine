@@ -2,7 +2,7 @@
   "format": 1,
   "fonts": { "only": { "file": "only.ttf" } },
   "pictures": { "dot": { "file": "dot.png" } },
-  "texts": { "text": { "font": "only", "size": 16, "line": 1.25, "color": "#d0e0f0" } },
+  "texts": { "text": { "font": "only", "size": 16, "line": 1.25, "color": "#d0e0f0" }, "text.quiet": { "parent": "text", "size": 21 } },
   "styles": {
     "box": { "ink": "#e0d0c0", "rest": { "fill": "#203040", "border": { "width": 1, "color": "#506070" } }, "hover": { "fill": "#304020" }, "pressed": { "fill": "#402030" },
       "selected": { "fill": "#403020" }, "disabled": { "fill": "#282828", "ink": "#707880" } },

@@ -55,7 +55,7 @@ public sealed class ThemeRecordingTests
         var blend = BeginHover();
         rig.Start(clock: 25);
         ThemeBox box = rig.Draw.BeginBox(new(3, 5, 30, 20), rig.Style, StyleState.Hover, ref blend);
-        rig.Draw.Content(box, rig.Assets.Atlas.Texture(0), new(10, 12, 4, 6), new(0, 0, 1, 1), linear: true);
+        rig.Draw.Content(box, rig.Assets.Atlas.Texture(0), new(10, 12, 4, 6), new(0, 0, 1, 1));
         rig.Draw.EndBox(box);
 
         Assert.Equal(new Vector4(4, 5, 30, 20), box.Bounds);

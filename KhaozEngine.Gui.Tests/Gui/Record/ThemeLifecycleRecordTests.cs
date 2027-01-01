@@ -59,7 +59,7 @@ public sealed class ThemeLifecycleRecordTests
         using var scene = new CanvasRecordScene(fixture, 0, log.GetLogger("Theme"), development: true);
         Frame frame = new();
         scene.Theme.BeginFrame(frame, milliseconds: 0);
-        scene.Theme.BeginFrame(frame, 1, 0, steady: false);
+        scene.Theme.BeginFrame(frame.Width, frame.Height, 1, 0, steady: false);
         Assert.Throws<ArgumentException>("name", () => fixture.Theme.Library.Register("INVALID", fixture.Theme.Root));
         Assert.Throws<ArgumentException>("name", () => fixture.Theme.Library.Register(ThemeFixture.Main, fixture.Theme.Root));
         warnings.Clear();

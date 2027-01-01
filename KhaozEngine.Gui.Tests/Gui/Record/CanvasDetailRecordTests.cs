@@ -14,7 +14,7 @@ public sealed class CanvasDetailRecordTests
     private static readonly DetailCase[] Cases =
     [
         .. DetailPaintCases.All, .. DetailTimeCases.All, .. DetailPlaceCases.All, .. DetailSpriteCases.All,
-        .. DetailControlCases.All, .. DetailOverlayCases.All, .. DetailHolderCases.All, .. DetailProbeCases.All, .. DetailBorderCases.All, .. DetailRareCases.All, .. Naked(), .. Tiny(), .. WithoutTheme(),
+        .. DetailControlCases.All, .. DetailOverlayCases.All, .. DetailHolderCases.All, .. DetailProbeCases.All, .. DetailBorderCases.All, .. DetailRareCases.All, .. DetailCornerCases.All, .. DetailChangeCases.All, .. Naked(), .. Tiny(), .. WithoutTheme(),
     ];
 
     /// <summary>The first frames of the widgets under a theme that gives no pad, no smallest size and no icons.</summary>
@@ -22,8 +22,8 @@ public sealed class CanvasDetailRecordTests
     {
         string[] names = ["sliders", "toggles", "buttons", "tabs", "labels and panels", "number fields", "text fields", "text areas", "bars in all directions", "dropdowns", "context menus", "dialogs", "rings", "notices",
             "tooltips", "ribbons", "immediate widgets", "slots", "lists", "frames", "windows", "sheets", "chats", "rows", "measures", "direct calls on screen 0",
-            "slots with sizes of the theme", "notes shown again in each frame", "lists that are resized and dragged"];
-        DetailCase[] all = [.. DetailControlCases.All, .. DetailOverlayCases.All, .. DetailHolderCases.All, .. DetailProbeCases.All, .. DetailBorderCases.All, .. DetailPlaceCases.All];
+            "slots with sizes of the theme", "notes shown again in each frame", "lists that are resized and dragged", "open dropdowns cut at their ends", "chats with typed words, lines said twice and no room"];
+        DetailCase[] all = [.. DetailControlCases.All, .. DetailOverlayCases.All, .. DetailHolderCases.All, .. DetailProbeCases.All, .. DetailBorderCases.All, .. DetailPlaceCases.All, .. DetailCornerCases.All];
         return names.Select(name => all.Single(entry => entry.Name == name) with { Family = "DetailNaked", Theme = CanvasRecordFixture.Naked, Screen = 1, Frames = 2 });
     }
 
@@ -35,7 +35,7 @@ public sealed class CanvasDetailRecordTests
     private static IEnumerable<DetailCase> WithoutTheme()
     {
         string[] names = ["sliders", "toggles", "buttons", "tabs", "labels and panels", "number fields", "text fields", "text areas", "bars in all directions", "dropdowns", "context menus", "dialogs", "rings", "notices",
-            "tooltips", "ribbons", "immediate widgets", "slots", "lists", "windows", "sheets", "chats", "rows", "what the direct calls answer"];
+            "tooltips", "ribbons", "immediate widgets", "slots", "lists", "windows", "sheets", "chats", "rows", "what the direct calls answer", "menus with two fonts"];
         DetailCase[] all = [.. DetailControlCases.All, .. DetailOverlayCases.All, .. DetailHolderCases.All, .. DetailRareCases.All];
         return names.Select(name => all.Single(entry => entry.Name == name) with { Family = "DetailWithoutTheme", Theme = null, Frames = 2 });
     }

@@ -86,7 +86,12 @@ internal static class DetailHolderCases
         Draw(40, new(40, 160));
         Draw(50, new(50, 340));
         Draw(60, new(50, 120), true, true);
+        Draw(70, new(50, 120), true);
+        Draw(80, new(40, 160));
         Draw(90, new(40, 160), true, true);
+        Draw(100, new(40, 160), true);
+        Draw(105, new(60, 340));
+        Draw(115, new(60, 340));
         Draw(120, new(60, 340), true, true);
         Draw(150, new(90, 340), true);
         Draw(180, new(-10));
@@ -103,7 +108,7 @@ internal static class DetailHolderCases
                 CooldownStyleName = "scrim", CooldownTextStyleName = "text.title", IconAtlas = icons, KeybindLabels = ["Q", "", null, "4"], KeybindLabelColor = Red, KeybindLabelScale = 1.25f, KeybindLabelPad = 2, CountColor = Green, CountScale = .8f, CountPad = 4, CooldownTint = Blue, Opacity = .9f },
             new(new(20, 240, 400, 200), 6, 3) { SlotWidth = 61, SlotHeight = 47, Spacing = 5, IconAtlas = icons, IconInset = 7, KeybindLabels = ["Q", "W", "E", "R", "T", "Z", "U"], AmountStyleName = "odd.line", VisibleBounds = new(30, 250, 150, 70),
                 CellStyle = index => index == 1 ? "glow.part" : null, CountFormatter = (_, content) => content.Count == 0 ? null : content.Count + " k" },
-            new(new(480, 20, 400, 200), 4, 2) { SlotWidth = 33, SlotHeight = 29, AmountStyleName = "odd", CountFormatter = (_, content) => content.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), Opacity = .5f },
+            new(new(480, 20, 400, 200), 4, 2) { SlotWidth = 33, SlotHeight = 29, AmountStyleName = "odd", CooldownStyleName = "scrim", CountFormatter = (_, content) => content.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), Opacity = .5f },
         ];
         foreach (SlotGrid grid in grids)
         {
@@ -129,6 +134,7 @@ internal static class DetailHolderCases
         }
         s.At(60, Draw);
         s.At(80, Draw);
+        s.At(95, Draw);
         var drag = new GuiDragContext();
         foreach (bool accepted in (bool[])[true, false])
         {
@@ -143,9 +149,22 @@ internal static class DetailHolderCases
                 grids[0].Update(hand.Pointer, drag);
                 Draw();
             });
+            foreach (double time in (double[])[112, 124, 136, 148]) s.At(time, Draw);
+            drag.Cancel();
+            Rect last = grids[2].SlotRect(1);
+            s.At(150, () =>
+            {
+                hand.Press(new(600, 300));
+                drag.BeginFrame(hand.Pointer, 0);
+                drag.Begin(hand.Pointer, new DragPayload("gear"), new(590, 290, 30, 30));
+                hand.Move(new(last.X + 5, last.Y + 5), down: true);
+                drag.BeginFrame(hand.Pointer, 0);
+                grids[2].Update(hand.Pointer, drag);
+                Draw();
+            });
             drag.Cancel();
         }
-        s.Through(Skewed, 130, Draw);
+        s.Through(Skewed, 160, Draw);
     }
 
     private static void Lists(CanvasRecordScene s)

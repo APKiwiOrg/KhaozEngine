@@ -72,16 +72,10 @@ public sealed class SpirvValidatorTests : IDisposable
 
     private string Stub(string name, int exitCode)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            var script = Path.Combine(_folder, name + ".cmd");
-            File.WriteAllText(script, $"@exit /b {exitCode}\r\n");
-            return script;
-        }
-        var shell = Path.Combine(_folder, name);
-        File.WriteAllText(shell, $"#!/bin/sh\nexit {exitCode}\n");
-        File.SetUnixFileMode(shell, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        return shell;
+        bool windows = OperatingSystem.IsWindows();
+        var stub = Path.Combine(_folder, windows ? name + ".cmd" : name);
+        ExecutableStub.Write(stub, windows ? $"@exit /b {exitCode}\r\n" : $"#!/bin/sh\nexit {exitCode}\n");
+        return stub;
     }
 
     private static string Touch(string path)

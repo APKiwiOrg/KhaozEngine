@@ -75,7 +75,7 @@ public class RuntimeStaticNavigationTests
         Assert.Equal(NavigationBuildRefusal.CaptureGeometryChanged,
             Assert.Throws<NavigationBuildException>(() => capture.BuildProfile(Tuning, default)).Reason);
         using var fresh = PhysicsNavBake.Capture(context, Options, _ => 0);
-        Assert.NotEmpty(fresh.BuildProfile(Tuning, default).Space.Layers);
+        Assert.NotEmpty(fresh.BuildProfile(Tuning, default).Graph.Space.Layers);
         using var known = scene.Acquire();
     }
 
@@ -136,8 +136,8 @@ public class RuntimeStaticNavigationTests
         using var context = Context(scene);
         using var capture = PhysicsNavBake.Capture(context, Options, _ => 0);
         GroundNavigation baseline = capture.BuildProfile(Tuning, default);
-        Assert.Empty(baseline.Space.Links);
-        int bands = ContactNavigationWorkers.BandCount(2, baseline.Space.Layers.Sum(layer => layer.Height));
+        Assert.Empty(baseline.Graph.Space.Links);
+        int bands = ContactNavigationWorkers.BandCount(2, baseline.Graph.Space.Layers.Sum(layer => layer.Height));
         int completed = 0;
         using var hooks = ContactNavigationBuildHooks.Install(new()
         {

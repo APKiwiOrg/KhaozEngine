@@ -89,7 +89,7 @@ public class NpcSwimNavigationAcceptanceTests
             $"Kept {straightened.Waypoints.Count} of {raw.Waypoints.Count} raw waypoints.");
         foreach (NavWaypoint waypoint in straightened.Waypoints)
         {
-            NavGrid grid = aquatic.Space.Layers[waypoint.Layer];
+            NavGrid grid = aquatic.Graph.Space.Layers[waypoint.Layer];
             (int x, int z) = grid.CellOf(waypoint.Position.X, waypoint.Position.Y);
             Assert.True(AquaticProfileTests.Floats(aquatic.Footprint.Columns, grid, x, z),
                 $"Kept waypoint {waypoint.Position} on layer {waypoint.Layer} is not a float node.");

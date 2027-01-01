@@ -12,7 +12,8 @@ public sealed partial class MoveToRange
     // Records a steering or exhausted-corridor cooldown tick and latches Blocked when the window shows no ground made.
     private RangeSteering Counted(in MoveState body, RangeSteering steering)
     {
-        if (_stallRing is null) return steering;
+        // The body stands or turns back at a waypoint until the change ends, which is no obstacle.
+        if (_stallRing is null || _follower.HeldByAChange) return steering;
         _stallRing.Record(new Vector2(body.Position.X, body.Position.Z), 0f);
         RouteStallOptions stall = _options.Stall!;
         if (!_stallRing.StallBreached(stall.TravelMetres)) return steering;

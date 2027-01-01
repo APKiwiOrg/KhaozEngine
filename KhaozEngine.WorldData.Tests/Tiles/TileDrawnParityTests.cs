@@ -1,19 +1,26 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Numerics;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
 using Xunit;
 using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Tests.WorldData.Tiles.Oracle.CellsOracle;
+using static KhaozEngine.Tests.WorldData.Tiles.Oracle.LatticeOracle;
 using static KhaozEngine.Tests.WorldData.TileProductFixture;
 
 namespace KhaozEngine.Tests.WorldData;
 
-/// <summary>Compares the native drawn ground sample with the live one, and replays the drawn steps.</summary>
+/// <summary>Compares the native drawn ground sample with the frozen one and with the C# triangles of the movement floor, and replays the drawn steps.</summary>
 public sealed unsafe class TileDrawnParityTests
 {
+    /// <summary>A step of the drawn family that no fixture records.</summary>
+    private const uint Swept = 15299;
+
     internal readonly record struct Point(float X, float Z, int Plane = 0);
 
     [NativeFact]
@@ -38,34 +45,26 @@ public sealed unsafe class TileDrawnParityTests
     [NativeFact]
     public void SamplesFollowTheLiveSurfaceAcrossCutsAndSeams()
     {
-        var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var lifetime = TileVersionReads.Open(document);
-        foreach (var key in (RegionCoord[])[new(-1, 0), default])
-        {
-            var plane = document.GetOrCreateRegion(key).Planes[0];
-            for (int i = 0; i < TileRegion.TileCount; i++)
-            {
-                plane.HeightsOrAlloc()[i] = (short)((i + key.Rx) * 7919 % 65536 - 32768);
-                plane.UnderlayOrAlloc()[i] = (ushort)(i % 11);
-                plane.OverlayOrAlloc()[i] = (ushort)(i % 3);
-                plane.OverlayShapeOrAlloc()[i] = (byte)(i % 5);
-                plane.OverlayRotationOrAlloc()[i] = (byte)(i / 7);
-                plane.SettingsOrAlloc()[i] = (byte)(i % 13 == 0 ? TileSettings.NoDraw : TileSettings.Blocked);
-            }
-        }
-        document.GetRegion(default)!.Planes[1].UnderlayOrAlloc().Fill((ushort)4);
+        uint[] Ground(int rx) => Block(rx, 0,
+            Plane(Each(i => (short)((i + rx) * 7919 % 65536 - 32768)), Each(i => i % 11), Each(i => i % 3), Each(i => i % 5), Each(i => i / 7 % 256),
+                Each(i => (int)(i % 13 == 0 ? TileSettings.NoDraw : TileSettings.Blocked))),
+            rx == 0 ? Plane(Unset(), Filled(4), Unset(), Unset(), Unset(), Unset()) : Bare(Unset()));
 
         // Quarters of a tile land on the cut edges, the midpoints and the seams between tiles.
+        const float tileSize = 1.3f;
         const int steps = 4, columns = 2 * TileRegion.Size * steps, rows = 3 * steps;
-        using var read = Read(document, null);
-        var answers = new HashSet<bool>();
+        var queries = new List<uint>();
         for (int i = 0; i < columns * rows; i++)
         {
             float x = (i % columns - columns / 2) / (float)steps, z = i / columns / (float)steps;
-            for (int plane = 0; plane < document.PlaneCount; plane++)
-                answers.Add(Sample(read, document, new(x * document.TileSize, -z * document.TileSize, plane), out _) is not null);
+            for (int plane = 0; plane < 2; plane++) queries.AddRange([Bits(x * tileSize), Bits(-z * tileSize), Word(plane)]);
         }
-        Assert.Equal(2, answers.Count);
+        var command = TileOracleInput.Ground(Swept, Payload(DrawnOracle.GroundOperation, [Document(2, tileSize, Ground(-1), Ground(0))], [.. queries]));
+
+        Replay(command);
+        Assert.Equal(2, DrawnOracle.Evaluate(command).Where(row => row.Id == 1).Select(row => row.Bits).Distinct().Count());
+
+        static uint[] Each(Func<int, int> value) => Filled(0, [.. Enumerable.Range(0, TileRegion.TileCount).Select(i => (uint[])[Word(i), Word(value(i))])]);
     }
 
     internal static TileRowFrame Replay(TileCommand command)
@@ -108,7 +107,7 @@ public sealed unsafe class TileDrawnParityTests
         world_x = point.X, world_z = point.Z, plane = point.Plane,
     };
 
-    /// <summary>The native height or null for a miss, compared with the live sample unless there is no document.</summary>
+    /// <summary>The native height or null for a miss, compared with the movement floor unless there is no document.</summary>
     internal static float? Sample(in TileVersionHold read, TileWorldDocument? live, Point point, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -119,16 +118,20 @@ public sealed unsafe class TileDrawnParityTests
         int status = khaoz_tiles_sample_ground(lease, &context, &request, &height, &failure, &refusal);
         TileNativeRefusal.ThrowIfFailed(status, refusal);
         outcome = failure;
-        var answer = height;
-        if (live is not null) TileCellsParityTests.AssertLive(() => LiveSample(live, point, answer), failure);
-        if (answer.found != 0) return answer.height_metres;
-        Assert.Equal(0u, BitConverter.SingleToUInt32Bits(answer.height_metres));
-        return null;
+        float? answer = height.found != 0 ? height.height_metres : null;
+        if (live is not null) TileCellsParityTests.AssertLive(() => Assert.Equal(HeightRows(MovementFloor(live, point)), HeightRows(answer)), failure);
+        if (answer is null) Assert.Equal(0u, BitConverter.SingleToUInt32Bits(height.height_metres));
+        return answer;
     }
 
-    private static void LiveSample(TileWorldDocument live, Point point, khaoz_tiles_height_result height)
+    private static float? MovementFloor(TileWorldDocument live, Point point)
     {
-        Assert.Equal(TileGroundHeight.TrySample(live, point.X, point.Z, point.Plane, out float expected), height.found != 0);
-        Assert.Equal(BitConverter.SingleToUInt32Bits(expected), BitConverter.SingleToUInt32Bits(height.height_metres));
+        float x = TileWorldSpace.TileX(point.X, live.TileSize), z = TileWorldSpace.TileZ(point.Z, live.TileSize);
+        if ((uint)point.Plane >= (uint)live.PlaneCount || !(MathF.Min(x, z) >= int.MinValue && MathF.Max(x, z) < (float)int.MaxValue)) return null;
+        int tileX = (int)MathF.Floor(x), tileZ = (int)MathF.Floor(z);
+        Span<DrawnGroundTriangle> triangles = stackalloc DrawnGroundTriangle[TileTriangulation.MaxTriangles];
+        int count = DrawnGroundTriangle.Describe(live, tileX, tileZ, point.Plane, triangles);
+        int selected = DrawnGroundTriangle.Select(triangles[..count], new Vector2(x - tileX, z - tileZ), out Vector3 weights);
+        return selected < 0 ? null : triangles[selected].Height(weights);
     }
 }

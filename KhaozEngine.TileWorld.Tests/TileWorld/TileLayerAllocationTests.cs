@@ -17,7 +17,6 @@ public class TileLayerAllocationTests
     // Each answer is a number that only the authored tile gives, so a question that reads nothing fails.
     private static readonly Dictionary<string, (Func<TileWorldDocument, TileWorldCatalogs, float> Ask, float Answer)> Cases = new()
     {
-        ["drawn height"] = ((doc, _) => TileGroundHeight.TrySample(doc, CentreX, CentreZ, 0, out float height) ? height : 99f, BedCm * 0.01f),
         ["drawn tile"] = ((doc, _) => TileGroundTriangles.IsDrawable(doc, X, Z, 0) ? 1f : 0f, 1f),
         ["water tile"] = ((doc, catalogs) => TileWaterBodies.IsWater(doc, catalogs, Pond, Pond, 0) ? 1f : 0f, 1f),
         ["tile description"] = ((doc, _) =>

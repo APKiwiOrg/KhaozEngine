@@ -10,14 +10,12 @@ internal sealed class NavDropFootprint
 {
     readonly Vector3 _from, _to;
     readonly double _radius, _low, _high;
-    readonly NavAreaFootprint _ground;
     readonly MoveTuning _tuning;
     readonly float _allowance;
     double _highest;
 
-    internal NavDropFootprint(NavAreaFootprint ground, MoveTuning tuning, Vector3 from, Vector3 to, float allowance)
+    internal NavDropFootprint(MoveTuning tuning, Vector3 from, Vector3 to, float allowance)
     {
-        _ground = ground;
         _tuning = tuning;
         _from = from;
         _to = to;
@@ -28,9 +26,10 @@ internal sealed class NavDropFootprint
         _high = (double)from.Y + tuning.StepHeight;
     }
 
-    internal bool Certify()
+    /// <summary>Whether known, eligible support lies under the whole corridor. A bake asks it for each of its links.</summary>
+    internal bool Certify(NavAreaFootprint ground)
     {
-        PhysicsNavBakeOptions options = _ground.Options;
+        PhysicsNavBakeOptions options = ground.Options;
         // Centres may brake or slide within one radius of the intended affine path. Certify the full shell
         // projection around that volume, including both endpoint caps, before running any fall slice.
         double radius = 2 * _radius;
@@ -45,12 +44,14 @@ internal sealed class NavDropFootprint
                 double left = options.MinX + x * (double)options.CellSize;
                 double bottom = options.MinZ + z * (double)options.CellSize;
                 if (!NavFootprintGeometry.Touches(_from, _to, left, bottom, options.CellSize, radius)) continue;
-                ReadOnlySpan<PhysicsNavSurface> column = _ground.Columns.GetColumn(x, z);
+                ReadOnlySpan<PhysicsNavSurface> column = ground.Columns.GetColumn(x, z);
                 int selected = column.Length - 1;
                 while (selected >= 0 && column[selected].Height > _high) selected--;
-                if (selected < 0 || column[selected].Height < _low || !_ground.Areas.Allows(column[selected].Areas)) return false;
+                if (selected < 0 || column[selected].Height < _low || !ground.Areas.Allows(column[selected].Areas)) return false;
             }
         return true;
+
+        int Cell(double coordinate, float origin) => (int)Math.Floor((coordinate - origin) / options.CellSize);
     }
 
     internal bool Contains(Vector3 feet)
@@ -74,7 +75,6 @@ internal sealed class NavDropFootprint
 
     internal MovementBoundary Compose(MovementBoundary ordinary, MovementFrameDescriptor frame) => new Boundary(this, ordinary, frame);
 
-    int Cell(double coordinate, float origin) => (int)Math.Floor((coordinate - origin) / _ground.Options.CellSize);
     static bool Finite(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
 
     sealed class Boundary(NavDropFootprint owner, MovementBoundary ordinary, MovementFrameDescriptor frame)

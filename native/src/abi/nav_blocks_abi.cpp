@@ -22,7 +22,7 @@ bool valid_square(int32_t x, int32_t z) noexcept {
 // What a call reads must not lie where it writes, and is not touched before that is known.
 bool readable(const khaoz_nav_square_desc& desc, std::span<const output_range> outputs) noexcept {
     return apart(desc.maps, desc.body_count, outputs) && apart(desc.bodies, desc.body_count, outputs) &&
-           apart(desc.water, desc.water_count, outputs) &&
+           apart(desc.trials, desc.body_count, outputs) && apart(desc.water, desc.water_count, outputs) &&
            std::ranges::all_of(outputs, [&](const auto& output) { return valid_columns(desc.ground, output); });
 }
 
@@ -38,7 +38,9 @@ khaoz_status cut_of(const khaoz_nav_square_desc& desc, std::optional<map_cut>& c
             refuse_piece(KHAOZ_NAV_PIECE_REASON_BODY, {KHAOZ_NAV_PIECE_MAP, i});
         if (low_piece_body(held->owner->body))
             refuse_piece(KHAOZ_NAV_PIECE_REASON_LOW_BODY, {KHAOZ_NAV_PIECE_MAP, i});
-        bodies.push_back({held->owner, source_of(desc.bodies[i])});
+        if (!valid_trial(desc.trials[i]))
+            refuse_piece(KHAOZ_NAV_PIECE_REASON_VALUE, {KHAOZ_NAV_PIECE_MAP, i});
+        bodies.push_back({held->owner, source_of(desc.bodies[i]), desc.trials[i]});
     }
     ground_columns ground{desc.ground};
     if (!ground.rows.starts) {

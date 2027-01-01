@@ -1,5 +1,6 @@
 #pragma once
 
+#include "goal_blocks.hpp"
 #include "search.hpp"
 #include "straightening.hpp"
 
@@ -84,7 +85,7 @@ template <class Ground> class ground_route {
     // Stops a question whose current operation could not read a block.
     [[nodiscard]] bool waits() noexcept;
     void start(const selection& selected);
-    void begin_search(const selection& selected);
+    void begin_search(const selection& selected, bool goal_closed = false);
     void finish(route_state state) noexcept;
     // Ends a question that has an answer. A route that touches a block which is not loaded waits for it.
     void answer() noexcept;
@@ -92,6 +93,7 @@ template <class Ground> class ground_route {
         requires(!Ground::whole_map);
 
     [[no_unique_address]] std::conditional_t<Ground::whole_map, no_block_reads, block_reads> reads_;
+    [[no_unique_address]] std::conditional_t<Ground::whole_map, no_block_reads, goal_blocks> chosen_from_;
     Ground ground_;
     basic_workspace<Ground> workspace_;
     std::optional<basic_search<Ground>> search_;
@@ -143,6 +145,8 @@ class route_query {
 
   private:
     void evict_world(const class world_hold& held) noexcept;
+    /// A question that has to start over only keeps which world it asked.
+    void drop_list() noexcept;
 
     std::atomic_flag claimed_;
     ground_route<map_ground> map_;

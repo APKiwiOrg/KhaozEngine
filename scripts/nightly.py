@@ -17,6 +17,7 @@ from metal_suite_runs import UNREADABLE, summarize, url
 
 LISTED = 100
 CUTOFF = time(12)
+STRICT_HEADER = "Strict header"
 READ_ERRORS = (*UNREADABLE, IndexError)
 
 
@@ -140,6 +141,8 @@ def red_body(platform, run_id, attempt, head, listed, cancelled=False):
                     step["name"] == "Test: Windows Vulkan provider contracts" and step["conclusion"] == "failure"
                     for step in job.get("steps", ())):
                 failures.extend(windows_vulkan_failures(run_id, attempt))
+            if platform.name == "Mac" and job["name"] == STRICT_HEADER:
+                failures.extend(strict_header_findings(run_id, attempt))
     if listed is None:
         failures.append("- The jobs could not be read.")
     elif platform.complete_suite(listed) is None:
@@ -147,6 +150,26 @@ def red_body(platform, run_id, attempt, head, listed, cancelled=False):
     elif not failures:
         failures.append("- None is listed, although the run did not pass.")
     return [*lines, *failures, "", *current_history(platform, head, run_id)]
+
+
+def in_code(text):
+    return "`" + " ".join(text.split()).replace("`", "'")[:300] + "`"
+
+
+def strict_header_findings(run_id, attempt):
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            suites.gh("run", "download", str(run_id), "--repo", suites.repository(),
+                      "--name", f"strict-header-{attempt}", "--dir", folder)
+            findings = json.loads(Path(folder, "findings.json").read_text(encoding="utf-8"))
+            lines = [f"  - {in_code(row['function']) + ' in ' if row['function'] else ''}"
+                     f"{in_code('native/' + row['source'])} {row['problem']}." for row in findings]
+        except READ_ERRORS:
+            return ["  - Its findings could not be read."]
+    if len(lines) > 10:
+        lines[10:] = [f"  - {len(lines) - 10} more in the log of the job."]
+    advice = f"https://github.com/{suites.repository()}/blob/main/native/README.md#strict-header-check"
+    return [*lines, f"  - [What to do]({advice})"]
 
 
 def windows_vulkan_failures(run_id, attempt):
@@ -169,8 +192,7 @@ def windows_vulkan_failures(run_id, attempt):
                 known.update(found)
     results = [(name, "failed") for name in sorted(failed)] + [(name, "gave no result") for name in sorted(missing)]
     for name, status in results[:10]:
-        display = " ".join(name.split()).replace("`", "'")[:300]
-        lines.append(f"  - `{display}` {status}.")
+        lines.append(f"  - {in_code(name)} {status}.")
     if len(results) > 10:
         lines.append(f"  - {len(results) - 10} more in the Windows Vulkan receipts.")
     lines.extend(f"  - `{problem}`" for problem in sorted(problems) if re.fullmatch(r"[A-Z_]{1,80}", problem))

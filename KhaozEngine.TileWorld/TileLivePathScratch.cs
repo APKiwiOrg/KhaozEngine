@@ -60,9 +60,6 @@ internal sealed unsafe class TileLivePathScratch(bool borrows = false)
         return grows;
     }
 
-    /// <summary>Another search wrote the distances, so none of them counts as clean.</summary>
-    internal void Dirty() => _cleanCells = 0;
-
     internal int FindPaths(TileCollisionMap map, ReadOnlySpan<khaoz_tiles_path_question> questions,
         ReadOnlySpan<khaoz_tiles_tile_coord> goals, Span<khaoz_tiles_path_answer> answers,
         Span<khaoz_tiles_tile_coord> steps, out khaoz_tiles_path_needs needs)

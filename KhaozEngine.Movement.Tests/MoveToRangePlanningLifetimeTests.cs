@@ -23,12 +23,12 @@ public sealed partial class MoveToRangePlanningTests
         using var pool = navigation.CreatePlanningWorkspaces(1);
         var incremental = (IIncrementalRegionPathPlanner)navigation.Planner;
         // Use a caller-owned raw planner for capsule changes. A profile refuses mismatched capsule geometry.
-        var grid = new GridPathPlanner(navigation.Space);
+        var grid = new GridPathPlanner(navigation.Graph.Space);
         using var rawPool = ((IIncrementalRegionPathPlanner)grid).CreateWorkspaces(1, PathQueryBudget.Default);
         var selected = cause == "capsule" ? rawPool : pool;
         if (cause == "capsule") incremental = grid;
         var mover = cause == "capsule"
-            ? new MoveToRange(grid, navigation.Space, (_, _) => true, Follow(selected, 7))
+            ? new MoveToRange(grid, navigation.Graph.Space, (_, _) => true, Follow(selected, 7))
             : new MoveToRange(navigation, Follow(selected, 7));
         MoveState body = At(0.5f);
         HoldPending(mover, body, Far, context);
@@ -121,7 +121,7 @@ public sealed partial class MoveToRangePlanningTests
         var tooLarge = new PathFollowConfig { Planning = planning, Budget = over };
 
         Assert.Throws<ArgumentException>(() => new MoveToRange(navigation, tooLarge, Straight));
-        Assert.Throws<ArgumentException>(() => new PathFollower(navigation.Planner, tooLarge, navigation.Space));
+        Assert.Throws<ArgumentException>(() => new PathFollower(navigation.Planner, tooLarge, navigation.Graph.Space));
         Assert.Equal(0, pool.Waits);
     }
 
@@ -130,7 +130,7 @@ public sealed partial class MoveToRangePlanningTests
     {
         var space = NavSpace.Single(NavGrid.FromWalkable(3, 1, 1f, 0f, 0f, (_, _) => true));
         var grid = new GridPathPlanner(space);
-        var physicalGrid = new GridPathPlanner(Flat(3, 1, Tuning.CapsuleRadius).Space);
+        var physicalGrid = new GridPathPlanner(Flat(3, 1, Tuning.CapsuleRadius).Graph.Space);
         using var pool = ((IIncrementalRegionPathPlanner)physicalGrid).CreateWorkspaces(1, PathQueryBudget.Default);
         Assert.Throws<ArgumentException>("config", () => new PathFollower(grid, Follow(pool, 7), space));
     }
@@ -146,9 +146,9 @@ public sealed partial class MoveToRangePlanningTests
         Assert.Throws<ArgumentException>(() => new GroundPursuit(navigation, config));
         var noRequests = new FixedPath(NavPath.Unreachable);
         Assert.Throws<ArgumentException>(() => new PathFollower(noRequests, config));
-        Assert.Throws<ArgumentException>(() => new MoveToRange(noRequests, navigation.Space, navigation.AllowsSegment, config));
+        Assert.Throws<ArgumentException>(() => new MoveToRange(noRequests, navigation.Graph.Space, navigation.AllowsSegment, config));
         Assert.Throws<ArgumentException>(() => new MoveToRange(navigation.ExcludingAreas(1), config, Straight));
-        Assert.Throws<ArgumentException>(() => new PathFollower(new GridPathPlanner(navigation.Space), config));
+        Assert.Throws<ArgumentException>(() => new PathFollower(new GridPathPlanner(navigation.Graph.Space), config));
 
         pool.Dispose();
         Assert.Throws<ObjectDisposedException>(() => new MoveToRange(navigation, config));

@@ -94,7 +94,7 @@ def configure(native, folder):
     flags = [*re.findall(r"flag (\S+)", (native / "CMakeLists.txt").read_text()), *held.get("FLAGS", "").split()]
     (folder / "compile_commands.json").write_text(json.dumps([{
         "directory": str(folder), "file": os.path.normpath(native / "src" / source), "output": object_of(source),
-        "arguments": [os.environ["CXX"], *flags, "-o", object_of(source), "-c", str(native / "src" / source)],
+        "arguments": [os.environ["CXX"], *flags, *(["-DIN_TESTS"] if "tests/" in source else []), "-o", object_of(source), "-c", str(native / "src" / source)],
     } for source in sources]))
 
 

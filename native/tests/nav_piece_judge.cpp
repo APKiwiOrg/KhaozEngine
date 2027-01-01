@@ -302,7 +302,8 @@ nav::ground_columns whole_map::capture() const {
 nav::map_cut whole_map::cut() const {
     std::vector<nav::cut_body> cut;
     for (std::size_t i = 0; i < bodies.size(); ++i) {
-        cut.push_back({bodies[i]->owner, {}});
+        const auto number = static_cast<uint32_t>(i);
+        cut.push_back({bodies[i]->owner, {}, {0.05F, 240 + number, 4096 + number}});
         cut.back().source.fill(static_cast<uint8_t>(i + 1));
     }
     const auto rows = capture().rows;

@@ -166,7 +166,7 @@ public abstract class ContactTileWaterNavigationBaselineTests(ITestOutputHelper 
         Assert.Equal(profile.MaxDropMetres, navigation.MaxDropMetres);
         Assert.Equal(profile.AllowTerrainDescents, navigation.AllowTerrainDescents);
         if (profile.MaxDropMetres == 0)
-            Assert.DoesNotContain(navigation.Space.Links, link => link.Kind == NavLinkKind.Drop);
+            Assert.DoesNotContain(navigation.Graph.Space.Links, link => link.Kind == NavLinkKind.Drop);
 
         (Vector2 dry, Vector2 wet, bool isShallow) = world switch
         {
@@ -180,7 +180,7 @@ public abstract class ContactTileWaterNavigationBaselineTests(ITestOutputHelper 
         Assert.True(Admits(dry), $"The dry anchor {dry} must admit the ground profile.");
         Assert.Equal(isShallow && mode != WaterTraversalMode.DryOnly, Admits(wet));
 
-        bool Admits(Vector2 anchor) => navigation.Space.Layers.Any(grid =>
+        bool Admits(Vector2 anchor) => navigation.Graph.Space.Layers.Any(grid =>
         {
             var (x, z) = grid.CellOf(anchor.X, anchor.Y);
             return grid.RestingHeightAt(x, z).HasValue;

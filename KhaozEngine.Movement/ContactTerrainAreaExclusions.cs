@@ -10,7 +10,7 @@ internal static class ContactTerrainAreaExclusions
     internal static bool Allows(GroundNavigation navigation, NavLink link)
     {
         var terrain = navigation.Terrain;
-        var space = navigation.Space;
+        var space = navigation.Graph.Space;
         var from = ContactDropProof.Feet(space.Layers[link.FromLayer], link.FromX, link.FromZ);
         var to = ContactDropProof.Feet(space.Layers[link.ToLayer], link.ToX, link.ToZ);
         if (terrain?.Route(link with { Kind = NavLinkKind.Drop }) != ContactDropRoute.Terrain)
@@ -25,7 +25,7 @@ internal static class ContactTerrainAreaExclusions
     internal static uint DeniedAreas(GroundNavigation navigation, PhysicsNavDescentEvidence evidence, NavLink link,
         uint known, NavAreaFootprint[] views)
     {
-        var space = navigation.Space;
+        var space = navigation.Graph.Space;
         var from = ContactDropProof.Feet(space.Layers[link.FromLayer], link.FromX, link.FromZ);
         var to = ContactDropProof.Feet(space.Layers[link.ToLayer], link.ToX, link.ToZ);
         uint denied = ShellAreas(navigation, evidence, from, to) & known;

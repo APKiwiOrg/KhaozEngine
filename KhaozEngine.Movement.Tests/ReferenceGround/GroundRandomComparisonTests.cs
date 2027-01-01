@@ -87,18 +87,19 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
             {
                 Vector3 to = Feet(random);
                 ReferenceRoute point = _reference.Ask(start, to, budget);
-                reached.Add(kind, point.Path, Check(point, view.Ask(view.ToPoint(start, to, budget, false)),
-                    view.Ask(view.ToPoint(start, to, budget, straighten))));
+                reached.Add(kind, point.Path, Check(point, Found(null, to, false), Found(null, to, straighten)));
                 return;
             }
 
             NavGoalRegion goal = Goal(random, kind);
             ReferenceRoute raw = _reference.Ask(start, goal, budget);
-            NavPath expected = Check(raw, view.Ask(view.ToRegion(start, goal, budget, false)),
-                view.Ask(view.ToRegion(start, goal, budget, straighten)));
+            NavPath expected = Check(raw, Found(goal, goal.Anchor, false), Found(goal, goal.Anchor, straighten));
 
             reached.Add(kind, raw.Path, expected);
             foreach (int quota in new[] { 1, 64 }) Sliced(random, start, goal, budget, straighten, quota, expected, label);
+
+            NavNativeRoute Found(NavGoalRegion? region, Vector3 to, bool straight)
+                => view.Map.FindPath(new(start, to, region, budget, straight), MissingBlocks.Close);
 
             NavPath Check(ReferenceRoute judged, NavNativeRoute found, NavNativeRoute final)
             {
@@ -108,7 +109,7 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
                     $"{label}. Opened {found.Expanded} against {judged.Expanded}.");
                 Assert.True(judged.Price == found.Price, $"{label}. Price {found.Price} against {judged.Price}.");
                 NavPath wanted = straighten
-                    ? new ManagedRouteStraightener(new Fixed(judged.Path), view.Space,
+                    ? new ManagedRouteStraightener(new Fixed(judged.Path), view.Graph.Space,
                             (from, to) => ReferenceGround.AllowsSegment(view, from, to))
                         .FindPath(start, default(Vector3), view.AgentRadius, budget)
                     : judged.Path;
@@ -146,7 +147,7 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
         // Feet near a cell of some layer, sometimes between cells, above the floor or outside the map.
         private Vector3 Feet(Random random)
         {
-            NavGrid grid = view.Space.Layers[random.Next(view.Space.Layers.Count)];
+            NavGrid grid = view.Graph.Space.Layers[random.Next(view.Graph.Space.Layers.Count)];
             int x = random.Next(-1, grid.Width + 1), z = random.Next(-1, grid.Height + 1);
             // Sparse maps need most points on a cell with a floor, or nearly every question misses.
             for (int draw = 0; draw < 40 && random.Next(5) != 0 && grid.RestingHeightAt(x, z) is null; draw++)
@@ -166,7 +167,7 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
             float range = (float)random.NextDouble() * 2f;
             if (kind == 4)
             {
-                float extent = view.Space.Layers[0].CellSize + range;
+                float extent = view.Graph.Space.Layers[0].CellSize + range;
                 int strip = random.Next(2);
                 return new NavGoalRegion(target, extent, feet => ((int)MathF.Floor(feet.X) & 1) == strip &&
                     Vector3.Distance(feet, target) <= extent);
@@ -184,7 +185,7 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
         private static void Same(NavPath expected, NavPath actual, string label)
         {
             Assert.True(expected.Status == actual.Status, $"{label} Status {expected.Status} against {actual.Status}.");
-            Assert.True(WaypointBits.Copy(expected).SequenceEqual(WaypointBits.Copy(actual)),
+            Assert.True(WaypointBits.Same(WaypointBits.Copy(expected), WaypointBits.Copy(actual)),
                 $"{label} {string.Join(' ', expected.Waypoints)} against {string.Join(' ', actual.Waypoints)}.");
         }
 

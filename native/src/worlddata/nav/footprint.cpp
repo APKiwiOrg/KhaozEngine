@@ -85,7 +85,7 @@ template <class Columns> uint32_t footprint_request<Columns>::step(uint32_t colu
 }
 
 template <class Columns> uint32_t footprint_request<Columns>::step_columns(uint32_t count) noexcept {
-    const bool full = rule_ == footprint_rule::full;
+    const bool full = rule_ != footprint_rule::exclusions;
     auto x = x_;
     for (uint32_t taken = 1;; ++taken, ++x) {
         const auto column = row_.at(x);
@@ -99,7 +99,7 @@ template <class Columns> uint32_t footprint_request<Columns>::step_columns(uint3
                     x_ = x;
                     return taken - 1;
                 }
-                if (!accepted) {
+                if (!accepted && !(rule_ == footprint_rule::ignore_closed_blocks && row_.closed())) {
                     finish(false);
                     return taken;
                 }

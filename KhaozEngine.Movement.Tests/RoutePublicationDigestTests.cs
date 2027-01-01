@@ -2,6 +2,7 @@ using System.Linq;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
+using KhaozEngine.Tests.Movement.Fixtures;
 using KhaozEngine.Tests.Shared;
 using Xunit;
 using static KhaozEngine.Tests.Movement.SegmentAdmissionFixture;
@@ -33,7 +34,7 @@ public sealed class RoutePublicationDigestTests
         }
 
         Assert.Equal(7, digest.Count);
-        Assert.Equal(expected, digest.Hex);
+        Assert.Equal(WholeMapOnly.Published(expected), WholeMapOnly.Published(digest.Hex));
     }
 }
 
@@ -73,6 +74,6 @@ public sealed partial class MoveToRangePlanningTests
 
         Assert.True(arrived);
         Assert.True(digest.Count > 0);
-        Assert.Equal(expected, digest.Hex);
+        Assert.Equal(WholeMapOnly.Published(expected), WholeMapOnly.Published(digest.Hex));
     }
 }

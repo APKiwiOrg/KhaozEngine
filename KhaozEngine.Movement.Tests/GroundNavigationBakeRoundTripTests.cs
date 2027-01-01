@@ -46,7 +46,7 @@ public class GroundNavigationBakeRoundTripTests
         GroundNavigation fenced = LoadedSeamProfile("stair-fence", out NavLink fencedSeam);
 
         Assert.Contains(openSeam, open.Graph.Links);
-        Assert.Contains(fencedSeam, fenced.Space.Links);
+        Assert.Contains(fencedSeam, fenced.Graph.Space.Links);
         Assert.DoesNotContain(fencedSeam, fenced.Graph.Links);
         Assert.True(open.AllowsSegment(new Vector3(-0.5f, 0.1f, 0f), new Vector3(0.5f, 0.3f, 0f)));
         Assert.False(fenced.AllowsSegment(new Vector3(-0.5f, 0.1f, 0f), new Vector3(0.5f, 0.3f, 0f)));
@@ -367,7 +367,7 @@ public class GroundNavigationBakeRoundTripTests
     {
         Baked baked = Bake(fixture);
         GroundNavigation loaded = LoadOk(baked.File, baked.Expected).GetProfile("tiny");
-        seam = Assert.Single(loaded.Space.Links, link => link.FromX == 0 && link.ToX == 1);
+        seam = Assert.Single(loaded.Graph.Space.Links, link => link.FromX == 0 && link.ToX == 1);
         Assert.Equal(NavLinkKind.Stair, seam.Kind);
         return loaded;
     }

@@ -48,18 +48,18 @@ public class ParallelContactBakeFailureTests
         using (var reference = new SmallStairScene())
         {
             GroundNavigation nav = reference.Build(null);
-            Assert.Equal(2, nav.Space.Layers.Count);
+            Assert.Equal(2, nav.Graph.Space.Layers.Count);
             // Faults straddle the layer boundary in adjacent bands at every tested degree. Holding the first
             // row for a fault near the final row made the wait depend on nearly the whole edge phase.
             // The left deck permits the full lift that MovingFrom targets. The right floor sits under the slab.
             (int x, int z) earlier = DirectedEdges(nav, 0, 3).Last(edge => edge.x == 0);
             (int x, int z) later = DirectedEdges(nav, 1, 2).First();
-            Assert.Equal(nav.Space.Layers[0].Height - 1, earlier.z);
+            Assert.Equal(nav.Graph.Space.Layers[0].Height - 1, earlier.z);
             Assert.Equal(0, later.z);
-            AssertAdjacentBands(nav.Space.Layers.Sum(layer => layer.Height), nav.Space.Layers[0].Height, earlier.z,
-                nav.Space.Layers[0].Height + later.z);
-            faults.Earlier = MovingFrom(nav.Space.Layers[0], earlier.x, earlier.z, -Vector2.UnitY);
-            faults.Later = MovingFrom(nav.Space.Layers[1], later.x, later.z, Vector2.UnitY);
+            AssertAdjacentBands(nav.Graph.Space.Layers.Sum(layer => layer.Height), nav.Graph.Space.Layers[0].Height, earlier.z,
+                nav.Graph.Space.Layers[0].Height + later.z);
+            faults.Earlier = MovingFrom(nav.Graph.Space.Layers[0], earlier.x, earlier.z, -Vector2.UnitY);
+            faults.Later = MovingFrom(nav.Graph.Space.Layers[1], later.x, later.z, Vector2.UnitY);
         }
         AssertSerialFailureWins(faults);
     }
@@ -76,16 +76,16 @@ public class ParallelContactBakeFailureTests
         {
             GroundNavigation nav = reference.Build(null);
             // Links whose start and heading no same-layer edge shares, so only the link proof reaches the fault.
-            List<int> unique = [.. Enumerable.Range(0, nav.Space.Links.Count).Where(index =>
+            List<int> unique = [.. Enumerable.Range(0, nav.Graph.Space.Links.Count).Where(index =>
             {
-                NavLink link = nav.Space.Links[index];
+                NavLink link = nav.Graph.Space.Links[index];
                 return nav.Graph.Links.Contains(link) &&
-                    !nav.Space.Layers[link.FromLayer].IsPassable(link.ToX, link.ToZ, 0f);
+                    !nav.Graph.Space.Layers[link.FromLayer].IsPassable(link.ToX, link.ToZ, 0f);
             })];
             Assert.True(unique.Count >= 2);
-            Assert.True(unique[0] < nav.Space.Links.Count / 2 && unique[^1] >= nav.Space.Links.Count / 2);
-            faults.Earlier = LinkFrom(nav, nav.Space.Links[unique[0]]);
-            faults.Later = LinkFrom(nav, nav.Space.Links[unique[^1]]);
+            Assert.True(unique[0] < nav.Graph.Space.Links.Count / 2 && unique[^1] >= nav.Graph.Space.Links.Count / 2);
+            faults.Earlier = LinkFrom(nav, nav.Graph.Space.Links[unique[0]]);
+            faults.Later = LinkFrom(nav, nav.Graph.Space.Links[unique[^1]]);
         }
         AssertSerialFailureWins(faults);
     }
@@ -338,7 +338,7 @@ public class ParallelContactBakeFailureTests
 
     static Func<Vector3, Vector3, bool> LinkFrom(GroundNavigation nav, NavLink link)
     {
-        NavGrid from = nav.Space.Layers[link.FromLayer], to = nav.Space.Layers[link.ToLayer];
+        NavGrid from = nav.Graph.Space.Layers[link.FromLayer], to = nav.Graph.Space.Layers[link.ToLayer];
         return MovingFrom(from, link.FromX, link.FromZ,
             Vector2.Normalize(to.CellCenter(link.ToX, link.ToZ) - from.CellCenter(link.FromX, link.FromZ)));
     }

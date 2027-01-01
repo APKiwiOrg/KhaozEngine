@@ -34,7 +34,7 @@ public class ContactDropFootprintTests
         var tuning = ContactDropFixture.Tuning;
         var ground = new NavAreaFootprint(columns, options, tuning, new(0, 1));
         Vector3 from = new(-0.25f, 4, 0), to = new(fault == "off-grid" ? 1.4f : 0.25f, 0, 0);
-        Assert.False(new NavDropFootprint(ground, tuning, from, to, 6).Certify());
+        Assert.False(new NavDropFootprint(tuning, from, to, 6).Certify(ground));
     }
 
     [Fact]
@@ -42,8 +42,8 @@ public class ContactDropFootprintTests
     {
         using var fixture = new ContactDropFixture();
         var ground = new NavAreaFootprint(fixture.Capture.Columns, ContactDropFixture.Options, ContactDropFixture.Tuning, default);
-        var corridor = new NavDropFootprint(ground, ContactDropFixture.Tuning, new(-0.25f, 4, 0), new(0.25f, 0, 0), 6);
-        Assert.True(corridor.Certify());
+        var corridor = new NavDropFootprint(ContactDropFixture.Tuning, new(-0.25f, 4, 0), new(0.25f, 0, 0), 6);
+        Assert.True(corridor.Certify(ground));
         Assert.True(corridor.Contains(new(0.25f, 3, 0)));
         Assert.False(ground.Accepts(new(0.25f, 3, 0)));
         Assert.False(corridor.Contains(new(0.25f, -3, 0)));
@@ -55,8 +55,8 @@ public class ContactDropFootprintTests
     {
         using var fixture = new ContactDropFixture(6);
         var ground = new NavAreaFootprint(fixture.Capture.Columns, ContactDropFixture.Options, ContactDropFixture.Tuning, default);
-        var corridor = new NavDropFootprint(ground, ContactDropFixture.Tuning, new(-0.25f, 6, 0), new(0.25f, 0, 0), 6);
-        Assert.True(corridor.Certify());
+        var corridor = new NavDropFootprint(ContactDropFixture.Tuning, new(-0.25f, 6, 0), new(0.25f, 0, 0), 6);
+        Assert.True(corridor.Certify(ground));
         MovementBoundary boundary = corridor.Compose(MovementBoundary.Rectangle(-20, -20, 20, 20), fixture.Context.NavigationFrame);
         Vector3 start = new(0.25f, 0.85f, 0), proposed = new(0.25f, 0.65f, 0), supported = new(0.25f, 0.75f, 0);
         Assert.Equal(MovementAvailability.Known, boundary.ProveSegment(start, proposed - start, proposed, out bool query));

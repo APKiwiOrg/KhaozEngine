@@ -11,8 +11,9 @@ import subprocess
 import sys
 import tempfile
 
-from native_object_policy import (CACHE_JOBS, COMPARE_JOB, EQUAL_STEP, FINDING, KEPT_CACHE_ENTRIES, LIBRARY_RUNS,
-                                  LINUX_RIDS, SANITIZER_CACHE_PREFIX, SHADER_CACHE_PREFIXES, SWITCH_LABEL, cache_prefix,
+from native_object_policy import (CACHE_JOBS, COMPARE_JOB, COMPARED_RIDS, EQUAL_STEP, FINDING, KEPT_CACHE_ENTRIES,
+                                  LIBRARY_RUNS, LINUX_RIDS, MAC_RID, SANITIZER_CACHE_PREFIX, SHADER_CACHE_PREFIXES,
+                                  SWITCH_LABEL, cache_prefix,
                                   library_runs, names)
 
 STATUSES = ("equal", "different", "no-partner", "unreadable")
@@ -46,7 +47,8 @@ def checked_finding(path, rid, head):
         raise ValueError(f"The {rid} finding has unexpected fields")
     if record["rid"] != rid or record["commit"] != head or record["status"] not in STATUSES:
         raise ValueError(f"The {rid} finding does not describe the {rid} library of {head}")
-    asset = re.compile(rf"(lib|symbols)/{rid}/[A-Za-z0-9._/-]+")
+    asset = (re.compile(rf"objects/{rid}/[A-Za-z0-9._+/-]+\.o") if rid == MAC_RID
+             else re.compile(rf"(lib|symbols)/{rid}/[A-Za-z0-9._/-]+"))
     differences = record["differences"]
     if (not isinstance(differences, list) or len(differences) > 32 or bool(differences) != (record["status"] == "different")
             or not all(isinstance(name, str) and asset.fullmatch(name) and ".." not in name for name in differences)):
@@ -62,7 +64,7 @@ def checked_finding(path, rid, head):
 
 def read_findings(folder, head, problems):
     findings = {}
-    for rid in LINUX_RIDS:
+    for rid in COMPARED_RIDS:
         for path in folder.rglob(f"{FINDING}-{rid}.json"):
             try:
                 findings[rid] = checked_finding(path, rid, head)
@@ -81,21 +83,25 @@ def cached_entries():
     return [entry for entry in entries if entry["ref"] == MAIN_REF]
 
 
-def cache_deletions(entries, differing, ended):
+def cache_deletions(entries, differing, ended, problems):
     suffix = r"[0-9a-f]{64}-[0-9]+"
     families = {cache_prefix(job, rid): (suffix, rid) for job in CACHE_JOBS for rid in LINUX_RIDS}
+    families[cache_prefix("build", MAC_RID)] = (suffix, MAC_RID)
     families.update(dict.fromkeys(SHADER_CACHE_PREFIXES, (suffix, None)))
     families[SANITIZER_CACHE_PREFIX] = (r"[0-9]+", None)
-    cutoff = datetime.fromisoformat(ended) if differing else None
     deletes = []
     for prefix, (suffix, rid) in families.items():
         key = re.compile(re.escape(prefix) + suffix)
-        matching = [(datetime.fromisoformat(entry["created_at"]), entry["id"])
-                    for entry in entries if key.fullmatch(entry["key"])]
-        if rid in differing:
-            deletes.extend(identifier for created, identifier in matching if created <= cutoff)
-        else:
-            deletes.extend(identifier for _, identifier in sorted(matching, reverse=True)[KEPT_CACHE_ENTRIES:])
+        try:
+            matching = [(datetime.fromisoformat(entry["created_at"]), entry["id"])
+                        for entry in entries if key.fullmatch(entry["key"])]
+            if rid in differing:
+                cutoff = datetime.fromisoformat(ended)
+                deletes.extend(identifier for created, identifier in matching if created <= cutoff)
+            else:
+                deletes.extend(identifier for _, identifier in sorted(matching, reverse=True)[KEPT_CACHE_ENTRIES:])
+        except (ValueError, TypeError, KeyError) as error:
+            problems.append(f"Could not plan cache deletions for {prefix}: {error}")
     return deletes
 
 
@@ -120,7 +126,7 @@ def trim_caches(differing, ended, problems):
             else:
                 print(f"native-object-report: {message}", file=sys.stderr)
             return
-        deletes = cache_deletions(entries, differing, ended)
+        deletes = cache_deletions(entries, differing, ended, problems)
     except (subprocess.CalledProcessError, OSError, ValueError, TypeError, KeyError) as error:
         problems.append(f"Could not trim the caches: {error}")
         return
@@ -138,7 +144,7 @@ def last_equal_commit(rid, run_id):
             continue
         for job in api(f"actions/runs/{int(run['id'])}/jobs?per_page=100")["jobs"]:
             if job["name"] == f"{COMPARE_JOB}{rid}" and any(
-                    step["name"] == EQUAL_STEP and step["conclusion"] == "success" for step in job["steps"]):
+                    step["name"] == EQUAL_STEP and step["conclusion"] == "success" for step in job.get("steps", [])):
                 return run["head_sha"]
     return None
 

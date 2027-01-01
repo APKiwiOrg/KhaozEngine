@@ -296,20 +296,27 @@ class CheckpointIdentity(unittest.TestCase):
 
     @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
     def test_precompiled_header_commands_and_contents_count(self):
-        linked = LinkedBuild(self.root)
-        linked.configure()
-        first = linked.identity()
-        write_tree(linked.source, {"src/map/CMakeLists.txt":
-                                   'target_precompile_headers(khaoz_native_physics_objects PRIVATE '
-                                   '"${PROJECT_SOURCE_DIR}/include/preamble.hpp")\n',
-                                   "include/preamble.hpp": "#pragma once\n"})
-        linked.configure()
-        linked.compile()
-        with_pch = linked.identity()
-        self.assertNotEqual(first, with_pch)
-        self.assertGreater(CHECK(linked.build, linked.source), 0)
-        write_tree(linked.source, {"include/preamble.hpp": "#pragma once\n#define VALUE 2\n"})
-        self.assertNotEqual(with_pch, linked.identity())
+        header = 'target_precompile_headers({} PRIVATE "${{PROJECT_SOURCE_DIR}}/include/preamble.hpp")\n'
+        helper = "khaoz_native_physics_objects_header_1"
+        for name, setting in (
+                ("its own", header.format("khaoz_native_physics_objects")),
+                ("of a helper target", 'file(WRITE "${CMAKE_BINARY_DIR}/empty.cpp" "")\n'
+                 f'add_library({helper} OBJECT "${{CMAKE_BINARY_DIR}}/empty.cpp")\n' + header.format(helper)
+                 + f'set_target_properties({helper} PROPERTIES EXPORT_COMPILE_COMMANDS ON)\n'
+                 + 'target_compile_options(khaoz_native_physics_objects PRIVATE -include '
+                 f'"${{CMAKE_CURRENT_BINARY_DIR}}/CMakeFiles/{helper}.dir/cmake_pch.hxx")\n')):
+            with self.subTest(name):
+                linked = LinkedBuild(self.root / name.replace(" ", "-"))
+                linked.configure()
+                first = linked.identity()
+                write_tree(linked.source, {"src/map/CMakeLists.txt": setting, "include/preamble.hpp": "#pragma once\n"})
+                linked.configure()
+                linked.compile()
+                with_pch = linked.identity()
+                self.assertNotEqual(first, with_pch)
+                self.assertGreater(CHECK(linked.build, linked.source), 0)
+                write_tree(linked.source, {"include/preamble.hpp": "#pragma once\n#define VALUE 2\n"})
+                self.assertNotEqual(with_pch, linked.identity())
 
     def test_a_precompiled_header_counts_by_each_name_that_cmake_gives_its_source(self):
         known, first = self.known()

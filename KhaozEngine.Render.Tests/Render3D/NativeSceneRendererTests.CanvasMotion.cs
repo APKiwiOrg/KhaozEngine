@@ -120,7 +120,8 @@ public sealed partial class NativeSceneRendererTests
         foreach (SamplerMode sampler in new[] { SamplerMode.Point, SamplerMode.Linear })
         {
             CheckSprite(sampler, pattern, new(3, 5, 14, 12), new(0, 0, 1, 1), Color.White, supported: true);
-            CheckSprite(sampler, pattern, new(3.5f, 5.5f, 14, 12), new(0, 0, 1, 1), Color.White, supported: true);
+            // An exact half lets each driver pick the texel and the edge pixel.
+            CheckSprite(sampler, pattern, new(3.4f, 5.6f, 14, 12), new(0, 0, 1, 1), Color.White, supported: true);
             CheckSprite(sampler, surface.White, new(3.25f, 5.7f, 14.5f, 12.1f), new(0, 0, 1, 1), Color.White, supported: true);
             CheckSprite(sampler, pattern, new(3, 5, 14, 12), new(-.5f, -.25f, 1.25f, 1.5f), Color.White, supported: false);
             CheckSprite(sampler, surface.White, new(3, 5, 14, 12), new(0, 0, 1, 1), new Color(2, 1, 1, .5f), supported: false);

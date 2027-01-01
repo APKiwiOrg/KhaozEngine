@@ -528,6 +528,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Beside the way of a drop a square relies on the blocks within twice the radius of the body that takes it. Wide
     bodies can rely on more blocks than before.
   - No public managed type uses them yet.
+- A body that is nearer to an edge than its radius, or a little beyond it, finds its way back. `MoveToRange` answered
+  `Unreachable` there on every tick, and the body stayed for good after a push, a `Reset`, a root or a goal that moved
+  during its run for the edge. Its route now begins with the nearest stand that a straight way leads to.
+  - A start that was admitted keeps its route. `AllowsSegment` and `FindStands` keep their answers, and `GroundPursuit`
+    still refuses a charge from there, now with `GroundPursuitDetail.InvalidEntry`.
+  - A ledge that is narrower than the body still answers `Unreachable`.
+  - `KHAOZ_NAV_VERDICT_BACK` names such a start and `KHAOZ_NAV_SEGMENT_BACK` is the rule for its steps.
 - `PathFollower` gives no direction where it gave one that is not a number: when the point that it follows lies exactly
   above or below the feet, as a waypoint on the next floor or a partial route that ends right below its goal.
 - `GroundPursuitDetail` has two new members at its end, `MapNotLoaded` and `MapChanged`, for maps that are loaded in

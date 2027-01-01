@@ -1,0 +1,188 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using KhaozEngine.Locomotion;
+using KhaozEngine.Movement;
+using KhaozEngine.Navigation;
+using KhaozEngine.Tests.Movement.Fixtures;
+using Xunit;
+
+namespace KhaozEngine.Tests.Movement;
+
+/// <summary>Bodies that the live controller holds near an edge, where no stand admits them.</summary>
+public sealed class GroundWayBackTests
+{
+    private static readonly RouteApproachOptions Stalls = new() { Stall = new(8, 0.01f) };
+    private static readonly RouteApproachOptions Creature = new()
+    {
+        CarryThroughStraightRuns = true,
+        StraightenRoutes = true,
+        Stall = new(8, 0.01f),
+    };
+
+    private static Vector3 OnTheLedge => new(-1.125f, EdgeScene.Top, -1.125f);
+
+    private static Vector3 OnTheFloor => new(1.125f, 0f, -0.375f);
+
+    [Theory]
+    [InlineData(LedgeShape.Straight, false, false)]
+    [InlineData(LedgeShape.Straight, false, true)]
+    [InlineData(LedgeShape.Straight, true, false)]
+    [InlineData(LedgeShape.OuterCorner, false, false)]
+    [InlineData(LedgeShape.OuterCorner, true, false)]
+    [InlineData(LedgeShape.InnerCorner, false, false)]
+    [InlineData(LedgeShape.InnerCorner, true, false)]
+    [InlineData(LedgeShape.BesideAWall, false, false)]
+    [InlineData(LedgeShape.BesideAWall, false, true)]
+    [InlineData(LedgeShape.BesideAWall, true, false)]
+    public void FromEachMillimetreNearAnEdgeABodyComesBackAndGoesOn(LedgeShape shape, bool legacy, bool drops)
+    {
+        using var scene = new EdgeScene(shape, legacy, drops);
+        int held = 0;
+        for (int at = -200; at <= 200; at++)
+        {
+            (float x, float z) = Place(shape, at);
+            if (scene.Settled(x, z) is not { } body) continue;
+            Vector3 feet = scene.Feet(body);
+            if (scene.Whole.AllowsSegment(feet, feet)) continue;
+            held++;
+            Vector3 goal = drops && at % 2 == 0 ? OnTheFloor : OnTheLedge;
+            RouteApproachOptions options = at % 3 == 0 ? Creature : Stalls;
+            // From the stand on the way is an ordinary one, so only some bodies go to its end.
+            bool onlyBack = at % 5 != 0;
+            List<WalkTick> whole = ComesBack(scene, scene.Whole, body, goal, options, onlyBack);
+            if (at % 4 == 0)
+                PiecesWalk.Same(whole, ComesBack(scene, scene.Pieces.Navigation, body, goal, options, onlyBack));
+        }
+        Assert.InRange(held, 150, 401);
+    }
+
+    // From 0.2 m before the edge to 0.2 m beyond it, and beside that somewhere else on each millimetre.
+    private static (float X, float Z) Place(LedgeShape shape, int at)
+    {
+        float beyond = at / 1000f, aside = (at + 200) * 37 % 250 / 1000f;
+        return shape switch
+        {
+            LedgeShape.OuterCorner => (beyond, aside - 0.2f),
+            LedgeShape.InnerCorner => (beyond, 0.05f - aside),
+            LedgeShape.BesideAWall => (beyond, EdgeScene.Wall - 0.201f - aside / 4f),
+            _ => (beyond, aside),
+        };
+    }
+
+    private static List<WalkTick> ComesBack(EdgeScene scene, GroundNavigation map, in MoveState body, Vector3 goal,
+        RouteApproachOptions options, bool onlyBack)
+    {
+        PiecesWalk walk = scene.Walk(map, body, goal, options);
+        var ticks = new List<WalkTick>();
+        Vector3? place = map.Map.WayBack(walk.Feet);
+        Assert.True(place is not null, $"No way back from {walk.Feet}.");
+        float away = Away(walk.Feet, place!.Value);
+        while (ticks.Count < 240 && (ticks.Count == 0 || ticks[^1].Status != RangeMoveStatus.InRange))
+        {
+            ticks.Add(walk.Tick());
+            if (onlyBack && map.AllowsSegment(walk.Feet, walk.Feet)) return ticks;
+            if (place is not { } back) continue;
+            float now = Away(walk.Feet, back);
+            Assert.True(now <= away, $"From {scene.Feet(body)} the body went away from {back} at {walk.Feet}.");
+            (away, place) = (now, map.Map.WayBack(walk.Feet));
+            Assert.True(place is null || place == back, $"From {scene.Feet(body)} the place changed to {place} at {walk.Feet}.");
+        }
+        Assert.True(ticks[^1].Status == RangeMoveStatus.InRange,
+            $"From {scene.Feet(body)} the body ended with {ticks[^1].Status} at {walk.Feet}.");
+        Assert.Equal(goal.Y, walk.Feet.Y, 2);
+        return ticks;
+    }
+
+    private static float Away(Vector3 feet, Vector3 place) => Vector2.Distance(new(feet.X, feet.Z), new(place.X, place.Z));
+
+    [Fact]
+    public void OnALedgeThatIsNarrowerThanTheBodyNoRouteBegins()
+    {
+        using var scene = new EdgeScene(LedgeShape.Narrow);
+        foreach (float x in new[] { -0.3f, -0.15f, 0f, 0.05f })
+        {
+            MoveState body = Assert.NotNull(scene.Settled(x, 0.1f));
+            foreach (GroundNavigation map in new[] { scene.Whole, scene.Pieces.Navigation })
+            {
+                PiecesWalk walk = scene.Walk(map, body, OnTheFloor);
+                Assert.Equal(RangeMoveStatus.Unreachable, walk.Tick().Status);
+                Assert.Equal(body.Position, walk.Body.Position);
+            }
+        }
+    }
+
+    [Fact]
+    public void TheBlockOfThePlaceIsWaitedForAndAClosedOneEndsTheWay()
+    {
+        using var scene = new EdgeScene(LedgeShape.Straight);
+        MoveState body = Assert.NotNull(scene.Settled(0.05f, 0.1f));
+        List<WalkTick> whole = scene.Walk(scene.Whole, body, OnTheLedge).Go(240);
+        NavBlockPlace place = scene.Pieces.BlockAt(new(-0.375f, EdgeScene.Top, 0.125f));
+        Assert.NotEqual(place, scene.Pieces.BlockAt(scene.Feet(body)));
+        scene.Pieces.Unload(place);
+
+        PiecesWalk closed = scene.Walk(scene.Pieces.Navigation, body, OnTheLedge, new() { GoesWithoutMissingBlocks = true });
+        Assert.Equal(RangeMoveStatus.Unreachable, closed.Tick().Status);
+        PiecesWalk walk = scene.Walk(scene.Pieces.Navigation, body, OnTheLedge);
+        for (int tick = 0; tick < 5; tick++) Assert.Equal(RangeMoveStatus.WaitingForPath, walk.Tick().Status);
+        Assert.Equal(body.Position, walk.Body.Position);
+        while (scene.Pieces.LoadWanted() > 0) walk.Tick();
+        List<WalkTick> after = walk.Go(240);
+        Assert.Equal(RangeMoveStatus.InRange, after[^1].Status);
+        Assert.InRange(after.Count, whole.Count - 1, whole.Count + 1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABodyThatIsPushedToTheEdgeOnItsRouteGoesBackAndOn(bool pieces)
+    {
+        using var scene = new EdgeScene(LedgeShape.Straight);
+        GroundNavigation map = pieces ? scene.Pieces.Navigation : scene.Whole;
+        Vector3 goal = new(-0.375f, EdgeScene.Top, -1.125f);
+        for (int pushed = 1; pushed < 12; pushed++)
+        {
+            MoveState body = Assert.NotNull(scene.Settled(-0.375f, 1.125f));
+            PiecesWalk walk = scene.Walk(map, body, goal, Stalls);
+            for (int tick = 0; tick < pushed; tick++) Assert.Equal(RangeMoveStatus.Following, walk.Tick().Status);
+            walk.Body = Assert.NotNull(scene.Settled(0.08f, walk.Feet.Z));
+            Assert.NotNull(map.Map.WayBack(walk.Feet));
+            Assert.Equal(RangeMoveStatus.InRange, walk.Go(240)[^1].Status);
+        }
+    }
+
+    [Fact]
+    public void ARootedBodyKeepsItsPlaceAndGoesBackWhenTheRootEnds()
+    {
+        using var scene = new EdgeScene(LedgeShape.Straight);
+        MoveState body = Assert.NotNull(scene.Settled(0.05f, 0.1f));
+        PiecesWalk walk = scene.Walk(scene.Whole, body with { SpeedScale = 0f }, OnTheLedge, Stalls);
+        for (int tick = 0; tick < 30; tick++) Assert.Equal(RangeMoveStatus.Following, walk.Tick().Status);
+        Assert.Equal(body.Position, walk.Body.Position);
+        walk.Body = walk.Body with { SpeedScale = 1f };
+        Assert.Equal(RangeMoveStatus.InRange, walk.Go(240)[^1].Status);
+    }
+
+    [Fact]
+    public void NobodyMayStandOrBeginAChargeWhereABodyOnlyGoesBack()
+    {
+        using var scene = new EdgeScene(LedgeShape.Straight);
+        MoveState body = Assert.NotNull(scene.Settled(0.05f, 0.1f));
+        Vector3 feet = scene.Feet(body), stand = Assert.NotNull(scene.Whole.Map.WayBack(feet));
+        foreach (GroundNavigation map in new[] { scene.Whole, scene.Pieces.Navigation })
+        {
+            Assert.False(map.AllowsSegment(feet, feet));
+            Assert.False(map.AllowsSegment(feet, stand));
+            Assert.True(map.Map.AllowsStepBack(feet, stand));
+            var stands = new List<Vector3>();
+            map.Map.FindStands(feet, 0.3f, stands);
+            Assert.DoesNotContain(stands, at => at.X > -0.2f && at.Y > 1f);
+            GroundPursuitResult charge = new GroundPursuit(map).Admit(body, scene.Tuning,
+                ReachTarget.Point(OnTheLedge + Vector3.UnitY * scene.Tuning.CapsuleHalfHeight), new(5f, 5f, 0.01f),
+                scene.Context);
+            Assert.Equal(GroundPursuitStatus.NoPath, charge.Status);
+            Assert.Equal(GroundPursuitDetail.InvalidEntry, charge.Detail);
+        }
+    }
+}

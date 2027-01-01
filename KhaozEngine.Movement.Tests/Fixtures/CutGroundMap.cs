@@ -69,6 +69,10 @@ internal sealed class CutGroundMap : GroundMap
 
     internal override bool AllowsSegment(Vector3 from, Vector3 to) => _map.Value.AllowsSegment(from, to);
 
+    internal override Vector3? WayBack(Vector3 feet) => _map.Value.WayBack(feet);
+
+    internal override bool AllowsStepBack(Vector3 from, Vector3 to) => _map.Value.AllowsStepBack(from, to);
+
     internal override bool SharesStart(Vector3 first, Vector3 second) => _map.Value.SharesStart(first, second);
 
     internal override bool WaitsFor(Vector3 from, Vector3 to) => _map.Value.WaitsFor(from, to);

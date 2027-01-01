@@ -44,13 +44,17 @@ internal sealed class GroundPathMap : GroundMap
 
     internal override bool AllowsSegment(Vector3 from, Vector3 to) => View.AllowsWalk(from, to);
 
+    internal override Vector3? WayBack(Vector3 feet) => View.WayBack(feet);
+
+    internal override bool AllowsStepBack(Vector3 from, Vector3 to) => View.AllowsStepBack(from, to);
+
     internal override bool CanWait => true;
 
     internal override bool WaitsFor(Vector3 from, Vector3 to)
     {
-        View.AllowsWalk(from, to, out NavBlockPlace? missing);
-        if (missing is { } place) World.Want(place);
-        return missing is not null;
+        if (View.MissingFor(from, to) is not { } place) return false;
+        World.Want(place);
+        return true;
     }
 
     internal override PathPlanRequest Request(GroundPlanner planner, in GroundQuestion question)
@@ -89,8 +93,8 @@ internal sealed class GroundPathMap : GroundMap
             return NavNativeQuery.ToPoint(question.Start, question.Point, _radius, question.Budget, question.Straighten);
         if (NavNativeQuery.TryToReach(question.Start, region, _radius, question.Budget, question.Straighten,
             out NavNativeQuery reach)) return reach;
-        // Without a place to stand at the start there is no route, and the caller's function is not asked.
-        if (!View.Stands(question.Start, out missing)) return NavNativeQuery.ToCells(reach, [], 0);
+        // Without a start there is no route, and the caller's function is not asked.
+        if (!View.StartsRoute(question.Start, out missing)) return NavNativeQuery.ToCells(reach, [], 0);
         khaoz_nav_cell[] cells = RentCells(region.Anchor, region.HorizontalExtent, null, out int count, out missing, out _);
         int chosen = 0;
         bool transferred = false;

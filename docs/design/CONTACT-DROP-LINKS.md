@@ -158,9 +158,9 @@ Supported preparation is reversible, including Align, rooted holds and launch-pr
 Before issuing departure, the host reconsiders actual current range membership and refreshes due goal drift through
 the follower's single query site, even inside cooldown. Membership or a replacement without that Drop releases its
 untraversed preparation without calling `CompleteDrop()`. An unchanged Drop retains its prepared state and preview.
-A refreshed Drop keeps the ordinary cooldown and locks normally. Refresh requires ordinary raw admission at the
-actual supported pose. A prefix outside that admission can return Unreachable and cancel preparation, without
-borrowing the old source node as a substitute query origin. Each tick queries at most once. The first command
+A refreshed Drop keeps the ordinary cooldown and locks normally. A refresh from a place near the edge that no stand admits begins with the
+[way back from the edge](../../KhaozEngine.Movement/README.md#back-from-an-edge). Without one it returns Unreachable and
+cancels preparation. It never borrows the old source node as a substitute query origin. Each tick queries at most once. The first command
 whose proved step enters certified descent, including steep sliding or a same-tick fall and landing, commits the
 transition through the supported lower fringe until terminal Hold. Unsupported
 ticks never replan or retarget that flight, even when the latest goal contains the airborne body.

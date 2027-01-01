@@ -74,7 +74,8 @@ Suspension pauses work: the mover returns `Suspended` at zero motion and leaves 
 request in place with `PlanningPending` still true. A route that completes on a later slice waits for
 the next tick that processes it. Feet inside range arrive and drop it. Otherwise the mover adopts it
 if the feet are bit-identical to the query start or still resolve to the same admitted start node,
-and plans again from the current feet if not. A tick that processes a target shape or range change
+and plans again from the current feet if not. Feet that go [back from an edge](#back-from-an-edge) resolve to the
+stand that they go to. A tick that processes a target shape or range change
 cancels the old request, and returning `InRange` also drops it. If the capsule no longer matches the
 navigation profile, the tick refuses it before any cancellation, so reset the old mover and use a
 compatible profile.
@@ -128,6 +129,8 @@ Ready always supplies a finite nonzero unit `Direction` and positive finite rema
 NoPath, TooLong and UnsupportedState refuse or terminate. `GroundPursuitDetail` distinguishes partial,
 unreachable, excluded-area, non-walk, empty, invalid endpoint, invalid entry and unusable direction routes, a map that is
 not loaded where the route needs it, plus unsupported state and profile diagnostics. Malformed parameters remain BCL exceptions.
+Nobody begins a charge from a place near an edge where a body can only go back. Admission refuses it with `NoPath` and
+`InvalidEntry`.
 
 Call `Tick(in MoveState, in MoveTuning, ReachTarget? target, float dt, GroundMoveContext)` from the authoritative
 game tick. It checks the current target's exact reach before route following. It replans on target drift, corridor
@@ -553,12 +556,12 @@ From about half the body's height on it can stop on a waypoint until they come n
   with a last look at its route. Until then a change makes the mover plan again or wait with `WaitingForPath`, and one
   that only stands at the edge holds nothing. From then on the map may change as it likes: the run and the fall go as
   the preview proved them or are given up, and the held blocks tell the landing. The hold begins with the run and not
-  when the body leaves the ground, because from the first step of the run on no route begins where the body stands, on
-  a whole map either. It ends on the landing, with `Reset`, with another route, with the path world and when the body
+  when the body leaves the ground, because from the first step of the run on the body could only go back. It ends on
+  the landing, with `Reset`, with another route, with the path world and when the body
   swims. On the ground it also ends with every tick that does not go on in the run: the body stalls, jumps or commits
   to another movement, the water gives no answer, or the tick throws. When that leaves the body as it was, the run takes
   a new hold and goes on while the route is still current. Otherwise it is given up, and the mover plans from where the
-  body stands, which beside the edge can end in `Unreachable`. The loader waits for what falling bodies
+  body stands, near the edge with the way [back from it](#back-from-an-edge) first. The loader waits for what falling bodies
   hold once their old blocks fill the budget. So a host that stops ticking a mover on its way down calls `Reset` or lets
   go of the mover.
 - A route down a slope, which the blocks can hold all the same, is refused with `UnsupportedTransition`.
@@ -623,8 +626,8 @@ without acknowledging an untraversed Drop. Refresh uses the follower's single qu
 result's ordinary cooldown. A replacement without that Drop releases its preparation. The first command that
 enters certified descent commits the transition, including steep sliding. Its source and landing remain fixed
 through the supported lower fringe until terminal Hold. Refresh still requires ordinary raw admission at the
-actual supported pose. A prefix outside that admission can return Unreachable and cancel preparation. It never
-borrows the old source node as a substitute query origin.
+actual supported pose or a way [back from an edge](#back-from-an-edge). A prefix with neither can return Unreachable and
+cancel preparation. It never borrows the old source node as a substitute query origin.
 See [Contact Drop links](../docs/design/CONTACT-DROP-LINKS.md) for costs, follower acknowledgement and storage reasons.
 
 ### Parallel contact bake
@@ -1314,6 +1317,35 @@ when the follower reaches its old terminal outside current range, using the conf
 layer checks. Physics rebasing need not produce the waypoint's exact coordinates.
 A fresh Complete result already terminal when queried keeps the ordinary cooldown, including after
 replacing a stale route, so an unchanged no-progress start-cell result cannot query again every tick.
+
+#### Back from an edge
+
+The live controller holds a body whose middle is nearer to an edge than its radius, or a little beyond it. Nobody may
+stand there, because the footprint reaches over the hole. The same holds a little behind that, up to the first cell on
+whose middle a body can stand. A route from such a place begins with the nearest stand to
+which the body can go back in a straight line, and goes on like the route of a body on that stand. This is so after a
+push, a `Reset`, a root and a goal that moves during the run for an edge. A body that is pushed there on its way plans
+anew on the first step that is refused.
+
+- The stand is the centre of an accepted cell on the level of the body. Along each axis it lies at most two radii and one
+  and a half columns away. At an inner corner it is on the nearer side, and at an outer corner diagonally inside.
+- The captured columns check the way. Each column that the footprint touches holds ground for the body or is a hole. An
+  empty column is a hole, because the steep side of a cliff leaves its columns empty. A column with ground farther
+  below is one when the space over that ground is free up to over the head of the body. So nobody goes back whose
+  middle is over ground under an overhang that ends below the edge.
+- What already blocks a part of the footprint, such as the column of a wall beside the edge, may not come nearer. There
+  is no way through a wall, a closed area or a block that is closed for not being loaded, none up more than one step,
+  and none over a gap that the footprint does not reach across.
+- Where the columns of a cell on the way have room for the body and the bake accepted no stand, something hides that no
+  column shows, such as a wall thinner than a column. No way leads through that cell. A thin wall right beside the edge
+  can leave no such cell. The live shapes then stop the body. The mover keeps `Following` there as at any other
+  obstacle, and `RouteApproachOptions.Stall` ends it with `Blocked`.
+- No step ends farther from the stand than it began. A missing block on the way is waited for like any other.
+- Without such a stand the answer stays `Unreachable`, as on a ledge that is narrower than the body. It also stays when
+  no route leads from the stand to the goal. The body then keeps its place.
+- A start that is refused for another reason, close to a wall or in a narrow gap, stays refused. Only within one column
+  more than the radius of an edge it goes back too, because the way from the edge leads through such places.
+- `AllowsSegment` and `FindStands` answer as before, so nobody stands, meets or begins a charge there.
 
 The constructors without options use `RouteApproachOptions.Default`, which keeps every behaviour above.
 

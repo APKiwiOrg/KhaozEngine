@@ -38,7 +38,14 @@ internal abstract class GroundMap
 
     internal abstract bool AllowsSegment(Vector3 from, Vector3 to);
 
-    /// <summary>Whether a search from either point starts in one cell and the body may stand at both.</summary>
+    /// <summary>The stand to which a body near an edge first goes back. Null where it may stand, and where no such stand
+    /// is known.</summary>
+    internal abstract Vector3? WayBack(Vector3 feet);
+
+    /// <summary>Whether a step leads a body back from an edge.</summary>
+    internal abstract bool AllowsStepBack(Vector3 from, Vector3 to);
+
+    /// <summary>Whether a route from the first point also begins at the second one.</summary>
     internal abstract bool SharesStart(Vector3 first, Vector3 second);
 
     /// <summary>Runs one question to its end.</summary>

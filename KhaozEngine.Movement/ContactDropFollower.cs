@@ -72,6 +72,12 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
                 bool steps = Accepted(aligned, tuning, context) && Supported(aligned);
                 if (steps && navigation.AllowsSegment(feet, AbsoluteFeet(aligned, tuning)))
                     return new(input, RangeMoveStatus.Following);
+                // Something pushed the body to an edge, and from there a route of its own leads back.
+                if (steps && navigation.Map.WayBack(feet) is not null)
+                {
+                    replan = true;
+                    return Hold(RangeMoveStatus.Following);
+                }
                 // The refusal can be the answer of a map that the route was not found on, and is no obstacle then.
                 return Hold(steps && pieces is { IsOnTheSameMap: false }
                     ? RangeMoveStatus.WaitingForPath : Status(aligned, RangeMoveStatus.Following));

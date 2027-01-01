@@ -1355,8 +1355,11 @@ anew on the first step that is refused.
   without one a step of the same ledge counts, up or down, and none that lies more than one step above the feet.
 - The captured columns check the way. Each column that the footprint touches holds ground for the body or is a hole. An
   empty column is a hole, because the steep side of a cliff leaves its columns empty. A column with ground farther
-  below is one when the space over that ground is free up to over the head of the body. So nobody goes back whose
-  middle is over ground under an overhang that ends below the edge.
+  below is one when the space over that ground is free up to over the head of the body, or when what covers it ends below
+  the feet, as an overhang does, and nothing above has a top to stand on.
+- A wall that reaches above the scan leaves its columns empty too, or with no more than the floor of a room below. A body
+  that it refuses therefore goes back as from an edge, always on its own side. A wall or a roof whose top the scan shows
+  is no hole.
 - What already blocks a part of the footprint, such as the column of a wall beside the edge, may not come nearer. There
   is no way through a wall, a closed area or a block that is closed for not being loaded, none up more than one step,
   and none over a gap that the footprint does not reach across.

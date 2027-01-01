@@ -188,6 +188,45 @@ TEST_SUITE("nav_way_back") {
         CHECK(gap_between.ask(gap_between.at(1.6F, 1.125F)).verdict == no);
     }
 
+    TEST_CASE(
+        "ground under an overhang that ends below the feet counts as none, and a wall over a room as one on rock") {
+        constexpr float open = std::numeric_limits<float>::infinity();
+        auto cliff = baked(straight_ledge());
+        for (int z = 0; z < cliff.height; ++z)
+            for (int x = 0; x < 6; ++x)
+                cliff.replaced[{x, z}] = {{0.0F, 1.5F, 0}};
+        const edge_world hollow(cliff);
+        for (const float x : {1.35F, 1.5F, 1.65F})
+            CHECK(hollow.place(hollow.at(x, 1.11F)) == node{1, 7, 4});
+
+        // Something at the height of the body stands in its way, though it has no top to stand on.
+        for (auto& [at, column] : cliff.replaced)
+            column.front().headroom = ledge_height + 0.5F;
+        const edge_world beam(cliff);
+        CHECK(beam.ask(beam.at(1.5F, 1.11F)).verdict == no);
+
+        // In the middle of an upper floor. The top of a low wall shows in its column, and a tall one leaves only the
+        // room.
+        for (const bool tall : {false, true}) {
+            CAPTURE(tall);
+            auto floor = ledge_where([](int x, int) { return x != 6; });
+            for (int z = 0; z < floor.height; ++z) {
+                floor.at({0, 6, z}) = gap;
+                for (int x = 0; x < floor.width; ++x)
+                    floor.replaced[{x, z}] = {{0.0F, ledge_height - 0.3F, 0}, {ledge_height, open, 0}};
+                floor.replaced[{6, z}] = {{0.0F, ledge_height - 0.3F, 0}};
+                if (!tall)
+                    floor.replaced[{6, z}].push_back({5.0F, open, 0});
+            }
+            const edge_world rooms(baked(floor));
+            for (const float from_wall : {0.01F, 0.06F, 0.12F}) {
+                const auto left = rooms.at(1.5F - from_wall, 1.11F), right = rooms.at(1.75F + from_wall, 1.11F);
+                CHECK(rooms.place(left) == (tall ? std::optional(node{1, 4, 4}) : std::nullopt));
+                CHECK(rooms.place(right) == (tall ? std::optional(node{1, 8, 4}) : std::nullopt));
+            }
+        }
+    }
+
     TEST_CASE("a body at an edge beside a wall goes back along it, though it already touches its column") {
         auto map = straight_ledge();
         for (int x = 0; x < map.width; ++x)

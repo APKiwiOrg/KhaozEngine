@@ -30,6 +30,21 @@ public sealed class EdgeShapesWayBackTests
         ComesBack(scene, body.Position - up, new(-0.625f, high, -1.875f));
     }
 
+    // The middle of the body is over ground with a low ceiling, which ends below the edge.
+    [Fact]
+    public void ABodyOverAnOverhangBelowTheEdgeComesBack()
+    {
+        using var scene = Scene(5.5f, (world, builder) =>
+        {
+            // A brace against the wall of the ledge, too steep to stand on.
+            var at = new Vector3(0.125f, 1.2f, 0f);
+            StaticHandle brace = world.AddStatic(new BoxShape(new Vector3(0.9f, 0.03f, 8f)),
+                new Pose(at, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 75f * MathF.PI / 180f)));
+            builder.Add(brace, 0, int.MaxValue, new("world", "brace"), at - new Vector3(0.3f, 0.95f, 8f), at + new Vector3(0.3f, 0.95f, 8f));
+        });
+        ComesBack(scene, new(0.05f, 5.5f, 0.125f), new(-1.625f, 5.5f, 0.125f));
+    }
+
     private static ContactDropFixture Scene(float height, Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder> install)
         => new(height, Tuning, new(-3f, -3f, 3f, 3f, 0.25f, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384), install: install);
 

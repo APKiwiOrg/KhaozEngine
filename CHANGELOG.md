@@ -535,6 +535,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     still refuses a charge from there, now with `GroundPursuitDetail.InvalidEntry`.
   - The way leads to the ground that carries the body and never to a floor below the edge, also where that lies little
     more than a step below.
+  - It also leads back from over an overhang that ends below the edge.
   - A ledge that is narrower than the body still answers `Unreachable`.
   - `KHAOZ_NAV_VERDICT_BACK` names such a start and `KHAOZ_NAV_SEGMENT_BACK` is the rule for its steps.
 - A body that runs for an edge goes on with its run when its goal moves and the new route leads over the same edge

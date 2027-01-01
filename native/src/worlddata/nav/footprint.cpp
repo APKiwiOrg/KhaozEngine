@@ -180,7 +180,7 @@ bool footprint_request<Columns>::excused(const typename Columns::column& column,
     return away > 0.0 && away >= kept_;
 }
 
-/// A column that is empty, or whose next ground below the body is free up to over its head.
+/// A column that is empty, or whose next ground below the body is free up to over its head or covered below its feet.
 template <class Columns>
 bool footprint_request<Columns>::is_hole(const typename Columns::column& column) const noexcept {
     const auto& body = columns_->body();
@@ -190,7 +190,8 @@ bool footprint_request<Columns>::is_hole(const typename Columns::column& column)
     if (below == 0)
         return column.size() == 0;
     const khaoz_nav_surface ground = column.surface(below - 1);
-    return static_cast<double>(ground.height) + ground.headroom >= high_y_ + body.height;
+    const double free_to = static_cast<double>(ground.height) + ground.headroom;
+    return (free_to <= high_y_ && below == column.size()) || free_to >= high_y_ + body.height;
 }
 
 template <class Columns>

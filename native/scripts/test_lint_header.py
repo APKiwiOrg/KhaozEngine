@@ -1,10 +1,13 @@
 """Hold the local lint to its precompiled header, and its findings to those without one."""
 
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
+from importlib import import_module
 import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -14,9 +17,10 @@ from unittest import mock
 
 import lint_header
 from lint_header import FEWEST, header_arguments
-from test_tidy_rules import SOURCE
+from test_tidy_rules import ALONE, HEADER, SOURCE
 
 SCRIPTS = Path(__file__).resolve().parent
+tidy_source = import_module("tidy-source")
 TIDY = shutil.which(os.environ.get("CLANG_TIDY", "clang-tidy"))
 # The Python package of clang-tidy that Product CI installs has none.
 CLANG_BESIDE = TIDY and Path(TIDY).resolve().with_name("clang").exists()
@@ -25,6 +29,14 @@ CLANG = """#!/bin/sh
 while [ "$1" != -o ]; do shift; done
 echo $$ > "$2"
 """
+
+
+def write_database(folder, sources):
+    folder.mkdir(exist_ok=True)
+    entries = [{"directory": str(path.parent), "file": str(path), "arguments": ["c++", *options, "-o", "x.o", "-c", str(path)]}
+               for path, options in sources.items()]
+    (folder / "compile_commands.json").write_text(json.dumps(entries), encoding="utf-8")
+    return folder
 
 
 class LintHeader(unittest.TestCase):
@@ -41,12 +53,7 @@ class LintHeader(unittest.TestCase):
 
     def database(self, sources, folder="lint"):
         """Write the database for sources with their options, and return its folder."""
-        path = self.folder / folder
-        path.mkdir(exist_ok=True)
-        entries = [{"directory": str(self.folder), "file": str(self.folder / name), "arguments": ["c++", *options, "-o", "x.o", "-c", str(self.folder / name)]}
-                   for name, options in sources.items()]
-        (path / "compile_commands.json").write_text(json.dumps(entries), encoding="utf-8")
-        return path
+        return write_database(self.folder / folder, {self.folder / name: options for name, options in sources.items()})
 
     def header(self, database, name):
         """The header that the lint of this source gets."""
@@ -92,34 +99,61 @@ class LintHeader(unittest.TestCase):
             self.assertIsNone(self.header(database, "0.cpp"))
         self.assertIn("broken", told.getvalue())
 
-    def lint(self, text, *options, folder="lint"):
-        """Lint a source whose options are shared by enough others, in a folder that gets a header or not."""
-        sdk = ["-isysroot", subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()] if sys.platform == "darwin" else []
-        (self.folder / "0.cpp").write_text(text, encoding="utf-8")
-        database = self.database({f"{number}.cpp": [*sdk, "-std=c++20"] for number in range(FEWEST)}, folder)
-        result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "tidy-source.py"), *options, "-p", str(database), str(self.folder / "0.cpp")],
-                                capture_output=True, encoding="utf-8")
-        return result.returncode, result.stdout
 
-    @unittest.skipUnless(CLANG_BESIDE, "no clang beside clang-tidy")
-    def test_the_header_changes_no_finding(self):
-        plain = self.lint(SOURCE, folder="plain")
-        self.assertIn("custom-noexcept-takes-memory", plain[1])
-        self.assertEqual(plain, self.lint(SOURCE))
+@unittest.skipUnless(CLANG_BESIDE, "no clang beside clang-tidy")
+class Findings(unittest.TestCase):
+    """What the lint finds with a real header, which all the sources share."""
 
-    @unittest.skipUnless(CLANG_BESIDE, "no clang beside clang-tidy")
-    def test_a_name_that_only_the_header_declares_is_no_finding(self):
+    SOURCES = {
+        **ALONE,
+        "bugprone-narrowing-conversions": "int whole(double value) { return value; }\n",
+        "every rule": SOURCE,
         # The header brings remove() of the C library.
-        self.assertEqual((0, ""), self.lint("namespace\n{\nbool remove = false;\n}\nbool pending() { return remove; }\n"))
-
-    @unittest.skipUnless(CLANG_BESIDE, "no clang beside clang-tidy")
-    def test_the_header_hides_a_missing_include_and_a_final_gate_lints_without_it(self):
+        "clash": "namespace\n{\nbool remove = false;\n}\nbool pending() { return remove; }\n",
         # <deque> differs between the C++ libraries of LLVM and of the SDK, and a clash would bring the plain lint.
-        missing = "#include <deque>\n\nstd::map<int, int> rows;\n"
-        self.assertEqual((0, ""), self.lint(missing))
-        code, output = self.lint(missing, "--without-header")
-        self.assertNotEqual(0, code)
-        self.assertIn("clang-diagnostic-error", output)
+        "missing include": "#include <deque>\n\nstd::map<int, int> rows;\n",
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
+        sdk = ["-isysroot", subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()] if sys.platform == "darwin" else []
+        cls.paths = {name: cls.folder / f"{number}.cpp" for number, name in enumerate([*cls.SOURCES, *range(FEWEST)])}
+        write_database(cls.folder / "lint", {path: [*sdk, "-std=c++20"] for path in cls.paths.values()})
+        (cls.folder / "header.hpp").write_text(HEADER, encoding="utf-8")
+        for name, text in cls.SOURCES.items():
+            cls.paths[name].write_text(text, encoding="utf-8")
+        cls.arguments = {name: ["-p", str(cls.folder / "lint"), str(cls.paths[name])] for name in cls.SOURCES}
+        command = [TIDY, tidy_source.OWN_RULES, "-quiet", f"--config-file={tidy_source.CONFIGURATION}", *cls.arguments["every rule"]]
+        with ThreadPoolExecutor(3) as pool:
+            cls.results = dict(zip(cls.SOURCES, pool.map(cls.lint, cls.SOURCES)))
+            cls.plain = pool.submit(cls.lint, "missing include", "--without-header").result()
+            passes = ([*command, *header] for header in ([], header_arguments(cls.arguments["every rule"], TIDY)))
+            cls.passes = [(code, text) for code, text, _ in pool.map(tidy_source.lint, passes)]
+
+    @classmethod
+    def lint(cls, name, *options):
+        result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "tidy-source.py"), *options, *cls.arguments[name]],
+                                capture_output=True, encoding="utf-8")
+        return result.returncode != 0, set(re.findall(r"\[([a-z][\w.-]+)[],]", result.stdout))
+
+    def test_a_rule_finds_its_fault_with_the_header_too(self):
+        # Nothing else in these sources is at fault, so a rule that is blind with the header would bring no plain lint.
+        for rule in (*ALONE, "bugprone-narrowing-conversions"):
+            with self.subTest(rule):
+                self.assertEqual((True, {rule}), self.results[rule])
+
+    def test_the_header_changes_no_finding(self):
+        plain, with_header = self.passes
+        self.assertIn(b"custom-noexcept-takes-memory", plain[1])
+        self.assertEqual(plain, with_header)
+
+    def test_a_name_that_only_the_header_declares_is_no_finding(self):
+        self.assertEqual((False, set()), self.results["clash"])
+
+    def test_the_header_hides_a_missing_include_and_a_final_gate_lints_without_it(self):
+        self.assertEqual((False, set()), self.results["missing include"])
+        self.assertEqual((True, {"clang-diagnostic-error"}), self.plain)
 
 
 if __name__ == "__main__":

@@ -21,7 +21,7 @@ def header_arguments(arguments, clang_tidy):
     """Return the options that give clang-tidy a header for its one source, or none where it has no use."""
     sources = [word for word in arguments if word.endswith(".cpp")]
     clang = Path(shutil.which(clang_tidy) or clang_tidy).resolve().with_name("clang")
-    if "-p" not in arguments or len(sources) != 1 or not clang.exists():
+    if "-p" not in arguments or len(sources) != 1 or not os.access(clang, os.X_OK):
         return []
     folder = Path(arguments[arguments.index("-p") + 1]).resolve()
     if folder.name != LOCAL:

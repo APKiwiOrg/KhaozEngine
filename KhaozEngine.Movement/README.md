@@ -551,7 +551,7 @@ described below.
   body is still that near to where its time began, give or take its own step, or if the map refused the level. So a walk
   only ends for a body that stood at one place for six seconds in all, not counting the time in which it came nearer. Time
   in which something slowly carried it off counts as well, once it is back near that place. A body that is pushed back and
-  forth over more than that distance can go on for ever, at the cost of a new plan now and then.
+  forth over more than that distance, or over a waypoint, can go on for ever, at the cost of a new plan now and then.
 - The mover also forgets the first time once it passes a waypoint, or when it comes a centimetre nearer than it ever was
   to this waypoint three seconds after the new plan. That distance a new plan does not start anew, only another waypoint
   does. So one that something lets a little farther now and then, always to the same place, ends too. A body that

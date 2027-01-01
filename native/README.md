@@ -7753,7 +7753,8 @@ it, and no ring of squares is read in advance: on three made-up maps every fifth
 Every file goes through that class, and it ends a window in one place: a damaged file is `corrupt`, a save that ran is
 `stale`, too little room is `capacity_exceeded` with `MaxFolderBytes`, and no memory is `out_of_memory`. From then on
 every question gets the same end, because something can have been kept in part. After `end_reading` every load is
-refused.
+refused. Every load also checks the numbers of the squares that it has brought against those of all squares before them,
+so a number that stands twice ends the window whoever brings the second one.
 Every question can be the first one that has to read, also the one for the roofs when the owners are merged. So nothing
 between a question and the end of its window is `noexcept`, and the window ends with the reason of its source.
 
@@ -7800,7 +7801,8 @@ link or with a room of a building.
 `searched` the rectangles in which it looked. A square that is not there is in no list of squares but in such a
 rectangle, because somebody can build there later. Both are filled where a square is handed out and not by the readers.
 `files` names every file that the window was made from, with its hash. Only these hashes tell whether a whole window is
-still right, because the digests of the squares leave out which building far away gives a house its roof.
+still right, because the digests of the squares leave out which building far away gives a house its roof. A page that the
+map does not have yet is in the list without a hash, because the first thing that reaches into such a region makes it.
 
 A window of a map folder never says that it holds the whole world. Its status is `complete_for_scope` also in a small
 map, where a window of format 9 says `whole_world_complete`, because nobody counts the things of a folder.

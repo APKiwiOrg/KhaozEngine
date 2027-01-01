@@ -67,6 +67,13 @@ template <typename Work> std::optional<folder_failure> failure_of(const Work& wo
     return failure == nullptr ? std::nullopt : std::optional(*failure);
 }
 
+[[noreturn]] void refuse_number(const held_number& held, square_place square) {
+    folder_failure failure{folder_fault::number_refused, {folder_kind::things, square}};
+    failure.line = held.line;
+    failure.number = held.number;
+    throw folder_refused(failure);
+}
+
 /// Collects squares that rows name, each of them once in the end.
 class place_list {
   public:
@@ -168,6 +175,19 @@ void folder_squares::read_content(loaded_square& square, const square_entry& ent
         });
 }
 
+void folder_squares::make_room_for_check() {
+    if (unchecked_.size() < unchecked_.capacity())
+        return;
+    const auto before = unchecked_.capacity() * sizeof(const loaded_square*);
+    const auto behind = 2 * before + 8 * sizeof(const loaded_square*);
+    if (!budget_.charge(behind))
+        throw folder_refused({folder_fault::over_budget, {folder_kind::world}});
+    retained_ += behind;
+    unchecked_.reserve(behind / sizeof(const loaded_square*));
+    budget_.release(before);
+    retained_ -= before;
+}
+
 std::optional<folder_failure> folder_squares::add_square(square_place square) {
     if (const auto* known = found_at(squares_, square))
         return known->damage;
@@ -180,6 +200,7 @@ std::optional<folder_failure> folder_squares::add_square(square_place square) {
     if (entry == nullptr)
         return std::nullopt;
     static_cast<void>(form());
+    make_room_for_check();
 
     budget_scope charged(budget_);
     if (!budget_.charge(row_bytes<loaded_square>))
@@ -203,7 +224,7 @@ std::optional<folder_failure> folder_squares::add_square(square_place square) {
     row->state = damage ? square_state::damaged : any ? square_state::loaded : square_state::empty;
     const auto bytes = row_bytes<loaded_square> + (row->things ? row->things->retained_bytes() : 0) +
                        (row->ground ? row->ground->retained_bytes() : 0);
-    squares_.insert(at_place(squares_, square), std::move(row));
+    unchecked_.push_back(squares_.insert(at_place(squares_, square), std::move(row))->get());
     charged.keep(bytes);
     retained_ += bytes;
     return damage;
@@ -275,9 +296,7 @@ std::optional<folder_failure> folder_squares::load(const square_window& window) 
                         names.add(name.owner);
             add_all(names);
         }
-        if (!first)
-            check_numbers();
-        return first;
+        return first ? first : check_numbers();
     });
 }
 
@@ -291,8 +310,7 @@ std::optional<folder_failure> folder_squares::load_touched(const square_window& 
                 return failure;
             static_cast<void>(reach_of(square));
         }
-        check_numbers();
-        return std::nullopt;
+        return check_numbers();
     });
 }
 
@@ -384,54 +402,79 @@ const loaded_square* folder_squares::find(square_place square) const noexcept { 
 
 const loaded_region* folder_squares::region(square_place region) const noexcept { return found_at(regions_, region); }
 
-void folder_squares::check_numbers() const {
-    struct owner {
-        const held_number* held;
-        square_place square;
-    };
-    const auto refuse = [](const owner& row) {
-        folder_failure failure{folder_fault::number_refused, {folder_kind::things, row.square}};
-        failure.line = row.held->line;
-        failure.number = row.held->number;
-        throw folder_refused(failure);
-    };
-    std::size_t count = 0;
-    for (const auto& square : squares_)
-        count += square->things ? square->things->numbers.size() : 0;
-    const budget_scope charged(budget_);
-    if (!budget_.charge(count * sizeof(owner)))
-        throw folder_refused({folder_fault::over_budget, {folder_kind::world}});
-    std::vector<owner> owners;
-    owners.reserve(count);
-    for (const auto& square : squares_)
-        if (square->things)
-            for (const auto& held : square->things->numbers) {
-                const owner row{&held, square->place};
-                if (const auto given = given_by(held.number)) {
-                    // Only a square that has been read can say how many numbers it has given. A damaged one cannot.
-                    const auto* maker = find(given->square);
-                    const auto known = state(given->square);
-                    if ((known == square_state::loaded || known == square_state::empty) &&
-                        given->count > (maker != nullptr && maker->things ? maker->things->mark : 0))
-                        refuse(row);
-                } else if (held.number < 1 || held.number > map_.settings().old_mark()) {
-                    refuse(row);
-                }
-                owners.push_back(row);
+std::optional<folder_failure> folder_squares::check_numbers() noexcept {
+    return failure_of([&]() -> std::optional<folder_failure> {
+        if (!wrong_number_)
+            add_numbers();
+        return wrong_number_;
+    });
+}
+
+void folder_squares::add_numbers() {
+    try {
+        for (const auto& region : regions_) {
+            if (std::exchange(region->numbers_checked, true) || region->damage)
+                continue;
+            for (std::int32_t n = 0; n < region_squares * region_squares; ++n) {
+                const square_place square{region->place.x * region_squares + n % region_squares,
+                                          region->place.z * region_squares + n / region_squares};
+                if (region->page.square(square) == nullptr)
+                    check_given(square, 0);
             }
-    std::ranges::sort(owners, {}, [](const owner& row) { return row.held->number; });
-    for (auto at = owners.begin(); at != owners.end();) {
-        const auto end = std::ranges::find_if(at, owners.end(),
-                                              [&](const owner& row) { return row.held->number != at->held->number; });
-        // A number has one name, and at most one thing that lives.
-        bool alive = false;
-        for (auto row = at; row != end; ++row) {
-            if (row->held->name != at->held->name || (alive && !row->held->kept))
-                refuse(*row);
-            alive = alive || !row->held->kept;
         }
-        at = end;
+        // A square leaves the list when it is done, so a load that runs out of memory here forgets nothing.
+        for (; !unchecked_.empty(); unchecked_.pop_back()) {
+            const auto& square = *unchecked_.back();
+            if (square.state == square_state::damaged)
+                continue;
+            check_given(square.place, square.things ? square.things->mark : 0);
+            if (square.things)
+                for (const auto& held : square.things->numbers)
+                    add_number(held, square.place);
+        }
+    } catch (const folder_refused& refused) {
+        if (refused.detail.fault == folder_fault::number_refused)
+            wrong_number_ = refused.detail;
+        throw;
     }
+}
+
+void folder_squares::check_given(square_place square, std::int32_t mark) {
+    const auto first = number_of({square, mark + 1}), last = number_of({square, last_square_count});
+    if (!numbers_ || !first || !last)
+        return;
+    if (const auto at = numbers_->lower_bound(*first); at != numbers_->end() && at->first <= *last)
+        refuse_number(*at->second.held, at->second.square);
+}
+
+void folder_squares::add_number(const held_number& held, square_place square) {
+    if (const auto given = given_by(held.number)) {
+        // Only a square that has been read can say how many numbers it has given. A damaged one cannot.
+        const auto* maker = find(given->square);
+        const auto known = state(given->square);
+        if ((known == square_state::loaded || known == square_state::empty) &&
+            given->count > (maker != nullptr && maker->things ? maker->things->mark : 0))
+            refuse_number(held, square);
+    } else if (held.number < 1 || held.number > map_.settings().old_mark()) {
+        refuse_number(held, square);
+    }
+    if (!numbers_)
+        numbers_.emplace();
+    const auto at = numbers_->lower_bound(held.number);
+    if (at == numbers_->end() || at->first != held.number) {
+        constexpr std::uint64_t node = sizeof(number_table::value_type) + 4 * sizeof(void*);
+        if (!budget_.charge(node))
+            throw folder_refused({folder_fault::over_budget, {folder_kind::world}});
+        retained_ += node;
+        numbers_->emplace_hint(at, held.number, number_holder{&held, held.kept ? nullptr : &held, square});
+        return;
+    }
+    // A number has one name, and at most one thing that lives.
+    auto& holder = at->second;
+    if (holder.held->name != held.name || (!held.kept && holder.alive != nullptr && holder.alive != &held))
+        refuse_number(held, square);
+    if (!held.kept)
+        holder.alive = &held;
 }
 
 } // namespace khaoz::worlddata::map

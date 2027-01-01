@@ -109,6 +109,7 @@ void folder_scene_loads::load(const not_loaded& missing) {
         ++counts_.plants;
         require(squares_.load_plants_of(region, layer));
     }
+    require(squares_.check_numbers());
 }
 
 } // namespace khaoz::worlddata::map

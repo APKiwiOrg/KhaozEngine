@@ -1183,6 +1183,80 @@ TEST_CASE("a window of a map folder names every file that it was made from, and 
     CHECK(files_of_window(place.path, models, {41, -49, 42, -48}).contains("pages/ids_0.jsonl"));
 }
 
+TEST_CASE("a window tells that it has looked for a reach page which is not there yet" *
+          doctest::test_suite("map_folder_window")) {
+    const both_formats map("cave");
+    const auto source = map.ten();
+    REQUIRE(acquire_scene(scene_manifest{}, source, scope_of({4, 4, 8, 8}, scene_channels::all), {}).scene);
+    const auto read = source->files();
+    const auto page = std::ranges::find(read.files, folder_file{folder_kind::reach, {0, 0}}, &read_file::file);
+    REQUIRE(page != read.files.end());
+    CHECK_FALSE(page->content.has_value());
+}
+
+TEST_CASE("a window hears of a number that stands twice, also when only a neighbour brings the second one" *
+          doctest::test_suite("map_folder_window")) {
+    const auto models = models_of("yard");
+    const auto status_of = [&](const map_copy& copy) {
+        auto opened = folder_scene_source::open(copy.place(), models, plenty);
+        REQUIRE(std::holds_alternative<std::shared_ptr<const folder_scene_source>>(opened));
+        const auto source = std::get<std::shared_ptr<const folder_scene_source>>(std::move(opened));
+        const auto answer =
+            acquire_scene(scene_manifest{}, source, scope_of({-3, -3, -1.5, -1.5}, scene_channels::all), {});
+        CHECK(source->loads().single > 0);
+        return static_cast<int>(answer.status);
+    };
+    const map_copy copy("yard");
+    CHECK(status_of(copy) == static_cast<int>(scoped_scene_status::complete_for_scope));
+    copy.edit("pieces/s_-1_-1.things.jsonl", {R"("numericId":"117")", R"("numericId":"116")"});
+    CHECK(status_of(copy) == static_cast<int>(scoped_scene_status::corrupt));
+}
+
+TEST_CASE("the comparison names a difference that follows from nothing that was reached" *
+          doctest::test_suite("map_folder_window")) {
+    std::size_t tried = 0;
+    for (const std::string_view name : {"yard", "rooms"}) {
+        CAPTURE(name);
+        const both_formats map(name);
+        tally counts;
+        const window_comparison windows(map, counts);
+        for (const auto& box : windows_of(windows.nine())) {
+            const auto scope = scope_of(box, scene_channels::all);
+            const auto plain = discover_scene(*map.map, map.nine, scope);
+            auto expected = discover_scene(*map.map, windows.source(), scope);
+            const auto found = windows.difference_of(plain, expected);
+            CHECK(found.unexplained.empty());
+            if (found.causes.empty())
+                continue;
+            // A patch under something of the map, but under nothing that this window takes.
+            const auto& rows = windows.nine().rows();
+            const auto takes = [&](scene_dependency_key key) {
+                return std::ranges::binary_search(expected.required, key, scene_key_less{}) ||
+                       std::ranges::binary_search(plain.required, key, scene_key_less{});
+            };
+            const auto far = std::ranges::find_if(rows, [&](const auto& ground) {
+                if (ground.first.kind != "Patch" || !ground.second.bounds || takes(ground.first))
+                    return false;
+                const auto above = [&](const auto& row) {
+                    return row.second.owner && row.second.bounds &&
+                           meet_from_above(*row.second.bounds, *ground.second.bounds);
+                };
+                return std::ranges::any_of(rows, above) &&
+                       std::ranges::none_of(rows, [&](const auto& row) { return above(row) && takes(row.first); });
+            });
+            if (far == rows.end())
+                continue;
+            ++tried;
+            expected.required.insert(std::ranges::upper_bound(expected.required, far->first, scene_key_less{}),
+                                     far->first);
+            const auto wrong = windows.difference_of(plain, expected).unexplained;
+            REQUIRE(wrong.size() == 1);
+            CHECK(name_of(wrong.front()) == name_of(far->first));
+        }
+    }
+    CHECK(tried > 0);
+}
+
 TEST_CASE("asking a map folder again for the same place takes no more memory" *
           doctest::test_suite("map_folder_window")) {
     for (const std::string_view name : {"river", "yard"}) {

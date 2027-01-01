@@ -330,6 +330,17 @@ TEST_CASE("the roof of a building can be an object of the map in another square"
     window_comparison windows(map, counts);
     const ground_box shed{-51, 39, -49, 41};
     CHECK(takes_wing(windows, shed, scene_channels::annotations));
+
+    // The building is damaged now. Only a window at its roof needs it, and none beside the roof in the same square.
+    const auto status_of = [&](const ground_box& box) {
+        return static_cast<int>(
+            acquire_scene(scene_manifest{}, map.ten(), scope_of(box, scene_channels::all), {}).status);
+    };
+    constexpr ground_box beside{-20, 10, -19, 11};
+    CHECK(status_of(beside) == static_cast<int>(scoped_scene_status::complete_for_scope));
+    std::ofstream(place.path / "pieces" / "s_0_-1.things.jsonl", std::ios::binary | std::ios::trunc) << "x";
+    CHECK(status_of(shed) == static_cast<int>(scoped_scene_status::corrupt));
+    CHECK(status_of(beside) == static_cast<int>(scoped_scene_status::complete_for_scope));
 }
 
 TEST_CASE("the model of a building can name a roof outside or a roof that nobody has") {

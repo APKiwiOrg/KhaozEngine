@@ -5,6 +5,7 @@
 #include "map_folder.hpp"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -32,6 +33,8 @@ struct loaded_region {
     std::optional<folder_failure> damage;
     region_page page;
     bool reach_read = false;
+    /// Whether anybody holds a number out of its empty squares has been checked.
+    bool numbers_checked = false;
     std::optional<reach_page> reach;
     /// By layer number, for the layers whose file has been read.
     struct layer_plants {
@@ -73,6 +76,10 @@ class folder_squares {
     /// Reads the plants of one layer in one region, when it has any.
     [[nodiscard]] std::optional<folder_failure> load_plants_of(square_place region, std::int32_t layer) noexcept;
 
+    /// Checks the numbers of every square that came since the last time, against all that are read. A number that has
+    /// been refused once is refused each time.
+    [[nodiscard]] std::optional<folder_failure> check_numbers() noexcept;
+
     [[nodiscard]] square_state state(square_place square) const noexcept;
     /// Nothing for a square that nobody has loaded.
     [[nodiscard]] const loaded_square* find(square_place square) const noexcept;
@@ -94,7 +101,19 @@ class folder_squares {
     template <typename Visit> void each_square(const square_window& window, const Visit& visit);
     /// Reads the file that the page of the region names for a layer, when it names one.
     void read_plants(loaded_region& region, const settings_layer& layer);
-    void check_numbers() const;
+    /// Who holds a number first, and the one that lives with it.
+    struct number_holder {
+        const held_number* held;
+        const held_number* alive;
+        square_place square;
+    };
+    using number_table = std::map<std::int64_t, number_holder>;
+    /// Lets the list of squares that wait for the check take one more.
+    void make_room_for_check();
+    void add_numbers();
+    void add_number(const held_number& held, square_place square);
+    /// Refuses the numbers that other squares hold out of a square that has given fewer.
+    void check_given(square_place square, std::int32_t mark);
     [[nodiscard]] const row_form& form();
 
     const map_folder& map_;
@@ -102,6 +121,9 @@ class folder_squares {
     std::optional<row_form> form_;
     std::vector<std::unique_ptr<const loaded_square>> squares_;
     std::vector<std::unique_ptr<loaded_region>> regions_;
+    std::optional<number_table> numbers_;
+    std::vector<const loaded_square*> unchecked_;
+    std::optional<folder_failure> wrong_number_;
     std::uint64_t retained_ = 0;
 };
 

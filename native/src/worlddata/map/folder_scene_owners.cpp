@@ -545,6 +545,18 @@ folder_scene_owners::touching(const scene_box& box, scene_channels channels, sce
                 if (back.source_kind != thing_kind::roof_link || back.target_kind != thing_kind::placement ||
                     std::ranges::find(squares, back.source_square) != squares.end())
                     continue;
+                // The link has the box of its roof, which stands here. So no window reads the square of a link for a
+                // roof beside it.
+                if (const auto roof = find({"Placement", canonical_decoded(back.target_id)})) {
+                    const auto stands = place_of(*roof->part, *roof->row);
+                    if (const auto* more = std::get_if<not_loaded>(&stands)) {
+                        missing.add(*more);
+                        continue;
+                    }
+                    const auto& known = std::get<std::optional<scene_box>>(stands);
+                    if (!known || !touches(box, *known))
+                        continue;
+                }
                 if (reading_.state(back.source_square) == square_state::not_loaded) {
                     missing.squares.push_back(back.source_square);
                     continue;

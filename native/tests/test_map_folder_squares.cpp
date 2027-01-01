@@ -467,6 +467,40 @@ TEST_CASE("a row over its own limit is refused in a file below the limit") {
     CHECK(failure_of(ground->load(square_place{-1, -1})).fault == folder_fault::over_limit);
 }
 
+TEST_CASE("a square that comes alone is checked against the numbers of those before it") {
+    constexpr std::string_view post = "pieces/s_-1_-1.things.jsonl";
+    const auto check = [&](std::int64_t number, std::initializer_list<square_place> squares) {
+        CAPTURE(number);
+        const map_copy copy("yard");
+        copy.edit(post, {"\"numericId\":\"117\"", "\"numericId\":\"" + std::to_string(number) + "\""});
+        loaded_map map(copy.place());
+        for (const auto square : squares) {
+            CHECK_FALSE(map->check_numbers().has_value());
+            CHECK_FALSE(map->load(square).has_value());
+        }
+        // What is refused once is refused each time.
+        for (int again = 0; again < 2; ++again) {
+            const auto failure = failure_of(map->check_numbers());
+            CHECK(failure.fault == folder_fault::number_refused);
+            CHECK(failure.number == number);
+        }
+    };
+    // Another object has it.
+    check(116, {{-1, -1}, {0, -1}});
+    check(116, {{0, -1}, {-1, -1}});
+    // The square that should have given it has given none, which only its own file says.
+    check(number_of({{0, -1}, 1}).value_or(0), {{-1, -1}, {0, -1}});
+    // That square is not there at all, which the page of its region says with the first square of it.
+    check(number_of({{5, 3}, 1}).value_or(0), {{-1, -1}, {0, 0}});
+
+    const map_copy whole("yard");
+    loaded_map map(whole.place());
+    for (const square_place square : {square_place{-1, -1}, {0, -1}, {0, 0}, {0, -4}}) {
+        CHECK_FALSE(map->load(square).has_value());
+        CHECK_FALSE(map->check_numbers().has_value());
+    }
+}
+
 TEST_CASE("a number has one owner and comes from the mark of its square") {
     constexpr std::string_view post = "pieces/s_-1_-1.things.jsonl";
     constexpr std::string_view home = "pieces/s_0_-1.things.jsonl";

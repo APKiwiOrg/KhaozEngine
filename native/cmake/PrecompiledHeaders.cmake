@@ -15,6 +15,38 @@ function(khaoz_source_options result target source)
     set(${result} "${group}" PARENT_SCOPE)
 endfunction()
 
+# Parses the header of owner with the options that the sources of target share.
+function(khaoz_parse_header_like owner target sources)
+    list(GET sources 0 source)
+    get_target_property(binary_dir ${owner} BINARY_DIR)
+    foreach(property IN LISTS khaoz_source_properties)
+        get_property(options SOURCE "${source}" TARGET_DIRECTORY ${target} PROPERTY ${property})
+        list(REMOVE_ITEM options ${khaoz_header_neutral_options})
+        set_property(SOURCE "${binary_dir}/CMakeFiles/${owner}.dir/cmake_pch.hxx.cxx" TARGET_DIRECTORY ${owner}
+            PROPERTY ${property} ${options})
+    endforeach()
+endfunction()
+
+# CMake makes one header for each target, so another large group takes that of a target which compiles nothing else.
+function(khaoz_precompile_group_header target owner header sources)
+    set(empty "${CMAKE_CURRENT_BINARY_DIR}/${owner}.cpp")
+    file(CONFIGURE OUTPUT "${empty}" CONTENT "")
+    add_library(${owner} OBJECT "${empty}")
+    foreach(property COMPILE_DEFINITIONS COMPILE_FEATURES COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_LIBRARIES)
+        get_target_property(values ${target} ${property})
+        if(values)
+            set_property(TARGET ${owner} PROPERTY ${property} "${values}")
+        endif()
+    endforeach()
+    target_precompile_headers(${owner} PRIVATE "${PROJECT_SOURCE_DIR}/cmake/${header}")
+    khaoz_parse_header_like(${owner} ${target} "${sources}")
+
+    set(made "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${owner}.dir/cmake_pch.hxx")
+    set_property(SOURCE ${sources} TARGET_DIRECTORY ${target} APPEND_STRING PROPERTY COMPILE_FLAGS
+        " -Winvalid-pch -Xclang -include-pch -Xclang \"${made}.pch\" -Xclang -include -Xclang \"${made}\"")
+    set_property(SOURCE ${sources} TARGET_DIRECTORY ${target} APPEND PROPERTY OBJECT_DEPENDS "${made}.pch")
+endfunction()
+
 function(khaoz_precompile_target_headers target)
     get_target_property(sources ${target} SOURCES)
     list(FILTER sources INCLUDE REGEX "[.]cpp$")
@@ -50,18 +82,18 @@ function(khaoz_precompile_target_headers target)
     target_precompile_headers(${target} PRIVATE
         "$<$<COMPILE_LANGUAGE:CXX>:${PROJECT_SOURCE_DIR}/cmake/${header}>")
 
-    # Every user of the header needs the options it was parsed with, so the smaller groups build without one.
-    list(GET "${shared}" 0 source)
-    get_target_property(binary_dir ${target} BINARY_DIR)
-    foreach(property IN LISTS khaoz_source_properties)
-        get_property(options SOURCE "${source}" TARGET_DIRECTORY ${target} PROPERTY ${property})
-        list(REMOVE_ITEM options ${khaoz_header_neutral_options})
-        set_property(SOURCE "${binary_dir}/CMakeFiles/${target}.dir/cmake_pch.hxx.cxx" TARGET_DIRECTORY ${target}
-            PROPERTY ${property} ${options})
-    endforeach()
+    # Every user of the header needs the options it was parsed with, so the other groups build without this one.
+    khaoz_parse_header_like(${target} ${target} "${${shared}}")
     list(REMOVE_ITEM groups "${shared}")
+    set(own 0)
     foreach(group IN LISTS groups)
         set_property(SOURCE ${${group}} TARGET_DIRECTORY ${target} PROPERTY SKIP_PRECOMPILE_HEADERS ON)
+        list(LENGTH "${group}" count)
+        if(count GREATER 7)
+            math(EXPR own "${own} + 1")
+            khaoz_precompile_group_header(${target} ${target}_header_${own} "${header}" "${${group}}")
+            math(EXPR largest "${largest} + ${count}")
+        endif()
     endforeach()
     list(LENGTH sources count)
     message(STATUS "Precompiled ${header} for ${largest} of ${count} C++ sources in ${target}")

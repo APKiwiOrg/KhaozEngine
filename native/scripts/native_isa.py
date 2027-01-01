@@ -1,6 +1,7 @@
 """Audit the production compiler options for every native translation unit."""
 
 from pathlib import Path, PureWindowsPath
+import re
 
 from compile_commands import compile_arguments, compiler_options
 from native_sub_builds import SUB_BUILDS
@@ -57,8 +58,9 @@ def audit_clang_pch(entry, arguments):
         operand = (directory / next(arguments, "")).resolve()
         headers = (header,) if header is not None else CMAKE_PCH_HEADERS.values()
         suffix = ".pch" if option == "-include-pch" else ""
-        expected = {target / (name + suffix) for name in headers}
-        require(marker == "-Xclang" and operand in expected,
+        # PrecompiledHeaders.cmake makes more headers of a target in folders with these names.
+        more = operand.parent.parent == directory / "CMakeFiles" and re.fullmatch(re.escape(target.stem) + r"_header_\d", operand.parent.stem)
+        require(marker == "-Xclang" and operand.name in {name + suffix for name in headers} and (operand.parent == target or more),
                 f"{entry['file']}: {option} must forward the target's generated precompiled header")
     return option
 

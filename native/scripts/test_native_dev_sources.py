@@ -19,6 +19,8 @@ SCRIPTS = ("check-native-dev-sources.py", "check-vendored-includes.py", "compile
            "native_compile_sources.py", "native_file_readers.py", "native_isa.py", "native_sub_builds.py",
            "ninja_qualification.py")
 UNITS = 8
+# With plain.cpp and patched.cpp these make a second group that is large enough for a header of its own.
+LOOSE = 6
 PROJECT = """cmake_minimum_required(VERSION 3.28)
 project(dev_sources LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
@@ -36,7 +38,7 @@ endif()
 add_custom_command(OUTPUT table.txt COMMAND "${{CMAKE_COMMAND}}" -E copy
     "${{CMAKE_CURRENT_SOURCE_DIR}}/table.hpp" table.txt DEPENDS "${{CMAKE_CURRENT_SOURCE_DIR}}/table.hpp")
 add_custom_target(table ALL DEPENDS table.txt)
-add_library(large OBJECT {units} plain.cpp flagged.cpp defined.cpp patched.cpp ${{found}})
+add_library(large OBJECT {units} {loose} plain.cpp flagged.cpp defined.cpp patched.cpp ${{found}})
 add_library(small OBJECT unit0.cpp)
 set_source_files_properties({units} flagged.cpp defined.cpp PROPERTIES COMPILE_OPTIONS -frounding-math)
 set_source_files_properties(flagged.cpp PROPERTIES COMPILE_FLAGS -DWIDE_ROWS)
@@ -178,11 +180,14 @@ class DevSourceCheck(unittest.TestCase):
         (cls.native / ".gitignore").write_text("/out/\n__pycache__/\nobj/\n")
         for index in range(UNITS):
             (cls.native / f"src/unit{index}.cpp").write_text(f"int unit{index}() {{ return {index}; }}\n")
+        for index in range(LOOSE):
+            (cls.native / f"src/loose{index}.cpp").write_text(f"int loose{index}() {{ return {index}; }}\n")
         for name, text in BASE.items():
             (cls.native / "src" / name).write_text(text)
         units = " ".join(f"unit{index}.cpp" for index in range(UNITS))
         (cls.native / "CMakeLists.txt").write_text(PROJECT)
-        (cls.native / "src/CMakeLists.txt").write_text(TARGETS.format(units=units))
+        loose = " ".join(f"loose{index}.cpp" for index in range(LOOSE))
+        (cls.native / "src/CMakeLists.txt").write_text(TARGETS.format(units=units, loose=loose))
         cls.run_tool("git", "init", "-q", "..")
         cls.run_tool("git", "add", "..")
         cls.run_tool("git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base")
@@ -223,14 +228,16 @@ class DevSourceCheck(unittest.TestCase):
         source = "int unit5() { return row_list{2}.size(); }\n"
         self.write({
             "unit5.cpp": source,
+            "loose0.cpp": source.replace("unit5", "loose0"),
             "user.hpp": FIRST.format(name="user", include=LIST, more=counts),
             "giver.hpp": GIVER.format(text="const row_text&"),
             "taker.hpp": FIRST.format(name="taker", include="", more=" + 1"),
         })
         self.dev_build()
-        self.assertEqual(self.check(), (1, {"unit5.cpp", "unit1.cpp", "unit2.cpp"}, set()))
+        self.assertEqual(self.check(), (1, {"unit5.cpp", "loose0.cpp", "unit1.cpp", "unit2.cpp"}, set()))
         self.write({
             "unit5.cpp": LIST + source,
+            "loose0.cpp": LIST + source.replace("unit5", "loose0"),
             "user.hpp": FIRST.format(name="user", include=LIST + "#include <row_bits.hpp>\n", more=counts),
             "giver.hpp": GIVER.format(text="const row_text&").replace("row_view.hpp", "row_text.hpp"),
         })
@@ -325,7 +332,7 @@ class DevSourceCheck(unittest.TestCase):
         self.assertEqual(self.check("--database-only"), (0, set(), set()))
         entries = json.loads((self.build / "lint/compile_commands.json").read_text())
         self.assertEqual(sorted(Path(entry["file"]).name for entry in entries),
-                         ["defined.cpp", "flagged.cpp", "patched.cpp", "plain.cpp",
+                         ["defined.cpp", "flagged.cpp", *(f"loose{index}.cpp" for index in range(LOOSE)), "patched.cpp", "plain.cpp",
                           *(f"unit{index}.cpp" for index in range(UNITS))])
         self.assertFalse([entry for entry in entries if any("pch" in argument for argument in entry["arguments"])])
 

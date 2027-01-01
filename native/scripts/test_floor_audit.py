@@ -1,5 +1,6 @@
 """Ship baseline and refusal cases for the production ISA and ELF note checks."""
 
+import contextlib
 from pathlib import Path
 import struct
 import sys
@@ -75,6 +76,11 @@ class FloorAuditTests(unittest.TestCase):
         consumer = entry("library.cpp", (*baseline, *compiled, *header))
         consumer.update(directory=str(directory), output=str(target / "library.cpp.o"))
         audit_target_flags("osx-arm64", [generator, consumer])
+        for folder, accepted in (("native_header_1.dir", True), ("other_header_1.dir", False), ("native_header_1.dir/CMakeFiles/native.dir", False)):
+            with self.subTest(folder):
+                moved = [str(argument).replace("native.dir/cmake_pch", f"{folder}/cmake_pch") for argument in consumer["arguments"]]
+                with contextlib.nullcontext() if accepted else self.assertRaises(ValueError):
+                    audit_target_flags("osx-arm64", [generator, {**consumer, "arguments": moved}])
         consumer["arguments"][consumer["arguments"].index(header_path)] = str(directory / "external.hpp")
         with self.assertRaises(ValueError):
             audit_target_flags("osx-arm64", [generator, consumer])

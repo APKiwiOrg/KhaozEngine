@@ -71,6 +71,8 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(0, OverlayPixels(surface, pixels, new(close.X - gap + 1, title.Y, gap - 1, title.Height), 0, 255, 0));
         AssertOverlayColor(surface, pixels, "List value", row.Bounds, new Color(0, 1, 0));
         AssertOverlayColor(surface, pixels, "Positioned picture", image, new Color(1, 0, 0));
+        var outsideImage = new Rect(image.Right, picture.Y, picture.Right - image.Right, picture.Height);
+        Assert.Equal(0, OverlayPixels(surface, pixels, outsideImage, 255, 0, 0));
         AssertOverlayColor(surface, pixels, "Selected label", caption, new Color(1, 1, 0));
         AssertOverlayColor(surface, pixels, "Tab icon", tabs.TabRect(0), new Color(1, 0, 0));
         AssertOverlayColor(surface, pixels, "Chat time", chat.Bounds, new Color(1, 0, 1));

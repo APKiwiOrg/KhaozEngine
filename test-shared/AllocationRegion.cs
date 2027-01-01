@@ -41,6 +41,7 @@ internal sealed class AllocationRegion : IDisposable
                 throw new AllocationMeasurementException(AllocationMeasurementRefusal.RegionAlreadyActive, description,
                     $"{description}: allocation measurement could not start because another no-GC region is active.")
                 { Budget = totalSize };
+            NativeImports.Link();
             bool started;
             try { started = GC.TryStartNoGCRegion(totalSize, disallowFullBlockingGC: false); }
             catch (InvalidOperationException error)

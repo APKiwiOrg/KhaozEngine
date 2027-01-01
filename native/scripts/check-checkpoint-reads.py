@@ -11,9 +11,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from checkpoint_commands import TARGETS, checkpoint_commands, pch_inputs
+from checkpoint_commands import checkpoint_commands, is_checkpoint_output, pch_inputs
 from checkpoint_includes import literal_includes
-from compile_commands import compile_target
 from native_source import NATIVE
 from ninja_qualification import CHECKPOINT, compiled_outputs, compiler_dependency_records
 
@@ -35,7 +34,7 @@ def check_checkpoint_reads(build, native=NATIVE, *, tracked=None):
         raise ValueError(f"{header}: missing checkpoint identity")
     commands = checkpoint_commands(build, configuration)
     objects = {command.output: command for command in commands}
-    compiled = {build / output for output in compiled_outputs(build) if compile_target({"output": output}) in TARGETS}
+    compiled = {build / output for output in compiled_outputs(build) if is_checkpoint_output(output)}
     if compiled != objects.keys():
         raise ValueError(f"{build}: Ninja and the compile database differ on checkpoint compile outputs")
 

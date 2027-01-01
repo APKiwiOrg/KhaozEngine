@@ -3098,6 +3098,7 @@ nested native acquisition, dependency closure and retained foliage, water, clust
 
 Scene windows use the spatial index to find nearby standalone and generated paint. Capture widens each paint patch's
 world box by the reach of its target floor. A turned search also widens the query for its two enclosing rectangles.
+The wider index envelopes can increase `IndexNodesVisited`, as recorded in the village and yard traces.
 The exact test uses at least one target cell and covers 0.3125 m after scaling. It supplements paint for held floors.
 Selected generated paint uses geometry from the original prefab or instance override. A model support resource can
 supply the target floor. The pass adds paint geometry alone for the main window and foliage seats.

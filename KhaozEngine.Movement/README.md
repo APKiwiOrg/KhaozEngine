@@ -1378,10 +1378,11 @@ anew on the first step that is refused.
   to a floor below. A missing block on the way is waited for like any other.
 - Without such a stand the answer stays `Unreachable`, as on a ledge that is narrower than the body, also when the floor
   below has one. It also stays when no route leads from the stand to the goal. The body then keeps its place.
-- Cells of 0.5 m and more leave places without a way back: beside a wall, where the next stand is out of reach, and at an
-  inner corner, where the straight way crosses the hole and ends `Blocked`. The same holds near the rim of a ramp that is
-  almost too steep to stand on, where the bake accepts few stands. With cells of 1 m and a slope above 40 degrees a body
-  beside a wall can go back although no edge is near.
+- Some places beside a wall have no way back, because the wall takes the stands in reach, and from a few the way ends
+  `Blocked`. With cells of 0.5 m and more that can be so at any edge, with smaller ones where a ramp ends beside a
+  wall. With cells of 0.5 m and more the straight way can also cross the hole at an inner corner and end `Blocked`.
+  Near the rim of a ramp that is almost too steep to stand on the bake accepts few stands, whatever the cells. With
+  cells of 1 m and a slope above 40 degrees a body beside a wall can go back although no edge is near.
 - The legacy controller lets a body sink at an edge. Up to about 0.1 m above the height of a step `AllowsSegment` then
   takes such a body for one that stands on the floor below, so it has no way back.
 - A start that is refused for another reason, close to a wall or in a narrow gap, stays refused, also on a steep slope.

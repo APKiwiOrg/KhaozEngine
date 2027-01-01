@@ -130,7 +130,9 @@ void compare_map(const std::filesystem::path& file, std::string_view assets, con
 }
 
 scene_scope scope_for(float left, float bottom, float right, float top, scene_channels channels = scene_channels::all) {
-    return {{{}, {left, bottom}, {right, top}, {}, {}, oracle_roles, {}, {}},
+    space_query_limits window_limits{};
+    window_limits.page_reads = 128;
+    return {{{}, {left, bottom}, {right, top}, {}, {}, oracle_roles, {}, window_limits},
             {left, -64, bottom, right, 32, top},
             channels};
 }
@@ -420,6 +422,22 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
 TEST_CASE("the far storage patch supplies a room ring at its own location" * doctest::test_suite("map_window_oracle")) {
     compare_map("fixtures/map/window-oracle/fine-ring.json", "shore",
                 {"fine-ring", 0, scope_for(.25F, -.9F, 82, -.1F, scene_channels::water)});
+}
+
+TEST_CASE("a window reports its own page limit" * doctest::test_suite("map_window_oracle")) {
+    const auto sample = make_map(0);
+    const auto map = map_trace::opened(open_map::from_memory(sample.document));
+    auto scope = scope_for(-.25F, -.25F, 1.25F, 1.25F, scene_channels::terrain);
+    constexpr std::int32_t page_limit = 1;
+    scope.surfaces.limits.page_reads = page_limit;
+    const auto actual = narrow_scene(*map, capture(*map, sample.assets), scope);
+    REQUIRE(actual.status == scoped_scene_status::capacity_exceeded);
+    if (!actual.capacity) {
+        FAIL("Missing page limit detail");
+        return;
+    }
+    CHECK(actual.capacity->budget().view() == "MaxPageReads");
+    CHECK(actual.capacity->limit() == page_limit);
 }
 
 TEST_CASE("the scene gives the wall half a cell past the window" * doctest::test_suite("map_window_oracle")) {

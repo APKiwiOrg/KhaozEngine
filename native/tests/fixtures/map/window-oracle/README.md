@@ -28,7 +28,9 @@ The check also acquires the same window for each surface role alone. The filtere
 appear in the all-role answer with the same anchors, poses, payloads and resolved dependencies.
 These checks run on both acquisition paths before the product comparison.
 
-Page reads, work, acquisition digests and facts about what was read are outside the comparison.
+The normal narrow window uses a 128 page read allowance. A separate window checks its own lower
+limit. Page reads, work, acquisition digests and facts about what was read are outside the
+answer comparison.
 A suspected rim-only patch must be absent from the narrow view or held there only as a dependency.
 The bounds of the whole patch must also be outside the exact physical window. Ignore the patch's
 rim-only ground, paint mesh parts and its own footprints when checking the rest of the answer.

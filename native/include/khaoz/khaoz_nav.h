@@ -297,6 +297,13 @@ typedef struct khaoz_nav_square_body {
     uint8_t source[32];
 } khaoz_nav_square_body;
 
+/* How a body tries a drop out before it leaves the edge. The bake proved its drops with the same numbers. */
+typedef struct khaoz_nav_drop_trial {
+    float slice_seconds;
+    uint32_t slices;
+    uint32_t live_faces; /* the most faces that one look at the live shapes takes */
+} khaoz_nav_drop_trial;
+
 /* The exact edge of the path world, which no footprint may pass. */
 typedef struct khaoz_nav_world_edge {
     float min_x, min_z, max_x, max_z;
@@ -312,6 +319,8 @@ typedef struct khaoz_nav_square_desc {
     uint32_t abi_version;
     const khaoz_worldstore_token* maps;
     const khaoz_nav_square_body* bodies; /* one for each map */
+    const khaoz_nav_drop_trial* trials;  /* one for each map. Each number is above zero and at most 2^31 - 1, and all */
+                                         /* slices together take a finite time. Others are refused in MAP as a VALUE */
     khaoz_nav_columns ground;
     const khaoz_nav_water* water;
     uint32_t body_count;

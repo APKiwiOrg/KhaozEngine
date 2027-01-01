@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -116,6 +118,13 @@ struct body_identity {
     std::array<uint8_t, 32> source; ///< The caller's digest of everything that shaped the body's facts.
 };
 
+/// Whether a drop can be tried out with these numbers.
+[[nodiscard]] inline bool valid_trial(const khaoz_nav_drop_trial& trial) noexcept {
+    const auto counts = [](uint32_t count) { return count > 0 && count <= uint32_t{std::numeric_limits<int32_t>::max()}; };
+    return std::isfinite(trial.slice_seconds) && trial.slice_seconds > 0.0F && counts(trial.slices) &&
+           std::isfinite(trial.slice_seconds * static_cast<float>(trial.slices)) && counts(trial.live_faces);
+}
+
 /// Where a path world ends. No footprint may pass it.
 struct world_edge {
     float min_x, min_z, max_x, max_z;
@@ -138,6 +147,7 @@ struct square_facts {
     column_frame frame{};
     uint32_t rules{};
     std::vector<body_identity> bodies;
+    std::vector<khaoz_nav_drop_trial> trials; ///< One for each body.
     std::array<digest256, square_blocks> digests{};
     /// Blocks of other squares, by Z and X. A block without anything has a zero digest.
     std::vector<relied_block> relied;

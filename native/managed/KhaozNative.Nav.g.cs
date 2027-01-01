@@ -462,6 +462,17 @@ internal partial struct khaoz_nav_square_body
     }
 }
 
+internal partial struct khaoz_nav_drop_trial
+{
+    public float slice_seconds;
+
+    [NativeTypeName("uint32_t")]
+    public uint slices;
+
+    [NativeTypeName("uint32_t")]
+    public uint live_faces;
+}
+
 internal partial struct khaoz_nav_world_edge
 {
     public float min_x;
@@ -486,6 +497,9 @@ internal unsafe partial struct khaoz_nav_square_desc
 
     [NativeTypeName("const khaoz_nav_square_body *")]
     public khaoz_nav_square_body* bodies;
+
+    [NativeTypeName("const khaoz_nav_drop_trial *")]
+    public khaoz_nav_drop_trial* trials;
 
     public khaoz_nav_columns ground;
 

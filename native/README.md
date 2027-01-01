@@ -3296,8 +3296,8 @@ those of the whole path world or of a window of it.
 unit in memory. `khaoz_nav_blocks_facts` reads a block back, and a [path world](#path-worlds) answers questions
 over loaded blocks.
 
-**The version of the file is open.** It stays 1 while the format changes, until the sections for the inputs of
-a bake and for descents are filled. Do not keep files of today.
+**The version of the file is open.** It stays 1 while the format changes, until the section for the inputs of a bake is
+filled and the one for descents says what a body compares with the shapes of a slope. Do not keep files of today.
 
 A block never names a layer, because layer numbers belong to a whole map:
 
@@ -3317,7 +3317,7 @@ A block never names a layer, because layer numbers belong to a whole map:
 | Ground | The captured columns with height, headroom and areas of each surface, and the water |
 | Body | Its numbers and the caller's digest of what shaped it, then where it stands, raw steps, notes, heights at rest, links and refusals |
 | Own columns | Only the columns in which the body does not have the captured ones |
-| Descents | Empty |
+| Descents | How the body tries a drop out before it leaves the edge, in 12 bytes: the seconds of a slice, the most slices, and the most faces that one look at the live shapes takes. Nothing about slopes |
 
 The last three repeat for each body. A height is the difference of its bits to a height before it, with the
 sign in the lowest bit, and the four byte positions of a number lie apart, so that Brotli finds what repeats.
@@ -3357,8 +3357,8 @@ of each body. A stair leads to a neighbour column, and a hop or drop at most 1,0
 less than its distance, so the search over blocks can keep a price bound of one.
 
 The writer refuses what would pass these limits. It also refuses maps of different frames, a window that is too
-small, an open cell that is not accepted, two stands of one height in a column, and an origin from which a cell
-centre rounds to another place than in the path world.
+small, an open cell that is not accepted, two stands of one height in a column, numbers with which no drop can be tried
+out, and an origin from which a cell centre rounds to another place than in the path world.
 
 Path world creation, writing and reading refuse a body whose height is less than its step, even with headroom
 checks disabled. `KHAOZ_NAV_PIECE_REASON_LOW_BODY` names the body by its zero-based index. The sections are

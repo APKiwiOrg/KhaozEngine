@@ -427,6 +427,24 @@ TEST_SUITE("nav_square_file") {
             const auto at = std::ranges::find(planes.back().cells, uint8_t{1}) - planes.back().cells.begin();
             planes.front().cells[static_cast<std::size_t>(at)] = 1;
         });
+        const auto trial = [&](auto number, auto value) {
+            CAPTURE(value);
+            auto changed = good.facts;
+            changed.trials[1].*number = value;
+            auto bytes = nav::write_square(changed);
+            const auto refusal = sample_file::read(bytes, nav_test::expected_of(good.facts));
+            CHECK(refusal.reason == KHAOZ_NAV_PIECE_REASON_VALUE);
+            CHECK(refusal.section == KHAOZ_NAV_PIECE_DESCENTS);
+            CHECK(refusal.body == 1);
+        };
+        for (const float seconds : {0.0F, -0.05F, std::numeric_limits<float>::max(), open, nav_test::gap})
+            trial(&khaoz_nav_drop_trial::slice_seconds, seconds);
+        for (const uint32_t count : {0U, 0x80000000U}) {
+            trial(&khaoz_nav_drop_trial::slices, count);
+            trial(&khaoz_nav_drop_trial::live_faces, count);
+        }
+        CHECK(good.reason_of([](auto& facts) { facts.trials[1] = {1.0F, 0x7fffffffU, 0x7fffffffU}; }) ==
+              KHAOZ_NAV_PIECE_REASON_NONE);
         refuses(KHAOZ_NAV_PIECE_REASON_LENGTH, "own columns that are named and not there", [&](auto& facts) {
             for (auto& block : facts.blocks)
                 if (auto& own = block.bodies[1]; own.own != nav::own_columns::none)
@@ -461,6 +479,8 @@ TEST_SUITE("nav_square_file") {
         desc.abi_version = khaoz_native_abi_version();
         desc.maps = &token.value;
         desc.bodies = &body;
+        khaoz_nav_drop_trial trial{0.05F, 240, 4096};
+        desc.trials = &trial;
         desc.body_count = 1;
         desc.first_x = 62;
         desc.edge = {0.0F, 0.0F, 6.0F * map.cell, 4.0F * map.cell};
@@ -491,6 +511,16 @@ TEST_SUITE("nav_square_file") {
         CHECK(refusal.reason == KHAOZ_NAV_PIECE_REASON_BODY);
         CHECK(needed == 0);
         body.numbers.radius -= 0.125;
+        trial.slices = 0;
+        CHECK(khaoz_nav_square_write(&desc, file.data(), file.size(), &needed, &refusal) == KHAOZ_OK);
+        CHECK(refusal.reason == KHAOZ_NAV_PIECE_REASON_VALUE);
+        CHECK(refusal.section == KHAOZ_NAV_PIECE_MAP);
+        CHECK(needed == 0);
+        trial.slices = 240;
+        desc.trials = nullptr;
+        CHECK(khaoz_nav_square_write(&desc, file.data(), file.size(), &needed, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        desc.trials = &trial;
         desc.edge.max_z += map.cell;
         CHECK(khaoz_nav_square_write(&desc, file.data(), file.size(), &needed, &refusal) == KHAOZ_OK);
         CHECK(refusal.reason == KHAOZ_NAV_PIECE_REASON_FRAME);
@@ -512,6 +542,7 @@ TEST_SUITE("nav_square_file") {
             khaoz_nav_refusal refusal;
             khaoz_nav_water water;
             khaoz_nav_square_body body;
+            khaoz_nav_drop_trial trial;
             khaoz_nav_surface surfaces[24];
             shared_rows() : surfaces{} {}
         } shared;
@@ -530,6 +561,11 @@ TEST_SUITE("nav_square_file") {
         refused_apart(&needed, &shared.refusal);
         CHECK(shared.water.height == 2.0F);
         desc.water_count = 0;
+        shared.trial = trial;
+        desc.trials = &shared.trial;
+        refused_apart(&needed, &shared.refusal);
+        CHECK(shared.trial.slices == trial.slices);
+        desc.trials = &trial;
         shared.body = body;
         desc.bodies = &shared.body;
         refused_apart(&needed, &shared.refusal);

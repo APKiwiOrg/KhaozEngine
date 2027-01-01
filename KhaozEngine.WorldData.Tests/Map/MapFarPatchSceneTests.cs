@@ -4,6 +4,7 @@ using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Water;
 using KhaozEngine.Tests.WorldData.MapScenes;
 using Xunit;
 
@@ -39,6 +40,27 @@ public sealed class MapFarPatchSceneTests
     [InlineData(FarRecord.RingMovedOverNoGround, true, true)]
     public void ARingInAFarPatch_IsHeldWhereItLies(FarRecord record, bool tiled, bool held) => Open("shore", record, tiled, scene =>
         Assert.Equal(held, scene.SurfaceView.Witness.Records.Any(r => r.Id == MapScenesFarPatch.Ring)));
+
+    /// <summary>Two floors store the same rings and differ only in the size of their cells.</summary>
+    [Theory]
+    [InlineData(FineCells.Float)]
+    [InlineData(FineCells.Double)]
+    public void ARoom_IsHeldHoweverSmallTheCellsAre(FineCells cells)
+    {
+        MapScopedSceneResult window = FineFloor(cells);
+        Assert.True(window.Status == MapSceneStatus.CompleteForScope, string.Join('|', window.Findings));
+        Assert.Equal(["high", "high-domain", "loft", "loft-domain"],
+            window.Scene!.SurfaceView.Witness.Records.Where(r => r.Anchor.SurfaceId == "fine").Select(r => r.Id).Except(["world"]).Order());
+        using var water = MapWaterScopedCompiler.Compile(window.Scene, 2);
+        Assert.True(water.Status == MapSceneStatus.CompleteForScope, string.Join('|', water.Findings));
+    }
+
+    static MapScopedSceneResult FineFloor(FineCells cells)
+    {
+        var (document, assets) = MapScenesFineFloor.Build(cells);
+        using var stored = MapDocumentSource.FromDocument(MapDocumentFile.LoadText(MapDocumentFile.SaveText(document)));
+        return MapScenesWindow.Open(stored, assets).Acquire(MapScenesFineFloor.Window);
+    }
 
     static void Open(string map, FarRecord record, bool tiled, Action<MapScopedScene> check)
     {

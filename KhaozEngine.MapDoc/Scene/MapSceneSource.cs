@@ -376,6 +376,10 @@ internal sealed record MapSceneData(string Generation, string? ManifestDigest, s
         .Concat(Storeys.Select(s => new MapSceneResourceKey("Storey", s.Id))).ToHashSet();
     internal IReadOnlyDictionary<MapSceneResourceKey, MapSurfaceIndexEntry> NativePatches { get; } = NativeEntries.ToDictionary(e => MapSceneAcquisition.PatchKey(e.Key));
     internal IReadOnlyDictionary<string, MapSurfaceRef> NativeRefs { get; } = Surfaces.Surfaces.ToDictionary(s => s.Id, StringComparer.Ordinal);
+    /// <summary>No cell of a native floor is wider, in metres.</summary>
+    internal double WidestCell { get; } = Surfaces.Surfaces.Select(s => s.Frame.CellUnitMetres.Exact().ToDouble()).DefaultIfEmpty().Max() *
+        NativeTransforms.Where(t => t.Kind == MapPrefabChildKind.Surface).Select(t => t.Transform.Scale).Append(1).Max();
+    internal bool PosedFloors { get; } = NativeTransforms.Any(t => t.Kind == MapPrefabChildKind.Surface);
     internal IReadOnlyDictionary<string, MapPatchKey> NativeRecords { get; } = NativeEntries.SelectMany(e => e.RecordIds.Select(id => (Id: id, e.Key))).ToDictionary(v => v.Id, v => v.Key, StringComparer.Ordinal);
     internal IReadOnlyDictionary<MapSceneResourceKey, MapFoliageChunk> ResidentFoliageChunks { get; } =
         (ResidentFoliage?.Layers ?? []).SelectMany(l => l.Chunks.Select(c => (Key: MapSceneAcquisition.FoliageKey(l.Id, c.Key), Chunk: c)))

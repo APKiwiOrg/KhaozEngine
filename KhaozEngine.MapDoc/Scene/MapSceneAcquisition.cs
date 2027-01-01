@@ -9,6 +9,7 @@ using KhaozEngine.MapDoc.Markers;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
+using KhaozEngine.MapDoc.Support;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
 
@@ -103,15 +104,15 @@ internal static class MapSceneAcquisition
             if (foliageRequest is not null) foreach (var key in foliageRequest.Owners) AddKey(key);
             Discover(scope.DiscoveryBounds, k => Included(k.Kind, scope.Channels));
             var physical = scope.Surfaces.WorldRectangle();
-            if (foliageRequest is null || scope.Channels != 0)
-                Discover(new(physical.MinX.ToDouble(), double.NegativeInfinity, physical.MinZ.ToDouble(),
-                    physical.MaxX.ToDouble(), double.PositiveInfinity, physical.MaxZ.ToDouble()), k => k.Kind is "Surface" or "Record" or "Patch");
-            foreach (var seat in foliageRequest?.Seats ?? [])
+            var windows = new MapSceneWindows(data, placed: foliageRequest is not null);
+            void DiscoverGround(MapSurfaceScope window, bool asked = true)
             {
-                var rect = seat.WorldRectangle();
-                Discover(new(rect.MinX.ToDouble(), double.NegativeInfinity, rect.MinZ.ToDouble(), rect.MaxX.ToDouble(),
-                    double.PositiveInfinity, rect.MaxZ.ToDouble()), k => k.Kind is "Surface" or "Record" or "Patch");
+                var (box, finds) = windows.Open(window);
+                if (asked) Discover(box, finds);
             }
+            bool main = foliageRequest is null || scope.Channels != 0;
+            DiscoverGround(scope.Surfaces, main);
+            foreach (var seat in foliageRequest?.Seats ?? []) DiscoverGround(seat);
             while (pending.Count != 0)
             {
                 string id = pending.Dequeue();
@@ -138,7 +139,7 @@ internal static class MapSceneAcquisition
                 foreach (var placed in enumeration.Children.OfType<MapPrefabPlacementChild>().Where(p => p.Value.Y is null))
                 {
                     var pose = enumeration.Transforms["Placement:" + placed.Value.Id];
-                    DiscoverSeat(pose.X, pose.Z);
+                    if (InWorld(pose.X, pose.Z)) DiscoverSeat(new(MapResourceTransform.Freeze(pose.X), default, MapResourceTransform.Freeze(pose.Z)));
                 }
                 foreach (var marker in MapMarkerExpansion.Capture(owner.Input, data.Assets))
                 {
@@ -146,11 +147,18 @@ internal static class MapSceneAcquisition
                     var position = marker.Value.Position;
                     var point = new MapExactPoint(MapExactValue.FromSingle(position.X), MapExactValue.FromSingle(position.Y), MapExactValue.FromSingle(position.Z));
                     if (marker.Frame is { } frame) point = new MapResourceTransform(frame).Point(point);
-                    DiscoverSeat(point.X.ToDouble(), point.Z.ToDouble());
+                    if (InWorld(point.X.ToDouble(), point.Z.ToDouble())) DiscoverSeat(point);
                 }
             }
-            void DiscoverSeat(double x, double z) => Discover(new(x - 2, double.NegativeInfinity, z - 2, x + 2, double.PositiveInfinity, z + 2),
-                k => k.Kind is "Surface" or "Record" or "Patch");
+            // What stands outside of the world is refused with its name, when the scene is resolved.
+            static bool InWorld(double x, double z) => Math.Max(Math.Abs(x), Math.Abs(z)) <= MapResourceTransform.MaxCoordinateMetres;
+            void DiscoverSeat(MapExactPoint point)
+            {
+                var seat = MapResolverV2.SeatScope(point, scope.Surfaces.Limits);
+                if (main && windows.InMain(seat)) return;
+                preparation.Reserve(128);
+                DiscoverGround(seat);
+            }
             var selectedFoliage = required.Where(k => k.Kind == "Foliage").ToArray();
             var foliage = AcquireFoliage(data, selectedFoliage, admission, required, present, empty, unavailable, foliageRequest);
             if (unavailable.Count != 0) throw new MapSceneSourceException(MapSceneStatus.Incomplete, "Required foliage density is unavailable.");
@@ -159,7 +167,7 @@ internal static class MapSceneAcquisition
             admission.ReserveBytes(checked(4096L + 128L * owners.Count + 128L * nativeNeeded.Count));
             var input = Merge(data, owners.Select(id => data.Owners[id]).ToArray());
             var (acquiredNative, nativeOwnership, nativeDigests, nativeHeld) = AcquireNativeOwned(data, nativeNeeded, admission, scope.Surfaces.Limits, waterDependencies,
-                [physical, .. (foliageRequest?.Seats ?? []).Select(s => s.WorldRectangle())]);
+                windows);
             int acquiredPatchCount = acquiredNative.Patches.Count;
             foreach (var patch in acquiredNative.Patches) input.Surfaces.Patches.Add(patch.Key, patch.Value);
             foreach (var surface in acquiredNative.Refs.Where(s => s.Role == MapSurfaceRole.PaintOverride))
@@ -273,7 +281,7 @@ internal static class MapSceneAcquisition
         => AcquireNativeOwned(data, needed, admission, queries).Surfaces;
     static (MapSurfaceSet Surfaces, MapPreparationReservation Ownership, MapPatchDigests Digests, MapHeldRecords Held) AcquireNativeOwned(MapSceneData data,
         IReadOnlySet<MapPatchKey> needed, MapSceneAdmission admission, MapQueryLimits queries, MapWaterDependencyStore? dependencies = null,
-        IReadOnlyList<MapExactRect>? windows = null)
+        MapSceneWindows? windows = null)
     {
         using var preparation = admission.BeginPreparation();
         dependencies?.BeginNativePass();
@@ -282,25 +290,21 @@ internal static class MapSceneAcquisition
         var digests = new MapPatchDigests();
         var held = new MapHeldRecords();
         var refs = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var key in needed.Order()) Take(key);
-        // A ring can reach over ground of the scene where no patch lies. The patch that stores it is needed then.
-        // The window over a patch holds it whole, so no patch is asked for twice.
-        var asked = needed.ToHashSet();
-        while (surfaces.Patches.Values.FirstOrDefault(ReachesIn) is { } patch && asked.Add(patch.Key)) Take(patch.Key);
-        var resultOwnership = preparation.Complete(new MapSceneInventory().Surfaces(surfaces));
+        foreach (var key in needed.Order()) Need(key);
+        while (windows is not null && surfaces.Patches.Values.FirstOrDefault(p => !held.AllOf(p.Key) && windows.Reach(p)) is { } patch) Need(patch.Key);
+        var resultOwnership = preparation.Complete(checked(new MapSceneInventory().Surfaces(surfaces) + held.Bytes));
         return (surfaces, resultOwnership, digests, held);
 
-        bool ReachesIn(MapSurfacePatch patch) => windows is not null && !held.AllOf(patch.Key) && patch.Records.OfType<MapPrismDomain>().Any(Lies);
-        bool Lies(MapPrismDomain ring)
+        // An earlier window may have read the patch for one record alone.
+        bool Whole(MapPatchKey key) => surfaces.Patches.ContainsKey(key) && held.AllOf(key);
+        void Need(MapPatchKey key)
         {
-            var pose = data.NativePoseByKey.GetValueOrDefault((MapPrefabChildKind.Record, ring.Id))?.Transform;
-            var outline = MapEffectiveGeometry.Outline(pose is { } transform ? new MapResourceTransform(transform) : null, ring).ToArray();
-            return outline.Length != 0 && MapEffectiveGeometry.Bounds(outline) is var bounds && windows!.Any(w => w.Touches(bounds));
+            if (!Whole(key)) Take(key);
+            // No map that the engine accepts gets here, because a double tells the borders of each patch apart.
+            if (windows is not null && !Whole(key)) throw new MapSceneSourceException(MapSceneStatus.NotRepresentable, $"No window can hold the patch '{key}'.");
         }
         void Take(MapPatchKey key)
         {
-            // An earlier window may have read the patch for one record alone.
-            if (surfaces.Patches.ContainsKey(key) && held.AllOf(key)) return;
             var kept = dependencies?.FindNative(key, queries);
             using var diagnostics = kept is null
                 ? admission.AcquisitionDiagnostics?.Enter(MapAcquisitionStage.NativeQuery, MapAcquisitionCaller.NativeKey) : null;
@@ -334,7 +338,7 @@ internal static class MapSceneAcquisition
             foreach (var entry in view.Witness.Present)
             {
                 bool known = surfaces.Patches.ContainsKey(entry.Key);
-                preparation.Reserve(held.Add(view, entry.Key, known));
+                held.Add(view, entry.Key, known, preparation.WorkspaceOwner);
                 if (!known)
                 {
                     preparation.Reserve(64);
@@ -355,8 +359,9 @@ internal static class MapSceneAcquisition
         var rect = MapSurfaceRanges.World(cells, surface.Frame);
         var frame = KhaozEngine.Primitives.WorldFrame.Nearest((float)rect.MinX.ToDouble(), (float)rect.MinZ.ToDouble());
         double ax = (double)frame.X * KhaozEngine.Primitives.WorldFrame.Grid, az = (double)frame.Z * KhaozEngine.Primitives.WorldFrame.Grid;
-        var request = new MapSurfaceScope(frame, new((float)(rect.MinX.ToDouble() - ax), (float)(rect.MinZ.ToDouble() - az)),
-            new((float)(rect.MaxX.ToDouble() - ax), (float)(rect.MaxZ.ToDouble() - az)), null, null, Enum.GetValues<MapSurfaceRole>(), null, queries)
+        var request = new MapSurfaceScope(frame, new(MapFoliageSupport.Outward(rect.MinX.ToDouble() - ax, true), MapFoliageSupport.Outward(rect.MinZ.ToDouble() - az, true)),
+            new(MapFoliageSupport.Outward(rect.MaxX.ToDouble() - ax, false), MapFoliageSupport.Outward(rect.MaxZ.ToDouble() - az, false)),
+            null, null, Enum.GetValues<MapSurfaceRole>(), null, queries)
         { DiscoverySurfaces = new HashSet<string>(StringComparer.Ordinal) { key.SurfaceId }, SceneAdmission = admission };
         return MapScopedSurfaces.Acquire(data.Surfaces, request, data.Assets.Roots.Select(a => a.Sha256).ToArray());
     }

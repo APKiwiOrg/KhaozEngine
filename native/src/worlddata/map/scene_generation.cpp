@@ -14,6 +14,7 @@
 
 #include "common/fp_scope.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <limits>
 
@@ -206,6 +207,20 @@ class scene_capture {
         if (const auto* poses = root_.resource_transforms())
             for (const auto& row : poses->rows())
                 native.poses.try_emplace(scene_dependency_key{row.kind, row.owner_id}, &row);
+        const fp::FpScope fp;
+        for (const auto& surface : picture_.surfaces) {
+            const auto size = surface.ground.frame.lattice.cell_unit_metres;
+            exact_value cell;
+            require(exact_value::make(size.numerator, size.denominator, cell));
+            native.widest_cell = std::max(native.widest_cell, cell.to_double(fp));
+        }
+        double scale = 1;
+        for (const auto& [key, row] : native.poses)
+            if (key.kind == "Surface") {
+                native.posed_floors = true;
+                scale = std::max(scale, row->pose.scale);
+            }
+        native.widest_cell *= scale;
     }
 
     scene_generation& output_;

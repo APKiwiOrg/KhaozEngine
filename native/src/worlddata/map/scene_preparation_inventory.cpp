@@ -120,6 +120,8 @@ std::uint64_t scene_product_inventory(const effective_product& product) noexcept
     auto bytes = 512U + surfaces_bytes(source.surfaces) + product_patch_row * source.patches.size() + kept +
                  transform_row * product.transforms().size() + product_rows(product) +
                  64U * source.record_poses.size() + 48U * source.storeys.size();
+    for (const auto& row : source.patches)
+        bytes += held_bytes(row.held);
     for (const auto& row : product.paint_regions())
         bytes += row.retained_bytes;
     return bytes;

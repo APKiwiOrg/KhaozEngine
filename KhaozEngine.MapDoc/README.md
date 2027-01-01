@@ -275,17 +275,28 @@ when ordinary references and spatial payload selection do not discover them. Mis
 unloaded data never become known-empty facts.
 
 A patch that the window lies over gives all its records, and with them each record that touches it, wherever that
-record is stored. Any other patch is read because a record needs it, and gives that record, the records that it names,
-each room whose ring (`MapPrismDomain`) meets the window, the ring of each room that the window holds, because a room
-without its ring refuses every point, and each wall strip and vertical link whose chain, opening or portal the window
-holds. A chain's `SourcePatch` and an opening's `Patch` are read for their
-heights alone. So a window does not grow along a row of connected ground. The payload of such a patch is whole. Its
-other records are not in `Witness.Records`, `TryRecord` answers `Unloaded` for them, and
-`NativeMapTerrain.Prepare` uses the paint of the patch at a common edge and draws none of its faces. The same goes for
-the neighbours that the window did not read and only the scene holds for that fade. `MapTerrainPhysics.Compile` makes no
-collision there. A scene and its plants are resolved from the records that its windows hold, so a record that no window
-holds cannot refuse them. When the ring of a room reaches over the scene where no ground lies, the patch that stores it
-counts as needed.
+record is stored. The search looks one cell further than the window, so a patch whose ground starts less than a cell
+beside it counts too, with all its records. On a floor with a pose the search takes the box of the turned window. Any
+other patch is read because a record needs it, and gives that record, the records that it names, each room whose ring
+(`MapPrismDomain`) meets the window, the ring of each room that the window holds, because a room without its ring
+refuses every point, and each wall strip and vertical link whose chain, opening or portal the window holds. A chain's
+`SourcePatch` and an opening's `Patch` are read for their heights alone. So a window does not grow along a row of
+connected ground.
+
+The payload of a patch that was read for a record is whole, and all its stored records count toward
+`MaxWindowRecords`. The records that the window does not hold are not in `Witness.Records`, and `TryRecord` answers
+`Unloaded` for them. `NativeMapTerrain.Prepare` uses the paint of the patch at a common edge and draws none of its
+ground. The same goes for the neighbours that the window did not read and only the scene holds for that fade.
+`MapTerrainPhysics.Compile` makes no ground there. A wall strip that the window holds is drawn and solid, also where the
+ground beside it is neither.
+
+A scene opens more windows than its own: one of two metres to each side around every object and marker that takes its
+height from the ground, and those of its plants. Before it resolves anything it reads whole what any of them finds, on
+every floor of the map. `MapSceneWindows` asks the index of the scene for it and tells it by the rule of the search
+itself. A window that finds a patch which the scene did not read whole is incomplete with `Unloaded`. A window over
+painted buildings asks for cells and heights alone, so what lies between two of them names nothing. A scene and its
+plants are resolved from the records that its windows hold, so a record that no window holds cannot refuse them. When
+the ring of a room reaches over the scene where no ground lies, the patch that stores it counts as needed.
 
 The session shares candidate, directory/index visit, metadata and range allowances across all three
 phases. Stored and captured implementations charge visits before cache checks, metadata before inspection,

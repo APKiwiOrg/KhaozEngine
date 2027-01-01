@@ -65,7 +65,6 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
     }
     MapExactRect Bounds(MapSurfacePatch patch)
     {
-        long x = checked(patch.Key.SlotX * 64 + patch.CellMinX), z = checked(patch.Key.SlotZ * 64 + patch.CellMinZ);
         foreach (int cell in Enumerable.Range(0, patch.Width * patch.Depth))
         {
             int localX = cell % patch.Width, localZ = cell / patch.Width;
@@ -76,9 +75,8 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
                     "Collapsed effective cell is not representable.", new MapExactOverflowException())
                 { SurfaceId = patch.Key.SurfaceId, Patch = patch.Key, CellX = localX, CellZ = localZ };
         }
-        return MapEffectiveGeometry.Bounds(new[] { MapLatticeAddress.Corner(x, z), MapLatticeAddress.Corner(x + patch.Width, z),
-            MapLatticeAddress.Corner(x + patch.Width, z + patch.Depth), MapLatticeAddress.Corner(x, z + patch.Depth) }
-            .Select(a => MapEffectiveGeometry.Vertex(EffectiveContext, new(patch.Key.SurfaceId, a))));
+        return MapEffectiveGeometry.Bounds(EffectiveContext.Surface(patch.Key.SurfaceId).Frame,
+            EffectiveContext.Transform(MapPrefabChildKind.Surface, patch.Key.SurfaceId), patch);
     }
     public MapPatchRead ReadPatch(MapPatchKey key) => _bounds.ContainsKey(key) && EffectiveContext.Surfaces.Patches.TryGetValue(key, out var patch)
         ? new(key, MapPatchStatus.Present, patch.Clone(), EffectiveContext.PatchDigests.Of(patch), null, 0)

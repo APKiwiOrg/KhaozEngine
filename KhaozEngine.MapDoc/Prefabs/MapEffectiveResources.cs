@@ -58,6 +58,8 @@ internal sealed class MapEffectiveContext
     internal MapHeldRecords? Held { get; }
     /// <summary>The records of a patch in <see cref="Surfaces"/> that count. The others may name ground that is not here.</summary>
     internal IEnumerable<MapTopologyRecord> RecordsOf(MapSurfacePatch patch) => Held is null ? patch.Records : patch.Records.Where(r => Held.Holds(patch.Key, r.Id));
+    /// <summary>False for a patch that a scene has not read, or has read for some of its records alone.</summary>
+    internal bool HoldsWhole(MapPatchKey key) => Held is null || Held.AllOf(key) && Surfaces.Patches.ContainsKey(key);
     internal IReadOnlyDictionary<string, MapEffectiveTransform> Transforms { get; }
     internal string Digest { get; }
     internal IReadOnlyList<MapStoreyDoc> Storeys { get; }

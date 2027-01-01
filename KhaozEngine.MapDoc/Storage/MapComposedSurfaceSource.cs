@@ -88,7 +88,7 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
                     { SourceType = source._native.GetType() };
                 foreach (var group in groups)
                 {
-                    var request = group.Key is { } pose ? LocalScope(scope, pose) : scope;
+                    var request = NativeScope(scope, group.Key);
                     var ids = group.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
                     var discovery = scope.DiscoverySurfaces is { } selected
                         ? ids.Where(selected.Contains).ToHashSet(StringComparer.Ordinal) : ids;
@@ -136,8 +136,8 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
         public bool Meets(MapSurfacePatch patch)
         {
             var part = Owner(patch.Key.SurfaceId)!;
-            return part.Session is IMapPlacedSession placed ? placed.Meets(patch) : MapSurfaceRanges.Rectangle(patch).Overlaps(
-                MapSurfaceRanges.Cells(part.Scope.WorldRectangle(), _source.EffectiveContext.Surface(patch.Key.SurfaceId).Frame));
+            return part.Session is IMapPlacedSession placed ? placed.Meets(patch)
+                : MapSurfaceRanges.Meets(part.Scope.WorldRectangle(), _source.EffectiveContext.Surface(patch.Key.SurfaceId).Frame, patch);
         }
         Part? Owner(string id) => _parts.FirstOrDefault(p => p.Ids.Contains(id));
         public bool TryGetSurface(string id, out MapSurfaceRef? surface)
@@ -217,6 +217,9 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
             }
         }
     }
+
+    /// <summary>The window that the search opens over a native surface which stands under <paramref name="pose"/>.</summary>
+    internal static MapSurfaceScope NativeScope(MapSurfaceScope scope, MapEffectiveTransform? pose) => pose is { } stands ? LocalScope(scope, stands) : scope;
 
     static MapSurfaceScope LocalScope(MapSurfaceScope scope, MapEffectiveTransform pose)
     {

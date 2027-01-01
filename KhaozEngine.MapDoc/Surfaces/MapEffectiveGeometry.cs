@@ -200,6 +200,14 @@ internal static class MapEffectiveGeometry
             }
         }
     }
+    /// <summary>The ground under a patch that stands under this pose.</summary>
+    internal static MapExactRect Bounds(MapLatticeFrame frame, MapResourceTransform? kernel, MapSurfacePatch patch)
+    {
+        var cells = MapSurfaceRanges.Rectangle(patch);
+        return Bounds(new[] { MapLatticeAddress.Corner(cells.MinX, cells.MinZ), MapLatticeAddress.Corner(cells.MaxXExclusive, cells.MinZ),
+            MapLatticeAddress.Corner(cells.MaxXExclusive, cells.MaxZExclusive), MapLatticeAddress.Corner(cells.MinX, cells.MaxZExclusive) }
+            .Select(a => frame.WorldXz(a)).Select(p => kernel?.Xz(p) ?? p));
+    }
     internal static MapExactRect Bounds(IEnumerable<MapExactXz> polygon)
     {
         var points = polygon.ToArray();

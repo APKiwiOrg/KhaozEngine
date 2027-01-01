@@ -263,6 +263,8 @@ worlddata.MapPreparedWindow
 worlddata.MapPreparedWindowAllocations
 worlddata.MapScenePlantChunkAllocations
 worlddata.MapSceneAcquisition
+worlddata.MapWindowOracle
+worlddata.MapWindowOracleSeeds
 worlddata.MapSceneSharedAdmission
 worlddata.MapSceneSharedByteCeilings
 worlddata.MapSceneAcquisitionSeeds

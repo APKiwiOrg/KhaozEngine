@@ -34,6 +34,16 @@ internal static class TileTestProcess
                 TileWorldSaveTests.CheckBusy(destination);
                 return 0;
             }
+            if (args is ["map-window-oracle-fixtures", var fixtures])
+            {
+                MapReading.MapWindowOracleFixtures.Write(fixtures);
+                return 0;
+            }
+            if (args is ["map-window-oracle-validate", var samples])
+            {
+                MapReading.MapWindowOracleFixtures.ValidateGenerated(samples);
+                return 0;
+            }
             if (args is not ["tile-ordinal"]) return 2;
             Assert.Equal(10, Environment.Version.Major);
             Assert.Equal(CultureInfo.InvariantCulture, Assert.Single(CultureInfo.GetCultures(CultureTypes.AllCultures)));

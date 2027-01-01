@@ -7362,6 +7362,10 @@ logical products from all three forms and checks the answers against `answers.ts
 The tiled read measures the pinned source directly for root, authored content,
 patches and whole identity. The world hash comes from the fully loaded document.
 
+The window oracle in `tests/fixtures/map/window-oracle/` uses a separate whole-map input
+for the same final search. Its [fixture notes](tests/fixtures/map/window-oracle/README.md)
+describe the comparisons and the seed runner.
+
 Complete expansion counts authored and expanded work before checking ownership,
 document completeness and numeric IDs. It resolves one product against the
 retained root, tiles and patch payloads. When the document declares foliage,

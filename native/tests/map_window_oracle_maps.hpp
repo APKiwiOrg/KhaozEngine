@@ -1,0 +1,28 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace map_window_oracle {
+
+struct map_border {
+    float x;
+    float z;
+    float cell;
+};
+
+enum class map_kind : std::uint8_t { grid, far_wall, far_chain, seat, paint, far_strip, far_ring, filled, count };
+
+struct generated_map {
+    std::string document;
+    std::vector<map_border> borders;
+    map_kind kind;
+    std::string_view assets;
+};
+
+[[nodiscard]] std::string_view kind_name(map_kind kind) noexcept;
+[[nodiscard]] generated_map make_map(std::uint32_t seed);
+
+} // namespace map_window_oracle

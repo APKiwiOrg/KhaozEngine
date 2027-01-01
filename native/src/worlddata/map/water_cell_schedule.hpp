@@ -35,14 +35,15 @@ bool run_water_cell_leaves(const fp::FpScope& fp, const open_map& map, const sco
                            const water_cell_schedule& schedule, water_cell_grid grid,
                            std::span<const water_cell_address> addresses, const water_work_limits& limits,
                            water_pair_budget& pairs, scene_acquisition_admission& admission, Visit visit,
-                           scene_dependency_store* dependencies = nullptr) {
+                           scene_dependency_store* dependencies = nullptr,
+                           water_dependency_provider provider = nullptr) {
     auto& memory = *std::pmr::new_delete_resource();
     for (const auto address : addresses) {
         water_exact_storage extent(memory);
         const auto overlap = schedule.overlapping(water_cell_extent(extent, grid, address), pairs);
         pairs.charge(overlap.size());
         auto leaf = prepare_water_cell(fp, map, scene, schedule.source(overlap), grid, address, limits, admission,
-                                       dependencies);
+                                       dependencies, provider);
         if (leaf.selected && !visit(address, std::move(leaf)))
             return false;
     }

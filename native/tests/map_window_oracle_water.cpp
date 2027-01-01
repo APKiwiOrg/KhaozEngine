@@ -1,0 +1,103 @@
+#include "map_window_oracle_water.hpp"
+
+#include "worlddata/map/water_scoped.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <sstream>
+#include <tuple>
+
+namespace map_window_oracle {
+namespace {
+
+scene_acquisition_result dependency(const scoped_scene& scene, const scene_scope& window) {
+    return whole_view(scene.generation_owner(), scene.product_owner(), window.surfaces);
+}
+
+bool same_boundary(const water_cell_boundary* first, const water_cell_boundary* second) {
+    if (!first || !second)
+        return first == second;
+    return first->owner == second->owner && first->role == second->role;
+}
+
+bool same_region(const water_cell_region& first, const water_cell_region& second) {
+    if (first.kind != second.kind || first.triangles != second.triangles)
+        return false;
+    if (!first.fragment || !second.fragment)
+        return first.fragment == second.fragment;
+    return first.fragment->space == second.fragment->space &&
+           same_boundary(first.fragment->lower, second.fragment->lower) &&
+           same_boundary(first.fragment->upper, second.fragment->upper);
+}
+
+bool same_cell(const water_resource_cell& first, const water_resource_cell& second) {
+    const auto key = [](const auto& row) {
+        return std::tuple{row.key.body,
+                          row.key.space,
+                          row.key.address,
+                          std::bit_cast<std::uint32_t>(row.level),
+                          row.medium,
+                          row.material,
+                          std::bit_cast<std::uint32_t>(row.wade_speed_scale)};
+    };
+    return key(first) == key(second) && std::ranges::equal(first.regions, second.regions, same_region);
+}
+
+} // namespace
+
+std::optional<comparison> compare_water(const open_map& map, const scene_acquisition_result& narrow,
+                                        const scene_acquisition_result& whole, const scene_scope& scope) {
+    if ((static_cast<unsigned>(scope.channels) & static_cast<unsigned>(scene_channels::water)) == 0 ||
+        !whole.scene->product().annotations().water)
+        return std::nullopt;
+    constexpr auto wide = std::numeric_limits<std::int32_t>::max();
+    const water_work_limits limits{wide, wide, wide, wide, wide, wide, wide, {wide, wide, wide, wide, wide, wide}};
+    auto witness = std::make_shared<scene_witness>();
+    witness->complete_for_scope = true;
+    const auto expected = compile_water_scoped(map, *whole.scene, std::move(witness),
+                                               {.scope = scope, .limits = limits, .dependency_provider = dependency});
+    CAPTURE(static_cast<unsigned>(expected.status));
+    REQUIRE(expected.status == scoped_scene_status::complete_for_scope);
+    const auto actual =
+        compile_water_scoped(map, *narrow.scene, std::make_shared<scene_witness>(narrow.witness), {.scope = scope});
+    if (actual.status != expected.status) {
+        std::ostringstream text;
+        text << "water status narrow=" << static_cast<unsigned>(actual.status) << " whole=Complete";
+        if (actual.finding)
+            text << " reason=" << static_cast<unsigned>(actual.finding->reason)
+                 << " budget=" << actual.finding->budget().view();
+        return comparison{actual.status == scoped_scene_status::capacity_exceeded ? outcome::narrow_limit
+                                                                                  : outcome::difference,
+                          text.str()};
+    }
+    std::size_t row = 0;
+    while (row < actual.visible.size() && row < expected.visible.size() &&
+           same_cell(actual.acquired[actual.visible[row]], expected.acquired[expected.visible[row]]))
+        ++row;
+    if (row == actual.visible.size() && row == expected.visible.size())
+        return std::nullopt;
+    std::ostringstream text;
+    const auto describe = [&](const water_scoped_result& answer) {
+        text << '(' << answer.visible.size() << ")=";
+        if (row == answer.visible.size()) {
+            text << "<absent>";
+            return;
+        }
+        const auto& cell = answer.acquired[answer.visible[row]];
+        text << cell.key.body << '/' << cell.key.address.x << '/' << cell.key.address.z
+             << " regions=" << cell.regions.size();
+    };
+    text << "water cell[" << row << "] narrow";
+    describe(actual);
+    text << " whole";
+    describe(expected);
+    return comparison{outcome::difference, text.str()};
+}
+
+} // namespace map_window_oracle

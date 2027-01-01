@@ -1,0 +1,53 @@
+#pragma once
+
+#include "worlddata/map/scene_acquisition.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+
+namespace map_window_oracle {
+
+using namespace khaoz::worlddata::map;
+
+struct window_case {
+    std::string_view map;
+    unsigned seed;
+    scene_scope scope;
+};
+
+using acquisition = scene_acquisition_result (*)(const open_map&, const std::shared_ptr<const scene_generation>&,
+                                                 const scene_scope&);
+
+[[nodiscard]] scene_acquisition_result
+narrow_scene(const open_map& map, const std::shared_ptr<const scene_generation>& source, const scene_scope& scope);
+[[nodiscard]] scene_acquisition_result
+whole_scene(const open_map& map, const std::shared_ptr<const scene_generation>& source, const scene_scope& scope);
+
+[[nodiscard]] space_query_limits whole_query();
+[[nodiscard]] scene_acquisition_limits whole_limits();
+[[nodiscard]] std::shared_ptr<const effective_product>
+whole_product(const std::shared_ptr<const scene_generation>& source, const space_query_limits& limits, bool composed);
+
+[[nodiscard]] scene_acquisition_result whole_view(const std::shared_ptr<const scene_generation>& source,
+                                                  std::shared_ptr<const effective_product> product, space_scope query);
+
+[[nodiscard]] scene_box window_with_rim(const map_effective_view& view);
+
+enum class outcome : std::uint8_t { equal, narrow_limit, difference, rim_only };
+
+struct comparison {
+    outcome result;
+    std::string description;
+};
+
+struct acquisition_methods {
+    acquisition narrow;
+    acquisition whole;
+};
+
+[[nodiscard]] comparison compare_window(const open_map& map, const std::shared_ptr<const scene_generation>& source,
+                                        const window_case& window, acquisition_methods methods);
+
+} // namespace map_window_oracle

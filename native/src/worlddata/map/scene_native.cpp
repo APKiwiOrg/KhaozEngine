@@ -156,17 +156,22 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
             const auto at = present.find(key);
             return at != present.end() && !at->second.held;
         };
+        bool needed_whole = false;
         for (std::size_t next = 0;; ++next) {
             // No map that the engine accepts gets here, because a double tells the borders of each patch apart.
-            if (!ground.windows.empty() && next != 0 && !whole(keys[next - 1]))
+            if (needed_whole && !whole(keys[next - 1]))
                 return scene_native_failure{scene_native_status::not_representable, {}};
             if (next == keys.size()) {
                 const auto reached = std::ranges::find_if(present, [&](const auto& row) {
                     return reach && row.second.held && reach->counts(row.second.payload->data());
                 });
-                if (reached == present.end())
+                const auto line = reached == present.end() && reach ? reach->next_near() : std::nullopt;
+                if (reached == present.end() && !line)
                     break;
-                keys.push_back(reached->first);
+                keys.push_back(line ? *line : reached->first);
+                needed_whole = !line;
+            } else {
+                needed_whole = !ground.windows.empty();
             }
             const auto key = keys[next];
             // An earlier window may have read the patch for one record alone.

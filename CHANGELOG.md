@@ -20,14 +20,16 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   counts what a window holds, such as its objects, reads or bytes, finds fewer there. A roof that such a building names
   stays a roof in every window. **Breaking.** `MapSceneResourceMetadata.Bounds` can be null.
 - A window of a map no longer follows connected ground from patch to patch. It read every patch of a long row, and more
-  than eight in a row refused it with `MaxRecordDepth`. It takes in the patches that it lies over, what touches them
-  and what those records name. A patch that is read for one record gives that record and its heights: its other records
-  are not in the window, and the terrain there is not drawn. Neither is the ground next to it that a scene holds only
-  for the fade at a common edge. A view, an editor view included, shows no ground of a patch that its window does not
-  lie over, and `MapTerrainPhysics.Compile` makes no collision there. A wall strip or an opening that takes its heights
-  from another patch now brings that patch, where the window refused before. The digest of a window
-  (`MapReadWitness.ScopedDigest`) and the dependency digest of its plants change where it got smaller. The engine saves
-  neither. **Breaking** for a tool that reads records, drawn terrain or collision of patches outside of its window.
+  than eight in a row refused it with `MaxRecordDepth`. It takes in the patches that it lies over, what touches them and
+  what those records name. A patch that is read for one record gives that record, its heights and those of its other
+  records that lie over the window, also where a pose has moved them. The rest is not in the window, and the terrain
+  there is not drawn. Neither is the ground next to it that a scene holds only for the fade at a common edge. A view, an
+  editor view included, shows no ground of a patch that its window does not lie over, and `MapTerrainPhysics.Compile`
+  makes no collision there. A wall strip or an opening that takes its heights from another patch now brings that patch,
+  where the window refused before. Where only the lines of other walls lead to a wall on a moved floor, it comes as long
+  as that floor lies within one slot of 64 cells of the window. The digest of a window (`MapReadWitness.ScopedDigest`)
+  and the dependency digest of its plants change where it got smaller. The engine saves neither. **Breaking** for a tool
+  that reads records, drawn terrain or collision of patches outside of its window.
 - A window over ground with a footprint in each patch and another floor beside it opens. It could be refused as
   `Corrupt` with `ReferenceMissing`, although the map is right, because a scene did not ask for the neighbours of a
   patch that it had read before for one record alone.

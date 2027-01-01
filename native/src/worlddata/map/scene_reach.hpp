@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <vector>
 
@@ -23,6 +24,9 @@ class scene_reach {
     scene_reach& operator=(const scene_reach&) = delete;
 
     [[nodiscard]] bool counts(const surface_patch_view& patch);
+
+    /// The next patch near a window that a wall or a link of a read patch stands in and that was not here.
+    [[nodiscard]] std::optional<patch_key_view> next_near();
 
   private:
     struct open_record {
@@ -45,6 +49,7 @@ class scene_reach {
     record_places places_;
     // The walls and links of a patch that did not count, with the patches that they stand in and that were not here.
     std::map<patch_key_view, std::vector<open_record>, surface_detail::key_less> open_;
+    std::set<patch_key_view, surface_detail::key_less> near_;
 };
 
 } // namespace khaoz::worlddata::map

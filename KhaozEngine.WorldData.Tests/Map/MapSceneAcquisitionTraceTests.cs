@@ -62,6 +62,8 @@ public sealed partial class MapSceneAcquisitionTraceTests
             var (document, _) = MapScenesFarPatch.Build(map, record);
             Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, map, record.ToString(), document, MapScenesFarPatch.Window(record)));
         }
+        foreach (var way in new[] { LineWay.FarPatch, LineWay.FarPatchAndCeiling, LineWay.SlotsBeside })
+            Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", $"Way{way}", MapScenesThroughLine.Build(way).Document, MapScenesThroughLine.Window));
         foreach (var cells in Enum.GetValues<FineCells>())
             Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", $"Cells{cells}", MapScenesFineFloor.Build(cells).Document, MapScenesFineFloor.Window));
         Compare("scene-windows-far-record.tsv", trace);
@@ -79,7 +81,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
         Compare("scene-windows-border.tsv", trace);
     }
 
-    /// <summary>Rows of five and of twelve rooms, whose windows cost the same, and rooms inside each other up to the limit of the depth and one further.</summary>
+    /// <summary>Rows of five and of twelve rooms and rows of moved houses, whose windows cost the same, and rooms inside each other up to the limit of the depth and one further.</summary>
     [Fact]
     public void Scene_windows_at_the_end_of_a_row_of_rooms()
     {
@@ -96,6 +98,13 @@ public sealed partial class MapSceneAcquisitionTraceTests
                 [(label, MapScenesRoomRow.Window(toTheWest, floorsAlone: false)), (label + "ByItsFloors", MapScenesRoomRow.Window(toTheWest, floorsAlone: true))], full: true),
                 status => Assert.Equal(rooms == 10 ? MapSceneStatus.CapacityExceeded : MapSceneStatus.CompleteForScope, status));
         }
+        foreach (int houses in new[] { 50, 200 })
+            Assert.All(Beside(trace, "shore", MapScenesThroughLine.Row(houses).Document,
+                [.. new[] { ("First", 0), ("Middle", houses / 2), ("Last", houses - 1) }.Select(w => (FormattableString.Invariant($"Houses{houses}{w.Item1}"), MapScenesThroughLine.House(w.Item2, 0, pages: 96)))]),
+                status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
+        foreach (int side in new[] { 8, 12 })
+            Assert.Equal(side == 8 ? MapSceneStatus.CompleteForScope : MapSceneStatus.CapacityExceeded,
+                Beside(trace, "shore", FormattableString.Invariant($"Block{side}"), MapScenesThroughLine.Block(side).Document, MapScenesThroughLine.House(side / 2, side / 2, pages: 128)));
         Compare("scene-windows-rows.tsv", trace);
     }
 
@@ -168,6 +177,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
         {
             var roles = window.Scope.Surfaces.Roles;
             if (roles.Count != Enum.GetValues<MapSurfaceRole>().Length) Row(trace, "R", string.Join(',', roles.Select(role => (int)role)));
+            if (window.Scope.Surfaces.Limits is { MaxPageReads: var pages } && pages != new MapQueryLimits().MaxPageReads) Row(trace, "P", pages.ToString(CultureInfo.InvariantCulture));
             if (i == 0) Row(trace, "M", map, json);
             return Window(trace, map, window.Label, MapScenesWindow.Open(source, assets), window.Scope, full, seats: seats).Status;
         })];

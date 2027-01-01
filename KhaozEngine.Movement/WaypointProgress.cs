@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Navigation;
@@ -28,9 +29,9 @@ internal sealed class WaypointProgress
     private khaoz_nav_waypoint_stand[]? _route;
     private int _waypoint;
     private khaoz_nav_stand _stand;
-    private Vector2 _at;
-    private float _dt, _bound;
-    private double _last, _nearest, _idle, _sincePlan;
+    private Vector2 _at, _step;
+    private float _dt;
+    private double _nearest, _idle, _sincePlan;
     private (Vector2 At, bool Refused)? _plannedAgain;
     private int _offLevel;
     private bool _reported;
@@ -41,20 +42,18 @@ internal sealed class WaypointProgress
         _plannedAgain = null;
     }
 
-    /// <summary>Takes the place of a body that can move up to <paramref name="bound"/> metres in this tick, before it
-    /// does.</summary>
+    /// <summary>Takes the place of a body that can move, before this tick moves it by <paramref name="step"/>.</summary>
     internal WaypointAdvice Observe(NavPath path, NavPathStands stands, int waypoint, Vector2 at, NavRouteAnswer? level,
-        float dt, float bound)
+        float dt, Vector2 step)
     {
         khaoz_nav_stand stand = stands.Rows[waypoint].stand;
         Vector2 to = path.Waypoints[waypoint].Position;
-        double dx = (double)to.X - at.X, dz = (double)to.Y - at.Y;
-        double distance = dx * dx + dz * dz;
+        double distance = Squared(to, at);
         float samePlace = SamePlaceInCells * stands.World.Frame.CellSize;
         bool first = _route is null;
         bool another = first || stand.x != _stand.x || stand.z != _stand.z || stand.rank != _stand.rank;
-        // Farther than its own step, so something else moved it there.
-        bool thrown = !first && Vector2.Distance(at, _at) > _bound + samePlace;
+        // Too far beside its own step, so something else moved it there.
+        bool thrown = !first && BesideTheStep(at - _at) > samePlace;
         if (thrown || (_route == stands.Rows && waypoint > _waypoint)) _plannedAgain = null;
         if (another) _reported = false;
         if (!first) _sincePlan += _dt;
@@ -66,11 +65,11 @@ internal sealed class WaypointProgress
             if (_sincePlan >= PatienceSeconds) _plannedAgain = null;
         }
         // A body that something pushed back is behind its best, but on its way again.
-        else if (distance >= _last)
+        else if (distance >= Squared(to, _at))
         {
             _idle += _dt;
         }
-        (_route, _waypoint, _stand, _at, _dt, _bound, _last) = (stands.Rows, waypoint, stand, at, dt, bound, distance);
+        (_route, _waypoint, _stand, _at, _step, _dt) = (stands.Rows, waypoint, stand, at, step, dt);
 
         bool refused = level is NavRouteAnswer.No or NavRouteAnswer.Unsure;
         if (refused && ++_offLevel >= TicksOffLevel) Report(stands, level);
@@ -84,6 +83,20 @@ internal sealed class WaypointProgress
         _nearest = distance;
         _idle = _sincePlan = 0d;
         return WaypointAdvice.PlanAgain;
+    }
+
+    // An obstacle can end a step at any place of it.
+    private float BesideTheStep(Vector2 moved)
+    {
+        float length = _step.LengthSquared();
+        float part = length > 0f ? Math.Clamp(Vector2.Dot(moved, _step) / length, 0f, 1f) : 0f;
+        return Vector2.Distance(moved, part * _step);
+    }
+
+    private static double Squared(Vector2 to, Vector2 from)
+    {
+        double x = (double)to.X - from.X, z = (double)to.Y - from.Y;
+        return x * x + z * z;
     }
 
     private void Report(NavPathStands stands, NavRouteAnswer? level)

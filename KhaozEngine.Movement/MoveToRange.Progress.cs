@@ -14,7 +14,7 @@ public sealed partial class MoveToRange
         where TPlanning : struct
     {
         // A stricter window of the caller can end the walk on the tick that makes a waypoint worth a report.
-        WaypointAdvice advice = Look(body, dt, bound);
+        WaypointAdvice advice = Look(body, dt, bound * steering.WorldDirection);
         steering = Counted(body, steering);
         if (_stalled) return steering;
         switch (advice)
@@ -30,12 +30,12 @@ public sealed partial class MoveToRange
         }
     }
 
-    private WaypointAdvice Look(in MoveState body, float dt, float bound)
+    private WaypointAdvice Look(in MoveState body, float dt, Vector2 step)
     {
         // A change or a missing block keeps the answer back, and the body waits for it.
         if (_progress is null || _follower.HeldByAChange || _follower.Level == NavRouteAnswer.Unknown ||
             _follower.ActivePath is not { Stands: { } stands } path) return WaypointAdvice.GoOn;
         var at = new Vector2(body.Position.X, body.Position.Z);
-        return _progress.Observe(path, stands, _follower.ActiveWaypointIndex, at, _follower.Level, dt, bound);
+        return _progress.Observe(path, stands, _follower.ActiveWaypointIndex, at, _follower.Level, dt, step);
     }
 }

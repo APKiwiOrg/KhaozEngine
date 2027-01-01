@@ -236,9 +236,9 @@ public sealed class GroundPiecesProgressTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AMoverThatIsThrownFarBeginsAnew(bool throughTheAir)
+    [InlineData(1f, false)]
+    [InlineData(2f, true)]
+    public void AMoverThatIsThrownFarBeginsAnew(float back, bool throughTheAir)
     {
         using PathWorldLoader pieces = Field();
         using GroundMoveContext context = Ground();
@@ -247,10 +247,13 @@ public sealed class GroundPiecesProgressTests
         // The first time is over, and most of the second.
         Hold(walk, 2 * Patience - 5);
 
-        MoveState back = At(walk.Feet.X - 2f, 5.5f);
-        walk.Body = back with { Grounded = !throughTheAir };
+        // The last tick that holds it is long enough for a step of 1.5 m towards the waypoint.
+        Assert.Equal(RangeMoveStatus.Following,
+            walk.Mover.Tick(walk.Body, Tuning, walk.Target, 0.5f, false, 0.25f, context).Status);
+        MoveState there = At(walk.Feet.X - back, 5.5f);
+        walk.Body = there with { Grounded = !throughTheAir };
         Assert.Equal(throughTheAir ? RangeMoveStatus.Suspended : RangeMoveStatus.Following, walk.Tick().Status);
-        walk.Body = back;
+        walk.Body = there;
 
         Hold(walk, 2 * Patience - 5);
         Assert.Equal(RangeMoveStatus.InRange, walk.Go(1500)[^1].Status);

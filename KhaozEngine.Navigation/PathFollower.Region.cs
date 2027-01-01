@@ -250,8 +250,10 @@ public sealed partial class PathFollower
     {
         bool near = Vector2.Distance(posXz, _path!.Waypoints[index].Position) <= _config.AcceptRadius
             || (_config.ConsumePassedCollinearWaypoints && PassedWaypoint(index, posXz));
+        Level = null;
         if (!near || _map is null) return near;
         NavRouteAnswer level = _map.OnLevel(_path, index, _planOriginXz, feet);
+        Level = level;
         // A missing block gives no answer either, but on a map that stays.
         if (level == NavRouteAnswer.Unknown && !_path.IsOnTheSameMap) HeldByAChange = true;
         if (level == NavRouteAnswer.Unsure) UnsureOfLevel = true;

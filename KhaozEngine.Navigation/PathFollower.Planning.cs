@@ -40,6 +40,9 @@ public sealed partial class PathFollower
     /// <summary>Whether the last tick left a waypoint active because nothing under the feet tells the level.</summary>
     internal bool UnsureOfLevel { get; private set; }
 
+    /// <summary>What the map said about the level at the active waypoint, or null when the body is not there.</summary>
+    internal NavRouteAnswer? Level { get; private set; }
+
     /// <summary>Releases a leased or waiting request and drops any ready result without resetting the route.</summary>
     internal void CancelPlanning()
     {

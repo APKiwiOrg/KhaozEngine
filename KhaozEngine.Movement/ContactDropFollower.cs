@@ -35,9 +35,9 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
             RangeSteering steering = _terrain is null
                 ? Step(body, tuning, run, dt, context, playerInput, out complete, out replan)
                 : _terrain.Tick(body, tuning, run, dt, context, playerInput, out complete, out replan);
-            if (steering.Status == RangeMoveStatus.Blocked && pieces is { IsLost: true })
+            if (steering.Status is RangeMoveStatus.Blocked or RangeMoveStatus.Dropping && pieces is { IsLost: true })
             {
-                // A dead path world is no obstacle. Planning a route on the ground is what tells the host.
+                // A dead path world is no obstacle, and no way down. Planning a route on the ground is what tells the host.
                 replan = body.Grounded && !body.Swimming;
                 steering = Hold(replan ? RangeMoveStatus.Following : RangeMoveStatus.Suspended);
             }

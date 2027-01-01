@@ -308,5 +308,17 @@ worlddata.MapFolderDense
 worlddata.MapFolderNames
 worlddata.MapFolderMemory
 worlddata.MapFolderLibraryMemory
+worlddata.MapFolderConvertFiles
+worlddata.MapFolderSearchBoxes
+worlddata.MapFolderValueSeeds
+worlddata.MapCellBlocks
+worlddata.MapFolderWindow
+worlddata.MapFolderOwners
+worlddata.MapFolderOwnerSeeds
+worlddata.MapFolderPlants
+worlddata.MapFolderClearing
+worlddata.MapFolderEnds
+worlddata.MapFolderWalls
+worlddata.MapFolderStoredWindows
 worlddata.MapReachRowsMemory
 worlddata.MapReachRowsSeeds

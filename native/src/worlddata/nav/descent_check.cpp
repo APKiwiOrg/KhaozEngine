@@ -7,7 +7,7 @@
 namespace khaoz::worlddata::nav {
 namespace {
 
-constexpr unsigned every_set = KHAOZ_NAV_FACE_ON_WAY | KHAOZ_NAV_FACE_UPPER | KHAOZ_NAV_FACE_STEEP |
+constexpr unsigned every_set = unsigned{KHAOZ_NAV_FACE_ON_WAY} | KHAOZ_NAV_FACE_UPPER | KHAOZ_NAV_FACE_STEEP |
                                KHAOZ_NAV_FACE_LANDING | KHAOZ_NAV_FACE_SOURCE | KHAOZ_NAV_FACE_TARGET;
 
 bool finite(khaoz_nav_vector vector) noexcept {

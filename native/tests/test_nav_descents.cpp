@@ -470,7 +470,7 @@ TEST_SUITE("nav_descents") {
                 own.uses[own.ways[0].first_use + use].sets = static_cast<uint8_t>(bits);
             };
         };
-        refuses(value, "an unknown set", sets(steep, way | KHAOZ_NAV_FACE_STEEP | 64), source);
+        refuses(value, "an unknown set", sets(steep, way | KHAOZ_NAV_FACE_STEEP | 64U), source);
         refuses(value, "nothing steep", sets(steep, way), source);
         refuses(value, "no target", sets(landing, way | KHAOZ_NAV_FACE_LANDING), source);
         refuses(value, "a target beside the landing", sets(steep, way | KHAOZ_NAV_FACE_STEEP | KHAOZ_NAV_FACE_TARGET),
@@ -502,7 +502,7 @@ TEST_SUITE("nav_descents") {
                 corner = static_cast<uint16_t>(corner < 2 ? 1 - corner : corner);
         });
         refuses(order, "two faces in the wrong order",
-                [&](auto& own, auto&) { own.faces[0].address += int64_t{9} << 32; });
+                [&](auto& own, auto&) { own.faces[0].address += 40'000'000'000; });
         refuses(order, "two faces of one name", [&](auto& own, auto&) {
             own.faces[1].address = own.faces[0].address;
             own.faces[1].part = own.faces[0].part;
@@ -600,14 +600,15 @@ TEST_SUITE("nav_descents") {
         const auto points = facts.blocks[0].bodies[0].descents.points.size();
         REQUIRE(section[at] == std::byte{0xff});
         // The first point is said to be a double and told as one.
-        file_bytes other(section.begin(), section.begin() + static_cast<std::ptrdiff_t>(at));
+        nav::byte_sink other;
+        other.append(section.first(at));
         const auto flags = section.subspan(at, (points + 7) / 8);
-        other.insert(other.end(), flags.begin(), flags.end());
-        other[at] = std::byte{0xfe};
+        other.value(uint8_t{0xfe});
+        other.append(flags.subspan(1));
         const auto add_planes = [&](auto number, std::size_t from) {
             for (std::size_t byte = 0; byte < sizeof(decltype(number(0))); ++byte)
                 for (std::size_t i = from; i < (from == 0 ? 1 : points); ++i)
-                    other.push_back(static_cast<std::byte>(number(i) >> (8 * byte)));
+                    other.value(static_cast<uint8_t>(number(i) >> (8 * byte)));
         };
         const auto& rows = facts.blocks[0].bodies[0].descents.points;
         for (const auto axis : {&khaoz_nav_shape_point::x, &khaoz_nav_shape_point::y, &khaoz_nav_shape_point::z})
@@ -615,8 +616,8 @@ TEST_SUITE("nav_descents") {
         for (const auto axis : {&khaoz_nav_shape_point::x, &khaoz_nav_shape_point::y, &khaoz_nav_shape_point::z})
             add_planes([&](std::size_t i) { return std::bit_cast<uint64_t>(rows[i].*axis); }, 0);
         const auto rest = section.subspan(at + flags.size() + 12 * points);
-        other.insert(other.end(), rest.begin(), rest.end());
-        const auto refusal = read_refusal(with_section(file, other), nav_test::expected_of(facts));
+        other.append(rest);
+        const auto refusal = read_refusal(with_section(file, other.data()), nav_test::expected_of(facts));
         CHECK(refusal.reason == KHAOZ_NAV_PIECE_REASON_ORDER);
         CHECK(refusal.section == KHAOZ_NAV_PIECE_DESCENTS);
     }

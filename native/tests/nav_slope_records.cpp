@@ -14,7 +14,7 @@ constexpr uint8_t on_way = KHAOZ_NAV_FACE_ON_WAY;
 constexpr uint8_t upper = on_way | KHAOZ_NAV_FACE_UPPER;
 constexpr uint8_t landing = on_way | KHAOZ_NAV_FACE_LANDING;
 
-enum owner_number : uint32_t { ground_owner, rock_owner, installed_owner };
+enum owner_number : uint8_t { ground_owner, rock_owner, installed_owner };
 
 struct tile {
     int x, z;
@@ -24,13 +24,21 @@ struct tile {
     }
 };
 
+/// One triangle of a tile, and what it is to the drop.
+struct ground_part {
+    int32_t part;
+    uint8_t sets;
+};
+
 /// Adds the faces of one record. What a face is depends on its name alone.
 class record_maker {
   public:
     explicit record_maker(slope_records& records) : records_(records) {}
 
-    void ground(tile at, int32_t part, uint8_t sets) {
-        auto face = next(KHAOZ_NAV_FACE_TRIANGLE, sets);
+    void ground(tile at, ground_part what) {
+        const auto part = what.part;
+        auto face = next(KHAOZ_NAV_FACE_TRIANGLE);
+        face.sets = what.sets;
         face.address = at.address();
         face.part = part;
         face.ground = 1;
@@ -45,14 +53,15 @@ class record_maker {
         }
         if (records_.drifted) {
             records_.points.insert(records_.points.end(), authored.begin(), authored.end());
-            place(face, at, part, installed_owner);
+            place(face, at, installed_owner);
         }
         records_.faces.push_back(face);
     }
     /// A wedge with one side on the way and one beside it.
     void solid(tile at) {
         for (int32_t part = 0; part < 2; ++part) {
-            auto face = next(KHAOZ_NAV_FACE_POLYGON, part == 0 ? on_way : uint8_t{0});
+            auto face = next(KHAOZ_NAV_FACE_POLYGON);
+            face.sets = part == 0 ? on_way : uint8_t{0};
             face.address = 7 * at.address() + 3;
             face.part = part;
             face.point_count = 4;
@@ -62,7 +71,8 @@ class record_maker {
         }
     }
     void round(tile at, uint8_t kind) {
-        auto face = next(kind, on_way);
+        auto face = next(kind);
+        face.sets = on_way;
         face.address = 7 * at.address() + 3 + kind;
         face.position = {static_cast<float>(at.x), 1.0F, static_cast<float>(at.z)};
         face.rotation[3] = 1.0F;
@@ -77,10 +87,9 @@ class record_maker {
                 static_cast<double>(static_cast<float>(part) * 0.7F + static_cast<float>(x + z) * 0.01F),
                 static_cast<double>(static_cast<float>(z) * 1.3F)};
     }
-    [[nodiscard]] khaoz_nav_descent_face next(uint8_t kind, uint8_t sets) const noexcept {
+    [[nodiscard]] khaoz_nav_descent_face next(uint8_t kind) const noexcept {
         khaoz_nav_descent_face face{};
         face.kind = kind;
-        face.sets = sets;
         face.first_point = static_cast<uint32_t>(records_.points.size());
         face.owner = face.installed_owner = ground_owner;
         return face;
@@ -88,12 +97,12 @@ class record_maker {
     void side(khaoz_nav_descent_face& face, tile at) {
         face.owner = face.installed_owner = rock_owner;
         if (records_.drifted)
-            place(face, at, face.part, rock_owner);
+            place(face, at, rock_owner);
         records_.faces.push_back(face);
     }
-    static void place(khaoz_nav_descent_face& face, tile at, int32_t part, uint32_t owner) noexcept {
+    static void place(khaoz_nav_descent_face& face, tile at, owner_number owner) noexcept {
         face.leaf = -1;
-        face.feature = 100 * at.x + 10 * at.z + part;
+        face.feature = 100 * at.x + 10 * at.z + face.part;
         face.drift = 0.001F;
         face.installed_owner = owner;
     }
@@ -150,10 +159,10 @@ slope_records make_up_records(const nav::map& owner, bool drifted) {
                     const auto from = tile_of(x, z);
                     const auto to = tile_of(link.to_x, link.to_z);
                     const auto middle = tile_of((x + link.to_x) / 2, (z + link.to_z) / 2);
-                    make.ground(from, 0, upper | KHAOZ_NAV_FACE_SOURCE);
-                    make.ground(from, 3, upper);
-                    make.ground(to, 1, landing | KHAOZ_NAV_FACE_TARGET);
-                    make.ground(middle, 2, on_way | KHAOZ_NAV_FACE_STEEP);
+                    make.ground(from, {0, upper | KHAOZ_NAV_FACE_SOURCE});
+                    make.ground(from, {3, upper});
+                    make.ground(to, {1, landing | KHAOZ_NAV_FACE_TARGET});
+                    make.ground(middle, {2, on_way | KHAOZ_NAV_FACE_STEEP});
                     if (x % 2 == 0)
                         make.solid(middle);
                     if (x % 3 == 0)
@@ -165,8 +174,9 @@ slope_records make_up_records(const nav::map& owner, bool drifted) {
                                 std::min(std::max(z, link.to_z) + 3, grid.height) - z0};
                     const int columns = drop.way.width * drop.way.height;
                     for (int first = 0; first < columns; first += 8)
-                        records.fringe.push_back(static_cast<uint8_t>((0x5aU + static_cast<unsigned>(x + first)) &
-                                                                      (0xffU >> std::max(0, first + 8 - columns))));
+                        records.fringe.push_back(
+                            static_cast<uint8_t>((0x5aU + static_cast<unsigned>(x + first)) &
+                                                 (0xffU >> static_cast<unsigned>(std::max(0, first + 8 - columns)))));
                     records.drops.push_back(drop);
                 }
     }

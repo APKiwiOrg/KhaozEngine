@@ -25,10 +25,9 @@ bool single(const khaoz_nav_shape_point& point) noexcept {
 template <class T> struct axis_rows {
     std::array<std::vector<T>, 3> axes;
 
-    void add(T x, T y, T z) {
-        axes[0].push_back(x);
-        axes[1].push_back(y);
-        axes[2].push_back(z);
+    void add(const std::array<T, 3>& point) {
+        for (std::size_t i = 0; i < point.size(); ++i)
+            axes.at(i).push_back(point.at(i));
     }
     void write(byte_sink& sink) const {
         for (const auto& axis : axes)
@@ -67,11 +66,11 @@ struct record_rows {
         for (const auto& point : facts.points) {
             singles.push_back(static_cast<uint8_t>(single(point)));
             if (singles.back() != 0)
-                single_points.add(bits(static_cast<float>(point.x)), bits(static_cast<float>(point.y)),
-                                  bits(static_cast<float>(point.z)));
+                single_points.add({bits(static_cast<float>(point.x)), bits(static_cast<float>(point.y)),
+                                   bits(static_cast<float>(point.z))});
             else
-                double_points.add(std::bit_cast<uint64_t>(point.x), std::bit_cast<uint64_t>(point.y),
-                                  std::bit_cast<uint64_t>(point.z));
+                double_points.add({std::bit_cast<uint64_t>(point.x), std::bit_cast<uint64_t>(point.y),
+                                   std::bit_cast<uint64_t>(point.z)});
         }
         for (const auto& face : facts.faces) {
             kinds.push_back(static_cast<uint8_t>(unsigned{face.kind} | (face.ground ? unsigned{ground_bit} : 0U)));

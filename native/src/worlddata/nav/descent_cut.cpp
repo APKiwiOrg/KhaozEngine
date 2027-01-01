@@ -123,7 +123,7 @@ void given_descents::name_owners(std::span<const uint32_t> drops, descent_names&
 /// Puts the faces of the drops of one block together, each once.
 class given_descents::block_records {
   public:
-    block_records(const khaoz_nav_descents& rows, std::span<const uint16_t> owners, piece_position at) noexcept
+    block_records(const khaoz_nav_descents& rows, std::span<const uint16_t> owners, piece_position at)
         : rows_(rows), owners_(owners), at_(at) {}
 
     [[nodiscard]] descent_facts make(std::span<const way_ends> drops) {
@@ -301,6 +301,7 @@ void given_descents::add_to(square_facts& facts, uint32_t body) const {
 
     auto& names = facts.names.emplace_back();
     std::vector<uint32_t> written;
+    written.reserve(drops.size());
     for (const auto& drop : drops)
         written.push_back(drop.drop);
     names.drifted = rows_.drifted != 0 && !drops.empty();

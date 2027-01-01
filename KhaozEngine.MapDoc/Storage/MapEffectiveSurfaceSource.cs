@@ -49,8 +49,8 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
                 IEnumerable<MapExactXz> vertices = record switch
                 {
                     MapPrismDomain prism => MapEffectiveGeometry.Outline(context, prism),
-                    MapSpaceFootprint footprint => footprint.SlotCells.SelectMany(c => MapEffectiveGeometry.CellPolygon(context, footprint.Lattice, c)),
-                    MapHorizontalOpening opening => opening.SlotCells.SelectMany(c => MapEffectiveGeometry.CellPolygon(context, opening.Patch, c)),
+                    MapSpaceFootprint footprint => MapSurfaceRanges.Blocks(footprint.Lattice, footprint.SlotCells).SelectMany(block => Corners(context, footprint.Lattice.SurfaceId, block)),
+                    MapHorizontalOpening opening => MapSurfaceRanges.Blocks(opening.Patch, opening.SlotCells).SelectMany(block => Corners(context, opening.Patch.SurfaceId, block)),
                     MapBoundaryChain chain => chain.Vertices.Select(v => MapEffectiveGeometry.Vertex(context, v.Vertex)),
                     MapCavePortal portal => portal.Interval.Select(v => MapEffectiveGeometry.Vertex(context, v)),
                     MapSurfaceSeam seam => new[] { seam.First.From, seam.First.To, seam.Second.From, seam.Second.To }.Select(v => MapEffectiveGeometry.Vertex(context, v)),
@@ -66,6 +66,7 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
     MapExactRect Bounds(MapSurfacePatch patch)
     {
         long x = checked(patch.Key.SlotX * 64 + patch.CellMinX), z = checked(patch.Key.SlotZ * 64 + patch.CellMinZ);
+        bool posed = EffectiveContext.Transform(MapPrefabChildKind.Surface, patch.Key.SurfaceId) is not null;
         foreach (int cell in Enumerable.Range(0, patch.Width * patch.Depth))
         {
             int localX = cell % patch.Width, localZ = cell / patch.Width;
@@ -75,11 +76,15 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
                 throw new MapDocumentException(MapDocumentRefusal.GeometryNotRepresentable,
                     "Collapsed effective cell is not representable.", new MapExactOverflowException())
                 { SurfaceId = patch.Key.SurfaceId, Patch = patch.Key, CellX = localX, CellZ = localZ };
+            // Only the rounding of a pose gives the cells of one patch different areas.
+            if (!posed) break;
         }
-        return MapEffectiveGeometry.Bounds(new[] { MapLatticeAddress.Corner(x, z), MapLatticeAddress.Corner(x + patch.Width, z),
-            MapLatticeAddress.Corner(x + patch.Width, z + patch.Depth), MapLatticeAddress.Corner(x, z + patch.Depth) }
-            .Select(a => MapEffectiveGeometry.Vertex(EffectiveContext, new(patch.Key.SurfaceId, a))));
+        return MapEffectiveGeometry.Bounds(Corners(EffectiveContext, patch.Key.SurfaceId, new(x, z, x + patch.Width, z + patch.Depth)));
     }
+    static IEnumerable<MapExactXz> Corners(MapEffectiveContext context, string surface, MapCellRect cells) =>
+        new[] { MapLatticeAddress.Corner(cells.MinX, cells.MinZ), MapLatticeAddress.Corner(cells.MaxXExclusive, cells.MinZ),
+            MapLatticeAddress.Corner(cells.MaxXExclusive, cells.MaxZExclusive), MapLatticeAddress.Corner(cells.MinX, cells.MaxZExclusive) }
+            .Select(corner => MapEffectiveGeometry.Vertex(context, new(surface, corner)));
     public MapPatchRead ReadPatch(MapPatchKey key) => _bounds.ContainsKey(key) && EffectiveContext.Surfaces.Patches.TryGetValue(key, out var patch)
         ? new(key, MapPatchStatus.Present, patch.Clone(), EffectiveContext.PatchDigests.Of(patch), null, 0)
         : new(key, MapPatchStatus.KnownEmpty, null, null, null, 0);

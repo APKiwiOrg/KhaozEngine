@@ -94,6 +94,26 @@ internal static class MapSurfaceRanges
         }
         catch (OverflowException) { throw new MapExactOverflowException(); }
     }
+    /// <summary>The cells of a slot as rectangles that cover them and nothing else. Cells side by side share one.</summary>
+    internal static IEnumerable<MapCellRect> Blocks(MapPatchKey key, IReadOnlyList<int> slotCells)
+    {
+        MapCellRect? block = null;
+        for (int i = 0; i < slotCells.Count;)
+        {
+            int first = slotCells[i], width = 1;
+            while (++i < slotCells.Count && slotCells[i] == first + width && slotCells[i] / 64 == first / 64) width++;
+            long x = checked(key.SlotX * 64 + first % 64), z = checked(key.SlotZ * 64 + first / 64);
+            var row = new MapCellRect(x, z, checked(x + width), checked(z + 1));
+            if (block is { } above && (above.MinX, above.MaxXExclusive, above.MaxZExclusive) == (row.MinX, row.MaxXExclusive, row.MinZ))
+                block = above with { MaxZExclusive = row.MaxZExclusive };
+            else
+            {
+                if (block is { } done) yield return done;
+                block = row;
+            }
+        }
+        if (block is { } last) yield return last;
+    }
     internal static MapExactRect World(MapCellRect cells, MapLatticeFrame frame)
     {
         MapExactXz a = frame.WorldXz(MapLatticeAddress.Corner(cells.MinX, cells.MinZ));

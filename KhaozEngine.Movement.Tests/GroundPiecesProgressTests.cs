@@ -253,12 +253,16 @@ public sealed class GroundPiecesProgressTests
         // The last tick that holds it is long enough for a step of 1.5 m towards the waypoint.
         Assert.Equal(RangeMoveStatus.Following,
             walk.Mover.Tick(walk.Body, Tuning, walk.Target, 0.5f, false, 0.25f, context).Status);
+        NavPath? route = walk.Mover.ActivePathForTests;
         MoveState there = At(walk.Feet.X - back, 5.5f);
         walk.Body = there with { Grounded = !throughTheAir };
         Assert.Equal(throughTheAir ? RangeMoveStatus.Suspended : RangeMoveStatus.Following, walk.Tick().Status);
         walk.Body = there;
 
-        Hold(walk, 2 * Patience - 5);
+        // It has all its time there, before a new plan too.
+        Hold(walk, Patience - 5);
+        Assert.Same(route, walk.Mover.ActivePathForTests);
+        Hold(walk, Patience);
         Assert.Equal(RangeMoveStatus.InRange, walk.Go(1500)[^1].Status);
     }
 
@@ -326,19 +330,43 @@ public sealed class GroundPiecesProgressTests
         using PathWorldLoader pieces = Field();
         using GroundMoveContext context = Ground();
         PiecesWalk walk = Walk(pieces.Navigation, context, follow: new() { CorridorTolerance = 0.5f });
-        Hold(walk, 60);
+        walk.Body = At(10.5f, 5.5f);
+        Hold(walk, 30);
+        NavPath? first = walk.Mover.ActivePathForTests;
 
-        // Two metres beside its way, too slowly for a throw. New plans begin with other waypoints.
-        for (int tick = 1; tick <= 40; tick++)
+        // Backwards, too slowly for a throw, until a new plan begins with another waypoint.
+        for (int tick = 1; tick <= 45; tick++)
         {
-            walk.Body = At(5.5f, 5.5f + 0.05f * tick);
-            Assert.NotEqual(RangeMoveStatus.Blocked, walk.Tick().Status);
-            // The time that it stood before is over, so it does not plan by itself yet.
-            Assert.NotNull(walk.Mover.ActivePathForTests);
+            walk.Body = At(10.5f - 0.05f * tick, 5.5f);
+            Assert.Equal(RangeMoveStatus.Following, walk.Tick().Status);
         }
-        walk.Body = At(5.5f, 7.5f);
+        walk.Body = At(8.25f, 5.5f);
+        NavPath route = Assert.IsType<NavPath>(walk.Mover.ActivePathForTests);
+        Assert.NotSame(first, route);
 
-        Hold(walk, 150);
+        // With the time of the first place it would plan by itself after 16 ticks.
+        Hold(walk, 60);
+        Assert.Same(route, walk.Mover.ActivePathForTests);
+        walk.Mover.Reset();
+    }
+
+    [Fact]
+    public void AMoverThatTurnsToAFartherWaypointGetsItsTimeBackOnTheWay()
+    {
+        using PathWorldLoader pieces = Field();
+        using GroundMoveContext context = Ground();
+        PiecesWalk walk = Walk(pieces.Navigation, context, straighten: true);
+        walk.Body = At(30.5f, 5.5f);
+        walk.Target = Target(33.5f, 5.5f);
+        Hold(walk, 80);
+
+        walk.Target = Target(20.5f, 5.5f);
+        walk.Go(5);
+        NavPath route = Assert.IsType<NavPath>(walk.Mover.ActivePathForTests);
+        Assert.InRange(walk.Feet.X, 29f, 30f);
+
+        Hold(walk, 80);
+        Assert.Same(route, walk.Mover.ActivePathForTests);
         walk.Mover.Reset();
     }
 

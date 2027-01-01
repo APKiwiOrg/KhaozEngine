@@ -51,6 +51,7 @@ public sealed partial class MapPlacementCellTraceTests
             string folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "maps", name);
             var assets = MapAssetClosure.Load(MapDocumentFile.Load(Path.Combine(folder, "whole.json")).NativeAssets, new MapDirectoryAssetSource(folder));
             using var documents = MapDocumentSource.OpenTiled(Path.Combine(folder, "tiled"), new() { VerifyTileHashes = true });
+            if (name == "yard") Add(name, false, "ordinary", Open(documents, assets), new([], 256), plants: true, room: "village-cave");
             foreach (bool border in new[] { false, true })
             {
                 var ends = Add(name, border, "ordinary", Open(documents, assets), new([], 256), plants: true).Ends;
@@ -62,6 +63,14 @@ public sealed partial class MapPlacementCellTraceTests
                     Add(name, border, "cluster-" + kind, Open(documents, assets), Policy(kind, 30, []), plants: true);
             }
         }
+        foreach (var (map, variant) in new[] { ("yard", "yard-narrow"), ("shore", "shore-bare") })
+        {
+            string folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "maps", map);
+            var doc = MapDocumentFile.LoadText(Changed(variant, File.ReadAllText(Path.Combine(folder, "whole.json")).ReplaceLineEndings("\n")));
+            var assets = MapAssetClosure.Load(doc.NativeAssets, new MapDirectoryAssetSource(folder));
+            using var documents = MapDocumentSource.FromDocument(doc);
+            Add(variant, false, "ordinary", Open(documents, assets), new([], 256), plants: true);
+        }
         string root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map");
         var unionDoc = MapDocumentFile.Load(Path.Combine(root, "placement-cell-roof-union.json"));
         var unionAssets = MapAssetClosure.Load(unionDoc.NativeAssets, new MapScenesUnionAssets(root));
@@ -69,6 +78,9 @@ public sealed partial class MapPlacementCellTraceTests
         var unionScene = Open(unionSource, unionAssets);
         Add("shore-union", true, "cluster", unionScene, Policy("tree", 30, []));
         Add("shore-union", true, "ordinary", unionScene, new([], 256));
+        using (var twoRoofs = MapDocumentSource.FromDocument(MapDocumentFile.LoadText(Changed("shore-two-roofs",
+            File.ReadAllText(Path.Combine(root, "placement-cell-roof-union.json")).ReplaceLineEndings("\n")))))
+            Add("shore-two-roofs", true, "cluster", Open(twoRoofs, unionAssets), Policy("tree", 30, []));
         var twoLayers = new MapPlacementPolicy([
             new("props", new HashSet<string> { "tree" }, [], 0, 256, 30, 0, 0, true),
             new("landscape", new HashSet<string> { "ordinary-tree" }, [], 0, 256, 30, 0, 0, true)
@@ -142,11 +154,12 @@ public sealed partial class MapPlacementCellTraceTests
         }
 
         WindowRun Add(string name, bool border, string label, (MapSceneSource Source, WindowCeilings Ceilings) opened, MapPlacementPolicy policy,
-            bool saturate = false, string? animated = null, bool plants = false, Slice? slice = null)
+            bool saturate = false, string? animated = null, bool plants = false, string? room = null, Slice? slice = null)
         {
             var source = opened.Source;
             var admission = new MapSceneAdmission(source.Data.Limits);
-            var scope = slice?.Scope ?? (border ? MapScenesWindow.Border(name) : MapScenesWindow.Whole(name));
+            var scope = slice?.Scope ?? (border ? MapScenesWindow.Border(name) : MapScenesWindow.Whole(name.Split('-')[0] is "yard" ? "yard" : name));
+            if (room is not null) scope = scope with { Surfaces = scope.Surfaces with { SpaceIds = [room] } };
             var ends = new Dictionary<string, WindowEnd>(StringComparer.Ordinal);
             string step = "scene", ids = "-";
             long samples = 0;
@@ -158,7 +171,7 @@ public sealed partial class MapPlacementCellTraceTests
             WindowRun Row(string status, string capacity, string answer, string rowsOfPlants)
             {
                 rows.Add(FormattableString.Invariant(
-                    $"{name}\t{slice?.Text ?? (border ? "border" : "full")}\t{label}{(plants ? "+plants" : "")}\t{opened.Ceilings.Text}\t{admission.PeakBytes}\t{admission.PatchScopes}\t{admission.PreparedFaces}\t{admission.AdmittedResources.Count}\t{step}\t{status}\t{capacity}\t{answer}\t{ids}\t{rowsOfPlants}"));
+                    $"{name}\t{slice?.Text ?? room ?? (border ? "border" : "full")}\t{label}{(plants ? "+plants" : "")}\t{opened.Ceilings.Text}\t{admission.PeakBytes}\t{admission.PatchScopes}\t{admission.PreparedFaces}\t{admission.AdmittedResources.Count}\t{step}\t{status}\t{capacity}\t{answer}\t{ids}\t{rowsOfPlants}"));
                 return new(admission.PreparedFaces, ends, status == "CompleteForScope" ? answer : null);
             }
             WindowRun Refused(object status, MapSceneCapacity? capacity) =>
@@ -230,6 +243,33 @@ public sealed partial class MapPlacementCellTraceTests
                 if (error.RoofPlacementId is { } roof) ids = $"{roof},{error.RoofAssetId}";
                 return Refused(error.Status, null);
             }
+        }
+    }
+
+    /// <summary>The text of a public map with one change, which the native test makes too.</summary>
+    static string Changed(string variant, string text)
+    {
+        switch (variant)
+        {
+            case "yard-narrow":
+                return text.Replace("\"originX\": -4,", "\"originX\": -4.5,", StringComparison.Ordinal)
+                    .Replace("\"cellSize\": 0.25,", "\"cellSize\": 0.125,", StringComparison.Ordinal);
+            case "shore-two-roofs":
+                // The house far away has a roof of its own, which only the cell knows. So the roofs of the cell and of the window count differently.
+                return text.Replace("\"numericIdHighWaterMark\": \"3\"", "\"numericIdHighWaterMark\": \"4\"", StringComparison.Ordinal)
+                    .Replace("\"placements\": [", """
+                    "placements": [
+                        {"id": "shed", "kind": "roof", "x": 2, "z": 0.5, "y": 0.25, "yaw": 0, "scale": 1, "tags": [], "numericId": "4", "assetId": "ordinary-tree"},
+                    """, StringComparison.Ordinal)
+                    .Replace("\"markers\": [],", """
+                    "markers": [],
+                        "roofs": [{"scope": "World", "kind": "Placement", "id": "roof"}, {"scope": "World", "kind": "Placement", "id": "shed"}],
+                    """, StringComparison.Ordinal);
+            case "shore-bare":
+                const string end = "\n          }";
+                int chunk = text.IndexOf(",\n          {\n            \"x\": 1,", StringComparison.Ordinal);
+                return text.Remove(chunk, text.IndexOf(end, chunk, StringComparison.Ordinal) + end.Length - chunk);
+            default: return text;
         }
     }
 

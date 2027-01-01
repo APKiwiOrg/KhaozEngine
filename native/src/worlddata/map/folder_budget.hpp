@@ -4,11 +4,16 @@
 #include <cstdint>
 #include <exception>
 #include <limits>
+#include <string>
 
 namespace khaoz::worlddata::map {
 
 /// Leaves work that has no file to name in its answer. Whoever knows the file turns it into one.
 struct budget_exceeded final : std::exception {};
+
+/// What a text in a std::deque takes beside its letters. The library of Windows gives each one a block of its own, and
+/// the list of the blocks grows to twice its size beside the older half.
+constexpr std::uint64_t listed_text = sizeof(std::string) + 3 * sizeof(void*);
 
 /// The bytes that a caller lets a map take. They are charged before the memory is taken.
 class folder_budget {
@@ -48,6 +53,25 @@ class budget_room {
   private:
     folder_budget& budget_;
     std::uint64_t bytes_;
+};
+
+/// Counts what a table takes while it grows, and gives it back when the table dies. It throws budget_exceeded.
+class growing_room {
+  public:
+    explicit growing_room(folder_budget& budget) noexcept : budget_(budget) {}
+    growing_room(const growing_room&) = delete;
+    growing_room& operator=(const growing_room&) = delete;
+    ~growing_room() { budget_.release(bytes_); }
+
+    void charge(std::uint64_t bytes) {
+        if (!budget_.charge(bytes))
+            throw budget_exceeded{};
+        bytes_ += bytes;
+    }
+
+  private:
+    folder_budget& budget_;
+    std::uint64_t bytes_ = 0;
 };
 
 /// Gives back what a piece of work has charged, apart from the bytes that it says stay.

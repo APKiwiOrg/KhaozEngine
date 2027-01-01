@@ -549,8 +549,9 @@ described below.
   once it passes a waypoint, or when it still finds new best distances three seconds after the new plan. A body that
   something moved farther than its own step and three quarters of a cell begins anew with everything.
 - This time passes only while the body could move, refused steps included. `Suspended`, `WaitingForPath`, a drop, a zero
-  travel bound, a missing block and a change that keeps back the answer about the level cost none. A stricter `Stall`
-  still ends the walk earlier. On a whole map nothing but `Stall` does.
+  travel bound, a missing block and a change that keeps back the answer about the level cost none. Neither does a step
+  that the map refuses while it changes, but one that the live ground refuses always does. A stricter `Stall` still ends
+  the walk earlier. On a whole map nothing but `Stall` does.
 - The path world counts the waypoints that movers do not get past, in a shipped build too: where the map did not say yes
   to the level for 30 ticks without a new best distance, and where a mover gave up. Each mover reports a waypoint once,
   and a later yes takes nothing back. The world keeps the last one with its stand and the last answer.

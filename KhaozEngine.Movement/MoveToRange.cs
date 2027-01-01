@@ -185,8 +185,10 @@ public sealed partial class MoveToRange
         if (!AllowsStep(body, predicted, tuning, context))
         {
             if (WaitsForGround(body, predicted, tuning)) return Hold(RangeMoveStatus.WaitingForPath);
-            // The refusal can be the answer of a map that the route was not found on, so the next tick decides.
-            if (_follower.ActivePath is { IsOnTheSameMap: false }) return Hold(RangeMoveStatus.Following);
+            // The refusal can be the answer of a map that the route was not found on, so the next tick decides. Where the
+            // body itself cannot go, no map makes a difference.
+            if (_follower.ActivePath is { IsOnTheSameMap: false } && CanStand(predicted) && CanLand(predicted, tuning, context))
+                return Hold(RangeMoveStatus.Following);
             RangeSteering refused = Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));
             FallBackToRawRoute<TPlanning>();
             return refused;

@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Movement.Fixtures;
@@ -96,6 +97,53 @@ public sealed class GroundPiecesStallTests
             return ticks;
         }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADropInTheLiveGroundEndsTheWalkAlsoWhileTheMapChanges(bool changes)
+    {
+        using var pieces = new PathWorldLoader(Whole, InOneSquare).LoadAll();
+        using GroundMoveContext context = ChangingGround(changes ? pieces : null, 5.6f, -2f);
+        MoveToRange mover = Mover(pieces, limited: false);
+
+        int ticks = 1;
+        while (ticks < TenSeconds && Tick(mover, new(5.5f, 5.5f), context).Status != RangeMoveStatus.Blocked) ticks++;
+        mover.Reset();
+
+        // Twice three seconds after the first tick.
+        Assert.Equal(121, ticks);
+    }
+
+    [Fact]
+    public void ARefusalByAMapThatChangesCostsNoTime()
+    {
+        using var pieces = new PathWorldLoader(Whole, InOneSquare).LoadAll();
+        using GroundMoveContext flat = Ground(), raised = ChangingGround(pieces, 0f, 1f);
+        MoveToRange mover = Mover(pieces, limited: false);
+        Tick(mover, new(5.5f, 5.5f), flat);
+        NavPath route = Assert.IsType<NavPath>(mover.ActivePathForTests);
+        MoveState above = At(5.5f, 5.5f);
+        above.Position += Vector3.UnitY;
+        Assert.False(pieces.Navigation.AllowsSegment(Vector3.UnitY + new Vector3(5.5f, 0f, 5.5f), new(5.8f, 1f, 5.5f)));
+
+        for (int tick = 0; tick < TenSeconds; tick++)
+            Assert.Equal(new(Vector2.Zero, RangeMoveStatus.Following),
+                mover.Tick(above, Tuning, Target(90.5f, 5.5f), 0.5f, true, Dt, raised));
+
+        Assert.Same(route, mover.ActivePathForTests);
+        mover.Reset();
+    }
+
+    // Ground that lies elsewhere from a place on. The map changes whenever somebody asks for it.
+    private static GroundMoveContext ChangingGround(PathWorldLoader? pieces, float from, float height) => new((x, _) =>
+    {
+        if (x < from) return 0f;
+        if (pieces is not null)
+            using (pieces.World.Revision.BeginChange())
+                return height;
+        return height;
+    });
 
     // Without a limit of its own a mover over pieces still gives up where it gets no nearer.
     private static MoveToRange Mover(PathWorldLoader pieces, bool limited)

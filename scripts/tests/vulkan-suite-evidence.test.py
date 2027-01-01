@@ -480,6 +480,7 @@ class ReceiptTests(unittest.TestCase):
             "MetalCanvasSpriteFontFollowsPassClipAndEditWidth",
             "MetalCanvasBatchKeepsItsWarmStorage",
             "MetalCanvasMatchesTheTransformedSpritePass",
+            "MetalCanvasPiecesMatchExact",
             "MetalCanvasKeepsClipBoundariesAndRecoversFromRefusal",
             "MetalCanvasDisposalCanBeRetriedOnTheRecordingThread",
             "MetalCanvasDrawsZoomedThemeTextBesideSprites",

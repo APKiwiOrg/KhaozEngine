@@ -45,6 +45,14 @@ images::images(gfx::device device)
     gpu::listen_for_texture_releases(device_.borrow().id(), sets_);
 }
 
+gpu::texture_sampling_extent images::extent(khaoz_gpu_handle picture) const noexcept {
+    try {
+        return {gpu::registry().inspect(device_.borrow().id(), picture, KHAOZ_GPU_KIND_TEXTURE).payload()};
+    } catch (const gpu::refusal_error&) {
+        return {};
+    }
+}
+
 void images::require_live(const khaoz_canvas_picture& picture, uint32_t row) const {
     require_sampler(picture, row);
     try {

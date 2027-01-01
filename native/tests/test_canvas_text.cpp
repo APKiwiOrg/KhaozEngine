@@ -43,7 +43,8 @@ TEST_SUITE("CanvasText") {
         passes recording;
         recording.begin({120, 48});
         std::vector<clip> clips;
-        const scope scopes{clips};
+        std::vector<vector> interiors;
+        const scope scopes{clips, interiors};
         text_rows batch{3};
         batch.begin(input.list().text);
         const text_target target{recording, scopes, 0, false};

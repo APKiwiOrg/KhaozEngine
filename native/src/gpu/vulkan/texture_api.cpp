@@ -1,5 +1,6 @@
 #include "dispatch.hpp"
 #include "gpu/legacy_vulkan.hpp"
+#include "gpu/texture_sampling_extent.hpp"
 #include "staging_texture_write.hpp"
 #include "texture.hpp"
 
@@ -80,7 +81,8 @@ khaoz_status khaoz::vulkan::legacy::texture_create(khaoz_gpu_handle owner, const
         *id = publish_child(device, lock, std::move(value), [&](const auto& child) {
             if (!staging)
                 device.record_texture_setup(lock, [&](auto& setup) { setup.initialize(child); });
-            return registry().add_memory(owner, KHAOZ_GPU_KIND_TEXTURE, child, 0, staging);
+            return registry().add_memory(owner, KHAOZ_GPU_KIND_TEXTURE, child,
+                                         gpu::texture_sampling_extent::from(child->desc).packed, staging);
         });
     });
 }

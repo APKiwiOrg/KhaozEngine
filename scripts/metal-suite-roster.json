@@ -58,6 +58,7 @@
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasInterleavesSpriteRunsAndLayers",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasBatchKeepsItsWarmStorage",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasMatchesTheTransformedSpritePass",
+    "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasPiecesMatchExact",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasKeepsClipBoundariesAndRecoversFromRefusal",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasDisposalCanBeRetriedOnTheRecordingThread",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasDrawsZoomedThemeTextBesideSprites",

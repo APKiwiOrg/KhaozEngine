@@ -2769,6 +2769,28 @@ RGBA in the target's color space and writes premultiplied RGBA. The additive fla
 RGB with zero output alpha. Rows keep input order. Untextured rows can share draws with adjacent pictures. A
 change of picture or sampler starts another draw.
 
+The plan stores one 224-byte instance per drawable row or letter and writes a second list of 48-byte
+quads. Each quad names its source instance and the path for its pixels. Whole-pixel pieces of linear
+sampled frames carry their own sampling coordinates and use the short path. The same path handles
+the two atlas rectangles in a picture transition. A small repeating frame emits one quad per tile.
+Longer repeats retain exact per-fragment wrap inside each part. Point-sampled pieces also
+evaluate coordinates at the pixel to preserve texel selection. Turned geometry and pixels at
+fractional seams use the original frame calculation. Runs containing only short pieces use a
+shader variant without the original coverage path.
+
+Whole-pixel picture and frame pieces with a proven one-texel step use direct texture loads.
+A premultiplied piece in its original colour returns the texel unchanged. The tinted path applies
+opacity and additive blending to the texel. Frames with many repeats wrap integer coordinates
+inside the selected part. Other UV mappings and picture effects use the existing sampled paths.
+Runs of whole-pixel boxes, letters, and copies use the compact shader variant, which carries
+only paint and texel coordinates between stages.
+
+The plan cuts rectangular clips at device pixel edges. Rounded or fractional clips keep exact
+coverage along their edges. Fully covered box interiors, eligible two-stop gradients, straight
+borders and linear sampled pictures can use short quads. Corners and other partial coverage use the
+exact shader. A knockout shadow skips its guaranteed empty interior. Small boxes and frames keep one exact quad.
+Clip interiors are cached when scopes are opened. Set `khaoz_canvas_record_desc.exact` to 1 to force whole exact rows for diagnostics.
+
 Each row is 128 bytes. The four 32-bit words are `kind`, `flags`, `fill` and `data`, followed by vec4s at
 byte offsets 16, 32, 48 and 64 for `bounds`, `radii`, `color` and `parameters`. The twelve `extra` floats
 start at byte 80. Rectangular bounds use x, y, width and height. Four corner radii run top left, top right,

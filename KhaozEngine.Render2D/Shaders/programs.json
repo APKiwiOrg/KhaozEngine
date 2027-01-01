@@ -1,6 +1,8 @@
 {
   "programs": [
-    { "id": "canvas", "source": "canvas.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "canvas", "source": "canvas.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [ { "name": "" }, { "name": "short", "defines": { "KHAOZ_CANVAS_SHORT": "1" } },
+                    { "name": "compact", "defines": { "KHAOZ_CANVAS_COMPACT": "1" } } ] },
     { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     { "id": "sprite.masked", "source": "spriteMasked.slang", "vertex": "vertexMain", "fragment": "maskedFragmentMain" }
   ]

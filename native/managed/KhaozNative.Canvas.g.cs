@@ -281,7 +281,7 @@ internal unsafe partial struct khaoz_canvas_record_desc
     public uint unit_count;
 
     [NativeTypeName("uint32_t")]
-    public uint reserved;
+    public uint exact;
 }
 
 internal partial struct khaoz_canvas_result

@@ -25,7 +25,7 @@ class scope {
         bool hidden;
     };
 
-    explicit scope(std::vector<clip>& clips) noexcept : clips_(clips) {}
+    scope(std::vector<clip>& clips, std::vector<vector>& interiors) noexcept : clips_(clips), interiors_(interiors) {}
     [[nodiscard]] bool read(const khaoz_canvas_row& row, uint32_t index);
     void finish() const;
     void place(instance& primitive) const;
@@ -75,6 +75,7 @@ class scope {
     void pop(marker control);
 
     std::vector<clip>& clips_;
+    std::vector<vector>& interiors_;
     level current_{};
     std::array<level, KHAOZ_CANVAS_MAX_NESTING> ancestors_{};
     size_t depth_{};

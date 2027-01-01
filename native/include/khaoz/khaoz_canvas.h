@@ -148,7 +148,7 @@ typedef struct khaoz_canvas_record_desc {
     const khaoz_canvas_text* texts;
     const uint16_t* units;
     uint32_t unit_count;
-    uint32_t reserved;
+    uint32_t exact; /* 0 draws normally, 1 forces whole exact rows for diagnostics. */
 } khaoz_canvas_record_desc;
 
 typedef struct khaoz_canvas_result {

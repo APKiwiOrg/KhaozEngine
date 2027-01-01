@@ -76,6 +76,9 @@ TEST_SUITE("CanvasDeviceInputs") {
             invalid.version = 0;
             check_packet(canvas.token, invalid, KHAOZ_CANVAS_REASON_DESCRIPTOR);
             invalid = packet;
+            invalid.exact = 2;
+            check_packet(canvas.token, invalid, KHAOZ_CANVAS_REASON_DESCRIPTOR);
+            invalid = packet;
             invalid.row_count = KHAOZ_CANVAS_MAX_ROWS + 1;
             check_packet(canvas.token, invalid, KHAOZ_CANVAS_REASON_COUNT);
             invalid = packet;

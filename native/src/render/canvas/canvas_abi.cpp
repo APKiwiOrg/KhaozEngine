@@ -124,7 +124,8 @@ khaoz_status KHAOZ_CALL khaoz_canvas_record(khaoz_canvas_token canvas, const kha
                                             khaoz_canvas_result* result, khaoz_canvas_refusal* refusal) {
     return call(canvas, refusal, [&] {
         const auto owner = canvases().get(canvas);
-        if (!desc || !result || desc->size != sizeof(*desc) || desc->version != KHAOZ_CANVAS_DESCRIPTOR_VERSION)
+        if (!desc || !result || desc->size != sizeof(*desc) || desc->version != KHAOZ_CANVAS_DESCRIPTOR_VERSION ||
+            desc->exact > 1)
             throw input_failure{KHAOZ_CANVAS_REASON_DESCRIPTOR};
         *result = {};
         if (!desc->width || !desc->height || desc->width > 65536 || desc->height > 65536)
@@ -137,7 +138,7 @@ khaoz_status KHAOZ_CALL khaoz_canvas_record(khaoz_canvas_token canvas, const kha
         if (desc->text_count > KHAOZ_CANVAS_MAX_ROWS || (desc->text_count != 0 && !desc->texts) ||
             desc->unit_count > KHAOZ_TEXT_MAX_UNITS || (desc->unit_count != 0 && !desc->units))
             throw input_failure{KHAOZ_CANVAS_REASON_COUNT};
-        owner->record(*desc, *result);
+        owner->record(*desc, *result, desc->exact == 1 ? canvas::quad_mode::whole : canvas::quad_mode::normal);
     });
 }
 

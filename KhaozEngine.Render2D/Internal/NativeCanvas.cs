@@ -57,7 +57,13 @@ internal sealed unsafe class NativeCanvas : IDisposable
 
     void Register(khaoz_gpu_shader_payload_kind format)
     {
-        var program = Bundle.Value.Get("canvas");
+        Register(format, Bundle.Value.Get("canvas"));
+        Register(format, Bundle.Value.Get("canvas", "short"));
+        Register(format, Bundle.Value.Get("canvas", "compact"));
+    }
+
+    void Register(khaoz_gpu_shader_payload_kind format, GpuShaderProgram program)
+    {
         using var pins = new NativeBundleProgramPins(format);
         var vertex = pins.Stage(KHAOZ_GPU_SHADER_VERTEX, program.Vertex, program.VertexPreciseMath);
         var fragment = pins.Stage(KHAOZ_GPU_SHADER_FRAGMENT, program.Fragment, false);
@@ -78,14 +84,14 @@ internal sealed unsafe class NativeCanvas : IDisposable
             throw new InvalidOperationException(NativeGpuApi.Message("Register native canvas program"));
     }
 
-    internal khaoz_canvas_result Record(IGpuCommandList commands, IGpuFramebuffer framebuffer, CanvasRows rows)
+    internal khaoz_canvas_result Record(IGpuCommandList commands, IGpuFramebuffer framebuffer, CanvasRows rows, bool exact = false)
         => Record(commands, framebuffer, rows.Written, rows.Tables.Fills, rows.Tables.Pictures, rows.Tables.Texts,
-            rows.Tables.Units);
+            rows.Tables.Units, exact);
 
     internal khaoz_canvas_result Record(IGpuCommandList commands, IGpuFramebuffer framebuffer,
         ReadOnlySpan<khaoz_canvas_row> rows, ReadOnlySpan<khaoz_canvas_fill> fills = default,
         ReadOnlySpan<khaoz_canvas_picture> pictures = default, ReadOnlySpan<khaoz_canvas_text> texts = default,
-        ReadOnlySpan<char> units = default)
+        ReadOnlySpan<char> units = default, bool exact = false)
     {
         ObjectDisposedException.ThrowIf(_token == 0, this);
         fixed (khaoz_canvas_row* data = rows)
@@ -112,6 +118,7 @@ internal sealed unsafe class NativeCanvas : IDisposable
                 text_count = (uint)texts.Length,
                 units = (ushort*)unitsData,
                 unit_count = (uint)units.Length,
+                exact = exact ? 1u : 0u,
             };
             khaoz_canvas_result result;
             khaoz_canvas_refusal refusal;

@@ -23,15 +23,17 @@ struct display_list {
     layer_size output{};
     uint32_t pixel_limit{16384};
     text_tables text{};
+    std::span<const gpu::texture_sampling_extent> extents{};
 };
 
 static_assert(sizeof(view) == 16);
 
 class plan {
   public:
-    void read(const display_list& display);
+    void read(const display_list& display, quad_mode mode = quad_mode::normal);
     [[nodiscard]] std::span<const uint32_t> picture_rows() const noexcept { return picture_rows_; }
     [[nodiscard]] std::span<const instance> instances() const noexcept { return passes_.instances(); }
+    [[nodiscard]] std::span<const quad> quads() const noexcept { return passes_.quads(); }
     [[nodiscard]] std::span<const clip> clips() const noexcept { return clips_; }
     [[nodiscard]] std::span<const run> runs() const noexcept { return passes_.runs(); }
 
@@ -43,6 +45,7 @@ class plan {
     passes passes_;
     text_rows texts_;
     std::vector<clip> clips_;
+    std::vector<vector> clip_interiors_;
     std::vector<uint32_t> picture_rows_;
     std::vector<uint32_t> fill_rows_;
 };

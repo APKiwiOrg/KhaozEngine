@@ -91,12 +91,12 @@ row_answer<const plants_piece*> folder_plant_chunks::piece(const known_layer& la
     const auto* page = reading_.region(region);
     if (page != nullptr && page->damage)
         throw folder_refused(*page->damage);
-    if (page != nullptr && std::ranges::find(page->page.plants, number, &numbered_file::n) == page->page.plants.end())
+    if (page != nullptr && std::ranges::find(page->page->plants, number, &numbered_file::n) == page->page->plants.end())
         return nobody;
     if (page != nullptr)
         if (const auto at = std::ranges::find(page->plants, number, &loaded_region::layer_plants::layer);
             at != page->plants.end())
-            return &at->piece;
+            return at->piece.get();
     return not_loaded{.plants = {{region, number}}};
 }
 

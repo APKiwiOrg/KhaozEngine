@@ -29,6 +29,7 @@ struct dense_size {
     std::int32_t squares_x;
     std::int32_t squares_z;
     std::int32_t objects;
+    std::size_t floors = 4;
 };
 
 /// Writes a made-up world about as full as a built one. Each square has a floor over all its cells, three small floors
@@ -36,7 +37,7 @@ struct dense_size {
 class dense_world {
   public:
     dense_world(std::filesystem::path folder, const dense_size& size)
-        : folder_(std::move(folder)), settings_bytes_(folder_bytes_of(settings_text())),
+        : folder_(std::move(folder)), settings_bytes_(folder_bytes_of(settings_text(size.floors))),
           settings_(settings_bytes_, map_id, budget_), form_(settings_.members()) {
         std::filesystem::create_directories(folder_ / "pages");
         std::filesystem::create_directory(folder_ / "pieces");
@@ -44,7 +45,7 @@ class dense_world {
         const auto big = floor_text(square_metres), small = floor_text(16);
         for (std::int32_t z = 0; z < size.squares_z; ++z)
             for (std::int32_t x = 0; x < size.squares_x; ++x)
-                add_square({x, z}, size.objects, {big, small, small, small});
+                add_square({x, z}, size, big, small);
         const map_pieces pieces{settings_, {sha256(settings_bytes_.bytes), settings_bytes_.bytes.size()}, squares_, {}};
         const auto pages = write_pages(pieces, models_of("yard"), budget_);
         if (const auto* failure = std::get_if<folder_failure>(&pages))
@@ -63,20 +64,21 @@ class dense_world {
 
   private:
     static constexpr std::string_view map_id = "\"yard\"";
-    static constexpr std::size_t floors = 4;
 
-    static std::string floor_id(std::size_t n) { return "\"floor_" + std::to_string(n) + "\""; }
+    static std::string floor_id(std::size_t n, std::size_t floors) {
+        return "\"floor_" + std::to_string(floors > 10 ? 1'000 + n : n) + "\"";
+    }
 
     /// The settings of a public map with floors of their own.
-    static std::string settings_text() {
+    static std::string settings_text(std::size_t floors) {
         const auto line = canonical_line(read_bytes("fixtures/map/format-10/yard/map.json"));
         const auto old = value_of(line, "surfaces");
         const std::string row(canonical_items(old)[1]);
         std::string all("[");
         for (std::size_t n = 0; n < floors; ++n)
-            all.append(n == 0 ? "" : ",").append(changed(row, {value_of(row, "id"), floor_id(n)}));
+            all.append(n == 0 ? "" : ",").append(changed(row, {value_of(row, "id"), floor_id(n, floors)}));
         // The plants of the public map grow on one of its own floors.
-        const auto planted = "\"surfaceId\":" + floor_id(0);
+        const auto planted = "\"surfaceId\":" + floor_id(0, floors);
         return indented_form(
             changed_everywhere(changed(line, {old, all.append("]")}), {R"("surfaceId":"ledge")", planted}));
     }
@@ -97,13 +99,13 @@ class dense_world {
                R"(,"cornerDependencies":[],"edgeSubdivisions":[],"records":[]})";
     }
 
-    void add_square(square_place square, std::int32_t objects, const std::array<std::string_view, floors>& shapes) {
+    void add_square(square_place square, const dense_size& size, std::string_view big, std::string_view small) {
         std::vector<std::string> texts;
-        texts.reserve(static_cast<std::size_t>(objects) + floors);
+        texts.reserve(static_cast<std::size_t>(size.objects) + size.floors);
         square_rows rows;
         // A roof is 4 metres wide, so it reaches over the border of the square when it stands near it.
         constexpr std::array<std::string_view, 4> models{"item", "doorway", "item", "roof"};
-        for (std::int32_t n = 1; n <= objects; ++n) {
+        for (std::int32_t n = 1; n <= size.objects; ++n) {
             const auto place = [&](std::int32_t axis, std::int32_t step) {
                 return std::to_string(axis * square_metres + n * step % square_metres) + ".25";
             };
@@ -114,13 +116,14 @@ class dense_world {
                             std::string(models[static_cast<std::size_t>(n) % models.size()]) + "\"}");
             rows.things[static_cast<std::size_t>(thing_list::placement)].push_back(texts.back());
         }
-        for (std::size_t n = 0; n < floors; ++n) {
+        for (std::size_t n = 0; n < size.floors; ++n) {
             // The rows of these floors run to the south, so the slots count the other way round.
-            texts.push_back("{\"key\":{\"surfaceId\":" + floor_id(n) + ",\"slotX\":\"" + std::to_string(square.x) +
-                            "\",\"slotZ\":\"" + std::to_string(-1 - square.z) + "\"}" + std::string(shapes[n]));
+            texts.push_back("{\"key\":{\"surfaceId\":" + floor_id(n, size.floors) + ",\"slotX\":\"" +
+                            std::to_string(square.x) + "\",\"slotZ\":\"" + std::to_string(-1 - square.z) + "\"}" +
+                            std::string(n == 0 ? big : small));
             rows.patches.push_back(texts.back());
         }
-        const auto things = write_things(square, map_id, objects, rows, budget_);
+        const auto things = write_things(square, map_id, size.objects, rows, budget_);
         const auto ground = write_ground(square, map_id, rows.patches, budget_);
         write({folder_kind::things, square}, things);
         write({folder_kind::ground, square}, ground);

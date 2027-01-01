@@ -628,8 +628,8 @@ TEST_CASE("a window ends in the same way, whether its first batch or its ground 
          [](const map_copy& copy, const std::string& file) { std::filesystem::remove(copy.path(file)); }},
         {scoped_scene_status::corrupt, "pieces/s_-2_0.ground.jsonl",
          [](const map_copy& copy, const std::string& file) { copy.write({file, "x"}); }},
-        // The page that names the square is new as well, and a window reads it first.
-        {scoped_scene_status::stale, "pages/r_-1_0.region.jsonl",
+        // Both ways of reaching the replaced page report the changed start page.
+        {scoped_scene_status::stale, "world.jsonl",
          [](const map_copy& copy, const std::string& file) { copy.edit(file, {"\"records\":[", "\"records\":[ "}); }},
     };
     for (const auto& row : rows) {

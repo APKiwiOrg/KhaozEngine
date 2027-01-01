@@ -7579,6 +7579,9 @@ logging to print a specific underlying render stream.
 | `map_folder` | opens a map, gives its pages, finds a name or a number and compares the models |
 | `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
+| `folder_library`, `opened_folder` | one folder for all its windows: the newest revision that a window has opened, with what each window needs once |
+| `square_store`, `shared_pieces`, `held_piece` | the pages and pieces that windows share, and what one window holds and pays of them |
+| `retained_reach_rows` | the ordered rows and text that a finished window keeps for the squares it read from a reach page |
 | `folder_convert` | converts an open format 9 map with its checked models into all format 10 files in memory |
 | `folder_links` | every name in a format 9 map with the place of what it means, and what each thing covers |
 | `folder_check`, `folder_check_rows`, `folder_check_squares`, `folder_check_links` | opens finished files as one whole map and compares it with the format 9 map that they come from, value by value, then the square of each row by the table of the format, then the names and boxes with what the pages say |
@@ -7620,6 +7623,54 @@ map was opened: `newer_revision` ends a load at once, also when it has met damag
 all squares that were read are checked together: each has one name, at most one thing that lives, and comes from the old
 mark or from the mark of its square. No square is opened just for that, so a number of a square that nobody has read is
 accepted.
+
+A caller passes the same `folder_library` to `folder_scene_source::open` for each window of one map. Windows on
+different threads can use that library together. The path overload creates a library for one window. `open`
+reads `world.jsonl`, and when its bytes match the open revision, the window shares its checked settings and
+models. `square_store` gives it the region, reach, things, ground, plant and name pages. A complete checked file
+can be reused after a save when its name, length, hash and settings hash still match.
+
+- **Nothing is kept for later.** The store has weak pointers only, and a piece dies with the last window that holds it.
+  Whoever wants the squares of the last window for the next one keeps the last window until then. Only the newest opened
+  map stays in the library.
+- **A neighbour never decides whether a window opens.** Each window charges what it would have charged alone: the most
+  that reading the file takes at one moment, and then what stays of it. So two windows over one square count it twice in
+  their budgets. `counts()` of the store counts it once.
+- **A decoded ground square is shared.** Its address, things and ground file references, and settings hash identify its
+  authored floors, transforms, storeys and placed patches. The floor addresses stay stable. Each window assigns its own
+  floor numbers in discovery order. Both a cold and warm window pay the peak of holding the raw file and decoding the
+  square together. They then release the raw charge and keep only the decoded charge. The source hashes and lengths stay
+  in the window's file observations.
+- **A reach page is shared while windows read it.** Its hash covers the whole file. `retained_reach_rows::keep` charges and
+  copies the ordered rows and their text for the selected squares while the page is still charged. It then releases
+  the page and its charge. An unread square has no view. A square that was read can have an empty view, including in
+  a region with no reach page. The file reference stays in the window's read list. A later window reads the file
+  again if no window still holds the full page.
+- **No lock is held while a file is read.** Two windows that want the same file at the same moment both read it. The
+  second one throws its own away and takes the piece of the first, so it is never held twice. `read_twice` counts that.
+- **A window holds one revision.** All hashes come from the pages of its `opened_folder`. At its end it asks
+  `superseded`, which reads `world.jsonl` once more. `newer_revision` means that a save ran meanwhile and the window has
+  to begin again. The caller finishes with `end_reading` after its last question and checks `ended()` before using
+  the finished window. What is finished stays right for its own revision while it holds the squares.
+- **A confirmed save takes precedence over a load refusal.** Each open window reserves its start-page byte count
+  for a revision check. The check runs before storing a terminal load refusal, even when the ordinary budget is
+  full, and a changed revision always names `world.jsonl`. The window releases the reservation at its end.
+- **Whether a finished window is still right for a newer revision is a question of file hashes.** It is, when every file
+  that it has read stands there with the same hash. The digests of the squares do not answer that, because they leave out
+  what pictures and paths do not need, such as the boxes on a reach page.
+- **A file that is wrong never comes into the store,** so the next window reads it again. A good file that a window holds
+  stays good for others while somebody edits it on the disk, until the start page names another one. A terminal
+  refusal belongs to the window that met it. The store publishes files only after reading and checking them.
+- The opening compares the models, once for each revision and library. A library has one set of models for its whole
+  life.
+
+`worlddata.MapFolderLibrary` stops a save after each of its steps, compares windows alone and beside others over a row
+of limits, and opens windows on several threads. `worlddata.MapFolderLibraryMemory` holds the charges against the real
+memory and lets every allocation fail once.
+`worlddata.MapReachRowsSeeds` compares four kinds of reach rows across the public maps and a generated map with 256
+floors. `worlddata.MapReachRowsMemory` checks the retained allocation and the budget for keeping the whole page and
+the copied rows at the same time. `worlddata.MapFolderSharing` compares sequential and concurrent windows with
+format 9, checks their budget answers with and without a neighbour, and checks the terminal revision refusal.
 
 A row is checked by the readers and writers that format 9 has for its type. It is read and written again, and other bytes
 are `malformed`. So a value that format 9 refuses is refused here too. Rows are read in parts of 64 KiB, and each

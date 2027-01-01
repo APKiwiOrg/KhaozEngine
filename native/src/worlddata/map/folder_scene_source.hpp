@@ -29,6 +29,9 @@ class folder_scene_source final : public scene_source {
     /// Reads the start page and the settings. The limit is for everything that the window reads of the folder.
     [[nodiscard]] static folder_scene_result
     open(std::string_view directory, std::shared_ptr<const verified_assets> assets, std::uint64_t limit) noexcept;
+    /// Opens a window of a library shared by the caller's other windows.
+    [[nodiscard]] static folder_scene_result open(std::shared_ptr<const folder_library> library,
+                                                  std::uint64_t limit) noexcept;
 
     [[nodiscard]] const std::shared_ptr<const map_root>& root() const noexcept override { return loads_->root(); }
     [[nodiscard]] const std::shared_ptr<const stored_ground>& ground() const noexcept override { return ground_; }
@@ -65,7 +68,7 @@ class folder_scene_source final : public scene_source {
         return root()->foliage() != nullptr ? &density_ : nullptr;
     }
 
-    /// Ends the reading. Every load after it is refused.
+    /// Finishes the reading and records a refusal in ended() if finalization fails.
     void end_reading() const noexcept { loads_->end(); }
     /// Every square of which the window has taken something, by z and then x.
     [[nodiscard]] std::span<const square_read> read_squares() const noexcept { return loads_->reading().read(); }

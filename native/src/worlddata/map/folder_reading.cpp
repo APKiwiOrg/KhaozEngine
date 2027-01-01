@@ -57,9 +57,22 @@ void folder_reading::look(const square_window& window, square_parts parts) {
     asked_.push_back(row);
 }
 
-bool folder_reading::reach_read(square_place square) const noexcept {
-    const auto* region = squares_.region(region_of(square));
-    return region != nullptr ? region->reach_read : squares_.state(square) != square_state::not_loaded;
+bool folder_reading::reach_read(square_place square) const noexcept { return squares_.reached(square).has_value(); }
+
+void folder_reading::keep_reach() {
+    const budget_room room(budget_, sizeof(square_place) * read_.size());
+    std::vector<square_place> selected;
+    selected.reserve(read_.size());
+    for (const auto& row : read_)
+        if (row.parts.has(square_part::reach))
+            selected.push_back(row.place);
+    const auto before = [](square_place a, square_place b) { return place_order(a, b) < 0; };
+    std::ranges::sort(selected, before, region_of);
+    squares_.keep_reach(selected);
+    if (squares_.store() != nullptr)
+        for (const auto& square : squares_.all())
+            square->release_ground_source();
+    finished_ = true;
 }
 
 std::string page_text(std::string_view name) {
@@ -70,10 +83,10 @@ std::string page_text(std::string_view name) {
 
 std::optional<square_place> folder_reading::led_to(thing_kind kind, std::string_view id) const noexcept {
     for (const auto& row : read_) {
-        const auto* region = row.parts.has(square_part::reach) ? squares_.region(region_of(row.place)) : nullptr;
-        if (region == nullptr || !region->reach)
+        const auto reached = row.parts.has(square_part::reach) ? squares_.reached(row.place) : std::nullopt;
+        if (!reached)
             continue;
-        const auto names = region->reach->names_of(row.place);
+        const auto names = reached->names;
         const auto before = [](const name_entry& a, const name_entry& b) { return page_before(a, b); };
         const auto at = std::ranges::lower_bound(names, name_entry{row.place, {}, id, kind}, before);
         if (at != names.end() && at->kind == kind && at->id == id)
@@ -85,10 +98,10 @@ std::optional<square_place> folder_reading::led_to(thing_kind kind, std::string_
 const reach_entry* folder_reading::reaching_from(square_place owner, thing_kind kind,
                                                  std::string_view id) const noexcept {
     for (const auto& row : read_) {
-        const auto* region = row.parts.has(square_part::reach) ? squares_.region(region_of(row.place)) : nullptr;
-        if (region == nullptr || !region->reach)
+        const auto reached = row.parts.has(square_part::reach) ? squares_.reached(row.place) : std::nullopt;
+        if (!reached)
             continue;
-        for (const auto& thing : region->reach->things_of(row.place))
+        for (const auto& thing : reached->things)
             if (thing.kind == kind && !thing.patch && thing.owner == owner && thing.id == id)
                 return &thing;
     }
@@ -97,20 +110,17 @@ const reach_entry* folder_reading::reaching_from(square_place owner, thing_kind 
 
 std::span<const back_entry> folder_reading::backs_of(square_place square) {
     note(square, square_part::reach);
-    const auto* region = squares_.region(region_of(square));
-    return region != nullptr && region->reach ? region->reach->backs_of(square) : std::span<const back_entry>();
+    return squares_.reached(square).value_or(reached_square_rows{}).backs;
 }
 
 std::span<const plant_entry> folder_reading::plants_of(square_place square) {
     note(square, square_part::reach);
-    const auto* region = squares_.region(region_of(square));
-    return region != nullptr && region->reach ? region->reach->plants_of(square) : std::span<const plant_entry>();
+    return squares_.reached(square).value_or(reached_square_rows{}).plants;
 }
 
 std::span<const reach_entry> folder_reading::reaching(square_place square) {
     note(square, square_part::reach);
-    const auto* region = squares_.region(region_of(square));
-    return region != nullptr && region->reach ? region->reach->things_of(square) : std::span<const reach_entry>{};
+    return squares_.reached(square).value_or(reached_square_rows{}).things;
 }
 
 } // namespace khaoz::worlddata::map

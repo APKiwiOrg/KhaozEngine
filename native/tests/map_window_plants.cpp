@@ -3,6 +3,7 @@
 #include "map_plant_columns.hpp"
 #include "map_window_product.hpp"
 
+#include "worlddata/map/folder_scene_source.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/scene_foliage_kernel.hpp"
 #include "worlddata/map/scene_foliage_window.hpp"
@@ -53,6 +54,13 @@ grown_plants plants_of(const scene_manifest& manifest, const std::shared_ptr<con
     if (!acquired.scene) {
         result.plants.push_back(ending("scene", static_cast<int>(acquired.status), acquired.detail));
         return result;
+    }
+    if (const auto* folder = dynamic_cast<const folder_scene_source*>(source.get())) {
+        folder->end_reading();
+        if (const auto* failed = folder->ended()) {
+            result.plants.push_back(ending("end", static_cast<int>(failed->status), failed->detail));
+            return result;
+        }
     }
     for (const auto& row : acquired.witness.present)
         result.needs.push_back(joined("has", row.kind, row.id));

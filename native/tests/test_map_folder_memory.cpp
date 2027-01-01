@@ -2,6 +2,7 @@
 #include "map_both_formats.hpp"
 #include "map_dense_world.hpp"
 #include "map_folder_border.hpp"
+#include "map_folder_charge_watch.hpp"
 #include "map_folder_copy.hpp"
 #include "map_folder_rows.hpp"
 #include "map_loose_pieces.hpp"
@@ -120,33 +121,6 @@ std::string deck_of_patches(int count) {
     const auto broad = changed(deck, {value_of(deck, "patches"), patches.append("]")});
     return changed(broad, {value_of(deck, "references"), slots.append("]")});
 }
-
-/// Compares what is taken with what is charged at every allocation, so that a large charge at one time hides no missing
-/// one at another.
-class charge_watch {
-  public:
-    explicit charge_watch(const folder_budget& budget)
-        : budget_(budget), before_(counted::live_bytes() - static_cast<std::ptrdiff_t>(budget.used())) {
-        counted::after_each_allocation(look, this);
-    }
-    charge_watch(const charge_watch&) = delete;
-    charge_watch& operator=(const charge_watch&) = delete;
-    ~charge_watch() { counted::after_each_allocation(nullptr, nullptr); }
-
-    /// The most that was taken and not charged.
-    [[nodiscard]] std::ptrdiff_t uncharged() const noexcept { return uncharged_; }
-
-  private:
-    static void look(void* self) {
-        auto& watch = *static_cast<charge_watch*>(self);
-        watch.uncharged_ = std::max(watch.uncharged_, counted::live_bytes() - watch.before_ -
-                                                          static_cast<std::ptrdiff_t>(watch.budget_.used()));
-    }
-
-    const folder_budget& budget_;
-    std::ptrdiff_t before_;
-    std::ptrdiff_t uncharged_ = 0;
-};
 
 /// Checks that a piece of work takes no more at any time than it charges, and keeps what it says.
 template <typename Work> void check_charges(const Work& work, std::optional<folder_fault> expected = std::nullopt) {

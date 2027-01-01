@@ -4,15 +4,13 @@
 #include "building_intent.hpp"
 #include "filled.hpp"
 #include "folder_refusal.hpp"
-#include "patch_storage.hpp"
 #include "refusal_error.hpp"
 #include "root_surfaces.hpp"
 #include "scene_capture_checks.hpp"
 #include "scene_demand.hpp"
+#include "square_store.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
-
-#include "../tiles/byte_codec.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -26,8 +24,6 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using reason = refusal_reason;
-
-constexpr effective_transform standing{0, 0, 0, 0, 1};
 
 template <typename Value> row_answer<Value> settled(Value value, not_loaded missing) {
     if (missing.any())
@@ -111,22 +107,12 @@ void each_once(std::vector<square_place>& places) {
 template <typename Row> constexpr std::uint64_t list_bytes(std::size_t rows) noexcept { return 3 * sizeof(Row) * rows; }
 
 const folder_patch* find_in(const square_ground& ground, patch_key_view key) noexcept {
-    const auto key_of = [](const std::unique_ptr<folder_patch>& row) { return row->key(); };
+    const auto key_of = [](const std::unique_ptr<const folder_patch>& row) { return row->key(); };
     const auto at = std::ranges::lower_bound(ground.patches, key, surface_detail::key_less{}, key_of);
     return at != ground.patches.end() && (*at)->key() == key ? at->get() : nullptr;
 }
 
 } // namespace
-
-const standalone_transform* transform_in(const square_ground& ground, scene_dependency_key key) noexcept {
-    const auto* block = dynamic_cast<const resource_transforms_block*>(ground.transforms.get());
-    if (block == nullptr)
-        return nullptr;
-    for (const auto& row : block->rows())
-        if (row.kind == key.kind && row.owner_id == key.id)
-            return &row;
-    return nullptr;
-}
 
 bool touches(const scene_box& left, const scene_box& right) noexcept {
     return left.min_x <= right.max_x && left.max_x >= right.min_x && left.min_z <= right.max_z &&
@@ -168,7 +154,7 @@ void not_in_this_step(std::string_view question) {
 
 folder_scene_rows::folder_scene_rows(const map_folder& map, const map_root& root, folder_reading& reading,
                                      folder_budget& budget)
-    : map_(map), reading_(reading), budget_(budget), form_(map.settings().members()) {
+    : map_(map), reading_(reading), budget_(budget), form_(map.settings().members()), store_(reading.store()) {
     budget_scope charged(budget_);
     const auto bytes = root.surfaces().size() * sizeof(map_surface);
     if (!budget_.charge(bytes))
@@ -243,114 +229,57 @@ void folder_scene_rows::add_name(std::string name, std::vector<name_home> homes)
     names_.insert(at, {std::move(name), std::move(homes)});
 }
 
-std::unique_ptr<square_ground> folder_scene_rows::decoded(const loaded_square& square) {
-    const auto take = [&](std::uint64_t bytes) {
-        if (!budget_.charge(bytes))
-            throw budget_exceeded{};
+loaded_folder_piece<square_ground> folder_scene_rows::decode(const loaded_square& square) {
+    const auto make = [&](folder_budget& own) {
+        auto ground =
+            decode_square_ground(square.place, square.things.get(), square.ground.get(), form_, settings_floors_, own);
+        ground.source_cost = square.ground.shared().cost();
+        return ground;
     };
-    constexpr std::uint64_t own_bytes = sizeof(square_ground) + 3 * sizeof(std::unique_ptr<const square_ground>);
-    take(own_bytes);
-    auto ground = std::make_unique<square_ground>();
-    ground->place = square.place;
-    ground->bytes = own_bytes;
-    if (square.things) {
-        const auto floors = square.things->of(thing_list::surface);
-        for (const auto text : floors) {
-            // A floor that has moved stands in the lists of places too.
-            const auto bytes = row_form::typed_bytes(text.size()) + floor_places::floor_bytes;
-            take(bytes);
-            ground->bytes += bytes;
-            auto read = read_surfaces(json_value::document(std::string("[").append(text).append("]")));
-            if (auto& floor = read.front().surface; floor)
-                ground->floor_rows.push_back(std::make_unique<const root_surface>(std::move(*floor)));
-        }
-        ground->floors.reserve(floors.size());
-        for (const auto& row : ground->floor_rows)
-            ground->floors.push_back(map_surface_of(*row));
-        const auto typed = [&](thing_list list) -> std::unique_ptr<const root_block> {
-            const auto rows = square.things->of(list);
-            if (rows.empty())
-                return nullptr;
-            std::uint64_t size = 0;
-            for (const auto text : rows)
-                size += text.size();
-            const auto bytes = row_form::typed_bytes(size);
-            take(bytes);
-            ground->bytes += bytes;
-            return form_.read(list, rows);
-        };
-        ground->transforms = typed(thing_list::transform);
-        ground->storeys = typed(thing_list::storey);
+    if (store_ != nullptr) {
+        const auto* region = reading_.region(region_of(square.place));
+        if (const auto* entry = region != nullptr && region->page ? region->page->square(square.place) : nullptr)
+            return loaded_folder_piece<square_ground>(store_->decoded_ground(map_, *entry, budget_, make));
     }
-    if (square.ground) {
-        const auto& rows = square.ground->patches;
-        take(rows.size() * sizeof(std::unique_ptr<folder_patch>));
-        ground->bytes += rows.size() * sizeof(std::unique_ptr<folder_patch>);
-        ground->patches.reserve(rows.size());
-        for (const auto text : rows) {
-            const auto before = budget_.used();
-            take(row_form::typed_bytes(text.size()));
-            auto patch = row_form::read_patch(text);
-            const auto digest = surface_patch_digest(patch);
-            if (const auto* refused = std::get_if<refusal>(&digest))
-                reject(*refused);
-            const auto key = patch.data().key;
-            auto row = std::make_unique<folder_patch>(square.place, std::move(patch), scene_patch_id(key));
-            row->source_bytes = text.size();
-            row->resource.digest = tiles::digest_hex(std::get<digest256>(digest));
-            const auto kept = sizeof(folder_patch) + row->id.capacity() + 1 + row->resource.digest.capacity() + 1 +
-                              patch_storage::retained_bytes(row->patch);
-            ground->patches.push_back(std::move(row));
-            budget_.release(budget_.used() - before);
-            take(kept);
-            ground->bytes += kept;
-        }
-    }
-    return ground;
+    if (!budget_.charge(sizeof(square_ground)))
+        throw budget_exceeded{};
+    return loaded_folder_piece<square_ground>(std::make_unique<const square_ground>(make(budget_)));
 }
 
 const square_ground* folder_scene_rows::ground(square_place square) {
-    const auto place_of = [](const std::unique_ptr<const square_ground>& row) { return row->place; };
+    const auto place_of = [](const loaded_folder_piece<square_ground>& row) { return row->place; };
     const auto* loaded = reading_.take(square, patch_parts);
     if (loaded == nullptr)
         return nullptr;
-    if (const auto at = std::ranges::lower_bound(grounds_, square, before, place_of);
-        at != grounds_.end() && (*at)->place == square)
+    const auto at = std::ranges::lower_bound(grounds_, square, before, place_of);
+    if (at != grounds_.end() && (*at)->place == square)
         return at->get();
-    budget_scope charged(budget_);
-    auto added = decoded(*loaded);
-    place_patches(*added);
-    const auto bytes = added->bytes;
-    // A square that is known has all its floors in their places, so nothing can fail after it is in the list.
-    places_.reserve(added->floors.size());
-    const auto* kept =
-        grounds_.insert(std::ranges::lower_bound(grounds_, square, before, place_of), std::move(added))->get();
-    charged.keep(bytes);
-    charged_ += bytes;
+    if (store_ != nullptr && reading_.finished())
+        throw scene_refused{scene_status::invalid, refusal(reason::prefab_state_unreadable).operation("FolderLoad")};
+
+    const square_ground* kept;
+    {
+        budget_scope charged(budget_);
+        constexpr auto list_bytes = 3 * sizeof(loaded_folder_piece<square_ground>);
+        if (!budget_.charge(list_bytes))
+            throw budget_exceeded{};
+        auto added = decode(*loaded);
+        const auto floor_bytes = added->floors.size() * floor_places::floor_bytes;
+        if (!budget_.charge(floor_bytes))
+            throw budget_exceeded{};
+        const auto local = list_bytes + floor_bytes + added.local_bytes();
+        const auto total = list_bytes + floor_bytes + added.kept();
+        places_.reserve(added->floors.size());
+        kept = grounds_.insert(at, std::move(added))->get();
+        charged.keep(total);
+        charged_ += local;
+    }
+    if (store_ != nullptr)
+        loaded->release_ground_source();
     for (const auto& floor : kept->floors)
         if (const auto* row = transform_in(*kept, {"Surface", floor.ground.id}))
             places_.add({floor.ground.id, row->pose});
     return kept;
-}
-
-void folder_scene_rows::place_patches(square_ground& ground) const {
-    const auto name_of = [](const map_surface& floor) { return floor.ground.id; };
-    for (auto& row : ground.patches) {
-        const auto key = row->key();
-        const auto own = std::ranges::find(ground.floors, key.surface_id, name_of);
-        const auto shared = std::ranges::lower_bound(settings_floors_, key.surface_id, ordinal_less{}, name_of);
-        const bool is_shared = shared != settings_floors_.end() && shared->ground.id == key.surface_id;
-        if (own == ground.floors.end() && !is_shared)
-            reject(refusal(reason::reference_missing).surface_id(key.surface_id));
-        const auto& surface = own != ground.floors.end() ? *own : *shared;
-        surface_slot_rect cells{};
-        require(patch_cells(row->patch.data(), cells));
-        const auto* moved = transform_in(ground, {"Surface", key.surface_id});
-        const auto bounds = scene_value(scene_rectangle({cells.min_x, cells.min_z, cells.max_x, cells.max_z},
-                                                        surface.ground.frame, moved ? moved->pose : standing));
-        row->resource.key = {"Patch", row->id};
-        row->resource.bounds = bounds;
-    }
 }
 
 std::size_t folder_scene_rows::floor_count() const noexcept {
@@ -552,13 +481,13 @@ row_answer<std::vector<square_place>> folder_scene_rows::present(const square_wi
         const auto* region = reading_.region(at);
         if (region != nullptr && region->damage)
             throw folder_refused(*region->damage);
-        rows += region != nullptr ? region->page.squares.size() : 1;
+        rows += region != nullptr ? region->page->squares.size() : 1;
         list_room(square_lists_, list_bytes<square_place>(rows));
         if (region == nullptr) {
             missing.reach.push_back({at.x * region_squares, at.z * region_squares});
             continue;
         }
-        for (const auto& row : region->page.squares)
+        for (const auto& row : region->page->squares)
             if (inside(row.place))
                 (reading_.state(row.place) == square_state::not_loaded ? missing.squares : found).push_back(row.place);
     }

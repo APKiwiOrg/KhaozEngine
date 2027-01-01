@@ -1,5 +1,6 @@
 #pragma once
 
+#include "folder_library.hpp"
 #include "folder_plant_rows.hpp"
 #include "folder_read_files.hpp"
 #include "folder_scene_owners.hpp"
@@ -34,6 +35,7 @@ class folder_scene_loads {
   public:
     /// Throws folder_refused.
     folder_scene_loads(std::string_view directory, std::shared_ptr<const verified_assets> assets, std::uint64_t limit);
+    folder_scene_loads(std::shared_ptr<const folder_library> library, std::uint64_t limit);
     folder_scene_loads(const folder_scene_loads&) = delete;
     folder_scene_loads& operator=(const folder_scene_loads&) = delete;
 
@@ -52,12 +54,12 @@ class folder_scene_loads {
     }
     /// Reads the squares that a window touches in one go, when it asks for the first time.
     void prepare_once(const scene_box& box);
-    /// From now on every load is refused. What has been read stays.
-    void end() noexcept { ended_ = true; }
+    /// Finishes this revision and retains the requested reach rows. Every later load is refused.
+    void end() noexcept;
 
     [[nodiscard]] const map_folder& map() const noexcept { return map_; }
-    [[nodiscard]] const std::shared_ptr<const map_root>& root() const noexcept { return root_; }
-    [[nodiscard]] const std::shared_ptr<const verified_assets>& assets() const noexcept { return assets_; }
+    [[nodiscard]] const std::shared_ptr<const map_root>& root() const noexcept { return opened_->root(); }
+    [[nodiscard]] const std::shared_ptr<const verified_assets>& assets() const noexcept { return opened_->models(); }
     [[nodiscard]] folder_scene_rows& rows() noexcept { return rows_; }
     [[nodiscard]] folder_scene_owners& owners() noexcept { return owners_; }
     [[nodiscard]] folder_plant_chunks& chunks() noexcept { return chunks_; }
@@ -74,7 +76,7 @@ class folder_scene_loads {
     /// How reading ended for this window, or null as long as nothing went wrong.
     [[nodiscard]] const scene_refused* ended() const noexcept { return end_ ? &*end_ : nullptr; }
     /// The digest of everything that the map says, in the place of the digest of the root.
-    [[nodiscard]] std::string_view world_digest() const noexcept { return world_digest_; }
+    [[nodiscard]] std::string_view world_digest() const noexcept { return opened_->world_digest(); }
 
   private:
     /// Runs work and turns what it throws into the one way in which a window ends. An ended window gives nothing any
@@ -85,20 +87,22 @@ class folder_scene_loads {
         try {
             return work();
         } catch (const folder_refused& failure) {
-            throw end_with(window_end(failure.detail));
+            throw end_load(failure.detail);
         } catch (const budget_exceeded&) {
-            throw end_with(window_end({folder_fault::over_budget, {folder_kind::world}}));
+            throw end_load({folder_fault::over_budget, {folder_kind::world}});
         } catch (const refusal_error& failure) {
             if (failure.detail.reason != refusal_reason::out_of_memory)
                 throw;
-            throw end_with(window_end({folder_fault::out_of_memory, {folder_kind::world}}));
+            throw end_load({folder_fault::out_of_memory, {folder_kind::world}});
         } catch (const std::bad_alloc&) {
-            throw end_with(window_end({folder_fault::out_of_memory, {folder_kind::world}}));
+            throw end_load({folder_fault::out_of_memory, {folder_kind::world}});
         } catch (const std::length_error&) {
-            throw end_with(window_end({folder_fault::out_of_memory, {folder_kind::world}}));
+            throw end_load({folder_fault::out_of_memory, {folder_kind::world}});
         }
     }
     [[nodiscard]] static scene_refused window_end(const folder_failure& failure);
+    [[nodiscard]] std::optional<folder_failure> recheck_revision() const noexcept;
+    [[nodiscard]] scene_refused end_load(const folder_failure& failure);
     /// Remembers the first end of the window.
     [[nodiscard]] scene_refused end_with(scene_refused reason);
     /// Every load of a window goes through here.
@@ -106,10 +110,10 @@ class folder_scene_loads {
     void before_load();
 
     folder_budget budget_;
-    std::shared_ptr<const verified_assets> assets_;
-    map_folder map_;
-    std::shared_ptr<const map_root> root_;
-    std::string world_digest_;
+    std::shared_ptr<const folder_library> library_;
+    held_piece<opened_folder> opened_;
+    const map_folder& map_;
+    std::optional<budget_room> revision_room_;
     folder_squares squares_;
     folder_reading reading_;
     folder_scene_rows rows_;

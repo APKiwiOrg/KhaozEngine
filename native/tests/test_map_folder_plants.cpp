@@ -74,11 +74,26 @@ void compare_plants(const both_formats& map, const std::shared_ptr<const scene_s
     CAPTURE(box.max_z);
     const auto scope = scope_of(box, scene_channels::all);
     const auto nine = plants_of(*map.map, expected, scope);
-    const auto ten = plants_of(scene_manifest{}, map.ten(), scope);
+    const auto library = std::make_shared<const folder_library>(map.folder, map.assets);
+    const auto open = [&] {
+        auto result = folder_scene_source::open(library, plenty);
+        REQUIRE(std::holds_alternative<std::shared_ptr<const folder_scene_source>>(result));
+        return std::get<std::shared_ptr<const folder_scene_source>>(std::move(result));
+    };
+    const auto cold = open();
+    const auto ten = plants_of(scene_manifest{}, cold, scope);
     CHECK(difference(nine.plants, ten.plants) == "");
     CHECK(difference(nine.needs, ten.needs) == "");
     CHECK(ten.owner_candidates <= nine.owner_candidates);
     CHECK(ten.clearance_candidates <= nine.clearance_candidates);
+
+    const auto decodes = library->squares().decoded_counts().read;
+    const auto warm = open();
+    const auto shared = plants_of(scene_manifest{}, warm, scope);
+    CHECK(difference(ten.plants, shared.plants) == "");
+    CHECK(difference(ten.needs, shared.needs) == "");
+    CHECK(cold->files().files == warm->files().files);
+    CHECK(library->squares().decoded_counts().read == decodes);
     all.chunks += nine.chunks;
     all.complete += nine.complete;
     all.grown += nine.grown;
@@ -209,6 +224,35 @@ TEST_CASE("the first question about plants has the answer of the whole map") {
     const auto wanted = names_of(old_rows.owners_for(scope, moss, west));
     CHECK(wanted.contains("Placement b/roof"));
     CHECK(names_of(by_name->foliage_metadata().owners_for(scope, moss, west)) == wanted);
+}
+
+TEST_CASE("a finished window still finds a mask that reaches from another square") {
+    const map_trace::scratch_folder place;
+    const both_formats map(overgrown_yard(), place.path, models_of("yard"));
+    const auto library = std::make_shared<const folder_library>(map.folder, map.assets);
+    const auto open = [&] {
+        auto result = folder_scene_source::open(library, plenty);
+        REQUIRE(std::holds_alternative<std::shared_ptr<const folder_scene_source>>(result));
+        return std::get<std::shared_ptr<const folder_scene_source>>(std::move(result));
+    };
+    const khaoz::fp::FpScope scope;
+    const auto& moss = map.nine->root()->foliage()->layers.back();
+    const auto area = area_of(scope, moss, {8, 1});
+    const auto owners_of_window = [&](const folder_scene_source& window) {
+        return names_of(window.foliage_metadata().owners_for(scope, moss, area));
+    };
+
+    const auto neighbour = open();
+    REQUIRE(owners_of_window(*neighbour).contains("Surface ledge"));
+    neighbour->end_reading();
+    REQUIRE(neighbour->ended() == nullptr);
+
+    const auto window = open();
+    const auto before = owners_of_window(*window);
+    REQUIRE(before.contains("Surface ledge"));
+    window->end_reading();
+    REQUIRE(window->ended() == nullptr);
+    CHECK(owners_of_window(*window) == before);
 }
 
 TEST_CASE("a floor comes to a chunk at the same place to the last bit in both formats") {

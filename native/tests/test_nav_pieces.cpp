@@ -147,6 +147,25 @@ TEST_SUITE("nav_pieces") {
         CHECK(std::ranges::count(body.outer_stands(), label, &nav::outer_stand::component) == 1);
     }
 
+    TEST_CASE("a drop relies on the ground within twice the radius of its way") {
+        // The bake proves the way down over twice the radius, which for a wide body is more than its feet can touch.
+        level_map map(400, 130);
+        map.radius = 0.75;
+        map.fill(0, 0.0F);
+        // Six columns before the next row of blocks.
+        for (const int z : {57, 58})
+            map.at({0, 250, z}) = 9.0F;
+        const auto relies = [&](int z) {
+            auto other = map;
+            other.link(KHAOZ_NAV_LINK_DROP, {0, 250, z}, {0, 330, z});
+            const held_map held(other);
+            const auto facts = held.whole.cut().square({0, 0}, 7);
+            return std::ranges::find(facts.relied, block_place{5, 1}, &nav::relied_block::place) != facts.relied.end();
+        };
+        CHECK(relies(58));
+        CHECK_FALSE(relies(57));
+    }
+
     TEST_CASE("a swimming body keeps its own columns beside the ground that a walking one reads") {
         level_map walker(80, 6);
         walker.fill(0, 1.0F);

@@ -52,22 +52,23 @@ class box_marks {
 
 } // namespace
 
-std::optional<int> footprint_reach(std::span<const body_identity> bodies, float cell_size) noexcept {
-    int farthest = 0;
+std::optional<body_reach> footprint_reach(std::span<const body_identity> bodies, float cell_size) noexcept {
+    body_reach farthest{};
     for (const auto& body : bodies) {
-        const double reach = std::ceil(body.numbers.radius / cell_size) + 2.0;
-        if (!(reach >= 0.0 && reach <= farthest_landing))
+        const double stand = std::ceil(body.numbers.radius / cell_size) + 2.0;
+        const double fall = std::max(stand, std::ceil(2.0 * body.numbers.radius / cell_size));
+        if (!(stand >= 0.0 && fall <= farthest_landing))
             return std::nullopt;
-        farthest = std::max(farthest, static_cast<int>(reach));
+        farthest = {std::max(farthest.stand, static_cast<int>(stand)), std::max(farthest.fall, static_cast<int>(fall))};
     }
     return farthest;
 }
 
-std::vector<block_place> relied_places(const square_facts& facts, int reach) {
+std::vector<block_place> relied_places(const square_facts& facts, body_reach reach) {
     constexpr int last = square_side - 1;
     const auto inside = [](int column) { return column >= 0 && column <= last; };
     box_marks marks;
-    marks.add({-reach, last + reach, -reach, last + reach});
+    marks.add({-reach.stand, last + reach.stand, -reach.stand, last + reach.stand});
     for (std::size_t i = 0; i < facts.blocks.size(); ++i) {
         const auto& block = facts.blocks[i];
         const int first_x = static_cast<int>(i % square_side_blocks) * block_side;
@@ -80,10 +81,12 @@ std::vector<block_place> relied_places(const square_facts& facts, int reach) {
                 const int z = first_z + from.z;
                 const int to_x = x + link.dx;
                 const int to_z = z + link.dz;
-                if (inside(to_x) && inside(to_z))
+                const bool falls = link.kind == KHAOZ_NAV_LINK_DROP;
+                if (!falls && inside(to_x) && inside(to_z))
                     return;
-                marks.add({std::min(x, to_x) - reach, std::max(x, to_x) + reach, std::min(z, to_z) - reach,
-                           std::max(z, to_z) + reach});
+                const int beside = falls ? reach.fall : reach.stand;
+                marks.add({std::min(x, to_x) - beside, std::max(x, to_x) + beside, std::min(z, to_z) - beside,
+                           std::max(z, to_z) + beside});
             });
         }
     }

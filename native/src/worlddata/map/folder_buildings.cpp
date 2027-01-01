@@ -6,6 +6,7 @@
 #include "folder_row_form.hpp"
 #include "patch_write.hpp"
 #include "refusal_error.hpp"
+#include "resource_pose.hpp"
 #include "scene_capture_checks.hpp"
 #include "support_payload.hpp"
 #include "verified_assets.hpp"
@@ -229,6 +230,26 @@ scene_box light_box(const prefab_vector& position, float radius, const effective
     light.position = position;
     light.radius = radius;
     return scene_value(scene_light(light, pose));
+}
+
+std::optional<scene_box> whole_box(const fp::FpScope& scope, const standing_parts& parts,
+                                   const outside_places& places) {
+    auto box = parts.box;
+    const auto cover = [&](const scene_box& part) { box = box ? scene_union(*box, part) : part; };
+    const auto stand_on = [&](const floor_points& points_by_floor) {
+        for (const auto& [name, points] : points_by_floor)
+            if (const auto floor = places.floor(name))
+                cover(widened_box({floor->frame, points, floor->pose}));
+    };
+    stand_on(parts.outside);
+    for (const auto& name : parts.names)
+        if (const auto* points = places.chain(name))
+            stand_on(*points);
+    for (const auto& light : parts.lights) {
+        const auto pose = scene_value(compose_pose(scope, places.seat(light.owner), light.local));
+        cover(light_box(light.position, light.radius, pose));
+    }
+    return box;
 }
 
 folder_buildings::folder_buildings(std::shared_ptr<const verified_assets> assets)

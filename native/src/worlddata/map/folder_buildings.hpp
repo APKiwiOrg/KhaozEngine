@@ -22,6 +22,10 @@
 #include <string_view>
 #include <vector>
 
+namespace khaoz::fp {
+class FpScope;
+}
+
 namespace khaoz::worlddata::map {
 
 class folder_reach_sources;
@@ -71,7 +75,7 @@ struct standing_parts {
         bool chain;
     };
 
-    /// Everything but the hanging lights and the points on floors outside.
+    /// Everything but the hanging lights and the points on floors outside. whole_box has these too.
     std::optional<scene_box> box;
     std::vector<marker> markers;
     std::vector<hanging_light> lights;
@@ -106,6 +110,24 @@ using inner_work = std::function<void(const inner_parts&)>;
 
 [[nodiscard]] scene_box light_box(const prefab_vector& position, float radius, const effective_transform& pose);
 
+/// Where the things outside stand that a building or an object follows.
+struct outside_places {
+    struct standing_floor {
+        lattice_frame frame;
+        std::optional<effective_transform> pose;
+    };
+    /// Nothing for a floor that nobody has.
+    std::function<std::optional<standing_floor>(std::string_view)> floor;
+    /// The points of a chain, or nothing when nobody has it in that patch.
+    std::function<const floor_points*(const standing_parts::outside_name&)> chain;
+    /// The pose of an object that owns a light.
+    std::function<effective_transform(std::string_view)> seat;
+};
+
+/// The box of a building or of an object with all that it follows outside. Nothing when nothing of it has a box.
+[[nodiscard]] std::optional<scene_box> whole_box(const fp::FpScope& scope, const standing_parts& parts,
+                                                 const outside_places& places);
+
 /// Lets the code of format 9 say what a building or a model with floors and lights brings. The budget is charged for
 /// the text of every prefab and attachment that is read, and keeps the charge for what stays.
 class folder_buildings {
@@ -133,6 +155,11 @@ class folder_buildings {
     [[nodiscard]] bool any_names_outside() const noexcept { return any_outside_; }
     [[nodiscard]] bool names_outside(std::string_view asset) const noexcept;
     [[nodiscard]] const verified_assets& assets() const noexcept { return *assets_; }
+    /// The charge while the parts of an object are read.
+    [[nodiscard]] std::uint64_t model_room(const prefab_placement& object) const;
+    /// The charge while a building is read. The models that it brings count too, because their floors and lights become
+    /// children of it.
+    [[nodiscard]] std::uint64_t building_room(const prefab_instance& instance) const;
 
   private:
     class observer;
@@ -144,9 +171,6 @@ class folder_buildings {
     [[nodiscard]] const asset_descriptor* model_of(const prefab_placement& object) const;
     /// The support and the lights of a model. Nothing without one.
     [[nodiscard]] std::size_t files_of(const asset_descriptor* model) const noexcept;
-    [[nodiscard]] std::uint64_t model_room(const prefab_placement& object) const;
-    /// The models that a building brings count too, because their floors and lights become children of it.
-    [[nodiscard]] std::uint64_t building_room(const prefab_instance& instance) const;
     [[nodiscard]] bool support_names_outside(const asset_descriptor& model) const noexcept;
     [[nodiscard]] std::size_t text_of(std::string_view resource) const noexcept;
 

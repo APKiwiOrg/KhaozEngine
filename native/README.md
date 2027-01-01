@@ -7715,6 +7715,10 @@ map, and never takes it from the page. The row of a floor with a turn has the ma
 the square of the floor too when its box touches that square. `turned_reach` says how much further a window has to look
 for these rows alone. `folder_squares` does not do that yet.
 
+The paint margin takes the larger world cell size of the painter and the painted floor. The converter pads only the
+paint extents of a building or model before uniting the children's boxes. A paint target with a square of its own
+carries a back row to its painter's square when they differ. The reach digest identifies the target cell unit and pose.
+
 What the model of an object brings stands on no page. For these things the owner of the capture has to be the one that
 the page writer finds. The first corners of a plant chunk give its exact square, and the names of its layer have to lead
 there. The `models` page names what the capture finds in use and what the files of the standing buildings hold. Every

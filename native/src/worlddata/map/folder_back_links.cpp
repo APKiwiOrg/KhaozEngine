@@ -23,6 +23,13 @@ constexpr std::array followed{
     back_kinds{thing_kind::roof_link, thing_kind::roof_group}, back_kinds{thing_kind::roof_group, thing_kind::record},
     back_kinds{thing_kind::instance, thing_kind::placement},   back_kinds{thing_kind::light, thing_kind::placement},
     back_kinds{thing_kind::surface, thing_kind::surface},      back_kinds{thing_kind::surface, thing_kind::record}};
+constexpr std::array painting{back_kinds{thing_kind::instance, thing_kind::surface},
+                              back_kinds{thing_kind::placement, thing_kind::surface}};
+
+bool has_kind(std::span<const back_kinds> links, back_kinds link) noexcept {
+    return std::ranges::any_of(links,
+                               [&](back_kinds row) { return row.source == link.source && row.target == link.target; });
+}
 
 int link_name_order(thing_kind first_kind, std::string_view first_id, thing_kind second_kind,
                     std::string_view second_id) {
@@ -33,10 +40,7 @@ int link_name_order(thing_kind first_kind, std::string_view first_id, thing_kind
 
 } // namespace
 
-bool can_link_back(back_kinds link) noexcept {
-    return std::ranges::any_of(followed,
-                               [&](back_kinds row) { return row.source == link.source && row.target == link.target; });
-}
+bool can_link_back(back_kinds link) noexcept { return has_kind(followed, link) || has_kind(painting, link); }
 
 bool page_before(const back_entry& a, const back_entry& b) {
     if (a.square != b.square)
@@ -66,7 +70,7 @@ std::string_view folder_back_links::quoted(std::string_view text) {
 void folder_back_links::add_source(const prefab_child& child, resource_key key, square_place home) {
     key.id = keep(key.id);
     each_child_link(child, [&](const child_link& link) {
-        if (can_link_back({key.kind, link.kind}))
+        if (has_kind(followed, {key.kind, link.kind}))
             dependencies_.push_back({{link.kind, keep(link.id)}, key, home});
     });
 }
@@ -102,6 +106,10 @@ void folder_back_links::add_roofs(std::string_view id, square_place home, std::s
             dependencies_.push_back({{thing_kind::placement, keep(roof.id)}, {thing_kind::instance, keep(id)}, home});
 }
 
+void folder_back_links::add_paint(thing_kind kind, std::string_view owner, square_place home, std::string_view target) {
+    dependencies_.push_back({{thing_kind::surface, keep(target)}, {kind, keep(owner)}, home, true});
+}
+
 const id_entry* name_table::find_owned(thing_kind kind, std::string_view id) const {
     const auto* row = home_for(kind, id);
     if (row == nullptr || row->entry.kept)
@@ -111,7 +119,13 @@ const id_entry* name_table::find_owned(thing_kind kind, std::string_view id) con
 
 std::span<const back_entry> folder_back_links::finish(const name_table& names) {
     for (const auto& edge : dependencies_) {
-        const auto* target = names.find_owned(edge.target.kind, quoted(edge.target.id));
+        const auto* target = [&]() -> const id_entry* {
+            const auto id = quoted(edge.target.id);
+            if (!edge.paint)
+                return names.find_owned(edge.target.kind, id);
+            const auto* floor = names.home_for(thing_kind::surface, id);
+            return floor != nullptr && !floor->entry.kept ? &floor->entry : nullptr;
+        }();
         if (target == nullptr || target->square == edge.home)
             continue;
         links_.push_back(

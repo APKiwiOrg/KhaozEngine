@@ -420,7 +420,7 @@ TEST_CASE("a record or a floor of a square without one of its rows is refused") 
         }
     }
     CHECK(taken == 5 + floors);
-    CHECK(floors == 16);
+    CHECK(floors == 18);
     CHECK(own == 5);
 }
 

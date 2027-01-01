@@ -403,6 +403,68 @@ TEST_CASE("links back between squares are those that format 9 follows") {
     }
 }
 
+TEST_CASE("paint enlarges the building row and follows the frame and pose of its target floor") {
+    const auto original =
+        changed(with_links(), {R"("position":{"x":-150,"y":0.25,"z":90},"yawRadians":0.371,"scale":1.2)",
+                               R"("position":{"x":-150,"y":0.25,"z":90},"yawRadians":0.371,"scale":8)"});
+    const auto moved =
+        changed(original, {R"("position":{"x":-150,"y":0.25,"z":90})", R"("position":{"x":-145,"y":0.25,"z":90})"});
+    struct paint_row {
+        square_place square;
+        std::array<std::int64_t, 4> box;
+        short_digest digest;
+    };
+    struct evidence {
+        std::vector<paint_row> rows;
+        bool back = false;
+    };
+    const auto check = [](const std::string& text) {
+        const auto opened = open_map::from_memory(text);
+        REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+        const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+        const auto models = models_of("yard");
+        folder_budget budget;
+        const auto result = convert_folder(map, models, budget, convert_work::write_only);
+        if (const auto* failure = std::get_if<convert_failure>(&result))
+            INFO(failure->name());
+        REQUIRE(std::holds_alternative<converted_folder>(result));
+        const auto& files = std::get<converted_folder>(result).files;
+        CHECK(std::holds_alternative<check_report>(check_folder_links(map, files, models, budget)));
+        const auto capture = scene_generation::capture(map, models);
+        REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(capture));
+        const auto& scene = *std::get<std::shared_ptr<const scene_generation>>(capture);
+        const auto paint = scene.contents().rows.find({"Surface", "a/paint"});
+        REQUIRE(paint != scene.contents().rows.end());
+        REQUIRE(paint->second.bounds.has_value());
+        const auto box = paint->second.bounds.value_or(scene_box{});
+        evidence found;
+        for (const auto& file : files) {
+            if (file.name.kind != folder_kind::reach)
+                continue;
+            const auto page = read_reach_page(folder_bytes_of(file.text), file.name.place, R"("yard")", budget);
+            for (const auto& row : page.things)
+                if (row.kind == thing_kind::instance && row.id == R"("a")") {
+                    CHECK(static_cast<double>(row.box[0]) / 100 < box.min_x - 7.0);
+                    CHECK(static_cast<double>(row.box[2]) / 100 > box.max_x + 7.0);
+                    found.rows.push_back({row.square, row.box, row.digest});
+                }
+            for (const auto& back : page.backs)
+                found.back =
+                    found.back || (back.target_kind == thing_kind::surface && back.target_id == R"("tower/floor")" &&
+                                   back.source_kind == thing_kind::instance && back.source_id == R"("a")");
+        }
+        CHECK(found.back);
+        REQUIRE_FALSE(found.rows.empty());
+        return found;
+    };
+    const auto before = check(original);
+    const auto after = check(moved);
+    const auto other = std::ranges::find(after.rows, before.rows.front().square, &paint_row::square);
+    REQUIRE(other != after.rows.end());
+    CHECK(other->box == before.rows.front().box);
+    CHECK(other->digest != before.rows.front().digest);
+}
+
 TEST_CASE("a roof group that only format 9 shows is named by nobody, and the new map keeps it") {
     const auto text = canonical_line(read_bytes("fixtures/map/scene-roof-groups.json"));
     const auto opened = open_map::from_memory(text);

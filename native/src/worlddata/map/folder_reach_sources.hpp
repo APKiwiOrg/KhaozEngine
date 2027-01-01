@@ -30,6 +30,7 @@ class folder_reach_sources {
     void building_roofs(std::string_view id, square_place home, std::span<const prefab_reference> roofs);
     void placement(const object_row& row, std::string_view text, const effective_transform& pose, square_place home);
     void standalone(const square_pieces& square, const page_sources& sources);
+    void paint(thing_kind kind, std::string_view owner, square_place home, std::string_view target);
 
     void finish(const name_table& names);
     /// What it has charged and still holds.

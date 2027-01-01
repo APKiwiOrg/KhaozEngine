@@ -66,7 +66,8 @@ void add_points(floor_points& floors, const topology_record& record);
 /// Where a search finds a patch of a floor that stands in a square: its box, wider by what the format gives that floor.
 /// Both borders count. The floors of map.json keep area_of, because every reader knows them all.
 [[nodiscard]] reach_area search_area(const fp::FpScope& scope, const surface_patch_view& patch,
-                                     const lattice_frame& frame, const std::optional<effective_transform>& pose);
+                                     const lattice_frame& frame, const std::optional<effective_transform>& pose,
+                                     double painted_cell = 0);
 /// Whether a search takes the box of its turned window on a floor with this pose, so that its rows have the mark.
 [[nodiscard]] bool is_turned(const std::optional<effective_transform>& pose) noexcept;
 /// How much wider on each side a window looks for the floors with the mark.

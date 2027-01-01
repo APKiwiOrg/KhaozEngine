@@ -50,6 +50,24 @@ void add_floors(const canonical_object& record, std::map<std::string, std::strin
     }
 }
 
+void write_paint(form_writer& out, std::span<const paint_dependency> targets) {
+    if (targets.empty())
+        return;
+    out.array([&] {
+        out.text("paint-targets");
+        for (const auto& target : targets)
+            out.array([&] {
+                out.text(target.id);
+                out.integer(target.cell.numerator);
+                out.integer(target.cell.denominator);
+                if (target.pose)
+                    prefab_wire::write_effective_transform(out, *target.pose);
+                else
+                    out.null();
+            });
+    });
+}
+
 void write_outside(form_writer& out, const outside_things& outside) {
     if (outside.floors.empty() && outside.chains.empty())
         return;
@@ -105,6 +123,7 @@ std::string thing_digests::placement(std::string_view row, const outside_things&
         });
         write_transform(out, "\"Placement\"", id);
         write_outside(out, outside);
+        write_paint(out, outside.paint);
     });
 }
 
@@ -112,6 +131,7 @@ std::string thing_digests::instance(std::string_view row, const outside_things& 
     return thing_digest(scope_, "instance", [&](form_writer& out) {
         write_instance_shape(out, canonical_object(row));
         write_outside(out, outside);
+        write_paint(out, outside.paint);
     });
 }
 
@@ -129,7 +149,7 @@ std::string thing_digests::water(std::string_view row) const {
     });
 }
 
-std::string thing_digests::patch(std::string_view row) const {
+std::string thing_digests::patch(std::string_view row, const std::optional<paint_dependency>& paint) const {
     const canonical_object patch(row);
     const auto floor = canonical_object(patch.at("key")).at("surfaceId");
     return thing_digest(scope_, "patch", [&](form_writer& out) {
@@ -137,6 +157,8 @@ std::string thing_digests::patch(std::string_view row) const {
         const auto found = floors_.find(floor);
         write_optional(out, found == floors_.end() ? std::nullopt : std::optional(found->second));
         write_transform(out, "\"Surface\"", floor);
+        if (paint)
+            write_paint(out, std::span(&*paint, 1));
     });
 }
 

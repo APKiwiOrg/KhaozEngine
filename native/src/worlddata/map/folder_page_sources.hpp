@@ -135,6 +135,8 @@ class page_sources {
     /// The pose of an object that owns a light.
     [[nodiscard]] effective_transform seat(std::string_view owner) const;
     [[nodiscard]] const lattice_frame& frame(std::string_view floor) const;
+    [[nodiscard]] std::optional<paint_dependency> paint_target(std::string_view floor) const;
+    [[nodiscard]] std::optional<paint_dependency> paint_frame(std::string_view target) const;
     /// Whether somebody has the floor, for one that only a building or a model names.
     [[nodiscard]] bool has_floor(std::string_view floor) const noexcept { return frames_.contains(floor); }
     /// The chain that a row of the map names with an anchor and an id.
@@ -201,6 +203,7 @@ class page_sources {
     std::map<std::pair<std::string, std::string>, effective_transform> poses_;
     std::map<std::string, effective_transform, std::less<>> seats_;
     std::map<std::string, lattice_frame, std::less<>> frames_;
+    std::map<std::string, std::string, std::less<>> paint_targets_;
     std::map<anchored_name, chain_row> chains_;
     /// What the links of the map name, without the chains.
     std::map<anchored_name, chain_row> linked_;

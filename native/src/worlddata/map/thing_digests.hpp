@@ -1,5 +1,7 @@
 #pragma once
 
+#include "folder_paint_reach.hpp"
+
 #include "folder_digests.hpp"
 #include "normal_form.hpp"
 #include "resource_transforms.hpp"
@@ -30,6 +32,7 @@ struct outside_things {
     std::vector<std::pair<std::string_view, effective_transform>> floors;
     /// The digests of the chains that its strips and portals name, in the ordinal order of their names.
     std::vector<std::string> chains;
+    std::vector<paint_dependency> paint{};
 };
 
 /// The digests of the things of one square, which another square keeps when they reach into it.
@@ -42,7 +45,7 @@ class thing_digests {
     [[nodiscard]] std::string instance(std::string_view row, const outside_things& outside = {}) const;
     [[nodiscard]] std::string light(std::string_view row) const;
     [[nodiscard]] std::string water(std::string_view row) const;
-    [[nodiscard]] std::string patch(std::string_view row) const;
+    [[nodiscard]] std::string patch(std::string_view row, const std::optional<paint_dependency>& paint = {}) const;
     [[nodiscard]] std::string record(std::string_view row, const thing_sources& sources) const;
     /// The pose of an owner of this square, both names as the exact bytes of a row.
     [[nodiscard]] std::optional<std::string_view> transform(std::string_view kind, std::string_view id) const;

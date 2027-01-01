@@ -134,16 +134,24 @@ void folder_reach_sources::placement(const object_row& row, std::string_view tex
     plants_.add_owner(thing_kind::placement, row.id, home, pose, &placement);
 }
 
+void folder_reach_sources::paint(thing_kind kind, std::string_view owner, square_place home, std::string_view target) {
+    backs_.add_paint(kind, owner, home, target);
+}
+
 void folder_reach_sources::standalone(const square_pieces& square, const page_sources& sources) {
     backs_.add_standalone(square, sources.form());
-    if (layers_.empty())
-        return;
     for (const auto text : square.of(thing_list::surface)) {
         const budget_room workspace(budget_, row_form::typed_bytes(text.size()));
         const auto name = canonical_decoded(canonical_object(text).at("id"));
-        const auto pose = sources.pose("Surface", name).value_or(standing_still);
-        plants_.add_owner(thing_kind::surface, name, square.place, pose);
+        if (const auto target = sources.paint_target(name))
+            paint(thing_kind::surface, name, square.place, target->id);
+        if (!layers_.empty()) {
+            const auto pose = sources.pose("Surface", name).value_or(standing_still);
+            plants_.add_owner(thing_kind::surface, name, square.place, pose);
+        }
     }
+    if (layers_.empty())
+        return;
     const auto patches = plants_.wants_records() ? square.patches() : std::span<const std::string_view>{};
     for (const auto patch : patches) {
         const budget_room workspace(budget_, row_form::typed_bytes(patch.size()));

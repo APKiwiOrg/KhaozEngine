@@ -1,4 +1,5 @@
 #include "map_folder_fixture.hpp"
+#include "map_random_rows.hpp"
 
 #include "worlddata/map/composed_source.hpp"
 #include "worlddata/map/folder_areas.hpp"
@@ -171,6 +172,39 @@ TEST_CASE("a floor in a square is found as far away as the format text says, and
                 CHECK_FALSE(covers(-found.box[0] - 1, -std::nextafter(box.min_x - margin, -infinity)));
                 CHECK_FALSE(covers(found.box[3] - 1, std::nextafter(box.max_z + margin, infinity)));
             }
+}
+
+TEST_CASE("paint reach covers windows sharing a world cell with the paint") {
+    const khaoz::fp::FpScope scope;
+    const auto painter = floor_at(scope, {"fine-paint", 0, 0}, {1, 4}, row_direction::positive_z, {0, 0, 0, 0, 1});
+    const auto paint = widened_box(points_of(painter.patch, painter.frame, painter.pose));
+    map_random::random_bits random(4872);
+    const auto offset = [&] { return static_cast<std::int32_t>(random.below(257)) - 128; };
+    std::size_t covered = 0, outside = 0;
+    for (const double cell : {0.25, 1.0, 4.0, 16.0}) {
+        const auto row = search_area(scope, painter.patch, painter.frame, painter.pose, cell);
+        const auto grid_cell = [cell](double at) { return std::floor(at / cell); };
+        const auto touches_same_cell = [&](double a0, double a1, double b0, double b1) {
+            return grid_cell(a0) <= grid_cell(b1) && grid_cell(b0) <= grid_cell(a1);
+        };
+        for (std::size_t sample = 0; sample < 192; ++sample) {
+            const auto x = static_cast<float>(64 + cell * offset() / 32);
+            const auto z = static_cast<float>(-64 + cell * offset() / 32);
+            const auto length = static_cast<float>(cell * 0.125);
+            const auto window = window_over({x, z}, {x + length, z + length});
+            if (touches_same_cell(x, x + length, paint.min_x, paint.max_x) &&
+                touches_same_cell(z, z + length, paint.min_z, paint.max_z)) {
+                ++covered;
+                CAPTURE(cell);
+                CAPTURE(x);
+                CAPTURE(z);
+                CHECK(meets(window, painter, row));
+            }
+            outside += !meets(window, painter, row) ? 1U : 0U;
+        }
+    }
+    CHECK(covered > 0);
+    CHECK(outside > 0);
 }
 
 TEST_CASE("the edge of a search box that lies one step of a float beside a border reaches the square behind it") {

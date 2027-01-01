@@ -1225,6 +1225,8 @@ The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
 [`terrain`](../native/include/khaoz/khaoz_terrain.h),
 [`tiles`](../native/include/khaoz/khaoz_tiles.h) and
 [`map`](../native/include/khaoz/khaoz_map.h) areas form its C ABI.
+The render domain also provides `worldmath`. GUI reaches its portable trigonometry
+through Render2D's existing Native reference for cooldown, radial menu and themed pulse geometry.
 `KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling, document edits and the portable turn of a
 ground cover instance. `KhaozEngine.Terrain.Render3D`, `KhaozEngine.TileWorld.Render3D`, `KhaozEngine.Dungeon` and
 `KhaozEngine.MapEditor` reach that turn, the internal `PortableTurn`, through the references they already have. A

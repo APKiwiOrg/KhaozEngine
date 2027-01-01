@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using KhaozEngine.Primitives;
 using KhaozEngine.Gui.Styles;
+using KhaozEngine.Native;
 using KhaozEngine.Render2D;
 
 namespace KhaozEngine.Gui
@@ -470,19 +471,20 @@ namespace KhaozEngine.Gui
         {
             float angle = _drawStarts[entryIndex] + _drawSweeps[entryIndex] * 0.5f;
             float radialSpan = Metrics.OuterRadius - Metrics.InnerRadius;
-            float radialProjection = MathF.Abs(MathF.Cos(angle));
+            float radialProjection = MathF.Abs(PortableMath.Cos(angle));
             float radialWidth = radialProjection > 1e-4f
                 ? radialSpan / radialProjection
                 : float.PositiveInfinity;
 
             float labelRadius = (Metrics.InnerRadius + Metrics.OuterRadius) * 0.5f;
             float sweep = MathF.Abs(_drawSweeps[entryIndex]);
+            double halfSweep = sweep * 0.5;
             float tangentialSpan = sweep >= MathF.PI
                 ? Metrics.OuterRadius * 2f
                 : MathF.Min(
                     Metrics.OuterRadius * 2f,
-                    labelRadius * 2f * MathF.Tan(sweep * 0.5f));
-            float tangentialProjection = MathF.Abs(MathF.Sin(angle));
+                    labelRadius * 2f * (float)(PortableMath.Sin(halfSweep) / PortableMath.Cos(halfSweep)));
+            float tangentialProjection = MathF.Abs(PortableMath.Sin(angle));
             float tangentialWidth = tangentialProjection > 1e-4f
                 ? tangentialSpan / tangentialProjection
                 : float.PositiveInfinity;

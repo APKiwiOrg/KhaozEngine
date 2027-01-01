@@ -89,6 +89,7 @@ if("render" IN_LIST KHAOZ_NATIVE_DOMAINS OR "worlddata" IN_LIST KHAOZ_NATIVE_DOM
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Json.cmake")
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/MatrixInverse.cmake")
     include(src/worlddata/math/core-math.cmake)
+    target_sources(khaoz_native_core_objects PRIVATE src/worlddata/math/portable_math.cpp)
 endif()
 
 foreach(domain IN LISTS KHAOZ_NATIVE_DOMAINS)
@@ -121,7 +122,8 @@ foreach(entry IN LISTS areas)
     endif()
     list(APPEND export_areas "${area}")
     list(APPEND manifest_domains "${domain}")
-    if(NOT domain STREQUAL "core" AND NOT domain IN_LIST KHAOZ_NATIVE_DOMAINS)
+    if(NOT domain STREQUAL "core" AND NOT domain IN_LIST KHAOZ_NATIVE_DOMAINS
+       AND NOT (area STREQUAL "worldmath" AND "render" IN_LIST KHAOZ_NATIVE_DOMAINS))
         continue()
     endif()
 

@@ -1533,8 +1533,6 @@ if(BUILD_TESTING)
     add_test(NAME worlddata.TerrainLayout COMMAND khaoz_native_terrain_layout_fixture)
 endif()
 
-add_subdirectory(math)
-
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp map/scene_native.cpp)
 set_property(SOURCE map/scoped_acquisition.cpp map/scene_native.cpp APPEND PROPERTY

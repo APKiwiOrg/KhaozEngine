@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Native;
 
 namespace KhaozEngine.Gui.Styles;
 
@@ -9,7 +10,7 @@ internal readonly record struct ThemePulse(float Low, float High, float Time)
         if (Time == 0) return 1;
         if (steady) return High;
         double phase = milliseconds % Time / Time;
-        return (float)(Low + (High - Low) * (0.5 + 0.5 * Math.Cos(phase * Math.Tau)));
+        return (float)(Low + (High - Low) * (0.5 + 0.5 * PortableMath.Cos(phase * Math.Tau)));
     }
 }
 

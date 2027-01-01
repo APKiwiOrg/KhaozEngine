@@ -844,7 +844,8 @@ def main():
             if unknown := domains - optional_domains:
                 raise ValueError(f"unknown optional native domains: {', '.join(sorted(unknown))}")
             expected = set().union(*(exports[area] for area, domain in manifest.items()
-                                     if domain == "core" or domain in domains))
+                                     if domain == "core" or domain in domains
+                                     or (area == "worldmath" and "render" in domains)))
             if args.require_domains:
                 check_binary_identity(rid, Path(library))
             actual = binary_exports(rid, library)

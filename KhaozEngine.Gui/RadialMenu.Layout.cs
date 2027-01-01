@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Primitives;
 
 namespace KhaozEngine.Gui
@@ -173,7 +174,7 @@ namespace KhaozEngine.Gui
 
             float angle = -MathF.PI / 2f + entryIndex * Tau / entryCount;
             float radius = (metrics.InnerRadius + metrics.OuterRadius) / 2f;
-            Vector2 point = center + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * radius;
+            Vector2 point = center + new Vector2(PortableMath.Cos(angle), PortableMath.Sin(angle)) * radius;
             ValidatePoint(point, nameof(metrics));
             return point;
         }

@@ -1,1 +1,0 @@
-target_sources(khaoz_native_worlddata_objects PRIVATE portable_math.cpp)

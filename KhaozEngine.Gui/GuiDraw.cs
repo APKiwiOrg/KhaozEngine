@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.App;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
@@ -309,44 +310,35 @@ namespace KhaozEngine.Gui
 
             float hx = rect.Width * 0.5f, hy = rect.Height * 0.5f;
             var center = new Vector2(rect.X + hx, rect.Y + hy);
-            const float twoPi = MathF.PI * 2f;
-            float phi0 = (1f - f) * twoPi;   // the trailing edge, clockwise from 12 o'clock
-
-            // Boundary angles clockwise from 12 o'clock: the trailing edge phi0, then any rect corners strictly
-            // inside (phi0, 2pi) in increasing order, then 2pi (the fixed 12 o'clock edge). A rect's corner angles
-            // fall one per 90-degree band: top-right, bottom-right, bottom-left, top-left.
-            Span<float> corners = stackalloc float[4]
-                { AngleFromTop(hx, -hy), AngleFromTop(hx, hy), AngleFromTop(-hx, hy), AngleFromTop(-hx, -hy) };
-            Span<float> angles = stackalloc float[MaxCooldownQuads + 1];
+            const float turn = MathF.Tau;
+            float trailingAngle = (1f - f) * turn;
+            double radius = Math.Sqrt((double)hx * hx + (double)hy * hy);
+            float corner = radius > 0 ? (float)PortableMath.Acos(hy / radius) : 0;
+            ReadOnlySpan<(float Angle, Vector2 Point)> corners =
+            [
+                (corner, new(rect.Right, rect.Y)),
+                (MathF.PI - corner, new(rect.Right, rect.Bottom)),
+                (MathF.PI + corner, new(rect.X, rect.Bottom)),
+                (turn - corner, new(rect.X, rect.Y)),
+            ];
+            Vector2 previous = PerimeterPoint(center, hx, hy, trailingAngle);
             int count = 0;
-            angles[count++] = phi0;
-            foreach (float a in corners)
-                if (a > phi0 && a < twoPi) angles[count++] = a;
-            angles[1..count].Sort();
-            angles[count++] = twoPi;
-
-            for (int i = 0; i < count - 1; i++)
+            foreach (var (angle, point) in corners)
             {
-                Vector2 pa = PerimeterPoint(center, hx, hy, angles[i]);
-                Vector2 pb = PerimeterPoint(center, hx, hy, angles[i + 1]);
-                quads[i] = new CooldownQuad(center, pa, pb, pb);   // 4th corner == P2 => a degenerate quad (triangle)
+                if (angle <= trailingAngle || angle >= turn) continue;
+                quads[count++] = new(center, previous, point, point);
+                previous = point;
             }
-            return count - 1;
-        }
-
-        // Clockwise angle in [0, 2pi) from 12 o'clock of the offset (vx, vy) from the rect centre. Screen space is
-        // y-down, so 12 o'clock is (0, -1) and the direction at angle phi is (sin phi, -cos phi).
-        static float AngleFromTop(float vx, float vy)
-        {
-            float a = MathF.Atan2(vx, -vy);
-            return a < 0f ? a + MathF.PI * 2f : a;
+            var top = new Vector2(center.X, rect.Y);
+            quads[count++] = new(center, previous, top, top);
+            return count;
         }
 
         // Intersect the ray from the centre at clockwise-from-top angle phi with the rect perimeter (half-extents
         // hx, hy). The nearer axis crossing (min of the x-edge and y-edge parameters) is the perimeter hit.
         static Vector2 PerimeterPoint(Vector2 center, float hx, float hy, float phi)
         {
-            float dx = MathF.Sin(phi), dy = -MathF.Cos(phi);
+            float dx = PortableMath.Sin(phi), dy = -PortableMath.Cos(phi);
             float tx = MathF.Abs(dx) > 1e-6f ? hx / MathF.Abs(dx) : float.PositiveInfinity;
             float ty = MathF.Abs(dy) > 1e-6f ? hy / MathF.Abs(dy) : float.PositiveInfinity;
             float t = MathF.Min(tx, ty);

@@ -347,6 +347,18 @@ class NativeAbiGuardTests(unittest.TestCase):
         self.assert_rejected(self.run_guard("--binary", rid, lib, *domain), "extra_export")
         self.assert_passed(self.run_guard("--binary", rid, lib, *required))
 
+        with (self.root / "native/areas.txt").open("a", newline="\n") as manifest:
+            manifest.write("canvas render\nworldmath worlddata\n")
+        (self.exports / "canvas.txt").write_text("")
+        (self.exports / "worldmath.txt").write_text("khaoz_worldmath_sinf\n")
+        self.assert_rejected(self.run_guard("--binary", rid, lib, "--domains", "render"), "khaoz_worldmath_sinf")
+        source.write_text(functions + "float khaoz_worldmath_sinf(float x) {return x;}\n")
+        subprocess.run(build, check=True, capture_output=True)
+        self.assert_rejected(self.run_guard("--binary", rid, lib, *domain), "khaoz_worldmath_sinf")
+        for selected in ("render", "worlddata", "render;worlddata"):
+            with self.subTest(selected=selected):
+                self.assert_passed(self.run_guard("--binary", rid, lib, "--domains", f"{selected};test_domain"))
+
 
 class WindowsExportTests(unittest.TestCase):
     def test_reads_exports_with_visual_studio_dumpbin_off_path(self):

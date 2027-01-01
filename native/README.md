@@ -3841,7 +3841,8 @@ between two columns, because a point finds its column from there, as in a whole 
 The connected areas of the blocks are joined over the list, from both sides of every border, since each block only
 knows its own ways out. An area that leads into a block which is not loaded counts as large.
 
-Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain`, `tiles` and `map` ABIs.
+Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `terrain`, `tiles` and `map` ABIs.
+The `worldmath` ABI is available when either `worlddata` or `render` is selected.
 
 The internal [file snapshot reader](src/worlddata/files/file_read.hpp) opens a caller-selected path
 or reads an admitted handle. It measures the opened regular file before allocating and probes one

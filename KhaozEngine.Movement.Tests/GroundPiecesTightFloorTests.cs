@@ -11,51 +11,11 @@ namespace KhaozEngine.Tests.Movement;
 /// wall. The feet lie a little off the baked height, as those of a real body do.</summary>
 public sealed class GroundPiecesTightFloorTests
 {
-    private const float Cell = 0.25f, Dt = 0.05f;
-    private const int Side = 80, MostTicks = 390;
-
-    private static readonly Vector2 Start = new(4.125f, 4.125f), End = new(14.125f, 5.125f);
+    private const float Cell = TightFloor.Cell, Dt = 0.05f;
+    private const int MostTicks = 390;
 
     // From here a pursuit at 7 m/s steps over the middle of a column, where alone it hears its level, again and again.
     private static readonly Vector2 StartOfAPursuit = new(4.209f, 4.125f);
-
-    /// <summary>Under a deck the level stays in doubt beside the middle of a column. Over ground it never does.</summary>
-    private sealed record TightFloor(float Floor, float Other, MoveTuning Tuning, float FeetAbove)
-    {
-        internal static TightFloor Of(bool underDeck) => underDeck
-            ? new(0f, 0.42f, MoveTuning.Default with { CapsuleRadius = 0.15f, CapsuleHalfHeight = 0.2f }, 0.05f)
-            : new(0.65f, 0f, MoveTuning.Default with { CapsuleRadius = 0.4f, CapsuleHalfHeight = 0.5f }, 0.001f);
-
-        internal GroundNavigation Bake()
-        {
-            const int Count = Side * Side;
-            var options = new PhysicsNavBakeOptions(0, 0, Side * Cell, Side * Cell, Cell, 8, 9, 0.8f, 2 * Count, 2 * Count);
-            var starts = new int[Count + 1];
-            var surfaces = new PhysicsNavSurface[2 * Count];
-            (float low, float high) = Floor < Other ? (Floor, Other) : (Other, Floor);
-            for (int i = 0; i < Count; i++)
-            {
-                starts[i] = 2 * i;
-                surfaces[2 * i] = new(low, high - low, 0u);
-                surfaces[2 * i + 1] = new(high, float.PositiveInfinity, 0u);
-            }
-            starts[Count] = 2 * Count;
-            var columns = PhysicsNavColumns.Own(options, Side, Side, starts, surfaces, []);
-            return SegmentAdmissionFixture.BuildLayers(new NavAreaFootprint(columns, options, Tuning, default), Tuning, [Floor],
-                allowsEdge: (x, z, nx, nz) => x < 40 == nx < 40 || (z >= 40 && nz >= 40));
-        }
-
-        internal GroundMoveContext Ground() => new((_, _) => Floor + FeetAbove);
-
-        internal MoveState At(Vector2 place) => new()
-        {
-            Position = new(place.X, Floor + FeetAbove + Tuning.CapsuleHalfHeight, place.Y),
-            Grounded = true,
-            SpeedScale = 1f,
-        };
-
-        internal ReachTarget Target => ReachTarget.Point(At(End).Position);
-    }
 
     [Theory]
     [InlineData(false)]
@@ -76,7 +36,7 @@ public sealed class GroundPiecesTightFloorTests
         {
             using GroundMoveContext context = tight.Ground();
             var mover = new MoveToRange(map, null, new RouteApproachOptions { CarryThroughStraightRuns = true });
-            MoveState body = tight.At(Start);
+            MoveState body = tight.At(TightFloor.Start);
             int tick = 0;
             for (; tick < MostTicks; tick++)
             {
@@ -146,8 +106,8 @@ public sealed class GroundPiecesTightFloorTests
             using GroundMoveContext context = tight.Ground();
             var mover = new MoveToRange(map, null,
                 new RouteApproachOptions { CarryThroughStraightRuns = true, Stall = new(2, 0.02f) });
-            mover.Tick(tight.At(Start), tight.Tuning, tight.Target, 0.5f, false, Dt, context);
-            MoveState held = tight.At(Start + new Vector2(Cell + 0.12f));
+            mover.Tick(tight.At(TightFloor.Start), tight.Tuning, tight.Target, 0.5f, false, Dt, context);
+            MoveState held = tight.At(TightFloor.Start + new Vector2(Cell + 0.12f));
             int ticks = 0;
             while (ticks < MostTicks &&
                 mover.Tick(held, tight.Tuning, tight.Target, 0.5f, false, Dt, context).Status != RangeMoveStatus.Blocked) ticks++;

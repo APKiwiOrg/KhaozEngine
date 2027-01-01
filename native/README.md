@@ -3340,7 +3340,7 @@ unit in memory. `khaoz_nav_blocks_facts` reads a block back, and a [path world](
 over loaded blocks.
 
 **The version of the file is open.** It stays 1 while the format changes, until the section for the inputs of a bake is
-filled and the one for descents says what a body compares with the shapes of a slope. Do not keep files of today.
+filled. Do not keep files of today.
 
 A block never names a layer, because layer numbers belong to a whole map:
 
@@ -3360,7 +3360,7 @@ A block never names a layer, because layer numbers belong to a whole map:
 | Ground | The captured columns with height, headroom and areas of each surface, and the water |
 | Body | Its numbers and the caller's digest of what shaped it, then where it stands, raw steps, notes, heights at rest, links and refusals |
 | Own columns | Only the columns in which the body does not have the captured ones |
-| Descents | How the body tries a drop out before it leaves the edge, in 12 bytes: the seconds of a slice, the most slices, and the most faces that one look at the live shapes takes. Nothing about slopes |
+| Descents | How the body tries a drop out before it leaves the edge, in 12 bytes: the seconds of a slice, the most slices, and the most faces that one look at the live shapes takes. Then the record of each drop down a slope, and nothing when the square has none |
 
 The last three repeat for each body. A height is the difference of its bits to a height before it, with the
 sign in the lowest bit, and the four byte positions of a number lie apart, so that Brotli finds what repeats.
@@ -3374,6 +3374,37 @@ it, also where it stays in the square, because the bake proves its whole way ove
 so a change does not run on through the world. The reader works out both, the digests and which blocks the list has to
 name. Whether a rank in another square is there, and whether a relied digest still holds, only the other file can
 tell.
+
+**Records of slopes.** A drop over an edge needs its link, the ground and the 12 bytes. A drop down a slope is proven
+over the shapes themselves, so a body compares the live shapes with what the bake saw. `khaoz_nav_square_desc` takes
+the records of each map as `khaoz_nav_descents`, in any order and with a face again for each drop that passes it. The
+file has them once for each block of the source, in the order of the links, so a record needs no name of its own:
+
+- **Names.** The owners of the faces, each as the bytes of two names in UTF-8, and whether the shapes drift, which means that
+  they can hold a corner off its authored place.
+- **Points.** Each corner once. One that floats hold exactly takes 12 bytes, every other one 24.
+- **Faces.** Each face once for each block. Ground comes first and goes by its address and part at its source and by
+  its owner. The name of the source is not in the file, because it ends in a digest over the ground of a whole world.
+  Every other face goes by the number of its solid in the block. With drift a face also says where the shapes hold it,
+  how far that is off, and for ground its three authored corners.
+- **Drops.** The rectangle of columns around both ends and twice the radius, a bit for each of them that says whether a
+  steep face is within the radius, and the faces with one byte each of what they are to this drop: on the way, above,
+  steep, landing, source and target. A face with none of them is the side of a solid that has another side on the way.
+
+The reader refuses a drop down a slope without a record and a record without such a drop as
+`KHAOZ_NAV_PIECE_REASON_DESCENT`. It also refuses a face, point or owner that nothing uses, two faces of one name, a
+set of a drop that is empty or does not fit its others, a rectangle without both ends, and a name that is no UTF-8 or
+holds nothing but what .NET counts as white space, which no owner there can have. Of every solid that a record
+has, a face lies on the way, and of one with flat sides it has all that the block has. Of a mesh of loose triangles it
+has those over its way alone. A block holds at most 4,096
+faces for a body, and a drop 1,024. The writer checks the same and refuses two faces of one name that differ. The
+records are in no digest, because no other square reads them. So an edit of the shapes that leaves every column as it is
+shows in no digest either. Until the file says what a bake read, whoever bakes has to write such a square again.
+
+All lists of a square come from one bake: the ground, the maps, the water and the records. The writer finds a record by
+the two ends of its drop, so it cannot tell one of another bake, just as it cannot tell heights and links of two bakes
+apart. What protects a body is the look at the live shapes. A record that fits them is right wherever it comes from, and
+a shape that no record knows stops a body on its way as it does on a whole map.
 
 **Windows and the edge.** A footprint may not pass the edge of the path world, and the stored refusals say so. The
 edge is a bound of its own, because the last column can be cut. A window ends where the bake cannot look further, so
@@ -3424,7 +3455,7 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_view` | A view of the live world for a body and its excluded areas |
 | `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
 | `khaoz_nav_route_step` | Checks the retained route before each step. A route that changed or that the budget called in releases its blocks |
-| `khaoz_nav_world_read_drop` | What a body needs before it drops from one stand of its route to the next: both ends at rest, an edge or a slope, how to try it out and the columns under both feet |
+| `khaoz_nav_world_read_drop` | What a body needs before it drops from one stand of its route to the next: both ends at rest, an edge or a slope, how to try it out, the columns under both feet, and the record of a slope |
 | `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands. Zero when the route has let go |
 | `khaoz_nav_world_check_levels` | Whether each body is on the level of the leg that it follows |
 | `khaoz_nav_world_stands_under` | The stand under each body |

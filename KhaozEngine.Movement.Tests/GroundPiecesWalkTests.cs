@@ -189,16 +189,16 @@ public sealed class GroundPiecesWalkTests(GroundPursuitFixture scenes) : IClassF
     [InlineData(6f, true)]
     [InlineData(6f, false)]
     [InlineData(0f, false)]
-    public void AProfileThatTakesSlopesNeedsAWholeMap(float maxDropMetres, bool allowsTerrainDescents)
+    public void AProfileOverPiecesTakesTheDropsThatItsOptionsAllow(float maxDropMetres, bool allowsTerrainDescents)
     {
         using var fixture = new ContactDropFixture();
         MoveTuning tuning = ContactDropFixture.Tuning;
         GroundNavigation whole = fixture.Capture.BuildProfile(tuning, default, new GroundProfileOptions { MaxDropMetres = 6 });
         using var pieces = new PathWorldLoader(whole).LoadAll();
         var options = new GroundProfileOptions { MaxDropMetres = maxDropMetres, AllowTerrainDescents = allowsTerrainDescents };
-        GroundNavigation Make() => new(pieces.World, 0, tuning, whole.Footprint.Areas, options);
 
-        if (allowsTerrainDescents) Assert.Throws<NotSupportedException>(Make);
-        else Assert.Equal(maxDropMetres, Make().MaxDropMetres);
+        var profile = new GroundNavigation(pieces.World, 0, tuning, whole.Footprint.Areas, options);
+
+        Assert.Equal((maxDropMetres, allowsTerrainDescents), (profile.MaxDropMetres, profile.AllowTerrainDescents));
     }
 }

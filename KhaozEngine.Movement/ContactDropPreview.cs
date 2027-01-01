@@ -15,7 +15,7 @@ internal static class ContactDropPreview
         ContactDropPredictionBasis basis, PlayerPathInput? playerInput = null, NavWorldDrop? pieces = null)
     {
         if (navigation.Terrain?.Route(traversal.Link) == ContactDropRoute.Terrain)
-            return ContactTerrainDropPreview.Prove(navigation, traversal, body, tuning, run, dt, context, basis, playerInput);
+            return ContactTerrainDropPreview.Prove(navigation, traversal, body, tuning, run, dt, context, basis, playerInput, out _);
         var corridor = new NavDropFootprint(tuning, traversal.StartFeet, traversal.LandingFeet, navigation.MaxDropMetres);
         int steps;
         if (pieces is null)

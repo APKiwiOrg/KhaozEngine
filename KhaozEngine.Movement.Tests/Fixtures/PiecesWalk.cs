@@ -26,12 +26,15 @@ internal sealed class PiecesWalk(MoveToRange mover, MoveState body, MoveTuning t
 
     internal WalkTick Tick()
     {
-        RangeSteering steering = mover.Tick(Body, tuning, Target, range, run, Dt, context);
+        RangeSteering steering = Steer();
         Body = steering.Status is RangeMoveStatus.Following or RangeMoveStatus.Dropping
             ? NpcGroundMovement.Step(Body, steering, run, Dt, tuning, context)
             : NpcGroundMovement.Hold(Body, Dt, tuning, context);
         return new(steering.Status, steering.WorldDirection, Body.Position, Body.HorizontalVelocity);
     }
+
+    /// <summary>What the mover says of the next tick, before the body moves.</summary>
+    internal RangeSteering Steer() => mover.Tick(Body, tuning, Target, range, run, Dt, context);
 
     /// <summary>Walks until the mover is in range, or for a number of ticks.</summary>
     internal List<WalkTick> Go(int ticks, Action<int>? before = null)

@@ -13,7 +13,6 @@ namespace KhaozEngine.Tests.Movement;
 public class ContactDropPhysicalEvidenceTests(ITestOutputHelper output)
 {
     // #1711. Area views retain the terrain policy through later source ownership installation and rebinding.
-    [Trait(WholeMapOnly.Reason, WholeMapOnly.Drop)]
     [Theory]
     [InlineData("source")]
     [InlineData("view")]
@@ -60,6 +59,7 @@ public class ContactDropPhysicalEvidenceTests(ITestOutputHelper output)
         var body = new MoveState { Position = fixture.From + Vector3.UnitY * tuning.CapsuleHalfHeight, Grounded = true, SpeedScale = 1 };
         Assert.Equal(RangeMoveStatus.Dropping, ContactDropPreview.Prove(navigation, traversal, body, tuning, false,
             1f / 30, fixture.Context, new()));
+        CutGroundMap.ExpectPieces(navigation);
         var move = new MoveToRange(navigation);
         var target = ReachTarget.Point(fixture.To + Vector3.UnitY * tuning.CapsuleHalfHeight);
         bool dropped = false, fringe = false;
@@ -102,6 +102,8 @@ public class ContactDropPhysicalEvidenceTests(ITestOutputHelper output)
         var body = new MoveState { Position = fixture.From + Vector3.UnitY * tuning.CapsuleHalfHeight, Grounded = true, SpeedScale = 1 };
         Assert.Equal(RangeMoveStatus.Dropping, ContactDropPreview.Prove(source, traversal, body, tuning, false, 1f / 30, fixture.Context, new()));
         Assert.Equal(RangeMoveStatus.Blocked, ContactDropPreview.Prove(navigation, traversal, body, tuning, false, 1f / 30, fixture.Context, new()));
+        CutGroundMap.ExpectPieces(source);
+        CutGroundMap.ExpectPieces(navigation);
         var path = navigation.Planner.FindPath(fixture.From, fixture.To, tuning.CapsuleRadius, PathQueryBudget.Default);
         Assert.Equal(NavPathStatus.Unreachable, path.Status);
         var move = new MoveToRange(navigation);

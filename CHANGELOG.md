@@ -528,6 +528,20 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Beside the way of a drop a square relies on the blocks within twice the radius of the body that takes it. Wide
     bodies can rely on more blocks than before.
   - No public managed type uses them yet.
+- Native ABI 72 lets a body follow a drop down a slope on a ground path world. Before, only whole maps could.
+  - `khaoz_nav_square_desc` has the new field `descents`, one `khaoz_nav_descents` for each map or null. It holds for
+    every drop down a slope the faces under its way, what each is to the drop, the columns near a steep face and the
+    names of the owners. A square file keeps each face once for a block.
+  - A drop down a slope without a record, or a record without such a drop, is refused with the new
+    `KHAOZ_NAV_PIECE_REASON_DESCENT`. A block holds at most 4,096 faces for a body, a drop 1,024. A record with a solid
+    that has no face on the way, or with a name that is white space alone or no UTF-8, is refused with
+    `KHAOZ_NAV_PIECE_REASON_VALUE`.
+  - `khaoz_nav_drop_rows` has the new last member `descent`, and `khaoz_nav_world_read_drop` fills it for a slope.
+  - Profiles with `AllowTerrainDescents` can stand on a path world. No public managed type makes one yet.
+- `ContactDropRuntimeRefusal.ShapesChanged` is new. `RangeSteering.DropRefusal` has it when the live shapes under a slope
+  drop are not the ones of the bake, on whole maps too. Such a drop said only `Blocked` before.
+- An exception or a missing answer in the first hold of a slope drop no longer breaks the next tick, on whole maps too.
+- The message of `NavBakeLoadStatus.EngineChanged` says that the map has to be baked again with this engine.
 - `PathFollower` gives no direction where it gave one that is not a number: when the point that it follows lies exactly
   above or below the feet, as a waypoint on the next floor or a partial route that ends right below its goal.
 - `GroundPursuitDetail` has two new members at its end, `MapNotLoaded` and `MapChanged`, for maps that are loaded in
@@ -1057,7 +1071,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 71 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 72 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

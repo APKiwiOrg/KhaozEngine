@@ -229,8 +229,8 @@ public sealed partial class MoveToRangePlanningTests
 
     static ReachTarget Target(float x) => ReachTarget.Point(new(x, Tuning.CapsuleHalfHeight, 1.5f));
 
-    static RangeSteering Tick(MoveToRange mover, MoveState body, ReachTarget target, GroundMoveContext context, float range = 0)
-        => mover.Tick(body, Tuning, target, range, false, Dt, context);
+    static RangeSteering Tick(MoveToRange mover, MoveState body, ReachTarget target, GroundMoveContext context,
+        float range = 0, float dt = Dt) => mover.Tick(body, Tuning, target, range, false, dt, context);
 
     static void HoldPending(MoveToRange mover, MoveState body, ReachTarget target, GroundMoveContext context, float range = 0)
     {

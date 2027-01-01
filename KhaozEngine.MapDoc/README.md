@@ -278,27 +278,30 @@ partial-window key, and makes acquisition incomplete. Incident-only remote ancho
 when ordinary references and spatial payload selection do not discover them. Missing, corrupt and
 unloaded data never become known-empty facts.
 
-A patch that the window lies over gives all its records, and with them each record that touches it, wherever that
-record is stored. It does so whoever asks for it: the search, a record, or the footprint of a cave that needs it as its
-ceiling in a window for support floors alone. The search looks one cell further than the window, so a patch whose ground
-starts less than a cell beside it counts too, with all its records. On a floor with a pose the search takes the box of
-the turned window and rounds it outward to floats, which matters for a floor with very large numbers of its own. Any
-other patch is read because a record needs it. It gives that record, the records that it names, and each of its records
-that lies over the window at its real place: a ring (`MapPrismDomain`) with its room, a line, a portal or a seam, and a
-strip or a link as soon as one record that it stands on does. The patches with the records that its strips and links
-stand on are read for that, and they lead no further. It also gives the ring of each room that the window holds, because
-a room without its ring refuses every point. A wall strip or a vertical link that no record names comes when its
-own shape touches a patch that the window lies over: a strip between its chains, a link along its owners, openings and
-portals. The index of a map and the list of a placed building both know that, the building by the box around each
-record. That list also names what stands over the window where the building has no floor, such as the walls of a porch.
-A window finds a building by the box around its floors, rings, objects and lights, and not by its lines. So a wall that
-stands beyond that whole box does not come.
-The index of a map knows the place of a record before a pose moves its ground. A strip that lacks a chain stands where
-its other chain lies. A window there takes it and says what is missing, and no other window does. Neither the index nor
-the list of a building has such a strip, so it comes only when its patch is read for another record. The format does not
-say where stairs run that name no owner, so a map does not find such a link between its portals. A chain's `SourcePatch`
-and an opening's `Patch` are read for their heights alone. So a window does not grow along a row of connected ground, or
-of rooms, walls and stairs that follow each other. Only parents lead on, one patch for each level of spaces inside each
+A patch that the window lies over gives all its records, and with them each record that touches it, wherever that record
+is stored. It does so whoever asks for it: the search, a record, or the footprint of a cave that needs it as its ceiling
+in a window for support floors alone. The search looks one cell further than the window, so a patch whose ground starts
+less than a cell beside it counts too, with all its records. On a floor with a pose the search takes the box of the
+turned window and rounds it outward to floats, which matters for a floor with very large numbers of its own. Any other
+patch is read because a record needs it. It gives that record, the records that it names, and each of its records that
+lies over the window at its real place: a ring (`MapPrismDomain`) with its room, a line, a portal or a seam, and a strip
+or a link as soon as one record that it stands on does. The patches with the records that its strips and links stand on
+are read for that. The walls of such a patch lead on to another patch only when that one lies near the window, which
+means that its slot or one of the eight slots around it lies over the window at its real place. So a wall can be missing
+when its lines lie further than that from their own ground. In a dense block of houses on moved floors this can reach
+the limit of page reads. Then the window is refused with `MaxPageReads` and never says that it is complete. It also
+gives the ring of each room that the window holds, because a room without its ring refuses every point. A wall strip or
+a vertical link that no record names comes when its own shape touches a patch that the window lies over: a strip between
+its chains, a link along its owners, openings and portals. The index of a map and the list of a placed building both
+know that, the building by the box around each record. That list also names what stands over the window where the
+building has no floor, such as the walls of a porch. A window finds a building by the box around its floors, rings,
+objects and lights, and not by its lines. So a wall that stands beyond that whole box does not come. The index of a map
+knows the place of a record before a pose moves its ground. A strip that lacks a chain stands where its other chain
+lies. A window there takes it and says what is missing, and no other window does. Neither the index nor the list of a
+building has such a strip, so it comes only when its patch is read for another record. The format does not say where
+stairs run that name no owner, so a map does not find such a link between its portals. A chain's `SourcePatch` and an
+opening's `Patch` are read for their heights alone. So a window does not grow along a row of connected ground, or of
+rooms, walls and stairs that follow each other. Only parents lead on, one patch for each level of spaces inside each
 other, up to `MaxRecordDepth`.
 
 The payload of a patch that was read for a record is whole. In a map with buildings or poses all its stored records

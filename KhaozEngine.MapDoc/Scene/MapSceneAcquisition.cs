@@ -292,7 +292,10 @@ internal static class MapSceneAcquisition
         var refs = new HashSet<string>(StringComparer.Ordinal);
         foreach (var key in needed.Order()) Need(key);
         var reached = windows is null ? null : new MapSceneReached(windows, surfaces);
-        while (reached is not null && surfaces.Patches.Values.FirstOrDefault(p => !held.AllOf(p.Key) && reached.Counts(p)) is { } patch) Need(patch.Key);
+        while (reached is not null)
+            if (surfaces.Patches.Values.FirstOrDefault(p => !held.AllOf(p.Key) && reached.Counts(p)) is { } patch) Need(patch.Key);
+            else if (reached.NextNear() is { } near) Take(near);
+            else break;
         var resultOwnership = preparation.Complete(checked(new MapSceneInventory().Surfaces(surfaces) + held.Bytes));
         return (surfaces, resultOwnership, digests, held);
 

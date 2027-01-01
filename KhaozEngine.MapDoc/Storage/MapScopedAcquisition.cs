@@ -163,11 +163,11 @@ internal sealed class MapScopedAcquisition : IMapWindowReader
         ReconcileReservations();
         return incidents?.ToArray();
     }
-    public IReadOnlyList<MapPatchKey> Bounds()
+    public IReadOnlyList<MapPatchKey> Bounds(IReadOnlySet<MapPatchKey> forLines)
     {
         _phase = "bound slots";
         return MapBoundAcquisition.Collect(_scope, _facts.OwnedRecords.OfType<MapSpaceFootprint>(),
-            _reserved, Surface, _work);
+            forLines.Count == 0 ? _reserved : new SortedSet<MapPatchKey>(_reserved.Except(forLines)), Surface, _work);
     }
     public IReadOnlyList<MapRecordRef> Over() => (_session as IMapPlacedSession)?.Over(_scope.WorldRectangle()) ?? [];
     public bool Meets(MapSurfacePatch patch) => _session is IMapPlacedSession placed ? placed.Meets(patch)

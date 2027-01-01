@@ -86,6 +86,9 @@ bool record_lies_over(const fp::FpScope& scope, const topology_record& record, c
     return found;
 }
 
+/// The box around the slot of a patch and the eight slots around it, at their real place.
+[[nodiscard]] membership_rect slots_around(const fp::FpScope& scope, patch_key_view key, const record_places& places);
+
 /// Visits the patches that nobody has read and that can tell the place of a wall or a link.
 template <typename Visit>
 void visit_elsewhere(const topology_record& record, const record_places& places, const Visit& visit) {

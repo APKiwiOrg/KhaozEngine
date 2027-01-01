@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <ranges>
 #include <type_traits>
 
@@ -71,6 +72,19 @@ int cell_area(const cell_polygon& polygon) {
     exact_value narrowed{};
     require(half.try_narrow(narrowed));
     return narrowed.sign();
+}
+
+/// The ground under a range of cells.
+membership_rect cells_extent(const fp::FpScope& scope, const ground_frame& frame, std::optional<space_pose> pose,
+                             const surface_slot_rect& cells) {
+    const auto stands = pose ? std::optional(pose_of(*pose)) : std::nullopt;
+    bounds_accumulator bounds;
+    for (const auto address : {lattice_address{cells.min_x, cells.min_z, 1},
+                               {cells.max_x, cells.min_z, 1},
+                               {cells.max_x, cells.max_z, 1},
+                               {cells.min_x, cells.max_z, 1}})
+        bounds.add(lattice_value(surface_vertex(scope, frame, stands ? &*stands : nullptr, address)));
+    return bounds.bounds().value_or(membership_rect{});
 }
 
 } // namespace
@@ -196,14 +210,16 @@ membership_rect patch_extent(const fp::FpScope& scope, const ground_frame& frame
                              const surface_patch_view& patch) {
     surface_slot_rect cells{};
     require(patch_cells(patch, cells));
-    const auto stands = pose ? std::optional(pose_of(*pose)) : std::nullopt;
-    bounds_accumulator bounds;
-    for (const auto address : {lattice_address{cells.min_x, cells.min_z, 1},
-                               {cells.max_x, cells.min_z, 1},
-                               {cells.max_x, cells.max_z, 1},
-                               {cells.min_x, cells.max_z, 1}})
-        bounds.add(lattice_value(surface_vertex(scope, frame, stands ? &*stands : nullptr, address)));
-    return bounds.bounds().value_or(membership_rect{});
+    return cells_extent(scope, frame, pose, cells);
+}
+
+membership_rect slots_around(const fp::FpScope& scope, patch_key_view key, const record_places& places) {
+    constexpr auto last = std::numeric_limits<std::int64_t>::max() / slot_cells_per_side;
+    const auto from = [](std::int64_t slot) { return (std::max(slot, 1 - last) - 1) * slot_cells_per_side; };
+    const auto to = [](std::int64_t slot) { return (std::min(slot, last - 2) + 2) * slot_cells_per_side; };
+    const auto& surface = places.surface(key.surface_id);
+    return cells_extent(scope, surface.ground.frame, surface.pose,
+                        {from(key.slot_x), from(key.slot_z), to(key.slot_x), to(key.slot_z)});
 }
 
 std::optional<membership_rect> record_extent(const fp::FpScope& scope, const topology_record& record,

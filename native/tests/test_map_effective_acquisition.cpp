@@ -264,7 +264,7 @@ space_scope request_scope(const std::vector<std::string>& row) {
     scope.min_y = -12.0F;
     scope.max_y = 24.0F;
     scope.roles =
-        row[0] == "incidence" ? std::span<const surface_role>(floor_role) : std::span<const surface_role>(roles);
+        row[0] == "incidence" || row[0].starts_with("way-") ? std::span<const surface_role>(floor_role) : std::span<const surface_role>(roles);
     scope.limits.candidate_patches = number_of<std::int32_t>(limits[0]);
     scope.limits.page_reads = number_of<std::int32_t>(limits[1]);
     scope.limits.record_reads = number_of<std::int32_t>(limits[2]);
@@ -302,6 +302,11 @@ void compare(std::string_view fixture, std::size_t expected) {
         const acquisition_request request{request_scope(row)};
         if (row[2] != "1") {
             CHECK(acquired(effective_source::build(context->input(), context), request) == row[6]);
+            continue;
+        }
+        if (context->native == "-") {
+            CHECK(acquired(composed_source::build(context->geometry->lease(), context->input(), context), request) ==
+                  row[6]);
             continue;
         }
         const auto folder = fs::path("fixtures/map/maps") / context->native;
@@ -447,7 +452,7 @@ class search_that_ends_early final : public acquisition_source {
 } // namespace
 
 TEST_CASE("effective and composed windows reproduce managed facts and rooms" * doctest::test_suite("map_effective")) {
-    compare("effective-windows.tsv", 68);
+    compare("effective-windows.tsv", 72);
 }
 
 TEST_CASE("seeded posed windows share allowances and facts" * doctest::test_suite("map_effective_seeds")) {

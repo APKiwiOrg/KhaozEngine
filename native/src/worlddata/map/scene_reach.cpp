@@ -75,13 +75,26 @@ bool scene_reach::counts(const surface_patch_view& patch) {
         if (record_lies_over(scope, *record, places_, [&](const auto& extent) { return touches(extent); }))
             return true;
         std::vector<patch_key_view> elsewhere;
-        visit_elsewhere(*record, places_, [&](patch_key_view key) { elsewhere.push_back(key); });
+        visit_elsewhere(*record, places_, [&](patch_key_view key) {
+            elsewhere.push_back(key);
+            if (touches(slots_around(scope, key, places_)) && near_.insert(key).second)
+                reserve(64);
+        });
         if (!elsewhere.empty()) {
             reserve(sizeof(open_record) + sizeof(patch_key_view) * elsewhere.size());
             at->second.push_back({record, std::move(elsewhere)});
         }
     }
     return false;
+}
+
+std::optional<patch_key_view> scene_reach::next_near() {
+    while (!near_.empty()) {
+        const auto key = near_.extract(near_.begin()).value();
+        if (!places_.read(key))
+            return key;
+    }
+    return std::nullopt;
 }
 
 } // namespace khaoz::worlddata::map

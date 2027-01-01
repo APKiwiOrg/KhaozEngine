@@ -25,6 +25,23 @@ internal sealed class MapRecordShapes(Func<string, MapLatticeFrame> frame, Func<
     internal IEnumerable<MapPatchKey> Elsewhere(MapTopologyRecord record) => MapSurfaceReferences.Carriers(record).SelectMany(c =>
         !read(c.Anchor) ? [c.Anchor] : stored(c) is MapWallStrip wall ? Elsewhere(wall) : []);
 
+    /// <summary>True when the slot of a patch or one of the eight slots around it lies over the ground that <paramref name="touches"/> knows, at their real place.</summary>
+    internal bool IsNear(MapPatchKey key, Func<MapExactRect, bool> touches)
+    {
+        const long last = long.MaxValue / MapPatchKey.SlotCells;
+        MapLatticeFrame lattice = frame(key.SurfaceId);
+        MapResourceTransform? stands = pose(MapPrefabChildKind.Surface, key.SurfaceId);
+        var (x, endX) = Around(key.SlotX);
+        var (z, endZ) = Around(key.SlotZ);
+        return Touches(new[] { (x, z), (endX, z), (endX, endZ), (x, endZ) }.Select(corner =>
+        {
+            var local = lattice.WorldXz(MapLatticeAddress.Corner(corner.Item1, corner.Item2));
+            return stands?.Xz(local) ?? local;
+        }), touches);
+
+        static (long From, long To) Around(long slot) => ((Math.Max(slot, 1 - last) - 1) * MapPatchKey.SlotCells, (Math.Min(slot, last - 2) + 2) * MapPatchKey.SlotCells);
+    }
+
     /// <summary>The corners of a record of its own.</summary>
     internal IEnumerable<MapExactXz> Points(MapTopologyRecord record)
     {

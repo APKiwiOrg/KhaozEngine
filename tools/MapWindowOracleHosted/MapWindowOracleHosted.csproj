@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../KhaozEngine.MapDoc/KhaozEngine.MapDoc.csproj" />
+    <Compile Include="../../KhaozEngine.WorldData.Tests/Map/MapWindowOracleReceipt.cs" Link="MapWindowOracleReceipt.cs" />
+    <None Include="../../native/tests/fixtures/map/maps/**/*"
+          Link="fixtures/map/maps/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../native/tests/fixtures/map/window-oracle/**/*"
+          Link="fixtures/map/window-oracle/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

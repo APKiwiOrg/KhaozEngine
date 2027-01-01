@@ -1,6 +1,7 @@
 #include "map_window_oracle.hpp"
 #include "map_window_oracle_content.hpp"
 #include "map_window_oracle_fixture.hpp"
+#include "map_window_oracle_hosted.hpp"
 #include "map_window_oracle_maps.hpp"
 #include "map_window_oracle_mix.hpp"
 #include "map_window_oracle_records.hpp"
@@ -239,9 +240,11 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
         return;
     const auto map = map_trace::opened(open_map::from_memory(generated.document));
     const auto generation = capture_fixture(*map, generated.assets);
+    hosted_seed_report hosted;
     const auto check = [&](const scene_scope& scope) {
         const auto answer = compare_window(*map, generation, {kind_name(generated.kind), seed, scope},
                                            {.narrow = narrow_scene, .whole = whole_scene});
+        hosted.observe(answer);
         if (known_base_difference(kind_name(generated.kind), answer)) {
             ++counts.windows;
             if (counts.calibration_differences++ == 0)
@@ -254,6 +257,7 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
         }
     };
     probe_windows(seed, generated.kind, generated.borders, check);
+    hosted.report(seed);
 }
 
 void compare_solid_cases(std::string_view group) {
@@ -550,6 +554,9 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
         maximum_roundoff.height = std::max(maximum_roundoff.height, counts.maximum_roundoff.height);
         if (counts.maps != 0 && !export_only())
             report_family(static_cast<map_kind>(i), counts.compared, full_sweep);
+        if (hosted_sweep() && !export_only() && (!selector || *selector == kind_name(static_cast<map_kind>(i))))
+            CHECK_MESSAGE(std::ranges::any_of(counts.compared.rows, [](auto amount) { return amount != 0; }),
+                          kind_name(static_cast<map_kind>(i)) << " compared nothing");
         MESSAGE(kind_name(static_cast<map_kind>(i))
                 << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
                 << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only
@@ -594,7 +601,7 @@ TEST_CASE("a turned building paint and plants agree two kilometres from the orig
     save_sample(sample, document);
     if (export_only())
         return;
-    if (map_trace::environment("KE_MAP_WINDOW_ORACLE_REQUIRE_PAIR_COVERAGE") == "1")
+    if (hosted_sweep() || map_trace::environment("KE_MAP_WINDOW_ORACLE_REQUIRE_PAIR_COVERAGE") == "1")
         REQUIRE(accepted_documents().contains(document_digest(document)));
     const auto map = map_trace::opened(open_map::from_memory(document));
     const window_case window{sample, 0, scope_for(2046, -7, 2054, 3)};
@@ -620,6 +627,8 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     const bool has_receipt = map_trace::environment("KE_MAP_WINDOW_ORACLE_RECEIPT").has_value();
     if (require_coverage && !export_samples)
         REQUIRE_MESSAGE(has_receipt, "Pair evidence needs the C# open/save/reopen receipt");
+    if (hosted_sweep() && !export_samples)
+        REQUIRE_MESSAGE(has_receipt, "Hosted comparison needs the C# open/save/reopen receipt");
     const auto accepted = accepted_documents();
     const auto matrix = all_ingredient_pairs();
     std::size_t verified = 0;
@@ -646,11 +655,13 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
         }
         const auto map = map_trace::opened(open_map::from_memory(generated.document));
         const auto generation = capture_fixture(*map, "mixed");
+        hosted_seed_report hosted;
         const auto compare = [&](map_kind kind, const scene_scope& scope) {
             auto& counts = results[static_cast<std::size_t>(kind)];
             const std::string name = std::string("mix-") + std::string(kind_name(kind));
             const auto answer =
                 compare_window(*map, generation, {name, seed, scope}, {.narrow = narrow_scene, .whole = whole_scene});
+            hosted.observe(answer);
             count_window(answer, counts, start);
             return answer.result != outcome::narrow_limit && answer.whole_problem.empty();
         };
@@ -697,6 +708,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                 if (compare(a.kind, window) && verified_here)
                     ++pairs[left][right];
             }
+        hosted.report(seed);
     }
     MESSAGE("mixed maps=" << count << " C# accepted=" << verified << " without C# acceptance=" << rejected
                           << " separated plant and water maps=" << separated);
@@ -752,6 +764,8 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                                                         << " height=" << maximum_roundoff.height);
     MESSAGE("unseen ingredients:" << (missing_ingredients.empty() ? " none" : missing_ingredients));
     MESSAGE("unseen ingredient pairs:" << (missing_pairs.empty() ? " none" : missing_pairs));
+    if (hosted_sweep())
+        CHECK_MESSAGE(rejected == 0, "Some generated maps have no C# acceptance");
     if (require_coverage) {
         CHECK_MESSAGE(rejected == 0, "Some generated maps have no C# acceptance");
         CHECK_MESSAGE(missing_ingredients.empty(), missing_ingredients);

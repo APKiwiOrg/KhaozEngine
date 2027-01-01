@@ -41,7 +41,7 @@ internal static class TileTestProcess
             }
             if (args.Length is 2 or 3 && args[0] == "map-window-oracle-validate")
             {
-                MapReading.MapWindowOracleFixtures.ValidateGenerated(args[1], args.Length == 3 ? args[2] : null);
+                MapReading.MapWindowOracleReceipt.ValidateGenerated(args[1], args.Length == 3 ? args[2] : null);
                 return 0;
             }
             if (args is not ["tile-ordinal"]) return 2;

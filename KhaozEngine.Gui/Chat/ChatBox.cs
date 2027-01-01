@@ -334,6 +334,9 @@ public sealed partial class ChatBox
             && _cachedTimestampText == Theme.TimestampText)
             return;
 
+        _columns = measurer is SpriteFont font && WidgetPaint.FindTheme(font, _themeBatch) is not null
+            ? ReadColumns(font, timeZone)
+            : default;
         float previousMaxScroll = _scroll.MaxScroll;
         bool wasAtBottom = CachedHistoryVersion < 0 || _scroll.ScrollOffset >= previousMaxScroll - 0.5f;
         _rows.Clear();
@@ -341,6 +344,11 @@ public sealed partial class ChatBox
 
         foreach (ChatEntry entry in _history.Entries)
         {
+            if (_columns.Author is not null)
+            {
+                AddThemedRows(entry, measurer, timeZone, wrapWidth);
+                continue;
+            }
             if (entry.MarkupContent.HasValue)
             {
                 AddRichRows(entry, measurer, timeZone, wrapWidth);
@@ -369,7 +377,7 @@ public sealed partial class ChatBox
         }
 
         _scroll.ItemCount = _rows.Count;
-        _scroll.ItemHeight = measurer.LineHeight;
+        _scroll.ItemHeight = MathF.Max(measurer.LineHeight, _columns.LineHeight);
         _scroll.ItemSpacing = RowSpacing;
         _scroll.ScrollTo(wasAtBottom ? _scroll.MaxScroll : _scroll.ScrollOffset);
 
@@ -392,22 +400,21 @@ public sealed partial class ChatBox
     {
         ArgumentNullException.ThrowIfNull(timeZone);
         if (!showTimestamps) return "";
-        DateTimeOffset local = TimeZoneInfo.ConvertTime(entry.TimestampUtc, timeZone);
-        return $"[{local.ToString("HH:mm", CultureInfo.InvariantCulture)}] ";
+        return $"[{TimeText(entry, timeZone)}] ";
     }
 
     internal static string FormatText(ChatEntry entry, bool showTimestamps, TimeZoneInfo timeZone)
     {
         string author = entry.Author is { } value ? value.Resolve() : "";
         string authorPrefix = author.Length > 0 ? author + ": " : "";
-        string repeatSuffix = entry.RepeatCount > 1
-            ? $" ({entry.RepeatCount.ToString(CultureInfo.InvariantCulture)})"
-            : "";
         return FormatPrefix(entry, showTimestamps, timeZone)
             + authorPrefix
             + entry.Content.Resolve()
-            + repeatSuffix;
+            + RepeatSuffix(entry);
     }
+
+    private static string RepeatSuffix(ChatEntry entry) =>
+        entry.RepeatCount > 1 ? $" ({entry.RepeatCount.ToString(CultureInfo.InvariantCulture)})" : "";
 
     internal static Vector4 SelectColor(ChatEntry entry, ChatBoxTheme theme)
     {
@@ -419,5 +426,5 @@ public sealed partial class ChatBox
     // One wrapped line, split and measured at layout time: the stamp run (empty when the line carries none), the
     // message run (empty when the line is only the stamp), and where the message run starts after the stamp.
     readonly record struct CachedRow(ChatEntry Entry, string TimestampText, string MessageText, float MessageX,
-        bool IsRich = false, ReadOnlyMemory<ColoredTextRun> Runs = default);
+        bool IsRich = false, ReadOnlyMemory<ColoredTextRun> Runs = default, string? Author = null, bool FirstLine = false);
 }

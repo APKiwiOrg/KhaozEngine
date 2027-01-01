@@ -69,9 +69,20 @@ internal readonly partial struct WidgetPaint
     }
 
     internal void Button(Rect bounds, string style, string text, StyleState state, float opacity, float scale,
-        ref WidgetPart part, bool endsWithDots = false)
+        ref WidgetPart part, bool endsWithDots = false, string? icon = null)
     {
         var box = Begin(bounds, style, state, ref part, opacity: opacity);
+        if (icon is { Length: > 0 })
+        {
+            Rect content = box.Content;
+            var font = Font(null, style, state: state);
+            float side = MathF.Min(MathF.Min(content.Width, content.Height), font.Ascent * scale);
+            float gap = text.Length == 0 ? 0 : MathF.Min(Gap(style), MathF.Max(0, content.Width - side));
+            float width = MathF.Min(content.Width, side + gap + font.Measure(text).X * scale);
+            float x = content.X + (content.Width - width) / 2;
+            if (side > 0 && Icon(box, icon, new(x, content.Y, side, content.Height)))
+                box = box with { Content = new(x + side + gap, content.Y, width - side - gap, content.Height) };
+        }
         Label(box, text, ref part, scale: scale, endsWithDots: endsWithDots);
         End(box);
     }

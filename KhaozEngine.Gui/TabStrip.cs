@@ -23,8 +23,8 @@ namespace KhaozEngine.Gui
     public static class TabStrip
     {
         internal static void DrawThemedTab(WidgetPaint paint, Rect bounds, string style, string text, bool enabled,
-            bool selected, bool hover, bool pressed, float opacity, float scale, ref WidgetPart part, bool endsWithDots) =>
-            paint.Button(bounds, style, text, WidgetPaint.State(enabled, pressed, selected, hover), opacity, scale, ref part, endsWithDots);
+            bool selected, bool hover, bool pressed, float opacity, float scale, ref WidgetPart part, bool endsWithDots, string? icon) =>
+            paint.Button(bounds, style, text, WidgetPaint.State(enabled, pressed, selected, hover), opacity, scale, ref part, endsWithDots, icon);
 
         /// <summary>The footprint of the whole wrapped block inside its band: the rect every tab lands in, placed
         /// per <see cref="TabStripMetrics.Align"/>. A block wider than its band starts at the band's edge rather

@@ -127,7 +127,11 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
     internal void Reset()
     {
         _rows.Clear();
-        for (int index = 0; index < _count; index++) _groups[index].Rows.Clear();
+        for (int index = _count - 1; index >= 0; index--)
+        {
+            _rows.Exchange(_groups[index].Rows);
+            _rows.Clear();
+        }
         _count = 0;
         _open = false;
         _target = null;

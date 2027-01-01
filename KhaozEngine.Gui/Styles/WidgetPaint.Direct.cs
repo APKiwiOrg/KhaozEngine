@@ -14,6 +14,14 @@ internal readonly partial struct WidgetPaint
         boxes.EndBox(part, _batch.CanvasClipBounds);
     }
 
+    internal void DirectLabel(Rect bounds, string style, StyleState state, string text, ThemeTextAnchor anchor)
+    {
+        ThemeAssets assets = _frame.Assets;
+        var box = IconBox(style);
+        var draw = box.Draw with { Blend = ThemeBlend.At(state) };
+        _frame.Paint.Text.Label(assets, draw, text, _frame.Units(bounds), _frame.Paint.DirectText, anchor, maxLines: 1);
+    }
+
     internal void ContentPicture(in WidgetBox box, Rect bounds, KhaozEngine.Render2D.Texture2D texture, Vector4 source, Color tint)
     {
         if (bounds.Width > 0 && bounds.Height > 0 && tint.A > 0)

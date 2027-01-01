@@ -19,6 +19,8 @@ public struct ListRow
     public LocalizedText Detail { get; set; }
     /// <summary>The right-aligned value.</summary>
     public LocalizedText Value { get; set; }
+    /// <summary>The themed value text style, defaulting to text.number.</summary>
+    public string? ValueStyleName { get; set; }
     /// <summary>The optional leading picture.</summary>
     public Texture2D? Picture { get; set; }
     /// <summary>The width reserved for a separate control at the right edge.</summary>
@@ -81,12 +83,13 @@ public struct ListRow
         {
             var state = WidgetPaint.State(!Disabled, paint.Pressed(_pointer), Selected, paint.Hovered(_pointer));
             var box = paint.Begin(Bounds, Style, state, ref _row);
-            float valueWidth = paint.TextWidth("text.number", value);
+            string valueStyle = ValueStyleName ?? "text.number";
+            float valueWidth = paint.TextWidth(valueStyle, value);
             ContentRects(start, end, inner, gap, valueWidth, detail.Length != 0, out var label, out var note, out var number);
             if (Picture is { } picture) paint.ContentPicture(box, image, picture, new(0, 0, 1, 1), Color.White);
             paint.Label(box with { Content = label }, name, ref _row, ThemeTextAnchor.Left, endsWithDots: true);
             paint.Label(box, note, "text.quiet", detail, ref _detail, ThemeTextAnchor.Left);
-            paint.Label(box, number, "text.number", value, ref _value, ThemeTextAnchor.Right);
+            paint.Label(box, number, valueStyle, value, ref _value, ThemeTextAnchor.Right);
             paint.End(box);
             return;
         }

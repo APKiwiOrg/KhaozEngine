@@ -199,7 +199,7 @@ public sealed partial class NativeSceneRendererTests
     private static void WriteOverlayTheme(ThemeCanvasFolder folder, int size) =>
         File.WriteAllText(folder.File("theme.json"), $$$$"""
             {"format":1,"extends":"plain","texts":{"text":{"font":"plain","size":{{{{size}}}},"line":1.25,"color":"#ffffff"},
-                "text.title":{"size":{{{{size}}}}},"text.cooldown":{"size":21,"color":"#00ffff"}},"styles":{
+                "text.title":{"size":{{{{size}}}}},"text.quiet":{"size":{{{{size}}}}},"text.cooldown":{"size":21,"color":"#00ffff"}},"styles":{
               "box":{"radius":0,"rest":{"fill":"none","border":"none"}},
               "slot":{"min":[28,32]},
               "slots":{"gap":5},

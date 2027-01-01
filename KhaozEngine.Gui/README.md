@@ -1459,8 +1459,10 @@ PanelFrame.DrawTitle(batch, font, white, window, 0, Strings.Title, showClose: tr
 ThemeDraw.Box(batch, footer, "window.footer");
 ```
 
-Use two to six localized options for a segmented choice. A list with a theme reserves the scrollbar
-under the same geometry used for rows. Drag its thumb or press the track to page.
+Use two to six localized options for a segmented choice. Set `TabBarItem.Icon` to a theme icon name to place it
+before the caption in themed tabs. A list with a theme reserves the scrollbar
+under the same geometry used for rows. Drag its thumb or press the track to page. Set `ListRow.ValueStyleName`
+to select the value's text style. It defaults to `text.number`.
 
 ```csharp
 var choice = new TabBar([Strings.First, Strings.Second], font, choiceBounds) { StyleName = "segment" };
@@ -1481,8 +1483,8 @@ grid.CellStyle = index => CanAfford(index) ? null : "slot.unavailable";
 grid.SetContent(index, new SlotContent(icon, Vector4.One, cooldown: .4f) { CooldownSeconds = 2 });
 ```
 
-A ribbon queues localized messages and advances on real time. Use the key and picture calls to draw
-themed controls with the normal sprite batch.
+A ribbon queues localized messages and advances on real time. Pass picture bounds to place artwork independently
+of the box inset. Use `ThemeDraw.Label` to draw a caption with the box style's text and ink in the chosen state.
 
 ```csharp
 ribbon.Show(Strings.Title, Strings.Description, thumbnail);
@@ -1490,8 +1492,13 @@ ribbon.Update(realSeconds);
 ribbon.Draw(batch, white, font);
 Rect sign = ThemeDraw.Key(batch, position, LocalizedText.Raw("1"));
 ThemeDraw.Picture(batch, portraitBounds, "portrait", WidgetState.Selected,
-    portrait, new Vector4(0, 0, 1, 1), Color.White);
+    portrait, new Vector4(0, 0, 1, 1), Color.White, artworkBounds);
+ThemeDraw.Label(batch, captionBounds, "portrait", WidgetState.Selected, Strings.Name);
 ```
+
+A themed title uses the `window.title` gap between the readout and close button. Themed chat puts bare timestamps
+in a `chat.time` column and aligns continuation lines under their message. Authors use `text.label` and entries
+without an author use `text.quiet`. Explicit message and timestamp colours override the theme ink.
 
 ### Theme files
 

@@ -1,6 +1,7 @@
 """Check the parts of the native gate that need no repository to build: tree, receipts, results, sources and locks."""
 
 import contextlib
+import functools
 import io
 import os
 from pathlib import Path
@@ -33,6 +34,25 @@ from native_gate.shader_caches import shader_cache
 from native_gate.sources import include_readers
 from native_gate.steps import Step, StepFailed
 from native_gate.tree import GateError, Tree
+from side_by_side import SideBySide
+
+# A Git hook or shell can pass on its index or folder, and git -C would still write there.
+for name in subprocess.run(["git", "rev-parse", "--local-env-vars"], check=True, capture_output=True, text=True).stdout.split():
+    os.environ.pop(name, None)
+
+
+@functools.lru_cache(maxsize=None)
+def repository():
+    """This checkout with its new scripts, read by one Git process, because opening thousands of files takes minutes on a busy Mac."""
+    folder = tempfile.TemporaryDirectory(prefix="native-gate-")
+    unittest.addModuleCleanup(folder.cleanup)
+    state = Path(folder.name)
+    index = subprocess.run(["git", "-C", ROOT, "rev-parse", "--git-path", "index"], check=True, capture_output=True, text=True).stdout.strip()
+    shutil.copyfile(ROOT / index, state / "index")
+    tree = Tree(ROOT, state, refresh=False)
+    tree.git("add", "--update")
+    tree.git("add", "native/scripts", "native/ci")
+    return Tree(ROOT, state, refresh=False)
 
 
 class HostedGpuRuns(unittest.TestCase):
@@ -64,38 +84,31 @@ class HostedGpuRuns(unittest.TestCase):
 
 
 class Trees(unittest.TestCase):
-    """A small repository. Each test puts back what it changes."""
+    """A small repository for each test, so that they can run at the same time."""
 
-    @classmethod
-    def setUpClass(cls):
+    def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="native-gate-")
-        cls.addClassCleanup(folder.cleanup)
-        cls.root = Path(folder.name).resolve()
-        cls.state = cls.root / "out/gate"
-        cls.git("init", "-q")
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.state = self.root / "out/gate"
+        self.git("init", "-q")
         for name, text in {".gitignore": "out/\n*.log\n", "kept.txt": "kept\n", "script.sh": "exit 0\n"}.items():
-            (cls.root / name).write_text(text)
-        cls.git("add", "-A")
-        cls.git("commit", "-q", "-m", "base")
+            (self.root / name).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "base")
 
-    @classmethod
-    def git(cls, *arguments):
+    def git(self, *arguments):
         identity = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
                     "-c", "core.hooksPath=/dev/null")
-        return subprocess.run(["git", "-C", str(cls.root), *identity, *arguments], check=True, capture_output=True,
+        return subprocess.run(["git", "-C", str(self.root), *identity, *arguments], check=True, capture_output=True,
                               text=True).stdout.strip()
-
-    def tearDown(self):
-        self.git("reset", "-q", "--hard")
-        self.git("clean", "-fdq")
 
     def changed(self):
         return Tree(self.root, self.state).changed_since("HEAD")
 
     def test_counts_every_kind_of_change_whatever_the_settings_of_the_user(self):
-        for name, value, back in (("status.showUntrackedFiles", "no", "normal"), ("core.fileMode", "false", "true")):
+        for name, value in (("status.showUntrackedFiles", "no"), ("core.fileMode", "false")):
             self.git("config", name, value)
-            self.addCleanup(self.git, "config", name, back)
         self.assertEqual(self.changed(), set())
         (self.root / "new").mkdir()
         (self.root / "new/source.cpp").write_text("int broken\n")
@@ -274,9 +287,8 @@ class LintTests(unittest.TestCase):
             "native/tests/fixtures/tiles/tiles.trace": "test_native_ci",
             "KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj": "test_native_ci",
             "native/managed/NativeGpuApi.cs": "test_native_abi", "native/managed/KhaozNative.Gpu.g.cs": "test_native_abi"}
-        read = [ROOT / path for path in (WORKFLOW, *rows)] + [
-            path for folder in ("native/scripts", "native/ci") for path in (ROOT / folder).rglob("*") if path.is_file()]
-        texts = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8", errors="replace") for path in read}
+        whole = repository()
+        texts = whole.texts([path for path in whole.files if path in (WORKFLOW, *rows) or path.startswith(("native/scripts/", "native/ci/"))])
         tree = mock.Mock(files=dict.fromkeys(texts, "content"), texts=lambda paths: {path: texts[path] for path in paths if path in texts})
         for path, test in rows.items():
             with self.subTest(path):
@@ -309,14 +321,12 @@ class Compilers(unittest.TestCase):
 class MacSources(unittest.TestCase):
     def test_hold_all_that_a_build_file_names_for_a_mac_alone(self):
         """The real build files. A new one that the rule misses would be linted nowhere."""
-        listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "native"], check=True, capture_output=True, text=True).stdout.splitlines()
-        own = [path for path in listed if "/third_party/" not in path]
+        tree = repository()
+        own = [path for path in tree.files if path.startswith("native/") and "/third_party/" not in path]
         for_mac, for_all, folders = set(), set(), set()
-        for path in own:
-            if not path.endswith(("CMakeLists.txt", ".cmake")):
-                continue
+        for path, text in tree.texts([path for path in own if path.endswith(("CMakeLists.txt", ".cmake"))]).items():
             blocks = []
-            for line in map(str.strip, (ROOT / path).read_text(encoding="utf-8").splitlines()):
+            for line in map(str.strip, text.splitlines()):
                 asks = bool(re.match(r"(else)?if\s*\(.*\bAPPLE\b", line)) and "NOT APPLE" not in line
                 if re.match(r"if\s*\(", line):
                     blocks.append(asks)
@@ -331,10 +341,7 @@ class MacSources(unittest.TestCase):
                   or path.startswith(tuple(folders)) and path.endswith((".cpp", ".mm"))}
         self.assertGreater(len(folders), 0)
         self.assertGreater(len(for_mac - for_all), 10)
-        gate = mock.Mock()
-        gate.tree.files = dict.fromkeys(listed)
-        gate.tree.texts = lambda paths: {path: (ROOT / path).read_text(encoding="utf-8", errors="replace") for path in paths}
-        self.assertEqual(wanted - mac_sources(gate), set())
+        self.assertEqual(wanted - mac_sources(SimpleNamespace(tree=tree)), set())
 
 
 class Writers(unittest.TestCase):
@@ -425,6 +432,11 @@ class Writers(unittest.TestCase):
                 break
             time.sleep(0.02)
         self.assertTrue((folder / "done").exists())
+
+
+def load_tests(loader, tests, _):
+    others = [group for group in tests if not any(isinstance(test, Trees) for test in group)]
+    return unittest.TestSuite([SideBySide(loader.loadTestsFromTestCase(Trees)), *others])
 
 
 if __name__ == "__main__":

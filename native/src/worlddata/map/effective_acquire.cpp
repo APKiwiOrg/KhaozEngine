@@ -13,7 +13,7 @@ namespace {
 class posed_window final : public acquisition_window {
   public:
     posed_window(acquisition_identity expected, std::span<const effective_record_pose> poses,
-                 std::span<const space_storey> storeys, std::span<const effective_patch_input> patches) noexcept
+                 std::span<const space_storey> storeys, effective_patch_rows patches) noexcept
         : expected_(expected), poses_(poses), storeys_(storeys), patches_(patches) {}
 
     void validate_identity(acquisition_identity actual) const override {
@@ -43,16 +43,28 @@ class posed_window final : public acquisition_window {
     }
 
     const held_record_ids* held(patch_key_view key) const noexcept override {
-        const auto at = std::ranges::lower_bound(patches_, key, surface_detail::key_less{},
-                                                 [](const auto& row) { return row.patch->data().key; });
-        return at != patches_.end() && at->patch->data().key == key ? at->held : nullptr;
+        const auto* row = row_of(key);
+        return row ? row->held : nullptr;
+    }
+
+    bool holds_whole(patch_key_view key) const noexcept override {
+        if (!patches_.of_scene)
+            return true;
+        const auto* row = row_of(key);
+        return row && !row->held;
     }
 
   private:
+    const effective_patch_input* row_of(patch_key_view key) const noexcept {
+        const auto at = std::ranges::lower_bound(patches_.rows, key, surface_detail::key_less{},
+                                                 [](const auto& row) { return row.patch->data().key; });
+        return at != patches_.rows.end() && at->patch->data().key == key ? &*at : nullptr;
+    }
+
     acquisition_identity expected_;
     std::span<const effective_record_pose> poses_;
     std::span<const space_storey> storeys_;
-    std::span<const effective_patch_input> patches_;
+    effective_patch_rows patches_;
 };
 
 template <typename Source>
@@ -87,7 +99,7 @@ scoped_acquisition_result acquire_effective(const composed_source& source, const
 scoped_acquisition_result acquire_effective(acquisition_source& session, const acquisition_request& request,
                                             acquisition_identity expected, std::span<const effective_record_pose> poses,
                                             std::span<const space_storey> storeys,
-                                            std::span<const effective_patch_input> patches) noexcept {
+                                            effective_patch_rows patches) noexcept {
     auto effective = request;
     if (request.query_policy_version >= 1 && request.build_policy_version >= 1) {
         effective.query_policy_version = 2;

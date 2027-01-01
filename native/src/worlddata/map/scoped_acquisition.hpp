@@ -61,6 +61,8 @@ struct acquisition_request {
     std::int32_t build_policy_version = 1;
     scene_acquisition_admission::workspace* scene_workspace = nullptr;
     std::shared_ptr<const void> pinned_text{};
+    /// The window needs cells and heights alone, so it takes in no record.
+    bool ground_alone = false;
 };
 
 class acquisition_window;

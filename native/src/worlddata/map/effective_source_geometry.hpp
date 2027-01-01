@@ -22,6 +22,10 @@ struct effective_record_extent {
     membership_rect bounds;
 };
 
+/// The ground under a patch whose surface stands under this pose.
+[[nodiscard]] membership_rect patch_extent(const fp::FpScope& scope, const ground_frame& frame,
+                                           std::optional<space_pose> pose, const surface_patch_view& patch);
+
 /// The ground under the ring of a room that stands under this pose.
 [[nodiscard]] std::optional<membership_rect> ring_extent(const fp::FpScope& scope, const topology_record& ring,
                                                          std::optional<space_pose> pose);

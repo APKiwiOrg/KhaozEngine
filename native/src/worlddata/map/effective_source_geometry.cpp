@@ -87,8 +87,6 @@ cell_polygon effective_source_geometry::cell(patch_key_view key, std::int32_t in
 
 membership_rect effective_source_geometry::patch(const surface_patch_view& patch) const {
     const auto& rectangle = patch.rectangle;
-    surface_slot_rect cells{};
-    require(patch_cells(patch, cells));
     const auto& surface = surface_(patch.key.surface_id);
     const auto pose = surface.pose ? std::optional(pose_of(*surface.pose)) : std::nullopt;
     for (std::int32_t z = 0; z < rectangle.depth; ++z) {
@@ -108,13 +106,7 @@ membership_rect effective_source_geometry::patch(const surface_patch_view& patch
                            .cell_z(z));
         }
     }
-    bounds_accumulator bounds;
-    for (const auto address : {lattice_address{cells.min_x, cells.min_z, 1},
-                               {cells.max_x, cells.min_z, 1},
-                               {cells.max_x, cells.max_z, 1},
-                               {cells.min_x, cells.max_z, 1}})
-        bounds.add(lattice_value(surface_vertex(scope_, surface.ground.frame, pose ? &*pose : nullptr, address)));
-    return bounds.bounds().value_or(membership_rect{});
+    return patch_extent(scope_, surface.ground.frame, surface.pose, patch);
 }
 
 membership_rect effective_source_geometry::prism(const prism_domain& value, std::string_view id) const {
@@ -173,6 +165,20 @@ std::optional<membership_rect> effective_source_geometry::record(const topology_
             return bounds.bounds();
         },
         row.value);
+}
+
+membership_rect patch_extent(const fp::FpScope& scope, const ground_frame& frame, std::optional<space_pose> pose,
+                             const surface_patch_view& patch) {
+    surface_slot_rect cells{};
+    require(patch_cells(patch, cells));
+    const auto stands = pose ? std::optional(pose_of(*pose)) : std::nullopt;
+    bounds_accumulator bounds;
+    for (const auto address : {lattice_address{cells.min_x, cells.min_z, 1},
+                               {cells.max_x, cells.min_z, 1},
+                               {cells.max_x, cells.max_z, 1},
+                               {cells.min_x, cells.max_z, 1}})
+        bounds.add(lattice_value(surface_vertex(scope, frame, stands ? &*stands : nullptr, address)));
+    return bounds.bounds().value_or(membership_rect{});
 }
 
 std::optional<membership_rect> ring_extent(const fp::FpScope& scope, const topology_record& ring,

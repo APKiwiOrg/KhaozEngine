@@ -352,7 +352,7 @@ void acquisition_run::run(const acquisition_request& request, const acquisition_
     window_ = &window;
     try {
         discover();
-        window_expansion expansion(*facts_, view.scope, window, *this);
+        window_expansion expansion(*facts_, request, window, *this);
         for (const auto key : reserved_)
             expansion.found(key);
         expansion.run();

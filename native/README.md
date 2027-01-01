@@ -4767,9 +4767,17 @@ chooses the records: a patch that the window meets gives all of them and asks wh
 other patch gives only what the window needs. Such a patch is `space_patch_read::aside`. Its payload is
 whole, `map_effective_view::holds` tells which of its records count, and the terrain mesh takes its paint
 for the fade and none of its faces. A scene keeps the same list for each patch that no window held whole
-(`scene_native_patch::held`), and its views give only the records in it. All stored records keep their pose. A patch with
-a list is read again as a whole when it stores a ring over the scene (`scene_native_ground`). The acquisition captures the surfaces used by geometry and follows
-paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
+(`scene_native_patch::held`), and its views give only the records in it. All stored records keep their pose.
+
+Before a scene reads anything, [`scene_ground_search`](src/worlddata/map/scene_ground_search.hpp) asks the index of the
+scene for every patch that one of its windows will find, by the rule of the search that finds it: the main window, the
+two metres around each seat on the ground, and the windows of plants. So each patch that a view meets is whole. A patch
+with a list is read again when it stores a ring over the scene (`scene_native_ground`). A view that meets a patch which
+its scene did not read whole is incomplete with `unloaded` (`acquisition_window::holds_whole`). The window over painted
+buildings asks for cells and heights alone (`acquisition_request::ground_alone`). A list of names is charged before it
+is made and stays charged in the inventory of the product that keeps it (`held_bytes`).
+
+The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
 An unposed footprint skips cells outside the exact touching range when every corner of its slot is
 representable. The remaining cells still pass the exact interior overlap test.

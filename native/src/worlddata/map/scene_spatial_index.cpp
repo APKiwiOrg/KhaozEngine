@@ -10,12 +10,13 @@
 #include <iterator>
 
 namespace khaoz::worlddata::map {
-namespace {
 
 bool touches(scene_box left, scene_box right) noexcept {
     return left.min_x <= right.max_x && left.max_x >= right.min_x && left.min_z <= right.max_z &&
            left.max_z >= right.min_z;
 }
+
+namespace {
 
 double centre(scene_box box, std::size_t axis) noexcept {
     return axis == 0 ? box.min_x / 2 + box.max_x / 2 : box.min_z / 2 + box.max_z / 2;

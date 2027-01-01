@@ -103,8 +103,12 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
     void Whole(MapPatchKey key, int depth)
     {
         facts.SetAside(key, false);
+        if (scope.GroundAlone) return;
+        // A scene reads what its windows find before it opens them. Any other patch lacks the ground that its records name.
+        if (facts.Status(key) == MapPatchStatus.Present && context?.HoldsWhole(key) == false) facts.AddUnavailable("patch", key, MapPatchStatus.Unloaded);
         if (facts.OwnedPatch(key) is { } patch)
             foreach (MapTopologyRecord record in InOrder(patch)) Give(new(record.Id, key), record, depth);
+        // Nothing touches an empty slot, and what touches a patch that is not here is not known.
         if (facts.Status(key) != MapPatchStatus.Present) return;
         foreach (MapRecordRef reference in reader.Incidents(key) ?? []) Schedule(reference, depth + 1);
     }
@@ -168,7 +172,10 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
             throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "invalid acquired record reference")
             { Patch = reference?.Anchor, RecordId = reference?.Id, FieldPath = reference is null ? "reference" : nameof(reference.Id) };
         MapAcquiredFacts.ValidateKey(reference.Anchor);
-        if (_scheduled.Add(reference)) _pending.Add(new(reference, depth));
+        if (_scheduled.Contains(reference)) return;
+        Scene.MapSceneAdmission.Current?.ReserveBytes(96);
+        _scheduled.Add(reference);
+        _pending.Add(new(reference, depth));
     }
 
     readonly record struct Need(MapRecordRef Reference, int Depth) : IComparable<Need>

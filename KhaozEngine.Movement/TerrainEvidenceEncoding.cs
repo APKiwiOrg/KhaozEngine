@@ -9,9 +9,9 @@ internal static class TerrainEvidenceEncoding
     internal const ushort VersionedFlag = 1;
 
     /// <summary>Drifted evidence: installed addresses, audited drift, authored triangles and canonical raw keys beside the represented data.</summary>
-    internal const byte Drifted = 5;
+    internal const byte Drifted = 6;
 }
 
 /// <summary>A versioned evidence block this engine does not read.</summary>
 internal sealed class TerrainEvidenceEncodingException(byte encoding)
-    : NotSupportedException($"Terrain evidence encoding {encoding} is not supported. This engine reads encoding 5.");
+    : NotSupportedException($"Terrain evidence encoding {encoding} is not supported. This engine reads encoding {TerrainEvidenceEncoding.Drifted}.");

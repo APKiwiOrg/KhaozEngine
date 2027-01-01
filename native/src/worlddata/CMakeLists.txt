@@ -2006,6 +2006,8 @@ if(BUILD_TESTING)
         --test-suite=map_window_oracle_seeds)
     khaoz_add_doctest(worlddata.MapWindowOracleSeamStair 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_seam_stair)
+    khaoz_add_doctest(worlddata.MapWindowOracleFilters 3 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_filters)
     khaoz_add_doctest(worlddata.MapWindowOracleDegenerate 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_degenerate)
     khaoz_add_doctest(worlddata.MapWindowOracleCarrierControls 1 TARGET khaoz_native_map_seed_tests
@@ -2048,7 +2050,9 @@ if(BUILD_TESTING)
         PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWindowOracle worlddata.MapWindowOracleSeeds worlddata.MapWindowOracleMixed
         worlddata.MapWindowOracleMovedWalls worlddata.MapWindowOracleUnreadWalls
-        worlddata.MapWindowOracleLongStairs worlddata.MapWindowOraclePorches worlddata.MapWindowOracleSoftOutline worlddata.MapWindowOraclePresence worlddata.MapWindowOraclePlacedGeometry worlddata.MapWindowOracleCarrierControls worlddata.MapWindowOracleSeamStair worlddata.MapWindowOracleDegenerate
+        worlddata.MapWindowOracleLongStairs worlddata.MapWindowOraclePorches worlddata.MapWindowOracleSoftOutline
+        worlddata.MapWindowOraclePresence worlddata.MapWindowOraclePlacedGeometry worlddata.MapWindowOracleCarrierControls
+        worlddata.MapWindowOracleSeamStair worlddata.MapWindowOracleDegenerate worlddata.MapWindowOracleFilters
         worlddata.MapWindowOracleFarMask worlddata.MapWindowOraclePaintedPlants worlddata.MapWindowOraclePaintInside
         worlddata.MapWindowOraclePaintOutside worlddata.MapWindowOraclePaintBuilding worlddata.MapWindowOraclePaintEdge PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture fine-ring rim-wall rim-chain rim-chain-turned rim-seat rim-ground paint-gap far-mask paint-plant-gap paint-edge-gap paint-rounded-cut paint-distant-plants)

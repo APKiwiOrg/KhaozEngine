@@ -24,8 +24,8 @@ slot origin. Its lower and upper surfaces and bound patches are needed only for 
 touch the physical window, including a shared edge. The check walks posed cells and bound patch
 corners from the complete map. A room's parent and alias name records. Its wall, portal and link
 lists describe incidence rather than additional records that the room acquires.
-The check also acquires the same window for each surface role alone. The filtered records must
-appear in the all-role answer with the same anchors, poses, payloads and resolved dependencies.
+The check also acquires the same window for each requested surface role alone. The filtered records
+must appear in the combined answer with the same anchors, poses, payloads and resolved dependencies.
 These checks run on both acquisition paths before the product comparison.
 
 Before comparing the two final views, check independently which raw wall strips, links, room
@@ -72,9 +72,10 @@ refusal signatures separately. Other differences still fail the run.
 
 A terrain comparison checks the area that each mesh draws inside the physical window against
 the ground partitions that carry a drawable material. A cut with no triangles fails when a
-drawable partition covers part of the window. For a terrain window without a height or room filter,
-the raw inventory also requires any patch with a present ground cell of positive area inside the
-window to be held as ground in both views. Partitions with neither a base material nor a
+drawable partition covers part of the window. The raw inventory also requires patches with present ground
+cells of positive area inside a terrain window. The check uses the requested roles, authored patch height
+range and space associations. Terrain and rooms both acquire topology. A rooms-only query still needs its
+wall records, and a terrain-only query still needs its footprints. Partitions with neither a base material nor a
 covering overlay account for material-hidden ground. The suites report cut checks and nonempty cuts. A partial cut also fails when a drawable face loses
 area beyond the rounding bound from its local vertex coordinates.
 

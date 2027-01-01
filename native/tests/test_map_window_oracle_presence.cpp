@@ -179,3 +179,33 @@ TEST_CASE("points and short lines inside authored cells retain their records" *
     check("point-in-footprint", footprint, make_map(0).document);
     check("point-in-ring", opening, make_carried_stair_map(stair_carrier::ring, false));
 }
+
+TEST_CASE("height and role filters still require eligible authored ground" *
+          doctest::test_suite("map_window_oracle_filters")) {
+    auto scope = scope_for(2, 2, 2.25F, 2.25F, scene_channels::terrain);
+    constexpr std::array roles{surface_role::support_floor};
+    scope.surfaces.roles = roles;
+    scope.surfaces.min_y = .125F;
+    scope.surfaces.max_y = .5F;
+    const auto answer = compare_presence(make_slanted_soft_map(false), {"height-and-role-ground", 0, scope});
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+    if (!export_only())
+        CHECK(answer.cut.narrow_triangles > 0);
+}
+
+TEST_CASE("a rooms query retains the wall that crosses it" * doctest::test_suite("map_window_oracle_filters")) {
+    const auto generated = make_map(static_cast<std::uint32_t>(map_kind::far_wall));
+    const auto wall = generated.borders.front();
+    const auto scope = scope_for(wall.x + .25F, -.25F, wall.x + .75F, .25F, scene_channels::rooms);
+    const auto answer = compare_presence(generated.document, {"wall-in-rooms-query", 0, scope}, generated.assets);
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+}
+
+TEST_CASE("a terrain query retains the footprint on a requested space" *
+          doctest::test_suite("map_window_oracle_filters")) {
+    constexpr std::array<std::string_view, 1> spaces{"outdoor"};
+    auto scope = scope_for(-63.75F, -63.75F, -63.25F, -63.25F, scene_channels::terrain);
+    scope.surfaces.space_ids = std::span(spaces);
+    const auto answer = compare_presence(make_map(0).document, {"space-filtered-footprint", 0, scope});
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+}

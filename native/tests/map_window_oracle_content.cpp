@@ -352,6 +352,70 @@ bool holds_ground(const map_effective_view& view, patch_key_view key) {
     return read && !read->aside && read->status == surface_patch_status::present && read->payload;
 }
 
+bool in_height_range(const effective_surface& floor, const surface_patch_view& patch, const space_scope& query) {
+    if (!query.min_y && !query.max_y)
+        return true;
+    if (patch.heights.empty())
+        return false;
+    const auto levels = std::ranges::minmax(patch.heights);
+    const khaoz::fp::FpScope fp;
+    const auto transform = pose_for(floor.pose);
+    const auto height = [&](std::int32_t units) -> std::optional<exact_value> {
+        exact_value local, metres;
+        if (exact_value::make(units, 1, local) != exact_status::ok ||
+            frame_metres(floor.ground.frame, local, metres) != exact_status::ok)
+            return std::nullopt;
+        if (!transform)
+            return metres;
+        const auto world = transform->point(fp, {{}, metres, {}});
+        if (const auto* point = std::get_if<exact_point>(&world))
+            return point->y;
+        return std::nullopt;
+    };
+    const auto low = height(levels.min);
+    const auto high = height(levels.max);
+    if (!low || !high)
+        return false;
+    exact_value bound;
+    if (query.min_y && exact_value::from_single(*query.min_y, bound) == exact_status::ok && *high < bound)
+        return false;
+    if (query.max_y && exact_value::from_single(*query.max_y, bound) == exact_status::ok && *low > bound)
+        return false;
+    return true;
+}
+
+bool in_requested_space(const effective_surface& floor, const surface_patch_view& patch,
+                        const map_effective_view& inventory) {
+    if (!inventory.scope.space_ids)
+        return true;
+    const auto spaces = *inventory.scope.space_ids;
+    const auto asks = [&](std::string_view id) { return std::ranges::find(spaces, id) != spaces.end(); };
+    if (floor.indoor && asks(floor.indoor->parent_space.id))
+        return true;
+    for (const auto& row : patch.records) {
+        if (std::holds_alternative<space_record>(row.value) && asks(row.id))
+            return true;
+        if (const auto* footprint = std::get_if<space_footprint>(&row.value); footprint && asks(footprint->space.id))
+            return true;
+        if (const auto* prism = std::get_if<prism_domain>(&row.value);
+            prism && (asks(prism->space.id) || asks(prism->parent.id)))
+            return true;
+        if (const auto* portal = std::get_if<cave_portal>(&row.value);
+            portal && (asks(portal->from_space.id) || asks(portal->to_space.id)))
+            return true;
+        if (const auto* link = std::get_if<vertical_link>(&row.value);
+            link && (asks(link->upper_space.id) || asks(link->lower_space.id)))
+            return true;
+    }
+    for (const auto& reading : inventory.records) {
+        const auto row = inventory.record(reading.reference);
+        const auto* footprint = row.record ? std::get_if<space_footprint>(&row.record->value) : nullptr;
+        if (footprint && footprint->lattice == patch.key && asks(footprint->space.id))
+            return true;
+    }
+    return false;
+}
+
 void require_authored_ground(std::ostringstream& errors, window_geometry& window, const authored_topology& raw,
                              const map_effective_view& narrow, const map_effective_view& whole,
                              std::vector<ground_cell_faces>& required) {
@@ -365,6 +429,8 @@ void require_authored_ground(std::ostringstream& errors, window_geometry& window
             std::ranges::find(inventory.scope.roles, role) == inventory.scope.roles.end())
             continue;
         const auto patch = row.payload->data();
+        if (!in_height_range(*floor, patch, inventory.scope) || !in_requested_space(*floor, patch, inventory))
+            continue;
         const auto cells = window.ground_cells(*floor, patch);
         if (cells.empty())
             continue;
@@ -440,9 +506,8 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
         return (static_cast<unsigned>(scope.channels) & static_cast<unsigned>(channel)) != 0;
     };
     solid_topology_check result;
-    const bool walls = asks(scene_channels::terrain);
-    const bool rooms = asks(scene_channels::rooms) || asks(scene_channels::water);
-    if (!walls && !rooms)
+    const bool draws_terrain = asks(scene_channels::terrain);
+    if (!draws_terrain && !asks(scene_channels::rooms) && !asks(scene_channels::water))
         return result;
     const auto whole_context = whole.product().context().source();
     const authored_topology raw(whole_context, scope.surfaces);
@@ -452,7 +517,7 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
     const auto& inventory = raw.view();
     window_geometry window(scope.surfaces);
     std::ostringstream ground_errors;
-    if (walls && !scope.surfaces.min_y && !scope.surfaces.max_y && !scope.surfaces.space_ids)
+    if (draws_terrain)
         require_authored_ground(ground_errors, window, raw, narrow_view, whole_view, result.ground);
     result.missing = ground_errors.str();
     for (const auto& row : inventory.records) {
@@ -460,15 +525,21 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
         if (!found.record)
             continue;
         const auto& record = *found.record;
-        if ((std::holds_alternative<wall_strip>(record.value) && !walls) ||
-            ((std::holds_alternative<prism_domain>(record.value) ||
-              std::holds_alternative<space_footprint>(record.value)) &&
-             !rooms))
-            continue;
+        const auto* ground = inventory.surface(row.reference.anchor.surface_id);
+        const auto* patch = inventory.read(row.reference.anchor);
+        if (ground && patch) {
+            const auto selected_role = static_cast<surface_role>(ground->ground.role);
+            const auto roles = scope.surfaces.roles;
+            if (std::ranges::find(roles, selected_role) == roles.end() ||
+                !in_height_range(*ground, patch->payload->data(), scope.surfaces) ||
+                !in_requested_space(*ground, patch->payload->data(), inventory))
+                continue;
+        }
+
         const bool in_narrow = narrow_view.record_witness(record.id) != nullptr;
         const bool in_whole = whole_view.record_witness(record.id) != nullptr;
         const bool wall = std::holds_alternative<wall_strip>(record.value);
-        if (in_narrow && in_whole && !wall)
+        if (in_narrow && in_whole && (!draws_terrain || !wall))
             continue;
         const auto* owner = prefab_for_record(root, record.id);
         if (!record_geometry_hits(window, inventory, row, record))

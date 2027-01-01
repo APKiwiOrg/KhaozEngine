@@ -407,7 +407,7 @@ std::string record_contract_errors(const open_map& map, const std::shared_ptr<co
                                    acquisition acquire, const effective_source_input* atlas) {
     std::ostringstream errors;
     check_closed(errors, answer, atlas);
-    for (const auto& role : oracle_roles) {
+    for (const auto& role : scope.surfaces.roles) {
         auto filtered = scope;
         filtered.surfaces.roles = std::span(&role, 1);
         const auto subset = acquire(map, source, filtered);

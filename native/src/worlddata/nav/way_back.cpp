@@ -198,12 +198,10 @@ template <class Ground> uint32_t way_back_request<Ground>::choose_stand() noexce
     if (ground_->waits())
         return 0;
     last_ = chosen_;
-    if (std::isfinite(best)) {
-        standing_.restart(resting_);
-        stage_ = stage::stand;
-    } else {
+    if (std::isfinite(best))
+        begin_line();
+    else
         begin_choice();
-    }
     return 1;
 }
 
@@ -211,12 +209,10 @@ template <class Ground> uint32_t way_back_request<Ground>::step_stand(uint32_t c
     const auto taken = standing_.step(columns);
     if (standing_.next() != operation::done)
         return taken;
-    if (standing_.result() == stand_) {
-        sweep_.restart({feet_, resting_});
+    if (standing_.result() == stand_)
         stage_ = stage::way;
-    } else {
+    else
         begin_choice();
-    }
     return taken;
 }
 
@@ -225,13 +221,15 @@ template <class Ground> uint32_t way_back_request<Ground>::step_way(uint32_t col
     if (sweep_.next() != operation::done)
         return taken;
     if (sweep_.accepted())
-        begin_line();
+        finish(stand_);
     else
         begin_choice();
     return taken;
 }
 
+// The columns on the line cost far less than the two footprints, and rule out most stands of another level.
 template <class Ground> void way_back_request<Ground>::begin_line() noexcept {
+    sweep_.restart({feet_, resting_});
     at_ = from_;
     x_.start(at_.x, chosen_.x, feet_.x, resting_.x, axes_.x);
     z_.start(at_.z, chosen_.z, feet_.z, resting_.z, axes_.z);
@@ -267,7 +265,8 @@ template <class Ground> uint32_t way_back_request<Ground>::step_line() noexcept 
         if (!stepped || (there && nearest_surface(crossed, resting_.y) != floor_)) {
             begin_choice();
         } else if (there) {
-            finish(stand_);
+            standing_.restart(resting_);
+            stage_ = stage::stand;
         } else if (stand) {
             cross();
         } else {

@@ -196,11 +196,12 @@ bool footprint_request<Columns>::is_hole(const typename Columns::column& column)
 template <class Columns>
 std::optional<double> footprint_request<Columns>::floor_near(const typename Columns::column& column,
                                                              double height) const noexcept {
+    const double low = minimum(sweep_.from.y, sweep_.to.y);
+    const double high = maximum(sweep_.from.y, sweep_.to.y);
     std::optional<double> nearest;
     for (std::size_t i = 0; i < column.size(); ++i) {
         const double floor = column.height(i);
-        if (fits(column.surface(i), low_y_, high_y_) &&
-            (!nearest || std::abs(floor - height) < std::abs(*nearest - height)))
+        if (fits(column.surface(i), low, high) && (!nearest || std::abs(floor - height) < std::abs(*nearest - height)))
             nearest = floor;
     }
     return nearest;

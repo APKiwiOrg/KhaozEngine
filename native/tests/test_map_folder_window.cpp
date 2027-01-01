@@ -213,7 +213,7 @@ void compare_window(const both_formats& map, const ground_box& box, compared_win
 /// names.
 std::set<std::string> files_of_window(const std::filesystem::path& folder,
                                       const std::shared_ptr<const verified_assets>& models, const ground_box& box) {
-    const auto scope = scope_of(box, static_cast<scene_channels>(47));
+    const auto scope = scope_of(box, scene_channels::all);
     struct answer {
         std::vector<std::string> lines;
         read_files files;
@@ -1191,7 +1191,7 @@ TEST_CASE("asking a map folder again for the same place takes no more memory" *
         const auto source = map.ten();
         const auto ask = [&] {
             static_cast<void>(
-                discover_scene(scene_manifest{}, source, scope_of({-8, -8, 48, 48}, static_cast<scene_channels>(47))));
+                discover_scene(scene_manifest{}, source, scope_of({-8, -8, 48, 48}, scene_channels::all)));
             return source->held_bytes();
         };
         const auto first = ask();

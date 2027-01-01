@@ -78,7 +78,7 @@ class scene_generation final : public scene_source {
     [[nodiscard]] const scene_roofs& map_roofs() const noexcept override { return contents_.roofs; }
     [[nodiscard]] const scene_foliage_metadata& foliage_metadata() const noexcept override { return foliage_; }
     [[nodiscard]] std::optional<scene_chunk> chunk(std::string_view id) const override;
-    [[nodiscard]] const foliage::foliage_pack_source* foliage_source() const noexcept override {
+    [[nodiscard]] const foliage::density_source* foliage_source() const noexcept override {
         return foliage_source_.get();
     }
 
@@ -99,7 +99,7 @@ class scene_generation final : public scene_source {
     std::shared_ptr<const map_lease> lease_;
     std::shared_ptr<const stored_ground> ground_;
     std::shared_ptr<const verified_assets> assets_;
-    std::shared_ptr<const foliage::foliage_pack_source> foliage_source_;
+    std::shared_ptr<const foliage::density_source> foliage_source_;
     scene_scan_limits limits_;
     scene_scan_work work_;
     std::optional<scene_surface_metadata> surface_metadata_;

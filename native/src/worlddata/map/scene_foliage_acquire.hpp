@@ -1,6 +1,6 @@
 #pragma once
 
-#include "foliage_pack_source.hpp"
+#include "foliage_density_source.hpp"
 #include "scene_demand.hpp"
 
 namespace khaoz::worlddata::map {

@@ -70,6 +70,8 @@ class folder_squares {
     /// Reads the plants that can stand in a window. Plants of this reach stand there although their root is outside. A
     /// reach that is negative or not a number is out_of_range.
     [[nodiscard]] std::optional<folder_failure> load_plants(const square_window& window, float reach) noexcept;
+    /// Reads the plants of one layer in one region, when it has any.
+    [[nodiscard]] std::optional<folder_failure> load_plants_of(square_place region, std::int32_t layer) noexcept;
 
     [[nodiscard]] square_state state(square_place square) const noexcept;
     /// Nothing for a square that nobody has loaded.
@@ -90,7 +92,8 @@ class folder_squares {
     [[nodiscard]] const reach_page* reach_of(square_place square);
     /// Visits every square of a window that has a row in its region.
     template <typename Visit> void each_square(const square_window& window, const Visit& visit);
-    void read_plants(loaded_region& region, const settings_layer& layer, const file_ref& file);
+    /// Reads the file that the page of the region names for a layer, when it names one.
+    void read_plants(loaded_region& region, const settings_layer& layer);
     void check_numbers() const;
     [[nodiscard]] const row_form& form();
 

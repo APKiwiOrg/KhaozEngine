@@ -137,6 +137,7 @@ void not_loaded::add(const not_loaded& other) {
     squares.insert(squares.end(), other.squares.begin(), other.squares.end());
     reach.insert(reach.end(), other.reach.begin(), other.reach.end());
     names.insert(names.end(), other.names.begin(), other.names.end());
+    plants.insert(plants.end(), other.plants.begin(), other.plants.end());
 }
 
 square_window squares_touched(const scene_box& box) noexcept {

@@ -252,7 +252,7 @@ TEST_CASE("a building and an object that end on a border are found behind it") {
             for (const double steps : {0.0, 0.5, 2.0, 4.0, 64.0}) {
                 CAPTURE(steps);
                 const auto from = border + steps / pose_quantum;
-                const auto taken = windows.choice({from, -34, from + 10, -30}, all_but_plants);
+                const auto taken = windows.choice({from, -34, from + 10, -30}, scene_channels::all);
                 CHECK((steps != 0 ||
                        taken.find(building ? "owner Prefab:tower\n" : "owner Placement:edge\n") != std::string::npos));
             }
@@ -451,7 +451,7 @@ TEST_CASE("a floor without cells looks for the ground that it paints where forma
         tally counts;
         compare_map(map, counts, 3);
         CHECK(counts.with_buildings > 0);
-        const auto scope = scope_of({25, -27, 26, -26}, all_but_plants);
+        const auto scope = scope_of({25, -27, 26, -26}, scene_channels::all);
         const auto nine = discover_scene(*map.map, map.nine, scope);
         CHECK(choice_of(discover_scene(scene_manifest{}, map.ten(), scope)) == choice_of(nine));
         CHECK((choice_of(nine).find("patch plaza") != std::string::npos) == is_taken);

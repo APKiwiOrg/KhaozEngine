@@ -25,6 +25,12 @@ constexpr auto patch_parts =
 constexpr auto thing_parts = square_parts(square_part::solid) | square_part::water | square_part::rooms |
                              square_part::looks | square_part::lights | square_part::game;
 
+/// The plant file of one layer in one region.
+struct plants_place {
+    square_place region;
+    std::int32_t layer;
+};
+
 /// What has to be read before a question has an answer. It is never the answer "nothing there".
 struct not_loaded {
     std::vector<square_place> squares{};
@@ -32,8 +38,12 @@ struct not_loaded {
     std::vector<square_place> reach{};
     /// Plain names whose squares nobody has looked up.
     std::vector<std::string> names{};
+    /// Layers of which nobody has read the plants in a region.
+    std::vector<plants_place> plants{};
 
-    [[nodiscard]] bool any() const noexcept { return !squares.empty() || !reach.empty() || !names.empty(); }
+    [[nodiscard]] bool any() const noexcept {
+        return !squares.empty() || !reach.empty() || !names.empty() || !plants.empty();
+    }
     [[nodiscard]] std::size_t places() const noexcept { return squares.size() + reach.size(); }
     /// Takes over everything that another question waits for.
     void add(const not_loaded& other);

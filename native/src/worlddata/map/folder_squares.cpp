@@ -296,7 +296,11 @@ std::optional<folder_failure> folder_squares::load_touched(const square_window& 
     });
 }
 
-void folder_squares::read_plants(loaded_region& region, const settings_layer& layer, const file_ref& file) {
+void folder_squares::read_plants(loaded_region& region, const settings_layer& layer) {
+    const auto named = std::ranges::find(region.page.plants, layer.number, &numbered_file::n);
+    if (named == region.page.plants.end())
+        return;
+    const auto& file = named->file;
     using layer_plants = loaded_region::layer_plants;
     const auto at = std::ranges::lower_bound(region.plants, layer.number, {}, &layer_plants::layer);
     if (at != region.plants.end() && at->layer == layer.number)
@@ -340,11 +344,23 @@ std::optional<folder_failure> folder_squares::load_plants(const square_window& w
                     continue;
                 if (region->damage)
                     return region->damage;
-                const auto file = std::ranges::find(region->page.plants, layer.number, &numbered_file::n);
-                if (file != region->page.plants.end())
-                    read_plants(*region, layer, file->file);
+                read_plants(*region, layer);
             }
         }
+        return std::nullopt;
+    });
+}
+
+std::optional<folder_failure> folder_squares::load_plants_of(square_place region, std::int32_t layer) noexcept {
+    return failure_of([&]() -> std::optional<folder_failure> {
+        const auto& layers = map_.settings().layers();
+        const auto row = std::ranges::find(layers, layer, &settings_layer::number);
+        auto* loaded = row != layers.end() ? region_at(region) : nullptr;
+        if (loaded == nullptr)
+            return std::nullopt;
+        if (loaded->damage)
+            return loaded->damage;
+        read_plants(*loaded, *row);
         return std::nullopt;
     });
 }

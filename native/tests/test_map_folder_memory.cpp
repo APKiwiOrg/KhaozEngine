@@ -566,7 +566,7 @@ TEST_CASE("the buildings and objects of a window charge what they take") {
         std::shared_ptr<const verified_assets> models;
     };
     const scene_row_filter all{nullptr, [](const void*, const scene_resource&) noexcept { return true; }};
-    constexpr auto channels = static_cast<scene_channels>(47);
+    constexpr auto channels = scene_channels::all;
     // Many objects whose model brings a floor, and markers, in a square without a building, whose charge is large. One
     // such object stands nearly alone in another square.
     const auto yard_map = canonical_line(read_bytes("fixtures/map/maps/yard/whole.json"));
@@ -748,6 +748,78 @@ TEST_CASE("the buildings and objects of a window charge what they take") {
     }
 }
 
+TEST_CASE("the plants of a window charge what they take") {
+    // Four hundred chunks in two regions, and a layer with many rules.
+    std::string chunks, rules;
+    const auto density = std::string(1365, '/') + "w==";
+    for (int z = 0; z < 20; ++z)
+        for (int x = 0; x < 20; ++x)
+            chunks.append(chunks.empty() ? "" : ",")
+                .append(R"({"x":)")
+                .append(std::to_string(x))
+                .append(R"(,"z":)")
+                .append(std::to_string(z))
+                .append(R"(,"density":")")
+                .append(density)
+                .append("\"}");
+    for (int n = 1000; n < 2500; ++n)
+        rules.append(rules.empty() ? "" : ",")
+            .append(R"({"id":"rule-)")
+            .append(std::to_string(n))
+            .append(R"(","assetId":"item","kind":"Solid","footprint":{"minX":-1,"minZ":-1,"maxX":1,"maxZ":1}})");
+    const auto yard_map = canonical_line(read_bytes("fixtures/map/maps/yard/whole.json"));
+    auto text = changed(yard_map, {R"("width":32,"depth":16)", R"("width":640,"depth":640)"});
+    text = changed(std::move(text), {R"("clearanceRules":[])", R"("clearanceRules":[)" + rules + "]"});
+    const auto layer = canonical_items(value_of(value_of(yard_map, "foliage"), "layers")).front();
+    text = changed(std::move(text), {value_of(layer, "chunks"), "[" + chunks + "]"});
+    const map_trace::scratch_folder place;
+    const auto models = models_of("yard");
+    const auto folder = both_formats::converted(text, place.path, models);
+    constexpr scene_box box{-64, -64, -64, 200, 64, 200};
+    const auto ask = [&](folder_scene_loads& loads) {
+        const auto found = loads.settled([&](folder_scene_rows&) { return loads.chunks().touching(box); });
+        CHECK(found.size() == 400);
+    };
+    std::uint64_t most = 0;
+    const auto before = counted::live_bytes();
+    {
+        folder_scene_loads loads(folder, models, 1ULL << 40U);
+        const charge_watch watch(loads.budget());
+        ask(loads);
+        CHECK(watch.uncharged() <= small_change);
+    }
+    {
+        folder_scene_loads loads(folder, models, 1ULL << 40U);
+        ask(loads);
+        most = loads.budget().peak();
+    }
+    {
+        // The layers are made when the map opens, and its root pays for far more than it takes.
+        folder_budget budget;
+        const auto opened = map_folder::open(folder, budget);
+        REQUIRE(std::holds_alternative<map_folder>(opened));
+        const auto& map = std::get<map_folder>(opened);
+        const auto root = root_of_settings(map.settings(), budget);
+        folder_squares squares(map, budget);
+        folder_reading reading(squares, budget);
+        const auto charged = budget.used();
+        const auto live = counted::live_bytes();
+        const folder_plant_chunks layers(map, *root, models->graph(), reading, budget);
+        CHECK(counted::live_bytes() - live <= static_cast<std::ptrdiff_t>(budget.used() - charged));
+    }
+    CHECK(counted::live_bytes() == before);
+    for (const std::uint64_t less : {std::uint64_t{0}, std::uint64_t{1}}) {
+        std::optional<scene_status> refused;
+        try {
+            folder_scene_loads loads(folder, models, most - less);
+            ask(loads);
+        } catch (const scene_refused& ended) {
+            refused = ended.status;
+        }
+        CHECK(refused == (less == 0 ? std::nullopt : std::optional(scene_status::capacity_exceeded)));
+    }
+}
+
 TEST_CASE("a window of a map folder reports every failed allocation") {
     struct asked_window {
         std::string_view map;
@@ -759,7 +831,7 @@ TEST_CASE("a window of a map folder reports every failed allocation") {
     // The floors of the second window are turned and moved, and stand in a square.
     for (const auto& [name, box, channels, step] :
          {asked_window{"river", {-8, -8, 16, 12}, scene_channels::terrain, 64},
-          asked_window{"yard", {0, -32, 48, 0}, static_cast<scene_channels>(47), 12}}) {
+          asked_window{"yard", {0, -32, 48, 0}, scene_channels::all, 12}}) {
         CAPTURE(name);
         const auto folder = std::string("fixtures/map/format-10/").append(name);
         const auto models = models_of(name);

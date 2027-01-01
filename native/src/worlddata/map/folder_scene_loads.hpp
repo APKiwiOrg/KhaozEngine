@@ -1,5 +1,6 @@
 #pragma once
 
+#include "folder_plant_chunks.hpp"
 #include "folder_read_files.hpp"
 #include "folder_scene_owners.hpp"
 #include "refusal_error.hpp"
@@ -23,6 +24,8 @@ struct folder_load_counts {
     std::uint64_t single = 0;
     /// The names among them, for which no row has led to a square.
     std::uint64_t names = 0;
+    /// The plant files.
+    std::uint64_t plants = 0;
 };
 
 /// An opened map folder with everything that one window reads of it, and the one place that reads. One thread uses it
@@ -57,6 +60,7 @@ class folder_scene_loads {
     [[nodiscard]] const std::shared_ptr<const verified_assets>& assets() const noexcept { return assets_; }
     [[nodiscard]] folder_scene_rows& rows() noexcept { return rows_; }
     [[nodiscard]] folder_scene_owners& owners() noexcept { return owners_; }
+    [[nodiscard]] folder_plant_chunks& chunks() noexcept { return chunks_; }
     [[nodiscard]] const folder_reading& reading() const noexcept { return reading_; }
     /// The files out of which everything here comes.
     [[nodiscard]] read_files files() const { return files_of(map_, squares_, rows_.names()); }
@@ -109,6 +113,7 @@ class folder_scene_loads {
     folder_reading reading_;
     folder_scene_rows rows_;
     folder_scene_owners owners_;
+    folder_plant_chunks chunks_;
     folder_load_counts counts_;
     std::optional<scene_refused> end_;
     bool ended_ = false;

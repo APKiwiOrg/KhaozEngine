@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <new>
@@ -43,20 +44,52 @@ enum class question : std::uint8_t {
     is_global,
     touching,
     roofs_of,
-    map_roofs
+    map_roofs,
+    chunk,
+    layer,
+    density_named,
+    density_read
 };
-constexpr std::size_t question_kinds = 12;
+constexpr std::size_t question_kinds = 16;
 constexpr std::string_view lost_file = "pieces/s_7_7.things.jsonl";
 
 /// The two ends of a source that a question does not see coming: a damaged file and no memory.
 scene_refused lost() { return {scene_status::corrupt, refusal(refusal_reason::storage_read_changed).path(lost_file)}; }
 scene_refused starved() { return {scene_status::out_of_memory, refusal(refusal_reason::out_of_memory)}; }
 
+/// The densities of another source, with a word before each question.
+class watched_density final : public foliage::density_source {
+  public:
+    watched_density(const foliage::density_source* inner, std::function<void(question)> ask)
+        : inner_(inner), ask_(std::move(ask)) {}
+
+    [[nodiscard]] bool is_there() const noexcept { return inner_ != nullptr; }
+    [[nodiscard]] const foliage::layer* find_layer(std::string_view id) const override {
+        ask_(question::layer);
+        return inner_->find_layer(id);
+    }
+    [[nodiscard]] std::optional<foliage::density_location> lookup(std::string_view id,
+                                                                  foliage::coord key) const override {
+        ask_(question::density_named);
+        return inner_->lookup(id, key);
+    }
+    [[nodiscard]] foliage::density_read read(std::string_view id, foliage::coord key,
+                                             std::uint64_t& file_reads) const override {
+        ask_(question::density_read);
+        return inner_->read(id, key, file_reads);
+    }
+
+  private:
+    const foliage::density_source* inner_;
+    std::function<void(question)> ask_;
+};
+
 /// Format 9 as a source that comes to its end when somebody asks one of these questions for the nth time.
 class scene_that_ends final : public scene_on_ground {
   public:
     scene_that_ends(const both_formats& map, scene_refused reason)
-        : scene_on_ground(map.nine, map.nine->ground()), reason_(std::move(reason)) {}
+        : scene_on_ground(map.nine, map.nine->ground()), reason_(std::move(reason)),
+          density_(map.nine->foliage_source(), [this](question kind) { ask(kind); }) {}
 
     void end_at(question kind, std::size_t nth) const {
         asked_ = {};
@@ -117,6 +150,13 @@ class scene_that_ends final : public scene_on_ground {
         ask(question::map_roofs);
         return scene_on_ground::map_roofs();
     }
+    std::optional<scene_chunk> chunk(std::string_view id) const override {
+        ask(question::chunk);
+        return scene_on_ground::chunk(id);
+    }
+    const foliage::density_source* foliage_source() const noexcept override {
+        return density_.is_there() ? &density_ : nullptr;
+    }
 
   private:
     void ask(question kind) const {
@@ -129,6 +169,7 @@ class scene_that_ends final : public scene_on_ground {
     }
 
     scene_refused reason_;
+    watched_density density_;
     mutable std::array<std::size_t, question_kinds> asked_{};
     mutable std::optional<scene_refused> end_;
     mutable question kind_ = question::row;
@@ -188,7 +229,7 @@ TEST_CASE("every question of a scene can end its window with the reason of the s
     // A call that may not throw would stop the program, so this comes before anything is asked.
     REQUIRE_FALSE(noexcept(merge_scene_owners(std::shared_ptr<const scene_source>(), {})));
     const both_formats map("yard");
-    const auto scope = scope_of({-8, -8, 48, 48}, all_but_plants);
+    const auto scope = scope_of({-8, -8, 48, 48}, scene_channels::all);
     struct end_of_source {
         scene_refused reason;
         void (*check)(const scene_acquisition_result&);
@@ -196,7 +237,7 @@ TEST_CASE("every question of a scene can end its window with the reason of the s
     for (const auto& [reason, check] : {end_of_source{lost(), check_lost}, end_of_source{starved(), check_starved}}) {
         CAPTURE(static_cast<int>(reason.status));
         const auto scene = std::make_shared<const scene_that_ends>(map, reason);
-        CHECK(end_everywhere(*scene, [&] { return acquire_scene(*map.map, scene, scope, {}); }, check) >= 9);
+        CHECK(end_everywhere(*scene, [&] { return acquire_scene(*map.map, scene, scope, {}); }, check) >= 12);
 
         scene->never_end();
         const auto window = acquire_scene(*map.map, scene, scope, {});
@@ -217,7 +258,7 @@ TEST_CASE("a window gives the same, whatever its source has read before") {
         for (const auto& box :
              {ground_box{-8, -8, 16, 12}, ground_box{18, -26, 30, -18}, ground_box{40, -50, 44, -46}}) {
             CAPTURE(box.min_x);
-            const auto scope = scope_of(box, all_but_plants);
+            const auto scope = scope_of(box, scene_channels::all);
             const auto given = [&](const std::shared_ptr<const folder_scene_source>& source) {
                 const auto answer = acquire_scene(scene_manifest{}, source, scope, {});
                 return answer.scene
@@ -225,7 +266,8 @@ TEST_CASE("a window gives the same, whatever its source has read before") {
                            : std::vector<std::string>{"status " + std::to_string(static_cast<int>(answer.status))};
             };
             const auto warm = map.ten();
-            static_cast<void>(discover_scene(scene_manifest{}, warm, scope_of({-200, -200, 200, 200}, all_but_plants)));
+            static_cast<void>(
+                discover_scene(scene_manifest{}, warm, scope_of({-200, -200, 200, 200}, scene_channels::all)));
             CHECK(difference(given(map.ten()), given(warm)) == "");
         }
     }
@@ -269,8 +311,6 @@ TEST_CASE("the first question to a map folder has the answer of the whole map") 
     const auto compare = [&](const both_formats& map) {
         const scene_with_whole_boxes nine(map);
         for (const auto& [key, row] : nine.rows()) {
-            if (key.kind == "Foliage")
-                continue;
             CAPTURE(name_of(key));
             kinds.emplace(key.kind);
             CHECK(text_of(map.ten()->row(key)) == text_of(&row));

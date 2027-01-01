@@ -149,7 +149,7 @@ class scene_foliage_acquisition {
         return selected;
     }
 
-    void resolve(const fp::FpScope& scope, const foliage::foliage_pack_source& source, const layer_demands& request) {
+    void resolve(const fp::FpScope& scope, const foliage::density_source& source, const layer_demands& request) {
         auto& layer = result_.layers.emplace_back(scene_foliage_layer{request.layer, {}, {}});
         std::set<foliage::coord, coord_less> seen;
         const auto& description = *request.layer;
@@ -165,7 +165,7 @@ class scene_foliage_acquisition {
         std::ranges::sort(layer.densities, foliage::before, [](const auto& row) { return row.chunk->key; });
     }
 
-    void acquire_one(const foliage::foliage_pack_source& source, const foliage::layer& description, foliage::coord key,
+    void acquire_one(const foliage::density_source& source, const foliage::layer& description, foliage::coord key,
                      scene_foliage_layer& layer) {
         const auto required = require(description, key);
         const auto named = source.lookup(description.id, key);

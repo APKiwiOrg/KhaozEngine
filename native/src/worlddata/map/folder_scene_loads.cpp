@@ -23,7 +23,8 @@ folder_scene_loads::folder_scene_loads(std::string_view directory, std::shared_p
     : budget_(limit), assets_(std::move(assets)), map_(opened(directory, budget_)),
       root_(root_of_settings(map_.settings(), budget_)), world_digest_(map_.world_digest()), squares_(map_, budget_),
       reading_(squares_, budget_), rows_(map_, *root_, reading_, budget_),
-      owners_(rows_, reading_, root_, assets_, world_digest_, budget_) {}
+      owners_(rows_, reading_, root_, assets_, world_digest_, budget_),
+      chunks_(map_, *root_, assets_->graph(), reading_, budget_) {}
 
 scene_refused folder_scene_loads::end_with(scene_refused reason) {
     if (!end_)
@@ -102,6 +103,10 @@ void folder_scene_loads::load(const not_loaded& missing) {
         if (const auto* failure = std::get_if<folder_failure>(&homes))
             throw folder_refused(*failure);
         rows_.add_name(name, std::get<std::vector<name_home>>(std::move(homes)));
+    }
+    for (const auto& [region, layer] : missing.plants) {
+        ++counts_.plants;
+        require(squares_.load_plants_of(region, layer));
     }
 }
 

@@ -26,9 +26,6 @@
 
 namespace khaoz::worlddata::map::test_folder {
 
-/// Everything but the plants.
-constexpr auto all_but_plants = static_cast<scene_channels>(47);
-
 inline std::string name_of(scene_dependency_key key) { return std::string(key.kind).append(" ").append(key.id); }
 
 /// What a window takes of its map, before anything is worked out.
@@ -185,7 +182,7 @@ class window_comparison {
 
     /// Works out the whole window in both formats. A folder gets a source of its own, as every window has one, unless
     /// the source of an earlier window comes along.
-    void product(const ground_box& box, scene_channels channels = all_but_plants,
+    void product(const ground_box& box, scene_channels channels = scene_channels::all,
                  const std::shared_ptr<const scene_source>& used = {}) {
         CAPTURE(box.min_x);
         CAPTURE(box.min_z);
@@ -232,12 +229,11 @@ class window_comparison {
     }
 
     static std::vector<std::string> hits_of(const scene_source& source, const scene_box& box, std::size_t maximum) {
-        const scene_row_filter any{
-            nullptr, [](const void*, const scene_resource& row) noexcept { return row.key.kind != "Foliage"; }};
+        const scene_row_filter any{nullptr, [](const void*, const scene_resource&) noexcept { return true; }};
         std::uint64_t visits = 0;
         std::vector<std::string> names;
         try {
-            for (const auto key : source.touching(box, all_but_plants, any, maximum, visits))
+            for (const auto key : source.touching(box, scene_channels::all, any, maximum, visits))
                 names.push_back(name_of(key));
         } catch (const limit_reached& reached) {
             names.push_back(whole_text(reached.detail));
@@ -368,9 +364,9 @@ inline void compare_map(const both_formats& map, tally& counts, std::size_t step
         static_cast<void>(windows.choice(boxes[at], channels.at(at / step % channels.size())));
         // Many windows take the same things, and each of these choices is worked out once.
         const std::shared_ptr<const scene_source> folder = map.ten();
-        if (products.insert(windows.choice(boxes[at], all_but_plants, folder)).second) {
+        if (products.insert(windows.choice(boxes[at], scene_channels::all, folder)).second) {
             windows.product(boxes[at]);
-            windows.product(boxes[at], all_but_plants, used);
+            windows.product(boxes[at], scene_channels::all, used);
         }
         // What a folder has read by then changes no answer.
         static_cast<void>(windows.choice(boxes[(at + step) % boxes.size()], scene_channels::annotations, folder));

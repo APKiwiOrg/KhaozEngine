@@ -7765,6 +7765,11 @@ brings the thing.
 A name leads to its square through the `ref` row of a square that has been read, and only without one through the pages
 of the names. A window of format 9 gives every storey of the map, and one of a folder only those that its records name.
 
+The density of the plants stands in one file for each layer and region, and a file is read when somebody asks for a chunk
+in it. A chunk belongs to the region of its first corner, so a window asks the region beside it too when a plant from
+there can reach in. `foliage::density_source` is the interface for both formats. A layer of a folder also has its number
+from `map.json`, which decides how a batch is named.
+
 What touches the patches under a window is looked up for all of them at once. A window that asks for rooms does that
 before it chooses its patches, because the record of one patch can put another one into a room. A patch beside the window is read for one
 record, and what touches it is looked up only when somebody asks. `folder_scene_rows::around` takes the squares that

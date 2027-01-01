@@ -56,6 +56,7 @@ class product_writer {
         points();
         triangles();
         water();
+        chunks();
         storeys();
         return std::move(product_);
     }
@@ -226,6 +227,24 @@ class product_writer {
                  cell.regions.size(), hex_text(water_resource_digest(fp, cell)));
         }
         count(compared::water, made.visible.size());
+    }
+
+    /// The density of every chunk of plants that the window chose.
+    void chunks() {
+        if (scene_.foliage() == nullptr)
+            return;
+        for (const auto& layer : scene_.foliage()->layers) {
+            const auto& raster = *layer.description;
+            line("layer", raster.id, raster.support.id, raster.width, raster.depth, raster.rules.size());
+            REQUIRE(layer.advertised.size() == layer.densities.size());
+            for (std::size_t at = 0; at < layer.advertised.size(); ++at) {
+                const auto& named = *layer.advertised[at];
+                const auto& read = filled(layer.densities[at].chunk);
+                line("chunk", raster.id, named.key.x, named.key.z, hex_text(named.sha256), read.key.x, read.key.z,
+                     hex_text(sha256(read.values)));
+            }
+            count(compared::chunk, layer.advertised.size());
+        }
     }
 
     void storeys() {

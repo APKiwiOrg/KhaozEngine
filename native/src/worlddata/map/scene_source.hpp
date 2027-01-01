@@ -17,7 +17,7 @@
 namespace khaoz::worlddata::map {
 
 namespace foliage {
-class foliage_pack_source;
+class density_source;
 }
 
 class map_root;
@@ -95,8 +95,8 @@ class scene_source {
 
     [[nodiscard]] virtual const scene_foliage_metadata& foliage_metadata() const = 0;
     [[nodiscard]] virtual std::optional<scene_chunk> chunk(std::string_view id) const = 0;
-    /// The files of the plants, or null for a map without plants.
-    [[nodiscard]] virtual const foliage::foliage_pack_source* foliage_source() const noexcept = 0;
+    /// The density of the plants, or null for a map without plants.
+    [[nodiscard]] virtual const foliage::density_source* foliage_source() const noexcept = 0;
 };
 
 } // namespace khaoz::worlddata::map

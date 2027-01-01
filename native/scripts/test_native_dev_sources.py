@@ -219,7 +219,9 @@ class DevSourceCheck(unittest.TestCase):
         (cls.root / "shared").mkdir()
         (cls.native / "src/library").mkdir(parents=True)
         cls.build = cls.native / "out/dev"
-        cls.environment = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        # A user can have set this, and then Git writes the number of each line that it finds.
+        numbers = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "grep.lineNumber", "GIT_CONFIG_VALUE_0": "true"}
+        cls.environment = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, **numbers}
         for folder in ("scripts", "src", "cmake/precompiled"):
             (cls.native / folder).mkdir(parents=True, exist_ok=True)
         for script in SCRIPTS:
@@ -335,6 +337,8 @@ class DevSourceCheck(unittest.TestCase):
         self.addCleanup((self.native / "src/new.cpp").unlink)
         self.write({name: BASE.get(name, '#include "user.hpp"') + "\n" for name in readers})
         self.write({"windows.cpp": BASE["windows.cpp"] + '#include "width.hpp"\n'})
+        self.run_tool("git", "add", "src/windows.cpp")
+        self.addCleanup(self.run_tool, "git", "reset", "-q", "--", "src/windows.cpp")
         self.dev_build()
         self.assertEqual(self.check(), (1, set(), set(readers)), self.output)
         reasons = dict(re.findall(r"^UNCHECKED native/src/(\S+): (.*)$", self.output, re.M))

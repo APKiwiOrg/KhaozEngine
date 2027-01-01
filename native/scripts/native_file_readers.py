@@ -26,7 +26,8 @@ class FileReaders:
             self.named[path.rpartition("/")[2]].add(path)
         self.readers = defaultdict(set)
         # Git searches a commit in its packs, and a search of the working tree opens every file.
-        found = self.git("grep", "-I", "-z", "-E", INCLUDE_LINE, "HEAD", "--", *places, accept=(0, 1))
+        found = self.git("grep", "--no-line-number", "--no-column", "-I", "-z", "-E", INCLUDE_LINE, "HEAD", "--", *places,
+                         accept=(0, 1))
         edited = self.names("diff", "--name-only", "--no-renames", "HEAD", "--", *places) | self.known - tracked
         for reader, _, line in (line.removeprefix("HEAD:").partition("\0") for line in found.split("\n")):
             if reader not in edited:

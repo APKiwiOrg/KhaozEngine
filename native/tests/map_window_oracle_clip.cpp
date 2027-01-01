@@ -226,6 +226,51 @@ std::optional<std::string> area_difference(const clipped_surface& narrow, const 
 
 } // namespace
 
+terrain_cut_area measure_terrain_cut(rendered_window answer, const space_scope& window) {
+    const auto requested = rectangle(window);
+    water_exact_storage storage(*std::pmr::new_delete_resource());
+    paint::arithmetic math(*std::pmr::new_delete_resource());
+    const auto area_in = [&](std::span<const wide_xz> points, const water_geometry::bounds& box) {
+        water_exact_storage scratch(*std::pmr::new_delete_resource());
+        const auto clipped = water_geometry::clip_to_rect(scratch, points, box);
+        const auto area = water_geometry::signed_area(scratch, clipped);
+        return area.sign() < 0 ? math.subtract(wide_rational{}, area) : math.copy(area);
+    };
+    const auto required_box = exact_square(storage, requested);
+    wide_rational visible;
+    wide_rational hidden;
+    for (const auto& row : answer.input.coverage) {
+        const auto* face = answer.input.canonical.rows[row.canonical];
+        if (!face->key.patch || face->role == terrain_face_role::wall)
+            continue;
+        const auto* read = answer.input.acquired.read(*face->key.patch);
+        if (read && read->aside)
+            continue;
+        std::vector<wide_xz> polygon;
+        polygon.reserve(row.partition.polygon.size());
+        for (const auto& vertex : row.partition.polygon)
+            polygon.push_back({wide_rational::from(vertex.x), wide_rational::from(vertex.z)});
+        const auto paint = row.partition.material;
+        auto& expected = paint.underlay != 0 || (paint.overlay_covers && paint.overlay != 0) ? visible : hidden;
+        expected = math.add(expected, area_in(polygon, required_box));
+    }
+    const auto drawn_box = exact_square(storage, requested);
+    wide_rational drawn;
+    std::size_t triangles = 0;
+    for (const auto& face : scene_faces(answer, requested)) {
+        std::array<wide_xz, 3> polygon;
+        for (std::size_t corner = 0; corner < polygon.size(); ++corner) {
+            const auto& vertex = face.vertices[corner];
+            polygon[corner] = {storage.from_double(vertex.x), storage.from_double(vertex.z)};
+        }
+        const auto area = area_in(polygon, drawn_box);
+        triangles += area.sign() > 0;
+        drawn = math.add(drawn, area);
+    }
+    const khaoz::fp::FpScope fp;
+    return {visible.to_double(fp), hidden.to_double(fp), drawn.to_double(fp), triangles, visible.sign() > 0};
+}
+
 bool has_ground_area(const terrain_window_input& input, patch_key_view patch) {
     water_exact_storage memory(*std::pmr::new_delete_resource());
     const auto box = exact_square(memory, rectangle(input.acquired.scope));

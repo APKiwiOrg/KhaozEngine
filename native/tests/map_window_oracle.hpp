@@ -45,11 +45,18 @@ struct outside_paint_pieces {
     std::size_t zero{};
 };
 
+struct terrain_cut_count {
+    bool measured{};
+    std::size_t narrow_triangles{};
+    std::size_t whole_triangles{};
+};
+
 struct comparison {
     outcome result;
     std::string description;
     outside_paint_pieces paint{};
     std::string whole_problem{};
+    terrain_cut_count cut{};
 };
 
 struct acquisition_methods {

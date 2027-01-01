@@ -219,7 +219,7 @@ bool matches_without_outside_paint(const scoped_scene& whole, const painted_rows
 } // namespace
 
 std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped_scene& whole, const scene_box& window,
-                                        std::span<const patch_key_view> outside) {
+                                        std::span<const patch_key_view> outside, terrain_cut_count& cut) {
     const auto expected = mesh(whole, whole.product().paint_regions());
     const auto actual = mesh(narrow, narrow.product().paint_regions());
     if (const auto* error = std::get_if<refusal>(&expected)) {
@@ -241,6 +241,20 @@ std::optional<comparison> compare_paint(const scoped_scene& narrow, const scoped
     }
     const auto& narrow_mesh = std::get<prepared_mesh>(actual);
     const auto& whole_mesh = std::get<prepared_mesh>(expected);
+    const auto scope = narrow.surface_view().scope;
+    const auto narrow_cut = measure_terrain_cut({narrow_mesh.input, narrow_mesh.model}, scope);
+    const auto whole_cut = measure_terrain_cut({whole_mesh.input, whole_mesh.model}, scope);
+    cut = {true, narrow_cut.triangles, whole_cut.triangles};
+    const auto missing_draw = [](const terrain_cut_area& area) {
+        return area.expects_triangles && area.triangles == 0;
+    };
+    if (missing_draw(narrow_cut) || missing_draw(whole_cut)) {
+        std::ostringstream text;
+        text << "empty terrain cut narrow=" << narrow_cut.drawn << '/' << narrow_cut.expected_drawable
+             << " whole=" << whole_cut.drawn << '/' << whole_cut.expected_drawable
+             << " material-hidden narrow=" << narrow_cut.material_hidden << " whole=" << whole_cut.material_hidden;
+        return comparison{outcome::difference, text.str()};
+    }
     const auto given = window_rows(narrow_mesh.model, window, {});
     const auto wanted = window_rows(whole_mesh.model, window, outside);
     const auto first = mesh_difference(given, wanted);

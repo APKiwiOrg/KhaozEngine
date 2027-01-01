@@ -34,6 +34,11 @@ measuring an older implementation and the suite reports these mismatches separat
 `KE_MAP_WINDOW_ORACLE_CALIBRATE=78025f287b` also reports that head's known directed record and
 refusal signatures separately. Other differences still fail the run.
 
+A terrain comparison checks the area that each mesh draws inside the physical window against
+the ground partitions that carry a drawable material. A cut with no triangles fails when a
+drawable partition covers part of the window. Partitions with neither a base material nor a
+covering overlay account for material-hidden ground. The suites report cut checks and nonempty cuts.
+
 A paint-outside result also stays out of the equal count. The exact material areas and sampled
 height and blend must agree inside the rectangle. The omitted paint must belong to a building
 whose posed bounds lie wholly outside it, on ground the narrow window actually draws. The

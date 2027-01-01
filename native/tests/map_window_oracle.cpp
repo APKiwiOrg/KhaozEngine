@@ -20,6 +20,7 @@
 #include <span>
 #include <sstream>
 #include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -369,6 +370,11 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     const auto narrow_view = actual.scene->surface_view();
     const auto whole_view_snapshot = expected.scene->surface_view();
     const auto outside = outside_rim_patches({narrow_view, whole_view_snapshot}, window.scope);
+    terrain_cut_count cut;
+    const auto with_cut = [&](comparison answer) {
+        answer.cut = cut;
+        return answer;
+    };
     std::optional<comparison> outside_paint;
     std::vector<std::string_view> narrow_hidden_walls;
     std::vector<std::string_view> whole_hidden_walls;
@@ -400,10 +406,10 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
             return {outcome::difference, describe(window) + ' ' + *delta};
         narrow_hidden_walls = off_window_walls(narrow_faces, displayed_narrow);
         whole_hidden_walls = off_window_walls(whole_faces, displayed_whole);
-        if (auto paint_delta = compare_paint(*actual.scene, *expected.scene, footprint, outside)) {
+        if (auto paint_delta = compare_paint(*actual.scene, *expected.scene, footprint, outside, cut)) {
             paint_delta->description = describe(window) + ' ' + paint_delta->description;
             if (paint_delta->result != outcome::paint_outside)
-                return *paint_delta;
+                return with_cut(std::move(*paint_delta));
             outside_paint = std::move(paint_delta);
         }
     }
@@ -411,21 +417,21 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     const auto whole_records =
         scene_records(whole_view_snapshot, {outside, whole_hidden_walls, narrow_view, &narrow_view});
     if (const auto delta = first_difference("held record", narrow_records, whole_records, same_record, add_record))
-        return {outcome::difference, describe(window) + ' ' + *delta};
+        return with_cut({outcome::difference, describe(window) + ' ' + *delta});
     if (auto observation = compare_observations(*actual.scene, *expected.scene, window.scope)) {
         observation->description = describe(window) + ' ' + observation->description;
-        return *observation;
+        return with_cut(std::move(*observation));
     }
     if (auto water_delta = compare_water(map, actual, expected, window.scope)) {
         water_delta->description = describe(window) + ' ' + water_delta->description;
-        return *water_delta;
+        return with_cut(std::move(*water_delta));
     }
     if (auto plant_delta = compare_plants(map, source, window)) {
         plant_delta->description = describe(window) + ' ' + plant_delta->description;
-        return *plant_delta;
+        return with_cut(std::move(*plant_delta));
     }
     if (outside_paint)
-        return *outside_paint;
+        return with_cut(std::move(*outside_paint));
     if (!outside.empty()) {
         std::ostringstream text;
         text << describe(window) << " rim-only";
@@ -433,9 +439,9 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
             text << ' ';
             add_patch(text, patch);
         }
-        return {outcome::rim_only, text.str()};
+        return with_cut({outcome::rim_only, text.str()});
     }
-    return {outcome::equal, {}};
+    return with_cut({outcome::equal, {}});
 }
 
 } // namespace map_window_oracle

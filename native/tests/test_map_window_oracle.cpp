@@ -112,6 +112,9 @@ bool known_base_difference(std::string_view name, const comparison& answer) {
 void check_map(const open_map& map, std::string_view assets, const window_case& window) {
     const auto answer =
         compare_window(map, capture(map, assets), window, {.narrow = narrow_scene, .whole = whole_scene});
+    if (answer.cut.measured)
+        MESSAGE(window.map << " drawn cut narrow=" << answer.cut.narrow_triangles
+                           << " whole=" << answer.cut.whole_triangles);
     if (answer.result == outcome::paint_outside || (answer.result == outcome::rim_only && allow_rim_only()) ||
         known_base_difference(window.map, answer))
         MESSAGE(answer.description);
@@ -213,6 +216,8 @@ struct sweep_counts {
     std::size_t limited{};
     std::size_t rim_only{};
     std::size_t paint_outside{};
+    std::size_t cut_windows{};
+    std::size_t nonempty_cuts{};
     outside_paint_pieces paint_pieces{};
     std::size_t calibration_differences{};
     std::size_t first_difference_map{};
@@ -226,6 +231,11 @@ struct sweep_counts {
 
 void count_window(const comparison& answer, sweep_counts& counts, std::chrono::steady_clock::time_point start) {
     ++counts.windows;
+    if (answer.cut.measured) {
+        ++counts.cut_windows;
+        if (answer.cut.narrow_triangles != 0 && answer.cut.whole_triangles != 0)
+            ++counts.nonempty_cuts;
+    }
     if (!answer.whole_problem.empty()) {
         auto& problem = counts.whole_problems[answer.whole_problem];
         ++problem.windows;
@@ -534,6 +544,8 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
                 << " paint-outside=" << counts.paint_outside << " paint-partial-pieces=" << counts.paint_pieces.partial
                 << " paint-zero-area-pieces=" << counts.paint_pieces.zero
                 << " known=" << counts.calibration_differences);
+        if (counts.cut_windows != 0)
+            MESSAGE("terrain cuts checked=" << counts.cut_windows << " nonempty=" << counts.nonempty_cuts);
         for (const auto& [reason, seen] : counts.whole_problems)
             MESSAGE("whole refusal " << reason << " maps=" << seen.maps << " windows=" << seen.windows);
         if (counts.limited != 0)
@@ -664,6 +676,8 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                   << " narrow-limit=" << counts.limited << " rim-only=" << counts.rim_only << " paint-outside="
                   << counts.paint_outside << " paint-partial-pieces=" << counts.paint_pieces.partial
                   << " paint-zero-area-pieces=" << counts.paint_pieces.zero);
+        if (counts.cut_windows != 0)
+            MESSAGE("terrain cuts checked=" << counts.cut_windows << " nonempty=" << counts.nonempty_cuts);
         for (const auto& [reason, seen] : counts.whole_problems)
             MESSAGE("whole refusal " << reason << " maps=" << seen.maps << " windows=" << seen.windows);
         if (counts.limited != 0)

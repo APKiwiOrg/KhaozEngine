@@ -2,6 +2,7 @@
 
 #include "worlddata/map/terrain_window.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 
@@ -16,6 +17,17 @@ struct rendered_windows {
     rendered_window narrow;
     rendered_window whole;
 };
+
+struct terrain_cut_area {
+    double expected_drawable{};
+    double material_hidden{};
+    double drawn{};
+    std::size_t triangles{};
+    bool expects_triangles{};
+};
+
+[[nodiscard]] terrain_cut_area measure_terrain_cut(rendered_window answer,
+                                                   const khaoz::worlddata::map::space_scope& window);
 
 [[nodiscard]] bool has_ground_area(const khaoz::worlddata::map::terrain_window_input& view,
                                    khaoz::worlddata::map::patch_key_view patch);

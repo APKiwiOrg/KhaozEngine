@@ -42,7 +42,8 @@ TEST_CASE("windows of random map folders take the buildings and objects of forma
     }
     MESSAGE(maps << " maps, " << counts.windows << " windows, " << counts.with_buildings << " with a building, "
                  << counts.products << " products, " << counts.by_place
-                 << " with a patch more because of a moved floor, " << counts.held_text());
+                 << " with a patch more because of a moved floor, " << counts.missed_walls
+                 << " walls that format 9 misses, " << counts.held_text());
     CHECK(maps >= 6);
     CHECK(counts.with_buildings > 0);
     CHECK(counts.products > 0);

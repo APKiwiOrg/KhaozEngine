@@ -50,7 +50,15 @@ class scene_with_whole_boxes final : public scene_on_ground {
                 everything.max_x = std::max(everything.max_x, row->bounds->max_x);
                 everything.max_z = std::max(everything.max_z, row->bounds->max_z);
             }
-        const auto world = acquire_scene(*map.map, map.nine, scope_of(everything, static_cast<scene_channels>(47)), {});
+        auto scope = scope_of(everything, static_cast<scene_channels>(47));
+        scope.surfaces.limits = {.candidate_patches = 4096,
+                                 .inspected_faces = 1'048'576,
+                                 .support_intersections = 4096,
+                                 .page_reads = 4096,
+                                 .record_reads = 4096,
+                                 .record_depth = 64,
+                                 .refinement = std::nullopt};
+        auto world = acquire_scene(*map.map, map.nine, scope, {{.selected_resources = 65'536}, 4096, 4'194'304});
         CAPTURE(static_cast<int>(world.status));
         CAPTURE((world.detail ? reason_text(*world.detail) : std::string()));
         REQUIRE(world.scene);
@@ -74,6 +82,7 @@ class scene_with_whole_boxes final : public scene_on_ground {
                 change(key, std::nullopt, box_cause::lone_group);
             else if (key.kind == "Surface" && !row.owner)
                 change(key, std::nullopt, box_cause::floor_without_cells);
+        world_ = std::move(world.scene);
     }
 
     const scene_resource* row(scene_dependency_key key) const override {
@@ -111,6 +120,8 @@ class scene_with_whole_boxes final : public scene_on_ground {
     const scene_plants& foliage_metadata() const override { return plants_; }
 
     [[nodiscard]] const scene_owners::row_map& rows() const noexcept { return rows_; }
+    /// The whole map as one window of format 9.
+    [[nodiscard]] const std::shared_ptr<const scoped_scene>& world() const noexcept { return world_; }
     /// The things whose box format 9 has otherwise.
     [[nodiscard]] const std::map<scene_dependency_key, box_cause, scene_key_less>& changed() const noexcept {
         return changed_;
@@ -232,6 +243,7 @@ class scene_with_whole_boxes final : public scene_on_ground {
 
     const scene_native_rows& native_;
     plants_with_lone_masks plants_;
+    std::shared_ptr<const scoped_scene> world_;
     scene_owners::row_map rows_;
     std::map<scene_dependency_key, box_cause, scene_key_less> changed_;
     std::map<std::string, scene_box, std::less<>> boxes_;

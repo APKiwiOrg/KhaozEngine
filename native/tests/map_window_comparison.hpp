@@ -5,6 +5,7 @@
 #include "map_whole_boxes.hpp"
 #include "map_window_plants.hpp"
 #include "map_window_product.hpp"
+#include "map_window_walls.hpp"
 
 #include "worlddata/map/answer_errors.hpp"
 
@@ -107,6 +108,10 @@ struct tally {
     std::map<box_cause, std::size_t> otherwise;
     /// The windows for which a folder searches around more patches, because format 9 finds a moved floor elsewhere.
     std::size_t by_place = 0;
+    /// The walls that format 9 misses in a window, because it reads their patch in none of its searches.
+    std::size_t missed_walls = 0;
+    /// The patches beside a window that only format 9 searches around, for the line of a wall.
+    std::size_t for_lines = 0;
 
     void add(const tally& other) {
         windows += other.windows;
@@ -115,6 +120,8 @@ struct tally {
         for (std::size_t kind = 0; kind < held.size(); ++kind)
             held.at(kind) += other.held.at(kind);
         by_place += other.by_place;
+        missed_walls += other.missed_walls;
+        for_lines += other.for_lines;
         for (const auto& [cause, many] : other.otherwise)
             otherwise[cause] += many;
     }
@@ -325,34 +332,71 @@ class window_comparison {
         return names;
     }
 
-    /// Whether a folder searches around more patches than format 9. It may do so only for a patch that a search of
-    /// format 9 reads for a floor at another place, and the window has to hold the same with it.
-    bool searches_more(const scene_scope& scope) const {
+    /// Whether a folder takes more than format 9. It may search around more only for a patch that a search of format 9
+    /// reads for a floor at another place, and for a wall that format 9 misses. Only such a wall may come on top of
+    /// what the window holds in format 9.
+    bool takes_more(const scene_scope& scope) {
         const scene_manifest old_map(*map_.map), no_map;
         const std::shared_ptr<const scene_source> plain = map_.nine, folder = map_.ten();
-        const auto [nine, old_views] = searches_of(old_map, plain, scope);
-        const auto [ten, new_views] = searches_of(no_map, folder, scope);
-        CHECK(new_views == old_views);
-        for (const auto& [place, read] : nine) {
+        const auto old = searches_of(old_map, plain, scope), made = searches_of(no_map, folder, scope);
+        const auto& nine = old.around;
+        const auto& ten = made.around;
+        CHECK(made.views == old.views);
+        std::set<patch_place> read;
+        for (const auto& [place, found] : nine)
+            read.insert(found.begin(), found.end());
+        std::vector<patch_place> fewer, more;
+        for (const auto& [place, found] : nine)
+            if (!ten.contains(place))
+                fewer.push_back(place);
+        for (const auto& [place, found] : ten)
+            if (!nine.contains(place))
+                more.push_back(place);
+        if (fewer.empty() && more.empty() && std::ranges::includes(old.required, made.required))
+            return false;
+        const map_walls walls(corrected_->world(), plain);
+        const auto missed = walls.missed(scope, {made.whole, read});
+        const auto beside = walls.lines_beside(scope, read);
+        for (const auto& place : fewer) {
             CAPTURE(text_of(place));
-            CHECK(ten.contains(place));
+            CHECK(beside.contains(place));
         }
-        bool more = false;
-        for (const auto& [place, read] : ten) {
-            if (nine.contains(place))
-                continue;
+        counts_.for_lines += fewer.size();
+        bool by_place = false;
+        for (const auto& place : more) {
             CAPTURE(text_of(place));
-            CHECK(std::ranges::any_of(nine, [&](const auto& search) {
+            const auto moved = std::ranges::any_of(nine, [&](const auto& search) {
                 return search.second.contains(place) && pose_of(search.first.floor) != pose_of(place.floor);
-            }));
-            more = true;
+            });
+            CHECK((moved || missed.patches.contains(place)));
+            by_place |= moved;
         }
-        if (more) {
-            const auto wanted = product_of(old_map, plain, scope, acquire_scene(old_map, plain, scope, {}));
-            const auto found = product_of(no_map, folder, scope, acquire_scene(no_map, folder, scope, {}));
-            CHECK(difference(wanted.lines, found.lines) == "");
-        }
-        return more;
+        counts_.by_place += by_place ? 1 : 0;
+        counts_.missed_walls += missed.walls;
+        const auto wanted = product_of(old_map, plain, scope, acquire_scene(old_map, plain, scope, {})).lines;
+        auto found = product_of(no_map, folder, scope, acquire_scene(no_map, folder, scope, {})).lines;
+        if (missed.walls > 0)
+            std::erase_if(found, [&](const std::string& line) { return names_wall(line, wanted, missed, walls); });
+        CHECK(difference(wanted, found) == "");
+        return !more.empty() || missed.walls > 0;
+    }
+
+    /// Whether a line stands in a window for a missed wall alone: it names a patch of such a wall, a record in one or a
+    /// floor that the window does not have without it.
+    static bool names_wall(const std::string& line, const std::vector<std::string>& wanted,
+                           const map_walls::brought& missed, const map_walls& walls) {
+        const auto has = [&](const std::string& part) {
+            return (" " + line).find(" " + part + " ") != line.npos || line.find(" " + part + "/") != line.npos;
+        };
+        return std::ranges::any_of(missed.patches, [&](const patch_place& place) {
+            const auto slot = std::to_string(place.x) + " " + std::to_string(place.z);
+            const auto records = walls.records_of(place);
+            return has(text_of(place)) || has(place.floor + " " + slot) ||
+                   (std::ranges::find(wanted, "surface " + place.floor + " ") == wanted.end() && has(place.floor)) ||
+                   (line.starts_with("ground ") && std::ranges::any_of(records, [&](std::string_view record) {
+                        return has("ground " + std::string(record));
+                    }));
+        });
     }
 
     /// The transform that the map gives a floor.
@@ -371,9 +415,7 @@ class window_comparison {
         auto free = acquire_scene(*map_.map, corrected_, scope, {});
         const auto demand = discover_scene(*map_.map, map_.nine, scope);
         if (choice_of(demand) == choice_of(discover_scene(*map_.map, corrected_, scope))) {
-            if (searches_more(scope)) {
-                ++counts_.by_place;
-            } else {
+            if (!takes_more(scope)) {
                 reference = map_.nine;
                 free = acquire_scene(*map_.map, map_.nine, scope, {});
             }

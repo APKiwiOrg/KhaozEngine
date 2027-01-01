@@ -112,6 +112,9 @@ struct window_searches {
     ground_searches around;
     /// How often the window looked at the ground that it had put together.
     std::int32_t views = 0;
+    /// The patches that the window holds whole.
+    std::set<patch_place> whole;
+    std::set<std::string> required;
 };
 
 inline window_searches searches_of(const scene_manifest& manifest, const std::shared_ptr<const scene_source>& source,
@@ -121,7 +124,14 @@ inline window_searches searches_of(const scene_manifest& manifest, const std::sh
     REQUIRE(answer.scene);
     REQUIRE(ground->complete());
     REQUIRE(ground->searches().size() == answer.work.native_queries);
-    return {ground->searches(), answer.work.patch_scopes - static_cast<std::int32_t>(answer.work.native_queries)};
+    window_searches found{
+        ground->searches(), answer.work.patch_scopes - static_cast<std::int32_t>(answer.work.native_queries), {}, {}};
+    for (const auto& read : answer.scene->surface_view().reads)
+        if (read.status == surface_patch_status::present && !read.aside)
+            found.whole.insert(place_of_patch(read.key));
+    for (const auto& row : answer.witness.required)
+        found.required.insert(std::string(row.kind) + " " + std::string(row.id));
+    return found;
 }
 
 } // namespace khaoz::worlddata::map::test_folder

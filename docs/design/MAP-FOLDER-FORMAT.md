@@ -476,7 +476,7 @@ The same window of the same map gives the same in both formats, with these excep
 | Records and patches whose floor has another transform than the patch that was asked | Format 9 compares them without their transforms, and here every box stands where the thing is | format 10 |
 | The storeys are those that a loaded record names | Format 9 gives every window all storeys of the map | both, no window reads another one |
 | A roof group that no link names and that has no room of a building is in no window | Format 9 shows it at the patches of its rooms, and without a room in every window. It hides nothing, because only a link uses a group. The map keeps it | format 10 |
-| A record of a building or an object has the box of the whole, as its row gives it | Format 9 gives it the box of everything else there. A light that hangs on an object outside counts at a place where it does not stand, a wall that reaches beyond the rest is missing at its far end, and where nothing else has a box it is the whole world. A floor without cells that paints another floor looks for it in the same box, so a window can hold other patches of the painted floor. Nothing looks different, because a floor without cells paints nothing | format 10 |
+| A record of a building or an object has the box of the whole, as its row gives it | Format 9 gives it the box of everything else there. A light that hangs on an object outside counts at a place where it does not stand, a wall that reaches beyond the rest is missing at its far end, and where nothing else has a box it is the whole world. There a floor without cells takes every piece of the floor that it paints, and here it takes none | format 10 |
 
 ## 9. Saving, merging, growing
 

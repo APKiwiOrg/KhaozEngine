@@ -7590,7 +7590,7 @@ logging to print a specific underlying render stream.
 | `folder_digests`, `thing_digests`, `model_digests` | every digest of the format, from rows that are already checked |
 | `folder_scene_source`, `folder_scene_loads` | a map folder as the source of one window, and the one place that reads for it |
 | `folder_scene_rows`, `folder_ground` | the answers out of the squares that are loaded, and the ground of a window |
-| `folder_scene_owners` | the answers about objects, buildings, lights, markers, water and roofs, one captured part for each square |
+| `folder_scene_owners`, `folder_square_capture` | the answers about objects, buildings, lights, markers, water and roofs, and the part that is captured out of each square |
 | `folder_reading` | the only way of a window to a square, with the list of all that it has read |
 
 `map_folder::open` reads `world.jsonl` and `map.json` and nothing else. Every call takes a `folder_budget`. It is charged
@@ -7752,6 +7752,11 @@ squares of a window come in one go with the first question about a box. Every ot
 it, and no ring of squares is read in advance: on three made-up maps every fifth square of such a ring was for nothing.
 Every file goes through that class, and it ends a window in one place: a damaged file is `corrupt`, a save that ran is
 `stale`, too little room is `capacity_exceeded` with `MaxFolderBytes`. After `end_reading` every load is refused.
+Every question can be the first one that has to read, also the one for the roofs when the owners are merged. So nothing
+between a question and the end of its window is `noexcept`, and the window ends with the reason of its source.
+
+An empty answer means that the map has nothing there, whatever was read before. A name out of a model stands in no page,
+so `row` and `owner` also look for the object at the front of such a name and read it.
 
 A name leads to its square through the `ref` row of a square that has been read, and only without one through the pages
 of the names. A window of format 9 gives every storey of the map, and one of a folder only those that its records name.

@@ -70,7 +70,7 @@ void folder_scene_loads::prepare_once(const scene_box& box) {
     guarded([&] {
         before_load();
         ++counts_.windows;
-        if (const auto failure = squares_.load(squares_touched(box)))
+        if (const auto failure = squares_.load_touched(squares_touched(box)))
             throw folder_refused(*failure);
         return true;
     });

@@ -183,8 +183,8 @@ class window_comparison {
             for (const auto& [key, cause] : corrected_->changed()) {
                 const bool before = std::ranges::binary_search(plain.required, key, scene_key_less{});
                 const bool after = std::ranges::binary_search(expected.required, key, scene_key_less{});
-                // A floor that both take can look for the ground that it paints in another box.
-                if (before != after || (before && key.kind == "Surface"))
+                // Where nothing has a box, format 9 looks in the whole world for the ground that a floor paints.
+                if (before != after || (before && key.kind == "Surface" && cause == box_cause::no_box))
                     causes.insert(cause);
             }
             CHECK_FALSE(causes.empty());

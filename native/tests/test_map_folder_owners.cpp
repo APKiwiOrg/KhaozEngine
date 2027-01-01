@@ -128,6 +128,33 @@ std::string on_lines(std::string text, const lines_elsewhere& lines) {
     return text;
 }
 
+/// The public map with a floor of its building that has no cells and paints a piece of ground in this column.
+std::string painting_map(int column) {
+    auto text = wing_map();
+    const std::string floors(value_of(text, "surfaces")), ground(value_of(text, "surfacePatches"));
+    const auto plaza = changed(std::string(canonical_items(floors).front()), {R"("id":"ground")", R"("id":"plaza")"});
+    text = changed(text, {floors, floors.substr(0, floors.size() - 1) + "," + plaza + "]"});
+    text = changed(text, {ground, ground.substr(0, ground.size() - 1) +
+                                      R"(,{"key":{"surfaceId":"plaza","slotX":"0","slotZ":"0"},"cellMinX":)" +
+                                      std::to_string(column) +
+                                      R"(,"cellMinZ":2,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==",)"
+                                      R"("cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=",)"
+                                      R"("cornerDependencies":[],"edgeSubdivisions":[],"records":[]}])"});
+    return with_child(
+        text,
+        {.kind = "Surface",
+         .id = "cover",
+         .value = R"({"id":"cover","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":)"
+                  R"({"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},)"
+                  R"("role":"PaintOverride","presencePolicy":"Native","paintTargetSurfaceId":"plaza",)"
+                  R"("indoorSpan":null,"semanticSha256":)"
+                  R"("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})",
+         .references =
+             R"({"path":"/surface/paintTargetSurfaceId","target":{"scope":"World","kind":"Surface","id":"plaza"}})",
+         .member = "surface",
+         .anchor = R"(,"patches":[])"});
+}
+
 /// Whether a window takes the building.
 bool takes_wing(window_comparison& windows, const ground_box& box, scene_channels channels) {
     return windows.choice(box, channels).find("owner Prefab:wing\n") != std::string::npos;
@@ -235,14 +262,17 @@ TEST_CASE("the wall of a building is found at its outer face and at its top") {
 
 TEST_CASE("a roof group has the box of its building only when nothing brings it in") {
     const auto models = models_of("wing");
-    std::array<std::size_t, 2> places{};
-    for (const bool named : {false, true}) {
-        CAPTURE(named);
+    // No link, a link that names the group, and a link whose roof has the name of the group.
+    std::array<std::size_t, 3> places{};
+    for (std::size_t link = 0; link < places.size(); ++link) {
+        CAPTURE(link);
         auto text = with_group(canopy_map());
-        if (named)
-            text =
-                with_intent(with_link(text, {"Local", "item"}, R"({"scope":"Local","kind":"RoofGroup","id":"crown"})"),
-                            {"World", "prefab/wing/Placement/item"});
+        if (link != 0)
+            text = with_intent(with_link(text, {"Local", "item"},
+                                         link == 1 ? R"({"scope":"Local","kind":"RoofGroup","id":"crown"})" : ""),
+                               {"World", "prefab/wing/Placement/item"});
+        if (link == 2)
+            text = changed(text, {"prefab/wing/RoofGroup/crown", "prefab/wing/Placement/item"});
         const map_trace::scratch_folder place;
         const both_formats map(text, place.path, models);
         tally counts;
@@ -253,13 +283,14 @@ TEST_CASE("a roof group has the box of its building only when nothing brings it 
             for (int line = 0; box.min_z + line < box.max_z; ++line) {
                 const auto x = box.min_x + column, z = box.min_z + line;
                 if (takes_wing(windows, {x, z, x + 0.01, z + 0.01}, scene_channels::annotations))
-                    ++places.at(named ? 1 : 0);
+                    ++places.at(link);
             }
     }
     // The link that names it stands at its roof, which is a small one here, and between the things of the building
     // there is nothing.
-    CHECK(places.back() > 0);
-    CHECK(places.back() < places.front());
+    CHECK(places[1] > 0);
+    CHECK(places[1] < places[0]);
+    CHECK(places[2] == places[0]);
 }
 
 TEST_CASE("the roof of a building can be an object of the map in another square") {
@@ -384,43 +415,41 @@ TEST_CASE("a building and the ground can name one storey of the map") {
     }
 }
 
-TEST_CASE("a building can stand on a moved floor and paint one without cells of its own") {
-    // The painted floor lies under the far end of the building, and a window at its near end needs it too.
-    auto cover = wing_map();
-    const std::string floors(value_of(cover, "surfaces")), ground(value_of(cover, "surfacePatches"));
-    const auto plaza = changed(std::string(canonical_items(floors).front()), {R"("id":"ground")", R"("id":"plaza")"});
-    cover = changed(cover, {floors, floors.substr(0, floors.size() - 1) + "," + plaza + "]"});
-    cover = changed(cover, {ground, ground.substr(0, ground.size() - 1) +
-                                        R"(,{"key":{"surfaceId":"plaza","slotX":"0","slotZ":"0"},"cellMinX":16,)"
-                                        R"("cellMinZ":2,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==",)"
-                                        R"("cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=",)"
-                                        R"("cornerDependencies":[],"edgeSubdivisions":[],"records":[]}])"});
-    cover = with_child(
-        cover,
-        {.kind = "Surface",
-         .id = "cover",
-         .value = R"({"id":"cover","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":)"
-                  R"({"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},)"
-                  R"("role":"PaintOverride","presencePolicy":"Native","paintTargetSurfaceId":"plaza",)"
-                  R"("indoorSpan":null,"semanticSha256":)"
-                  R"("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})",
-         .references =
-             R"({"path":"/surface/paintTargetSurfaceId","target":{"scope":"World","kind":"Surface","id":"plaza"}})",
-         .member = "surface",
-         .anchor = R"(,"patches":[])"});
-    const auto moved =
+TEST_CASE("a floor without cells looks for the ground that it paints where format 9 looks for it") {
+    // The first piece lies under the near end of the building. Only its wall reaches over the second one, and the box
+    // that format 9 gives the floor ends before it.
+    for (const auto& [column, is_taken] : {std::pair{2, true}, std::pair{16, false}}) {
+        CAPTURE(column);
+        const map_trace::scratch_folder place;
+        const both_formats map(painting_map(column), place.path, models_of("wing"));
+        tally counts;
+        compare_map(map, counts, 3);
+        CHECK(counts.with_buildings > 0);
+        const auto scope = scope_of({25, -27, 26, -26}, all_but_plants);
+        const auto nine = discover_scene(*map.map, map.nine, scope);
+        CHECK(choice_of(discover_scene(scene_manifest{}, map.ten(), scope)) == choice_of(nine));
+        CHECK((choice_of(nine).find("patch plaza") != std::string::npos) == is_taken);
+        // So a limit that is just enough for format 9 is enough here.
+        scene_acquisition_limits limits;
+        limits.demand.selected_resources = static_cast<std::int32_t>(nine.metadata_rows);
+        limits.patch_scopes = acquire_scene(*map.map, map.nine, scope, {}).work.patch_scopes;
+        CHECK(acquire_scene(scene_manifest{}, map.ten(), scope, limits).scene);
+        --limits.patch_scopes;
+        CHECK_FALSE(acquire_scene(scene_manifest{}, map.ten(), scope, limits).scene);
+    }
+}
+
+TEST_CASE("a building can stand on a moved floor") {
+    const auto text =
         changed(wing_map(), {R"("supportRecipe":)",
                              R"("nativeResourceTransforms":[{"kind":"Surface","ownerId":"ground","transform":)"
                              R"({"x":3,"y":0,"z":0,"yawRadians":0.25,"scale":1},"sourceDigest":")" +
                                  std::string(64, '0') + R"("}],"supportRecipe":)"});
-    for (const auto& text : {cover, moved}) {
-        CAPTURE(text.find("nativeResourceTransforms") != std::string::npos);
-        const map_trace::scratch_folder place;
-        const both_formats map(text, place.path, models_of("wing"));
-        tally counts;
-        compare_map(map, counts, 3);
-        CHECK(counts.with_buildings > 0);
-    }
+    const map_trace::scratch_folder place;
+    const both_formats map(text, place.path, models_of("wing"));
+    tally counts;
+    compare_map(map, counts, 3);
+    CHECK(counts.with_buildings > 0);
 }
 
 TEST_CASE("a wall of a building can stand on two lines of the map or of another building") {

@@ -1,8 +1,6 @@
 #pragma once
 
-#include "folder_buildings.hpp"
-#include "folder_scene_rows.hpp"
-#include "scene_owner_capture.hpp"
+#include "folder_square_capture.hpp"
 #include "scene_spatial_index.hpp"
 
 #include <cstdint>
@@ -15,20 +13,6 @@
 
 namespace khaoz::worlddata::map {
 
-/// Everything in one square that has an owner, made by the code that makes it for a whole map.
-struct square_owners {
-    square_place place;
-    /// The rows into which the owners point.
-    std::vector<std::unique_ptr<const root_block>> blocks;
-    scene_owners made;
-    scene_owner_capture::loose_ends loose;
-    /// The boxes of whole buildings and objects that somebody has asked for. Nothing for one without any point.
-    std::vector<std::pair<const scene_owner*, std::optional<scene_box>>> boxes;
-    /// The owners whose edges lead into other squares too.
-    std::vector<const scene_owner*> linked;
-    std::uint64_t bytes = 0;
-};
-
 /// The answers of a map folder about objects, buildings, lights, markers, water, roof links and roof groups, and about
 /// everything that stands inside of them. It loads nothing.
 class folder_scene_owners {
@@ -36,17 +20,17 @@ class folder_scene_owners {
     /// All of them outlive this. The budget keeps the charge for what is decoded.
     folder_scene_owners(folder_scene_rows& ground, folder_reading& reading, std::shared_ptr<const map_root> root,
                         std::shared_ptr<const verified_assets> assets, std::string_view digest, folder_budget& budget)
-        : ground_(ground), reading_(reading), root_(std::move(root)), assets_(std::move(assets)), digest_(digest),
-          budget_(budget) {}
+        : ground_(ground), reading_(reading), root_(root), budget_(budget),
+          capture_(ground, std::move(root), std::move(assets), digest, budget) {}
     folder_scene_owners(const folder_scene_owners&) = delete;
     folder_scene_owners& operator=(const folder_scene_owners&) = delete;
     ~folder_scene_owners() { budget_.release(charged_); }
 
     /// Whether an earlier answer has named this, so that it has an owner.
     [[nodiscard]] bool has(scene_dependency_key key) const { return find(key).has_value(); }
-    /// Null for what the map itself has, and for what nobody has.
+    /// A row with the box of its place. Null for what the map itself has, and for what nobody has.
     [[nodiscard]] row_answer<const scene_resource*> row(scene_dependency_key key);
-    /// An owner that an earlier answer has named, with the edges in both directions.
+    /// An owner with the edges in both directions. Null when nobody has this name.
     [[nodiscard]] row_answer<const scene_owner*> owner(std::string_view id);
     [[nodiscard]] row_answer<std::vector<const scene_resource*>> touching(const scene_box& box, scene_channels channels,
                                                                           scene_row_filter filter);
@@ -65,11 +49,11 @@ class folder_scene_owners {
 
     /// What is decoded of a loaded square. Null when nothing in it has an owner.
     [[nodiscard]] square_owners* at(square_place square);
-    [[nodiscard]] std::unique_ptr<square_owners> decoded(const loaded_square& square);
-    void add_objects(const loaded_square& square, scene_owner_capture& capture, scene_owners& made, growing_room& room);
-    /// Charges the layout of a prefab once, because every building of it shares one.
-    void know_layout(const prefab_instance& instance, square_owners& part);
     [[nodiscard]] std::optional<owned_row> find(scene_dependency_key key) const;
+    /// A row that may have no box yet.
+    [[nodiscard]] row_answer<std::optional<owned_row>> named(scene_dependency_key key);
+    /// The square in which something of this kind stands that a building, an object or its model brings.
+    [[nodiscard]] row_answer<std::optional<square_place>> home_of(scene_dependency_key key) const;
     /// Where a row stands. Nothing for a thing that only its links or its building bring in.
     [[nodiscard]] place_answer place_of(square_owners& part, scene_resource& row);
     [[nodiscard]] place_answer place_of_light(square_owners& part, scene_resource& row);
@@ -84,19 +68,14 @@ class folder_scene_owners {
     void look_inside(const owned_row& child, const inner_work& work);
     /// Adds the edges of an owner that lead into other squares and back, or says what they wait for.
     [[nodiscard]] not_loaded link(square_owners& part, std::string_view id, scene_owner& owner);
-    [[nodiscard]] folder_buildings& buildings();
     void keep(std::uint64_t bytes);
     void list_room(std::uint64_t bytes);
 
     folder_scene_rows& ground_;
     folder_reading& reading_;
     std::shared_ptr<const map_root> root_;
-    std::shared_ptr<const verified_assets> assets_;
-    std::string_view digest_;
     folder_budget& budget_;
-    std::shared_ptr<effective_layout_cache> layouts_;
-    std::unique_ptr<folder_buildings> buildings_;
-    std::vector<std::string_view> known_layouts_;
+    folder_square_capture capture_;
     /// Sorted by place.
     std::vector<std::unique_ptr<square_owners>> parts_;
     /// A product can hold an earlier one, so each list stays as it was given out.

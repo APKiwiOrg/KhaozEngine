@@ -111,7 +111,7 @@ scene_merge_result merge(std::shared_ptr<const scene_source> source, std::span<c
 } // namespace
 
 std::variant<scene_merge_result, refusal> merge_scene_owners(std::shared_ptr<const scene_source> source,
-                                                             std::span<const std::string_view> owner_ids) noexcept {
+                                                             std::span<const std::string_view> owner_ids) {
     try {
         return merge(std::move(source), owner_ids);
     } catch (refusal_error& error) {

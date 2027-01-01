@@ -45,9 +45,13 @@ std::optional<refusal> scene_scan::scratch(std::uint64_t bytes) const noexcept {
                     limits_.metadata_bytes);
 }
 
-std::optional<refusal> scene_scan::retain_bytes(std::uint64_t bytes) noexcept {
+std::optional<refusal> scene_scan::retain_bytes(std::uint64_t bytes) noexcept { return keep(bytes, false); }
+
+std::optional<refusal> scene_scan::keep(std::uint64_t bytes, bool is_thing) noexcept {
     if (auto error = scratch(bytes))
         return error;
+    if (payer_ != nullptr && !payer_->pay(bytes, is_thing))
+        return refusal(refusal_reason::work_capacity_exceeded).budget("MaxMetadataBytes");
     work_.retained_bytes += static_cast<std::int64_t>(bytes);
     return {};
 }
@@ -61,7 +65,7 @@ std::optional<refusal> scene_scan::retain(std::uint64_t bytes, std::uint64_t mem
     if (auto error = capacity("MaxMemberships", static_cast<std::uint64_t>(work_.memberships) + memberships,
                               limits_.memberships))
         return error;
-    if (auto error = retain_bytes(capped_add(bytes, 512U + memberships * 16U)))
+    if (auto error = keep(capped_add(bytes, 512U + memberships * 16U), true))
         return error;
     ++work_.metadata_rows;
     work_.memberships += static_cast<std::int64_t>(memberships);

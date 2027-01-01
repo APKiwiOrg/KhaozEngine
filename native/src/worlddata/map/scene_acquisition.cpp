@@ -53,30 +53,6 @@ struct failed_scene final : std::exception {
     std::optional<refusal> capacity{};
 };
 
-status scoped_status(scene_status source) noexcept {
-    switch (source) {
-    case scene_status::ready:
-        return status::complete_for_scope;
-    case scene_status::invalid:
-        return status::invalid;
-    case scene_status::incomplete:
-        return status::incomplete;
-    case scene_status::missing:
-        return status::missing;
-    case scene_status::corrupt:
-        return status::corrupt;
-    case scene_status::stale:
-        return status::stale;
-    case scene_status::not_representable:
-        return status::not_representable;
-    case scene_status::capacity_exceeded:
-        return status::capacity_exceeded;
-    case scene_status::out_of_memory:
-        return status::out_of_memory;
-    }
-    return status::invalid;
-}
-
 status scoped_status(scene_native_status source) noexcept {
     switch (source) {
     case scene_native_status::incomplete:
@@ -368,7 +344,7 @@ class acquisition {
 
     void refuse(failed_scene failed) {
         // A session of the ground gives only the reason, and a missing file and a damaged one have the same.
-        if (const auto* ended = generation_->ended())
+        if (const auto* ended = generation_ ? generation_->ended() : nullptr)
             failed = {scoped_status(ended->status), ended->detail,
                       ended->status == scene_status::capacity_exceeded ? ended->detail : std::nullopt};
         witness_.publish(result_.witness, false, false);
@@ -436,6 +412,30 @@ class acquisition {
 };
 
 } // namespace
+
+scoped_scene_status scoped_status(scene_status source) noexcept {
+    switch (source) {
+    case scene_status::ready:
+        return status::complete_for_scope;
+    case scene_status::invalid:
+        return status::invalid;
+    case scene_status::incomplete:
+        return status::incomplete;
+    case scene_status::missing:
+        return status::missing;
+    case scene_status::corrupt:
+        return status::corrupt;
+    case scene_status::stale:
+        return status::stale;
+    case scene_status::not_representable:
+        return status::not_representable;
+    case scene_status::capacity_exceeded:
+        return status::capacity_exceeded;
+    case scene_status::out_of_memory:
+        return status::out_of_memory;
+    }
+    return status::invalid;
+}
 
 static scene_acquisition_result acquire(scene_manifest manifest, std::shared_ptr<const scene_source> source,
                                         const scene_scope& scope, const scene_acquisition_limits& limits,

@@ -78,6 +78,26 @@ template <typename Visit> void each_shape_part(const topology_record& record, co
     }
 }
 
+/// Visits the floor of each point and each cell of a shape.
+template <typename Visit> void each_shape_floor(const topology_record& record, const Visit& visit) {
+    if (const auto* chain = std::get_if<boundary_chain>(&record.value)) {
+        for (const auto& row : chain->vertices)
+            visit(row.vertex.surface_id);
+    } else if (const auto* seam = std::get_if<surface_seam>(&record.value)) {
+        for (const auto* side : {&seam->first, &seam->second}) {
+            visit(side->from.surface_id);
+            visit(side->to.surface_id);
+        }
+    } else if (const auto* portal = std::get_if<cave_portal>(&record.value)) {
+        for (const auto& vertex : portal->interval)
+            visit(vertex.surface_id);
+    } else if (const auto* footprint = std::get_if<space_footprint>(&record.value)) {
+        visit(footprint->lattice.surface_id);
+    } else if (const auto* opening = std::get_if<horizontal_opening>(&record.value)) {
+        visit(opening->patch.surface_id);
+    }
+}
+
 bool before(square_place a, square_place b) noexcept { return place_order(a, b) < 0; }
 
 /// Sorts places and leaves each of them once.
@@ -160,13 +180,13 @@ folder_scene_rows::folder_scene_rows(const map_folder& map, const map_root& root
     charged_ = bytes;
 }
 
-void folder_scene_rows::list_room(std::uint64_t bytes) {
-    if (bytes <= lists_)
+void folder_scene_rows::list_room(std::uint64_t& longest, std::uint64_t bytes) {
+    if (bytes <= longest)
         return;
-    if (!budget_.charge(bytes - lists_))
+    if (!budget_.charge(bytes - longest))
         throw budget_exceeded{};
-    charged_ += bytes - lists_;
-    lists_ = bytes;
+    charged_ += bytes - longest;
+    longest = bytes;
 }
 
 const folder_scene_rows::known_name* folder_scene_rows::known(std::string_view name) const noexcept {
@@ -226,10 +246,9 @@ std::unique_ptr<square_ground> folder_scene_rows::decoded(const loaded_square& s
     ground->bytes = own_bytes;
     if (square.things) {
         const auto floors = square.things->of(thing_list::surface);
-        // A floor that has moved stands in the lists of places too, which are made anew for each square that has one.
-        constexpr std::uint64_t place = 3 * (sizeof(floor_places::moved_floor) + 2 * sizeof(effective_transform));
         for (const auto text : floors) {
-            const auto bytes = row_form::typed_bytes(text.size()) + place;
+            // A floor that has moved stands in the lists of places too.
+            const auto bytes = row_form::typed_bytes(text.size()) + floor_places::floor_bytes;
             take(bytes);
             ground->bytes += bytes;
             auto read = read_surfaces(json_value::document(std::string("[").append(text).append("]")));
@@ -297,20 +316,10 @@ const square_ground* folder_scene_rows::ground(square_place square) {
         grounds_.insert(std::ranges::lower_bound(grounds_, square, before, place_of), std::move(added))->get();
     charged.keep(bytes);
     charged_ += bytes;
-    if (std::ranges::any_of(kept->floors, [&](const map_surface& floor) {
-            return transform_in(*kept, {"Surface", floor.ground.id}) != nullptr;
-        }))
-        place_floors();
+    for (const auto& floor : kept->floors)
+        if (const auto* row = transform_in(*kept, {"Surface", floor.ground.id}))
+            places_.add({floor.ground.id, row->pose});
     return kept;
-}
-
-void folder_scene_rows::place_floors() {
-    std::vector<floor_places::moved_floor> moved;
-    for (const auto& ground : grounds_)
-        for (const auto& floor : ground->floors)
-            if (const auto* row = transform_in(*ground, {"Surface", floor.ground.id}))
-                moved.push_back({floor.ground.id, row->pose});
-    places_ = floor_places(std::move(moved));
 }
 
 void folder_scene_rows::place_patches(square_ground& ground) const {
@@ -533,7 +542,7 @@ row_answer<std::vector<square_place>> folder_scene_rows::present(const square_wi
         if (region != nullptr && region->damage)
             throw folder_refused(*region->damage);
         rows += region != nullptr ? region->page.squares.size() : 1;
-        list_room(list_bytes<square_place>(rows));
+        list_room(square_lists_, list_bytes<square_place>(rows));
         if (region == nullptr) {
             missing.reach.push_back({at.x * region_squares, at.z * region_squares});
             continue;
@@ -556,7 +565,7 @@ row_answer<std::vector<square_place>> folder_scene_rows::reached(const scene_box
     for (const auto square : inside) {
         const auto things = reading_.reaching(square);
         rows += things.size();
-        list_room(list_bytes<square_place>(rows));
+        list_room(square_lists_, list_bytes<square_place>(rows));
         wanted.push_back(square);
         if (!reading_.reach_read(square)) {
             missing.reach.push_back(square);
@@ -581,14 +590,13 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::touching(const s
     if (const auto* unread = std::get_if<not_loaded>(&reached_squares))
         return *unread;
     const auto& wanted = std::get<std::vector<square_place>>(reached_squares);
-    const auto lists = lists_;
     std::size_t patches = 0;
     for (const auto square : wanted) {
         const auto* ground_here = ground(square);
         if (ground_here == nullptr)
             continue;
         patches += ground_here->patches.size();
-        list_room(lists + list_bytes<const folder_patch*>(patches));
+        list_room(patch_lists_, list_bytes<const folder_patch*>(patches));
         for (const auto& patch : ground_here->patches)
             if (touches(box, filled(patch->resource.bounds)))
                 found.push_back(patch.get());
@@ -604,13 +612,13 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::around(std::span
         const auto here = present(window, patch_parts | square_part::reach);
         if (const auto* unread = std::get_if<not_loaded>(&here)) {
             rows += unread->places();
-            list_room(list_bytes<square_place>(2 * rows));
+            list_room(square_lists_, list_bytes<square_place>(2 * rows));
             missing.add(*unread);
             return;
         }
         const auto& found = std::get<std::vector<square_place>>(here);
         rows += found.size();
-        list_room(list_bytes<square_place>(2 * rows));
+        list_room(square_lists_, list_bytes<square_place>(2 * rows));
         squares.insert(squares.end(), found.begin(), found.end());
     };
     for (const auto* patch : asked)
@@ -621,7 +629,7 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::around(std::span
         const auto square = squares[at];
         const auto things = reading_.reaching(square);
         rows += things.size() + 1;
-        list_room(list_bytes<square_place>(2 * rows));
+        list_room(square_lists_, list_bytes<square_place>(2 * rows));
         if (!reading_.reach_read(square)) {
             missing.reach.push_back(square);
             continue;
@@ -643,7 +651,8 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::around(std::span
     std::uint64_t names = 0;
     const auto room = [&](std::size_t more) {
         patches += more;
-        list_room(list_bytes<square_place>(2 * rows) + list_bytes<const folder_patch*>(patches) + names);
+        list_room(square_lists_, list_bytes<square_place>(2 * rows));
+        list_room(patch_lists_, list_bytes<const folder_patch*>(patches) + names);
     };
     for (const auto square : squares)
         if (const auto* here = ground(square)) {
@@ -651,17 +660,20 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::around(std::span
             for (const auto& patch : here->patches)
                 found.push_back(patch.get());
         }
+    const auto wait_for = [&](const not_loaded& more) {
+        rows += more.places();
+        for (const auto& name : more.names)
+            names += 3 * sizeof(std::string) + name.size();
+        room(0);
+        missing.add(more);
+    };
     const auto complete = static_cast<std::ptrdiff_t>(found.size());
     for (std::size_t at = 0; at < found.size(); ++at)
         for (const auto& record : found[at]->patch.data().records)
             each_shape_part(record, [&](const record_ref& part) {
                 const auto answer = patch(part.anchor);
                 if (const auto* more = std::get_if<not_loaded>(&answer)) {
-                    rows += more->places();
-                    for (const auto& name : more->names)
-                        names += 3 * sizeof(std::string) + name.size();
-                    room(0);
-                    missing.add(*more);
+                    wait_for(*more);
                     return;
                 }
                 const auto* named = std::get<const folder_patch*>(answer);
@@ -670,6 +682,18 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::around(std::span
                     return;
                 room(1);
                 found.push_back(named);
+            });
+    // A point can stand on a floor whose home is none of these squares.
+    std::string_view known_floor;
+    for (const auto* patch : found)
+        for (const auto& record : patch->patch.data().records)
+            each_shape_floor(record, [&](std::string_view floor) {
+                if (floor == known_floor)
+                    return;
+                known_floor = floor;
+                const auto answer = surface(floor);
+                if (const auto* more = std::get_if<not_loaded>(&answer))
+                    wait_for(*more);
             });
     return settled(std::move(found), std::move(missing));
 }

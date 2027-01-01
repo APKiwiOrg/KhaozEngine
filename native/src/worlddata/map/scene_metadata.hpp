@@ -26,9 +26,25 @@ struct scene_scan_work {
     std::int64_t roof_name_bytes = 0;
 };
 
+/// Pays for what a capture keeps, before it grows.
+class scene_scan_payer {
+  public:
+    scene_scan_payer() = default;
+    scene_scan_payer(const scene_scan_payer&) = delete;
+    scene_scan_payer& operator=(const scene_scan_payer&) = delete;
+
+    /// False when there is no room. A thing has a row in the tables of the capture.
+    virtual bool pay(std::uint64_t bytes, bool is_thing) noexcept = 0;
+
+  protected:
+    ~scene_scan_payer() = default;
+};
+
 class scene_scan {
   public:
-    explicit scene_scan(scene_scan_limits limits = {}) noexcept : limits_(limits) {}
+    /// The payer outlives this.
+    explicit scene_scan(scene_scan_limits limits = {}, scene_scan_payer* payer = nullptr) noexcept
+        : limits_(limits), payer_(payer) {}
 
     [[nodiscard]] std::optional<refusal> admit_tiles(std::uint64_t count) const noexcept;
     [[nodiscard]] std::optional<refusal> scan(std::uint64_t bytes) noexcept;
@@ -41,7 +57,10 @@ class scene_scan {
     [[nodiscard]] scene_scan_work work(bool accepted) const noexcept;
 
   private:
+    [[nodiscard]] std::optional<refusal> keep(std::uint64_t bytes, bool is_thing) noexcept;
+
     scene_scan_limits limits_;
+    scene_scan_payer* payer_;
     scene_scan_work work_;
 };
 

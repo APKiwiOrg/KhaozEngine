@@ -586,6 +586,42 @@ TEST_CASE("a window ends in the same way, whether its first batch or its ground 
     CHECK(std::holds_alternative<folder_failure>(nobody));
 }
 
+TEST_CASE("a line that runs over a floor of a third square is found before anybody has read that floor" *
+          doctest::test_suite("map_folder_window")) {
+    // The floor stands at 512 m, and the line is a record of the square beside the window.
+    const auto at = [](std::string_view floor, int x) {
+        return std::string(R"({"surfaceId":")").append(floor).append(R"(","address":{"x":")") + std::to_string(x) +
+               R"(","z":"-32","d":1}})";
+    };
+    const auto line = std::string(R"({"type":"chain","id":"foreign","kind":1,"sourcePatch":null,"vertices":[)") +
+                      R"({"vertex":)" + at("moved", -500) + R"(,"heightUnits":0},{"vertex":)" + at("moved", -498) +
+                      R"(,"heightUnits":0}]})";
+    const auto seam = std::string(R"({"type":"seam","id":"foreign","first":{"patch":)") +
+                      R"({"surfaceId":"floor","slotX":"1","slotZ":"-1"},"from":)" + at("floor", 65) + R"(,"to":)" +
+                      at("floor", 67) +
+                      R"(},"second":{"patch":{"surfaceId":"floor","slotX":"1","slotZ":"-1"},"from":)" +
+                      at("moved", -500) + R"(,"to":)" + at("moved", -498) + R"(},"pairs":[]})";
+    for (const auto& record : {line, seam}) {
+        CAPTURE(record);
+        ground_strip holder{"floor", 1};
+        holder.records.push_back(record);
+        const moved_ground made({512, 0, 0, 0, 1}, {{"floor", 0}, holder, {"moved", 0}});
+        const both_formats map(made);
+        const ground_box box{11, 30, 15, 34};
+        for (const bool known : {false, true}) {
+            CAPTURE(known);
+            const auto ten = map.ten();
+            if (known)
+                REQUIRE(ten->surface("moved") != nullptr);
+            CHECK(touching(*session_over(*ten, "floor", box), {"floor", 0, -1}) == std::set<std::string>{"foreign"});
+            const auto scene = acquire_scene(scene_manifest{}, map.ten(), scope_of(box), {});
+            CHECK(static_cast<int>(scene.status) ==
+                  static_cast<int>(acquire_scene(*map.map, map.nine, scope_of(box), {}).status));
+            CHECK(scene.scene);
+        }
+    }
+}
+
 TEST_CASE("a floor that has moved is touched where it really stands, and not where its lattice says" *
           doctest::test_suite("map_folder_window")) {
     // In each map the one line of the second floor crosses square 3 in the south, and a line of the first floor crosses

@@ -26,19 +26,6 @@ namespace {
 
 using reason = refusal_reason;
 
-/// The lists out of which owners are made.
-constexpr std::array owned_lists{thing_list::placement,  thing_list::instance, thing_list::light,
-                                 thing_list::marker,     thing_list::roof,     thing_list::roof_link,
-                                 thing_list::roof_group, thing_list::water};
-
-/// The budget of the window counts, and the limits of a whole map have nothing to stop in one square.
-constexpr scene_scan_limits one_square{.tiles = std::numeric_limits<std::int32_t>::max(),
-                                       .metadata_rows = std::numeric_limits<std::int32_t>::max(),
-                                       .memberships = std::numeric_limits<std::int32_t>::max(),
-                                       .memberships_per_resource = std::numeric_limits<std::int32_t>::max(),
-                                       .scanned_bytes = std::numeric_limits<std::int64_t>::max(),
-                                       .metadata_bytes = std::numeric_limits<std::int64_t>::max()};
-
 /// How a scene calls a kind that leads back to another owner.
 std::string_view source_name(thing_kind kind) noexcept {
     switch (kind) {
@@ -63,21 +50,6 @@ scene_box box_of(const std::array<std::int64_t, 4>& centimetres) noexcept {
     return {metres(min_x), -infinity, metres(min_z), metres(max_x), infinity, metres(max_z)};
 }
 
-std::uint64_t text_of(std::span<const std::string_view> rows) noexcept {
-    std::uint64_t text = 0;
-    for (const auto row : rows)
-        text += row.size() + 1;
-    return text;
-}
-
-/// What the tables of a square take for one thing and for one owner, beside the text of its row.
-constexpr std::uint64_t table_node = 64;
-constexpr std::uint64_t digest_text = 80;
-constexpr std::uint64_t thing_bytes =
-    sizeof(scene_owners::row_map::value_type) + sizeof(scene_owners::pose_map::value_type) +
-    3 * (sizeof(std::string) + sizeof(scene_dependency_key)) + 6 * table_node + digest_text;
-constexpr std::uint64_t owner_bytes = sizeof(scene_owners::owner_map::value_type) + 2 * table_node;
-
 bool is_building_part(const scene_owner& owner) noexcept { return owner.instance != nullptr || owner.placement; }
 
 } // namespace
@@ -95,18 +67,12 @@ void folder_scene_owners::list_room(std::uint64_t bytes) {
     lists_ = bytes;
 }
 
-folder_buildings& folder_scene_owners::buildings() {
-    if (!buildings_)
-        buildings_ = std::make_unique<folder_buildings>(assets_);
-    return *buildings_;
-}
-
 square_owners* folder_scene_owners::at(square_place square) {
     const auto* loaded = reading_.take(square, thing_parts);
     if (loaded == nullptr || !loaded->things)
         return nullptr;
     const auto& things = *loaded->things;
-    if (std::ranges::all_of(owned_lists, [&](thing_list list) { return things.of(list).empty(); }))
+    if (!folder_square_capture::has_owners(things))
         return nullptr;
     const auto before = [](square_place a, square_place b) { return place_order(a, b) < 0; };
     const auto place_of_part = [](const std::unique_ptr<square_owners>& part) { return part->place; };
@@ -116,128 +82,13 @@ square_owners* folder_scene_owners::at(square_place square) {
     // The ground of the square has a charge of its own.
     static_cast<void>(ground_.ground(square));
     budget_scope charged(budget_);
-    auto added = decoded(*loaded);
+    auto added = capture_.capture(*loaded);
     const auto bytes = added->bytes;
     auto* kept =
         parts_.insert(std::ranges::lower_bound(parts_, square, before, place_of_part), std::move(added))->get();
     charged.keep(bytes);
     charged_ += bytes;
     return kept;
-}
-
-void folder_scene_owners::know_layout(const prefab_instance& instance, square_owners& part) {
-    const auto known = std::ranges::lower_bound(known_layouts_, instance.resource_id, ordinal_less{});
-    if (known != known_layouts_.end() && *known == instance.resource_id)
-        return;
-    const auto* resource = assets_->graph().find_resource(instance.resource_id);
-    if (resource == nullptr)
-        return;
-    const auto bytes = buildings().building_room(instance);
-    if (!budget_.charge(bytes))
-        throw budget_exceeded{};
-    part.bytes += bytes;
-    known_layouts_.insert(known, resource->declaration().reference.id);
-}
-
-void folder_scene_owners::add_objects(const loaded_square& square, scene_owner_capture& capture, scene_owners& made,
-                                      growing_room& room) {
-    const auto rows = filled(square.things).of(thing_list::placement);
-    if (rows.empty())
-        return;
-    const budget_room rows_room(budget_, row_form::typed_bytes(text_of(rows)));
-    std::string text(R"({"placements":)");
-    for (const auto row : rows)
-        text.append(row.data() == rows.front().data() ? "[" : ",").append(row);
-    text.append(R"(],"spawns":[],"playerSpawns":[],"sculpt":[]})");
-    const auto read = parse_map_tile(text, {square.place.x, square.place.z}, "map folder", "things");
-    if (const auto* refused = std::get_if<refusal>(&read))
-        reject(*refused);
-    const auto& lists = std::get<map_tile_content>(read).lists;
-    const map_tile_grid grid{root_->tile_size(), root_->sculpt_cell_size()};
-    if (!lists.placements)
-        reject(refusal(reason::prefab_state_unreadable));
-    for (const auto& placed : *lists.placements) {
-        if (!placed)
-            reject(refusal(reason::prefab_state_unreadable));
-        auto object = effective_placement(lists, *placed);
-        const auto tile = grid.coord_of(object.x, object.z);
-        const budget_room model(budget_, buildings().model_room(object));
-        const auto before = made.rows.size();
-        capture.add_placement(std::move(object), tile);
-        room.charge(owner_bytes + (made.rows.size() - before) * thing_bytes);
-    }
-}
-
-std::unique_ptr<square_owners> folder_scene_owners::decoded(const loaded_square& square) {
-    const auto take = [&](std::uint64_t bytes) {
-        if (!budget_.charge(bytes))
-            throw budget_exceeded{};
-    };
-    constexpr std::uint64_t own_bytes = sizeof(square_owners) + 3 * sizeof(std::unique_ptr<square_owners>) +
-                                        owned_lists.size() * sizeof(std::unique_ptr<const root_block>);
-    take(own_bytes);
-    auto part = std::make_unique<square_owners>();
-    part->place = square.place;
-    part->bytes = own_bytes;
-    part->blocks.reserve(owned_lists.size());
-    const auto block = [&]<typename Block>(thing_list list, std::type_identity<Block>) -> const Block* {
-        const auto rows = square.things->of(list);
-        if (rows.empty())
-            return nullptr;
-        const auto bytes = row_form::typed_bytes(text_of(rows));
-        take(bytes);
-        part->bytes += bytes;
-        return &dynamic_cast<const Block&>(*part->blocks.emplace_back(ground_.form().read(list, rows)));
-    };
-    constexpr std::type_identity<prefab_set_block> prefabs;
-    constexpr std::type_identity<building_intent_block> intent;
-    scene_owner_lists lists;
-    // The numbers of a folder are counted in each region, and whoever loads a square checks them.
-    lists.high_water = std::numeric_limits<std::int64_t>::max();
-    if (const auto* here = ground_.ground(square.place); here != nullptr && here->transforms)
-        lists.transforms = dynamic_cast<const resource_transforms_block&>(*here->transforms).rows();
-    if (const auto* rows = block(thing_list::instance, prefabs))
-        lists.instances = rows->data().instances;
-    if (const auto* rows = block(thing_list::attachment, prefabs))
-        lists.attachments = rows->data().attachments;
-    if (const auto* rows = block(thing_list::light, intent))
-        lists.lights = rows->data().lights;
-    if (const auto* rows = block(thing_list::marker, intent))
-        lists.markers = rows->data().markers;
-    if (const auto* rows = block(thing_list::roof, intent))
-        lists.roofs = rows->data().roofs;
-    if (const auto* rows = block(thing_list::roof_link, intent))
-        lists.roof_links = rows->data().roof_links;
-    if (const auto* rows = block(thing_list::roof_group, intent))
-        lists.roof_groups = rows->data().roof_groups;
-    if (const auto* rows = block(thing_list::water, std::type_identity<water_block>()))
-        lists.water_bodies = rows->bodies();
-    if (const auto* water = root_->water())
-        lists.water_media = water->media();
-    if (!layouts_)
-        layouts_ = scene_value(make_effective_layout_cache(assets_));
-
-    const scene_observer nobody;
-    scene_scan scan(one_square);
-    scene_foliage_metadata no_plants;
-    scene_foliage_capture plants(nullptr, assets_->graph(), part->made, scan, no_plants);
-    scene_owner_capture capture(root_, lists, assets_, digest_, std::nullopt, part->made, scan, plants, nobody,
-                                layouts_);
-    growing_room building(budget_);
-    add_objects(square, capture, part->made, building);
-    for (const auto& instance : lists.instances)
-        if (!instance.removed) {
-            know_layout(instance, *part);
-            building.charge(buildings().building_room(instance));
-        }
-    part->loose = capture.add_part();
-    const auto work = scan.work(true);
-    const auto kept = static_cast<std::uint64_t>(work.retained_bytes) + part->made.owners.size() * owner_bytes +
-                      part->made.rows.size() * thing_bytes + 2 * static_cast<std::uint64_t>(work.roof_name_bytes) +
-                      part->loose.lights.capacity() * sizeof(scene_owner_capture::owned_light);
-    take(kept);
-    part->bytes += kept;
-    return part;
 }
 
 std::optional<folder_scene_owners::owned_row> folder_scene_owners::find(scene_dependency_key key) const {
@@ -248,16 +99,33 @@ std::optional<folder_scene_owners::owned_row> folder_scene_owners::find(scene_de
 }
 
 row_answer<const scene_resource*> folder_scene_owners::row(scene_dependency_key key) {
-    constexpr const scene_resource* nobody = nullptr;
+    const auto answer = named(key);
+    if (const auto* missing = std::get_if<not_loaded>(&answer))
+        return *missing;
+    const auto& found = std::get<std::optional<owned_row>>(answer);
+    if (!found)
+        return static_cast<const scene_resource*>(nullptr);
+    if (!found->row->bounds) {
+        const auto place = place_of(*found->part, *found->row);
+        if (const auto* missing = std::get_if<not_loaded>(&place))
+            return *missing;
+        found->row->bounds = std::get<std::optional<scene_box>>(place);
+    }
+    return found->row;
+}
+
+row_answer<std::optional<folder_scene_owners::owned_row>> folder_scene_owners::named(scene_dependency_key key) {
+    constexpr std::optional<owned_row> nobody;
     if (const auto known = find(key))
-        return known->row;
+        return known;
     // The map has floors, records, storeys and media of its own, and they have no owner.
-    const auto of_the_map = [&](const auto& answer) -> std::optional<row_answer<const scene_resource*>> {
+    const auto of_the_map = [&](const auto& answer) -> std::optional<row_answer<std::optional<owned_row>>> {
         if (const auto* missing = std::get_if<not_loaded>(&answer))
             return *missing;
-        return std::get<0>(answer) != nullptr ? std::optional(row_answer<const scene_resource*>(nobody)) : std::nullopt;
+        return std::get<0>(answer) != nullptr ? std::optional(row_answer<std::optional<owned_row>>(nobody))
+                                              : std::nullopt;
     };
-    std::optional<row_answer<const scene_resource*>> own;
+    std::optional<row_answer<std::optional<owned_row>>> own;
     if (key.kind == "Surface")
         own = of_the_map(ground_.surface(key.id));
     else if (key.kind == "Record")
@@ -269,7 +137,7 @@ row_answer<const scene_resource*> folder_scene_owners::row(scene_dependency_key 
         own = nobody;
     if (own)
         return *std::move(own);
-    const auto named = ground_.home_named(kind_of_child(key.kind), key.id);
+    const auto named = home_of(key);
     if (const auto* missing = std::get_if<not_loaded>(&named))
         return *missing;
     const auto& home = std::get<std::optional<square_place>>(named);
@@ -278,8 +146,24 @@ row_answer<const scene_resource*> folder_scene_owners::row(scene_dependency_key 
     if (reading_.state(*home) == square_state::not_loaded)
         return not_loaded{.squares = {*home}};
     static_cast<void>(at(*home));
-    const auto found = find(key);
-    return found ? found->row : nobody;
+    return find(key);
+}
+
+row_answer<std::optional<square_place>> folder_scene_owners::home_of(scene_dependency_key key) const {
+    const auto kind = key.kind == "Prefab" ? thing_kind::instance : kind_of_child(key.kind);
+    auto named = ground_.home_named(kind, key.id);
+    const auto* home = std::get_if<std::optional<square_place>>(&named);
+    if (home == nullptr || home->has_value() ||
+        (kind != thing_kind::surface && kind != thing_kind::record && kind != thing_kind::light))
+        return named;
+    // No row has a name out of a model. It starts with the name of its object, which can have slashes too.
+    for (auto cut = key.id.rfind('/'); cut != std::string_view::npos && cut != 0; cut = key.id.rfind('/', cut - 1)) {
+        auto object = ground_.home_named(thing_kind::placement, key.id.substr(0, cut));
+        const auto* known = std::get_if<std::optional<square_place>>(&object);
+        if (known == nullptr || known->has_value())
+            return object;
+    }
+    return named;
 }
 
 row_answer<bool> folder_scene_owners::is_global(scene_dependency_key key) {
@@ -348,10 +232,10 @@ row_answer<const scene_roofs*> folder_scene_owners::roofs() {
 
 row_answer<const effective_transform*> folder_scene_owners::seat_of(std::string_view placement) {
     const scene_dependency_key key{"Placement", placement};
-    const auto object = row(key);
+    const auto object = named(key);
     if (const auto* missing = std::get_if<not_loaded>(&object))
         return *missing;
-    const auto found = find(key);
+    const auto& found = std::get<std::optional<owned_row>>(object);
     if (!found)
         return static_cast<const effective_transform*>(nullptr);
     return &found->part->made.poses.find(key)->second;
@@ -378,15 +262,16 @@ folder_scene_owners::place_answer folder_scene_owners::place_of_light(square_own
 row_answer<bool> folder_scene_owners::is_brought(square_owners& part, const scene_resource& group) {
     not_loaded missing;
     for (const auto room : group.dependencies) {
-        const auto found = row(room);
+        const auto found = named(room);
         if (const auto* more = std::get_if<not_loaded>(&found))
             missing.add(*more);
-        else if (std::get<const scene_resource*>(found) != nullptr)
+        else if (std::get<std::optional<owned_row>>(found))
             return true;
     }
     for (const auto& [key, other] : part.made.rows)
-        if (key.kind == "RoofLink" &&
-            std::ranges::find(other.dependencies, group.key.id, &scene_dependency_key::id) != other.dependencies.end())
+        if (key.kind == "RoofLink" && std::ranges::any_of(other.dependencies, [&](scene_dependency_key named) {
+                return named.kind == group.key.kind && named.id == group.key.id;
+            }))
             return true;
     const auto backs = reading_.backs_of(part.place);
     if (!reading_.reach_read(part.place))
@@ -410,11 +295,11 @@ folder_scene_owners::place_answer folder_scene_owners::place_of(square_owners& p
     if (row.key.kind == "RoofLink") {
         const auto roof = std::ranges::find(row.dependencies, "Placement", &scene_dependency_key::kind);
         if (roof != row.dependencies.end()) {
-            const auto found = this->row(*roof);
+            const auto found = named(*roof);
             if (const auto* missing = std::get_if<not_loaded>(&found))
                 return *missing;
-            if (const auto* placed = std::get<const scene_resource*>(found))
-                return row.bounds = placed->bounds;
+            if (const auto& placed = std::get<std::optional<owned_row>>(found))
+                return row.bounds = placed->row->bounds;
         }
     }
     if (!is_building_part(owner))
@@ -454,10 +339,10 @@ folder_scene_owners::place_answer folder_scene_owners::measured(const square_own
     const auto before = budget_.used();
     const auto object = [&] {
         const auto& placed = filled(owner.placement);
-        return buildings().object_parts(
+        return capture_.buildings().object_parts(
             {placed, part.made.poses.find({"Placement", placed.id})->second, owner.attachments}, budget_);
     };
-    const auto parts = owner.instance != nullptr ? buildings().building(*owner.instance, budget_) : object();
+    const auto parts = owner.instance != nullptr ? capture_.buildings().building(*owner.instance, budget_) : object();
     // The layout of a prefab stays in the cache of the buildings, and the parts go with this answer.
     budget_.release(parts.retained_bytes());
     charged_ += budget_.used() - before;
@@ -531,9 +416,9 @@ void folder_scene_owners::look_inside(const owned_row& child, const inner_work& 
     const auto& owner = child.part->made.owners.find(filled(child.row->owner))->second;
     const auto before = budget_.used();
     if (owner.instance != nullptr)
-        buildings().look_inside(*owner.instance, budget_, work);
+        capture_.buildings().look_inside(*owner.instance, budget_, work);
     else if (owner.placement)
-        buildings().look_inside(
+        capture_.buildings().look_inside(
             folder_buildings::standing_object{*owner.placement,
                                               child.part->made.poses.find({"Placement", owner.placement->id})->second,
                                               owner.attachments},
@@ -543,7 +428,7 @@ void folder_scene_owners::look_inside(const owned_row& child, const inner_work& 
 
 folder_scene_owners::floor_answer folder_scene_owners::floor_named(std::string_view id) {
     std::optional<outside_places::standing_floor> found;
-    const auto owned = row({"Surface", id});
+    const auto owned = named({"Surface", id});
     if (const auto* missing = std::get_if<not_loaded>(&owned))
         return *missing;
     if (const auto child = find({"Surface", id})) {
@@ -580,7 +465,7 @@ row_answer<std::optional<floor_points>> folder_scene_owners::chain_named(const s
             return found;
         }
     }
-    const auto owned = row({"Record", name.id});
+    const auto owned = named({"Record", name.id});
     if (const auto* missing = std::get_if<not_loaded>(&owned))
         return *missing;
     if (const auto child = find({"Record", name.id}))
@@ -659,32 +544,26 @@ folder_scene_owners::touching(const scene_box& box, scene_channels channels, sce
 
 not_loaded folder_scene_owners::link(square_owners& part, std::string_view id, scene_owner& owner) {
     not_loaded missing;
+    growing_room room(budget_);
     std::vector<std::string_view> edges;
     const auto lead_to = [&](const scene_resource* other) {
-        if (other != nullptr && other->owner && *other->owner != id &&
-            std::ranges::find(edges, *other->owner) == edges.end() &&
-            std::ranges::find(owner.owner_edges, *other->owner) == owner.owner_edges.end())
-            edges.push_back(*other->owner);
+        if (!other->owner || *other->owner == id || std::ranges::find(edges, *other->owner) != edges.end() ||
+            std::ranges::find(owner.owner_edges, *other->owner) != owner.owner_edges.end())
+            return;
+        room.charge(3 * sizeof(std::string_view));
+        edges.push_back(*other->owner);
     };
     const auto backs = reading_.backs_of(part.place);
     if (!reading_.reach_read(part.place))
         missing.reach.push_back(part.place);
     for (const auto key : owner.resources) {
-        auto& row = part.made.rows.find(key)->second;
+        const auto& row = part.made.rows.find(key)->second;
         for (const auto dependency : row.dependencies) {
-            const auto target = this->row(dependency);
+            const auto target = named(dependency);
             if (const auto* more = std::get_if<not_loaded>(&target))
                 missing.add(*more);
-            else
-                lead_to(std::get<const scene_resource*>(target));
-        }
-        // A scene looks under a floor without cells for the floor that it paints.
-        if (key.kind == "Surface" && !row.bounds) {
-            const auto place = place_of(part, row);
-            if (const auto* more = std::get_if<not_loaded>(&place))
-                missing.add(*more);
-            else
-                row.bounds = std::get<std::optional<scene_box>>(place);
+            else if (const auto& found = std::get<std::optional<owned_row>>(target))
+                lead_to(found->row);
         }
         if (backs.empty())
             continue;
@@ -711,10 +590,31 @@ not_loaded folder_scene_owners::link(square_owners& part, std::string_view id, s
 }
 
 row_answer<const scene_owner*> folder_scene_owners::owner(std::string_view id) {
-    const auto holder = std::ranges::find_if(
-        parts_, [&](const std::unique_ptr<square_owners>& part) { return part->made.owners.contains(id); });
-    if (holder == parts_.end())
-        return static_cast<const scene_owner*>(nullptr);
+    const auto find_holder = [&] {
+        return std::ranges::find_if(
+            parts_, [&](const std::unique_ptr<square_owners>& part) { return part->made.owners.contains(id); });
+    };
+    auto holder = find_holder();
+    if (holder == parts_.end()) {
+        constexpr const scene_owner* nobody = nullptr;
+        constexpr std::array<std::string_view, 7> kinds{"Prefab",   "Placement", "Light",    "Marker",
+                                                        "RoofLink", "RoofGroup", "WaterBody"};
+        const auto colon = id.find(':');
+        if (colon == std::string_view::npos || std::ranges::find(kinds, id.substr(0, colon)) == kinds.end())
+            return nobody;
+        const auto named = home_of({id.substr(0, colon), id.substr(colon + 1)});
+        if (const auto* missing = std::get_if<not_loaded>(&named))
+            return *missing;
+        const auto& home = std::get<std::optional<square_place>>(named);
+        if (!home)
+            return nobody;
+        if (reading_.state(*home) == square_state::not_loaded)
+            return not_loaded{.squares = {*home}};
+        static_cast<void>(at(*home));
+        holder = find_holder();
+        if (holder == parts_.end())
+            return nobody;
+    }
     // What an edge needs can add more parts to the list.
     auto& part = **holder;
     auto& [name, owner] = *part.made.owners.find(id);

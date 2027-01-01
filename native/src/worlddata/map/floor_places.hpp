@@ -25,6 +25,11 @@ class floor_places {
     floor_places() : poses_{{0, 0, 0, 0, 1}} {}
     /// The names outlive this.
     explicit floor_places(std::vector<moved_floor> moved);
+    /// Takes in one more floor. The places so far keep their numbers.
+    void add(const moved_floor& floor);
+    /// The most that this takes for a floor while its lists grow.
+    static constexpr std::uint64_t floor_bytes =
+        3 * (sizeof(moved_floor) + sizeof(effective_transform) + 2 * sizeof(std::uint64_t));
 
     /// The same for floors that stand alike. Their heights do not count.
     [[nodiscard]] std::uint32_t of(std::string_view surface) const noexcept;
@@ -43,6 +48,8 @@ class floor_places {
     };
 
     std::vector<effective_transform> poses_;
+    /// The places in the order of their poses.
+    std::vector<std::uint32_t> ordered_{0};
     /// In the ordinal order of their names.
     std::vector<standing_floor> moved_;
 };

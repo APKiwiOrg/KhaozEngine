@@ -136,10 +136,8 @@ class folder_scene_rows {
     /// Charges what it takes, bytes of the answer included.
     [[nodiscard]] std::unique_ptr<square_ground> decoded(const loaded_square& square);
     void place_patches(square_ground& ground) const;
-    /// Takes in the transforms of every floor that is decoded.
-    void place_floors();
-    /// Charges the lists that an answer builds. They die before the next one, so the longest ones count.
-    void list_room(std::uint64_t bytes);
+    /// Charges the lists of one kind that an answer builds. They die before the next one, so the longest ones count.
+    void list_room(std::uint64_t& longest, std::uint64_t bytes);
 
     const map_folder& map_;
     folder_reading& reading_;
@@ -150,7 +148,8 @@ class folder_scene_rows {
     floor_places places_;
     std::vector<known_name> names_;
     std::uint64_t charged_ = 0;
-    std::uint64_t lists_ = 0;
+    std::uint64_t square_lists_ = 0;
+    std::uint64_t patch_lists_ = 0;
 };
 
 /// Ends a window with a question that a map folder does not answer yet.

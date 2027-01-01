@@ -75,6 +75,11 @@ class scene_with_whole_boxes final : public scene_on_ground {
         const auto found = rows_.find(key);
         return found != rows_.end() ? &found->second : nullptr;
     }
+    /// A floor without cells looks for the floor that it paints where format 9 does it, as long as that has an end.
+    const scene_owner* owner(std::string_view id) const override {
+        const auto found = owners_.find(id);
+        return found != owners_.end() ? &found->second : scene_on_ground::owner(id);
+    }
     std::vector<scene_dependency_key> touching(scene_box box, scene_channels, scene_row_filter filter, std::size_t,
                                                std::uint64_t&) const override {
         std::vector<scene_dependency_key> found;
@@ -190,6 +195,12 @@ class scene_with_whole_boxes final : public scene_on_ground {
             if (!is_bare(key) || !row.bounds || (key.kind == "RoofLink" && has_roof(contents, row)))
                 continue;
             change(key, written, !whole ? box_cause::no_box : hangs ? box_cause::hanging_light : box_cause::far_points);
+            if (key.kind == "Surface") {
+                auto& copy = owners_.try_emplace(filled(row.owner), owner).first->second;
+                copy.bare_floors.push_back(key.id);
+                if (whole)
+                    copy.bare_area = row.bounds;
+            }
         }
     }
 
@@ -202,6 +213,8 @@ class scene_with_whole_boxes final : public scene_on_ground {
     scene_owners::row_map rows_;
     std::map<scene_dependency_key, box_cause, scene_key_less> changed_;
     std::map<std::string, scene_box, std::less<>> boxes_;
+    /// Those with a floor without cells.
+    std::map<std::string_view, scene_owner, std::less<>> owners_;
 
   public:
     /// The box of every building and every object that has one, by its name.

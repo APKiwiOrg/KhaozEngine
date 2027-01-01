@@ -69,6 +69,7 @@ class scene_owner_capture {
     void add_rows();
     void add_instance(const prefab_instance& instance);
     void capture_rows(std::string_view id, scene_owner& owner);
+    void add_light(const owned_light& light);
     /// Gives each light that it cannot place to the work.
     template <typename Missing> void patch_lights(const Missing& missing);
     [[nodiscard]] prefab_placement own_placement(prefab_placement value);

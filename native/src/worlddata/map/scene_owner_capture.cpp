@@ -131,8 +131,15 @@ class scene_owner_capture::owner_rows {
 
     void finish() {
         std::ranges::sort(owner_.marker_seats, ordinal_less{}, &scene_marker_seat::id);
-        if (!capture_.world_)
+        if (!capture_.world_) {
+            for (const auto key : owner_.resources)
+                if (key.kind == "Surface" && !capture_.output_.rows.find(key)->second.bounds) {
+                    require(capture_.scan_.retain_bytes(3 * sizeof(std::string_view)));
+                    owner_.bare_floors.push_back(key.id);
+                }
+            owner_.bare_area = bounds_;
             return;
+        }
         for (const auto key : owner_.resources) {
             auto& row = capture_.output_.rows.find(key)->second;
             if (!row.bounds)
@@ -287,14 +294,20 @@ void scene_owner_capture::capture_rows(std::string_view id, scene_owner& owner) 
             lights.try_emplace(child.key.key, child.light);
     for (const auto& light : enumeration->light_frames) {
         const auto key = output_.key({"Light", light.light});
-        lights_.push_back(
-            {key, output_.text(light.placement), *lights.find(light.light)->second, frame(light.local),
-             native_poses_.contains(key) ? std::optional(output_.poses.find(key)->second) : std::nullopt});
+        add_light({key, output_.text(light.placement), *lights.find(light.light)->second, frame(light.local),
+                   native_poses_.contains(key) ? std::optional(output_.poses.find(key)->second) : std::nullopt});
     }
     if (observer_.roofs != nullptr && owner.instance != nullptr && enumeration->roofs)
         observer_.roofs(observer_.context, owner.instance->id, materialize_effective_roofs(*enumeration->roofs));
     rows.finish();
     roof_names_.add(materialize_effective_roofs(*enumeration->roofs), output_, scan_);
+}
+
+void scene_owner_capture::add_light(const owned_light& light) {
+    // A part keeps those whose object stands elsewhere, in a list of its own.
+    if (!world_)
+        require(scan_.retain_bytes(4 * sizeof(owned_light)));
+    lights_.push_back(light);
 }
 
 void scene_owner_capture::add_globals(const scene_owners::record_places& records) {
@@ -347,11 +360,11 @@ void scene_owner_capture::add_rows() {
         rows.add(annotation("Light", light), scene_value(scene_light(light, pose)), false,
                  native_pose({"Light", light.id}));
         if (light.owner)
-            lights_.push_back({{"Light", light.id},
-                               light.owner->id,
-                               light,
-                               {},
-                               explicit_pose != native_poses_.end() ? std::optional(pose) : std::nullopt});
+            add_light({{"Light", light.id},
+                       light.owner->id,
+                       light,
+                       {},
+                       explicit_pose != native_poses_.end() ? std::optional(pose) : std::nullopt});
     }
     for (const auto& storey : lists_.storeys) {
         require(scan_.retain(64U + storey.id.size() + storey.name.size()));

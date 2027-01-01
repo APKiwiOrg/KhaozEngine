@@ -62,6 +62,9 @@ class folder_squares {
     /// a name stands that one of these uses, and checks the numbers of all. Corners in the wrong order are
     /// out_of_range.
     [[nodiscard]] std::optional<folder_failure> load(const square_window& window) noexcept;
+    /// Reads the squares of a window and the pages that say what reaches into them, and checks the numbers of all
+    /// squares. What the pages name is not read.
+    [[nodiscard]] std::optional<folder_failure> load_touched(const square_window& window) noexcept;
     /// Reads the page that says what reaches into a square.
     [[nodiscard]] std::optional<folder_failure> load_reach(square_place square) noexcept;
     /// Reads the plants that can stand in a window. Plants of this reach stand there although their root is outside. A

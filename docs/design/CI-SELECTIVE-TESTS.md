@@ -234,6 +234,12 @@ outputs. Each test part keeps solution-level parallelism and verifies a TRX for 
 assembly. It lists the assemblies with the minutes that each ran, the longest first, and like `Linux x64 product`
 it prints its processor. Both are a report and set no limit. The filter excludes LiveSocket, Diagnostic and tests that require a native GPU fixture.
 
+When the run has built the native library of the platform, its native jobs test every project in
+`native/ci/managed-tests.txt`. The test parts and the ARM64 tests then leave out the cases that those jobs select and
+keep every other case of these projects. Without a native build they run all of them with the retained library. A project
+outside that list keeps its native cases here, because no native job knows it. `scripts/ci-product-test.sh` holds the
+filter, and `scripts/tests/ci-product-native-once.test.py` checks it against the one of the native jobs.
+
 The Windows product parts use the same selected test projects and packing algorithm. Every managed
 test project needs a Windows part or a `windowsExclusion` entry with its reason and execution lane.
 `windowsSeconds` overrides Linux weights where measured Windows costs differ. The Windows planner
@@ -256,7 +262,7 @@ results of several runs and solves the cost of each project and the slowness of 
 that when the runs split the projects in different ways, for example a full landing beside pull requests with a smaller
 selection, and it refuses otherwise. A spread of more than about 10 percent for a large project means that its tests
 changed between the runs. Name such projects with `--changed` and the older runs with `--before`. Use only runs whose
-parts passed. A test counts as one busy processor while it sleeps or waits for a process of its own, and the setup of a
+parts passed, and either runs with a native build or runs without one, because the first leave native cases out. A test counts as one busy processor while it sleeps or waits for a process of its own, and the setup of a
 fixture does not count, so check the balance of the parts in the next run.
 
 ```sh
@@ -310,7 +316,8 @@ census code.
 root and fused multiply-add, so Linux on ARM64 shows what a Mac would, without taking one of the few hosted Macs. The
 job also runs the ordinary tests of the projects in `ARM64_SEGMENTS` of the planner, whose results rest on
 floating point: MapDoc.Physics, Movement, TileWorld.Physics and WorldData. It takes those of them that the scope
-selects, so it also runs without the water segment. The native jobs run only the native cases of these projects on ARM64.
+selects, so it also runs without the water segment. The native jobs run only the native cases of these projects on ARM64,
+and this job leaves those to them when the run has built the library.
 What only a Mac can show stays in `Test: native-managed-osx-arm64`. That job requires
 `ConfiguredHostedArchitecturesHaveANativeControlToken`, because macOS reads the floating point controls through its own
 library and layout, and the Jolt canary. It runs whenever `Linux ARM64 water` does, since all of these projects are

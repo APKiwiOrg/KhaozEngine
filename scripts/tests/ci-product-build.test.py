@@ -2055,7 +2055,7 @@ def check_solutions(matcher, rules, manifest, canonical, scratch):
     full = plan(True, [], scratch)
     assert plan(True, [], scratch, run=planned_by_command) == full, 'The command must plan what this process plans'
     roots = projects(scratch / 'product.slnx')
-    tests = projects(scratch / 'tests.slnx')
+    tests = projects(scratch / 'tests-default.slnx')
     assert sorted(roots) == sorted(canonical + outside)
     assert len(roots) == len(set(roots))
     assert len(tests) == 47 and len(outside) == 28
@@ -2065,7 +2065,7 @@ def check_solutions(matcher, rules, manifest, canonical, scratch):
     assert len(projects(scratch / 'water.slnx')) == 3
     heavy = {f'KhaozEngine.{name}.Tests/KhaozEngine.{name}.Tests.csproj'
              for name in ('MapDoc.Physics', 'Movement', 'TileWorld.Physics', 'WorldData')}
-    assert set(full['arm64_test_roots']) == set(projects(scratch / 'arm64-tests.slnx')) == heavy
+    assert set(full['arm64_test_roots']) == set(projects(scratch / 'arm64-tests-default.slnx')) == heavy
     assert set(projects(scratch / 'arm64-build.slnx')) == heavy | set(projects(scratch / 'water.slnx'))
     assert set(full['overlays']) == {'sql-accounts', 'sql-catalog', 'sql-server', 'water-kernel'}
 
@@ -2109,7 +2109,7 @@ def check_product_test_parts(scratch):
             actual.extend(roots)
             assert output['build_roots'] == output['output_roots'] == roots == selection['test_part_roots'][index - 1], (segments, index)
             assert output['shader_build'] == (shader_tests in roots), (segments, index)
-            assert sorted(projects(scratch / 'product.slnx')) == sorted(projects(scratch / 'tests.slnx')) == roots
+            assert sorted(projects(scratch / 'product.slnx')) == sorted(projects(scratch / 'tests-default.slnx')) == roots
             reordered = planned([full, json.dumps(segments[::-1]), '--include-candidate-gate', *part],
                                 repository=reversed_manifest)
             assert reordered['test_roots'] == roots, (segments, index)
@@ -2189,7 +2189,7 @@ def check_windows_parts(scratch):
     assert plan(False, ['foundation'], scratch)['windows_test_parts'] == [1]
     for index in parts:
         selected = planned(['true', '[]', '--solutions', str(scratch / str(index)),
-                            '--windows-test-part', f'{index}/{len(parts)}', '--windows-native-covered'])
+                            '--windows-test-part', f'{index}/{len(parts)}', '--native-covered'])
         expected = set(full['windows_test_part_roots'][index - 1])
         assert set(selected['windows_test_roots']) == expected
         covered = scratch / str(index) / 'windows-covered.slnx'

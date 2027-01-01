@@ -22,17 +22,19 @@ public sealed class ContactNavigationProofReuseBaselineTests
     public static IEnumerable<object[]> Workers => Fixtures.SelectMany(fixture =>
         Degrees(fixture).Except(fixture == RowBands ? [1, 3] : [1]).Select(degree => new object[] { fixture, degree }));
 
-    // A replay runs on the caller and never reads the degree, so one scene repeats it after workers shared its context.
+    // A replay runs on the caller without any reuse, so the degree cannot reach it. One scene repeats it after workers.
     public static IEnumerable<object[]> Orders => Fixtures.Select(fixture => new object[] { fixture, 1 }).Append([RowBands, 3]);
 
     // A phase has up to four bands per worker and never more than rows. One scene meets every partition, the others the
-    // serial one and the one where no row shares a band.
+    // serial one, the longest shared bands if there are any, and last the one where no row shares a band.
     internal static int[] Degrees(string fixture) => fixture switch
     {
         RowBands => [1, 2, 3, 8, 21],
-        "wide-lip-576" => [1, 49],
-        "deck-over-ground" => [1, 8],
-        "wade-only-pool" => [1, 3],
+        "wide-lip-576" => [1, 2, 49],
+        "deck-over-ground" => [1, 2, 8],
+        "wade-only-pool" => [1, 2, 3],
+        // Links split by candidates, so the stairs take all the workers that their three rows allow.
+        "stair-accepted-refused" => [1, 3],
         _ => [1, 2],
     };
 
@@ -43,7 +45,7 @@ public sealed class ContactNavigationProofReuseBaselineTests
         using var hooks = ContactNavigationBuildHooks.Install(ContactNavigationReuseFixture.Hooks(ContactNavigationReuseMode.Off));
         using var capture = PhysicsNavBake.Capture(context, options, _ => 0);
         GroundNavigationBake bake = Pinned(fixture, capture, options, profiles, new(degree));
-        if (fixture == RowBands) return;
+        if (degree != Degrees(fixture)[^1]) return;
         int rows = bake.GetProfile(profiles[^1].Name).Graph.Space.Layers.Sum(layer => layer.Height);
         Assert.Equal(rows, ContactNavigationWorkers.BandCount(Math.Min(degree, capture.Columns.Height), rows));
     });

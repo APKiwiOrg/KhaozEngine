@@ -29,11 +29,7 @@ internal sealed class ThemeAtlasGroups
 
     private int Root(int index)
     {
-        while (_parents[index] != index)
-        {
-            _parents[index] = _parents[_parents[index]];
-            index = _parents[index];
-        }
+        while (_parents[index] != index) index = _parents[index];
         return index;
     }
 
@@ -57,7 +53,6 @@ internal sealed class ThemeAtlasGroups
 
     private void Pair(ThemeTable table, ThemeRun from, ThemeRun to)
     {
-        if (from == to) return;
         ReadOnlySpan<PlacedPicture> first = table.Pictures(from), second = table.Pictures(to);
         for (int i = 0; i < first.Length; i++)
             _parents[Root(first[i].Picture)] = Root(second[i].Picture);

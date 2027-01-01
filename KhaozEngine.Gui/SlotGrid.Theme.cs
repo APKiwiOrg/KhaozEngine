@@ -123,10 +123,9 @@ public sealed partial class SlotGrid
             }
             string? count = CountFormatter is null ? drawn.CountText : CountFormatter(index, content);
             if (!string.IsNullOrEmpty(count)) DrawThemedCount(paint, box, count, content.Count, ref drawn.Amount);
-            float seconds = MathF.Ceiling(content.CooldownSeconds);
-            if (float.IsFinite(seconds) && seconds > 0)
+            if (float.IsFinite(content.CooldownSeconds) && content.CooldownSeconds > 0)
                 paint.Label(box, icon, CooldownTextStyleName ?? "slot.count",
-                    ResolveSeconds(seconds, ref drawn), ThemeTextAnchor.Centre, 1);
+                    ResolveSeconds(content.CooldownSeconds, ref drawn), ThemeTextAnchor.Centre, 1);
         }
         _themeSlots[index] = drawn;
     }

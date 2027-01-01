@@ -82,9 +82,8 @@ public sealed partial class ContextMenu
         var body = paint.Begin(bounds, MenuStyle, StyleState.Rest, ref _themeMenu, window: true);
         Rect heading = layout.Heading;
         var title = paint.Begin(heading, TitleStyle, StyleState.Rest, ref _themeTitle);
-        Rect titleText = new(heading.X + layout.RowPad.X, heading.Y, heading.Width - layout.RowPad.X - layout.RowPad.Z, heading.Height);
         Vector4? ink = WidgetPaint.CallerColor(TitleColor, _initialTheme.TextMuted);
-        paint.Line(titleFont, _title, new(titleText.X, titleText.Y + (titleText.Height - titleFont.LineHeight) / 2), paint.Ink(title, ink), 1);
+        paint.Line(titleFont, _title, new(heading.X + layout.RowPad.X, heading.Y + (heading.Height - titleFont.LineHeight) / 2), paint.Ink(title, ink), 1);
         paint.End(title);
         paint.BeginClip(bounds);
         for (int i = 0; i < _entries.Count; i++)

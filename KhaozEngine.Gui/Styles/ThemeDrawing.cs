@@ -173,7 +173,6 @@ internal sealed class ThemeDrawing(CanvasRows rows)
                 float weightA = (1 - share) * first[i].Opacity * fromStrength;
                 float weightB = share * second[i].Opacity * toStrength;
                 float opacity = weightA + weightB;
-                if (opacity <= 0) continue;
                 if (weightA == 0) Picture(draw, second[i], opacity, light);
                 else if (weightB == 0) Picture(draw, first[i], opacity, light);
                 else Picture(draw, first[i], opacity, light, second[i].Picture, weightB / opacity);
@@ -193,7 +192,6 @@ internal sealed class ThemeDrawing(CanvasRows rows)
 
     private void PictureRun(in ThemeBox draw, ThemeRun run, float strength, bool light)
     {
-        if (strength <= 0) return;
         foreach (ref readonly PlacedPicture picture in _styles.Table.Pictures(run))
             Picture(draw, picture, picture.Opacity * strength, light);
     }

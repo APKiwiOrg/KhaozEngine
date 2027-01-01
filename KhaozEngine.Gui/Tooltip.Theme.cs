@@ -82,9 +82,9 @@ public sealed partial class Tooltip
         Rect bounds = ThemedLayout(title, font, out TooltipMetrics metrics, out TooltipBodyLayout body);
         var theme = paint.HostTheme;
         if (_lastFrame == 0 || theme.FrameNumber - _lastFrame > 1)
-            _motion.Snap(false, theme.Clock);
+            _motion.Snap(false);
         else if (bounds != _lastBounds || _lastContent != _layoutKey)
-            _motion.Snap(true, theme.Clock);
+            _motion.Snap(true);
         (_lastFrame, _lastBounds, _lastContent) = (theme.FrameNumber, bounds, _layoutKey);
         _motion.Advance(true, theme.Clock, theme.Steps(BodyStyle));
         bool moving = paint.BeginMotion(bounds, _motion);

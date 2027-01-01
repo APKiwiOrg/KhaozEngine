@@ -163,7 +163,6 @@ public sealed partial class PopupPanel
 
     private void DrawThemedRows(WidgetPaint paint, WidgetBox body, Rect content)
     {
-        ThemedContentHeight(content.Width);
         float y = content.Y - _scrollOffset;
         for (int i = 0; i < _rows.Count && y < content.Bottom; i++)
         {

@@ -138,7 +138,6 @@ internal sealed class ThemeAssets : IDisposable
         ThemeFonts oldFonts = _fonts;
         Atlas = next;
         _fonts = candidate.TakeFonts();
-        _stamps = candidate.Stamps;
         _sources = candidate.Sources;
         Factor = candidate.Factor;
         Styles.Replace(candidate.Theme);

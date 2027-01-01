@@ -48,8 +48,8 @@ public sealed class ThemeMotionTests
     public void Snap_sets_the_visible_endpoint(bool open, float share)
     {
         ThemeMotion motion = default;
-        motion.Snap(!open, 0);
-        motion.Snap(open, 10);
+        motion.Snap(!open);
+        motion.Snap(open);
         Assert.Equal((share, Vector2.Zero), (motion.Share, motion.Offset));
     }
 

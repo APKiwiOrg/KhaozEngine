@@ -66,7 +66,6 @@ internal sealed class LayerWriter(ThemeValues values, ThemePicture[] pictures, D
 
     private bool Mixes(ThemeRun from, ThemeRun to)
     {
-        if (from == to) return true;
         if (from.Count != to.Count) return false;
         for (int i = 0; i < from.Count; i++)
         {

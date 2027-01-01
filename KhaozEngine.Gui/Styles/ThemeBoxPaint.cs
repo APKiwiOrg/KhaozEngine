@@ -30,7 +30,6 @@ internal sealed class ThemeBoxPaint(CanvasRows rows)
 
     internal void Borders(Vector4 box, Vector4 radii, ThemeBorder from, ThemeBorder to, float share, float factor, float opacity = 1)
     {
-        if ((from.Sides | to.Sides) == BorderSides.None) return;
         if (from.Sides == to.Sides || from.Sides == BorderSides.None || to.Sides == BorderSides.None)
         {
             ThemeBorder a = from.Sides == BorderSides.None ? new(to.Width, default, to.Sides, to.Outside) : from;

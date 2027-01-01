@@ -43,19 +43,18 @@ internal struct ThemeMotion
     internal float Share { get; private set; }
     internal Vector2 Offset { get; private set; }
 
-    internal void Snap(bool open, double clock)
+    internal void Snap(bool open)
     {
         this = default;
         _open = open;
         Share = open ? 1 : 0;
-        _clock = clock;
     }
 
     internal void Advance(bool open, double clock, ThemeSteps steps)
     {
         double elapsed = Math.Max(0, clock - _clock);
         _clock = clock;
-        if (!steps.Enabled) { Snap(open, clock); return; }
+        if (!steps.Enabled) { Snap(open); return; }
         if (_open)
         {
             Share = steps.Come == 0 ? 1 : Math.Min(1, Share + (float)(elapsed / steps.Come));

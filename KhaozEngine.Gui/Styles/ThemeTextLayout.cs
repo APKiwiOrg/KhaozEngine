@@ -29,7 +29,7 @@ internal sealed class ThemeTextLayout
         bool? wrap = null, float scale = 1, bool keepSpaces = false, bool endsWithDots = false)
     {
         Prepare(assets, row, text, width, maxLines, wrap, scale, keepSpaces, endsWithDots);
-        int visible = (int)Math.Clamp(Math.Floor((double)height / LineHeight), 1, int.MaxValue);
+        int visible = (int)Math.Clamp((double)height / LineHeight, 1, int.MaxValue);
         if (Lines.Count <= visible) return this;
         _bounded ??= new ThemeTextLayout();
         _bounded.Prepare(assets, row, text, width, visible, wrap, scale, keepSpaces, endsWithDots);

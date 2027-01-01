@@ -21,8 +21,6 @@ internal struct ThemeTransition
         {
             _initialized = true;
             _from = _to = _current = state;
-            _lastTime = now;
-            _share = 1;
             return ThemeBlend.At(state);
         }
 

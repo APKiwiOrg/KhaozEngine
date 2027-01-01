@@ -60,7 +60,7 @@ namespace KhaozEngine.Gui
         {
             internal ThemeMotion Motion;
             internal bool Drawn;
-            internal WindowMotion(bool open) => Motion.Snap(open, 0);
+            internal WindowMotion(bool open) => Motion.Snap(open);
         }
 
         /// <summary>Build an empty stack.</summary>
@@ -210,7 +210,7 @@ namespace KhaozEngine.Gui
                 ref var motion = ref entry.Motion;
                 if (!isOpen && (theme is null || !window.DrawsWhileClosing || !entry.Drawn))
                 {
-                    motion.Snap(false, theme?.Clock ?? 0);
+                    motion.Snap(false);
                     continue;
                 }
                 if (theme is not null) motion.Advance(isOpen, theme.Clock, theme.Steps(window.StyleName));
@@ -240,13 +240,13 @@ namespace KhaozEngine.Gui
                     }
                     try { paint.EndWindow(); }
                     catch { paint.CancelMotion(moving); throw; }
-                    if (motion.Share < 1 && (!moving || !batch.EndMotion())) motion.Snap(isOpen, theme!.Clock);
+                    if (motion.Share < 1 && (!moving || !batch.EndMotion())) motion.Snap(isOpen);
                     entry.Drawn |= isOpen && motion.Share > 0;
                 }
                 else if (isOpen)
                 {
                     window.Draw(batch!, pointer);
-                    motion.Snap(true, theme?.Clock ?? 0);
+                    motion.Snap(true);
                     entry.Drawn = true;
                 }
             }

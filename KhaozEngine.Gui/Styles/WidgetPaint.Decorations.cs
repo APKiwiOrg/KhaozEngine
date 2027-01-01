@@ -34,9 +34,7 @@ internal readonly partial struct WidgetPaint
         for (int i = 0; i < count; i++)
         {
             GuiDraw.CooldownQuad quad = quads[i];
-            Vector2 a = Pixels(quad.P0), b = Pixels(quad.P1), c = Pixels(quad.P2), d = Pixels(quad.P3);
-            Triangle(a, b, c, color);
-            if (c != d) Triangle(a, c, d, color);
+            Triangle(Pixels(quad.P0), Pixels(quad.P1), Pixels(quad.P2), color);
         }
     }
 

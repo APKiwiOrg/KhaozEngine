@@ -139,9 +139,7 @@ internal sealed record ThemeAtlasData(ThemeAtlasImage[] Images, ThemeAtlasPixels
     private static IEnumerable<Card[]> Cards(Theme theme, List<int>[] groups, ThemePictureLayout[] layouts) =>
         groups
             .Select(group => group.SelectMany(picture => Enumerable.Range(0, theme.Pictures[picture].Frames.Count)
-                .Select(frame => new Card(picture, frame, new(0, 0, layouts[picture].X.Pixels + 2, layouts[picture].Y.Pixels + 2))))
-                .OrderByDescending(card => Math.Max(card.Rect.Width, card.Rect.Height))
-                .ThenByDescending(card => card.Rect.Width * card.Rect.Height).ToArray())
+                .Select(frame => new Card(picture, frame, new(0, 0, layouts[picture].X.Pixels + 2, layouts[picture].Y.Pixels + 2)))).ToArray())
             .OrderByDescending(group => group.Sum(static card => (long)card.Rect.Width * card.Rect.Height));
 
     private static ImageRgba Decode(ThemePicture picture)

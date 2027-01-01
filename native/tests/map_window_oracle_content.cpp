@@ -1,6 +1,7 @@
 #include "map_window_oracle_content.hpp"
 #include "map_window_oracle_maps.hpp"
 #include "map_window_oracle_raw.hpp"
+#include "map_window_oracle_unread_wall.hpp"
 
 #include "worlddata/map/paint_clip.hpp"
 #include "worlddata/map/space_geometry.hpp"
@@ -39,6 +40,10 @@ class window_geometry {
         ready_ = scope_rectangle(scope, rectangle_) == exact_status::ok;
         box_ = {wide(rectangle_.minimum), wide(rectangle_.maximum)};
     }
+
+    explicit window_geometry(membership_rect box)
+        : storage_(*std::pmr::new_delete_resource()), math_(*std::pmr::new_delete_resource()),
+          box_{wide(box.minimum), wide(box.maximum)}, rectangle_(box), ready_(true) {}
 
     bool hits(std::span<const exact_xz> polygon) {
         if (!ready_ || polygon.empty())
@@ -117,13 +122,45 @@ class window_geometry {
         return false;
     }
 
+    bool strip_over_no_ground(const map_effective_view& view, const wall_strip& strip) {
+        auto points = chain_points(view, strip.lower_chain);
+        const auto upper = chain_points(view, strip.upper_chain);
+        if (points.size() < 2 || points.size() != upper.size())
+            return false;
+        points.insert(points.end(), upper.begin(), upper.end());
+        window_geometry wall_box(polygon_extent(points));
+        for (const auto& read : view.reads) {
+            const auto* floor = view.surface(read.key.surface_id);
+            if (!floor || !read.payload)
+                return false;
+            if (static_cast<surface_role>(floor->ground.role) != surface_role::support_floor)
+                continue;
+            const auto patch = read.payload->data();
+            const auto pose = pose_for(floor->pose);
+            const auto corners = grid_rectangle(floor->ground.frame, pose_ptr(pose), patch_rectangle_at(patch));
+            if (!corners)
+                return false;
+            if (!wall_box.hits(*corners))
+                continue;
+            const auto width = static_cast<std::size_t>(patch.rectangle.width);
+            for (std::size_t at = 0; at < patch.cells.size(); ++at) {
+                if ((patch.presence[at / 64] & (std::uint64_t{1} << (at % 64))) == 0)
+                    continue;
+                const auto x = patch.rectangle.min_x + static_cast<std::int32_t>(at % width);
+                const auto z = patch.rectangle.min_z + static_cast<std::int32_t>(at / width);
+                const auto polygon =
+                    authored_cell(fp_, *floor, patch.key, z * static_cast<std::int32_t>(slot_cells_per_side) + x);
+                const auto* cell = std::get_if<cell_polygon>(&polygon);
+                if (!cell || wall_box.hits(*cell))
+                    return false;
+            }
+        }
+        return true;
+    }
+
     bool hits_patch(const effective_surface& surface, const surface_patch_view& patch) {
-        const auto frame = surface.ground.frame;
         const auto pose = pose_for(surface.pose);
-        const auto rectangle = patch.rectangle;
-        const auto x = patch.key.slot_x * slot_cells_per_side + rectangle.min_x;
-        const auto z = patch.key.slot_z * slot_cells_per_side + rectangle.min_z;
-        return hits_grid_rectangle(frame, pose_ptr(pose), {x, z, x + rectangle.width, z + rectangle.depth});
+        return hits_grid_rectangle(surface.ground.frame, pose_ptr(pose), patch_rectangle_at(patch));
     }
 
     bool hits_prism(const prism_domain& ring, const std::optional<space_pose>& placement) {
@@ -151,6 +188,13 @@ class window_geometry {
     }
 
   private:
+    static lattice_rect patch_rectangle_at(const surface_patch_view& patch) {
+        const auto rectangle = patch.rectangle;
+        const auto x = patch.key.slot_x * slot_cells_per_side + rectangle.min_x;
+        const auto z = patch.key.slot_z * slot_cells_per_side + rectangle.min_z;
+        return {x, z, x + rectangle.width, z + rectangle.depth};
+    }
+
     bool hits_cells(const map_effective_view& view, patch_key_view key, std::span<const std::int32_t> cells) {
         const auto* floor = view.surface(key.surface_id);
         if (!floor)
@@ -213,7 +257,8 @@ class window_geometry {
         return false;
     }
 
-    bool hits_grid_rectangle(const ground_frame& frame, const resource_pose* pose, lattice_rect rectangle) {
+    std::optional<std::array<exact_xz, 4>> grid_rectangle(const ground_frame& frame, const resource_pose* pose,
+                                                          lattice_rect rectangle) {
         std::array<exact_xz, 4> corners;
         const std::array addresses{
             lattice_address{rectangle.min_x, rectangle.min_z, 1}, lattice_address{rectangle.max_x, rectangle.min_z, 1},
@@ -222,10 +267,15 @@ class window_geometry {
             const auto value = surface_vertex(fp_, frame, pose, addresses[i]);
             const auto* point = std::get_if<exact_xz>(&value);
             if (!point)
-                return false;
+                return std::nullopt;
             corners[i] = *point;
         }
-        return hits(corners);
+        return corners;
+    }
+
+    bool hits_grid_rectangle(const ground_frame& frame, const resource_pose* pose, lattice_rect rectangle) {
+        const auto corners = grid_rectangle(frame, pose, rectangle);
+        return corners && hits(*corners);
     }
 
     static wide_xz wide(exact_xz point) { return {wide_rational::from(point.x), wide_rational::from(point.z)}; }
@@ -470,7 +520,8 @@ std::optional<std::string> compare_visible_links(const paired_link_views& views,
 }
 
 solid_topology_check compare_authored_topology(const scoped_scene& narrow, const scoped_scene& whole,
-                                               const scene_scope& scope) {
+                                               const window_case& request) {
+    const auto& scope = request.scope;
     const auto asks = [&](scene_channels channel) {
         return (static_cast<unsigned>(scope.channels) & static_cast<unsigned>(channel)) != 0;
     };
@@ -513,6 +564,12 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
             continue;
         if (in_narrow && in_whole) {
             result.walls.push_back(row.reference);
+            continue;
+        }
+        if (request.allow_unread_wall && wall && !in_narrow && !in_whole && !result.unread_wall &&
+            unread_wall_is_unreferenced(narrow_view, row.reference.anchor) &&
+            window.strip_over_no_ground(inventory, std::get<wall_strip>(record.value))) {
+            result.unread_wall = row.reference;
             continue;
         }
         result.missing +=
@@ -568,6 +625,9 @@ void report_family(map_kind family, const compared_content& counts, bool require
         break;
     case map_kind::portal_link:
         declare({kind::links, kind::triangles});
+        break;
+    case map_kind::crossed_floors:
+        declare({kind::walls, kind::links});
         break;
     case map_kind::plants:
         declare({kind::plants, kind::walls, kind::triangles});

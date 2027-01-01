@@ -2,6 +2,7 @@ read-chain	seed-read-strip.json	ledge	1.75	-1.25	2.25	-.75	1	0	far-wall
 unread-chains	seed-only-strip.json	ledge	1.75	-1.25	2.25	-.75	1	0	far-wall
 unread-wall	seed-unseen-strip.json	ledge	1.75	-1.25	2.25	-.75	1	0	far-wall
 unread-wall	seed-neither.json	ledge	1.75	-1.25	2.25	-.75	1	0	far-wall
+unread-wall	seed-unread-moved-wall.json	mixed	512	-1	522	9	1	0	wall-2-0
 long-stair	seed-stair-diagonal-far.json	mixed	.9	.9	1.1	1.1	1	1	prefab/east/Record/long-wall,prefab/east/Record/stair-flight
 long-stair	seed-stair-diagonal-near.json	mixed	.9	.9	1.1	1.1	1	1	prefab/east/Record/long-wall,prefab/east/Record/stair-flight
 long-stair	seed-stair-straight-far.json	mixed	.9	.9	1.1	1.1	1	1	prefab/east/Record/long-wall,prefab/east/Record/stair-flight

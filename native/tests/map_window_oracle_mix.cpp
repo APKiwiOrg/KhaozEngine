@@ -177,9 +177,11 @@ std::string prefixed_map(std::string document, std::string_view namespace_prefix
             bodies->for_each_element(
                 [&](std::size_t, const json_value& row) { add(map_prefab_inventory_trace::member_text(row, "id")); });
     if (const auto intent = member_named(json_value::document(document), "buildingIntent"))
-        if (const auto storeys = member_named(*intent, "storeys"))
-            storeys->for_each_element(
-                [&](std::size_t, const json_value& row) { add(map_prefab_inventory_trace::member_text(row, "id")); });
+        for (std::string_view member : {"storeys", "lights"})
+            if (const auto rows = member_named(*intent, member))
+                rows->for_each_element([&](std::size_t, const json_value& row) {
+                    add(map_prefab_inventory_trace::member_text(row, "id"));
+                });
     const auto patches = member_named(json_value::document(document), "surfacePatches");
     REQUIRE(patches);
     const auto visit_patches = [&](auto work) {
@@ -313,6 +315,11 @@ void separate_water(generated_map& map) {
 
 } // namespace
 
+void append_window_fixture(std::string& document, std::string fixture, std::string_view prefix) {
+    merge_ingredient(document, prefixed_map(std::move(fixture), prefix));
+    set_member(document, "numericIdHighWaterMark", "\"1048576\"");
+}
+
 mixed_map make_mixed_map(std::uint32_t seed, std::optional<std::pair<map_kind, map_kind>> pair) {
     constexpr auto count = static_cast<std::uint32_t>(map_kind::count);
     std::mt19937 random(seed);
@@ -338,7 +345,8 @@ mixed_map make_mixed_map(std::uint32_t seed, std::optional<std::pair<map_kind, m
             continue;
         const auto kind = static_cast<map_kind>(index);
         const auto variant = static_cast<std::uint32_t>(random() % 256) * count + index;
-        auto ingredient = make_map(variant);
+        auto ingredient =
+            kind == map_kind::crossed_floors ? make_crossed_floors(variant / count, !with_paint) : make_map(variant);
         if (with_paint && kind == map_kind::buildings)
             continue;
         if (with_plants && kind == map_kind::water) {

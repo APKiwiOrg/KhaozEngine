@@ -36,9 +36,10 @@ stair. A posed room ring can also carry one. The opt-in
 `--test-suite=map_window_oracle_map_ring_stair` requires and counts a standalone stair carried
 only by its ring. Its shared omission is tracked in #2605.
 
-The opt-in unread-wall cases require `far-wall` in both answers for two format 9 windows
-that read no patch of its strip (#2585). Format 10 stores the wall's real position and includes
-the wall in both windows.
+The three opt-in format 9 windows require `far-wall` or `wall-2-0` in both answers when
+the window reads no patch of the strip (#2585). Format 10 stores the wall's real position and
+includes it in these windows.
+The third fixture, `seed-unread-moved-wall.json`, has a wall over no ground.
 
 From the CTest build directory, run the C++ cases with
 `./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_unread_walls`.
@@ -47,6 +48,24 @@ From the repository root, run the C# cases with
 
 The family sweep requires at least five physical wall comparisons each
 for the far-wall, far-strip and plants families, and at least five link comparisons for portal-link.
+The crossed-floor family requires wall and stair comparisons. It includes a moved floor whose
+slot crosses the window while its ground sits beside it, and whose wall or stair uses a line
+from another moved floor. The stair and wall cases at that boundary also run in the directed suite.
+The crossed-floor sweep and mixes containing it can count one #2585 wall omission in a window
+when both answers lack that wall, the narrow view never read its storage patch, no record
+in a read patch names that floor, and no ground of any floor touches the wall's real box.
+The other answer checks still apply to that window.
+
+Run a crossed-floor-only range with `KE_MAP_WINDOW_ORACLE_KIND=crossed-floors` and
+`KE_MAP_WINDOW_ORACLE_FAMILY_INDEXED=1`. The first seed and count then index maps within
+that family. `KE_MAP_WINDOW_ORACLE_MIN_COMPARED_WINDOWS` sets a floor on successful comparisons.
+Each family reports matching refusals by reason and their share of the windows. Matching
+missing or corrupt answers fail the comparison.
+When matching terrain or mesh refusals leave both acquired views intact, the sweep
+continues comparing the other requested answers and marks that window as partly compared.
+Roof presence is required for placement requests. For a seat bound to a named floor,
+the raw check compares the selected face and height from that floor's authored corners.
+The two acquired seat answers still compare their complete support metadata.
 
 The normal narrow window uses a 128 page read allowance. A separate window checks its own lower
 limit. Page reads, work, acquisition digests and facts about what was read are outside the

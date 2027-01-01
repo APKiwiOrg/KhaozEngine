@@ -1,5 +1,6 @@
 #include "map_window_oracle_water.hpp"
 #include "map_window_oracle_raw.hpp"
+#include "map_window_oracle_refusals.hpp"
 
 #include "worlddata/map/space_geometry.hpp"
 #include "worlddata/map/water_body.hpp"
@@ -142,9 +143,10 @@ std::optional<comparison> compare_water(const open_map& map, const scene_acquisi
     if (expected.status != scoped_scene_status::complete_for_scope) {
         const auto reason = expected.finding ? std::to_string(static_cast<unsigned>(expected.finding->reason))
                                              : std::to_string(static_cast<unsigned>(expected.status));
-        const auto same = actual.status == expected.status &&
+        const auto same = actual.status == expected.status && valid_window_refusal(expected.status) &&
                           actual.finding.has_value() == expected.finding.has_value() &&
-                          (!actual.finding || actual.finding->reason == expected.finding->reason);
+                          (!actual.finding || (actual.finding->reason == expected.finding->reason &&
+                                               valid_window_refusal(expected.finding->reason)));
         return comparison{same ? outcome::whole_refusal : outcome::difference,
                           "whole water refused reason=" + reason,
                           {},

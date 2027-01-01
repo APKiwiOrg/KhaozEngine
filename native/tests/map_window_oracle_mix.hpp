@@ -22,5 +22,6 @@ struct mixed_map {
 };
 
 [[nodiscard]] mixed_map make_mixed_map(std::uint32_t seed, std::optional<std::pair<map_kind, map_kind>> pair = {});
+void append_window_fixture(std::string& document, std::string fixture, std::string_view prefix);
 
 } // namespace map_window_oracle

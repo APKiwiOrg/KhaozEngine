@@ -34,10 +34,11 @@ struct solid_topology_check {
     std::string missing;
     std::vector<record_ref> walls;
     std::vector<ground_cell_faces> ground;
+    std::optional<record_ref> unread_wall;
 };
 
 [[nodiscard]] solid_topology_check compare_authored_topology(const scoped_scene& narrow, const scoped_scene& whole,
-                                                             const scene_scope& scope);
+                                                             const window_case& window);
 
 void add_compared(compared_content& total, const compared_content& next);
 void report_compared(std::string_view name, const compared_content& counts, bool require_all = false);

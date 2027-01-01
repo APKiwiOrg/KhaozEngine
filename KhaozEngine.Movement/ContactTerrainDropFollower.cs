@@ -73,10 +73,10 @@ internal sealed class ContactTerrainDropFollower(GroundNavigation navigation, Na
             if (preview != RangeMoveStatus.Dropping) return Refused(preview, refusal);
             ContactTerrainDropCertificate? certificate = _recorded;
             if (pieces is null && !navigation.Terrain!.TryGet(traversal.Link, out certificate)) return Hold(RangeMoveStatus.Blocked);
-            _attempt = new(certificate!, context.NavigationFrame, tuning, navigation.MaxDropMetres);
-            if (!_attempt.Predict(body, Vector2.Zero, run, dt, tuning, context, basis, input,
-                    initial: true, hold: true, out var held)) return Refused(Status(held, RangeMoveStatus.Blocked), _attempt.Policy.Refusal);
-            _execution = new(basis, run, dt, context.NavigationFrame);
+            var attempt = new ContactTerrainDropAttempt(certificate!, context.NavigationFrame, tuning, navigation.MaxDropMetres);
+            if (!attempt.Predict(body, Vector2.Zero, run, dt, tuning, context, basis, input,
+                    initial: true, hold: true, out var held)) return Refused(Status(held, RangeMoveStatus.Blocked), attempt.Policy.Refusal);
+            (_attempt, _execution) = (attempt, new(basis, run, dt, context.NavigationFrame));
         }
         if (body.Swimming) return Hold(RangeMoveStatus.Suspended);
         var water = context.SampleWaterForPacing(body, tuning, out float scale);

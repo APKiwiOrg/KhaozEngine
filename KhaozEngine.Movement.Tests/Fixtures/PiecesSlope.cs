@@ -16,9 +16,10 @@ internal sealed class PiecesSlope : IDisposable
 
     /// <summary>A new block begins at the column <paramref name="cut"/> of the map, unless it is zero.</summary>
     internal PiecesSlope(int cut, bool acrossSquares = false, ulong oldBlockBytes = 1 << 20,
-        Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null, float minX = -1f)
+        Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null, float minX = -1f,
+        IMovementWaterField? water = null)
     {
-        _scene = new(4, terrainEvidence: true, extra: extra, minX: minX);
+        _scene = new(4, terrainEvidence: true, water: water, extra: extra, minX: minX);
         Whole = Bake(_scene);
         PhysicsNavBakeOptions options = _scene.Capture.Options;
         int x = (acrossSquares ? 256 : 64) - cut;

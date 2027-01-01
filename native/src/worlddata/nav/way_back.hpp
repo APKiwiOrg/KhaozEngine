@@ -24,7 +24,7 @@ template <class Ground> class way_back_request {
   private:
     using footprint = footprint_request<typename Ground::column_source>;
     using column = typename Ground::column_source::column;
-    enum class stage : uint8_t { edge, around, choose, stand, way, line, hidden, done };
+    enum class stage : uint8_t { edge, ground, around, choose, stand, way, line, hidden, done };
 
     /// A column by the distance of its middle, counted from the edge of the ground.
     struct choice {
@@ -35,12 +35,34 @@ template <class Ground> class way_back_request {
         }
     };
 
+    /// A surface of a column, counted from the edge of the ground.
+    struct floor_place {
+        direction at;
+        double height;
+    };
+
     [[nodiscard]] uint32_t step_edge(uint32_t columns) noexcept;
+    [[nodiscard]] uint32_t step_ground(uint32_t columns) noexcept;
     [[nodiscard]] uint32_t step_around(uint32_t columns) noexcept;
     [[nodiscard]] uint32_t step_stand(uint32_t columns) noexcept;
     [[nodiscard]] uint32_t step_way(uint32_t columns) noexcept;
     [[nodiscard]] uint32_t step_line() noexcept;
     [[nodiscard]] uint32_t step_hidden(uint32_t columns) noexcept;
+    /// The columns whose middle lies at most this far from a point along each axis.
+    [[nodiscard]] cell_box near(khaoz_nav_vector at, double reach) const noexcept;
+    void find_ground(bool near_edge) noexcept;
+    void take_ground(direction at, double floor) noexcept;
+    /// Whether two floors are the same ground, by the columns between them along one axis and then the other.
+    [[nodiscard]] bool one_ground(const floor_place& a, const floor_place& b) const noexcept;
+    [[nodiscard]] bool joined(const floor_place& a, const floor_place& b, bool x_first) const noexcept;
+    /// Whether two floors lie on a slope that the bake walks near them, and not above and below an edge.
+    [[nodiscard]] bool slopes(const floor_place& from, const floor_place& to) const noexcept;
+    [[nodiscard]] bool touched(direction at) const noexcept;
+    [[nodiscard]] bool on_level(double height) const noexcept;
+    /// Whether the ground that carries the body ends within its radius and one column more, at a hole or a low edge.
+    [[nodiscard]] bool ends_near(bool at_hole) const noexcept;
+    /// Whether a column that a body touches in the middle of this one rises like a step or lies below an edge.
+    [[nodiscard]] bool beside_a_step(direction at, double floor) const noexcept;
     void find_choices() noexcept;
     void begin_choice() noexcept;
     void choose_row() noexcept;
@@ -52,8 +74,8 @@ template <class Ground> class way_back_request {
     void finish(std::optional<node> place) noexcept;
 
     [[nodiscard]] khaoz_nav_vector middle(direction at, double height) const noexcept;
-    /// The stand of a crossed column on the floor that the line has reached.
-    [[nodiscard]] std::optional<node> stand_on_floor(const column& crossed) const noexcept;
+    /// The stand of a column on one of its floors.
+    [[nodiscard]] std::optional<node> stand_on(direction at, const column& there, double floor) const noexcept;
 
     const Ground* ground_;
     khaoz_nav_vector feet_;
@@ -63,8 +85,14 @@ template <class Ground> class way_back_request {
     endpoint_request<Ground> standing_;
     std::optional<node> place_;
 
+    /// The ground that carries the body, once one is found.
+    floor_place carrier_{};
+    bool carried_{}, near_edge_{};
+
     cell_box box_;
-    int row_{};
+    int row_{}, column_{};
+    /// Whether the places on the level of that ground are all tried, and now those a step higher or lower.
+    bool other_level_{};
     bool picking_{};
     choice last_{-1.0, 0, 0}, chosen_{};
     node stand_{};
@@ -73,7 +101,9 @@ template <class Ground> class way_back_request {
     axis_crossings x_, z_;
     direction at_{}, from_{};
     double floor_{};
-    bool on_floor_{};
+    /// Whether the line has met its first ground, and whether it came over the edge that holds the body before.
+    bool on_floor_{}, over_edge_{};
+    std::optional<double> crossed_floor_;
     std::optional<node> crossed_stand_;
 };
 

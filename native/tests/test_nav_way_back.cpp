@@ -2,7 +2,9 @@
 #include "nav_world_calls.hpp"
 
 using nav_test::back;
+using nav_test::back_rule;
 using nav_test::baked;
+using nav_test::come_back;
 using nav_test::edge_world;
 using nav_test::gap;
 using nav_test::ledge_height;
@@ -10,34 +12,15 @@ using nav_test::ledge_where;
 using nav_test::level_map;
 using nav_test::no;
 using nav_test::straight_ledge;
+using nav_test::walk_rule;
 using nav_test::yes;
 using nav_test::nav::direction;
 using nav_test::nav::node;
 
 namespace {
 
-constexpr auto back_rule = uint32_t{KHAOZ_NAV_SEGMENT_BACK};
-constexpr auto walk_rule = uint32_t{KHAOZ_NAV_SEGMENT_WALK};
-
 /// In one block, with the first stands beyond a border, and over corners of blocks and squares.
 constexpr std::array<direction, 4> beside_borders{{{0, 0}, {57, 0}, {58, 60}, {-7, 252}}};
-
-/// Walks a body back in short steps until it is on its stand.
-void come_back(const edge_world& world, khaoz_nav_vector feet) {
-    const auto goal = world.ask(feet).feet;
-    const auto away = [&](khaoz_nav_vector at) { return std::hypot(goal.x - at.x, goal.z - at.z); };
-    for (int steps = 0; away(feet) > 0.0F; ++steps) {
-        REQUIRE(steps < 20);
-        const float part = std::min(1.0F, 0.07F / away(feet));
-        const khaoz_nav_vector next{part == 1.0F ? goal.x : feet.x + (goal.x - feet.x) * part, goal.y,
-                                    part == 1.0F ? goal.z : feet.z + (goal.z - feet.z) * part};
-        const bool stands = world.ask(feet).verdict == yes;
-        CHECK(world.allows(stands ? walk_rule : back_rule, feet, next));
-        CHECK_FALSE(world.allows(stands ? back_rule : walk_rule, feet, next));
-        feet = next;
-    }
-    CHECK(world.ask(feet).verdict == yes);
-}
 
 /// The route from near an edge has to be its stand and then the route from there.
 nav_test::reply check_route(const edge_world& world, khaoz_nav_vector feet, khaoz_nav_vector goal,

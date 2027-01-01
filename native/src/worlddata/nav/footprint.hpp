@@ -139,6 +139,8 @@ template <class Columns> class footprint_request {
     /// The height of the surface nearest to another one that fits the whole last way.
     [[nodiscard]] std::optional<double> floor_near(const typename Columns::column& column,
                                                    double height) const noexcept;
+    /// Whether a column holds no ground for the body and nothing that stands in its way.
+    [[nodiscard]] bool is_hole(const typename Columns::column& column) const noexcept;
     /// Begins in the block that another request on the same columns ended in.
     void begin_where(const footprint_request& other) noexcept { row_ = other.row_; }
     // Takes one operation, or up to that many columns of the current row. Returns how many it took. One that waits for
@@ -160,7 +162,6 @@ template <class Columns> class footprint_request {
     [[nodiscard]] bool fits(const khaoz_nav_surface& surface, double low, double high) const noexcept;
     /// Whether a column without a surface for the body does not stop it under this rule.
     [[nodiscard]] bool excused(const typename Columns::column& column, const column_square& square) noexcept;
-    [[nodiscard]] bool is_hole(const typename Columns::column& column) const noexcept;
 
     const Columns* columns_;
     khaoz_nav_segment sweep_;

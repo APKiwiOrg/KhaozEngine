@@ -10,6 +10,8 @@ namespace nav_test {
 
 inline constexpr uint8_t back = KHAOZ_NAV_VERDICT_BACK;
 inline constexpr float ledge_height = 2.5F;
+inline constexpr auto back_rule = uint32_t{KHAOZ_NAV_SEGMENT_BACK};
+inline constexpr auto walk_rule = uint32_t{KHAOZ_NAV_SEGMENT_WALK};
 
 /// The map as a bake leaves it: a body has no stand where a column that it touches there holds no ground for it.
 inline level_map baked(const level_map& map) {
@@ -116,5 +118,22 @@ class edge_world {
   private:
     level_world world_;
 };
+
+/// Walks a body back in short steps until it is on its stand.
+inline void come_back(const edge_world& world, khaoz_nav_vector feet) {
+    const auto goal = world.ask(feet).feet;
+    const auto away = [&](khaoz_nav_vector at) { return std::hypot(goal.x - at.x, goal.z - at.z); };
+    for (int steps = 0; away(feet) > 0.0F; ++steps) {
+        REQUIRE(steps < 20);
+        const float part = std::min(1.0F, 0.07F / away(feet));
+        const khaoz_nav_vector next{part == 1.0F ? goal.x : feet.x + (goal.x - feet.x) * part, goal.y,
+                                    part == 1.0F ? goal.z : feet.z + (goal.z - feet.z) * part};
+        const bool stands = world.ask(feet).verdict == yes;
+        CHECK(world.allows(stands ? walk_rule : back_rule, feet, next));
+        CHECK_FALSE(world.allows(stands ? back_rule : walk_rule, feet, next));
+        feet = next;
+    }
+    CHECK(world.ask(feet).verdict == yes);
+}
 
 } // namespace nav_test

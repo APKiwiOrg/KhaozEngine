@@ -84,12 +84,12 @@ void for_touched(const path_world& world, uint32_t body, khaoz_nav_segment leg, 
     }
 }
 
-/// Visits the blocks that decide where a body near an edge goes back to. It looks for a hole a column beyond its
-/// radius, and that around each place of the way.
+/// Visits the blocks that decide where a body near an edge goes back to. Around each place of the way it looks for
+/// walks on the same slope, from up to a radius and a column and a half away to the next column.
 template <class Visit> void for_reached(const path_world& world, uint32_t body, khaoz_nav_vector start, Visit visit) {
     const double radius = world.identity().bodies[body].numbers.radius;
     const double cell = world.extent().cell_size;
-    const double around = way_back_reach(radius, cell) + radius + cell;
+    const double around = way_back_reach(radius, cell) + radius + 2.5 * cell;
     const auto [x, z] = axes_of(world);
     for (int row = z.index(start.z - around); row <= z.index(start.z + around); ++row)
         for (int column = x.index(start.x - around); column <= x.index(start.x + around); ++column)

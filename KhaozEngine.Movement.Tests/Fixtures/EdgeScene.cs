@@ -20,6 +20,7 @@ internal sealed class EdgeScene : IDisposable
 
     private readonly OrdinaryContactScene _scene;
     private readonly PhysicsNavBake _capture;
+    private readonly float _high;
     private PathWorldLoader? _pieces;
 
     /// <param name="shape">What lies beside the edge.</param>
@@ -28,13 +29,17 @@ internal sealed class EdgeScene : IDisposable
     /// <param name="cell">The size of a column.</param>
     /// <param name="within">How much of a column lies before the edge at X zero, from zero to one.</param>
     /// <param name="aside">The same for the edge at Z zero.</param>
+    /// <param name="high">How high the ledge lies over the floor.</param>
+    /// <param name="radius">The radius of the body, zero for the one of the other scenes.</param>
     /// <param name="fenced">Whether a fence over Z 0 to 0.25 parts the ledge, and the floor from X 0.75 on.</param>
     internal EdgeScene(LedgeShape shape, bool legacy = false, bool drops = false, float cell = 0.25f, float within = 0f,
-        float aside = 0f, bool fenced = false)
+        float aside = 0f, bool fenced = false, float high = Top, float radius = 0f)
     {
+        _high = high;
         Tuning = legacy
             ? ContactDropFixture.Tuning with { Controller = MovementControllerKind.Legacy, Water = default }
             : ContactDropFixture.Tuning;
+        if (radius > 0f) Tuning = Tuning with { CapsuleRadius = radius };
         (Vector2 Min, Vector2 Max)[] ledges = shape switch
         {
             LedgeShape.OuterCorner => [(new(-8, -8), new(0, 0))],
@@ -42,17 +47,17 @@ internal sealed class EdgeScene : IDisposable
             LedgeShape.Narrow => [(new(-0.3f, -8), new(0, 8))],
             _ => [(new(-8, -8), new(0, 8))],
         };
-        _scene = new(ContactDropFixture.Tuning, (x, z) => Array.Exists(ledges, at => Holds(at, x, z)) ? Top : 0f,
+        _scene = new(ContactDropFixture.Tuning with { CapsuleRadius = Tuning.CapsuleRadius }, (x, z) => Array.Exists(ledges, at => Holds(at, x, z)) ? high : 0f,
             extent: new(new(-20, -10, -20), new(20, 12, 20), 0, 10), install: (world, builder) =>
             {
                 ContactNavigationFixture.Box(world, builder, "floor", new(-8, -1, -8), new(8, 0, 8));
                 for (int i = 0; i < ledges.Length; i++)
                     ContactNavigationFixture.Box(world, builder, $"ledge-{i}", new(ledges[i].Min.X, 0, ledges[i].Min.Y),
-                        new(ledges[i].Max.X, Top, ledges[i].Max.Y));
+                        new(ledges[i].Max.X, high, ledges[i].Max.Y));
                 if (shape == LedgeShape.BesideAWall)
                     ContactNavigationFixture.Box(world, builder, "wall", new(-8, 0, Wall), new(8, 6, 8));
                 if (!fenced) return;
-                ContactNavigationFixture.Box(world, builder, "fence-above", new(-8, Top, 0), new(0, 6, 0.25f));
+                ContactNavigationFixture.Box(world, builder, "fence-above", new(-8, high, 0), new(0, 6, 0.25f));
                 ContactNavigationFixture.Box(world, builder, "fence-below", new(0.75f, 0, 0), new(8, 6, 0.25f));
             });
         Context = ContactNavigationFixture.Context(_scene);
@@ -77,11 +82,11 @@ internal sealed class EdgeScene : IDisposable
     /// <summary>A body that the live controller holds on the ledge near this place, or nothing where it falls.</summary>
     internal MoveState? Settled(float x, float z)
     {
-        var body = new MoveState { Position = new(x, Top + Tuning.CapsuleHalfHeight, z), Grounded = true, SpeedScale = 1f };
+        var body = new MoveState { Position = new(x, _high + Tuning.CapsuleHalfHeight, z), Grounded = true, SpeedScale = 1f };
         for (int tick = 0; tick < 40; tick++)
         {
             MoveState next = NpcGroundMovement.Hold(body, PiecesWalk.Dt, Tuning, Context);
-            if (!next.Grounded || Feet(next).Y < Top - Tuning.StepHeight) return null;
+            if (!next.Grounded || Feet(next).Y < _high - Tuning.StepHeight) return null;
             if (next.Position == body.Position) return next;
             body = next;
         }

@@ -1347,8 +1347,12 @@ which the body can go back in a straight line, and goes on like the route of a b
 push, a `Reset`, a root and a goal that moves during the run for an edge. A body that is pushed there on its way plans
 anew on the first step that is refused.
 
-- The stand is the centre of an accepted cell on the level of the body. Along each axis it lies at most two radii and one
-  and a half columns away. At an inner corner it is on the nearer side, and at an outer corner diagonally inside.
+- The ground that carries the body is the nearest floor within its radius that is not below its feet, or else the
+  nearest one in height. The stand is the centre of an accepted cell on that ground, so never one on a floor below the
+  edge, also where that lies little more than a step below. Along each axis it is at most two radii and one and a half
+  columns away. At an inner corner it is on the nearer side, and at an outer corner diagonally inside.
+- Stands less than a step higher or lower come first, by distance, so a body beside a ramp goes back along it. Only
+  without one a step of the same ledge counts, up or down, and none that lies more than one step above the feet.
 - The captured columns check the way. Each column that the footprint touches holds ground for the body or is a hole. An
   empty column is a hole, because the steep side of a cliff leaves its columns empty. A column with ground farther
   below is one when the space over that ground is free up to over the head of the body. So nobody goes back whose
@@ -1360,18 +1364,26 @@ anew on the first step that is refused.
   a corner along both axes at once. The way back therefore begins up to the radius beyond the ground that the columns show
   and half a column more along each axis.
 - Where the columns of a cell on the way have room for the body and the bake accepted no stand, something hides that no
-  column shows, such as a wall thinner than a column. No way leads through that cell. A thin wall right beside the edge
+  column shows, such as a wall thinner than a column. No way leads through that cell. A cell beside a step or an edge is
+  no such cell, because these take stands too and the columns show them. A thin wall right beside the edge
   can leave no such cell. The live shapes then stop the body. The mover keeps `Following` there as at any other
   obstacle, and `RouteApproachOptions.Stall` ends it with `Blocked`.
-- Over pieces such a route also relies on the blocks around its start, within three radii and two and a half columns along
-  each axis. When one of them goes, the mover plans anew or waits.
+- Over pieces such a route also relies on the blocks around its start, within three radii and four columns along each
+  axis. When one of them goes, the mover plans anew or waits.
 - No step ends farther from the stand than it began, and none more than a quarter of the radius beside the straight line
   there. One that ends where the body may stand counts only when it can walk on from there to the stand, so none leads
   to a floor below. A missing block on the way is waited for like any other.
-- Without such a stand the answer stays `Unreachable`, as on a ledge that is narrower than the body. It also stays when
-  no route leads from the stand to the goal. The body then keeps its place.
-- A start that is refused for another reason, close to a wall or in a narrow gap, stays refused. Only within one column
-  more than the radius of an edge it goes back too, because the way from the edge leads through such places.
+- Without such a stand the answer stays `Unreachable`, as on a ledge that is narrower than the body, also when the floor
+  below has one. It also stays when no route leads from the stand to the goal. The body then keeps its place.
+- Cells of 0.5 m and more leave places without a way back: beside a wall, where the next stand is out of reach, and at an
+  inner corner, where the straight way crosses the hole and ends `Blocked`. The same holds near the rim of a ramp that is
+  almost too steep to stand on, where the bake accepts few stands. With cells of 1 m and a slope above 40 degrees a body
+  beside a wall can go back although no edge is near.
+- The legacy controller lets a body sink at an edge. Up to about 0.1 m above the height of a step `AllowsSegment` then
+  takes such a body for one that stands on the floor below, so it has no way back.
+- A start that is refused for another reason, close to a wall or in a narrow gap, stays refused, also on a steep slope.
+  Only within one column more than the radius of an edge it goes back too, because the way from the edge leads through
+  such places.
 - `AllowsSegment` and `FindStands` answer as before, so nobody stands, meets or begins a charge there.
 
 The constructors without options use `RouteApproachOptions.Default`, which keeps every behaviour above.

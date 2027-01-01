@@ -3297,13 +3297,19 @@ is that stand and then, bit for bit, the route from there. `khaoz_nav_find_start
 with the cell of the stand, and the rule `KHAOZ_NAV_SEGMENT_BACK` allows the steps to it. A start that is admitted
 costs nothing more.
 
-- It is asked only for a refused start near an edge: where a column within the radius and one column more is a hole, or
-  where the ground under the middle lies more than a step below the feet. The first stands lie that far behind an edge.
+- It is asked only for a refused start near an edge: where a column within the radius and one column more is a hole or a
+  floor more than a step below the ground that carries the body, or where the ground under the middle lies that far below
+  the feet. The first stands lie that far behind an edge.
   A body that is off the hole and not there yet can still be refused, because the middle of its cell is over the hole
   or too near to a wall. The README of
   [KhaozEngine.Movement](../KhaozEngine.Movement/README.md#back-from-an-edge) says what counts as a hole and as a way.
-- The stands are tried in the order of their distance, then by Z and X. So a block is only waited for when a stand in it
-  could be the nearest one.
+- The stands less than a step from the height of that ground are tried first, in the order of their distance, then by Z
+  and X, and after them the others in the same order. So a block is only waited for when a stand in it could be the
+  next one.
+- Two floors are one ground when the columns between them, along one axis and then the other, join them, each by at most
+  a step of height. A gap between floors of the same level joins them too. Where a slope rises more than a step for each
+  column its heights look like an edge. It is none when the bake walks nearly as high a step between two stands beside
+  it or farther along.
 - A step ends no farther from the stand and at most a quarter of the radius beside the straight line there. From its end
   the stand has to be the answer still, or an ordinary walk away where the body may stand. So none leads to another level.
 
@@ -3411,7 +3417,7 @@ A retained route covers the blocks within the body's radius and half a cell alon
 endpoints. The half cell on each axis is there because the height at which a body rests between the middle of a column
 and its border depends on the next column too. Those are the same blocks that a question asks for before it delivers the
 route, unless it closed missing blocks. A route whose start [goes back from an edge](#back-from-an-edge) also covers every
-block within three radii and two and a half columns of its start along each axis, because any of them can decide which
+block within three radii and four columns of its start along each axis, because any of them can decide which
 stand it goes back to. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
 a change in between can have replaced a block, and one that the budget refused can have asked old searches and routes to
 let go. Then the search answers `CHANGED` and the route zero, although the published list is still the same.

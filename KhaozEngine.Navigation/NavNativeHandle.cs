@@ -116,7 +116,8 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
         return newest != 0;
     }
 
-    internal NavNativeHandle HoldDrop(ReadOnlySpan<khaoz_nav_block_place> places)
+    /// <summary>A hold on one or two blocks of this route, or null when the route has let go.</summary>
+    internal NavNativeHandle? HoldDrop(ReadOnlySpan<khaoz_nav_block_place> places)
     {
         var owner = new NavNativeHandle(Kind.Drop);
         ulong token = 0;
@@ -125,7 +126,7 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
             status = khaoz_nav_drop_hold(Token, first, (uint)places.Length, &token);
         GC.KeepAlive(this);
         owner.Receive(status, token, "drop hold");
-        return owner;
+        return token == 0 ? null : owner;
     }
 
     /// <summary>The path world for one of its bodies, without some more areas.</summary>

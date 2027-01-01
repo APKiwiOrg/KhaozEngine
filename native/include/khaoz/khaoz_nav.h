@@ -603,7 +603,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_path(const khaoz_nav_world_que
 /* ones. Plan again before using that route. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_step(khaoz_worldstore_token route, uint8_t* newest);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_release(khaoz_worldstore_token route);
-/* Holds one or two blocks of a route separately for the duration of a drop. */
+/* Holds one or two blocks of a route separately for the duration of a drop. Zero when the route has let go: plan */
+/* again. A place that the route does not hold is KHAOZ_ERROR_INVALID_ARGUMENT. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_drop_hold(khaoz_worldstore_token route, const khaoz_nav_block_place* places,
                                                       uint32_t count, khaoz_worldstore_token* drop);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_drop_release(khaoz_worldstore_token drop);

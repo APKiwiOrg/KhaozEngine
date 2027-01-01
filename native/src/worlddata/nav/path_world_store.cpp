@@ -101,9 +101,9 @@ bool route_hold::newest() {
     return held_ != nullptr;
 }
 
-std::shared_ptr<world_hold> route_hold::drop(std::span<const block_place> places) {
+std::optional<std::shared_ptr<world_hold>> route_hold::drop(std::span<const block_place> places) {
     const std::scoped_lock lock(mutex_);
-    return held_ ? held_->stream()->keep_drop(*held_, places) : nullptr;
+    return held_ ? std::optional(held_->stream()->keep_drop(*held_, places)) : std::nullopt;
 }
 
 } // namespace khaoz::worlddata::nav

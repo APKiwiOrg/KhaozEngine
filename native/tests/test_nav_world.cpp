@@ -1090,7 +1090,7 @@ TEST_SUITE("nav_world") {
             const auto store = std::make_shared<nav::path_world_store>(budget, loaded.world);
             auto path_hold = std::make_unique<nav::route_hold>(
                 store->keep_route(*store->select(0, 0, std::make_shared<nav::route_query>()).pin, start, path));
-            auto drop = path_hold->drop(remove);
+            auto drop = path_hold->drop(remove).value_or(nullptr);
             REQUIRE(drop.get());
             auto search = std::make_shared<nav::route_query>();
             search->begin(store->select(0, 0, search), {loaded.question({0, 60, 2}, {0, 70, 2}), {}, true});

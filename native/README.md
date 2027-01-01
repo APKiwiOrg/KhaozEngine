@@ -7565,7 +7565,7 @@ logging to print a specific underlying render stream.
 | `folder_links` | every name in a format 9 map with the place of what it means, and what each thing covers |
 | `folder_check`, `folder_check_rows`, `folder_check_squares`, `folder_check_links` | opens finished files as one whole map and compares it with the format 9 map that they come from, value by value, then the square of each row by the table of the format, then the names and boxes with what the pages say |
 | `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
-| `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the owners of lights, and what a building brings after its own changes |
+| `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the records that a link names, the owners of lights, and what a building brings after its own changes |
 | `folder_child_links` | every name that a child of a building or of a model holds |
 | `folder_areas`, `folder_reach` | the squares and the box in centimetres that a thing touches, and the rows of all that reaches into another square |
 | `folder_reach_sources`, `folder_plant_links`, `folder_back_links` | plant rectangles, reverse dependencies and external roof references from effective scene owners |
@@ -7740,6 +7740,7 @@ when format 9 writes the map in another way.
 each map that C# opens and the pages refuse, the list of names that nobody has must hold the refused name and no other.
 It also changes the names and boxes of one map and the members of its rows, and each change has to be found with its
 squares and its direction. The models of the border map leave a beam on a floor of the map, far away from their object.
+A link whose opening lies two squares beside both of its rooms stands on the page of that square, where format 9 finds it.
 `worlddata.MapFolderConvertScene` captures made-up maps in format 9 and compares every plant rectangle to the last bit,
 for owners of every kind, and every link back between squares, which the link check sees as well.
 `worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes.

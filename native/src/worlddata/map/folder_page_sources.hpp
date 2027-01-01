@@ -7,6 +7,7 @@
 #include "folder_row_form.hpp"
 #include "folder_settings.hpp"
 
+#include <array>
 #include <compare>
 #include <cstddef>
 #include <deque>
@@ -101,10 +102,13 @@ attachments_of(const typed_rows<prefab_set_block>& attachments, std::string_view
 /// Whether the exact bytes of the key of a patch say this name.
 [[nodiscard]] bool is_patch(std::string_view key, const patch_name& patch);
 
+/// The members of a link whose records give it a shape.
+inline constexpr std::array<std::string_view, 3> link_members{"openings", "portals", "geometryOwners"};
+
 /// The exact bytes of an anchor and of a quoted id.
 using anchored_name = std::pair<std::string_view, std::string_view>;
 
-/// A chain that a strip or a portal can name.
+/// A chain that a strip or a portal can name, or a record that a link names.
 struct chain_row {
     /// For a chain of a building or of a model, the row that it would have if it stood alone.
     std::string_view row;
@@ -135,6 +139,8 @@ class page_sources {
     [[nodiscard]] bool has_floor(std::string_view floor) const noexcept { return frames_.contains(floor); }
     /// The chain that a row of the map names with an anchor and an id.
     [[nodiscard]] const chain_row& chain(std::string_view reference) const;
+    /// A record that a link of the map names with an anchor and an id.
+    [[nodiscard]] const chain_row& linked(std::string_view reference) const;
     /// The chain that a building or a model follows outside of itself, or nothing when nobody has it in that patch.
     [[nodiscard]] const chain_row* chain(const standing_parts::outside_name& name) const;
     /// The transform of a floor as the exact bytes of its row, by the exact bytes of its id.
@@ -170,6 +176,7 @@ class page_sources {
     void read_transforms(const reading& from, const square_pieces& square);
     void read_buildings(const reading& from, std::size_t at);
     void read_objects(const reading& from, std::size_t at);
+    void read_links(const square_pieces& square);
     void read_chains(const square_pieces& square);
     void follow_chains(const reading& from);
     void read_outside_floors(const reading& from);
@@ -195,6 +202,8 @@ class page_sources {
     std::map<std::string, effective_transform, std::less<>> seats_;
     std::map<std::string, lattice_frame, std::less<>> frames_;
     std::map<anchored_name, chain_row> chains_;
+    /// What the links of the map name, without the chains.
+    std::map<anchored_name, chain_row> linked_;
     /// The chains out of buildings and models that a building or a model follows, and the rows of these chains.
     std::deque<chain_row> brought_chains_;
     std::deque<std::string> texts_;

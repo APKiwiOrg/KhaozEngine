@@ -9,6 +9,7 @@
 #include "worlddata/map/open_map.hpp"
 #include "worlddata/map/refusal_error.hpp"
 #include "worlddata/map/root_table.hpp"
+#include "worlddata/map/surface_incidence.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -437,6 +438,73 @@ TEST_CASE("an anchor leads to a room only when its floor stands where the room s
         });
         CHECK(says == row.own_row);
     }
+}
+
+/// Yard with two links between the same rooms. Their opening lies two squares beside both rooms. The first link names a
+/// prism too, which gives it no place, and the second one a wall of a room.
+std::string far_links() {
+    auto map = yard();
+    const std::string near_floor = R"("anchor":{"surfaceId":"cave-floor","slotX":"0","slotZ":"0"}})";
+    const std::string far_floor = R"("anchor":{"surfaceId":"cave-floor","slotX":"2","slotZ":"0"}})";
+    const auto rooms = R"("upperSpace":{"id":"village-cave",)" + near_floor + R"(,"lowerSpace":{"id":"exterior",)" +
+                       R"("anchor":{"surfaceId":"exterior","slotX":"0","slotZ":"0"}},)" +
+                       R"("openings":[{"id":"far-opening",)" + far_floor + R"(],"portals":[],"geometryOwners":[)";
+    const auto far_link =
+        R"({"type":"link","id":"far-link",)" + rooms +
+        R"({"id":"bath/pool-domain","anchor":{"surfaceId":"bath/pool-floor","slotX":"0","slotZ":"0"}}]},)";
+    const auto wall_link =
+        R"({"type":"link","id":"wall-link",)" + rooms + R"({"id":"village-cave-east",)" + near_floor + "]}";
+    constexpr std::string_view opening = R"({"type":"opening","id":"far-opening",)"
+                                         R"("patch":{"surfaceId":"cave-floor","slotX":"2","slotZ":"0"},)"
+                                         R"("slotCells":[1316]},)";
+    const auto links = R"("links":[{"id":"far-link",)" + near_floor + R"(,{"id":"wall-link",)" + far_floor + "]";
+
+    constexpr std::string_view none = R"("links":[])", list = R"("records":[)";
+    const auto floor = map.find(R"({"key":{"surfaceId":"cave-floor",)"), rows = map.find(list, floor) + list.size();
+    const auto next = map.find(R"({"key":{)", rows), cave = map.find(none, rows);
+    const auto exterior = map.find(none, map.find(R"({"type":"space","id":"exterior",)", next));
+    REQUIRE(exterior != std::string::npos);
+    const auto far_patch = changed(map.substr(floor, rows - floor), {R"("slotX":"0")", R"("slotX":"2")"}) +
+                           std::string(opening) + wall_link;
+    map.replace(exterior, none.size(), links);
+    map.insert(next, far_patch + "]},");
+    map.replace(cave, none.size(), links);
+    map.insert(rows, far_link);
+    return map;
+}
+
+TEST_CASE("a link stands beside everything that it names") {
+    const auto map = map_in(far_links());
+    const auto lease = map->lease();
+    std::vector<ground_surface> surfaces;
+    for (const auto& surface : lease.picture().surfaces)
+        surfaces.push_back(surface.ground);
+    const resident_records records(lease.picture().root->patches(), surfaces);
+    const auto patches = records.patches();
+    const auto far = std::ranges::find_if(
+        patches, [](const surface_patch* patch) { return patch->data().key == patch_key_view{"cave-floor", 2, 0}; });
+    REQUIRE(far != patches.end());
+    const auto beside = incident_rows(records)[static_cast<std::size_t>(far - patches.begin())];
+    REQUIRE(beside.size() == 1);
+    CHECK(records.rows()[beside.front()].record->id == "far-link");
+
+    folder_budget budget;
+    const auto answer = convert_folder(*map, models_of("yard"), budget);
+    const auto failure =
+        std::holds_alternative<convert_failure>(answer) ? std::get<convert_failure>(answer) : convert_failure{};
+    CAPTURE(static_cast<int>(failure.fault));
+    CAPTURE(failure.kind.view());
+    CAPTURE(failure.name());
+    REQUIRE(std::holds_alternative<converted_folder>(answer));
+    const auto& files = std::get<converted_folder>(answer).files;
+    const auto page = std::ranges::find(files, folder_file{folder_kind::reach, {0, -1}}, &written_file::name);
+    REQUIRE(page != files.end());
+    CAPTURE(page->text);
+    for (const std::string_view row :
+         {R"(["in",2,-1,"record","far-link",["cave-floor","0","0"],0,-1,16400,-2100,16500,-2000,)",
+          R"(["in",0,-1,"record","wall-link",["cave-floor","2","0"],2,-1,4000,-2400,16500,-2000,)",
+          R"(["in",1,-1,"record","wall-link",["cave-floor","2","0"],2,-1,4000,-2400,16500,-2000,)"})
+        CHECK(page->text.find(row) != std::string::npos);
 }
 
 /// Yard where no object that stands has the model `item` any more, so that only the files of two buildings name it.

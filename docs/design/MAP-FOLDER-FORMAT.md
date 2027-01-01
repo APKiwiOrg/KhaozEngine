@@ -207,12 +207,14 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 | light | its radius, around the pose of its transform, else of its owner |
 | water, prism, footprint, opening, patch | the exact area. The upper border is outside, so a lake that ends on a border is not listed behind it |
 | chain, strip, portal, seam | the exact box of the points, for a strip and a portal with their chains. A line without any width that lies exactly on a border counts on both of its sides. For every other one, such as a wall around a corner, the upper border is outside as in the row above, so a reader that needs a wall beside its square reads the neighbour too |
-| the last two, when a transform moves them | the moved points, widened like a placement |
+| link | one box around the openings, portals and geometry owners that it names, a strip and a portal with their chains. A prism among them gives nothing, as in format 9, and a link that names nothing else has no row |
+| the last three, when a transform moves them | the moved points, widened like a placement |
 
 - **Points on a floor move with the transform of the floor. The transform of a record moves the shape of a prism only.** For every other record it moves nothing, but it still counts in the digest of the rooms, and so it stands in `kemap/thing/1`.
 - For a widened box both ends count, so a thing that ends on a border is also listed behind it.
 - **No row has a height.** An object without `y` stands on what is under it, and that can be ground, a floor or another object. An edit there would otherwise change rows in other squares.
-- **A room is in no `in` row,** and neither is a link, because they have no place of their own. A name can still give both a `ref` row. A reader follows the anchor to the square of the room.
+- **A room is in no `in` row,** because it has no place of its own. A name can still give it a `ref` row. A reader follows the anchor to the square of the room.
+- **A link has no place of its own either, and has a row,** with the box of what it names. Nothing else leads from an opening, a portal or a wall to its link, and a window can see one of them without either room of the link.
 - **The reader of a window returns the list of squares that it read** for shapes, heights and rooms. A path file keeps the digests of those squares. This also covers ground whose patch belongs to a third square.
 - `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`, also one that another floor paints. A name that is only kept is no target.
 - **A building counts with all its living children after its own changes,** whether a child comes from its file, from a change or from a model, and the model of an object counts too. So does the list `roofs` in the file of a building, which belongs to no child. Each name that they hold and that is not inside of them is one of these names. A removed building and a child that a change has taken away name nothing, and neither does a parent room that no child needs.
@@ -351,7 +353,7 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | building | its row as in solid, then a list with `[floor,transform]` of each floor outside of it, when a transform, another building or a model places that floor and points stand on it. These are its own points and those of the chains in the next list. A floor of its own stands there only under such a chain. Then a list with the `kemap/thing/1` of each chain outside of it that its strips and portals name. Both stand in the ordinal order of the names. The second one is left out when it is empty, and the first one when both are |
 | water | its row as in water, its transform |
 | patch | its ground row, the row of its floor when that is in `things`, the transform of the floor |
-| record | its row without `materialId`, its transform, a list with the `kemap/thing/1` of each chain that a strip or a portal names, in the order `lowerChain`, `upperChain`, `bandBottom`, `bandTop`, then a list with `[floor,transform]` of each moved floor under its own points, in the ordinal order of the floors. Both lists stand there also when they are empty |
+| record | its row without `materialId`, its transform, a list with the `kemap/thing/1` of each chain that a strip or a portal names, in the order `lowerChain`, `upperChain`, `bandBottom`, `bandTop`, then a list with `[floor,transform]` of each moved floor under its own points, in the ordinal order of the floors. Both lists stand there also when they are empty, as for a link: what it names has rows of its own |
 | light | its row, its transform |
 
 **The id of a support or light file belongs to both digests of a model.** It is a part of the names of the floors, rooms and lights in the file, and an attachment row takes a file away by its id. So a file with the same bytes and a new id is another model.
@@ -438,6 +440,21 @@ For every file, in this order:
 - A reader never lists the folder. A save and `rebuild` do. They name files that do not fit the rule of section 1 and never delete them.
 
 **A load never makes a page again. It refuses, and only `rebuild` writes pages.** The region page is what holds the hashes of its pieces. A load that made it again would accept 64 squares that nobody has checked, and damage would become the new truth without a word. It would also bring the writer, the lock and all models into every game client, and could read thousands of files in the middle of a load. It would save one flush for each page of an edit.
+
+### Where a window differs from format 9
+
+The same window of the same map gives the same in both formats, with these exceptions. Every other difference is a fault.
+
+| What | Why | Right |
+|---|---|---|
+| The number of plant candidates that were checked, equal or lower here | A window meets only the owners whose rectangle reaches it | both, the plants are the same |
+| A floor without a cell has no entry | Format 9 gives it the box of the whole world. Here a window finds a floor by its patches | format 10 |
+| Digests that cover the whole map, and with them the name of a plant batch | Here a digest covers what one square or one chunk can read | format 10 |
+| The seat of a floor of `map.json` in the gap between its masks | Format 9 asks with one rectangle around all masks of an owner, here each mask of such a floor has its own | format 10 |
+| A room whose ring covers ground above another patch is found there | The ring has an `in` row, and format 9 names no room at a patch | format 10 |
+| A window opens that format 9 refuses because of a limit alone | The limits count what a window takes and not what the map has. What opens in format 9 opens here, and no counted number is higher | format 10 |
+| Records and patches whose floor has another transform than the patch that was asked | Format 9 compares them without their transforms, and here every box stands where the thing is | format 10 |
+| The storeys are those that a loaded record names | Format 9 gives every window all storeys of the map | both, no window reads another one |
 
 ## 9. Saving, merging, growing
 

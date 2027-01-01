@@ -350,6 +350,10 @@ class link_reader::work {
         std::span<const shape_part> parts;
         std::span<const lattice_address> points;
         std::array<named_chain, 2> chains;
+        /// What a link names.
+        std::span<const named_chain> linked;
+        /// Format 9 asks for the ground that a link touches, and there a prism has no shape.
+        bool prism = false;
         extent area;
     };
 
@@ -874,7 +878,7 @@ class link_reader::work {
         for (const auto& ring : domain.rings)
             for (const auto& address : ring)
                 add_point(thing, address);
-        keep_shape(thing, thing);
+        keep_shape(thing, thing, {}, true);
     }
 
     void add_shape(link_name thing, link_name row, const topology_record& record) {
@@ -905,12 +909,16 @@ class link_reader::work {
             // The capture gives the room of a building its box, and the ground has nobody else for it.
             add_domain(thing, prism->footprint);
             return;
+        } else if (const auto* link = std::get_if<vertical_link>(&record.value); link && thing == row) {
+            for (const auto list : {link->openings, link->portals, link->geometry_owners})
+                for (const auto& reference : list)
+                    linked_.push_back(named(reference));
         } else {
             return;
         }
         keep_shape(thing, row, chains);
     }
-    void keep_shape(link_name thing, link_name row, const std::array<named_chain, 2>& chains = {}) {
+    void keep_shape(link_name thing, link_name row, const std::array<named_chain, 2>& chains = {}, bool prism = false) {
         const auto kept = [&]<typename T>(std::pmr::vector<T>& values) {
             auto* const room = std::pmr::polymorphic_allocator<T>(&shape_memory_).allocate(values.size() + 1);
             std::uninitialized_copy(values.begin(), values.end(), room);
@@ -918,7 +926,7 @@ class link_reader::work {
             values.clear();
             return all;
         };
-        shapes_.emplace(thing, shape{row, kept(parts_), kept(points_), chains, {}});
+        shapes_.emplace(thing, shape{row, kept(parts_), kept(points_), chains, kept(linked_), prism, {}});
     }
 
     /// The area of the points of a thing alone. Only what stands in the map by itself has an exact one.
@@ -951,14 +959,24 @@ class link_reader::work {
     void add_areas() {
         for (auto& [thing, shape] : shapes_)
             shape.area = area_of(thing, shape);
+        const auto shape_of = [&](const named_chain& named) -> const shape* {
+            const auto found = shapes_.find(link_name{check_kind::record, named.id});
+            const auto patch = patches_.find(named.id);
+            return found != shapes_.end() && patch != patches_.end() && patch->second == named.anchor ? &found->second
+                                                                                                      : nullptr;
+        };
+        const auto add_all = [&](extent& area, const shape& one) {
+            area.add(one.area);
+            for (const auto& chain : one.chains)
+                if (const auto* found = shape_of(chain); found != nullptr)
+                    area.add(found->area);
+        };
         for (const auto& [thing, shape] : shapes_) {
-            auto area = shape.area;
-            for (const auto& chain : shape.chains) {
-                const auto found = shapes_.find(link_name{check_kind::record, chain.id});
-                const auto patch = patches_.find(chain.id);
-                if (found != shapes_.end() && patch != patches_.end() && patch->second == chain.anchor)
-                    area.add(found->second.area);
-            }
+            extent area;
+            add_all(area, shape);
+            for (const auto& named : shape.linked)
+                if (const auto* found = shape_of(named); found != nullptr && !found->prism)
+                    add_all(area, *found);
             if (thing == shape.row && !area.moved && area.exact)
                 result_->boxes.push_back({shape.row, *area.exact});
             else if (area.wide)
@@ -1031,6 +1049,7 @@ class link_reader::work {
     std::pmr::map<link_name, shape, link_name_less> shapes_{&memory_};
     std::pmr::vector<shape_part> parts_{&memory_};
     std::pmr::vector<lattice_address> points_{&memory_};
+    std::pmr::vector<named_chain> linked_{&memory_};
     std::pmr::vector<std::pair<std::string_view, link_name>> lights_{&memory_};
     std::pmr::vector<std::optional<patch_key_view>> anchors_{&memory_};
 };

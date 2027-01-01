@@ -211,11 +211,14 @@ class reach_finder {
         } else {
             floor_points floors;
             add_points(floors, record);
-            for (const auto member : chain_members)
-                if (const auto reference = text.find(member); reference && *reference != "null")
-                    for (const auto& [floor, points] : ends_of(sources_.chain(*reference))) {
-                        auto& all = floors[floor];
-                        all.insert(all.end(), points.begin(), points.end());
+            add_chains(floors, text);
+            // A link lies where the things lie that it names, as in the incidence of format 9.
+            if (std::holds_alternative<vertical_link>(record.value))
+                for (const auto member : link_members)
+                    for (const auto reference : canonical_elements(text.at(member))) {
+                        const auto& named = sources_.linked(reference);
+                        add_ends(floors, named);
+                        add_chains(floors, canonical_object(named.row));
                     }
             for (auto& [floor, points] : floors)
                 parts.push_back({sources_.frame(floor), std::move(points), sources_.pose("Surface", floor)});
@@ -224,6 +227,19 @@ class reach_finder {
             return;
         add({thing_kind::record, text.at("id"), anchor}, area_of(parts),
             [&] { return digests_->record(row, digest_sources()); });
+    }
+
+    void add_ends(floor_points& floors, const chain_row& named) {
+        for (const auto& [floor, points] : ends_of(named)) {
+            auto& all = floors[floor];
+            all.insert(all.end(), points.begin(), points.end());
+        }
+    }
+    /// The chains that a strip or a portal follows.
+    void add_chains(floor_points& floors, const canonical_object& row) {
+        for (const auto member : chain_members)
+            if (const auto reference = row.find(member); reference && *reference != "null")
+                add_ends(floors, sources_.chain(*reference));
     }
 
     [[nodiscard]] thing_sources digest_sources() {

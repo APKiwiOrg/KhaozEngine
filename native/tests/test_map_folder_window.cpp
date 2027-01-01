@@ -685,6 +685,12 @@ TEST_CASE("a floor that has moved is touched where it really stands, and not whe
         CHECK(counts.equal == 6);
         CHECK(counts.with_ground == 6);
     }
+    // The home of this floor does not lie under its patch, and no record of the patch leads there.
+    const moved_ground made({192, 0, 64, quarter, 1}, {{"floor", 3, {{"line-3", 224}}}, {"moved", 0}});
+    const both_formats bare(made);
+    const auto ten = bare.ten();
+    const auto session = session_over(*ten, "moved", {212, 30, 232, 34});
+    CHECK(touching(*session, {"moved", 0, -1}) == std::set<std::string>{"line-3"});
 }
 
 TEST_CASE("a wall that ends on the border of a patch or in its corner is found, however far away it begins" *

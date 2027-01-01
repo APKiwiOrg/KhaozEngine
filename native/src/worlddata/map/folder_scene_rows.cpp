@@ -550,7 +550,7 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::touching(scene_b
 row_answer<std::vector<const folder_patch*>> folder_scene_rows::around(std::span<const folder_patch* const> asked) {
     not_loaded missing;
     std::vector<square_place> squares;
-    std::size_t rows = 0;
+    std::size_t rows = asked.size();
     const auto add_squares = [&](const square_window& window) {
         const auto here = present(window, patch_parts | square_part::reach);
         if (const auto* unread = std::get_if<not_loaded>(&here)) {
@@ -584,6 +584,9 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::around(std::span
     }
     if (missing.any())
         return missing;
+    // A floor that is turned or moved can have patches beside its home.
+    for (const auto* patch : asked)
+        squares.push_back(patch->home);
     each_once(squares);
 
     std::vector<const folder_patch*> found;

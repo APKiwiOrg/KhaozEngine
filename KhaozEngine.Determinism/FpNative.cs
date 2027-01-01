@@ -45,17 +45,17 @@ internal static class FpNative
 
     // int fegetenv(fenv_t *envp);  -- save the current environment into the inline buffer.
     [DllImport(Lib, EntryPoint = "fegetenv")]
-    internal static extern int FeGetEnv(ref FpEnvBuffer envp);
+    public static extern int FeGetEnv(ref FpEnvBuffer envp);
 
     // int fesetenv(const fenv_t *envp);  -- install an environment from the inline buffer.
     [DllImport(Lib, EntryPoint = "fesetenv")]
-    internal static extern int FeSetEnv(ref FpEnvBuffer envp);
+    public static extern int FeSetEnv(ref FpEnvBuffer envp);
 
     // int fesetenv(const fenv_t *envp);  -- install via a raw pointer (e.g. the FE_DFL_ENV sentinel).
     [DllImport(Lib, EntryPoint = "fesetenv")]
-    internal static extern int FeSetEnvPtr(IntPtr envp);
+    public static extern int FeSetEnvPtr(IntPtr envp);
 
     // int fesetround(int round);  -- belt-and-braces round-to-nearest (FE_TONEAREST == 0 everywhere).
     [DllImport(Lib, EntryPoint = "fesetround")]
-    internal static extern int FeSetRound(int round);
+    public static extern int FeSetRound(int round);
 }

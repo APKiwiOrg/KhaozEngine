@@ -7577,6 +7577,8 @@ logging to print a specific underlying render stream.
 | `map_folder` | opens a map, gives its pages, finds a name or a number and compares the models |
 | `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
+| `folder_library`, `opened_folder` | one folder for all its windows: the newest revision that a window has opened, with what each window needs once |
+| `square_store`, `shared_pieces`, `held_piece` | the pages and pieces that windows share, and what one window holds and pays of them |
 | `folder_convert` | converts an open format 9 map with its checked models into all format 10 files in memory |
 | `folder_links` | every name in a format 9 map with the place of what it means, and what each thing covers |
 | `folder_check`, `folder_check_rows`, `folder_check_squares`, `folder_check_links` | opens finished files as one whole map and compares it with the format 9 map that they come from, value by value, then the square of each row by the table of the format, then the names and boxes with what the pages say |
@@ -7617,6 +7619,34 @@ map was opened: `newer_revision` ends a load at once, also when it has met damag
 all squares that were read are checked together: each has one name, at most one thing that lives, and comes from the old
 mark or from the mark of its square. No square is opened just for that, so a number of a square that nobody has read is
 accepted.
+
+`folder_library` is one folder for the windows of all threads. The caller owns it. `open` reads `world.jsonl`, and when
+it still has the same bytes, the window gets the map that is open already. `square_store` gives the files of that map. A
+file that another window holds is not read again, also after a save that did not change it, because its key is its name,
+length and hash and the hash of `map.json`. No window of `folder_scene_loads` uses them yet.
+
+- **Nothing is kept for later.** The store has weak pointers only, and a piece dies with the last window that holds it.
+  Whoever wants the squares of the last window for the next one keeps the last window until then. Only the newest opened
+  map stays in the library.
+- **A neighbour never decides whether a window opens.** Each window charges what it would have charged alone: the most
+  that reading the file takes at one moment, and then what stays of it. So two windows over one square count it twice in
+  their budgets. `counts()` of the store counts it once.
+- **No lock is held while a file is read.** Two windows that want the same file at the same moment both read it. The
+  second one throws its own away and takes the piece of the first, so it is never held twice. `read_twice` counts that.
+- **A window holds one revision.** All hashes come from the pages of its `opened_folder`. At its end it asks
+  `superseded`, which reads `world.jsonl` once more. `newer_revision` means that a save ran meanwhile and the window has
+  to begin again. What is finished stays right for its own revision, and its squares stay as long as it holds them.
+- **Whether a finished window is still right for a newer revision is a question of file hashes.** It is, when every file
+  that it has read stands there with the same hash. The digests of the squares do not answer that, because they leave out
+  what pictures and paths do not need, such as the boxes on a reach page.
+- **A file that is wrong never comes into the store,** so the next window reads it again. A good file that a window holds
+  stays good for others while somebody edits it on the disk, until the start page names another one.
+- The opening compares the models, once for each revision and library. A library has one set of models for its whole
+  life.
+
+`worlddata.MapFolderLibrary` stops a save after each of its steps, compares windows alone and beside others over a row
+of limits, and opens windows on several threads. `worlddata.MapFolderLibraryMemory` holds the charges against the real
+memory and lets every allocation fail once.
 
 A row is checked by the readers and writers that format 9 has for its type. It is read and written again, and other bytes
 are `malformed`. So a value that format 9 refuses is refused here too. Rows are read in parts of 64 KiB, and each

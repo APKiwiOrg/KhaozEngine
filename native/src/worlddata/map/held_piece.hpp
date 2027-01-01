@@ -1,0 +1,61 @@
+#pragma once
+
+#include "folder_budget.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <utility>
+
+namespace khaoz::worlddata::map {
+
+/// What something shared takes: as long as it lives, and at the worst moment while it was read.
+struct share_cost {
+    std::uint64_t kept = 0;
+    std::uint64_t reading = 0;
+};
+
+/// Something shared in the hands of one window. The budget of that window pays for the whole of it until this dies, as
+/// if the window had read it alone, so a neighbour never decides whether a window opens. The budget outlives this.
+template <typename Content> class held_piece {
+  public:
+    held_piece() noexcept = default;
+    /// Throws budget_exceeded when the window has no room to read it by itself.
+    held_piece(std::shared_ptr<const Content> content, const share_cost& cost, folder_budget& budget)
+        : content_(std::move(content)), budget_(&budget) {
+        const budget_room worst_moment(budget, cost.reading - std::min(cost.reading, cost.kept));
+        if (!budget.charge(cost.kept))
+            throw budget_exceeded{};
+        kept_ = cost.kept;
+    }
+    held_piece(const held_piece&) = delete;
+    held_piece& operator=(const held_piece&) = delete;
+    held_piece(held_piece&& other) noexcept
+        : content_(std::move(other.content_)), budget_(std::exchange(other.budget_, nullptr)),
+          kept_(std::exchange(other.kept_, 0)) {}
+    held_piece& operator=(held_piece&& other) noexcept {
+        held_piece taken(std::move(other));
+        std::swap(content_, taken.content_);
+        std::swap(budget_, taken.budget_);
+        std::swap(kept_, taken.kept_);
+        return *this;
+    }
+    ~held_piece() {
+        content_.reset();
+        if (budget_ != nullptr)
+            budget_->release(kept_);
+    }
+
+    [[nodiscard]] explicit operator bool() const noexcept { return content_ != nullptr; }
+    [[nodiscard]] const Content& operator*() const noexcept { return *content_; }
+    [[nodiscard]] const Content* operator->() const noexcept { return content_.get(); }
+    [[nodiscard]] const Content* get() const noexcept { return content_.get(); }
+    [[nodiscard]] std::uint64_t kept() const noexcept { return kept_; }
+
+  private:
+    std::shared_ptr<const Content> content_;
+    folder_budget* budget_ = nullptr;
+    std::uint64_t kept_ = 0;
+};
+
+} // namespace khaoz::worlddata::map

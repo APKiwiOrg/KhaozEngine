@@ -88,11 +88,11 @@ public sealed class MapPatchMemoryTests
         var work = new MapPatchDigestWork();
         using (work.ObserveForTests())
         {
-            memory.Published(map);
-            memory.Published(map);
+            memory.EditStarts(map);
+            memory.EditStarts(map);
             memory.Of(patch);
             Assert.Equal(0, work.Encodings);
-            for (int i = 0; i < 3; i++) memory.Published(map);
+            for (int i = 0; i < 3; i++) memory.EditStarts(map);
             memory.Of(patch);
             Assert.Equal(encodings, work.Encodings);
         }

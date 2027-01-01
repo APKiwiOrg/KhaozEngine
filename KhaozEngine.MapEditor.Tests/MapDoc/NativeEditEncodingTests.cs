@@ -61,6 +61,63 @@ public sealed class NativeEditEncodingTests
         Assert.Equal(0, Encodings(() => document.Execute(Object("added"))));
     }
 
+    /// <summary>A session that refuses one import after the other keeps its own ground and not the ground of the imports.</summary>
+    [Fact]
+    public void TheGroundOfRefusedImports_IsForgotten()
+    {
+        PrefabFixture map = Plain();
+        NativeSessionLimitsTests.Fill(map.Document, 1, side: 8);
+        MapSurfacePatch ground = map.Document.Surfaces.Patches[new("ground", First, 0)];
+        var session = PrefabEditorFixtures.Session(map);
+        try
+        {
+            for (int i = 1; i <= 5; i++)
+            {
+                MapSurfacePatch import = Import(i);
+                Assert.Equal(MapDocumentRefusal.IdentityDuplicate, Assert.Throws<MapDocumentException>(() => session.Mutate((document, _) =>
+                {
+                    document.Surfaces.Patches.Add(import.Key, import);
+                    return 0;
+                }, worldChanged: true)).Reason);
+            }
+            Assert.Equal((1, 0), session.WithDocument((document, _) =>
+                (Encodings(() => document.Surfaces.PatchDigest(Import(1))), Encodings(() => document.Surfaces.PatchDigest(ground.Clone())))));
+        }
+        finally { FoliageEditorFixtures.Delete(session); }
+
+        MapSurfacePatch Import(int i)
+        {
+            MapSurfacePatch patch = ground.Clone();
+            patch.Key = ground.Key with { SlotX = First + i };
+            return patch;
+        }
+    }
+
+    /// <summary>The end of the last column has no address. The refusal of the ground is the exact one and no plain overflow.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEditBesideGroundAtTheLastColumn_IsRefusedAsNotExact(bool opening)
+    {
+        PrefabFixture map = Plain();
+        var surfaces = map.Document.Surfaces;
+        MapSurfacePatch patch = surfaces.Patches.Values.First(p => p.Width == 8 && p.Depth == 8).Clone();
+        patch.Key = new("far", long.MaxValue / 64, 0);
+        patch.CellMinX = 56;
+        patch.Records.Clear();
+        if (opening)
+        {
+            Array.Clear(patch.Presence);
+            patch.Records.Add(new MapHorizontalOpening("hole", patch.Key, [63]));
+        }
+        surfaces.Patches.Add(patch.Key, patch);
+        var surface = new MapSurfaceRef("far", MapLatticeFrame.ImportedMetreCentimetre, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, "");
+        surfaces.Refs.Add(surface with { SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface, [KeyValuePair.Create(patch.Key, MapSurfaceSemantics.PatchDigest(patch))]) });
+        var document = new EditorDocument(map.Document);
+        document.BindNativeAssets(map.Assets);
+        Assert.Throws<MapExactOverflowException>(() => document.Execute(Object("added")));
+    }
+
     /// <summary>Only an edit needs the digests, so a patch that cannot be encoded does not keep the map from opening.</summary>
     [Fact]
     public void AMapWithAPatchThatCannotBeEncoded_CanStillBeBound()

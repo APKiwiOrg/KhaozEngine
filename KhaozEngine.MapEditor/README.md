@@ -1022,10 +1022,11 @@ They accept complete tiled worlds beyond the monolithic surface embedding envelo
 An edit encodes no authored ground that it leaves alone, with the exceptions at the end. The surface set of an
 edited document keeps the digests of its patches, each with a copy of the content that it was computed from, and
 every copy of the set shares them. An answer is given only after that copy was compared, so a patch that was changed
-in place or replaced is encoded again. Opening or binding a document encodes each patch once. A patch that is no
-longer in the map is forgotten after two edits. A document that is not edited keeps none of this. Three things are
-still encoded by every command that reads them: ground with a pose of its own, the surfaces of prefabs, and the
-ground under the plants that a command works out again.
+in place or replaced is encoded again. Opening or binding a document encodes each patch once. A patch that is not in
+the map, such as a removed one or one of a refused import, is forgotten a few edits later. Refused edits count too.
+A document that is not edited keeps none of this. Three things are still encoded by every command that reads them:
+ground with a pose of its own, the surfaces of prefabs, and the ground under the plants that a command works out
+again.
 
 `PrefabAssetEditCommand(edit, beforeAssets, afterAssets)` switches an immutable prefab version using
 `MapUpdatePrefabAsset`. Its first preparation receives both captured closures. Accepted undo and redo

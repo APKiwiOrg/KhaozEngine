@@ -19,8 +19,8 @@ internal sealed class MapPatchMemory
         internal int Edit;
     }
 
-    /// <summary>Forgets the patches that are not in the map and that the last two published edits did not ask for.</summary>
-    internal void Published(MapSurfaceSet map)
+    /// <summary>An edit of the map starts, one that will be refused included. Forgets the patches that are not in the map and that the two edits before it did not ask for.</summary>
+    internal void EditStarts(MapSurfaceSet map)
     {
         lock (_known)
         {

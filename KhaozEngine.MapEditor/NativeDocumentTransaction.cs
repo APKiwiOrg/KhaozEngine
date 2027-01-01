@@ -69,7 +69,6 @@ internal static class NativeDocumentTransaction
         NativeLegacySpawnAdmission.RequireAdmitted(document, staged.Candidate, staged.LegacySpawns, liveLists);
         if (staged.Mode == MapNativePublicationMode.CompleteSnapshot) NativeDocumentSnapshot.Publish(document, staged.Candidate);
         else NativeDocumentSnapshot.PublishWriteSet(document, staged.Candidate, staged.WriteSet);
-        document.Surfaces.Memory?.Published(document.Surfaces);
         // Only an expansion already built during staging is a snapshot of what was published. Anything else clears it.
         if (staged is { Assets: { } assets, Expansion: { IsValueCreated: true } expansion }) NativeAcceptedExpansions.Remember(document, assets, expansion);
         else NativeAcceptedExpansions.Forget(document);
@@ -106,6 +105,7 @@ internal static class NativeDocumentTransaction
         if (!undo && command is FoliageEditCommand foliage) foliage.Preflight(document, selected!);
         registry ??= MapDocRegistry.CreateDefault();
         document.Surfaces.Memory ??= new();
+        document.Surfaces.Memory.EditStarts(document.Surfaces);
         MapDocument candidate = NativeDocumentSnapshot.Clone(document, registry);
         NativeLegacySpawnPermit? permit = null;
         NativeDocumentPreparation preparation = command switch

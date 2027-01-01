@@ -49,8 +49,8 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
                 IEnumerable<MapExactXz> vertices = record switch
                 {
                     MapPrismDomain prism => MapEffectiveGeometry.Outline(context, prism),
-                    MapSpaceFootprint footprint => MapSurfaceRanges.Blocks(footprint.Lattice, footprint.SlotCells).SelectMany(block => Corners(context, footprint.Lattice.SurfaceId, block)),
-                    MapHorizontalOpening opening => MapSurfaceRanges.Blocks(opening.Patch, opening.SlotCells).SelectMany(block => Corners(context, opening.Patch.SurfaceId, block)),
+                    MapSpaceFootprint footprint => Corners(context, footprint.Lattice, footprint.SlotCells),
+                    MapHorizontalOpening opening => Corners(context, opening.Patch, opening.SlotCells),
                     MapBoundaryChain chain => chain.Vertices.Select(v => MapEffectiveGeometry.Vertex(context, v.Vertex)),
                     MapCavePortal portal => portal.Interval.Select(v => MapEffectiveGeometry.Vertex(context, v)),
                     MapSurfaceSeam seam => new[] { seam.First.From, seam.First.To, seam.Second.From, seam.Second.To }.Select(v => MapEffectiveGeometry.Vertex(context, v)),
@@ -81,6 +81,10 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
         }
         return MapEffectiveGeometry.Bounds(Corners(EffectiveContext, patch.Key.SurfaceId, new(x, z, x + patch.Width, z + patch.Depth)));
     }
+    // The end of the last column has no address. The check of the whole view refuses such ground, so this leaves it to that check.
+    static IEnumerable<MapExactXz> Corners(MapEffectiveContext context, MapPatchKey patch, IReadOnlyList<int> slotCells) => MapSurfaceRanges.EveryCellIsExact(patch)
+        ? MapSurfaceRanges.Blocks(patch, slotCells).SelectMany(block => Corners(context, patch.SurfaceId, block))
+        : slotCells.SelectMany(cell => MapEffectiveGeometry.CellPolygon(context, patch, cell));
     static IEnumerable<MapExactXz> Corners(MapEffectiveContext context, string surface, MapCellRect cells) =>
         new[] { MapLatticeAddress.Corner(cells.MinX, cells.MinZ), MapLatticeAddress.Corner(cells.MaxXExclusive, cells.MinZ),
             MapLatticeAddress.Corner(cells.MaxXExclusive, cells.MaxZExclusive), MapLatticeAddress.Corner(cells.MinX, cells.MaxZExclusive) }

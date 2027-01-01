@@ -6,7 +6,7 @@ using KhaozEngine.MapDoc.Spaces;
 
 namespace KhaozEngine.MapDoc.Surfaces;
 
-/// <summary>Tells without encoding them that two patches encode to the same bytes. A false answer only costs an encoding.</summary>
+/// <summary>Tells without encoding them that two patches encode to the same bytes. A false answer only costs an encoding. Only the second one can be invalid.</summary>
 internal static class MapPatchContent
 {
     internal static bool Same(MapSurfacePatch a, MapSurfacePatch b) =>
@@ -36,11 +36,11 @@ internal static class MapPatchContent
     static bool Same(MapPrismDomain x, MapPrismDomain y) =>
         BitConverter.SingleToInt32Bits(x.LowerY) == BitConverter.SingleToInt32Bits(y.LowerY) &&
         BitConverter.SingleToInt32Bits(x.UpperY) == BitConverter.SingleToInt32Bits(y.UpperY) &&
-        x.Footprint.Frame == y.Footprint.Frame && Same(x.Footprint.Rects, y.Footprint.Rects) &&
+        y.Footprint is { Rings: not null } && x.Footprint.Frame == y.Footprint.Frame && Same(x.Footprint.Rects, y.Footprint.Rects) &&
         x.Footprint.Rings.Count == y.Footprint.Rings.Count &&
-        x.Footprint.Rings.Zip(y.Footprint.Rings).All(pair => Same(pair.First.Vertices, pair.Second.Vertices)) &&
+        x.Footprint.Rings.Zip(y.Footprint.Rings).All(pair => pair.Second is not null && Same(pair.First.Vertices, pair.Second.Vertices)) &&
         x == y with { Footprint = x.Footprint };
 
-    static bool Same<T>(IReadOnlyList<T> a, IReadOnlyList<T> b) => a is T[] x && b is T[] y
-        ? x.AsSpan().SequenceEqual(y) : a.SequenceEqual(b);
+    static bool Same<T>(IReadOnlyList<T> a, IReadOnlyList<T>? b) => a is T[] x && b is T[] y
+        ? x.AsSpan().SequenceEqual(y) : b is not null && a.SequenceEqual(b);
 }

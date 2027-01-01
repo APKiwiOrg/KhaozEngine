@@ -113,8 +113,13 @@ internal static class MapSurfaceTiledStore
     }
     internal static MapSurfaceIndexEntry Entry(MapSurfacePatch patch, IReadOnlyList<MapRecordRef> incident, IReadOnlyList<string> spaces, MapPatchMemory? memory = null)
     {
-        MapPatchPrint print = memory?.Of(patch) ?? MapSurfaceSemantics.Print(patch);
-        return new(patch.Key, MapSurfaceRanges.Rectangle(patch), patch.Heights.Min(), patch.Heights.Max(),
+        if (Scene.MapSceneAdmission.Current is null) return Entry(memory?.Of(patch) ?? MapSurfaceSemantics.Print(patch));
+        // A budget is charged for both encodings at once.
+        byte[] bytes = MapSurfacePatchCodec.Encode(patch, out var ownership);
+        using var consumed = ownership;
+        return Entry(new(MapSurfaceSemantics.PatchDigest(patch), MapSurfaceStorageLayout.Digest(bytes)));
+
+        MapSurfaceIndexEntry Entry(MapPatchPrint print) => new(patch.Key, MapSurfaceRanges.Rectangle(patch), patch.Heights.Min(), patch.Heights.Max(),
             print.Payload, print.Semantic,
             Array.AsReadOnly(patch.CornerDependencies.Select(d => d.Owner.Patch).Distinct().OrderBy(k => k).ToArray()),
             Array.AsReadOnly(patch.Records.Select(r => r.Id).OrderBy(s => s, StringComparer.Ordinal).ToArray()),

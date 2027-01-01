@@ -196,7 +196,7 @@ public sealed partial class MapEditSession
                 {
                     writer.WriteStartArray();
                     MapPrefabJson.Write(writer, pair.Key);
-                    writer.WriteStringValue(MapDoc.Surfaces.MapSurfaceSemantics.PatchDigest(pair.Value));
+                    writer.WriteStringValue(document.Surfaces.PatchDigest(pair.Value));
                     writer.WriteEndArray();
                 }
                 writer.WriteEndArray();

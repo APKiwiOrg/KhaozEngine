@@ -11,6 +11,12 @@ public sealed class MapSurfaceSet
     public SortedDictionary<MapPatchKey, MapSurfacePatch> Patches { get; } = new();
     /// <summary>Set for a map that is edited. Every copy of the set shares it.</summary>
     internal MapPatchMemory? Memory { get; set; }
+    /// <summary>Prepares the set of a valid map for its edits.</summary>
+    internal void Remember()
+    {
+        Memory ??= new();
+        foreach (MapSurfacePatch patch in Patches.Values) Memory.Of(patch);
+    }
     internal string PatchDigest(MapSurfacePatch patch) => Memory?.Of(patch).Semantic ?? MapSurfaceSemantics.PatchDigest(patch);
     public bool IsEmpty => Refs.Count == 0 && Patches.Count == 0;
 

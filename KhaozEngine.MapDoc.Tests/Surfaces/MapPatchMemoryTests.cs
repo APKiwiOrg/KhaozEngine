@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
+using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
 using Xunit;
@@ -67,6 +70,62 @@ public sealed class MapPatchMemoryTests
             for (int i = 0; i < 2; i++)
                 Assert.Equal(asked, new[] { memory.Of(before.Clone()), memory.Of(after.Clone()) });
         Assert.Equal(0, work.Encodings);
+    }
+
+    /// <summary>What neither an edit nor the one before it asked for is gone, so a long session does not collect patches that it removed.</summary>
+    [Fact]
+    public void APatchThatTwoEditsDidNotAskFor_IsForgotten()
+    {
+        var memory = new MapPatchMemory();
+        MapSurfacePatch patch = Patch();
+        memory.Of(patch);
+        var work = new MapPatchDigestWork();
+        using (work.ObserveForTests())
+        {
+            memory.BeginEdit();
+            memory.Of(patch);
+            Assert.Equal(0, work.Encodings);
+            memory.BeginEdit();
+            memory.BeginEdit();
+            memory.Of(patch);
+            Assert.Equal(1, work.Encodings);
+        }
+    }
+
+    [Theory]
+    [InlineData("heights")]
+    [InlineData("cells")]
+    [InlineData("presence")]
+    public void AnInvalidPatch_IsRefusedAsWithoutTheMemory(string broken)
+    {
+        var memory = new MapPatchMemory();
+        MapSurfacePatch patch = Patch();
+        memory.Of(patch);
+        switch (broken)
+        {
+            case "heights": patch.Heights = null!; break;
+            case "cells": patch.Cells = null!; break;
+            default: patch.Presence = null!; break;
+        }
+        var expected = Assert.Throws<MapDocumentException>(() => MapSurfaceSemantics.PatchDigest(patch));
+        var actual = Assert.Throws<MapDocumentException>(() => memory.Of(patch));
+        Assert.Equal((expected.Reason, expected.FieldPath, expected.Patch, expected.RecordId), (actual.Reason, actual.FieldPath, actual.Patch, actual.RecordId));
+    }
+
+    /// <summary>A window that fits its budget today must fit it tomorrow, and the other way round.</summary>
+    [Fact]
+    public void AnIndexEntryUnderABudget_IsChargedForBothEncodings()
+    {
+        MapSurfacePatch patch = Patch();
+        var expected = new MapSceneAdmission(new());
+        using (expected.Enter())
+        {
+            MapSurfacePatchCodec.Encode(patch, out var held);
+            using (held) MapSurfaceSemantics.PatchDigest(patch);
+        }
+        var actual = new MapSceneAdmission(new());
+        using (actual.Enter()) MapSurfaceTiledStore.Entry(patch, [], [], new());
+        Assert.Equal(expected.PeakBytes, actual.PeakBytes);
     }
 
     static Action<MapSurfacePatch> Record<T>(Func<T, T> change) where T : MapTopologyRecord => patch =>

@@ -10,7 +10,25 @@ internal sealed class MapPatchMemory
 {
     // The content before an edit and the content after it.
     const int Kept = 2;
-    readonly Dictionary<MapPatchKey, List<(MapSurfacePatch Content, MapPatchPrint Print)>> _known = new();
+    readonly Dictionary<MapPatchKey, Known> _known = new();
+    int _edit;
+
+    sealed class Known
+    {
+        internal readonly List<(MapSurfacePatch Content, MapPatchPrint Print)> Contents = new(Kept);
+        internal int Edit;
+    }
+
+    /// <summary>Forgets the patches that neither this edit nor the one before it asked for.</summary>
+    internal void BeginEdit()
+    {
+        lock (_known)
+        {
+            _edit++;
+            foreach (var (key, known) in _known)
+                if (known.Edit < _edit - 1) _known.Remove(key);
+        }
+    }
 
     internal MapPatchPrint Of(MapSurfacePatch patch)
     {
@@ -18,13 +36,17 @@ internal sealed class MapPatchMemory
         if (Scene.MapSceneAdmission.Current is not null) return MapSurfaceSemantics.Print(patch);
         lock (_known)
         {
-            if (!_known.TryGetValue(patch.Key, out var known)) _known.Add(patch.Key, known = new(Kept));
-            int found = known.FindIndex(entry => MapPatchContent.Same(entry.Content, patch));
-            var entry = found < 0 ? (patch.Clone(), MapSurfaceSemantics.Print(patch)) : known[found];
-            if (found >= 0) known.RemoveAt(found);
-            else if (known.Count == Kept) known.RemoveAt(Kept - 1);
-            known.Insert(0, entry);
-            return entry.Item2;
+            if (!_known.TryGetValue(patch.Key, out var known)) known = new();
+            int found = known.Contents.FindIndex(entry => MapPatchContent.Same(entry.Content, patch));
+            // Encoding comes first. It refuses an invalid patch, which cannot always be copied.
+            MapPatchPrint print = found < 0 ? MapSurfaceSemantics.Print(patch) : known.Contents[found].Print;
+            MapSurfacePatch content = found < 0 ? patch.Clone() : known.Contents[found].Content;
+            if (found >= 0) known.Contents.RemoveAt(found);
+            else if (known.Contents.Count == Kept) known.Contents.RemoveAt(Kept - 1);
+            known.Contents.Insert(0, (content, print));
+            known.Edit = _edit;
+            _known[patch.Key] = known;
+            return print;
         }
     }
 }

@@ -104,7 +104,7 @@ internal static class NativeDocumentTransaction
         MapDocumentEditFinalizer.Preflight(document, beforeAssets ?? selected);
         if (!undo && command is FoliageEditCommand foliage) foliage.Preflight(document, selected!);
         registry ??= MapDocRegistry.CreateDefault();
-        document.Surfaces.Memory ??= new();
+        (document.Surfaces.Memory ??= new()).BeginEdit();
         MapDocument candidate = NativeDocumentSnapshot.Clone(document, registry);
         NativeLegacySpawnPermit? permit = null;
         NativeDocumentPreparation preparation = command switch

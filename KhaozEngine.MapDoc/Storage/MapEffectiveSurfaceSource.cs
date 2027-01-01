@@ -66,7 +66,7 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
     MapExactRect Bounds(MapSurfacePatch patch)
     {
         long x = checked(patch.Key.SlotX * 64 + patch.CellMinX), z = checked(patch.Key.SlotZ * 64 + patch.CellMinZ);
-        bool posed = EffectiveContext.Transform(MapPrefabChildKind.Surface, patch.Key.SurfaceId) is not null;
+        bool alike = EffectiveContext.Transform(MapPrefabChildKind.Surface, patch.Key.SurfaceId) is null && MapSurfaceRanges.EveryCellIsExact(patch.Key);
         foreach (int cell in Enumerable.Range(0, patch.Width * patch.Depth))
         {
             int localX = cell % patch.Width, localZ = cell / patch.Width;
@@ -76,8 +76,8 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
                 throw new MapDocumentException(MapDocumentRefusal.GeometryNotRepresentable,
                     "Collapsed effective cell is not representable.", new MapExactOverflowException())
                 { SurfaceId = patch.Key.SurfaceId, Patch = patch.Key, CellX = localX, CellZ = localZ };
-            // Only the rounding of a pose gives the cells of one patch different areas.
-            if (!posed) break;
+            // Without the rounding of a pose every cell of a patch has the same area.
+            if (alike) break;
         }
         return MapEffectiveGeometry.Bounds(Corners(EffectiveContext, patch.Key.SurfaceId, new(x, z, x + patch.Width, z + patch.Depth)));
     }

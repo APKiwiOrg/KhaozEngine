@@ -57,6 +57,26 @@ public sealed class MapCellBlockTests
         Assert.Equal((MapDocumentRefusal.GeometryNotRepresentable, (int?)(lost % 64), (int?)(lost / 64)), (refusal.Reason, (int?)refusal.CellX, (int?)refusal.CellZ));
     }
 
+    /// <summary>The corners of this row are exact and a cell between them is not, because only the even ones can be reduced.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GroundSoFarAwayThatACellOverflows_IsRefused(bool opening)
+    {
+        var key = new MapPatchKey("ground", long.MaxValue / 3 / 64, 0);
+        var set = new MapSurfaceSet();
+        set.Refs.Add(new(key.SurfaceId, new(new(3, 2), new(1, 100), MapRowDirection.PositiveZ, MapHeightDatum.WorldY0), MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, ""));
+        MapSurfacePatch patch = MixedResolutionFixtures.Patch(key, 44, 1, (_, _) => 0);
+        if (opening)
+        {
+            Array.Clear(patch.Presence);
+            patch.Records.Add(new MapHorizontalOpening("hole", key, Enumerable.Range(0, 44).ToArray()));
+        }
+        set.Patches.Add(key, patch);
+        Assert.Throws<MapExactOverflowException>(() => new MapEffectiveSurfaceSource(new(set, new Dictionary<string, MapEffectiveTransform>(), new string('a', 64))));
+        if (opening) Assert.Throws<MapExactOverflowException>(() => new MapSurfaceIncidence(set));
+    }
+
     static MapEffectiveContext Context(MapEffectiveTransform pose, int[] cells)
     {
         var set = new MapSurfaceSet();

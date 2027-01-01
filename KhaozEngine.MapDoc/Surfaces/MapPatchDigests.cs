@@ -7,7 +7,8 @@ internal sealed class MapPatchDigests(MapPatchMemory? memory = null)
 {
     readonly ConditionalWeakTable<MapSurfacePatch, string> _digests = new();
 
-    internal string Of(MapSurfacePatch owned) => _digests.GetValue(owned, patch => memory?.Of(patch).Semantic ?? MapSurfaceSemantics.PatchDigest(patch));
+    internal string Of(MapSurfacePatch owned) => _digests.TryGetValue(owned, out string? known) ? known
+        : _digests.GetValue(owned, patch => memory?.Of(patch).Semantic ?? MapSurfaceSemantics.PatchDigest(patch));
     internal string? Find(MapSurfacePatch owned) => _digests.TryGetValue(owned, out string? digest) ? digest : null;
     /// <summary>Only for a copy that nobody else could reach since the digest's owner made it.</summary>
     internal void Carry(MapSurfacePatch copy, string digest) => _digests.AddOrUpdate(copy, digest);

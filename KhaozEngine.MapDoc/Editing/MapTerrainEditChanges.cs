@@ -44,7 +44,7 @@ internal static class MapTerrainEditChanges
         foreach (string id in surfaces)
             changes.Add(new($"surface/{id}", Digest(before, id, oldDigests), Digest(after, id, newDigests)));
 
-        Dictionary<string, string> oldRecords = Records(before, patchWrites), newRecords = Records(after, patchWrites);
+        Dictionary<string, string?> oldRecords = Records(before, patchWrites), newRecords = Records(after, patchWrites);
         string[] records = oldRecords.Keys.Union(newRecords.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal)
             .Where(id => oldRecords.GetValueOrDefault(id) != newRecords.GetValueOrDefault(id)).ToArray();
         foreach (string id in records)
@@ -131,12 +131,13 @@ internal static class MapTerrainEditChanges
         set.Refs.Find(s => s.Id == id) is { } surface
             ? MapSurfaceSemantics.SurfaceDigest(surface, digests.Where(p => p.Key.SurfaceId == id)) : null;
 
-    static Dictionary<string, string> Records(MapSurfaceSet set, MapPatchKey[] changed)
+    // A record of a patch that did not change has no digest on either side. An ID that occurs twice is still found.
+    static Dictionary<string, string?> Records(MapSurfaceSet set, MapPatchKey[] changed)
     {
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (MapPatchKey key in changed)
-            foreach (MapTopologyRecord record in set.Patches.GetValueOrDefault(key)?.Records ?? [])
-                result.Add(record.Id, MapSurfaceSemantics.RecordDigest(key, record));
+        var result = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (MapSurfacePatch patch in set.Patches.Values)
+            foreach (MapTopologyRecord record in patch.Records)
+                result.Add(record.Id, changed.Contains(patch.Key) ? MapSurfaceSemantics.RecordDigest(patch.Key, record) : null);
         return result;
     }
 }

@@ -1022,7 +1022,8 @@ They accept complete tiled worlds beyond the monolithic surface embedding envelo
 An edit encodes the patches that it changes and no others. The surface set of an edited document keeps the digests of
 its patches, each with a copy of the content that it was computed from, and every copy of the set shares them. An
 answer is given only after that copy was compared, so a patch that was changed in place or replaced is encoded again.
-A document that is not edited keeps none of this.
+Binding the asset closure encodes each patch once. A patch that two edits did not ask for is forgotten. A document
+that is not edited keeps none of this.
 
 `PrefabAssetEditCommand(edit, beforeAssets, afterAssets)` switches an immutable prefab version using
 `MapUpdatePrefabAsset`. Its first preparation receives both captured closures. Accepted undo and redo

@@ -323,6 +323,79 @@ TEST_CASE("a patch that is read for one record does not give a window the transf
     CHECK(transforms_in(in_the_tent(2, 2)) == names{"tent-domain"});
 }
 
+TEST_CASE("a window holds what touches a patch that only the search around a moved floor reads") {
+    // The ground of the early floor meets that of the patch beside it at z 4. The wall and the room touch that patch
+    // alone, and are stored in a third one.
+    const auto seed = canonical_line(read_bytes("fixtures/map/window-oracle/solid/seed-unread-moved-wall.json"));
+    const auto f0 = std::string(canonical_items(value_of(seed, "surfaces")).front());
+    const auto floor_named = [&](const std::string& id) {
+        return changed(f0, {R"("id":"f0")", R"("id":")" + id + "\""});
+    };
+    bool moved = true;
+    SUBCASE("the early floor has a transform, and format 9 looks for it elsewhere") {}
+    SUBCASE("the early floor stands still") { moved = false; }
+    CAPTURE(moved);
+    const auto early = patch_key("early", moved ? 0 : 8, -1), beside = patch_key("ground", 8, -1),
+               far = patch_key("ground", 12, -1);
+    const auto outside = named("outside", far);
+    const auto wall = R"({"type":"strip","id":"wall","lowerChain":)" + named("foot", far) + R"(,"upperChain":)" +
+                      named("head", far) + R"(,"facing":2,"materialId":1})";
+    const auto cells = R"({"type":"footprint","id":"cells","space":)" + named("yard", beside) +
+                       ",\"lattice\":" + beside +
+                       R"(,"slotCells":[3840,3841],"lower":{"kind":0,"surfaceId":"ground","opening":null},)"
+                       R"("upper":{"kind":3,"surfaceId":null,"opening":null}})";
+    auto whole =
+        changed(seed, {value_of(seed, "surfaces"), "[" + floor_named("early") + "," + floor_named("ground") + "]"});
+    whole = changed(whole, {value_of(whole, "nativeResourceTransforms"),
+                            moved ? "[" + transform_row("Surface", "early", {480, 0, 0, 0, 1}) + "]" : "[]"});
+    whole = changed(
+        whole, {value_of(whole, "surfacePatches"),
+                "[" + patch_text(early, {56, 4}, {}) + "," +
+                    patch_text(beside, {60, 4}, {cells, space("yard", R"(1,"parent":null)")}) + "," +
+                    patch_text(far, {60, 4},
+                               {line_at("foot", far, {{540, -2}, {542, -2}}),
+                                line_at("head", far, {{540, -2}, {542, -2}}, 300),
+                                space("outside", R"(1,"parent":null)"), space("room", "2,\"parent\":" + outside),
+                                ring({"room", far, outside,
+                                      R"("rects":[{"minX":"546","minZ":"-3","maxX":"548","maxZ":"-1"}],"rings":[])"}),
+                                wall}) +
+                    "]"});
+    whole = changed(whole, {R"("supportRecipe":)",
+                            R"("buildingIntent":{"payloadVersion":1,"roofLinks":[],"roofGroups":[],"lights":[],)"
+                            R"("markers":[],"storeys":[{"payloadVersion":1,"id":"one","name":"Ground floor",)"
+                            R"("instanceId":null}]},"supportRecipe":)"});
+    const map_trace::scratch_folder place;
+    const both_formats map(whole, place.path, models_named_by(whole, "shore"));
+    const patch_place left_out{"ground", 8, -1};
+    const auto world = scene_with_whole_boxes(map).world();
+    for (const auto* id : {"wall", "room", "room-domain"})
+        CHECK(world->surface_view().record_witness(id) != nullptr);
+    struct window {
+        ground_box box;
+        names things;
+        bool near_early;
+    };
+    // The wall and the room lie over the first window, the wall over the second one and neither over the third one. The
+    // last one lies beside the squares of the moved floor.
+    for (const auto& [box, things, near_early] :
+         {window{{511, -1, 550, 9}, {"wall", "room", "room-domain"}, true}, window{{513, 1, 541, 4.5}, {"wall"}, true},
+          window{{511, -1, 530, 9}, {"wall"}, true},
+          window{{546, 1, 570, 3}, {"wall", "room", "room-domain"}, false}}) {
+        CAPTURE(box.min_x);
+        CAPTURE(box.max_x);
+        const auto scope = scope_of(box, scene_channels::all);
+        const auto nine = searches_of(*map.map, map.nine, scope), ten = searches_of(scene_manifest{}, map.ten(), scope);
+        CHECK(nine.around.contains(left_out) == (moved || !near_early));
+        CHECK(ten.around.contains(left_out) == !near_early);
+        const auto held = records_in(map, box);
+        for (const auto& id : things)
+            CHECK(held.contains(id));
+        tally counts;
+        window_comparison(map, counts).product(box);
+        CHECK(counts.met_there == (moved && near_early ? 1 : 0));
+    }
+}
+
 /// A map in whose ground names lead back or nowhere. The writer makes no such map, so the finished files change.
 struct damaged_ground {
     /// The records of each patch of the floor, from its square on, and the other names that are put into them.

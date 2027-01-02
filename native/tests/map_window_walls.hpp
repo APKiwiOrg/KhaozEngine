@@ -104,6 +104,16 @@ class map_walls {
         return found;
     }
 
+    /// Whether two patches touch each other where their floors really stand.
+    [[nodiscard]] bool touch(const patch_place& a, const patch_place& b) const {
+        const fp::FpScope fp;
+        const auto extent = [&](const patch_place& place) {
+            const auto& floor = *floors_.at(place.floor);
+            return patch_extent(fp, floor.ground.frame, floor.pose, *patches_.at(place));
+        };
+        return extent(a).touches(extent(b));
+    }
+
     /// The names of the records of a patch.
     [[nodiscard]] std::set<std::string_view> records_of(const patch_place& place) const {
         std::set<std::string_view> names;

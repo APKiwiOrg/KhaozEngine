@@ -120,6 +120,9 @@ struct tally {
     /// The patches of moved floors that only format 9 searches around, because a search of the folder reads them for a
     /// wall that it finds where the wall really stands.
     std::size_t read_along = 0;
+    /// The patches of still floors that only format 9 searches around, because the search of the folder around a moved
+    /// floor meets them where that floor really stands.
+    std::size_t met_there = 0;
 
     void add(const tally& other) {
         windows += other.windows;
@@ -133,6 +136,7 @@ struct tally {
         over_no_ground += other.over_no_ground;
         for_lines += other.for_lines;
         read_along += other.read_along;
+        met_there += other.met_there;
         for (const auto& [cause, many] : other.otherwise)
             otherwise[cause] += many;
     }
@@ -368,18 +372,33 @@ class window_comparison {
         const map_walls walls(corrected_->world(), map_.nine);
         const auto missed = walls.missed(scope, {made.whole, old.seen, read, old.records});
         const auto beside = walls.lines_beside(scope, read);
-        std::size_t read_along = 0;
+        // The search around a floor at another place reads the patch whole, and format 9 looks for that floor
+        // elsewhere.
+        const auto met_by_a_moved_floor = [&](const patch_place& place) {
+            return made.whole.contains(place) && std::ranges::any_of(ten, [&](const auto& search) {
+                       const auto elsewhere = nine.find(search.first);
+                       return search.second.contains(place) && pose_of(search.first.floor) != pose_of(place.floor) &&
+                              walls.touch(search.first, place) && elsewhere != nine.end() &&
+                              !elsewhere->second.contains(place);
+                   });
+        };
+        std::size_t read_along = 0, met_there = 0;
         for (const auto& place : fewer) {
             CAPTURE(text_of(place));
             if (beside.contains(place))
                 continue;
-            CHECK(pose_of(place.floor));
+            if (!pose_of(place.floor)) {
+                CHECK(met_by_a_moved_floor(place));
+                ++met_there;
+                continue;
+            }
             CHECK(std::ranges::any_of(ten, [&](const auto& search) { return search.second.contains(place); }));
             ++read_along;
         }
-        counts_.for_lines += fewer.size() - read_along;
+        counts_.for_lines += fewer.size() - read_along - met_there;
+        counts_.met_there += met_there;
         counts_.read_along += read_along;
-        if (read_along == fewer.size() && more.empty() && missed.patches.empty()) {
+        if (read_along + met_there == fewer.size() && more.empty() && missed.patches.empty()) {
             CHECK(made.seen == old.seen);
             CHECK(made.whole == old.whole);
         }

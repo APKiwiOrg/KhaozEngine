@@ -646,14 +646,15 @@ yet.
   | 5,000 far | 5 m | 312 ticks | 1,250 ticks |
 
   These are counted for straight ways in cells of a quarter metre, and the other row asks for ways of the same length.
-- **When the last one has its route** after an edit, over 30 m. The first one has it in the first tick. A way round a
-  wall costs twice the work.
+- **When the last one has its route** after an edit, over 30 m. The first one has it in the first tick. The way round a
+  wall costs twice the work and was counted with `MaxExpandedNodes` at 65,536. At the default of 4,096 every search ends
+  before it finds the way round, with a `Partial` route.
 
-  | Movers | Straight | Round a wall |
-  | --- | ---: | ---: |
-  | 20 | tick 8 | tick 13 |
-  | 50 | tick 16 | tick 30 |
-  | 200 | tick 64 | tick 112 |
+  | Movers | Straight | Round a wall, 65,536 cells | Round a wall, 4,096 cells, all partial |
+  | --- | ---: | ---: | ---: |
+  | 20 | tick 8 | tick 13 | tick 6 |
+  | 50 | tick 16 | tick 30 | tick 13 |
+  | 200 | tick 64 | tick 112 | tick 51 |
 
 - **The routes are the same** as without the pool, and so is their status. The pool takes the `PathQueryBudget` of
   each mover as it is, and refuses one beyond its own. A search that ends at the default limit of 4,096 cells before the
@@ -661,7 +662,8 @@ yet.
 - **The limit counts work, not time.** All searches of a tick together spend at most 2,400,000 units. A unit is a step
   of the search and never a moment of the clock. So every server finds the same routes on the same ticks, and a slower
   one takes longer over the same units. This is a whole tick of 200 movers on hosted machines, in milliseconds as the
-  ticks came, when all of them ask at once over 30 m. Less than 0.5 ms of each median is not planning.
+  ticks came, when all of them ask at once over 30 m with at most 65,536 cells each. Less than 0.5 ms of each median is
+  not planning.
 
   | Machine | Straight, median | Straight, longest | Round a wall, median | Round a wall, longest |
   | --- | ---: | ---: | ---: | ---: |
@@ -695,9 +697,14 @@ yet.
 - **After an edit** every mover whose route crosses a replaced block stands until its turn, also when the edit changed
   nothing under its way.
 - **Waiting is no stall.** Neither the three seconds of a walk over loaded blocks nor the `Stall` window of the caller
-  count while a mover waits for its turn. So one that is really stuck hears `Blocked` only after its turn has come.
-  Until then it stands for as long as the tables above say, which is 12 ticks at most among 200 near movers over 5 m and
-  1,250 among 5,000 far ones beside a near row that never gets empty.
+  count while a mover waits for its turn. So one that is really stuck hears `Blocked` later.
+  - With a goal that stands still it waits once, for as long as the tables above say. Among 200 near movers over 5 m
+    that is at most 12 ticks while the far row is empty and 17 otherwise. Among 5,000 far ones beside a near row that
+    never gets empty it is 1,250.
+  - With a goal that moves it can wait several times, about once for each cooldown that fits into the window. It always
+    ends while the host calls `BeginTick`.
+  - On a host that never calls `BeginTick` nobody gets a turn, and the wait has no end. Only `AskedAgain`, the count of
+    movers that asked twice in one tick, shows it.
 - **The question is put when the search begins**, from where the body is then to where the goal is then.
 - **Who waits longest** goes by a number that the mover draws when it first asks. It keeps it when its goal moves, when
   its rank changes, and when it plans anew by itself, as after a push to an edge or a refused straight step. `Reset`,

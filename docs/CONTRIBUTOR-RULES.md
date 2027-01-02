@@ -205,6 +205,8 @@ can absorb another contributor's staged files. Never use the shared stash for wo
 - Each concurrently running movement test class owns its `GroundMoveContext`, including flat-world
   fixtures. The context is single threaded and retains mutable step state and cached bindings, so
   separate test classes must not share a static context.
+- `KHAOZ_GROUND_PIECES=<file>` cuts every map of a movement test run into pieces and appends the counts there. Filter
+  with `WholeMapOnly!=NativeMap&WholeMapOnly!=Refused&WholeMapOnly!=NoTimeLimit`, because those tests need a whole map.
 - A GPU test class that captures more than a few images shares one lazily created `Scene3D` through a
   class fixture. It also carries a parity test that ages the shared scene through several
   configurations and compares it with a fresh snapshot scene. `OceanFocusScene` is the reference.

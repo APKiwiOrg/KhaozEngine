@@ -44,6 +44,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   pages. When a byte limit stops a slot search, C# and C++ report the same next payload byte demand.
 - Scene windows reuse proven-empty slots when a footprint asks for ground or ceiling. Redundant reads of empty slots
   beside a posed floor could refuse a C++ window at `MaxSelectedResources`.
+  C# and C++ count a slot still requested under a moved floor at that limit, including an empty slot with no payload.
 - `MapQueryLimits.MaxPageReads` is 128 by default. It was 32. A window holds the ground just beside its border whole, so
   it reads more, and over ground with a patch in every square the old default refused nearly every window. The checks
   that follow from this limit, `MaxPageMetadataChecks` and `MaxPageRangeOperations`, grow with it. The digest of a window

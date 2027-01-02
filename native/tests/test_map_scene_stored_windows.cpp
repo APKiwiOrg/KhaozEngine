@@ -295,6 +295,58 @@ TEST_CASE("a scene opens at its exact selected resource limit" * doctest::test_s
     }
 }
 
+TEST_CASE("empty slots requested under moved floors count toward scene admission" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    const auto receipts = map_session::lines_of("fixtures/map/scene-windows-localized-admission.tsv");
+    REQUIRE(receipts.size() == 3);
+    for (const auto& receipt : receipts) {
+        const auto row = columns<4>(receipt, '\t');
+        CAPTURE(row[1]);
+        REQUIRE((row[0] == "border" || row[0] == "rows"));
+        const auto lines = map_session::lines_of(row[0] == "border" ? "fixtures/map/scene-windows-border.tsv"
+                                                                    : "fixtures/map/scene-windows-rows.tsv");
+        const auto at = std::ranges::find_if(lines, [&](const std::string& line) {
+            return line.starts_with("W\t") && columns<51>(line, '\t')[2] == row[1];
+        });
+        REQUIRE(at != lines.end());
+        const auto stored = columns<3>(stored_map(lines, at), '\t');
+        const auto map = map_trace::opened(open_map::from_memory(stored[2]));
+        const auto generation = capture(*map, stored[1]);
+        window_scope scope(columns<51>(*at, '\t'));
+        scope.value.surfaces.roles = floors_alone;
+        const auto count = map_session::number_of<std::int32_t>(row[2]);
+        for (const auto limit : {count - 1, count}) {
+            scene_acquisition_limits limits;
+            limits.demand.selected_resources = limit;
+            scene_acquisition_admission admission(limits);
+            const auto result = acquire_scene(*map, generation, scope.value, limits, {}, &admission);
+            if (limit < count) {
+                CHECK(result.status == scoped_scene_status::capacity_exceeded);
+                REQUIRE(result.capacity);
+                const auto& capacity = filled(result.capacity);
+                CHECK(capacity.budget().view() == "MaxSelectedResources");
+                CHECK(capacity.actual_count() == count);
+                CHECK(capacity.limit() == limit);
+                continue;
+            }
+
+            CHECK(result.status == scoped_scene_status::complete_for_scope);
+            REQUIRE(result.scene);
+            CHECK(admission.counts().selected_resources == static_cast<std::uint64_t>(count));
+            const auto view = result.scene->surface_view();
+            for (const auto& address : map_session::split(row[3], ',')) {
+                const auto slot = columns<3>(address, '/');
+                const patch_key_view key{slot[0], map_session::number_of<std::int64_t>(slot[1]),
+                                         map_session::number_of<std::int64_t>(slot[2])};
+                const auto* read = view.read(key);
+                REQUIRE(read);
+                CHECK(read->status == surface_patch_status::known_empty);
+                CHECK(read->payload == nullptr);
+            }
+        }
+    }
+}
+
 TEST_CASE("a window costs the same however many rooms follow in the row" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     compare_stored_scenes("fixtures/map/scene-windows-rows.tsv", 23);

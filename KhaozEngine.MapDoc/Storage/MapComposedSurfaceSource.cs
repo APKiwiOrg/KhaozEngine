@@ -244,7 +244,7 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
     static MapSurfaceScope LocalScope(MapSurfaceScope scope, MapEffectiveTransform pose)
     {
         var (min, max) = LocalBounds(scope.WorldRectangle().Corners(), pose);
-        return new(WorldFrame.Origin, min, max, null, null, scope.Roles, scope.SpaceIds, scope.Limits);
+        return new(WorldFrame.Origin, min, max, null, null, scope.Roles, scope.SpaceIds, scope.Limits) { SceneAdmission = scope.SceneAdmission };
     }
 
     internal static MapExactRect LocalRectangle(IEnumerable<MapExactXz> corners, MapEffectiveTransform pose,

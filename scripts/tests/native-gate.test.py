@@ -288,6 +288,8 @@ class LintTests(unittest.TestCase):
             "KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj": "test_native_ci",
             "native/managed/NativeGpuApi.cs": "test_native_abi", "native/managed/KhaozNative.Gpu.g.cs": "test_native_abi"}
         whole = repository()
+        rows.update({path: "test_native_ci" for path in whole.files if path.startswith("native/src/") and path.endswith(("/CMakeLists.txt", ".cmake"))
+                     or path.startswith("native/tests/") and path.endswith("/CMakeLists.txt")})
         texts = whole.texts([path for path in whole.files if path in (WORKFLOW, *rows) or path.startswith(("native/scripts/", "native/ci/"))])
         tree = mock.Mock(files=dict.fromkeys(texts, "content"), texts=lambda paths: {path: texts[path] for path in paths if path in texts})
         for path, test in rows.items():

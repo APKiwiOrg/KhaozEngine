@@ -612,9 +612,11 @@ class NativeCiTests(unittest.TestCase):
 
     def test_every_registered_case_is_required(self):
         native = SCRIPTS.parent
-        listings = [path for path in (native / "src").rglob("*") if path.name == "CMakeLists.txt" or path.suffix == ".cmake"]
-        listings += (native / "tests").glob("**/CMakeLists.txt")
-        registered = set().union(*(self.registered_cases(path.read_text(encoding="utf-8")) for path in listings))
+        # The native gate runs this test for the files that it finds named here, by two parts of a folder and an ending.
+        listings = {path for path in (native.parent / "native/src").rglob("*") if path.name == "CMakeLists.txt" or path.suffix == ".cmake"}
+        beside = {native / "tests/CMakeLists.txt", native / "tests/audio/CMakeLists.txt"}
+        self.assertEqual(beside, set((native / "tests").rglob("CMakeLists.txt")))
+        registered = set().union(*(self.registered_cases(path.read_text(encoding="utf-8")) for path in listings | beside))
         rosters = {path.stem: REQUIRED_TEST_GATE["domain_ctest_names"](path.stem, native)
                    for path in (native / "ci/required-ctest").glob("*.txt")}
         required = set().union(*rosters.values(), CTEST_NAMES, *(REQUIRED_TEST_GATE[name] for name in (

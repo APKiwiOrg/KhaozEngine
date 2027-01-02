@@ -73,7 +73,8 @@ namespace KhaozEngine.Gui
         public bool SlideFromBottom = false;
 
         /// <summary>Opt-in: let a drag on the header band resize the panel height (docked to the bottom edge),
-        /// clamped to <see cref="MinHeight"/>..<see cref="MaxHeight"/>. Needs <see cref="HeaderHeight"/> &gt; 0.</summary>
+        /// clamped to <see cref="MinHeight"/>..<see cref="MaxHeight"/>, and a lower <see cref="MaxHeight"/> wins. Needs
+        /// <see cref="HeaderHeight"/> &gt; 0.</summary>
         public bool Resizable = false;
         public float MinHeight = 0f;
         public float MaxHeight = float.MaxValue;
@@ -123,8 +124,10 @@ namespace KhaozEngine.Gui
         /// what <see cref="EffectiveHeight"/> equals when <see cref="HeightGlideSeconds"/> is off, and what it
         /// glides toward when the glide is on.</summary>
         float TargetHeight => Resizable
-            ? Math.Clamp(_resizeHeight ?? Bounds.Height, MinHeight, MaxHeight)
+            ? Limited(_resizeHeight ?? Bounds.Height)
             : Bounds.Height;
+
+        float Limited(float height) => MathF.Min(MaxHeight, MathF.Max(MinHeight, height));
 
         /// <summary>The panel's height this frame after any drag-resize and the opt-in height glide (docked to
         /// <see cref="Bounds"/>'s bottom edge). Equals <see cref="TargetHeight"/> exactly (no state, no lag) unless
@@ -203,7 +206,7 @@ namespace KhaozEngine.Gui
                 if (_resizing)
                 {
                     if (pointer.IsDown)
-                        _resizeHeight = Math.Clamp((_resizeHeight ?? Bounds.Height) - pointer.Delta.Y, MinHeight, MaxHeight);
+                        _resizeHeight = Limited((_resizeHeight ?? Bounds.Height) - pointer.Delta.Y);
                     else
                         _resizing = false;
                 }

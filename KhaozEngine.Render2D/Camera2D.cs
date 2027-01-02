@@ -142,15 +142,15 @@ namespace KhaozEngine.Render2D
             float halfW = viewportWidth / (2f * zoom);
             float halfH = viewportHeight / (2f * zoom);
 
-            float x = worldBounds.Width >= 2f * halfW
-                ? Math.Clamp(desired.X, worldBounds.X + halfW, worldBounds.Right - halfW)
-                : worldBounds.X + worldBounds.Width / 2f;
+            return new Vector2(
+                ClampAxis(desired.X, worldBounds.X, worldBounds.Right, worldBounds.Width, halfW),
+                ClampAxis(desired.Y, worldBounds.Y, worldBounds.Bottom, worldBounds.Height, halfH));
+        }
 
-            float y = worldBounds.Height >= 2f * halfH
-                ? Math.Clamp(desired.Y, worldBounds.Y + halfH, worldBounds.Bottom - halfH)
-                : worldBounds.Y + worldBounds.Height / 2f;
-
-            return new Vector2(x, y);
+        static float ClampAxis(float desired, float start, float end, float length, float halfView)
+        {
+            float low = start + halfView, high = end - halfView;
+            return length >= 2f * halfView && low <= high ? Math.Clamp(desired, low, high) : start + length / 2f;
         }
     }
 }

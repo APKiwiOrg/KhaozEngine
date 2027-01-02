@@ -1700,6 +1700,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   lines.
 - Fixed `AutomationHost.Dispose` hanging on macOS 27.3 while its listener waited for a connection. The listener
   now accepts with a cancellable call that disposal cancels before it stops the listener. (Closes #2221)
+- Three more places no longer throw when a window gets small or a view is exactly as large as its world. A `Dropdown`
+  popup as wide as its `PopupViewport` starts at the left edge. In a resizable `ScrollablePanel` a `MaxHeight` below
+  `MinHeight` wins. `Camera2D.ClampPosition` centres a world that is as large as the view.
 
 ## 24.11.0
 

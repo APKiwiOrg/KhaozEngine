@@ -34,7 +34,7 @@ internal sealed class DropdownPopup
             return;
         }
         float width = MathF.Min(trigger.Width, viewport.Width);
-        float x = Math.Clamp(trigger.X, viewport.X, viewport.Right - width);
+        float x = Math.Clamp(trigger.X, viewport.X, MathF.Max(viewport.X, viewport.Right - width));
         float belowTop = Math.Clamp(trigger.Bottom, viewport.Y, viewport.Bottom);
         float aboveBottom = Math.Clamp(trigger.Y, viewport.Y, viewport.Bottom);
         float below = MathF.Max(0, viewport.Bottom - belowTop);

@@ -33,7 +33,8 @@ hold the same kind of text.
 - `detail.json` extends it. Every number, side, colour and state in it
   differs from its neighbours, so that a wrong one shows.
 - `nearer.json` stands in front of `detail.json`. It has a picture file with
-  the same name, and an icon font with a letter above the first 65,536.
+  the same name, an icon font with a letter above the first 65,536, and the
+  styles that only one case needs.
 - `naked.json` gives no pad, no gap, no smallest size and no icons.
   `tiny.json` is the same theme with half a unit for each of them.
 
@@ -48,10 +49,13 @@ what the drawing code outside the styles answers for many boxes, counts and
 texts. `DetailShared` shows the widgets where this code meets its limits, such
 as words that fill the centre of a ring or a chat that is resized at its last
 line. `DetailMemory` shows what widgets remember from one frame to the next, such
-as a slot that fades while its bag scrolls.
+as a slot that fades while its bag scrolls. `DetailSeldom` holds situations that
+random sessions found, such as a chat half a unit above its end, a note in the
+moment in which it leaves, or a design that is larger than its window.
 
 `ThemeNames.txt.br` lists the styles, texts and icons that each widget asks
 for and that `naked.json` does not know. A developer reads them in the log.
+`another warning` stands for each line of the log that names something else.
 
 ## Sprites and uploads
 

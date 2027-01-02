@@ -7,6 +7,7 @@ using System.Numerics;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using KhaozEngine.App;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gui;
@@ -270,6 +271,27 @@ internal static class ThemeWindowCases
         public void Dispose() { }
     }
 
+    private static void FirstNote(StringBuilder output) => With(window =>
+    {
+        using WindowTheme theme = window.Open("detail");
+        using var target = new TreeViewDrawRig.Framebuffer(1920, 1080);
+        window.Rig.CommandList.SetFramebuffer(target);
+        var rows = new CanvasRowRecord(new CanvasRecordNames(theme), shortForm: true);
+        SpriteBatch batch = window.Rig.Batch;
+        batch.CanvasRecorder = written => rows.Group(output, written);
+        var note = new Tooltip(theme.Font("text"), theme.Font("text")) { Viewport = new(700, 500) };
+        note.Show(LocalizedText.Raw("Iron"), [], new(60, 70));
+        foreach (double time in (double[])[0, 40])
+        {
+            theme.BeginFrame(1920, 1080, time);
+            window.Rig.CommandList.Begin();
+            batch.NewFrame(window.Rig.CommandList, 1920, 1080);
+            batch.Begin(SamplerMode.Linear);
+            note.Draw(batch, window.Rig.White);
+            batch.End();
+        }
+    });
+
     /// <summary>The window gets another size while the device takes no picture, while the theme has a mistake, and before its theme gets its first picture.</summary>
     private static void Together(StringBuilder output) => With(window =>
     {
@@ -305,5 +327,5 @@ internal static class ThemeWindowCases
     });
 
     internal static IEnumerable<(string, Action<StringBuilder>)> All =>
-        [("the first frames of a window theme and its end", Starts), ("sizes of the window", Sizes), ("checks of the files and the log", Checks), ("scopes closed out of order", Scopes), ("a window and its theme that change together", Together)];
+        [("the first frames of a window theme and its end", Starts), ("sizes of the window", Sizes), ("checks of the files and the log", Checks), ("scopes closed out of order", Scopes), ("a window and its theme that change together", Together), ("a note in the first frame of a window", FirstNote)];
 }

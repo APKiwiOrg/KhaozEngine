@@ -100,15 +100,15 @@ internal static class DetailSeldomCases
     private static void RingWords(CanvasRecordScene s)
     {
         RadialMenuEntry[] entries =
-            [new(Text("Mend"), 1, Detail: Text("needs iron"), InitialChoiceTag: 12), new(Text("Break"), 2, Enabled: false, Detail: Text("too heavy")), new(Text("Lift"), 3, Detail: Text("two hands")), new(Text("Go"), 4)];
+            [new(Text("Mend"), 1, Detail: Text("needs iron"), InitialChoiceTag: 12), new(Text("Break"), 2, Enabled: false, Detail: Text("too heavy")), new(Text("Lift"), 3, Detail: Text("two hands")), new(Text(""), 4)];
         RadialMenuChoice[] choices = [new(Text("Once"), 11), new(Text("Ever"), 12)];
-        Vector2 up = new(400, 200), right = new(500, 300), down = new(400, 400);
+        Vector2 up = new(400, 200), right = new(500, 300), down = new(400, 400), left = new(300, 300);
         foreach (string again in (string[])["Again", ""])
         {
             var ring = new RadialMenu { SafeBounds = new(0, 0, 900, 700), QuickSelectLabel = Text(again), InteractionMode = RadialMenuInteractionMode.EntryThenChoice };
             ring.Open(Text("Forge"), entries, new(400, 300), choices, Text("How long"));
             var hand = new DetailHand(s);
-            foreach (var (place, quick, move) in new (Vector2, bool, Action<Vector2>)[] { (up, true, Rest), (right, true, Rest), (down, false, Rest), (right, false, Rest), (up, false, hand.Press), (up, false, hand.Release), (new(400, 300), false, Rest) })
+            foreach (var (place, quick, move) in new (Vector2, bool, Action<Vector2>)[] { (up, true, Rest), (right, true, Rest), (left, true, Rest), (down, false, Rest), (right, false, Rest), (up, false, hand.Press), (up, false, hand.Release), (new(400, 300), false, Rest) })
                 s.At(20, () =>
                 {
                     move(place);
@@ -118,6 +118,9 @@ internal static class DetailSeldomCases
 
             void Rest(Vector2 place) => hand.Move(place);
         }
+        var narrow = new RadialMenu { SafeBounds = new(0, 0, 900, 700), Metrics = RadialMenuMetrics.Default with { InnerRadius = 5 } };
+        narrow.Open(Text("Forge"), [new(Text("Go"), 1, Detail: Text("now"))], new(400, 300), [], Text("How long"));
+        s.At(20, () => narrow.Draw(s.Batch, s.White, s.Font, new IconAtlas()));
     }
 
     private static void Lists(CanvasRecordScene s, bool themed)
@@ -130,14 +133,16 @@ internal static class DetailSeldomCases
             return list;
         }
         ScrollablePanel[] lists = [List(20, .5f), List(200, 80), List(380, 80, themed ? "scrollbar.full" : null)];
-        void Step(double time, Action move) => s.At(time, () =>
+        void Step(double time, Action move, bool hears = true) => s.At(time, () =>
         {
             move();
             foreach (ScrollablePanel list in lists)
             {
-                list.Update(hand.Pointer, hand.State, .02f);
+                if (hears) list.Update(hand.Pointer, hand.State, .02f);
                 list.DrawBackground(s.Batch, s.White);
+                list.BeginClip(s.Batch);
                 ThemeDraw.Box(s.Batch, list.ItemBounds(0), "list.row");
+                list.EndClip(s.Batch);
                 s.Note("list", $"{RecordBits.Four(new(list.MaxScroll, list.ScrollOffset, list.ItemBounds(0).Width, list.ItemBounds(0).Y))}\t{hand.Pointer.IsConsumed}");
             }
         });
@@ -150,6 +155,9 @@ internal static class DetailSeldomCases
         Step(120, () => hand.Release(new(345, 105)));
         Step(140, () => hand.Press(new(525, 105)));
         Step(160, () => hand.Release(new(525, 105)));
+        Step(180, () => hand.Press(new(345, 90)));
+        Step(200, () => hand.Move(new(345, 80), down: true));
+        Step(220, () => hand.Move(new(345, 70), down: true), hears: false);
     }
 
     private static void Chats(CanvasRecordScene s)
@@ -169,11 +177,12 @@ internal static class DetailSeldomCases
             new(long1, new(20, 20, 130, 200), s.Font) { Theme = Colours() }, new(long1, new(170, 20, 60, 200), s.Font) { Theme = Colours() }, new(marked, new(250, 20, 130, 200), s.Font) { Theme = Colours() },
             new(long1, new(400, 20, 130, 52.5f), s.Font) { Theme = Colours() },
         ];
-        foreach (int step in (int[])[0, 1, 2])
+        foreach (int step in (int[])[0, 1, 2, 3])
             s.At(step * 20, () =>
             {
                 if (step == 1)
                     foreach (ChatBox chat in chats) chat.Font = s.FontOf("deep.line");
+                if (step == 3) chats[2].Theme.TimestampText = new(.2f, .8f, .4f, 1);
                 if (step == 2) s.Batch.SetScissor(new(30, 30, 300, 100));
                 foreach (ChatBox chat in chats)
                 {
@@ -304,6 +313,36 @@ internal static class DetailSeldomCases
         foreach (string key in (string[])["Enter", "  Enter  ", "Page Up", "Page  Up"]) s.Note("key", ThemeDraw.Key(s.Batch, new(20, 20), Text(key)));
     });
 
+    private static void NumberThatReturns(CanvasRecordScene s)
+    {
+        var field = new NumberField(new(20, 20, 120, 30), -7);
+        foreach (float value in (float[])[-7, 0, 3])
+            s.At(20, () =>
+            {
+                field.SetValue(value);
+                field.Draw(s.Batch, s.White, s.Font);
+            });
+    }
+
+    private static void MovingInside(CanvasRecordScene s)
+    {
+        var notices = new ToastStack();
+        notices.Show(Text("The gate is open"), duration: 3);
+        var toasts = new ToastView(notices, s.Font, new ToastTheme { Corner = OverlayCorner.TopLeft }) { Bounds = new(40, 40, 300, 200) };
+        var window = new DetailHolderCases.DetailWindow(new(20, 20, 400, 300), "window", batch =>
+        {
+            toasts.Draw(batch, s.White, s.Font);
+            ThemeDraw.Box(batch, new(40, 200, 120, 30), "odd");
+        });
+        var stack = new WindowStack();
+        stack.Add(window);
+        for (int i = 0; i < 3; i++)
+        {
+            s.At(s.Theme.Clock + 30, () => stack.Draw(s.Batch, new Pointer()));
+            window.IsOpen = false;
+        }
+    }
+
     private static void CutFocus(CanvasRecordScene s)
     {
         var stack = new WindowStack();
@@ -352,7 +391,7 @@ internal static class DetailSeldomCases
         new(Family, "a note that leaves and one with a light that stays", LeavingNote, Theme: CanvasRecordFixture.Nearer), new(Family, "words that fail in a moving note and a chat", BrokenWords, Theme: CanvasRecordFixture.Nearer),
         new(Family, "lists that are half a unit too long, dragged and paged", s => Lists(s, themed: true), Theme: CanvasRecordFixture.Nearer), new(Family, "lists that are dragged without a theme", s => Lists(s, themed: false), Theme: null),
         new(Family, "tabs and a dialog in a design that is larger than the window", SmallDesign), new(Family, "a chat in a list and in points", PassedChat, Pass: ThemePass.Points), new(Family, "shadows that fade in alone", Shades, Theme: CanvasRecordFixture.Nearer), new(Family, "a bag inside a list", BagInAList),
-        new(Family, "a surface with fewer parts than before", FewerButtons), new(Family, "key caps with blanks", Keys), new(Family, "a focus in a window that is cut", CutFocus), new(Family, "tabs that fade while they are hidden", HiddenTabs),
+        new(Family, "a surface with fewer parts than before", FewerButtons), new(Family, "key caps with blanks", Keys), new(Family, "a focus in a window that is cut", CutFocus), new(Family, "a number that returns to 0", NumberThatReturns), new(Family, "a notice that comes in a window that closes", MovingInside, Theme: CanvasRecordFixture.Nearer), new(Family, "tabs that fade while they are hidden", HiddenTabs),
         new(Family, "words whose letters move together at a break", Wraps),
     ];
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using KhaozEngine.App;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gui;
 using Xunit;
@@ -53,7 +54,21 @@ public sealed class ThemeNameRecordTests : RecordTest
     }
 
     private static IEnumerable<DetailCase> Dialogs =>
-        [new("", "a dialog with one answer", s => s.At(0, () => new PopupPanel { Viewport = new(900, 700), TitleFont = s.Font, BodyFont = s.Font }.Draw(s.Batch, s.White, new())))];
+        [new("", "a dialog with one answer", s => s.At(0, () => new PopupPanel { Viewport = new(900, 700), TitleFont = s.Font, BodyFont = s.Font }.Draw(s.Batch, s.White, new()))), new("", "an open list that shows all its rows", OpenList)];
+
+    private static void OpenList(CanvasRecordScene s)
+    {
+        var list = new Dropdown([new DropdownOption(LocalizedText.Raw("Once"), 1), new DropdownOption(LocalizedText.Raw("Ever"), 2)], new(20, 20, 130, 31)) { PopupViewport = new(0, 0, 400, 300) };
+        var hand = new DetailHand(s);
+        foreach (Action move in (Action[])[() => hand.Press(new(40, 30)), () => hand.Release(new(40, 30)), hand.Away])
+            s.At(20, () =>
+            {
+                move();
+                list.Update(hand.Pointer);
+                list.Draw(s.Batch, s.White, s.Font);
+                list.DrawOverlay(s.Batch, s.White, s.Font, hand.Pointer);
+            });
+    }
 
     private static IEnumerable<DetailCase> Losses =>
     [

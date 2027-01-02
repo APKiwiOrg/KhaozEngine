@@ -15,7 +15,8 @@ internal sealed class PlanningTurns
 
     /// <summary>What all searches of a tick spend together.</summary>
     // Units of the search and never time, so every server ends its searches on the same ticks, a slow one just takes
-    // longer. 30 m take up to 650,000. The dearest unit measured took 2.4 ns, which makes 5.8 ms of a tick of 33.
+    // longer. 30 m take 680,000 straight and 1,300,000 round a wall. The dearest unit measured took 2.4 ns, which makes
+    // 5.8 ms of a tick of 33.
     internal const int WorkOfATick = 2_400_000;
 
     /// <summary>The searches of one number that a change of the map may break.</summary>

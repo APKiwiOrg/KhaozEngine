@@ -9004,7 +9004,8 @@ The required GPU roster is independent of CTest registration. Both ABI and drive
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases. The macOS native suite also
 requires every case in `gpu-metal.txt`, and with a window server the Cocoa cases named in
-`check-required-tests.py`. A tooling test fails when CMake registers a GPU case that these lists lack.
+`check-required-tests.py`. That script also names the physics cases of Linux and macOS alone. A tooling test fails when
+CMake registers a case of any domain that no list names, or a list names one that CMake does not register.
 When `render` is selected, driver-free jobs require every `render.Abi.` and `render.Cpu.` case in
 `render.txt`, and the staged and sanitized Vulkan driver jobs require every `render.Device.` case. A
 tooling test fails when CMake registers a render case that the list lacks. The managed GPU candidate job

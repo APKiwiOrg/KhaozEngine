@@ -97,6 +97,7 @@ public sealed class StuckWalkTests
     [InlineData(Reason.WallMetAtASlant, false, true)]
     [InlineData(Reason.PitInTheFloor, false, false)]
     [InlineData(Reason.PitInTheFloor, false, true)]
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.NoTimeLimit)]
     public void AnyOtherStuckWalkEndsOverPiecesAndKeepsItsRouteOnAWholeMap(Reason reason, bool carries, bool straightens)
     {
         using var scene = new Scene(reason);

@@ -113,6 +113,8 @@ inline bool crossed(const paint_search_frame& paint, const paint_search_frame& t
 /// The one reason for which a folder may lack paint of format 9: the three angles are crossed and the paint touches no
 /// cell that the window searches on the painted floor. Any other paint stays in the answer, and a comparison with a
 /// folder that lacks it is red.
+/// A searched cell is a cell of the painted floor: one under the upright box of the window in the metres of that floor,
+/// or one of the border around it, which is as many cells wide as 0.3125 m take, and one at least.
 class crossed_paint {
   public:
     /// The pieces of such paint, by who brings them.

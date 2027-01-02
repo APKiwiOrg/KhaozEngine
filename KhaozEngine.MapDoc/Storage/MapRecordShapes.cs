@@ -65,7 +65,6 @@ internal sealed class MapRecordShapes(Func<string, MapLatticeFrame> frame, Func<
             var local = lattice!.WorldXz(vertex.Address);
             return stands?.Xz(local) ?? local;
         }
-        // The end of the last column has no address. The check of the whole view refuses such ground, so this leaves it to that check.
         IEnumerable<MapExactXz> Cells(MapPatchKey key, IReadOnlyList<int> cells) => MapSurfaceRanges.EveryCellIsExact(key)
             ? MapSurfaceRanges.Blocks(key, cells).SelectMany(block =>
             {

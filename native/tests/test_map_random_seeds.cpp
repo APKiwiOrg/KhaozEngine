@@ -46,25 +46,26 @@ namespace {
 
 using namespace khaoz::worlddata::map;
 
-constexpr std::uint64_t seeds_per_shard = 20;
-constexpr std::uint64_t shard_count = 4;
+constexpr std::uint64_t seeds_per_shard = 10;
+constexpr std::uint64_t shard_count = 8;
 
-/// The seeds of one part.
+/// The seeds of one part. They stand in a row, because the planned edits follow the number of a seed modulo 8.
 struct seed_part {
     std::uint64_t first;
-    std::uint64_t step;
     std::uint64_t count;
 };
 
 /// The last two parts are the maps whose outdoor room stands far away, and the ones with ground in every square.
-constexpr std::array<seed_part, 6> parts{{{0, shard_count, seeds_per_shard},
-                                          {1, shard_count, seeds_per_shard},
-                                          {2, shard_count, seeds_per_shard},
-                                          {3, shard_count, seeds_per_shard},
-                                          {map_random::first_far_seed, 1, 8},
-                                          {map_random::first_full_seed, 1, 8}}};
-constexpr std::uint64_t far_part = 4;
-constexpr std::uint64_t full_part = 5;
+constexpr std::uint64_t far_part = shard_count;
+constexpr std::uint64_t full_part = shard_count + 1;
+
+static_assert(shard_count * seeds_per_shard == map_random::first_far_seed);
+
+constexpr seed_part seeds_of(std::uint64_t part) {
+    return part == far_part    ? seed_part{map_random::first_far_seed, 8}
+           : part == full_part ? seed_part{map_random::first_full_seed, 8}
+                               : seed_part{part * seeds_per_shard, seeds_per_shard};
+}
 
 /// A window of format 9 over a patch in each square needs more page reads than it may make by default.
 constexpr khaoz::worlddata::map::space_query_limits limits_of(std::uint64_t seed) {
@@ -77,7 +78,7 @@ constexpr khaoz::worlddata::map::space_query_limits limits_of(std::uint64_t seed
 constexpr std::uint64_t part_of(std::uint64_t seed) {
     return map_random::has_full_ground(seed)    ? full_part
            : map_random::has_far_outdoors(seed) ? far_part
-                                                : seed % shard_count;
+                                                : seed / seeds_per_shard;
 }
 
 struct replay_case {
@@ -719,19 +720,17 @@ void run_shard(std::uint64_t shard) {
     const auto sample = map_random::row::read(map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json"));
     const map_random::linked_prefabs prefabs;
     const auto destination = map_trace::environment("KE_RANDOM_MAP_DUMP");
-    const auto& part = parts.at(shard);
+    const auto part = seeds_of(shard);
     const auto first = only ? only->seed : part.first;
-    const auto last = only ? first : first + part.step * (part.count - 1);
+    const auto last = only ? first : first + part.count - 1;
     shard_report report;
     const auto start = std::chrono::steady_clock::now();
-    for (auto seed = first; seed <= last; seed += part.step) {
+    for (auto seed = first; seed <= last; ++seed) {
         try {
             run_seed(sample, prefabs, seed, only, destination, report);
         } catch (seed_failure& failure) {
             report.remember(std::move(failure));
         }
-        if (seed == last)
-            break;
     }
     print_report(report, first, last,
                  std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start));
@@ -763,5 +762,9 @@ TEST_CASE("map edits shard 0" * doctest::test_suite("map_random_seeds")) { run_s
 TEST_CASE("map edits shard 1" * doctest::test_suite("map_random_seeds")) { run_shard(1); }
 TEST_CASE("map edits shard 2" * doctest::test_suite("map_random_seeds")) { run_shard(2); }
 TEST_CASE("map edits shard 3" * doctest::test_suite("map_random_seeds")) { run_shard(3); }
+TEST_CASE("map edits shard 4" * doctest::test_suite("map_random_seeds")) { run_shard(4); }
+TEST_CASE("map edits shard 5" * doctest::test_suite("map_random_seeds")) { run_shard(5); }
+TEST_CASE("map edits shard 6" * doctest::test_suite("map_random_seeds")) { run_shard(6); }
+TEST_CASE("map edits shard 7" * doctest::test_suite("map_random_seeds")) { run_shard(7); }
 TEST_CASE("map edits far outdoors" * doctest::test_suite("map_random_seeds")) { run_shard(far_part); }
 TEST_CASE("map edits on ground in every square" * doctest::test_suite("map_random_seeds")) { run_shard(full_part); }

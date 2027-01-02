@@ -85,6 +85,10 @@ worlddata.MapRandomPart0Seeds
 worlddata.MapRandomPart1Seeds
 worlddata.MapRandomPart2Seeds
 worlddata.MapRandomPart3Seeds
+worlddata.MapRandomPart4Seeds
+worlddata.MapRandomPart5Seeds
+worlddata.MapRandomPart6Seeds
+worlddata.MapRandomPart7Seeds
 worlddata.MapPayloadSeeds
 worlddata.MapPayloadAllocations
 worlddata.MapPrefabBlocks

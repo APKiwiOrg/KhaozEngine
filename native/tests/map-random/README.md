@@ -1,7 +1,9 @@
 # Map edit seeds
 
-The four `worlddata.MapRandomPart[0-3]Seeds` cases each build 20 small format 9
-worlds from the public yard assets. Each seed fixes the authored rows, model variants,
+The eight `worlddata.MapRandomPart[0-7]Seeds` cases each build 10 small format 9
+worlds from the public yard assets. Part 0 has the seeds 0 to 9, part 1 those from
+10 to 19, and so on, because the planned edits follow the number of a seed modulo 8.
+Each seed fixes the authored rows, model variants,
 edit sequence and input permutations. Each regular edit is followed by a
 conversion, a check of links and boxes, a comparison of the old and new window
 dependencies, and a byte comparison after shuffling the lists that C# sorts on

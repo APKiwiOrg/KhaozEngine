@@ -671,13 +671,17 @@ yet.
   | Windows, EPYC 7763, the worst of three | 7.4 | 15.1 | 10.3 | 41.1 |
 
   Each machine did 30 rounds after one that warms up, on ground that is a function without shapes. With the contact
-  controller on shapes the walking of 200 bodies alone takes 34 to 65 ms there.
+  controller on shapes the walking of 200 bodies alone takes 34 to 65 ms there. The limit is provisional until it is
+  measured on a [real server](https://github.com/APKiwiOrg/KhaozEngine/issues/2644).
 - **A mover that plans alone** has the whole limit. In cells of a quarter metre a straight way of up to 58 m is there in
   the tick in which the mover asks. A longer one goes on in the next tick.
 - **What comes on top.** The limit holds for the movers that share the pool and for nothing else.
   - A mover without that pool plans at once and in full. That is how a player's order is planned, so it never waits. On
-    a client this is the client's own tick. A host that plans orders on the server pays for each of them beside the
-    limit. On the machines above that is 1 to 2 ms for 30 m straight and 3 to 6 ms round a wall.
+    a client this is the client's own tick.
+  - A server that plans for its players pays for each order beside the limit. Over 30 m one order takes 1 ms straight
+    and 3 ms round a wall on the Linux machines above, and 2 and 6 ms on the older Windows one. With 20 orders round a
+    wall in every tick the whole tick of 200 movers took 53 to 109 ms in the median. The engine holds no order back, so
+    such a host has to bound how many it plans in a tick.
   - `GroundPursuit` plans within its call, on admission and when it plans anew on its way.
     `GroundPursuitSettings.MaximumPathLength` refuses a route that is too long only after it was found, so it does not
     bound the search. `PathQueryBudget.MaxExpandedNodes` and the distance to the target do. The host bounds how many
@@ -691,9 +695,9 @@ yet.
 - **After an edit** every mover whose route crosses a replaced block stands until its turn, also when the edit changed
   nothing under its way.
 - **Waiting is no stall.** Neither the three seconds of a walk over loaded blocks nor the `Stall` window of the caller
-  count while a mover waits for its turn. So one that is really stuck hears `Blocked` only after its turn has come. Until
-  then it stands for as long as the tables above say, which is 12 ticks at most among 200 near movers over 5 m and 1,250
-  among 5,000 far ones beside a near row that never gets empty.
+  count while a mover waits for its turn. So one that is really stuck hears `Blocked` only after its turn has come.
+  Until then it stands for as long as the tables above say, which is 12 ticks at most among 200 near movers over 5 m and
+  1,250 among 5,000 far ones beside a near row that never gets empty.
 - **The question is put when the search begins**, from where the body is then to where the goal is then.
 - **Who waits longest** goes by a number that the mover draws when it first asks. It keeps it when its goal moves, when
   its rank changes, and when it plans anew by itself, as after a push to an edge or a refused straight step. `Reset`,

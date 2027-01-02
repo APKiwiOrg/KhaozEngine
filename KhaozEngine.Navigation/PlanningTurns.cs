@@ -13,7 +13,7 @@ internal sealed class PlanningTurns
 
     /// <summary>What all searches of a tick spend together.</summary>
     // Units of the search and never time, so every server ends its searches on the same ticks. 30 m take 680,000 straight
-    // and 1,300,000 round a wall.
+    // and 1,300,000 round a wall. The number is provisional until it is measured on the real server.
     internal const int WorkOfATick = 2_400_000;
 
     /// <summary>The searches of one number that a change of the map may break.</summary>

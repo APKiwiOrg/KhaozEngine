@@ -10,6 +10,9 @@ import tempfile
 
 NATIVE = Path(__file__).resolve().parents[1]
 GROUND_CORPUS_SETS = "KhaozEngine.Movement.Tests/GroundCorpus/Sets"
+MAP_FOLDER_FORMAT = "docs/design/MAP-FOLDER-FORMAT.md"
+# What native tests read beside their own sources. A document among these also stands in the full row of ci-scope.txt.
+TEST_INPUTS = (GROUND_CORPUS_SETS, MAP_FOLDER_FORMAT)
 BUILD_OUTPUTS = ("/native/out/", "__pycache__/")
 
 
@@ -84,9 +87,8 @@ def pack_source_identity(native=NATIVE, *, verify=verify_contents):
 def export_snapshot(native, commit, destination):
     destination.mkdir()
     git = git_command(native)
-    paths = ["native"]
-    if subprocess.check_output([*git, "ls-tree", commit, "--", GROUND_CORPUS_SETS]):
-        paths.append(GROUND_CORPUS_SETS)
+    paths = ["native", *(path for path in TEST_INPUTS
+                         if subprocess.check_output([*git, "ls-tree", commit, "--", path]))]
     with tempfile.TemporaryFile() as archive:
         subprocess.run([*git, "archive", "--format=tar", commit, *paths], stdout=archive, check=True)
         archive.seek(0)

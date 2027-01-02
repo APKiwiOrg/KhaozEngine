@@ -3256,7 +3256,9 @@ Within the engine the same checks can be advanced one operation at a time for qu
 Both report the required count before writing when capacity is insufficient. Additional exclusions,
 segment checks and column reads require a capture. The native parity test reads the committed Managed
 GroundCorpus sets directly.
-Qualified source snapshots include those sets from the same commit.
+Qualified source snapshots include those sets from the same commit, and the text of map format 10, which the world data
+tests compare with their values. `TEST_INPUTS` in `scripts/native_source.py` lists all that such a snapshot takes from
+outside of `native/`, and a test that reads another file there fails on the hosted runners until it is on that list.
 
 What a map holds makes one of three kinds, and one search class serves them all:
 

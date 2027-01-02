@@ -16,7 +16,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from native_source import GROUND_CORPUS_SETS, NATIVE, pack_source_identity
+from native_source import GROUND_CORPUS_SETS, MAP_FOLDER_FORMAT, NATIVE, pack_source_identity
 from native_build_recipe import needs_pinned_llvm, read_recipe
 from native_macos_toolchain import MacToolchain
 from native_notices import MissingVendorNotice, render_notices
@@ -158,18 +158,21 @@ class StageQualificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             native, rid = native_project(root)
-            corpus = root / GROUND_CORPUS_SETS / "ground.kenc"
-            corpus.parent.mkdir(parents=True)
-            corpus.write_bytes(b"committed corpus")
-            git(root, "add", GROUND_CORPUS_SETS)
-            git(root, "commit", "-qm", "ground corpus fixture")
+            inputs = (root / GROUND_CORPUS_SETS / "ground.kenc", root / MAP_FOLDER_FORMAT)
+            for path in inputs:
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"committed")
+            git(root, "add", GROUND_CORPUS_SETS, MAP_FOLDER_FORMAT)
+            git(root, "commit", "-qm", "what the tests read")
             source = pack_source_identity(native)
-            corpus.write_bytes(b"edited corpus")
+            for path in inputs:
+                path.write_bytes(b"edited")
             (native / "core.c").write_text("#error edited working tree\n")
             build = root / "build"
             BUILD(rid, "fixture", build, [], native)
             self.assertTrue((build / LIBRARIES[rid]).is_file())
-            self.assertEqual((build / "source" / corpus.relative_to(root)).read_bytes(), b"committed corpus")
+            for path in inputs:
+                self.assertEqual((build / "source" / path.relative_to(root)).read_bytes(), b"committed")
             receipt = verify_build(build, rid, [], source)
             self.assertEqual(receipt["source"]["native_inputs"], source["native_inputs"])
             commands = json.loads((build / COMPILE_EVIDENCE).read_text())

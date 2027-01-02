@@ -2404,7 +2404,7 @@ def main():
     for path in ('README.md', 'docs/CONTRIBUTOR-RULES.md'):
         assert matcher.select(rules, [path])[:2] == (False, []), path
     for path in ('KhaozEngine.App/KhaozEngine.App.csproj', 'KhaozEngine.Render.Tests/Gpu/FakeGpuDevice.cs',
-                 'docs/examples/EquipmentCoverageConsumer.cs', 'UnknownProject/source.cs',
+                 'docs/examples/EquipmentCoverageConsumer.cs', 'docs/design/MAP-FOLDER-FORMAT.md', 'UnknownProject/source.cs',
                  'khaozengine.audio/Source.cs', 'scripts/gpu-test-shards.py', 'scripts/gpu-shard-build.sh'):
         assert matcher.select(rules, [path])[0], path
     assert matcher.select(rules, ['KhaozEngine.Audio/Source.cs'])[0:2] != (True, sorted(rules.segments))

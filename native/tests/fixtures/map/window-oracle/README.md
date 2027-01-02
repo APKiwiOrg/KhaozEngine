@@ -61,8 +61,10 @@ The other answer checks still apply to that window.
 quotient of that edge and the cell size then has more digits than an exact number holds. No map of the family sweep or
 of the mixes has such cells, so a fault there is never one of long fractions. Four windows at each such edge have
 borders 0.0000001 m beside the multiple.
-A refusal that both answers share is a fault there. Only a window with a border closer to zero than 2^-62 m may be
-refused, because no exact number holds such a border.
+A refusal that both answers share is a fault there, with one exception. The windows of its three grids also ask for a
+border at the float next to zero. No exact number holds a border closer to zero than 2^-62 m, so both answers have to
+refuse exactly those windows. No other suite asks for such a border on a grid. The grids of the family sweep and of the
+mixes take borders 0.0625 m and 0.125 m beside zero, and the sweep requires that every window of a grid is compared.
 
 Run a crossed-floor-only range with `KE_MAP_WINDOW_ORACLE_KIND=crossed-floors` and
 `KE_MAP_WINDOW_ORACLE_FAMILY_INDEXED=1`. The first seed and count then index maps within

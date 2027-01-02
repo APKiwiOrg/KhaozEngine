@@ -518,6 +518,10 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
                 << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
                 << " paint-disjoint=" << counts.paint_pieces.separated << " paint-rounded-plain-windows="
                 << counts.paint_pieces.rounded_plain << " known=" << counts.calibration_differences);
+        if (kind == map_kind::grid && !export_only() && !allow_rim_only()) {
+            CHECK(counts.compared_windows == counts.windows);
+            CHECK(counts.refused_windows == 0);
+        }
         if (kind == map_kind::crossed_floors)
             MESSAGE("crossed floor windows compared="
                     << counts.compared_windows << " with walls or stairs=" << counts.wall_or_stair_windows

@@ -46,13 +46,14 @@ TEST_CASE("a window over cells with a long fraction equals the whole map" *
         ++counts.maps;
         const auto map = map_trace::opened(open_map::from_memory(generated.document));
         const auto generation = capture_fixture(*map, generated.assets);
-        probe_windows(window_seed, generated.kind, generated.borders, [&](const scene_scope& scope) {
+        const auto check = [&](const scene_scope& scope) {
             const auto answer = compare_window(*map, generation, {"long-fraction", row, scope},
                                                {.narrow = narrow_scene, .whole = whole_scene});
             count_window(answer, scope, counts, start);
             beyond += beyond_exact_numbers(scope);
             groups.observe(row, answer, scope);
-        });
+        };
+        probe_windows(window_seed, generated.kind, generated.borders, check, zero_border::next_float);
     }
     if (export_only())
         return;
@@ -61,6 +62,7 @@ TEST_CASE("a window over cells with a long fraction equals the whole map" *
                                    << " compared=" << counts.compared_windows << " beyond exact numbers=" << beyond);
     CHECK_MESSAGE(counts.first_difference.empty(), counts.first_difference);
     CHECK(counts.compared_windows == counts.windows - beyond);
+    CHECK(beyond > 0);
     CHECK(counts.refused_windows == beyond);
     CHECK(counts.compared[compared_kind::rooms] > 0);
     CHECK(counts.compared[compared_kind::triangles] > 0);

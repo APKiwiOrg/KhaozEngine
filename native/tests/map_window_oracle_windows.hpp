@@ -34,6 +34,15 @@ inline std::array<float, 5> around(float edge, float cell) {
             std::nextafter(edge, std::numeric_limits<float>::infinity()), edge + cell / 2};
 }
 
+/// The floats next to zero are closer to it than an exact number can be.
+inline std::array<float, 5> around_or_beside_zero(float edge, float cell) {
+    if (edge == 0)
+        return {-.125F, -.0625F, 0.0F, .0625F, .125F};
+    return around(edge, cell);
+}
+
+enum class zero_border : std::uint8_t { beside, next_float };
+
 void wall_crossings(map_border side, scene_channels channels, const auto& check) {
     constexpr std::array offsets{0.0F, .5F, 1.0F, 1.5F, 2.0F};
     const auto radius = .125F * side.cell;
@@ -47,7 +56,8 @@ void wall_crossings(map_border side, scene_channels channels, const auto& check)
 }
 
 template <typename Check>
-void probe_windows(std::uint32_t seed, map_kind kind, std::span<const map_border> borders, Check check) {
+void probe_windows(std::uint32_t seed, map_kind kind, std::span<const map_border> borders, Check check,
+                   zero_border zero = zero_border::beside) {
     if (kind == map_kind::crossed_floors) {
         for (const auto site : borders) {
             check(scope_for(site.x + .25F * site.cell, site.z - .75F * site.cell, site.x + 1.75F * site.cell,
@@ -60,21 +70,17 @@ void probe_windows(std::uint32_t seed, map_kind kind, std::span<const map_border
     const auto border = borders[kind == map_kind::far_ring ? 0 : seed % borders.size()];
     const auto width = std::array{10.0F, border.cell * 64, border.cell * 256}[seed % 3];
     const auto depth = std::array{10.0F, border.cell * 64, border.cell * 192}[seed % 3];
-    const auto x_edges = around(border.x, border.cell);
-    const auto z_edges = around(border.z, border.cell);
+    const auto edges = kind == map_kind::grid && zero == zero_border::beside ? around_or_beside_zero : around;
+    const auto x_edges = edges(border.x, border.cell);
+    const auto z_edges = edges(border.z, border.cell);
     constexpr std::array channels{scene_channels::all,        scene_channels::terrain, scene_channels::rooms,
                                   scene_channels::placements, scene_channels::water,   scene_channels::foliage,
                                   scene_channels::annotations};
     const auto channel = channels[(seed / static_cast<std::uint32_t>(map_kind::count)) % channels.size()];
     if (kind == map_kind::cancelled) {
-        const auto nearby = [](float edge) {
-            if (edge == 0)
-                return std::array{-.125F, -.0625F, 0.0F, .0625F, .125F};
-            return around(edge, .25F);
-        };
         for (const auto site : borders) {
-            const auto xs = nearby(site.x);
-            const auto zs = nearby(site.z);
+            const auto xs = around_or_beside_zero(site.x, .25F);
+            const auto zs = around_or_beside_zero(site.z, .25F);
             for (std::size_t i = 0; i < xs.size(); ++i) {
                 check(scope_for(xs[i] - .25F, site.z - 1, xs[i], site.z + 1, scene_channels::terrain));
                 check(scope_for(site.x - 1, zs[i] - .25F, site.x + 1, zs[i], scene_channels::terrain));

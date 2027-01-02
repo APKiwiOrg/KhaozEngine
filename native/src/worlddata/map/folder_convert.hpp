@@ -93,7 +93,13 @@ struct converted_folder {
     std::chrono::nanoseconds check_time{};
 };
 
-using convert_answer = std::variant<converted_folder, convert_failure>;
+/// The finished map is the same as the old one, but the check of some rooms of the old one reached a limit. `checked`
+/// says how many. A room among them can lie outside of its parent, so the caller has to say it and to decide.
+struct converted_with_unchecked_rooms {
+    converted_folder folder;
+};
+
+using convert_answer = std::variant<converted_folder, convert_failure, converted_with_unchecked_rooms>;
 
 enum class convert_work : std::uint8_t {
     write_and_check,

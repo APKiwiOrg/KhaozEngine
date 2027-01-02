@@ -109,15 +109,18 @@ std::string many_homes() {
          R"({"key":{"surfaceId":"loft","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,)"
          R"("heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=",)"
          R"("cornerDependencies":[],"edgeSubdivisions":[],"records":[)"
-         R"({"type":"space","id":"loft-room","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],)"
-         R"("portals":[],"links":[]},)"
-         R"({"type":"space","id":"loft-alias","kind":1,"parent":null,"aliasOf":{"id":"loft-room",)"
-         R"("anchor":{"surfaceId":"loft","slotX":"0","slotZ":"0"}},"domainTags":[],"walls":[],"portals":[],"links":[]},)"
-         R"({"type":"prism","id":"loft-room-domain","payloadVersion":1,"space":{"id":"loft-room",)"
-         R"("anchor":{"surfaceId":"loft","slotX":"0","slotZ":"0"}},"parent":)" +
+         R"({"type":"space","id":"loft-room","kind":2,"parent":)" +
+             std::string(outdoors) +
+             R"(,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]},)"
+             R"({"type":"space","id":"loft-alias","kind":2,"parent":)" +
+             std::string(outdoors) +
+             R"(,"aliasOf":{"id":"loft-room",)"
+             R"("anchor":{"surfaceId":"loft","slotX":"0","slotZ":"0"}},"domainTags":[],"walls":[],"portals":[],"links":[]},)"
+             R"({"type":"prism","id":"loft-room-domain","payloadVersion":1,"space":{"id":"loft-room",)"
+             R"("anchor":{"surfaceId":"loft","slotX":"0","slotZ":"0"}},"parent":)" +
              std::string(outdoors) + R"(,"instanceId":"","storeyId":"bath/lower","footprint":{"frame":)" +
              std::string(metre_frame) +
-             R"(,"rects":[{"minX":"130","minZ":"-71","maxX":"131","maxZ":"-70"}],"rings":[]},"lowerY":4,"upperY":7}]},)" +
+             R"(,"rects":[{"minX":"-4","minZ":"0","maxX":"-3","maxZ":"1"}],"rings":[]},"lowerY":4,"upperY":7}]},)" +
              // An outline two squares away from the patch that it draws on.
              R"({"key":{"surfaceId":"cave-floor","slotX":"2","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,)"
              R"("heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=",)"

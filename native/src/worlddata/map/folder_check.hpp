@@ -190,6 +190,10 @@ struct check_report {
     /// The digests of model files in the attachments of the old map that are in use. A file that is not there is a
     /// missing name.
     pin_count attachment_pins{};
+    /// The rooms of the old map with an outline of their own that lie as they have to.
+    std::uint64_t right_rooms = 0;
+    /// Those of which nobody knows it, because the check of their group reached a limit.
+    std::uint64_t unchecked_rooms = 0;
 
     [[nodiscard]] const check_count& of(check_kind kind) const noexcept {
         return kinds[static_cast<std::size_t>(kind)];
@@ -243,7 +247,13 @@ struct check_failure {
     std::shared_ptr<const refusal> cause{};
 };
 
-using check_answer = std::variant<check_report, check_failure>;
+/// Both maps are the same, but the check of some rooms reached a limit. The report says how many, and a room among them
+/// can lie outside of its parent. Nobody may call such a map checked.
+struct rooms_not_checked {
+    check_report report;
+};
+
+using check_answer = std::variant<check_report, check_failure, rooms_not_checked>;
 
 /// What a refusal of format 9 is about.
 [[nodiscard]] refusal_text check_subject(const refusal& error);
@@ -251,6 +261,7 @@ using check_answer = std::variant<check_report, check_failure>;
 /// Opens the finished files as one whole map with the code of a reader, resolves it and the old map, and compares
 /// both. It takes nothing from the converter but the files. The budget keeps no charge. Lack of memory and of room
 /// is thrown. The time grows with the square of the patches when the outlines of one floor share one room.
+/// A room of the old map that lies outside of its parent, or that shares a place with another one, makes it no source.
 [[nodiscard]] check_answer check_folder(std::shared_ptr<const map_lease> source, const map_links& links,
                                         std::span<const written_file> files,
                                         const std::shared_ptr<const verified_assets>& models, folder_budget& budget);

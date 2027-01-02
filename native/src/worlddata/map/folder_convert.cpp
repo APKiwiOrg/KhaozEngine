@@ -602,10 +602,13 @@ convert_answer convert_folder(const open_map& source, const std::shared_ptr<cons
             const auto checked = check_folder(lease, *links, result.files, models, budget);
             if (const auto* error = std::get_if<check_failure>(&checked))
                 return check_refusal(*error);
-            result.checked = std::get<check_report>(checked);
+            const auto* unchecked = std::get_if<rooms_not_checked>(&checked);
+            result.checked = unchecked != nullptr ? unchecked->report : std::get<check_report>(checked);
             result.check_time = clock::now() - written;
         }
         charge_scope.keep(kept_bytes(result));
+        if (result.checked && result.checked->unchecked_rooms > 0)
+            return converted_with_unchecked_rooms{std::move(result)};
         return std::move(result);
     } catch (const conversion::conversion_refused& error) {
         return error.detail;

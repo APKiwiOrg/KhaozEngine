@@ -2160,11 +2160,11 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
     map/folder_convert_outlines.cpp map/folder_convert_files.cpp map/folder_check_pins.cpp
     map/folder_check.cpp map/folder_check_files.cpp map/folder_check_links.cpp map/folder_links.cpp
     map/folder_link_texts.cpp map/folder_check_products.cpp map/folder_check_rows.cpp
-    map/folder_check_paint.cpp map/folder_check_squares.cpp map/folder_check_types.cpp map/folder_check_values.cpp
+    map/folder_check_paint.cpp map/folder_check_rooms.cpp map/folder_check_squares.cpp map/folder_check_types.cpp map/folder_check_values.cpp
     map/folder_back_links.cpp map/folder_plant_geometry.cpp map/folder_plant_links.cpp
     map/folder_reach_forms.cpp map/folder_reach_sources.cpp map/folder_paint_reach.cpp
     map/folder_convert_paint.cpp map/folder_ground_weight.cpp map/folder_paint_homes.cpp)
-set_property(SOURCE map/folder_convert.cpp map/folder_check.cpp map/folder_links.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+set_property(SOURCE map/folder_convert.cpp map/folder_check.cpp map/folder_check_rooms.cpp map/folder_links.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/canonical_text.cpp map/folder_answers.cpp map/folder_areas.cpp map/folder_buildings.cpp map/folder_child_links.cpp map/folder_homes.cpp map/folder_page_set.cpp map/folder_page_sources.cpp map/folder_reach.cpp map/folder_wide_records.cpp map/folder_refusal.cpp
     map/folder_digests.cpp map/folder_lines.cpp map/folder_name_pages.cpp map/folder_names.cpp map/folder_pages.cpp map/folder_pieces.cpp map/folder_row_form.cpp map/folder_settings.cpp
@@ -2194,6 +2194,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_paint_homes.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_scene.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_check.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_check_rooms.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_links.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_refusals.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_files.cpp"
@@ -2226,9 +2227,10 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderConvertPlants 5 --test-suite=map_folder_convert_plants)
     khaoz_add_doctest(worlddata.MapFolderConvertFiles 4 --test-suite=map_folder_convert_files)
     khaoz_add_doctest(worlddata.MapFolderCheck 7 --test-suite=map_folder_check)
+    khaoz_add_doctest(worlddata.MapFolderCheckRooms 5 --test-suite=map_folder_check_rooms)
     khaoz_add_doctest(worlddata.MapFolderConvertScene 8 --test-suite=map_folder_convert_scene)
     khaoz_add_doctest(worlddata.MapFolderLinks 20 --test-suite=map_folder_links)
-    set_tests_properties(worlddata.MapFolderPaintHomes worlddata.MapFolderConvertFiles worlddata.MapFolderConvertPlants worlddata.MapFolderCheck worlddata.MapFolderConvertScene worlddata.MapFolderLinks PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    set_tests_properties(worlddata.MapFolderPaintHomes worlddata.MapFolderConvertFiles worlddata.MapFolderConvertPlants worlddata.MapFolderCheck worlddata.MapFolderCheckRooms worlddata.MapFolderConvertScene worlddata.MapFolderLinks PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_sources(khaoz_native_map_seed_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_seeds.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_values.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_reach_rows_seeds.cpp")

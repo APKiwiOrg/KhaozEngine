@@ -8037,6 +8037,17 @@ of many patches with outlines of one space is the exception: a seat walks all ou
 format 9, so the time grows with the objects times these patches. Its memory is charged from the length of the files,
 the number of their list elements and `count_map_expansion`, and the old map is gone before the new one is opened.
 
+`check_rooms` runs the check of the editor, `validate_prism_coverage`, over the rooms of the old map: each room with an
+outline of its own lies inside of its parent, and no two rooms share a place. Format 9 opens a map that breaks this, and
+both maps would be wrong in the same way, so the comparison cannot see it. Such a map is `unreadable_source` with the
+outline or the room in `subject` and its parent or the other room in `target`. Whatever saves a map in format 10 has to
+call `check_rooms` too. It takes the rooms in groups that touch, because the limits of that check hold for one call: 256
+rooms, 262,144 pairs, 1,048,576 looks at a cut piece and as many cuts. A group that reaches one of them, or that needs more than 1 GiB, is
+not checked. `convert_folder` then answers `converted_with_unchecked_rooms` and `check_folder` answers
+`rooms_not_checked`, each with the number of these rooms in `check_report::unchecked_rooms`. Neither is the type of a
+clean answer, so a caller that asks only for that one cannot take the map for a checked one. A budget that is too small
+for a group is `over_budget` and never such an answer.
+
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.
 
@@ -8141,6 +8152,8 @@ maps with the independent format writer, including a number above 2^43 on its le
 empty reached regions, and the named plant fan-out refusal.
 `worlddata.MapFolderCheck` holds the files of one map against sources with one other row for each kind, moves rows into
 other squares, changes the pages of names, numbers and places, and damages files.
+`worlddata.MapFolderCheckRooms` converts made-up maps with rooms in right and in wrong places, and one with more touching
+rooms than the check takes at once. It counts the steps over maps of three sizes, which have to grow like the rooms.
 `worlddata.MapFolderValueSeeds` changes and removes the values of a map one by one. The check has to see a change exactly
 when format 9 writes the map in another way.
 `worlddata.MapFolderLinks` runs the link check over every small map of `folder-names.tsv` whose pages can be made. For

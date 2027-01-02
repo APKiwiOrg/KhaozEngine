@@ -308,6 +308,7 @@ worlddata.MapFolderConvert
 worlddata.MapFolderPaintHomes
 worlddata.MapFolderConvertPlants
 worlddata.MapFolderCheck
+worlddata.MapFolderCheckRooms
 worlddata.MapFolderConvertScene
 worlddata.MapFolderLinks
 worlddata.MapFolderConvertSeeds

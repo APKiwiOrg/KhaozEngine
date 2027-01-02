@@ -3,6 +3,7 @@
 #include "folder_check_facts.hpp"
 #include "folder_check_files.hpp"
 #include "folder_check_links.hpp"
+#include "folder_check_rooms.hpp"
 #include "folder_refusal.hpp"
 #include "map_expansion.hpp"
 #include "map_expansion_input.hpp"
@@ -191,6 +192,15 @@ std::optional<check_failure> failure_of(const fact* row, std::span<const written
                          {}};
 }
 
+/// A room of the old map that is not where it may be, with its parent or the room in its place.
+check_failure wrong_room(const std::shared_ptr<const refusal>& cause) {
+    check_failure failure{true, name_of(check_kind::record), cause->record_id(), {}, cause->reason, {}, {}, {}, {}, {}};
+    if (!cause->related_record_id().view().empty())
+        failure.target = check_target{name_of(check_kind::record), cause->related_record_id()};
+    failure.cause = cause;
+    return failure;
+}
+
 } // namespace
 
 refusal_text check_subject(const refusal& error) {
@@ -222,12 +232,16 @@ check_answer check_folder(std::shared_ptr<const map_lease> source, const map_lin
     check::folder_places places(memory);
     check::outline_moves moves;
 
+    check::room_findings rooms;
     const auto add_products = [&](fact_list& facts, const std::shared_ptr<const map_expansion_input>& input,
                                   bool converted) {
         const auto options = without_limits();
         const budget_room counting(budget, 4 * sizes.rows + check::text_sizes::fixed);
         const budget_room room(budget, expansion_bytes(count_map_expansion(input, models, options.prefab_limits)));
-        check::add_products(facts, expanded(expand_map_input(input, models, options)), {moves, converted}, scope);
+        const auto whole = expanded(expand_map_input(input, models, options));
+        check::add_products(facts, whole, {moves, converted}, scope);
+        if (!converted)
+            rooms = check::check_rooms(whole.product->context().source(), budget);
     };
 
     check_report report;
@@ -245,6 +259,10 @@ check_answer check_folder(std::shared_ptr<const map_lease> source, const map_lin
             report.attachment_pins = check::count_attachment_pins(*input->lease.picture().root, *models);
         }))
         return *failure;
+    if (rooms.wrong)
+        return wrong_room(rooms.wrong);
+    report.right_rooms = rooms.right;
+    report.unchecked_rooms = rooms.not_checked;
 
     const auto first_different = [&](bool products) {
         return failure_of(compare(part_of(old_facts.rows(), products), part_of(new_facts.rows(), products), report),
@@ -283,6 +301,8 @@ check_answer check_folder(std::shared_ptr<const map_lease> source, const map_lin
     rest(check_kind::transform, resting.transforms_inside + resting.transforms_without_owner);
     rest(check_kind::transfer, resting.transfers_without_building);
     rest(check_kind::roof, resting.roofs_without_object);
+    if (report.unchecked_rooms > 0)
+        return rooms_not_checked{report};
     return report;
 }
 

@@ -27,9 +27,10 @@ from native_gate.tools import Tools
 ROOT = Path(__file__).resolve().parents[2]
 PATHS = ROOT / "native/scripts/check-worktree-paths.py"
 TOOL = "#!/bin/sh\necho \"$0 $*\" >> {calls}\n{rest}\n"
-# A daemon that listens, says which process it is and never ends by itself.
+# A daemon that listens, says which process it is and ends only when it is killed.
 DAEMON = f"""#!{sys.executable}
-import os, pathlib, sys, time
+import os, pathlib, signal, sys, time
+signal.signal(signal.SIGINT, signal.SIG_IGN)
 made = pathlib.Path(sys.argv[3] + ".new")
 made.write_text(str(os.getpid()))
 made.rename(sys.argv[3] + ".sock")
@@ -97,7 +98,7 @@ class Room(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.folder)}))
-        self.enterContext(mock.patch.object(object_store_check, "check"))
+        self.check = self.enterContext(mock.patch.object(object_store_check, "check"))
         self.start = self.enterContext(mock.patch.object(object_store, "system_start", return_value="first"))
         self.free = self.enterContext(mock.patch("shutil.disk_usage", return_value=SimpleNamespace(free=object_store.ROOM)))
         self.children = started_children(self, self.folder)
@@ -131,6 +132,18 @@ class Room(unittest.TestCase):
         self.assertFalse(self.object.exists())
         script(self.object, "x")
         self.assertTrue(self.left())
+
+    def test_objects_that_cannot_be_removed_are_not_taken(self):
+        self.start.return_value = "second"
+        with mock.patch.object(object_store.shutil, "rmtree"):
+            for _ in range(2):
+                self.assertRaises(StoreUnusable, self.left)
+
+    def test_a_check_that_failed_leaves_nothing_that_the_next_build_waits_for(self):
+        self.check.side_effect = StoreUnusable("its check failed")
+        later = fake_store(self.folder, "two")
+        self.assertRaises(StoreUnusable, later.prepare, self.children, self.folder)
+        self.assertFalse(later.objects.exists())
 
     def test_it_keeps_the_objects_of_one_toolchain(self):
         later = fake_store(self.folder, "two")

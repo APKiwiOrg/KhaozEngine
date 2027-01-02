@@ -229,7 +229,7 @@ Each Ninja call gets a daemon of its own, behind a socket in the part's own temp
 have. It ends with the call, also after an abort or a kill. An edit below `native/` during the build ends the run anyway.
 
 **After a restart of the Mac** the store starts empty. The cache does not compare an object with its hash, so it would hand
-out one that a crash or a power cut left damaged.
+out one that a crash or a power cut left damaged. Only the gate looks at that, so run it before `native-break.py` then.
 
 **A toolchain that is new on this Mac** has a store of its own and proves itself first, as each one does after a restart. That
 takes about 20 seconds: two folders get equal objects, and another flag, another definition and a changed header of the same size and time are compiled. When

@@ -111,10 +111,11 @@ class ObjectStore:
         try:
             proof = {"format": FORMAT, "start": system_start()}
             crowded = self._make_room(proof)
-            self.objects.mkdir(parents=True, exist_ok=True)
             if read_json(self.checked) != proof:
                 check(self, children, scratch)
                 write_json(self.checked, proof)
+            # Objects without a record are doubtful, so the folder comes after it.
+            self.objects.mkdir(parents=True, exist_ok=True)
             return crowded
         except (OSError, subprocess.SubprocessError) as error:
             raise StoreUnusable(f"it could not be prepared. {error}") from error
@@ -124,7 +125,9 @@ class ObjectStore:
             return self.objects.exists() and read_json(self.checked) != proof
 
         # The cache does not compare an object with its hash, so it would hand out one that a crash of the Mac left damaged.
-        with lock(self.root, fcntl.LOCK_EX, wait=doubtful()) as held:
+        if wait := doubtful():
+            print("the object store is older than the last start of this Mac, so it is emptied as soon as no build uses it", flush=True)
+        with lock(self.root, fcntl.LOCK_EX, wait) as held:
             full = _size(self.objects) > FULL or shutil.disk_usage(self.root).free < ROOM
             if held is None:
                 return "which has too little room and stays as it is while another build uses it" if full else ""
@@ -133,6 +136,8 @@ class ObjectStore:
                     shutil.rmtree(entry, ignore_errors=True)
             if full or doubtful():
                 shutil.rmtree(self.objects, ignore_errors=True)
+                if self.objects.exists():
+                    raise StoreUnusable("it could not be emptied")
             return ""
 
     @contextlib.contextmanager

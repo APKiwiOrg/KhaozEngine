@@ -646,8 +646,8 @@ yet.
   | 5,000 far | 5 m | 312 ticks | 1,250 ticks |
 
   These are counted for straight ways in cells of a quarter metre, and the other row asks for ways of the same length.
-- **When the last one has its route** after an edit, over 30 m. The first one has it in the first tick. A way round a wall
-  costs twice the work.
+- **When the last one has its route** after an edit, over 30 m. The first one has it in the first tick. A way round a
+  wall costs twice the work.
 
   | Movers | Straight | Round a wall |
   | --- | ---: | ---: |
@@ -660,16 +660,24 @@ yet.
   way round a wall is found gives the same `Partial` route with turns.
 - **The limit counts work, not time.** All searches of a tick together spend at most 2,400,000 units. A unit is a step
   of the search and never a moment of the clock. So every server finds the same routes on the same ticks, and a slower
-  one takes longer over the same units. On the development Mac a whole tick of 200 movers took at most 5.6 ms when all
-  of them asked at once over 30 m round a wall, 5.4 ms of it planning. Straight it was 3.9 and 3.7 ms. Each tick is the
-  shortest of 40 rounds, on ground that is a function without shapes. With the contact controller on shapes the walking
-  of 200 bodies alone takes 32 ms, with turns and without.
+  one takes longer over the same units. This is a whole tick of 200 movers on hosted machines, in milliseconds as the
+  ticks came, when all of them ask at once over 30 m. Less than 0.5 ms of each median is not planning.
+
+  | Machine | Straight, median | Straight, longest | Round a wall, median | Round a wall, longest |
+  | --- | ---: | ---: | ---: | ---: |
+  | Linux, Xeon 6975P-C | 4.1 | 7.2 | 5.6 | 7.3 |
+  | Linux, EPYC 9V45 | 3.9 | 5.1 | 5.4 | 8.3 |
+  | Linux, EPYC 9V74 | 4.8 | 6.5 | 6.4 | 14.6 |
+  | Windows, EPYC 7763, the worst of three | 7.4 | 15.1 | 10.3 | 41.1 |
+
+  Each machine did 30 rounds after one that warms up, on ground that is a function without shapes. With the contact
+  controller on shapes the walking of 200 bodies alone takes 34 to 65 ms there.
 - **A mover that plans alone** has the whole limit. In cells of a quarter metre a straight way of up to 58 m is there in
   the tick in which the mover asks. A longer one goes on in the next tick.
 - **What comes on top.** The limit holds for the movers that share the pool and for nothing else.
   - A mover without that pool plans at once and in full. That is how a player's order is planned, so it never waits. On
     a client this is the client's own tick. A host that plans orders on the server pays for each of them beside the
-    limit, about 0.8 ms for a straight way of 30 m on the development Mac.
+    limit. On the machines above that is 1 to 2 ms for 30 m straight and 3 to 6 ms round a wall.
   - `GroundPursuit` plans within its call, on admission and when it plans anew on its way.
     `GroundPursuitSettings.MaximumPathLength` refuses a route that is too long only after it was found, so it does not
     bound the search. `PathQueryBudget.MaxExpandedNodes` and the distance to the target do. The host bounds how many

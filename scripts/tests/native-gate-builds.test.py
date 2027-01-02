@@ -88,12 +88,12 @@ class Builds(GateCase):
                 command = (sys.executable, "-c", endless)
             return call(step, log, *command, **options)
 
-        for name, change in (("an edit", lambda: self.fixture.append(RENDER_CPP, "int edited = 1;\n")),
-                             ("a commit", lambda: self.fixture.git("commit", "--allow-empty", "-q", "-m", "newer"))):
+        for name, slot, change in (("an edit", {"BUILD_SLOT_HELD": "1"}, lambda: self.fixture.append(RENDER_CPP, "int edited = 1;\n")),
+                                   ("a commit", {}, lambda: self.fixture.git("commit", "--allow-empty", "-q", "-m", "newer"))):
             with self.subTest(name):
                 self.fixture.append(RENDER_CPP, f"int before_{name[-4:]} = 1;\n")
                 with mock.patch.object(NativeCompile, "call", outdate), mock.patch("native_gate.steps.LOOK_EVERY", 0.05):
-                    self.assertFalse(self.fixture.build(False))
+                    self.assertFalse(self.fixture.build(False, **slot))
                 self.assertFalse(done.exists())
                 self.build()
 

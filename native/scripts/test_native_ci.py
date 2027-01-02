@@ -592,9 +592,10 @@ class NativeCiTests(unittest.TestCase):
 
     @staticmethod
     def registered_cases(text):
-        """The cases that a listing registers on any system. A form this does not expand keeps its ${} and is in no list."""
+        """The cases that a listing registers on any system. A loop this cannot read leaves a name that is in no list."""
+        text = re.sub(r"\b(set|list|function|endfunction|foreach|endforeach|add_test)\s*\(\s*", lambda call: f"{call[1].lower()}(", text, flags=re.IGNORECASE)
         lists = {}
-        for name, values in re.findall(r"\b(?:set\(|list\(APPEND\s+)(\w+)\s+([^)]*)\)", text):
+        for name, values in re.findall(r"\b(?:set\(|list\((?:APPEND|PREPEND|INSERT)\s+)(\w+)\s+([^)]*)\)", text):
             lists.setdefault(name, []).extend(values.split())
 
         def expanded(loop):
@@ -604,8 +605,8 @@ class NativeCiTests(unittest.TestCase):
             return "\n".join(body.replace(whole, case) for case in cases)
 
         text = re.sub(r"\bfunction\(add_gpu_(?:case|suite) .*?\bendfunction\(\)", "", text, flags=re.DOTALL)
-        text = re.sub(r"\bforeach\((\w+)\s+(?:IN\s+(ITEMS|LISTS)\s+)?([^)]*)\)(.*?)\bendforeach\(\)", expanded, text, flags=re.DOTALL)
-        names = set(re.findall(r'\b(?:khaoz_add_doctest\(|add_gpu_case\(|add_test\(\s*NAME\s)\s*"?([^\s")]+)', text))
+        text = re.sub(r"\bforeach\((\w+)\s+(?:IN\s+(ITEMS|LISTS)\s+)?([^)]*)\)(.*?)\bendforeach\([^)]*\)", expanded, text, flags=re.DOTALL)
+        names = set(re.findall(r'\b(?:khaoz_add_doctest|add_gpu_case|add_test)\s*\(\s*(?:NAME\s+)?"?([^\s")]+)', text, re.IGNORECASE))
         for group, cases in re.findall(r"\badd_gpu_suite\((\w+)\s+([^)]*)\)", text):
             names.update(f"gpu.{group}.{case}" for case in cases.split())
         return names
@@ -619,6 +620,9 @@ class NativeCiTests(unittest.TestCase):
         registered = set().union(*(self.registered_cases(path.read_text(encoding="utf-8")) for path in listings | beside))
         rosters = {path.stem: REQUIRED_TEST_GATE["domain_ctest_names"](path.stem, native)
                    for path in (native / "ci/required-ctest").glob("*.txt")}
+        decoder = {"audio_decoder", "audio_decoder_no_vorbis_lpc_to_lsp"}
+        self.assertEqual({(domain, name) for domain, names in rosters.items() for name in names - decoder
+                          if not name.startswith(domain.partition("-")[0] + ".")}, set())
         required = set().union(*rosters.values(), CTEST_NAMES, *(REQUIRED_TEST_GATE[name] for name in (
             "COCOA_TESTS", "METAL_RENDER_TESTS", "LINUX_X64_TESTS", "UNIX_PHYSICS_TESTS", "MAC_PHYSICS_TESTS")))
         # A step of Product CI runs the first one alone. The other passes by failing, which its own property requires.

@@ -16,8 +16,9 @@ from .tree import digest
 
 # A golden is only ever rewritten by hand, and a faulty platform test must not open a window on this desktop.
 # No step takes the focus of the desktop. A configure with the warp switch registers a test that does.
+# The gate reads Ninja's own count, which a status of the user would change.
 STEP_ENVIRONMENT = {"KE_UPDATE_GOLDENS": "0", "KE_GPU_TESTS": None, "SDL_VIDEO_DRIVER": "offscreen", "KE_NATIVE_COCOA_WARP_TESTS": None,
-                    "PYTHONDONTWRITEBYTECODE": "1", **DOTNET_ENVIRONMENT}
+                    "NINJA_STATUS": None, "PYTHONDONTWRITEBYTECODE": "1", **DOTNET_ENVIRONMENT}
 LOOK_EVERY = 10
 
 

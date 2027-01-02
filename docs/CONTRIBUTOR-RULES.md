@@ -711,8 +711,11 @@ A native build gives its slot back after 150 seconds. It is cold when Ninja then
 ten more minutes or longer in the recorded builds. A cold build goes on to its end in a heavy place as
 `native-build cold`, so it does not queue again for every slice. Every other build is warm. It goes on in ordinary
 slices and never takes a heavy place, unless four of them were not enough. A slice that CMake's configure used up does
-not make a build cold. An edit below `native/` or a new commit ends the build within seconds, since
-the run could not pass any more. The next run keeps the objects that are done.
+not make a build cold.
+
+While Ninja runs, an edit of a file below `native/` or a new commit ends the build within half a minute, since the run
+could not pass any more. The next run keeps the objects that are done. The build of a local host library goes on after
+a new commit, because it belongs to its files alone.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a

@@ -21,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
@@ -75,16 +76,29 @@ std::variant<kernel, comparison> whole_kernel(scene_foliage_window& plan,
     return std::get<kernel>(std::move(whole));
 }
 
+std::optional<plant_rect> rectangle_of(const foliage::layer& layer, const scene_foliage_chunk_request& request) {
+    const khaoz::fp::FpScope fp;
+    plant_chunk_view chunk({0, 0});
+    chunk.layer = &layer;
+    chunk.chunk = request.key;
+    return plant_chunk_rectangle(fp, chunk);
+}
+
 bool off_raster(const scene_foliage_kernel& source, const scene_foliage_chunk_request& request) {
     const auto* layer = source.captured_layer(request.layer_id);
     if (!layer)
         return false;
+    const auto rectangle = rectangle_of(*layer->description, request);
     const khaoz::fp::FpScope fp;
-    plant_chunk_view chunk({0, 0});
-    chunk.layer = layer->description;
-    chunk.chunk = request.key;
-    const auto rectangle = plant_chunk_rectangle(fp, chunk);
     return rectangle && plant_known_off_raster(fp, *layer->description, *rectangle);
+}
+
+bool inside_draw_box(const scene_foliage_kernel& source, const scene_foliage_chunk_request& request,
+                     const scene_box& draw) {
+    const auto* layer = source.captured_layer(request.layer_id);
+    const auto rectangle = layer ? rectangle_of(*layer->description, request) : std::nullopt;
+    return !rectangle || (rectangle->min_x < draw.max_x && draw.min_x < rectangle->max_x &&
+                          rectangle->min_z < draw.max_z && draw.min_z < rectangle->max_z);
 }
 
 scene_plant_limits whole_plant_limits() {
@@ -219,8 +233,14 @@ std::optional<comparison> missing_plants(const authored_plant_input& source,
             continue;
         const auto generated =
             generate_scene_plant_chunk(source.kernel, chunk.layer_id, chunk.key, source.view, whole_plant_limits());
-        if (generated.status != plant_status::complete)
-            continue;
+        if (generated.status != plant_status::complete) {
+            if (!inside_draw_box(source.kernel, chunk, draw))
+                continue;
+            std::ostringstream text;
+            text << "plants " << chunk.layer_id << '/' << chunk.key.x << '/' << chunk.key.z
+                 << " missing chunk that the whole map refuses as " << plant_status_name(generated.status);
+            return comparison{outcome::difference, text.str()};
+        }
         const auto& points = generated.columns.positions;
         const auto at = std::ranges::find_if(points, [&](const auto& point) {
             return draw.min_x <= point.x && point.x <= draw.max_x && draw.min_z <= point.z && point.z <= draw.max_z;
@@ -280,14 +300,21 @@ std::optional<comparison> compare_plants(const open_map& map, const std::shared_
     const auto& kernel_source = *std::get<kernel>(built);
     bool origin_plant = false;
     std::optional<comparison> refusal;
+    std::set<std::string> refusals;
     for (const auto& chunk : plan.chunks) {
         if (off_raster(*wide, chunk))
             continue;
         if (auto delta = compare_chunk(kernel_source, authored, chunk, window, origin_plant, compared)) {
             if (delta->result != outcome::whole_refusal)
                 return delta;
-            if (!refusal)
+            if (!refusals.insert(delta->whole_problem).second)
+                continue;
+            if (!refusal) {
                 refusal = std::move(delta);
+            } else {
+                refusal->whole_problem += '\n' + delta->whole_problem;
+                refusal->description += ' ' + delta->description;
+            }
         }
     }
     if (window.needs_plant_at_origin)

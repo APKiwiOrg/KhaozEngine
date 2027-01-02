@@ -4,6 +4,7 @@
 #include "map_window_oracle_raw.hpp"
 #include "map_window_oracle_records.hpp"
 
+#include "worlddata/map/membership_prism.hpp"
 #include "worlddata/map/membership_prism_piece.hpp"
 #include "worlddata/map/placement_cell_scene.hpp"
 #include "worlddata/map/placement_roofs.hpp"
@@ -22,6 +23,7 @@
 #include <cstdint>
 #include <limits>
 #include <ostream>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
@@ -33,12 +35,17 @@
 namespace map_window_oracle {
 namespace {
 
+/// Colour, shadow, camera and sky of a roof.
+constexpr std::array roof_shown{true, true, true, true};
+constexpr std::array roof_hidden{false, true, false, true};
+
 constexpr auto unlimited = std::numeric_limits<std::uint64_t>::max();
 
 struct asked_point {
     std::string_view place;
     double x;
     double z;
+    float middle_y;
 };
 
 struct linked_room {
@@ -60,22 +67,23 @@ std::vector<linked_room> linked_rooms(const roof_intent_view& intent) {
     return result;
 }
 
-void add_points(std::span<const std::array<double, 2>> ring, std::vector<asked_point>& points) {
+void add_points(std::span<const std::array<double, 2>> ring, float middle_y, std::vector<asked_point>& points) {
     constexpr double beside = .25;
     double x = 0, z = 0;
     for (const auto& corner : ring) {
         x += corner[0] / static_cast<double>(ring.size());
         z += corner[1] / static_cast<double>(ring.size());
     }
-    points.push_back({"inside", x, z});
+    points.push_back({"inside", x, z, middle_y});
     for (std::size_t i = 0; i < ring.size(); ++i) {
         const auto& next = ring[(i + 1) % ring.size()];
         const auto door_x = (ring[i][0] + next[0]) / 2;
         const auto door_z = (ring[i][1] + next[1]) / 2;
         const auto away = std::hypot(door_x - x, door_z - z);
-        points.push_back({"at the edge", door_x, door_z});
+        points.push_back({"at the edge", door_x, door_z, middle_y});
         if (away > 0)
-            points.push_back({"outside", door_x + (door_x - x) / away * beside, door_z + (door_z - z) / away * beside});
+            points.push_back(
+                {"outside", door_x + (door_x - x) / away * beside, door_z + (door_z - z) / away * beside, middle_y});
     }
 }
 
@@ -89,6 +97,13 @@ std::vector<asked_point> points_of(const map_effective_view& view, std::string_v
             continue;
         const ground_frame frame{prism->footprint.frame, 0};
         const auto pose = pose_for(row.pose);
+        const auto heights = placed_prism_heights(fp, *prism, pose_ptr(pose));
+        const auto* pair = std::get_if<prism_height_pair>(&heights);
+        if (!pair) {
+            FAIL("The heights of room " << room << " have no exact value");
+            return {};
+        }
+        const auto middle_y = (pair->first.to_double(fp) + pair->second.to_double(fp)) / 2;
         for (std::size_t rank = 0; rank < prism->footprint.rects.size() + prism->footprint.rings.size(); ++rank) {
             const membership_prism_piece piece{prism->footprint, rank};
             std::vector<std::array<double, 2>> ring;
@@ -98,7 +113,7 @@ std::vector<asked_point> points_of(const map_effective_view& view, std::string_v
                     ring.push_back({point->x.to_double(fp), point->z.to_double(fp)});
             }
             if (ring.size() == piece.size())
-                add_points(ring, result);
+                add_points(ring, static_cast<float>(middle_y), result);
         }
     }
     return result;
@@ -122,7 +137,6 @@ class roof_source {
         std::optional<std::array<bool, 4>> channels;
 
         bool operator==(const answer&) const = default;
-        bool hidden() const { return channels && !channels->front(); }
     };
 
     answer ask(const membership_frame_point& point, std::string_view roof) {
@@ -149,10 +163,17 @@ std::ostream& operator<<(std::ostream& text, const roof_source::answer& said) {
     return text;
 }
 
+/// What the links of the map say: the roof hides while the room of the observer is one of its rooms, below the height
+/// of that link.
+bool links_hide(std::span<const linked_room> links, std::string_view roof, const roof_source::answer& said, float y) {
+    return said.status == membership_status::resolved && std::ranges::any_of(links, [&](const linked_room& linked) {
+               return linked.link.roof.id == roof && linked.room == said.room && y < linked.link.above_y;
+           });
+}
+
 /// A window knows no room beyond its rectangle and keeps the roof visible there.
 bool keeps_visible(const roof_source::answer& said) {
-    constexpr std::array all{true, true, true, true};
-    return said.status == membership_status::missing_geometry && said.room.empty() && said.channels == all;
+    return said.status == membership_status::missing_geometry && said.room.empty() && said.channels == roof_shown;
 }
 
 /// The cell that a roof with merged distant models asks. It is a kilometre wide and can meet the normal patch limit, as
@@ -171,9 +192,10 @@ struct held_roof {
     const effective_resolved_placement* roof;
 };
 
-std::vector<held_roof> held_roofs(const effective_product& product, const scene_box& draw) {
+std::vector<held_roof> held_roofs(const effective_product& product, std::span<const linked_room> links,
+                                  const scene_box& draw) {
     std::vector<held_roof> result;
-    for (const auto& linked : linked_rooms(product.roofs().intent))
+    for (const auto& linked : links)
         for (const auto& placement : product.seating().placements) {
             const auto& at = placement.presentation.position;
             if (placement.id == linked.link.roof.id && at.x >= draw.min_x && at.x <= draw.max_x && at.z >= draw.min_z &&
@@ -189,31 +211,46 @@ struct roof_sources {
     roof_source& cell;
 };
 
-std::optional<std::string> compare_roof(const held_roof& held, std::span<const asked_point> points,
-                                        const membership_rect& rectangle, roof_sources sources,
-                                        hidden_roofs_seen& seen) {
+std::optional<std::string> compare_roof(const held_roof& held, std::span<const linked_room> links,
+                                        std::span<const asked_point> points, const membership_rect& rectangle,
+                                        roof_sources sources, hidden_roofs_seen& seen) {
     const auto above = held.linked.link.above_y;
     const auto below = std::nextafter(above, -std::numeric_limits<float>::infinity());
     for (const auto& point : points)
-        for (const float y : {above - 1, below, above}) {
+        for (const float y : {point.middle_y, above - 1, below, above}) {
             const auto at = observer(point, y);
             const auto wanted = sources.whole.ask(at, held.roof->id);
             const auto by_window = sources.window.ask(at, held.roof->id);
             const auto by_cell = sources.cell.ask(at, held.roof->id);
             const auto within = window_contains(rectangle, static_cast<float>(point.x), static_cast<float>(point.z));
             const auto unknown = !within && by_window != wanted && keeps_visible(by_window);
-            if (!wanted.channels || by_cell != wanted || (by_window != wanted && !unknown)) {
+            const auto hides = links_hide(links, held.roof->id, wanted, y);
+            if (wanted.channels != (hides ? roof_hidden : roof_shown) || by_cell != wanted ||
+                (by_window != wanted && !unknown)) {
                 std::ostringstream text;
                 text << "linked roof " << held.roof->id << ' ' << point.place << ' ' << held.linked.room << " at "
-                     << point.x << ',' << y << ',' << point.z << " whole " << wanted << " window " << by_window
-                     << " cell " << by_cell;
+                     << point.x << ',' << y << ',' << point.z << " its links " << (hides ? "hide" : "show")
+                     << " it, whole " << wanted << " window " << by_window << " cell " << by_cell;
                 return text.str();
             }
-            if (!wanted.hidden())
+            if (!hides)
                 continue;
             ++(within ? seen.in_window : seen.from_beside);
-            seen.kept_visible = seen.kept_visible || unknown;
+            if (unknown)
+                seen.visible_from_beside.insert(std::string(held.roof->id) + " for somebody in " + wanted.room);
         }
+    return std::nullopt;
+}
+
+/// Why neither language draws a cell, or nothing for a refusal that no valid map explains.
+std::optional<std::string_view> undrawn_because(const roof_prepare_result& failure) {
+    const auto& finding = failure.reason();
+    if (failure.status() != roof_prepare_status::invalid || !finding)
+        return std::nullopt;
+    if (finding->detail.reason == refusal_reason::space_prism_outside_parent)
+        return " with a room past its ground";
+    if (finding->detail.reason == refusal_reason::space_occupied_overlap)
+        return " with rooms over each other";
     return std::nullopt;
 }
 
@@ -228,7 +265,8 @@ std::optional<comparison> compare_hidden_roofs(const open_map& map, const scoped
     if ((static_cast<unsigned>(scope.channels) & needed) != needed)
         return std::nullopt;
     const auto& product = whole.product();
-    const auto held = held_roofs(product, scope.draw);
+    const auto links = linked_rooms(product.roofs().intent);
+    const auto held = held_roofs(product, links, scope.draw);
     if (held.empty())
         return std::nullopt;
     const auto different = [](std::string text) { return comparison{outcome::difference, std::move(text)}; };
@@ -256,30 +294,36 @@ std::optional<comparison> compare_hidden_roofs(const open_map& map, const scoped
     const auto window = acquire_scene(map, narrow.generation_owner(), wide, whole_limits());
     if (!window.scene)
         return different("the window of the roof cells was refused");
-    const auto incomplete_rooms = [&] {
+    const auto whole_rooms_invalid = [&] {
         constexpr bool strict = true;
         return roof_evaluation_buffer::prepare({complete, product.roofs().intent, {unlimited, unlimited}, true, false},
                                                strict)
                    .status() == roof_prepare_status::invalid;
     };
+    std::set<std::string_view> drawn_roofs;
     roof_source by_whole(*expected.buffer);
     roof_source by_window(*own.buffer);
     for (const auto& row : held) {
         const auto scene = cell_of(map, *window.scene, *row.roof);
-        // A drawn cell also refuses a room that reaches beyond its ground, as some made houses do.
         const auto drawn = prepare_placement_roofs(scene, {unlimited, unlimited}, true);
-        if (const auto* failure = std::get_if<roof_prepare_result>(&drawn);
-            failure && (failure->status() != roof_prepare_status::invalid || !incomplete_rooms()))
-            return different("linked roof " + std::string(row.roof->id) + " is refused by its cell");
+        if (const auto* failure = std::get_if<roof_prepare_result>(&drawn)) {
+            const auto why = undrawn_because(*failure);
+            if (!why || !whole_rooms_invalid())
+                return different("linked roof " + std::string(row.roof->id) + " is refused by its cell");
+            seen.undrawn_cells.insert(std::string(row.roof->id).append(*why));
+        } else {
+            drawn_roofs.insert(row.roof->id);
+        }
         const auto cell = prepare_placement_roofs(scene, {unlimited, unlimited}, false);
         const auto* ready = std::get_if<placement_roof_product>(&cell);
         if (!ready)
             return different("linked roof " + std::string(row.roof->id) + " has no cell");
         roof_source by_cell(ready->evaluation);
-        if (auto difference = compare_roof(row, points_of(complete, row.linked.room), rectangle,
+        if (auto difference = compare_roof(row, links, points_of(complete, row.linked.room), rectangle,
                                            {by_whole, by_window, by_cell}, seen))
             return different(std::move(*difference));
     }
+    seen.drawn_cells = drawn_roofs.size();
     return std::nullopt;
 }
 

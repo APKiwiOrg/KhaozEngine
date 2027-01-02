@@ -5,7 +5,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <optional>
 #include <set>
 
@@ -20,6 +19,7 @@ enum class finding : std::uint8_t {
     unprepared_rooms,
     refused_scene,
     roof_from_beside,
+    undrawn_roof_cell,
     short_limit,
     corrupt_reference,
     building_wall,
@@ -41,7 +41,8 @@ class finding_groups {
   public:
     void observe(std::uint32_t seed, const comparison& answer, const scene_scope& scope);
     void report() const;
-    void require_none(std::initializer_list<finding> kinds) const;
+    void require_none(finding kind) const;
+    void require_only_accepted() const;
 
   private:
     struct group {

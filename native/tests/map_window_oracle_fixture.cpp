@@ -91,10 +91,16 @@ bool export_only() {
     return enabled;
 }
 
-void check_fully_equal(const comparison& answer) {
-    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+void check_nothing_refused(const comparison& answer) {
     CHECK_MESSAGE(answer.whole_problem.empty(),
                   "refused by both answers: " << answer.whole_problem << answer.description);
+    if (!answer.visible_roofs.empty())
+        MESSAGE("roof kept visible from beside the window: " << answer.visible_roofs);
+}
+
+void check_fully_equal(const comparison& answer) {
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+    check_nothing_refused(answer);
 }
 
 } // namespace map_window_oracle

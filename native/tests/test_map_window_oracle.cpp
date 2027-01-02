@@ -55,10 +55,12 @@ void check_map(const open_map& map, std::string_view assets, const window_case& 
     if (answer.cut.measured)
         MESSAGE(window.map << " drawn cut narrow=" << answer.cut.narrow_triangles
                            << " whole=" << answer.cut.whole_triangles);
-    if (answer.result == outcome::paint_outside || (answer.result == outcome::rim_only && allow_rim_only()))
+    if (answer.result == outcome::paint_outside || (answer.result == outcome::rim_only && allow_rim_only())) {
         MESSAGE(answer.description);
-    else
+        check_nothing_refused(answer);
+    } else {
         check_fully_equal(answer);
+    }
 }
 
 void compare_map(const std::filesystem::path& file, std::string_view assets, const window_case& window) {
@@ -110,8 +112,9 @@ auto accepted_documents() {
     return accepted;
 }
 
-// Together they compare every family, and one of them a window over a placed building and crossed floors without paint.
-constexpr std::array<std::uint32_t, 5> ordinary_mixes{58, 67, 94, 169, 233};
+// Together they compare every family. One has a window over a placed building and crossed floors without paint, and in
+// one the floors below a linked roof lie apart.
+constexpr std::array<std::uint32_t, 5> ordinary_mixes{67, 94, 169, 233, 247};
 // Borders nearer to zero than an exact number can be, and a plant over two floors of equal height.
 constexpr std::string_view rooms_on_tiny_cells = "rooms NotRepresentable";
 constexpr std::string_view ordinary_mix_refusals = "plants Ambiguous in 8, scene NotRepresentable in 4";
@@ -405,7 +408,7 @@ TEST_CASE("a difference outside requires a proof that only external building pai
                                            {.narrow = narrow_scene, .whole = whole_scene});
         CAPTURE(edge);
         CHECK_MESSAGE(answer.result == outcome::paint_outside, answer.description);
-        CHECK_MESSAGE(answer.whole_problem.empty(), answer.whole_problem);
+        check_nothing_refused(answer);
         if (edge == 1.5F) {
             CHECK(answer.paint.cut > 0);
             CHECK(answer.paint.rounded_plain > 0);
@@ -554,9 +557,10 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
     CHECK(tested > 0);
     if (!export_only()) {
         groups.report();
-        groups.require_none({finding::refused_answer});
+        groups.require_only_accepted();
         if (ordinary) {
-            groups.require_none({finding::unread_wall, finding::unread_wall_at_other_floor});
+            groups.require_none(finding::unread_wall);
+            groups.require_none(finding::undrawn_roof_cell);
             CHECK(shared_refusals(all_counts) == "");
         }
         if (const auto minimum = number_from_environment("KE_MAP_WINDOW_ORACLE_MIN_COMPARED_WINDOWS", 0); minimum != 0)
@@ -583,6 +587,7 @@ TEST_CASE("a turned building paint and plants agree two kilometres from the orig
                                        {.narrow = narrow_scene, .whole = whole_scene});
     report_compared(sample, answer.compared);
     CHECK_MESSAGE((answer.result == outcome::equal || answer.result == outcome::paint_outside), answer.description);
+    check_nothing_refused(answer);
     CHECK(answer.compared[compared_kind::plants] > 0);
     CHECK(answer.cut.narrow_triangles > 0);
     CHECK(answer.cut.whole_triangles > 0);
@@ -712,7 +717,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     if (export_samples)
         return;
     groups.report();
-    groups.require_none({finding::refused_answer});
+    groups.require_only_accepted();
     std::string missing_ingredients;
     std::string missing_pairs;
     compared_content total;
@@ -772,8 +777,9 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     MESSAGE("unseen ingredients:" << (missing_ingredients.empty() ? " none" : missing_ingredients));
     MESSAGE("unseen ingredient pairs:" << (missing_pairs.empty() ? " none" : missing_pairs));
     if (ordinary) {
-        groups.require_none({finding::unread_wall, finding::unread_wall_at_other_floor});
+        groups.require_none(finding::unread_wall);
         CHECK(shared_refusals(results) == ordinary_mix_refusals);
+        CHECK(total[compared_kind::drawn_roof_cells] > 0);
         CHECK_MESSAGE(missing_ingredients.empty(), "The ordinary mixes compare no" << missing_ingredients);
         CHECK_MESSAGE(house_over_crossed_floors, "No ordinary mix has a window over a building and crossed floors");
     }

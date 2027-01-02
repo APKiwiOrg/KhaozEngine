@@ -14,7 +14,7 @@ windows and uses complete geometry to prepare the foliage chunks selected for th
 | Links | Matched link records with an opening, a portal interval or owned geometry touching the physical window |
 | Paint | Rendered mesh parts first. When they differ, clip ground triangles to the exact window. Compare covered area by material and sample both blend and height on a grid |
 | Rooms and roofs | Point queries at the bounds, one float inward, and the midpoint on both axes, at five heights. Roof rows belong to placements in the draw rectangle |
-| Linked roofs | Whether a roof hides for somebody inside, at the edge of and beside each of its rooms, at three heights around the height of its link. The room can lie in another window than the roof |
+| Linked roofs | Whether a roof hides for somebody inside, at the edge of and beside each of its rooms, halfway up the room and at three heights around the height of its link. The room can lie in another window than the roof |
 | Placements, lights and markers | Ordered answers whose resolved positions lie in the draw rectangle. Seats include the selected support and resolved pose |
 | Water | Visible cells, their regions and exact triangles |
 | Paint floors of the map | The material of every ground face that lies under a raw paint cell |
@@ -68,16 +68,17 @@ slot crosses the window while its ground sits beside it, and whose wall or stair
 from another moved floor. The stair and wall cases at that boundary also run in the directed suite.
 The crossed-floor sweep and mixes containing it can count one #2585 omission in a window when both answers lack a wall or
 stairs that the map itself stores, the narrow view never read the patch of the record, and no record in a read patch names
-that floor. Two groups are accepted and counted apart. "Wall over no ground" has no floor or ceiling cell at its real box.
-"Wall or stairs of the map at ground of another floor only" has such a cell, and none of the floor of its lines. A wall with
-a cell of the floor of its lines stays red, and so do stairs over no ground. What a placed building loses is red in a group
+that floor. Two groups are counted apart. "Wall over no ground" has no floor or ceiling cell at its real box. A longer sweep
+accepts it. "Wall or stairs of the map at ground of another floor only" has such a cell, and none of the floor of its lines.
+No made map gives it, so every sweep asks for zero and only the saved maps in `solid/` show it. A wall with a cell of the
+floor of its lines stays red, and so do stairs over no ground. What a placed building loses is red in a group
 of its own, because a window finds a building by the box around its floors, rooms, objects and lights, and not by its
 lines (#2603). The other answer checks still apply to that window.
 
 `--test-suite=map_window_oracle_long_fractions` has the only far rings and grids on cells with a long fraction, such as
 0.33333333 m or five nanometres. The edge of such a patch can lie less than 0.1 mm beside a multiple of 128 m, and the
-quotient of that edge and the cell size then has more digits than an exact number holds. No map of the family sweep or
-of the mixes has such cells, so a fault there is never one of long fractions. Four windows at each such edge have
+quotient of that edge and the cell size then has more digits than an exact number holds. The family sweep and the mixes
+make no such cells. Four windows at each such edge have
 borders 0.0000001 m beside the multiple.
 A refusal that both answers share is a fault there, with two exceptions. The windows of its three grids also ask for a
 border at the float next to zero. No exact number holds a border closer to zero than 2^-62 m, so both answers have to
@@ -93,19 +94,21 @@ missing, invalid or corrupt answers fail the comparison.
 
 What both answers refuse isn't compared, so it never counts as equal. It is counted with its reason, and the other answers of
 the window are still compared. A named case accepts no such refusal, unless it asks for exactly that one. The ordinary sweeps
-ask for the exact number of windows of each refusal, which is none for the single families.
+ask for the exact number of windows of each refusal, which is none for the single families. A window whose plant chunks are
+refused for several reasons counts once for each of them. A chunk inside the draw box that the window does not plan is a
+fault, also when the whole map refuses it.
 
 | Refused by both | Why a valid map gives it |
 |---|---|
 | Plants `Ambiguous` | Two floors of the same height lie over each other, so no one floor carries the plant. A mix lays its maps over each other |
 | Plants `Unavailable` | A room lies outside of its parent room (#2620) |
-| Rooms `NotRepresentable` | The floor of the room has cells of five nanometres (#2638). Accepted in exactly 7 windows, one of `fine-ring.json` and six of `seed-long-fraction-21.json` |
+| Rooms `NotRepresentable` | The floor of the room has cells of five nanometres (#2638). Two cases ask for it, in one window of `fine-ring.json` and in six of `seed-long-fraction-21.json`. Every sweep asks for zero, however long it runs |
 | Scene `NotRepresentable` | A border of the window lies closer to zero than an exact number can |
 | Anything else, such as terrain | No made map gives it, so it is red in every sweep |
 
 A limit that only the narrow window meets is counted and listed when a side of the window is longer than 200 m.
 Up to 200 m in both directions it fails the comparison.
-Both sweeps end with one line for each group of findings, with its windows, its seeds and whether it is accepted. What both
+Both sweeps end with one line for each group of findings, with its windows, its seeds and whether it is accepted. A group that is not accepted has to be empty. What both
 answers refuse has groups by its reason there. The last lines give the amount of each kind of content that was compared.
 When matching refusals leave both acquired views intact, the sweep
 continues comparing the other requested answers and marks that window as partly compared.
@@ -128,7 +131,7 @@ answer comparison.
 | Paint floors of the map | The cells of every paint floor without a transform are laid on its floor, also when that floor is moved. Each ground face in the window under such a cell needs its material in both answers. Paint that buildings bring is compared in the drawn mesh only. |
 | Other placements | The complete layout supplies their posed locations independently of the scoped product. |
 | Roofs | The whole intent supplies the IDs of roofs whose placements are visible. Require those IDs in both evaluated answers. |
-| Linked roofs | The raw rings of the whole map give the rooms, and the raw view of the whole map says where the roof hides. |
+| Linked roofs | The raw rings of the whole map give the places to ask, and its raw view says in which room somebody stands there. The roof links of the map then decide, without the code that evaluates roofs: a roof hides while a link names that room, itself or through a roof group, and the observer is below the height of the link. Every room of a group counts. A room inside a linked room hides the roof only when a link names it too. |
 | Water | The geometry of every body is compiled from the raw view. For each room, the area that it wets inside the window has to be exactly the area of the returned cells, in both answers and both ways. The surface of a lake runs on under higher ground beside it, where nobody sees it and nobody gets wet, so that area counts as returned and not as a fault. |
 | Plants | The whole generator receives the complete authored floor, terrain and room view directly at each chunk's support scope. Compare emitted instances, including chunks the narrow plan omitted. |
 | Drawn ground | Raw present cells with positive area require their patch and canonical faces. The mesh must cover the drawable material area of each of those faces. |
@@ -151,7 +154,7 @@ area beyond the rounding bound from its local vertex coordinates.
 
 The full family sweep and strict mixed sweep require a positive count of matched rooms, roofs, walls,
 links, plants, seats, lights, markers, water bodies, still and moved paint floors, hidden roofs, roofs hidden from beside
-the window, and drawn triangles. These counts come from actual
+the window, drawn cells of linked roofs, and drawn triangles. These counts come from actual
 comparison inside the window. Retained records, refusals and limited windows give no coverage.
 The family report names kinds a family does not exercise. The fixed list applies to the complete
 sweep independently of those declarations.
@@ -212,9 +215,21 @@ The window that holds a roof says whether it hides, also for somebody in a room 
 
 Three windows that show #2637 are red until it is repaired and run on request with
 `--test-suite=map_window_oracle_roofs_from_beside`. A cell is a kilometre wide and can meet the normal patch limit, as it
-does in C#, so the cells are asked with raised limits. To be drawn, a cell also needs rooms that lie wholly on the ground of
-their parents. Some made houses reach beyond it. Their cells may refuse that only when the whole map refuses it too, and
-their answers are compared without that rule.
+does in C# (#2550), so the cells are asked with raised limits.
+
+To be drawn, a cell also needs every room in it to lie wholly on the ground of its parent, and no two rooms in the same place.
+The map editor checks both on every change, and saving a map does not (#2620). One such room keeps every merged roof of
+its cell from being drawn, and with it the whole window. C# refuses the same cells for the same reason. The made maps give two
+reasons for it, and both are counted in a group of their own, with the roof and its reason once for each map:
+
+| Reason | Where it comes from |
+|---|---|
+| A room past its ground | One of three made houses is scaled until its room reaches 4 cm past the ground of the map. The side room of a split ceiling reaches past its yard, which matters in a mix with a roof |
+| Rooms over each other | A mix lays several maps over each other |
+
+Such a refusal is accepted only when the whole map refuses its rooms too. The roof is then still compared, without the rule.
+Cells that are drawn have a count of their own, which has to be positive in the full sweeps, in the ordinary mixes and in every
+named window over a linked roof. The ordinary single maps have no cell that is refused.
 
 Product CI runs `worlddata.MapWindowOracle`, `worlddata.MapWindowOracleSeeds`,
 the mixed sweep and focused plant and paint cases. For a longer run on a
@@ -263,7 +278,8 @@ separated. Only maps listed in the C# receipt contribute pair coverage. The host
 makes gaps and rejected maps fail the run.
 
 The ordinary run compares the fixed seeds of `ordinary_mixes`. Together they hold every family, and one of them has a
-window over a placed building and crossed floors. A family that none of them compares makes the run red, so choose the
+window over a placed building and crossed floors. In another one the floors below a linked roof lie apart, so its cells are
+drawn. A family that none of them compares makes the run red, so choose the
 seeds again after a new family, which changes what each seed holds. Every mix prints its families, also with
 `KE_MAP_WINDOW_ORACLE_EXPORT_ONLY=1`. `KE_MAP_WINDOW_ORACLE_MIX_SEEDS` takes a row of seeds instead of the list.
 

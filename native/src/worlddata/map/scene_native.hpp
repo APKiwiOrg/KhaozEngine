@@ -1,5 +1,7 @@
 #pragma once
 
+#include "effective_source_input.hpp"
+#include "membership_coordinates.hpp"
 #include "scene_acquisition_admission.hpp"
 #include "scoped_acquisition.hpp"
 
@@ -14,6 +16,8 @@
 namespace khaoz::worlddata::map {
 
 class scene_dependency_store;
+struct scene_built_footprint;
+struct scene_native_rows;
 
 struct scene_native_limits {
     space_query_limits query;
@@ -23,6 +27,19 @@ struct scene_native_limits {
 struct scene_native_work {
     std::int32_t patch_scopes = 0;
     std::uint64_t queries_opened = 0;
+};
+
+/// The ground that the windows of a scene lie over.
+struct scene_native_ground {
+    std::span<const membership_rect> windows{};
+    /// Windows of plants find patches by their place. All others know the patches that they find before.
+    bool placed = false;
+    /// Holds the poses. Needed with any window.
+    const scene_native_rows* rows = nullptr;
+    /// The surfaces that the windows know, also without a patch.
+    std::span<const std::string_view> declared{};
+    /// The footprints of buildings that end at ground of the map.
+    std::span<const scene_built_footprint* const> built{};
 };
 
 enum class scene_native_status : std::uint8_t { incomplete, missing, corrupt, capacity_exceeded, not_representable };
@@ -36,6 +53,8 @@ struct scene_native_patch {
     std::shared_ptr<const scene_acquisition_admission::retention> ownership;
     std::shared_ptr<const surface_patch> payload;
     std::string digest;
+    /// The records that count, when no window has held all of them. The names stand in the payload.
+    std::optional<held_record_ids> held{};
 };
 
 struct scene_native_input {
@@ -54,6 +73,7 @@ using scene_native_result = std::variant<scene_native_input, scene_native_failur
                                                        const scene_native_limits& limits, scene_native_work& work,
                                                        scene_acquisition_admission* shared = nullptr,
                                                        scene_acquisition_admission::workspace* workspace = nullptr,
-                                                       scene_dependency_store* dependencies = nullptr) noexcept;
+                                                       scene_dependency_store* dependencies = nullptr,
+                                                       const scene_native_ground& ground = {}) noexcept;
 
 } // namespace khaoz::worlddata::map

@@ -144,7 +144,7 @@ public sealed class SpaceMembershipTests
         var f = MixedResolutionFixtures.SixtyFourthUnderMetre();
         Assert.Empty(MapSpaceCoverageValidator.Validate(f.View));
         Assert.Contains(MapSpaceCoverageValidator.Validate(f.View, new MapRefinementLimits(MaxPairChecks: 16383)), x => x.Contains("refinement capacity"));
-        Assert.Contains(MapSpaceCoverageValidator.Validate(MapScopedSurfaces.CompleteView(AcquisitionBoundFixtures.AdversarialUnits().Surfaces)),
+        Assert.Contains(MapSpaceCoverageValidator.Validate(MapScopedSurfaces.CompleteView(AcquisitionBoundFixtures.RangePastExactValues().Surfaces)),
             x => x.Contains("not representable") && x.Contains("strange-cells"));
     }
     [Fact]

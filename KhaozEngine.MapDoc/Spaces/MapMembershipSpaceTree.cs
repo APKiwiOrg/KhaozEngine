@@ -102,8 +102,7 @@ internal sealed class MapMembershipSpaceTree
         var anchors = new Dictionary<string, MapPatchKey>(StringComparer.Ordinal);
         foreach (var read in view.Witness.Present)
         {
-            if (!view.TryAcquiredPatch(read.Key, out var patch, out _) || patch is null) continue;
-            foreach (var record in patch.Records)
+            foreach (var record in view.BorrowRecordsIn(read.Key))
             {
                 if (record is not MapSpaceDoc space) continue;
                 anchors.Add(space.Id, read.Key);

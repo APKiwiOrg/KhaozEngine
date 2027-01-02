@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Spaces;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
@@ -308,7 +309,9 @@ internal static class MapPrefabChildRuleCases
         yield return Asset("parent-placeholder-in-opening", link);
         yield return Asset("implicit-owner-empty-component", basis["m"], surface: owner + "/" + resource + "//floor");
         yield return Asset("implicit-owner-suppressed", basis["m"], suppressed: true);
-        yield return Asset("implicit-owner-record-pose", basis["m"]);
+        var outdoors = basis["m"].DeepClone().AsObject();
+        outdoors["value"]!["kind"] = (int)MapSpaceKind.Exterior;
+        yield return Asset("implicit-owner-record-pose", outdoors);
 
         Row Asset(string name, JsonObject record, string surface = implicitSurface, bool suppressed = false)
         {
@@ -365,5 +368,35 @@ internal static class MapPrefabChildRuleCases
             if ((string?)child["type"] is "Placement" or "Storey")
                 yield return Make("scene/rooms/" + (string?)child["key"]!["key"], child);
         }
+        house["id"] = "trace";
+        var deck = house["children"]!.AsArray().Single(c => (string?)c!["type"] == "Surface")!;
+        foreach (string slot in new[] { "-1", "1" })
+        {
+            var patches = deck["patches"]!.AsArray();
+            var (patch, reference) = (patches[0]!.DeepClone(), deck["references"]![0]!.DeepClone());
+            patch["key"]!["slotX"] = slot;
+            reference["path"] = $"/patches/{patches.Count}/key/surfaceId";
+            patches.Add(patch);
+            deck["references"]!.AsArray().Add(reference);
+        }
+        var children = house["children"]!.AsArray();
+        var twin = children.Single(c => (string?)c!["key"]!["key"] == "lower")!.DeepClone();
+        twin["key"]!["key"] = "lower-twin";
+        twin["value"]!["id"] = "lower-twin";
+        twin["value"]!["aliasOf"] = new JsonObject { ["id"] = "lower", ["anchor"] = twin["anchor"]!.DeepClone() };
+        foreach (var (at, path, kind, id) in new[] { (1, "anchor/surfaceId", "Surface", "deck"), (2, "id", "Record", "lower") })
+            twin["references"]!.AsArray().Insert(at, new JsonObject { ["path"] = "/value/aliasOf/" + path, ["target"] = new JsonObject { ["scope"] = "Local", ["kind"] = kind, ["id"] = id } });
+        children.Insert(children.IndexOf(Ring(house)) + 1, twin);
+        yield return new("building/rooms-with-their-rings", "asset", "-", house.ToJsonString());
+        JsonNode Ring(JsonNode building) => building["children"]!.AsArray().Single(c => (string?)c!["key"]!["key"] == "lower-domain")!;
+        foreach (string slot in new[] { "-1", "1" })
+        {
+            var parted = house.DeepClone();
+            Ring(parted)["anchor"]!["slotX"] = slot;
+            yield return new("building/ring-in-patch" + slot, "asset", "-", parted.ToJsonString());
+        }
+        var ringless = house.DeepClone();
+        ringless["children"]!.AsArray().Remove(Ring(ringless));
+        yield return new("building/room-without-ring", "asset", "-", ringless.ToJsonString());
     }
 }

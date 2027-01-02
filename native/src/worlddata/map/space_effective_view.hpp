@@ -42,7 +42,7 @@ struct space_query_limits {
     std::int32_t candidate_patches = 256;
     std::int32_t inspected_faces = 4096;
     std::int32_t support_intersections = 64;
-    std::int32_t page_reads = 32;
+    std::int32_t page_reads = 128;
     std::int32_t record_reads = 64;
     std::int32_t record_depth = 8;
     std::optional<space_refinement_limits> refinement;
@@ -143,6 +143,8 @@ struct space_patch_read {
     surface_patch_status status;
     const surface_patch* payload = nullptr;
     std::string_view digest;
+    /// The window does not meet the patch. It gives heights and paint, and only the records that the window lists.
+    bool aside = false;
 };
 
 struct space_empty_range {
@@ -232,6 +234,8 @@ struct map_effective_view {
     /// True when the complete acquisition of a role without a limit of height or space never read a patch at the key.
     [[nodiscard]] bool has_no_patch_in_window(patch_key_view key, std::uint8_t role) const noexcept;
     [[nodiscard]] space_lookup_record record(record_ref reference) const noexcept;
+    /// True when the window holds this record of a read patch.
+    [[nodiscard]] bool holds(const space_patch_read& read, std::string_view record_id) const noexcept;
 };
 
 /// The ranks of the surfaces of a view by id, the first of equal ids in front.

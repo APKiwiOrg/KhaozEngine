@@ -6,6 +6,7 @@
 #include "membership_byte_sizes.hpp"
 #include "normal_form.hpp"
 #include "refusal_error.hpp"
+#include "room_rings.hpp"
 #include "root_surfaces.hpp"
 #include "surface_ranges.hpp"
 
@@ -127,7 +128,7 @@ std::string_view acquisition_facts::text(std::string_view value) {
 
 std::uint64_t acquisition_facts::retained_bytes() const noexcept {
     namespace charge = membership_byte_sizes;
-    constexpr std::uint64_t surface_row = 240, read_row = 64, record_row = 128, empty_row = 64, unavailable_row = 64;
+    constexpr std::uint64_t surface_row = 240, read_row = 72, record_row = 128, empty_row = 64, unavailable_row = 64;
     static_assert(sizeof(space_empty_range) <= empty_row && sizeof(space_unavailable) <= unavailable_row);
     static_assert(sizeof(effective_surface) <= surface_row && sizeof(space_patch_read) <= read_row &&
                   sizeof(space_record_read) <= record_row);
@@ -201,11 +202,11 @@ void acquisition_facts::read(patch_answer answer, bool digest_vouched) {
     validate_read(answer, digest_vouched);
     if (answer.patch) {
         for (const auto& record : answer.patch->data().records) {
-            if (!record_ids_.try_emplace(record.id, anchor).second)
+            if (!record_ids_.try_emplace(record.id, record_row{anchor, &record, false}).second)
                 reject(refusal(reason::identity_duplicate).patch(anchor).record_id(record.id).field_path("Id"));
-            if (auto* footprint = std::get_if<space_footprint>(&record.value))
-                footprints_.emplace(record.id, footprint);
         }
+        if (const auto parted = parted_room_ring(anchor, answer.patch->data().records))
+            reject(*parted);
     }
     if (answer.status == surface_patch_status::known_empty) {
         surface_slot_rect rect{};
@@ -214,7 +215,22 @@ void acquisition_facts::read(patch_answer answer, bool digest_vouched) {
     } else if (answer.status != surface_patch_status::present) {
         unavailable("patch", anchor, answer.status);
     }
-    reads_.emplace(anchor, std::move(answer));
+    reads_.emplace(anchor, acquired_patch{std::move(answer)});
+}
+
+bool acquisition_facts::give(record_ref value) {
+    const auto at = record_ids_.find(value.id);
+    if (at == record_ids_.end() || at->second.anchor != value.anchor || at->second.held)
+        return false;
+    at->second.held = true;
+    if (const auto* footprint = std::get_if<space_footprint>(&at->second.record->value))
+        footprints_.emplace(at->first, footprint);
+    return true;
+}
+
+void acquisition_facts::set_aside(patch_key_view anchor, bool aside) {
+    if (const auto at = reads_.find(anchor); at != reads_.end())
+        at->second.aside = aside;
 }
 
 void acquisition_facts::empty(std::string_view id, surface_slot_rect slots) {
@@ -227,14 +243,24 @@ void acquisition_facts::unavailable(std::string_view what, patch_key_view anchor
     unavailable_.insert({text(what), key(anchor), status});
 }
 
-const patch_answer* acquisition_facts::read_at(patch_key_view anchor) const noexcept {
+const acquired_patch* acquisition_facts::read_at(patch_key_view anchor) const noexcept {
     const auto at = reads_.find(anchor);
     return at == reads_.end() ? nullptr : &at->second;
 }
 
-bool acquisition_facts::has_record(record_ref value) const noexcept {
+const acquisition_facts::record_row* acquisition_facts::row_of(record_ref value) const noexcept {
     const auto at = record_ids_.find(value.id);
-    return at != record_ids_.end() && at->second == value.anchor;
+    return at != record_ids_.end() && at->second.anchor == value.anchor ? &at->second : nullptr;
+}
+
+bool acquisition_facts::has_record(record_ref value) const noexcept {
+    const auto* row = row_of(value);
+    return row && row->held;
+}
+
+const topology_record* acquisition_facts::stored(record_ref value) const noexcept {
+    const auto* row = row_of(value);
+    return row ? row->record : nullptr;
 }
 
 bool acquisition_facts::empty_order::operator()(const space_empty_range& a, const space_empty_range& b) const noexcept {
@@ -291,14 +317,16 @@ void acquisition_facts::publish(map_effective_view& view, const acquisition_wind
     read_rows_.reserve(reads_.size());
     patch_owners_.reserve(reads_.size());
     for (auto& [anchor, answer] : reads_) {
-        read_rows_.push_back({anchor, answer.status, answer.patch.get(), text(answer.semantic_sha256)});
+        read_rows_.push_back({anchor, answer.status, answer.patch.get(), text(answer.semantic_sha256), answer.aside});
         patch_owners_.push_back(std::move(answer.patch));
     }
     empty_rows_.assign(empty_.begin(), empty_.end());
     unavailable_rows_.assign(unavailable_.begin(), unavailable_.end());
-    record_rows_.reserve(record_ids_.size());
-    for (const auto& [id, anchor] : record_ids_)
-        record_rows_.push_back({{id, anchor}, window.record_pose(id)});
+    record_rows_.reserve(static_cast<std::size_t>(
+        std::ranges::count_if(record_ids_, [](const auto& entry) { return entry.second.held; })));
+    for (const auto& [id, row] : record_ids_)
+        if (row.held)
+            record_rows_.push_back({{id, row.anchor}, window.record_pose(id)});
     std::ranges::sort(record_rows_, acquisition_record_order{}, &space_record_read::reference);
     surfaces_.clear();
     reads_.clear();

@@ -47,7 +47,7 @@ internal static class MapScenesQueries
             "cave" => (0f, 0f, 1f, 1f, new[] { -17f, 6f, 11.5f }, new Vector3[] { new(4, 8.5f, 3), new(2, 8.5f, 3), new(3, 0, 5) }),
             "river" => (-4f, -4f, 1f, 1f, new[] { -1f, -.25f, .5f }, new Vector3[] { new(1.75f, 0, 0), new(0, -.5f, 0) }),
             "rooms" => (-4f, -4f, 1f, 1f, new[] { .5f, 2f, 3.5f }, new Vector3[] { new(-.5f, 2, 0), new(2.5f, 2, 1) }),
-            "shore" => (-4f, -4f, 1f, 1f, new[] { -.25f, 1.25f, 3.5f }, new Vector3[] { new(1.75f, 0, 0), new(2, 1, 2) }),
+            "ledge" or "shore" => (-4f, -4f, 1f, 1f, new[] { -.25f, 1.25f, 3.5f }, new Vector3[] { new(1.75f, 0, 0), new(2, 1, 2) }),
             "stacked" => (0f, -4f, 1.5f, .5f, new[] { -35f, -26f, -1f }, new Vector3[] { new(7, -25, -2), new(7, -35, -2), new(7, -1, -2) }),
             "yard" => (-4f, -32f, 5.5f, 4f, new[] { -6f, .5f, 3.5f }, new Vector3[] { new(-2, 0, -2), new(3, .5f, -4), new(37, -4, -21) }),
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),

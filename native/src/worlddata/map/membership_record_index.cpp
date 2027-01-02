@@ -20,7 +20,10 @@ std::optional<std::size_t> reserve_record_index(const map_effective_view& view, 
     for (const auto& read : view.reads) {
         if (read.status != surface_patch_status::present || read.payload == nullptr)
             continue;
-        const auto size = read.payload->data().records.size();
+        const auto records = read.payload->data().records;
+        const auto size = read.aside ? static_cast<std::size_t>(std::ranges::count_if(
+                                           records, [&](const auto& row) { return view.holds(read, row.id); }))
+                                     : records.size();
         if (!reserve_membership_bytes(size, membership_byte_sizes::indexed_record, bytes, refusal))
             return std::nullopt;
         patch_records += size;
@@ -70,7 +73,8 @@ membership_record_index::build_records(const map_effective_view& view, std::size
             continue;
         const auto start = index.by_reference_.size();
         for (const auto& record : read.payload->data().records)
-            index.by_reference_.push_back({read.key, &record});
+            if (view.holds(read, record.id))
+                index.by_reference_.push_back({read.key, &record});
         std::ranges::sort(std::span{index.by_reference_}.subspan(start), [](const auto& a, const auto& b) {
             const auto order = ordinal_compare(a.record->id, b.record->id);
             return order != 0 ? order < 0 : a.record < b.record;

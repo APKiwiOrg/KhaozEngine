@@ -38,6 +38,9 @@ struct scene_native_rows {
     std::map<std::string_view, patch_key_view, ordinal_less> records;
     std::map<std::string_view, std::vector<const surface_index_entry*>, ordinal_less> by_surface;
     std::map<scene_dependency_key, const standalone_transform*, scene_key_less> poses;
+    /// The widest reach of a floor.
+    double search_reach = 0;
+    bool posed_floors = false;
 };
 
 namespace foliage {

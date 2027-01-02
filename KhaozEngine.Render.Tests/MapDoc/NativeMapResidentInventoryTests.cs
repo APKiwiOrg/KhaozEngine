@@ -140,7 +140,10 @@ public sealed class NativeMapResidentInventoryTests
         var floor = doc.Surfaces.Patches[new("wet-floor", -1, -1)];
         floor.CellMinZ = 48;
         int room = floor.Records.FindIndex(record => record is MapSpaceDoc);
-        floor.Records[room] = ((MapSpaceDoc)floor.Records[room]) with { Kind = MapSpaceKind.Room };
+        var around = new MapRecordRef("around", floor.Key);
+        floor.Records[room] = ((MapSpaceDoc)floor.Records[room]) with { Kind = MapSpaceKind.Room, Parent = around };
+        floor.Records.AddRange([new MapSpaceDoc(around.Id, MapSpaceKind.Exterior, null, null, [], [], [], []),
+            new MapPrismDomain("wet-ring", 1, new("wet-space", floor.Key), around, "", "wet-storey", new(MapLatticeFrame.ImportedMetreCentimetre, [new(-2, -16, 0, -14)], []), -1, 3)]);
         int footprint = floor.Records.FindIndex(record => record is MapSpaceFootprint);
         floor.Records[footprint] = ((MapSpaceFootprint)floor.Records[footprint]) with
         { SlotCells = [48 * 64 + 62, 48 * 64 + 63, 49 * 64 + 62, 49 * 64 + 63] };
@@ -157,7 +160,7 @@ public sealed class NativeMapResidentInventoryTests
         doc.BuildingIntent = new(1, [new("roof-room", World(MapPrefabChildKind.Placement, "roof"),
             [World(MapPrefabChildKind.Record, "wet-space")], [], 3)], [], [], [])
         {
-            Roofs = [World(MapPrefabChildKind.Placement, "roof")]
+            Roofs = [World(MapPrefabChildKind.Placement, "roof")], Storeys = [new(1, "wet-storey", "Wet", null)],
         };
         return fixture;
 

@@ -97,7 +97,7 @@ internal sealed class MapSurfaceIncidence
                 }
                 break;
             case MapVerticalLink link:
-                foreach (MapRecordRef reference in link.GeometryOwners.Concat(link.Openings).Concat(link.Portals))
+                foreach (MapRecordRef reference in MapSurfaceReferences.Carriers(link))
                     if (set.TryGetRecord(reference, out MapTopologyRecord? target))
                         foreach (Shape shape in Geometry(set, frames, target!, visiting)) yield return shape;
                 break;

@@ -8,6 +8,7 @@ using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Tests.MapDoc.Storage;
 using Xunit;
 using ScopeText = KhaozEngine.Tests.WorldData.MapReading.MapSurfaceSessionTraceTests.ScopeText;
 
@@ -16,6 +17,12 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapScopedAcquisitionTraceTests
 {
     static readonly string[] Names = ["dense", "cave", "river", "rooms", "shore", "stacked"];
+    static readonly Dictionary<string, Func<string>> Written = new()
+    {
+        ["ground"] = () => MapSurfaceIncidenceCase.Text(WindowGroundFixtures.Document()),
+        ["parted"] = () => MapSurfaceIncidenceCase.Text(WindowGroundFixtures.Document(WindowGroundFixtures.Parted())),
+        ["smallest"] = () => MapSurfaceIncidenceCase.Text(WindowGroundFixtures.Document(WindowGroundFixtures.SmallestCells())),
+    };
     static readonly string[] Assets = [new('a', 64), new('0', 64), new('a', 64)];
 
     [Fact]
@@ -36,6 +43,9 @@ public sealed class MapScopedAcquisitionTraceTests
                 folders.Add(name, files);
                 MapSurfaceSessionFolder.Restore(Path.Combine(work, name), files);
             }
+            foreach (var (name, text) in Written)
+                if (Environment.GetEnvironmentVariable("KE_MAP_ACQUISITION_UPDATE") is { } output) File.WriteAllText(Path.Combine(output, $"window-{name}.json"), text());
+                else Assert.Equal(File.ReadAllText(MapPageTrace.Fixture($"window-{name}.json")), text());
             Compare("acquisition-directed.tsv", Directed(), folders, work);
             Compare("acquisition-seeds.tsv", Seeded(), folders, work);
         }
@@ -61,6 +71,12 @@ public sealed class MapScopedAcquisitionTraceTests
         var overlap = new ScopeText([0, 0], [-1, -1, 17, 17], null, null, [0], null, [3, 4096, 64, 32, 64, 8], null);
         yield return new("stacked-bound-overlap", "stacked-file", overlap);
         yield return new("stacked-bound-capacity", "stacked-file", overlap with { Limits = [2, 4096, 64, 32, 64, 8] });
+        foreach (var (name, x, reads, depth) in new[] { ("west", -0.25f, 64, 8), ("middle", 400.75f, 64, 8), ("far", 1280.75f, 64, 8), ("few-reads", -0.25f, 1, 8), ("no-depth", -0.25f, 64, 0) })
+            yield return new("ground-" + name, "ground-file", new([0, 0], [x, -0.25f, x + 0.5f, 0.75f], null, null, [0], null, [256, 4096, 64, 32, reads, depth], null));
+        yield return new("ground-filtered", "ground-file", new([0, 0], [2560.25f, 0.25f, 2562.75f, 0.75f], null, null, [0], null, [256, 4096, 64, 32, 64, 8], null));
+        foreach (var (name, x) in new[] { ("neither", 0.25f), ("room", 258.25f), ("ring", 513.25f) })
+            yield return new("parted-" + name, "parted-file", new([0, 0], [x, 0.25f, x + 0.5f, 0.75f], null, null, [0], null, [256, 4096, 64, 32, 64, 8], null));
+        yield return new("smallest-cells", "smallest-file", new([0, 0], [5.25f, 0.25f, 5.75f, 0.75f], null, null, [1], null, [256, 4096, 64, 32, 64, 8], null));
         int index = 0;
         foreach (string row in File.ReadLines(MapPageTrace.Fixture("session-questions.tsv")).Take(10))
         {
@@ -131,7 +147,7 @@ public sealed class MapScopedAcquisitionTraceTests
     {
         if (!map.EndsWith("-file", StringComparison.Ordinal)) return MapStoredSurfaceSource.Open(folder);
         string name = map[..^5];
-        return MapDocumentSurfaceSource.Capture(name == "dense"
+        return MapDocumentSurfaceSource.Capture(Written.TryGetValue(name, out var written) ? MapDocumentFile.LoadText(written()) : name == "dense"
             ? MapDocumentFile.LoadText(MapSurfaceIncidenceCase.Text(MapSurfaceSessionFolder.Dense()))
             : MapDocumentFile.Load(MapPageTrace.Fixture($"maps/{name}/whole.json")));
     }

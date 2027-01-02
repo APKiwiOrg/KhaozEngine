@@ -57,9 +57,9 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
     public IMapSurfaceAcquisitionSession OpenAcquisition(MapSurfaceScope scope) => new Acquisition(this, scope);
 
     sealed partial class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations,
-        IMapDigestedPayloadSession
+        IMapDigestedPayloadSession, IMapPlacedSession
     {
-        sealed record Part(IMapSurfaceAcquisitionSession Session, IReadOnlySet<string> Ids);
+        sealed record Part(IMapSurfaceAcquisitionSession Session, IReadOnlySet<string> Ids, MapSurfaceScope Scope);
         readonly MapComposedSurfaceSource _source;
         readonly MapSurfaceScope _scope;
         readonly List<Part> _parts = new();
@@ -88,7 +88,7 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
                     { SourceType = source._native.GetType() };
                 foreach (var group in groups)
                 {
-                    var request = group.Key is { } pose ? LocalScope(scope, pose) : scope;
+                    var request = NativeScope(scope, group.Key);
                     var ids = group.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
                     var discovery = scope.DiscoverySurfaces is { } selected
                         ? ids.Where(selected.Contains).ToHashSet(StringComparer.Ordinal) : ids;
@@ -110,7 +110,7 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
                         session.Dispose();
                         throw refusal;
                     }
-                    _parts.Add(new(session, ids));
+                    _parts.Add(new(session, ids, request));
                     // Several parts share one ceiling only while every native session reports its work before doing it.
                     _unobservable = Unobservable(session, pages: groups.Length > 1, work: groups.Length > 1 || generated);
                     if (_unobservable is not null) break;
@@ -127,11 +127,23 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
                 if (generated)
                 {
                     var session = source._generated.OpenAcquisition(scope with { SharedBudget = budget });
-                    _parts.Add(new(session, source._generated.Surfaces.Select(s => s.Id).ToHashSet(StringComparer.Ordinal)));
+                    _parts.Add(new(session, source._generated.Surfaces.Select(s => s.Id).ToHashSet(StringComparer.Ordinal), scope));
                     Observe(session, ref pageOpaque, ref workOpaque);
                 }
             }
             catch { Dispose(); throw; }
+        }
+        public bool Meets(MapSurfacePatch patch)
+        {
+            var part = Owner(patch.Key.SurfaceId)!;
+            return part.Session is IMapPlacedSession placed ? placed.Meets(patch)
+                : MapSurfaceRanges.Meets(part.Scope.WorldRectangle(), _source.EffectiveContext.Surface(patch.Key.SurfaceId).Frame, patch);
+        }
+        public IReadOnlyList<MapRecordRef> Over(MapExactRect window)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_unobservable is not null) throw new MapSurfaceCapacityException(_unobservable);
+            return [.. _parts.Where(p => p.Session is IMapPlacedSession).SelectMany(p => ((IMapPlacedSession)p.Session).Over(window).Where(r => p.Ids.Contains(r.Anchor.SurfaceId)))];
         }
         Part? Owner(string id) => _parts.FirstOrDefault(p => p.Ids.Contains(id));
         public bool TryGetSurface(string id, out MapSurfaceRef? surface)
@@ -211,6 +223,22 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
             }
         }
     }
+
+    /// <summary>The window that the search opens over a native surface which stands under <paramref name="pose"/>.</summary>
+    internal static MapSurfaceScope NativeScope(MapSurfaceScope scope, MapEffectiveTransform? pose) => pose is { } stands ? LocalScope(scope, stands) : scope;
+
+    /// <summary>How far beside a window the search can find a patch of one floor, in metres of the world. On a floor with a pose half of the longer side of the window comes on top, because the search takes the box of the turned window.</summary>
+    internal static double Reach(double cellMetres, double scale, double farthestCell)
+    {
+        // MapSurfaceRanges.Cells looks up to two cells beside the window, which is less than three to the side of a turned floor.
+        double cell = cellMetres * scale;
+        // LocalScope takes the window to the nearest float and one further. In both directions of a turned floor that is less than four steps,
+        // and a step is at most 2^-23 of the number. The metre covers the doubles of a pose. Without a pose farthestCell is 0.
+        return Math.Max(1, 4 * farthestCell * cell / (1 << 23)) + 3 * cell;
+    }
+
+    /// <summary>The largest cell number of a patch.</summary>
+    internal static double Farthest(MapCellRect cells) => new[] { cells.MinX, cells.MinZ, cells.MaxXExclusive, cells.MaxZExclusive }.Max(c => Math.Abs((double)c));
 
     static MapSurfaceScope LocalScope(MapSurfaceScope scope, MapEffectiveTransform pose)
     {

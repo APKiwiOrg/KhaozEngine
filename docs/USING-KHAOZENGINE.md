@@ -14567,7 +14567,9 @@ with the endpoint or measured count. Vertical-link findings retain forbidden geo
 and type, or `SpaceLinkMembershipMismatch` with either endpoint and its actual and expected count.
 Prism versions use `SchemaPayloadVersionUnsupported`, a missing Room uses `ReferenceMissing`, a
 non-Room uses `ReferenceKindMismatch`, and parent disagreement uses `SpacePrismParentMismatch` with
-`RelatedRecordId`. Room prism counts use `SpaceRoomOccupancyInvalid` with actual and expected counts,
+`RelatedRecordId`. A Room without a prism in its own patch, or a prism whose Room is stored in another
+patch, uses `SpacePrismPatchMismatch` with `SpaceId`, `Patch` and for the prism `RecordId` and `ExpectedPatch`.
+Several prisms of a Room use `SpaceRoomOccupancyInvalid` with actual and expected counts,
 and ancestry cycles use `SpaceParentCycle` with `SpaceId`. The source-copy and finding projection preserve
 `RelatedRecordId`. Space listings retain their owner, referenced portal or link, and the actual portal
 endpoint when resolved. Alias peer failures use `SpaceAliasPeerInvalid` and the first incompatible

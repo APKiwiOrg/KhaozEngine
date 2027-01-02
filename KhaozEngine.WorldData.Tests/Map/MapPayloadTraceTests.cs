@@ -256,7 +256,7 @@ public sealed class MapPayloadTraceTests
         var patch = Patch("floor", 0, 0, seed);
         children.Add(WithSlots(new MapPrefabSurfaceChild(new(MapPrefabChildKind.Surface, "floor"), surface, [patch])));
         children.Add(WithSlots(new MapPrefabRecordChild(new(MapPrefabChildKind.Record, "room"),
-            new MapSpaceDoc("room", MapSpaceKind.Room, new("$parent", new("$parent", 0, 0)), null, [], [], [], []), patch.Key)));
+            new MapSpaceDoc("room", MapSpaceKind.Cave, new("$parent", new("$parent", 0, 0)), null, [], [], [], []), patch.Key)));
         children.Add(new MapPrefabStoreyChild(new(MapPrefabChildKind.Storey, "lower"), "Lower"));
         children.Add(new MapPrefabLightChild(new(MapPrefabChildKind.Light, "lantern"), Lamp(seed, 0) with { Id = "lantern", Owner = Place("top") }));
         children.Add(new MapPrefabMarkerChild(new(MapPrefabChildKind.Marker, "marker"), new(1, "marker", "Entry", new(0, 1, 0), 0, "entrance", true, [])));
@@ -337,7 +337,7 @@ public sealed class MapPayloadTraceTests
         foreach (var patch in new[] { Patch(ids[0], 1, 1, seed), Patch(ids[0], 1, -1, seed), Patch(ids[0], -1, -1, seed), Patch(ids[1], -1, 0, seed), Patch(ids[2], 0, 0, seed) })
             set.Patches.Add(patch.Key, patch);
         MapPatchKey anchor = new(ids[1], -1, 0);
-        set.Patches[anchor].Records.Add(new MapSpaceDoc("room", MapSpaceKind.Room, null, null, [], [], [], []));
+        set.Patches[anchor].Records.Add(new MapSpaceDoc("room", MapSpaceKind.Cave, null, null, [], [], [], []));
         var floor = new MapSupportResource(1, set, new("room", anchor), []);
         var (_, occurrences) = MapPrefabReferenceWalker.Resource(floor, MapPrefabReferenceMap.Identity);
         floor = floor with { References = MapPrefabReferences.Slots(occurrences, MapPrefabReferenceScope.Local) };

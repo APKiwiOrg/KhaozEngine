@@ -298,6 +298,30 @@ public sealed class MoverTurnTests
         Arrives(server, walk);
     }
 
+    // From the other place it asks anew. When its turn comes it is back, and lacks the same block.
+    [Fact]
+    public void AMoverPushedAsideAndBackWhileItLacksABlockWaitsForThatBlockAgain()
+    {
+        using var pieces = new PathWorldLoader(Field, InOneSquare);
+        pieces.Load(new NavBlockPlace(0, 0));
+        using GroundMoveContext context = Ground();
+        using var server = new TurnServer();
+        PiecesWalk walk = Walk(server, pieces.Navigation, context);
+        walk.Target = Target(90.5f, 5.5f);
+        MoveState place = walk.Body;
+        for (int tick = 0; tick < 3; tick++) Tick(server, walk);
+        server.Join(3 * Starts);
+        walk.Body = At(5.5f, 9.5f);
+        Tick(server, walk);
+        Assert.Equal(PlanningWait.Turn, walk.Mover.PlanningWait);
+
+        walk.Body = place;
+        for (int tick = 0; tick < 3; tick++) Tick(server, walk);
+        Assert.Equal((0, PlanningWait.Block), (server.Others, walk.Mover.PlanningWait));
+        pieces.Load(new NavBlockPlace(1, 0));
+        Arrives(server, walk);
+    }
+
     [Fact]
     public void AMoverThatWaitsHearsOnItsNextTickThatThePoolIsGone()
     {

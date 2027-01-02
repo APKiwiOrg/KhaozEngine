@@ -104,6 +104,26 @@ public sealed class MoverTurnEdgeTests
         Assert.Equal(0, server.AskedAgain);
     }
 
+    // It asks again after each cooldown, and its last answer stands until the next one.
+    [Fact]
+    public void ABodyThatStandsNowhereOnTheMapSaysSoWhileItWaitsToAskAgain()
+    {
+        using var scene = new EdgeScene(LedgeShape.Narrow);
+        using var server = new TurnServer();
+        PiecesWalk walk = scene.Walk(scene.Pieces.Navigation, Assert.NotNull(scene.Settled(-0.15f, 0f)), Near, Stalls, server.Follow(cooldown: 0f));
+        Assert.Equal(RangeMoveStatus.Unreachable, Tick(server, walk).Status);
+
+        server.Join(LongWait * Starts);
+        int waited = 0;
+        for (int tick = 0; tick < LongWait + 10; tick++)
+        {
+            Assert.Equal(RangeMoveStatus.Unreachable, Tick(server, walk).Status);
+            if (walk.Mover.PlanningWait == PlanningWait.Turn) waited++;
+        }
+        Assert.Equal(LongWait, waited);
+        Assert.Equal(0, server.AskedAgain);
+    }
+
     // The goal moves back up, or behind the fence on the floor, on each tick of the way to the edge in turn.
     [Theory]
     [InlineData(false)]

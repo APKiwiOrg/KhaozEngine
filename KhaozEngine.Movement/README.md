@@ -1516,8 +1516,9 @@ walk can use the route it already has. Seven rules decide how it comes back.
 7. **End.** The mover says `Unreachable` when neither stepping nor holding can move the body on, or after six seconds
    spent only settling or going up and down without making ground.
 
-The aim ends with the route or the map it came from, when the body may stand or on refusal. A retry starts towards
-the stand the map names at the time. A turn needs no new plan.
+The mover stops steering towards that aim when the route ends or the body may stand. Turning needs no new plan.
+At rest after a refusal it tries the last aim first, then the stand, alternating one direction per retry. An opening
+that needs the second direction can take one more cooldown to notice.
 
 A gain is more than a hundredth of the commanded step in the plane. A step that only changes height can also help.
 The legacy controller can lift the body before it starts to walk. Holding can move the feet sideways at a crease or
@@ -1527,14 +1528,17 @@ both heights. Settling back onto the same support after a push cannot count as a
 
 The return takes the place of the [time of a stuck walk](#a-profile-over-loaded-blocks) on both maps. A change of
 stand during a step gains a centimetre, but settling can undo the gain. Neither a new plan nor coming back to a
-previous distance gives time back. A root, suspension and waiting for the map or a plan cost no time. If something
-undoes a useful step on every tick, a whole map keeps trying and over pieces the mover latches `Blocked` when time
-runs out. A caller's `Stall` can still end the walk sooner.
+previous distance gives time back. A root, suspension and waiting for the map, a plan or a planning turn pause the
+clock. Waiting for a turn still lets a refused body retry at the usual pace. If something undoes a useful step on
+every tick, a whole map keeps trying and over pieces the mover latches `Blocked` when time runs out. Removing the
+obstacle alone cannot restart a blocked walk. Call `Reset` to resume it. A caller's `Stall` can end the walk sooner.
 
 `Unreachable` describes the live obstacle on that tick. To spread retries by bodies stopped together, the feet
 determine a first wait of one to two replan cooldowns, then the mover tries every `ReplanCooldownSeconds`. The same
 feet give the same wait on every machine. Opening the way lets the body come back without a new order. The follower
-keeps tracking the goal during the wait. A change of route discards the refusal.
+keeps tracking the goal during the wait. A new route ends the wait and the body tries at once. A change under the
+route makes the mover seek a new one. A change far away ends neither the aim nor the wait. A body pushed during
+the wait tries again when the wait ends, or at once if the push gives it a new route.
 
 With the legacy controller a first `Unreachable` can still be followed by a way back. A caller should give up only
 when the answer stays for some ticks.

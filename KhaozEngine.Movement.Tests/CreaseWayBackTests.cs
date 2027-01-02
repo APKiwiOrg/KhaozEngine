@@ -101,18 +101,10 @@ public sealed class CreaseWayBackTests
         float x = 0.15f, float cell = 1f, bool pushed = false, bool run = false, float rise = 0.1f)
     {
         MoveTuning tuning = Tuning with { Controller = MovementControllerKind.Legacy, Water = default };
-        float other = high + rise;
-        using var scene = new ContactDropFixture(MathF.Min(high, other), Tuning,
-            new(-2f - within, -2f - within, 2f - within, 2f - within, cell, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384),
-            install: (world, builder) =>
-            {
-                ContactNavigationFixture.Box(world, builder, "kerb", new(0, 0, -8), new(8, other - lower, 0));
-                if (rise > 0f) ContactNavigationFixture.Box(world, builder, "higher", new(-8, 0, -8), new(0, other, 0));
-                else ContactNavigationFixture.Box(world, builder, "higher", new(-8, 0, 0), new(0, high, 8));
-            });
+        using var scene = Crease(high, within, lower, cell, rise, 2f - within);
         GroundNavigation whole = scene.Capture.BuildProfile(tuning, default, new GroundProfileOptions());
         using var pieces = new PathWorldLoader(whole).LoadAll();
-        var body = new MoveState { Position = new Vector3(x, MathF.Max(high, other), z) + Up, Grounded = true, SpeedScale = 1f };
+        var body = new MoveState { Position = new Vector3(x, MathF.Max(high, high + rise), z) + Up, Grounded = true, SpeedScale = 1f };
         for (int tick = 0; tick < 15; tick++) body = NpcGroundMovement.Hold(body, PiecesWalk.Dt, tuning, scene.Context);
         Vector3 start = body.Position - Up;
         foreach (GroundNavigation map in new[] { whole, pieces.Navigation })
@@ -129,6 +121,76 @@ public sealed class CreaseWayBackTests
             }
             Assert.True(status == RangeMoveStatus.InRange, FormattableString.Invariant($"From {start} with Stall {limited} it ends {status} at {walk.Feet}."));
         }
+    }
+
+    [Theory]
+    [Trait("Issue", "2595")]
+    [InlineData(0.46f, 0f, 0.38f, 0.25f, -0.02f, 0.11f, 0.41f)]
+    [InlineData(0.42f, 0.3f, 0.3f, 1f, 0.1f, -0.05f, 0.25f)]
+    public void StreamingAFarBlockDoesNotTurnABodyAtACrease(float high, float within, float lower, float cell,
+        float rise, float x, float z)
+    {
+        MoveTuning tuning = Tuning with { Controller = MovementControllerKind.Legacy, Water = default };
+        using var scene = Crease(high, within, lower, cell, rise, -2f - within + 65f * cell);
+        GroundNavigation whole = scene.Capture.BuildProfile(tuning, default, new GroundProfileOptions());
+        using var pieces = new PathWorldLoader(whole, PathWorldPlace.AtTheOrigin(whole.Footprint.Options)).LoadAll();
+        var far = new NavBlockPlace(1, 0);
+        Assert.Contains(far, pieces.Blocks);
+        var body = new MoveState { Position = new Vector3(x, MathF.Max(high, high + rise), z) + Up, Grounded = true, SpeedScale = 1f };
+        for (int tick = 0; tick < 15; tick++) body = NpcGroundMovement.Hold(body, PiecesWalk.Dt, tuning, scene.Context);
+        var goal = ReachTarget.Point(new Vector3(-1.5f, body.Position.Y, 0.3f));
+        PiecesWalk Begin() => new(new MoveToRange(pieces.Navigation), body, tuning, goal, 0.35f, false, scene.Context);
+        var control = Begin().Go(200);
+        Assert.Equal(RangeMoveStatus.InRange, control[^1].Status);
+        var streamed = Begin().Go(200, tick =>
+        {
+            if (tick % 2 == 0) pieces.Unload(far);
+            else pieces.Load(far);
+        });
+        PiecesWalk.Same(control, streamed);
+    }
+
+    [Fact]
+    [Trait("Issue", "2595")]
+    public void ATemporaryWallAtACreaseLetsTheBodyResumeItsLastGoodDirection()
+    {
+        MoveTuning tuning = Tuning with { Controller = MovementControllerKind.Legacy, Water = default };
+        using var clear = Crease(0.46f, 0f, 0.38f, 0.25f, -0.02f, 2f);
+        using var wall = Crease(0.46f, 0f, 0.38f, 0.25f, -0.02f, 2f, wallAt: -0.116f);
+        GroundNavigation whole = clear.Capture.BuildProfile(tuning, default, new GroundProfileOptions());
+        using var pieces = new PathWorldLoader(whole).LoadAll();
+        var body = new MoveState { Position = new Vector3(0.11f, 0.46f, 0.41f) + Up, Grounded = true, SpeedScale = 1f };
+        for (int tick = 0; tick < 15; tick++) body = NpcGroundMovement.Hold(body, PiecesWalk.Dt, tuning, clear.Context);
+        var goal = ReachTarget.Point(new Vector3(-1.5f, body.Position.Y, 0.3f));
+        foreach (GroundNavigation map in new[] { whole, pieces.Navigation })
+        {
+            var mover = new MoveToRange(map);
+            PiecesWalk Walk(MoveState start, GroundMoveContext context) => new(mover, start, tuning, goal, 0.35f, false, context);
+            var walk = Walk(body, clear.Context);
+            for (int tick = 0; tick < 4; tick++) Assert.Equal(RangeMoveStatus.Following, walk.Tick().Status);
+            walk = Walk(walk.Body, wall.Context);
+            Assert.Equal(RangeMoveStatus.Unreachable, walk.Tick().Status);
+
+            walk = Walk(walk.Body, clear.Context);
+            int firstWait = 1 + (int)Math.Ceiling(2 * PathFollowConfig.Default.ReplanCooldownSeconds / PiecesWalk.Dt);
+            Assert.Contains(walk.Go(firstWait), tick => tick.Direction != Vector2.Zero);
+            Assert.Equal(RangeMoveStatus.InRange, walk.Go(200)[^1].Status);
+        }
+    }
+
+    private static ContactDropFixture Crease(float high, float within, float lower, float cell, float rise, float right,
+        float? wallAt = null)
+    {
+        float other = high + rise;
+        return new ContactDropFixture(MathF.Min(high, other), Tuning,
+            new(-2f - within, -2f - within, right, 2f - within, cell, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384),
+            install: (world, builder) =>
+            {
+                ContactNavigationFixture.Box(world, builder, "kerb", new(0, 0, -8), new(8, other - lower, 0));
+                if (rise > 0f) ContactNavigationFixture.Box(world, builder, "higher", new(-8, 0, -8), new(0, other, 0));
+                else ContactNavigationFixture.Box(world, builder, "higher", new(-8, 0, 0), new(0, high, 8));
+                if (wallAt is { } z) ContactNavigationFixture.Box(world, builder, "stop", new(-8, -1, -8), new(8, 5, z));
+            });
     }
 
     public static TheoryData<float, int> Creases()

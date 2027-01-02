@@ -13,8 +13,8 @@ public sealed partial class MoveToRange
     private const float SettleResolution = CharacterMovement.SweepTravelResolution;
 
     private readonly float _retrySeconds;
-    private readonly record struct Refusal(Vector3 Feet, Vector3? Stand, NavPath? Path, float Left);
-    private readonly record struct ReturnAim(Vector2 Position, NavPath Path, long Revision);
+    private readonly record struct Refusal(Vector3 Feet, Vector3? Stand, NavPath? Path, float Left, Vector2 LastAim, bool Direct);
+    private readonly record struct ReturnAim(Vector2 Position, NavPath Path);
     private readonly record struct WayBackSoFar(int Passed, double Best, double Idle, bool PlannedAgain, bool Advanced,
         Refusal? Refused = null, ReturnAim? Aim = null);
 
@@ -57,15 +57,13 @@ public sealed partial class MoveToRange
     private Vector3? ReturnStand(Vector3 feet, Refusal? retry, ref Vector2 toward)
     {
         if (_wayBack is not { } back || _navigation is not { Map: var map }) return null;
-        if (back.Refused is not null)
+        if (retry is { } same)
         {
-            Vector3? stand = retry is { } same ? same.Stand : map.WayBack(feet);
-            if (stand is { } place) toward = new(place.X, place.Z);
-            return stand;
+            toward = same.Direct && same.Stand is { } place ? new(place.X, place.Z) : same.LastAim;
+            return same.Stand;
         }
         if (back.Aim is not { } kept) return null;
-        if (ReferenceEquals(kept.Path, _follower.ActivePath) && map.Routes.IsStill(kept.Revision) &&
-            map.WayBack(feet) is { } here)
+        if (ReferenceEquals(kept.Path, _follower.ActivePath) && map.WayBack(feet) is { } here)
         {
             toward = kept.Position;
             return here;
@@ -97,7 +95,7 @@ public sealed partial class MoveToRange
             aim = new(place.X, place.Z);
             Vector2 back = BoundedDirection(aim - new Vector2(feet.X, feet.Z), bound);
             allowed = AllowsReturn(map, feet, command, predicted, tuning, context);
-            if (back != command && (!allowed || !Gains(feet, Feet(predicted, tuning), aim, bound * command.Length())))
+            if (retry is null && back != command && (!allowed || !Gains(feet, Feet(predicted, tuning), aim, bound * command.Length())))
             {
                 toward = aim;
                 command = back;
@@ -112,8 +110,10 @@ public sealed partial class MoveToRange
         if (prior is null) _progress?.Clear();
         double distance = Distance(feet, aim);
         WayBackSoFar state = prior ?? new(passed, distance, 0d, false, false);
-        if (prior is not null && state.Refused is null)
-            state = state.Advanced && distance < state.Best ? state with { Best = distance, Idle = 0d } : state with { Idle = state.Idle + dt };
+        if (prior is not null && state.Refused is null && !_follower.WaitsForItsTurn)
+            state = state.Advanced && distance < state.Best
+                ? state with { Best = distance, Idle = 0d }
+                : state with { Idle = state.Idle + dt };
 
         bool expired = state.Idle >= 2 * WaypointProgress.PatienceSeconds;
         if (expired && state.Advanced && _progress is not null)
@@ -134,7 +134,7 @@ public sealed partial class MoveToRange
             if (gains || (!expired && height > SettleResolution))
             {
                 ReturnAim? kept = stand is not null && _follower.ActivePath is { } path
-                    ? new(toward, path, map.Routes.Revision) : null;
+                    ? new(toward, path) : null;
                 _wayBack = state with { Advanced = gains, Aim = kept };
                 command = StopAtRange(body, tuning, target, range, run, dt, context, command, predicted, _admits);
                 return Counted(body, new(command, RangeMoveStatus.Following));
@@ -154,7 +154,9 @@ public sealed partial class MoveToRange
             Vector3.Distance(context.Step(body, Vector2.Zero, false, dt, tuning).Position, body.Position) > SettleResolution)
             return Counted(body, Hold(RangeMoveStatus.Following));
         float wait = refused ? _retrySeconds : FirstWait(feet);
-        _wayBack = state with { Aim = null, Refused = new(retry?.Feet ?? feet, stand, _follower.ActivePath, wait) };
+        Refusal next = retry is { } old ? old with { Left = wait, Direct = !old.Direct }
+            : new(feet, stand, _follower.ActivePath, wait, waypoint, false);
+        _wayBack = state with { Aim = null, Refused = next };
         return Hold(RangeMoveStatus.Unreachable);
     }
 }

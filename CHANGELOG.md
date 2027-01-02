@@ -631,6 +631,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - A ledge that is narrower than the body still answers `Unreachable`. A blocked way back, as on a crate that the
     map does not know, answers the same. The first retry waits one to two replan cooldowns according to the body's
     position. The next retries wait one cooldown each. A body that only rises and falls has six seconds to make ground.
+    A wait for a planning turn pauses those six seconds and leaves retries on their usual schedule. A change far
+    from the route leaves the way back alone. When a wall goes away, a body at rest can resume its last good
+    direction. It tries that direction and the nearest stand in turn.
   - With the legacy controller the first `Unreachable` can still be followed by a way back. A caller should give up
     only when the answer stays for some ticks.
 - A body that runs for an edge goes on with its run when its goal moves and the new route leads over the same edge

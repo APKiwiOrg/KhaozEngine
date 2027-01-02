@@ -89,6 +89,64 @@ public sealed class StuckWalkTests(StuckWalkTests.Walls walls) : IClassFixture<S
         walk.Mover.Reset();
     }
 
+    [Theory]
+    [Trait("Issue", "2595")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WaitingForATurnPausesOnlyTheTimeForLostGround(bool opens)
+    {
+        using var scene = new Scene(opens ? Reason.WallBeforeTheStand : Reason.Ledge);
+        using var server = new TurnServer();
+        PathFollowConfig follow = server.Follow();
+        PiecesWalk walk = scene.Begin(overPieces: true, new(), run: false, follow);
+        MoveState held = walk.Body;
+        const int first = 40, wait = 80, interval = wait + 20, waits = 3;
+        int cooldown = 1 + (int)Math.Ceiling(follow.ReplanCooldownSeconds / PiecesWalk.Dt);
+        int waited = 0;
+        for (int tick = 1; tick <= GivesUp + waits * wait; tick++)
+        {
+            int since = tick - first;
+            if (since >= 0 && since % interval == 0 && since / interval < waits)
+            {
+                walk.Target = scene.Goal(aside: since / interval % 2 == 0 ? 1.6f : 0f);
+                server.Join(wait * PlanningTurns.Places);
+            }
+            server.BeginTick();
+            if (!opens) walk.Body = held;
+            WalkTick answer = walk.Tick();
+            bool waiting = walk.Mover.PlanningWait == PlanningWait.Turn;
+            if (waiting) waited++;
+
+            if (opens)
+            {
+                if (since < 0) continue;
+                Assert.True(waiting);
+                if (since == 0)
+                {
+                    Assert.Equal(RangeMoveStatus.Unreachable, answer.Status);
+                    walk = scene.WithoutTheUnknown(walk);
+                }
+                else if (answer.Direction != Vector2.Zero)
+                {
+                    Assert.Equal(RangeMoveStatus.Following, answer.Status);
+                    Assert.InRange(since, 1, cooldown);
+                    walk.Mover.Reset();
+                    return;
+                }
+                else Assert.Equal(RangeMoveStatus.Unreachable, answer.Status);
+            }
+            else if (answer.Status == RangeMoveStatus.Blocked)
+            {
+                Assert.Equal(waits * wait, waited);
+                Assert.Equal(GivesUp + waited, tick);
+                walk.Mover.Reset();
+                return;
+            }
+            else Assert.Equal(RangeMoveStatus.Following, answer.Status);
+        }
+        Assert.Fail($"The walk never reached its expected end after {waited} waiting ticks.");
+    }
+
     // None of these is near an edge that the map knows. In the pit the live ground refuses each step.
     [Theory]
     [InlineData(Reason.WallOnTheFloor, false, false)]
@@ -168,6 +226,7 @@ public sealed class StuckWalkTests(StuckWalkTests.Walls walls) : IClassFixture<S
     [Trait("Issue", "2595")]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.NoTimeLimit)]
     public void WhenEveryStepBackIsUndoneOnlyAWalkOverPiecesEnds(bool overPieces)
     {
         using var scene = new Scene(Reason.Ledge);
@@ -291,11 +350,13 @@ public sealed class StuckWalkTests(StuckWalkTests.Walls walls) : IClassFixture<S
 
     [Theory]
     [Trait("Issue", "2595")]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public void ABodyGoesBackWithoutANewOrderWhenWhatStoodInItsWayIsGone(bool overPieces, bool firstWait)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public void ABodyGoesBackWithoutANewOrderWhenWhatStoodInItsWayIsGone(bool overPieces, bool firstWait, bool pushed)
     {
         using var scene = new Scene(Reason.WallBeforeTheStand);
         PiecesWalk walk = scene.Begin(overPieces, new(), run: false);
@@ -312,6 +373,11 @@ public sealed class StuckWalkTests(StuckWalkTests.Walls walls) : IClassFixture<S
             }
         }
 
+        if (pushed)
+        {
+            walk.Body = walk.Body with { Position = walk.Body.Position - 0.5f * Vector3.UnitX };
+            Assert.Null(scene.WayBack(walk.Feet));
+        }
         PiecesWalk control = scene.WithoutTheUnknown(scene.Begin(overPieces, new(), run: false));
         control.Body = walk.Body;
         var unimpeded = control.Go(GivesUp);
@@ -321,6 +387,7 @@ public sealed class StuckWalkTests(StuckWalkTests.Walls walls) : IClassFixture<S
         int allowance = firstWait ? 2 * cooldown : cooldown;
         var after = free.Go(allowance + unimpeded.Count);
         if (firstWait) Assert.Equal(RangeMoveStatus.Unreachable, after[0].Status);
+        if (pushed) Assert.InRange(after.FindIndex(step => step.Direction != Vector2.Zero) + 1, 1, allowance);
         Assert.Equal(RangeMoveStatus.InRange, after[^1].Status);
     }
 
@@ -367,7 +434,7 @@ public sealed class StuckWalkTests(StuckWalkTests.Walls walls) : IClassFixture<S
             }
         }
         finally { SupportQueryDiagnostics.Exchange(prior); }
-        Assert.InRange(busiest, 1, count - 1);
+        Assert.InRange(busiest, 1, count / 4);
     }
 
     [Theory]

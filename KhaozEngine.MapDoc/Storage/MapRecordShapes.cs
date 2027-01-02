@@ -23,7 +23,8 @@ internal sealed class MapRecordShapes(Func<string, MapLatticeFrame> frame, Func<
 
     /// <summary>The patches that nobody has read and that can tell the place of a wall or a link.</summary>
     internal IEnumerable<MapPatchKey> Elsewhere(MapTopologyRecord record) => MapSurfaceReferences.Carriers(record).SelectMany(c =>
-        !read(c.Anchor) ? [c.Anchor] : stored(c) is MapWallStrip wall ? Elsewhere(wall) : []);
+        // Only a link stands on a wall. In a damaged map a wall can name a wall as its line.
+        !read(c.Anchor) ? [c.Anchor] : record is MapVerticalLink && stored(c) is MapWallStrip wall ? Elsewhere(wall) : []);
 
     /// <summary>True when the slot of a patch or one of the eight slots around it lies over the ground that <paramref name="touches"/> knows, at their real place.</summary>
     internal bool IsNear(MapPatchKey key, Func<MapExactRect, bool> touches)

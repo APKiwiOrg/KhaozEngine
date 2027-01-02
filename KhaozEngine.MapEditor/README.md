@@ -1434,10 +1434,14 @@ a place that opens here can still refuse in the game. The defaults leave about h
 
 | Limit | On a corner, 4 patches | In the middle of a patch, 9 patches | In the middle, with a second floor in every patch | Default of the session |
 | --- | --- | --- | --- | --- |
-| `Query.MaxPageReads` | 34 | 36 | 78 | 160 |
+| `Query.MaxPageReads` | 34 | 36 | 78 | 224 |
+| `Query.MaxRecordReads` | 16 | 17 | 38 | 128 |
 | `Render.MaxPlanBytes`, also for `MaxPreparedBytes` | 44 MB | 85 MB | 94 MB | 201 MB |
 | `MaxPreparedFaces` | 65,536 | 147,456 | 153,600 | 320,000 |
 | `Render.MaxResidentCpuBytes` | 130 MB | 232 MB | 242 MB | 537 MB |
+
+With the buildings of a small village on that ground and its second floor, a window needs 104 page reads and 50 record
+reads.
 
 Soft paint costs far more than plain ground, about 0.28 MB for each cell with a soft edge.
 When a limit stops a window, the notice over the status strip names the place, the limit, the need and the allowance
